@@ -505,6 +505,14 @@ export function createPublicRecords(pdsCall: PdsCall) {
   };
 }
 
+/** The member's space of `type` as their PDS names it, undefined when they have none, or null when it cannot answer. */
+export function createSpaceFinder(pdsCall: PdsCall) {
+  return async (did: Did, type: SpaceType): Promise<string | undefined | null> => {
+    const result = await pdsCall(context(), did, (agent) => findSpace(agent, did, type), { idempotent: true });
+    return result.kind === "ok" ? result.value : null;
+  };
+}
+
 export function createPrivateRecords(pdsCall: PdsCall) {
   const done = <T>(result: PdsResult<T>) =>
     result.kind === "ok"

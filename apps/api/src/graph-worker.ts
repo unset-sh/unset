@@ -1,6 +1,6 @@
 // Separate process: synchronizes private relationship state without a browser or inbox visit, and brings the
 // authorizer in line with each main page whose visibility the index saw change.
-import { bootOrExit, exitOnConfigError, heartbeat, probeAnswer } from "@unset-sh/server-kit";
+import { bootOrExit, exitOnConfigError, heartbeat, onProcessEvents, probeAnswer } from "@unset-sh/server-kit";
 import { backendConfig } from "./config.ts";
 import { createAtprotoRuntime } from "./server/atproto-runtime.ts";
 import { NOTIFIED_SWEEP_MS, runGraphWorker, UNNOTIFIED_SWEEP_MS } from "./server/graph-worker.ts";
@@ -149,43 +149,51 @@ const probe = Bun.serve({
   fetch: probeAnswer(async () => graphPulse.fresh() && pagePulse.fresh()),
 });
 const shutdown = new AbortController();
-const stop = () => shutdown.abort();
-process.on("SIGINT", stop);
-process.on("SIGTERM", stop);
-try {
-  await Promise.all([
-    runGraphWorker(
-      {
-        take: graphDue.take,
-        later: graphDue.later,
-        sweep: graphDue.sweep,
-        authorized: (did) => oauthSessionExists(pool, did),
-        reconcile: (did) => graph.reconcile(did),
-        report: ({ count, failed }) => {
-          log.info("graph.sync_done", { count });
-          if (failed > 0) log.warn("graph.sync_failed", { count: failed });
+const running = (async () => {
+  try {
+    await Promise.all([
+      runGraphWorker(
+        {
+          take: graphDue.take,
+          later: graphDue.later,
+          sweep: graphDue.sweep,
+          authorized: (did) => oauthSessionExists(pool, did),
+          reconcile: (did) => graph.reconcile(did),
+          report: ({ count, failed }) => {
+            log.info("graph.sync_done", { count });
+            if (failed > 0) log.warn("graph.sync_failed", { count: failed });
+          },
+          beat: graphPulse.beat,
         },
-        beat: graphPulse.beat,
-      },
-      shutdown.signal,
-      { sweepMs: spaceNotify === undefined ? UNNOTIFIED_SWEEP_MS : NOTIFIED_SWEEP_MS },
-    ),
-    runPageSync(
-      {
-        take: pageChanges.take,
-        later: pageChanges.later,
-        sync: (did) => pages.sync(did),
-        report: ({ count, failed }) => {
-          log.info("page.sync_done", { count });
-          if (failed > 0) log.warn("page.sync_failed", { count: failed });
+        shutdown.signal,
+        { sweepMs: spaceNotify === undefined ? UNNOTIFIED_SWEEP_MS : NOTIFIED_SWEEP_MS },
+      ),
+      runPageSync(
+        {
+          take: pageChanges.take,
+          later: pageChanges.later,
+          sync: (did) => pages.sync(did),
+          report: ({ count, failed }) => {
+            log.info("page.sync_done", { count });
+            if (failed > 0) log.warn("page.sync_failed", { count: failed });
+          },
+          beat: pagePulse.beat,
         },
-        beat: pagePulse.beat,
-      },
-      shutdown.signal,
-    ),
-  ]);
-} finally {
-  process.off("SIGINT", stop);
-  process.off("SIGTERM", stop);
-  await Promise.allSettled([probe.stop(), authDatabase.close(), pool.close(), lockPool.close(), graphLockPool.close()]);
-}
+        shutdown.signal,
+      ),
+    ]);
+  } finally {
+    await Promise.allSettled([
+      probe.stop(),
+      authDatabase.close(),
+      pool.close(),
+      lockPool.close(),
+      graphLockPool.close(),
+    ]);
+  }
+})();
+onProcessEvents(log, () => {
+  shutdown.abort();
+  return running;
+});
+await running;

@@ -90,6 +90,7 @@ with [writing-for-agents](.agents/skills/writing-for-agents/SKILL.md).
 | [apps/chat-server-policy](apps/chat-server-policy/AGENTS.md)     | The Synapse image, its encrypted-DM room policy and ticket sign-in    |
 | [apps/image-worker](apps/image-worker/AGENTS.md)                 | Decoding uploaded pictures into library WebP, apart from every secret |
 | [apps/indexer](apps/indexer/AGENTS.md)                           | The AppView's index of members' public records, fed by Tap            |
+| [apps/personas](apps/personas/AGENTS.md)                         | Tester containers a Grok Bot drives to use staging as a member        |
 | [apps/plugin-runner](apps/plugin-runner/AGENTS.md)               | Running plugin calls in workerd isolates                              |
 | [packages/authz](packages/authz/AGENTS.md)                       | OpenFGA model and `may()`                                             |
 | [packages/avatar](packages/avatar/AGENTS.md)                     | Generated `ascii-framed-v1` avatar from a DID                         |
@@ -164,9 +165,9 @@ profiles and Context7 rules are in [.agents/tools/README.md](.agents/tools/READM
   [RustFS guide](deploy/services/rustfs/AGENTS.md) records the open provider decision.
 - Independent background work belongs at the planned worker boundary with bounded retries, idempotency,
   backoff, timeouts, concurrency limits, duplicate handling, recovery and non-sensitive telemetry.
-  Four narrow housekeeping exceptions run in the API at startup and hourly: expired OAuth state,
-  notification entries past the inbox's 30-day keep window, expired sessions with the grants they leave, and evidence
-  packages past their retention. Expiry stays enforced while cleanup is paused.
+  Five narrow housekeeping exceptions run in the API at startup and hourly: expired OAuth state,
+  notification entries past the inbox's 30-day keep window, expired sessions with the grants they leave, evidence
+  packages past their retention, and account erasures that stopped part-way. Expiry stays enforced while cleanup is paused.
 
 ## Runtime, privacy and operations
 

@@ -24,6 +24,7 @@ export { createCodeAttempts } from "./code-attempts.ts";
 export { createConfirmations } from "./confirmations.ts";
 export { createPasskeys } from "./passkeys.ts";
 export { createSessionSweep } from "./session-sweep.ts";
+export { createErasureRetry, createUserErasure } from "./user-erasure.ts";
 
 export type SignOutOutcome = "ok" | "no_session" | "failed";
 

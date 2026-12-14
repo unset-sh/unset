@@ -36,5 +36,6 @@ export {
   requestIdOf,
   withRequestId,
 } from "./request-id.ts";
+export { onProcessEvents, type ProcessLog, type ProcessOptions, type Stop } from "./process.ts";
 export { scrub } from "./scrub.ts";
 export { type Heartbeat, heartbeat, probeAnswer } from "./probe.ts";
