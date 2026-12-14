@@ -34,8 +34,8 @@ export type Authorizer = {
 
 /**
  * Who a member lets see their profile: sh.unset.actor.page `visibility` on their main page, as a reader takes it.
- * Advisory for now: the profile read does not enforce it, so these tuples are not reconciled
- * with the PDS records until AT Protocol private spaces arrive.
+ * The API's profile reads hold a page to the stricter of the record and these tuples, and the graph worker's page
+ * sync brings the tuples in line with each record whose visibility the index saw change.
  */
 export type Visibility = "public" | "signed-in" | "owner-only";
 

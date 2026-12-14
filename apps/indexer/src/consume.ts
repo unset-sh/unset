@@ -1,6 +1,7 @@
 // Reads Tap's channel and writes each event to the index, acknowledging it only once stored, so Tap resends one the
 // index could not take. A message that can never be stored is acknowledged and logged, or it would come back forever.
-// The channel is reopened after a drop, waiting longer each time up to a minute.
+// The channel is reopened after a drop, waiting longer each time up to a minute. It beats while the channel is open and
+// no event is stuck in the store, and never while it is closed, so a lost Tap or a hung write lets the heartbeat age.
 import { parseEvent } from "./event.ts";
 import type { Store } from "./store.ts";
 
@@ -16,6 +17,9 @@ export type ConsumeOptions = {
   /** Basic auth for Tap's admin password, when it has one. */
   readonly authorization?: string;
   readonly signal: AbortSignal;
+  /** Called on open, after each event, and every `idleBeatMs` while open with no event in hand. */
+  readonly beat?: () => void;
+  readonly idleBeatMs?: number;
 };
 
 /** Handles one message; answers the ack to send, or null when the event must come again. */
@@ -48,20 +52,33 @@ export async function consume(options: ConsumeOptions): Promise<void> {
       const stop = () => socket.close();
       options.signal.addEventListener("abort", stop, { once: true });
       let open = false;
+      let inHand = 0;
+      const idle = setInterval(() => {
+        if (open && inHand === 0) options.beat?.();
+      }, options.idleBeatMs ?? 30_000);
       // One message at a time, in arrival order: a repo's events must land in the order Tap sent them.
       let queue = Promise.resolve();
       socket.onopen = () => {
         open = true;
         wait = 1_000;
         options.log("channel_open");
+        options.beat?.();
       };
       socket.onmessage = (message) => {
+        inHand++;
         queue = queue.then(async () => {
-          const ack = await handle(String(message.data), options.store, options.log);
-          if (ack !== null && socket.readyState === WebSocket.OPEN) socket.send(ack);
+          try {
+            const ack = await handle(String(message.data), options.store, options.log);
+            if (ack !== null && socket.readyState === WebSocket.OPEN) socket.send(ack);
+          } finally {
+            inHand--;
+          }
+          options.beat?.();
         });
       };
       socket.onclose = () => {
+        open = false;
+        clearInterval(idle);
         options.signal.removeEventListener("abort", stop);
         options.log("channel_closed");
         resolve(open);

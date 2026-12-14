@@ -151,7 +151,7 @@
     },
     "apps/plugin-hello": {
       "name": "@unset-sh/plugin-hello",
-      "version": "2.1.0",
+      "version": "2.2.0",
       "devDependencies": {
         "@types/bun": "catalog:",
         "@unset-sh/plugin-contract": "workspace:*",

@@ -234,7 +234,9 @@ Erasure deletes the row. A member who signs in again after erasing is a new Bett
 
 Deleting a member's unset.sh account removes everything unset.sh keeps about them, but for their DID in a list people
 search leaves out until they sign in again, and its access to their AT Protocol account ends. Their AT Protocol account
-and its records, the private space on their PDS included, stay on their sign-in server; unset.sh never deletes them.
+stays on their sign-in server. Its records, the private space on their PDS included, stay there too unless the member
+asks for `DELETE /me/account?records=delete`: then every record unset.sh wrote on their PDS is deleted first, while the
+grant still allows it, and if that does not finish nothing on unset.sh is deleted.
 
 No step spans the systems, so each step is safe to repeat and an erasure that fails part-way is run again from the
 start. The order keeps that retry open as long as possible: chat, what plugins stored and the application rows first,
