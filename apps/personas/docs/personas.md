@@ -91,8 +91,9 @@ takes its digest as `PERSONAS_IMAGE_DIGEST`, like the other images.
 | jordan  | `tester-jordan.staging.unset.ac` | `personas-jordan-mcp-token`         | `personas-jordan-state` |
 
 Each Grok Bot's connector is `https://tester-<id>.staging.unset.ac/mcp` with that persona's token as the bearer token.
-Alex creates each token file by hand (at least 32 random bytes, a different one per persona, readable by UID 65532) and
-pastes the token into the matching Bot's connector; agents never read or place them. Traefik answers only `/mcp` and
+Each token file holds at least 32 random bytes as text, a different one per persona, readable by UID 65532. Agents may
+create them on staging (root `AGENTS.md`, staging secrets), and Alex pastes each token into the matching Bot's
+connector. No token is ever written into chat, a commit or a log. Traefik answers only `/mcp` and
 `/health` on these names and refuses every other path. The names sit under `*.staging.unset.ac`, so DNS, Pangolin's
 passthrough and the certificate are the ones the PDS, Ozone and the group host already use.
 
@@ -115,6 +116,18 @@ caller's address: Pangolin passes TLS through to `pdssecure`, which trusts no fo
 connector until the passthrough carries the caller's address (for example PROXY protocol from the connector, trusted in
 `compose.yaml`). Without that, an allow-list of Grok's ranges would refuse every request. Do not leave the list empty:
 Traefik rejects an empty `sourceRange` and takes the routers down with it.
+
+The per-name limit runs before the token check, so someone without a token can use up a tester's minute and keep its
+Bot out until the next one. They cannot run a visit or spend Grok's budget, because only the Bot's own calls reach Grok.
+
+**Egress (accepted risk).** `personas-egress` is a plain Docker bridge like the other `*-egress` networks, so the
+container itself can reach any address, including the VM's gateway. The only limit to staging's own sites is the
+browsers' host allow-list in `src/guard.ts`, which aborts every other request inside Chromium. A Chromium sandbox escape
+or a bug in that guard would therefore reach the internet and the host. We accept that for the staging pilot: the
+containers hold no secret but each tester's own staging account, run as UID 65532 with no capabilities, a read-only
+root and no data, app or PDS network. Closing it means a host firewall rule that lets `10.250.38.80/28` reach only the
+Pangolin edge and Docker's DNS, or an allow-listing forward proxy for Chromium. Either should land before testers run
+anywhere but staging.
 
 **Not yet checked on the VM:** that the testers' containers reach `staging.unset.sh` and the other staging hosts through
 the public path, that Chromium runs under the container's limits for a full visit, and that

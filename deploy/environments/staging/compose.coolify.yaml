@@ -1242,6 +1242,7 @@ services:
     logging:
       driver: journald
     mem_limit: 1g
+    memswap_limit: 1g
     networks:
       personas: null
       personas-egress: null
@@ -1286,6 +1287,7 @@ services:
     logging:
       driver: journald
     mem_limit: 1g
+    memswap_limit: 1g
     networks:
       pds: null
     pids_limit: 512
@@ -1327,6 +1329,7 @@ services:
     logging:
       driver: journald
     mem_limit: 1g
+    memswap_limit: 1g
     networks:
       personas: null
       personas-egress: null
@@ -1371,6 +1374,7 @@ services:
     logging:
       driver: journald
     mem_limit: 1g
+    memswap_limit: 1g
     networks:
       pds: null
     pids_limit: 512
@@ -1412,6 +1416,7 @@ services:
     logging:
       driver: journald
     mem_limit: 1g
+    memswap_limit: 1g
     networks:
       personas: null
       personas-egress: null
@@ -1456,6 +1461,7 @@ services:
     logging:
       driver: journald
     mem_limit: 1g
+    memswap_limit: 1g
     networks:
       pds: null
     pids_limit: 512
@@ -1497,6 +1503,7 @@ services:
     logging:
       driver: journald
     mem_limit: 1g
+    memswap_limit: 1g
     networks:
       personas: null
       personas-egress: null
@@ -1541,6 +1548,7 @@ services:
     logging:
       driver: journald
     mem_limit: 1g
+    memswap_limit: 1g
     networks:
       pds: null
     pids_limit: 512

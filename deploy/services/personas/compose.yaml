@@ -22,5 +22,6 @@ services:
     # Chromium forks a process per tab and helper, so the process limit is above the API services'. The memory and CPU
     # ceilings are unmeasured starting points: read `docker stats` during a visit.
     mem_limit: 1g
+    memswap_limit: 1g
     cpus: 0.5
     pids_limit: 512
