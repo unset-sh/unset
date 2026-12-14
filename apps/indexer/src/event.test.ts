@@ -87,6 +87,17 @@ describe("a Tap message", () => {
     );
   });
 
+  test("a record with a malformed blob link is refused as lexicon", () => {
+    const image = {
+      $type: "sh.unset.embed.image",
+      image: { $type: "blob", ref: { $link: "not-a-cid" }, mimeType: "image/webp", size: 10 },
+      aspectRatio: { width: 1, height: 1 },
+      createdAt: "2026-12-14T00:00:00.000Z",
+    };
+    const event = record({ collection: "sh.unset.embed.image", action: "create", cid: CID, record: image });
+    expect(parseEvent(event)).toEqual({ ok: false, id: 7, reason: "lexicon" });
+  });
+
   test("a message over MAX_MESSAGE_BYTES is refused before it is parsed", () => {
     const big = record({ action: "create", cid: CID, record: { ...CARD, pad: "x".repeat(MAX_MESSAGE_BYTES) } });
     expect(parseEvent(big)).toEqual({ ok: false, id: 7, reason: "too_large" });

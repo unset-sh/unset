@@ -12,9 +12,10 @@ The API reads the index; this app never answers a request.
   Never write a fact into `appview` that a member's repo does not hold.
 - It connects as role `indexer`, which sees schema `appview` (apps/api migration `appview`) and, in `app`, only the DID
   column of `app.erased_member`, so an erased member's records are not stored again. Never grant it more.
-- An event is acknowledged only after it is stored; one the index can never hold (a message over 1 MiB, a record that
-  fails its `sh.unset.*` lexicon, or a collection with none) is acknowledged and logged by reason, never by content. Writes stay idempotent, and an older revision never replaces a newer one, because Tap delivers at
-  least once and several indexers may share the channel.
+- An event is acknowledged only after it is stored; one the index can never hold (a message over 1.5 MiB, a record that
+  fails its `sh.unset.*` lexicon, or a collection with none) is acknowledged and logged by reason, never by content.
+  Writes stay idempotent, and an older revision never replaces a newer one, because Tap delivers at least once and
+  several indexers may share the channel.
 - A main page (`sh.unset.actor.page`, `self`) whose `visibility` changed is queued in `appview.page_change`, in the
   same transaction as its write, for the API's graph worker to bring the authorizer in line.
 - Only `sh.unset.*` collections are indexed. Private (space) records never come through Tap and never land here.

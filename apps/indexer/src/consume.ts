@@ -75,6 +75,8 @@ export async function consume(options: ConsumeOptions): Promise<void> {
           }
           options.beat?.();
         });
+        // A step that throws is logged, and the messages behind it are still handled; one left unacked comes again.
+        queue = queue.catch(() => options.log("event_refused", { reason: "unhandled" }));
       };
       socket.onclose = () => {
         open = false;

@@ -33,14 +33,25 @@ const COLLECTION = /^sh\.unset(\.[a-zA-Z][a-zA-Z0-9]{0,62}){1,8}$/;
 const RKEY = /^[A-Za-z0-9._:~-]{1,512}$/;
 const TID = /^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$/;
 const CID = /^b[a-z2-7]{50,100}$/;
-/** The largest message parsed: a record is at most 1 MiB in a repo, and Tap's envelope adds little. */
-export const MAX_MESSAGE_BYTES = 1 << 20;
+/** The largest message parsed: a record is at most 1 MiB of CBOR in a repo, and its JSON (base64 bytes) plus Tap's envelope a little more. */
+export const MAX_MESSAGE_BYTES = 3 << 19;
 /** Tap writes `id` first (its Go struct's first field), so an oversized message can still be acked unparsed. */
 const LEADING_ID = /^\{"id":([0-9]{1,15}),/;
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const str = (value: unknown, pattern: RegExp) => typeof value === "string" && pattern.test(value);
+
+/** Whether `value` is a valid record of `collection`; a collection with no lexicon, or a value it cannot read, is not. */
+function matchesLexicon(collection: string, value: object): boolean {
+  const lexicon = recordSchema(collection);
+  if (lexicon === undefined) return false;
+  try {
+    return lexicon.$safeParse(fromJson(value)).success;
+  } catch {
+    return false;
+  }
+}
 
 /** The event in `raw`, or why it was refused. `id` is returned whenever it could be read, so the caller can still ack. */
 export function parseEvent(raw: string): { ok: true; event: TapEvent } | { ok: false; id?: number; reason: string } {
@@ -67,7 +78,7 @@ export function parseEvent(raw: string): { ok: true; event: TapEvent } | { ok: f
     if ((r.action !== "create" && r.action !== "update") || !str(r.cid, CID) || !isObject(r.record))
       return refuse("bad_write");
     if (r.record.$type !== r.collection) return refuse("type_mismatch");
-    if (recordSchema(r.collection as string)?.$safeParse(fromJson(r.record)).success !== true) return refuse("lexicon");
+    if (!matchesLexicon(r.collection as string, r.record)) return refuse("lexicon");
     return {
       ok: true,
       event: { ...at, ...key, write: { action: r.action, cid: r.cid as string, value: r.record } },
