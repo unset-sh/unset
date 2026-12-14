@@ -1,7 +1,7 @@
 // Separate process: runs plugin calls for the API, each in its own workerd isolate (workerd.ts), one workerd process per
 // plugin, and makes each plugin's Core calls over HTTPS with its run's token (core.ts). It holds no secret, database
 // role or session, and needs none: CORE_CA_FILE is Core's public CA certificate.
-import { bootOrExit, defineLogger } from "@unset-sh/server-kit";
+import { bootOrExit, defineLogger, onProcessEvents } from "@unset-sh/server-kit";
 import { configSchema } from "./config.ts";
 import { createCoreClient } from "./core.ts";
 import { runnerServer } from "./server.ts";
@@ -18,4 +18,10 @@ const log = defineLogger(["run.done"], (error) => (error instanceof Error ? erro
   env: config.UNSET_ENV ?? "prod",
 });
 const report = (fields: Parameters<typeof log.info>[1]) => log.info("run.done", fields);
-Bun.serve({ port: config.LISTEN_PORT, ...runnerServer(await createWorkerdRunner({ debug }), core, report) });
+const runner = await createWorkerdRunner({ debug });
+const server = Bun.serve({ port: config.LISTEN_PORT, ...runnerServer(runner, core, report) });
+// Its workerd children outlive it unless closed here.
+onProcessEvents(log, async () => {
+  await server.stop(true);
+  await runner.close();
+});
