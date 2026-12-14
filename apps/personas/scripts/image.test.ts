@@ -39,6 +39,6 @@ describe("the build context", () => {
     expect(dockerfile).toContain("playwright install chromium");
     expect(dockerfile).toContain("COPY --from=deps /ms-playwright /ms-playwright");
     const steps = dockerfile.replace(/\\\n/g, " ").replace(/\s+/g, " ");
-    expect(steps).toContain("apt-get update && cd /app/apps/personas && bun x playwright install-deps chromium");
+    expect(steps).toContain("RUN bun x playwright install-deps chromium");
   });
 });

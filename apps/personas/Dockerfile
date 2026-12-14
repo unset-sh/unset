@@ -34,7 +34,8 @@ COPY packages/server-kit/package.json packages/server-kit/
 COPY packages/ui/package.json packages/ui/
 RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/personas
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
-RUN cd apps/personas && bun x playwright install chromium
+WORKDIR /app/apps/personas
+RUN bun x playwright install chromium
 
 FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS runtime
 LABEL org.opencontainers.image.source="https://github.com/unset-sh/unset"
@@ -43,14 +44,11 @@ ENV NODE_ENV=production \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 COPY --from=deps /app /app
 COPY --from=deps /ms-playwright /ms-playwright
-# Chromium's shared libraries and fonts, for the revision Playwright installed above (the CLI checks apt's package
-# lists first, and the base image ships none).
-RUN apt-get update \
-    && cd /app/apps/personas \
-    && bun x playwright install-deps chromium \
-    && rm -rf /var/lib/apt/lists/*
-COPY packages/server-kit/src /app/packages/server-kit/src
 WORKDIR /app/apps/personas
+# Chromium's shared libraries and fonts for the revision Playwright installed above; install-deps runs apt-get update
+# and apt-get install itself.
+RUN bun x playwright install-deps chromium && rm -rf /var/lib/apt/lists/*
+COPY packages/server-kit/src /app/packages/server-kit/src
 # The sources; Dockerfile.dockerignore keeps the tests out. The state directory is the one place the tester writes: a
 # volume mounted there starts with this owner (a named volume copies it from the image's empty directory).
 COPY apps/personas/src src
