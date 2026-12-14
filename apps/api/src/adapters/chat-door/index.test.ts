@@ -17,14 +17,15 @@ const answer =
   async () =>
     new Response(JSON.stringify(body), { status });
 
+const API = "api.0a1b2c3d";
 const countKeys = (await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"])) as CryptoKeyPair;
 
 describe("the door's count", () => {
   const NOW = new Date("2026-12-02T12:00:00Z");
   const keys = countKeys;
-  const sign = createTicketSigner(keys.privateKey);
+  const sign = createTicketSigner({ key: keys.privateKey, kid: API });
 
-  test("posts one count envelope for the member, signed as kid api for the door, and passes a whole number on", async () => {
+  test("posts one count envelope for the member, signed as role api for the door, and passes a whole number on", async () => {
     const asked: { url: string; method: string; envelope: string }[] = [];
     const count = createChatCount({
       origin: "http://chat-door:8091",
@@ -38,9 +39,9 @@ describe("the door's count", () => {
     });
     expect(await count(DID)).toBe(3);
     expect(asked.map(({ url, method }) => `${method} ${url}`)).toEqual(["POST http://chat-door:8091/count"]);
-    const body = await verifyEnvelope(new Map([["api", keys.publicKey]]), asked[0]?.envelope ?? "", "chat-door", NOW);
+    const body = await verifyEnvelope(new Map([[API, keys.publicKey]]), asked[0]?.envelope ?? "", "chat-door", NOW);
     expect(Object.keys(body).sort()).toEqual(["aud", "cmd", "did", "exp", "jti", "kid"]);
-    expect(body).toMatchObject({ kid: "api", cmd: "count", did: DID });
+    expect(body).toMatchObject({ kid: API, cmd: "count", did: DID });
   });
 
   test("anything else is no count", async () => {
@@ -79,12 +80,12 @@ describe("end_sessions to the door", () => {
   const REF = "R".repeat(43);
   const NOW = new Date("2026-12-02T12:00:00Z");
 
-  test("posts one envelope, signed as kid api for the door, naming only the session reference", async () => {
+  test("posts one envelope, signed as role api for the door, naming only the session reference", async () => {
     const keys = (await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"])) as CryptoKeyPair;
     const sent: { url: string; method: string; envelope: string }[] = [];
     const end = createEndDoorSessions({
       origin: "http://chat-door:8090",
-      sign: createTicketSigner(keys.privateKey),
+      sign: createTicketSigner({ key: keys.privateKey, kid: API }),
       now: () => NOW,
       fetch: async (input, init) => {
         const { envelope } = JSON.parse(String(init?.body)) as { envelope: string };
@@ -94,9 +95,9 @@ describe("end_sessions to the door", () => {
     });
     expect(await end(REF)).toBe(true);
     expect(sent.map(({ url, method }) => [url, method])).toEqual([["http://chat-door:8090/sessions/end", "POST"]]);
-    const body = await verifyEnvelope(new Map([["api", keys.publicKey]]), sent[0]?.envelope ?? "", "chat-door", NOW);
+    const body = await verifyEnvelope(new Map([[API, keys.publicKey]]), sent[0]?.envelope ?? "", "chat-door", NOW);
     expect(Object.keys(body).sort()).toEqual(["aud", "cmd", "exp", "jti", "kid", "sessionRef"]);
-    expect(body).toMatchObject({ kid: "api", cmd: "end_sessions", sessionRef: REF });
+    expect(body).toMatchObject({ kid: API, cmd: "end_sessions", sessionRef: REF });
   });
 
   test("anything but the door's 200 is not ended", async () => {
@@ -117,13 +118,13 @@ describe("erase to the door", () => {
   const LOCAL = "a".repeat(24) as Localpart;
   const NOW = new Date("2026-12-02T12:00:00Z");
 
-  test("posts one envelope, signed as kid api for the door, naming only the localpart; only a 200 is erased", async () => {
+  test("posts one envelope, signed as role api for the door, naming only the localpart; only a 200 is erased", async () => {
     const keys = (await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"])) as CryptoKeyPair;
     const sent: { url: string; envelope: string }[] = [];
     let status = 200;
     const erase = createEraseAtDoor({
       origin: "http://chat-door:8090",
-      sign: createTicketSigner(keys.privateKey),
+      sign: createTicketSigner({ key: keys.privateKey, kid: API }),
       now: () => NOW,
       fetch: async (input, init) => {
         sent.push({ url: String(input), envelope: (JSON.parse(String(init?.body)) as { envelope: string }).envelope });
@@ -132,9 +133,9 @@ describe("erase to the door", () => {
     });
     expect(await erase(LOCAL)).toBe(true);
     expect(sent[0]?.url).toBe("http://chat-door:8090/accounts/erase");
-    const body = await verifyEnvelope(new Map([["api", keys.publicKey]]), sent[0]?.envelope ?? "", "chat-door", NOW);
+    const body = await verifyEnvelope(new Map([[API, keys.publicKey]]), sent[0]?.envelope ?? "", "chat-door", NOW);
     expect(Object.keys(body).sort()).toEqual(["aud", "cmd", "exp", "jti", "kid", "localpart"]);
-    expect(body).toMatchObject({ kid: "api", cmd: "erase", localpart: LOCAL });
+    expect(body).toMatchObject({ kid: API, cmd: "erase", localpart: LOCAL });
     status = 503;
     expect(await erase(LOCAL)).toBe(false);
   });
@@ -143,7 +144,7 @@ describe("erase to the door", () => {
 describe("the door's chat passkeys", () => {
   const LOCAL = "e".repeat(24) as Localpart;
   const ID = "p".repeat(20);
-  const sign = createTicketSigner(countKeys.privateKey);
+  const sign = createTicketSigner({ key: countKeys.privateKey, kid: API });
   const door = (respond: (path: string) => Response, sent: Record<string, unknown>[] = []) =>
     createDoorPasskeys({
       origin: "http://chat-door:8091",
@@ -152,7 +153,7 @@ describe("the door's chat passkeys", () => {
         const { envelope } = JSON.parse(String(init?.body)) as { envelope: string };
         sent.push({
           path: new URL(String(input)).pathname,
-          ...(await verifyEnvelope(new Map([["api", countKeys.publicKey]]), envelope, "chat-door", new Date())),
+          ...(await verifyEnvelope(new Map([[API, countKeys.publicKey]]), envelope, "chat-door", new Date())),
         });
         return respond(new URL(String(input)).pathname);
       },
@@ -168,8 +169,8 @@ describe("the door's chat passkeys", () => {
     expect(await passkeys.list(LOCAL)).toEqual([listed]);
     expect(await passkeys.forget(LOCAL, ID)).toEqual({ left: 0 });
     expect(sent).toMatchObject([
-      { path: "/accounts/passkeys", kid: "api", cmd: "passkeys", localpart: LOCAL },
-      { path: "/accounts/passkeys/forget", kid: "api", cmd: "forget_passkey", localpart: LOCAL, id: ID },
+      { path: "/accounts/passkeys", kid: API, cmd: "passkeys", localpart: LOCAL },
+      { path: "/accounts/passkeys/forget", kid: API, cmd: "forget_passkey", localpart: LOCAL, id: ID },
     ]);
   });
 
@@ -177,7 +178,7 @@ describe("the door's chat passkeys", () => {
     const sent: Record<string, unknown>[] = [];
     expect(await door(() => Response.json({ forgotten: true }), sent).forgetRetired(LOCAL)).toBe(true);
     expect(sent).toMatchObject([
-      { path: "/accounts/passkeys/forget-retired", kid: "api", cmd: "forget_retired", localpart: LOCAL },
+      { path: "/accounts/passkeys/forget-retired", kid: API, cmd: "forget_retired", localpart: LOCAL },
     ]);
     expect(await door(() => new Response("", { status: 503 })).forgetRetired(LOCAL)).toBe(false);
     const down = createDoorPasskeys({

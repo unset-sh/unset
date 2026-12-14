@@ -4,6 +4,7 @@ import { loadServiceIdentity, serviceDid } from "./adapters/atproto/service-iden
 import { type SavedSession, savedSession } from "./adapters/atproto/oauth/oauth-client.ts";
 import { GROUP_SCOPE } from "./adapters/atproto/oauth/scopes.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { API_ROLE, ERASE_ROLE } from "@unset-sh/chat-envelope";
 import { boxPublicKey, sealTo } from "@unset-sh/seal";
 import { sealedContext } from "./adapters/postgres/sealed-columns.ts";
 import type { CardRepo } from "./domains/profile/card-repo.ts";
@@ -107,7 +108,6 @@ import {
   createDoorAskReader,
   createTicketSigner,
   doorKeys,
-  ERASE_KID,
   importSigningKey,
 } from "./adapters/chat-server/index.ts";
 import {
@@ -925,13 +925,13 @@ const doorFetch =
         maxBytes: 1024,
         accept: ["application/json"],
       });
-const ticketSigner = ticketKey ? createTicketSigner(await importSigningKey(ticketKey)) : undefined;
+const ticketSigner = ticketKey ? createTicketSigner(await importSigningKey(API_ROLE, ticketKey)) : undefined;
 const chatServerOrigin = chatServerUrl === undefined ? undefined : new URL(chatServerUrl).origin;
 // The homeserver's client API, signed in by the API's own server tickets (adapters/chat-server). Deactivating an account
-// is signed with the separate erase key (kid `erase`, Synapse's chat_erase_public_key); without it, deactivate is false
+// is signed with the separate erase key (role `erase`, Synapse's chat_erase_public_key); without it, deactivate is false
 // and account deletion stops before anything else for a member with chat (domains/account/erasure.ts).
 const eraseSigner = config.CHAT_ERASE_SIGNING_KEY
-  ? createTicketSigner(await importSigningKey(config.CHAT_ERASE_SIGNING_KEY), ERASE_KID)
+  ? createTicketSigner(await importSigningKey(ERASE_ROLE, config.CHAT_ERASE_SIGNING_KEY))
   : undefined;
 const chatServerClient =
   chatServerOrigin && ticketSigner

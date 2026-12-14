@@ -4,6 +4,7 @@ The four login types, the server ticket's web resource, archive-vault and the UI
 """
 
 import base64
+import hashlib
 import json
 import re
 import time
@@ -51,7 +52,10 @@ DID = re.compile(r"did:(plc:[a-z2-7]{24}|web:[a-z0-9.-]{1,253})")
 VALUE_43 = re.compile(r"[A-Za-z0-9_-]{43}")
 # packages/chat-envelope GATES: what the API checked before signing; the door holds the rest of the gate.
 GATE = re.compile(r"passkey|door|reset")
-# Each signed token's kid, aud and own fields (beside aud, exp and jti), each in its form.
+# packages/chat-envelope keys.ts: a kid is `<role>.<first 8 hex of SHA-256 of the raw public key>`.
+KID = re.compile(r"([a-z-]+)\.[0-9a-f]{8}")
+MAX_KEYS_PER_ROLE = 2
+# Each signed token's role, aud and own fields (beside aud, exp and jti), each in its form.
 DOOR_ENVELOPE = ("door", "chat-server", {"ticket": TOKEN})
 SIGN_IN_TICKET = (
     "api",
@@ -110,14 +114,18 @@ def b64url(part: str) -> bytes:
 
 
 def read_token(keys: Mapping[str, VerifyKey], token: object, form: Form, now: int) -> dict[str, Any] | None:
-    """The claims of a token signed by `form`'s kid, for its aud, exactly its fields, unexpired; else None."""
-    kid, aud, fields = form
+    """The claims of a token signed by a key of `form`'s role, for its aud, exactly its fields, unexpired; else None."""
+    role, aud, fields = form
     if not isinstance(token, str) or len(token) > MAX_TOKEN:
         return None
     try:
         head, body, signature = token.split(".")
         header = json.loads(b64url(head))
-        if header != {"alg": "Ed25519", "kid": kid}:
+        if not isinstance(header, dict) or frozenset(header) != {"alg", "kid"} or header["alg"] != "Ed25519":
+            return None
+        kid = header["kid"]
+        named = KID.fullmatch(kid) if isinstance(kid, str) else None
+        if named is None or named.group(1) != role or kid not in keys:
             return None
         # The signature before any claim is read.
         keys[kid].verify(f"{head}.{body}".encode("ascii"), b64url(signature))
@@ -212,16 +220,19 @@ def current_backup(txn: Cursor, user_id: str) -> str | None:
     return None if row is None or row[0] is None else str(row[0])
 
 
-def public_key(path: str) -> VerifyKey:
+def public_keys(role: str, path: str) -> dict[str, VerifyKey]:
+    """`role`'s keys by kid, from a file of one raw Ed25519 public key, base64url, or two comma-separated while one
+    replaces the other."""
     with open(path, encoding="ascii") as file:
-        raw = file.read().strip()
-    if not VALUE_43.fullmatch(raw):
-        raise ValueError(f"{path}: a raw Ed25519 public key, base64url")
-    return VerifyKey(b64url(raw))
+        listed = file.read().strip().split(",")
+    if not 1 <= len(listed) <= MAX_KEYS_PER_ROLE or not all(VALUE_43.fullmatch(raw) for raw in listed):
+        raise ValueError(f"{path}: one or two raw Ed25519 public keys, base64url, comma-separated")
+    keys = [b64url(raw) for raw in listed]
+    return {f"{role}.{hashlib.sha256(key).hexdigest()[:8]}": VerifyKey(key) for key in keys}
 
 
 class TicketLogin:
-    """Loaded from homeserver.yaml `modules:` as unset_chat_policy.TicketLogin, with the three public keys' files."""
+    """Loaded from homeserver.yaml `modules:` as unset_chat_policy.TicketLogin, with each role's public key file."""
 
     def __init__(self, config: dict[str, Any], api: ModuleApi) -> None:
         if frozenset(config) != {"api_public_key_path", "door_public_key_path", "erase_public_key_path"}:
@@ -232,9 +243,9 @@ class TicketLogin:
         self.table_ready = False
         self.archiving = DeferredLock()
         self.keys = {
-            "api": public_key(config["api_public_key_path"]),
-            "door": public_key(config["door_public_key_path"]),
-            "erase": public_key(config["erase_public_key_path"]),
+            **public_keys("api", config["api_public_key_path"]),
+            **public_keys("door", config["door_public_key_path"]),
+            **public_keys("erase", config["erase_public_key_path"]),
         }
         api.register_password_auth_provider_callbacks(
             auth_checkers={

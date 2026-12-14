@@ -2,17 +2,19 @@
 // homeserver client reads Synapse's answers. Keys are generated per run; no real key is in the repository. Against a
 // real Synapse: apps/chat-server-policy/test/server-ops.test.ts.
 import { describe, expect, test } from "bun:test";
-import { verifyEnvelope } from "@unset-sh/chat-envelope";
+import { API_ROLE, roleOf, verifyEnvelope } from "@unset-sh/chat-envelope";
 import type { Did } from "../../domains/identity/index.ts";
 import type { Localpart, MediaId } from "../../domains/chat/account.ts";
 import { parseDoorState, ticketBody } from "../../domains/chat/ticket.ts";
-import { createChatServer, createTicketSigner, ERASE_KID, ed25519KeyFile, importSigningKey } from "./index.ts";
+import { createChatServer, createTicketSigner, ed25519KeyFile, importSigningKey } from "./index.ts";
 
 const pair = () => crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]) as Promise<CryptoKeyPair>;
 const pemOf = async (key: CryptoKey) =>
   `-----BEGIN PRIVATE KEY-----\n${Buffer.from(await crypto.subtle.exportKey("pkcs8", key)).toString("base64")}\n-----END PRIVATE KEY-----\n`;
 const LOCAL = "d".repeat(24) as Localpart;
 const NOW = new Date("2026-12-02T12:00:00Z");
+const API = "api.0a1b2c3d";
+const ERASE = "erase.0a1b2c3d";
 
 describe("ed25519KeyFile", () => {
   test("takes an Ed25519 PKCS #8 PEM and nothing else", async () => {
@@ -30,7 +32,8 @@ describe("ed25519KeyFile", () => {
     const { privateKey, publicKey } = await pair();
     const parsed = ed25519KeyFile().parse(await pemOf(privateKey));
     if (parsed === undefined) throw new Error("key refused");
-    const signer = createTicketSigner(await importSigningKey(parsed));
+    const signing = await importSigningKey(API_ROLE, parsed);
+    const signer = createTicketSigner(signing);
     const state = parseDoorState("S".repeat(43));
     if (state === null) throw new Error("state");
     const ticket = await signer(
@@ -39,15 +42,16 @@ describe("ed25519KeyFile", () => {
         NOW,
       ),
     );
-    const keys = new Map([["api", publicKey]]);
+    const keys = new Map([[signing.kid, publicKey]]);
     const body = await verifyEnvelope(keys, ticket, "chat-door", NOW);
-    expect(body).toMatchObject({ kid: "api", localpart: LOCAL, state, exp: NOW.getTime() / 1000 + 60 });
+    expect(roleOf(body.kid)).toBe(API_ROLE);
+    expect(body).toMatchObject({ kid: signing.kid, localpart: LOCAL, state, exp: NOW.getTime() / 1000 + 60 });
     // Past its 60 seconds, or for another audience, the door refuses it.
     await expect(verifyEnvelope(keys, ticket, "chat-door", new Date(NOW.getTime() + 61_000))).rejects.toThrow("time");
     await expect(verifyEnvelope(keys, ticket, "chat-server", NOW)).rejects.toThrow("audience");
     // Another key does not open it.
     await expect(
-      verifyEnvelope(new Map([["api", (await pair()).publicKey]]), ticket, "chat-door", NOW),
+      verifyEnvelope(new Map([[signing.kid, (await pair()).publicKey]]), ticket, "chat-door", NOW),
     ).rejects.toThrow("signature");
   });
 });
@@ -58,7 +62,7 @@ describe("createChatServer", () => {
     const sent: { path: string; body: Record<string, unknown> }[] = [];
     const chat = createChatServer({
       origin: "http://synapse:8008",
-      sign: createTicketSigner(privateKey),
+      sign: createTicketSigner({ key: privateKey, kid: API }),
       now: () => NOW,
       fetch: async (url, init) => {
         const path = new URL(String(url)).pathname;
@@ -87,12 +91,7 @@ describe("createChatServer", () => {
       "/_matrix/client/v3/logout",
     ]);
     expect(Object.keys(sent[0]?.body ?? {})).toEqual(["ticket"]);
-    const ticket = await verifyEnvelope(
-      new Map([["api", publicKey]]),
-      String(sent[0]?.body.ticket),
-      "chat-server",
-      NOW,
-    );
+    const ticket = await verifyEnvelope(new Map([[API, publicKey]]), String(sent[0]?.body.ticket), "chat-server", NOW);
     expect(Object.keys(ticket).sort()).toEqual(["aud", "exp", "jti", "kid", "localpart"]);
     expect(ticket.localpart).toBe(LOCAL);
     expect(sent[1]?.body).toEqual({ type: "m.login.token", token: "l", device_id: "ABCDEFGHIJ012345" });
@@ -133,8 +132,8 @@ describe("createChatServer", () => {
     const sent: { path: string; body: Record<string, unknown> }[] = [];
     const chat = createChatServer({
       origin: "http://synapse:8008",
-      sign: createTicketSigner((await pair()).privateKey),
-      signErase: createTicketSigner(erase.privateKey, ERASE_KID),
+      sign: createTicketSigner({ key: (await pair()).privateKey, kid: API }),
+      signErase: createTicketSigner({ key: erase.privateKey, kid: ERASE }),
       now: () => NOW,
       fetch: async (url, init) => {
         const path = new URL(String(url)).pathname;
@@ -146,8 +145,8 @@ describe("createChatServer", () => {
     expect(await chat.deactivate(LOCAL)).toBe(true);
     const auth = sent.findLast((s) => s.path.endsWith("/deactivate"))?.body.auth as Record<string, unknown>;
     expect(auth).toMatchObject({ type: "org.unset.erase", identifier: { user: LOCAL }, session: "S1" });
-    const ticket = await verifyEnvelope(new Map([["erase", erase.publicKey]]), String(auth.ticket), "chat-server", NOW);
-    expect(ticket).toMatchObject({ kid: "erase", localpart: LOCAL });
+    const ticket = await verifyEnvelope(new Map([[ERASE, erase.publicKey]]), String(auth.ticket), "chat-server", NOW);
+    expect(ticket).toMatchObject({ kid: ERASE, localpart: LOCAL });
     // Without the erase key, the server ticket never answers it.
     const { chat: keyless, sent: keylessSent } = await server(
       signsIn((path) => (path.endsWith("/deactivate") ? deactivate(undefined) : Response.json({}))),
@@ -160,15 +159,15 @@ describe("createChatServer", () => {
     const erase = await pair();
     const chat = createChatServer({
       origin: "http://synapse:8008",
-      sign: createTicketSigner((await pair()).privateKey),
-      signErase: createTicketSigner(erase.privateKey, ERASE_KID),
+      sign: createTicketSigner({ key: (await pair()).privateKey, kid: API }),
+      signErase: createTicketSigner({ key: erase.privateKey, kid: ERASE }),
       now: () => NOW,
       fetch: async () => expect.unreachable(),
     });
     const ticket = await chat.forceResetTicket(LOCAL);
-    const body = await verifyEnvelope(new Map([["erase", erase.publicKey]]), String(ticket), "chat-server", NOW);
+    const body = await verifyEnvelope(new Map([[ERASE, erase.publicKey]]), String(ticket), "chat-server", NOW);
     expect(Object.keys(body).sort()).toEqual(["aud", "cmd", "exp", "jti", "kid", "localpart"]);
-    expect(body).toMatchObject({ kid: "erase", localpart: LOCAL, cmd: "force_reset" });
+    expect(body).toMatchObject({ kid: ERASE, localpart: LOCAL, cmd: "force_reset" });
     const { chat: keyless } = await server(() => expect.unreachable());
     expect(await keyless.forceResetTicket(LOCAL)).toBeNull();
   });
@@ -183,7 +182,7 @@ describe("createChatServer", () => {
     };
     const chat = createChatServer({
       origin: "http://synapse:8008",
-      sign: createTicketSigner((await pair()).privateKey),
+      sign: createTicketSigner({ key: (await pair()).privateKey, kid: API }),
       now: () => NOW,
       fetch: async (url, init) => {
         const path = new URL(String(url)).pathname;
@@ -209,7 +208,7 @@ describe("createChatServer", () => {
     const methods: string[] = [];
     const chat = createChatServer({
       origin: "http://synapse:8008",
-      sign: createTicketSigner((await pair()).privateKey),
+      sign: createTicketSigner({ key: (await pair()).privateKey, kid: API }),
       now: () => NOW,
       fetch: async (url, init) => {
         const path = new URL(String(url)).pathname;
@@ -237,7 +236,7 @@ describe("createChatServer", () => {
     let own = "";
     const chat = createChatServer({
       origin: "http://synapse:8008",
-      sign: createTicketSigner((await pair()).privateKey),
+      sign: createTicketSigner({ key: (await pair()).privateKey, kid: API }),
       now: () => NOW,
       fetch: async (url, init) => {
         const path = new URL(String(url)).pathname;
@@ -272,7 +271,7 @@ describe("createChatServer", () => {
     const written: unknown[] = [];
     const chat = createChatServer({
       origin: "http://synapse:8008",
-      sign: createTicketSigner((await pair()).privateKey),
+      sign: createTicketSigner({ key: (await pair()).privateKey, kid: API }),
       now: () => NOW,
       fetch: async (url, init) => {
         const path = new URL(String(url)).pathname;
@@ -304,7 +303,7 @@ describe("createChatServer", () => {
       const paths: string[] = [];
       const chat = createChatServer({
         origin: "http://synapse:8008",
-        sign: createTicketSigner((await pair()).privateKey),
+        sign: createTicketSigner({ key: (await pair()).privateKey, kid: API }),
         now: () => NOW,
         fetch: async (url) => {
           const path = new URL(String(url)).pathname;
@@ -328,8 +327,8 @@ describe("createChatServer", () => {
       Response.json({ media: [{ media_id: ID, key: `local_content/Ab/Cd/${ID.slice(4)}` }], deleted: [ID] });
     const chat = createChatServer({
       origin: "http://synapse:8008",
-      sign: createTicketSigner((await pair()).privateKey),
-      signErase: createTicketSigner(erase.privateKey, ERASE_KID),
+      sign: createTicketSigner({ key: (await pair()).privateKey, kid: API }),
+      signErase: createTicketSigner({ key: erase.privateKey, kid: ERASE }),
       now: () => NOW,
       fetch: async (url, init) => {
         sent.push({ path: new URL(String(url)).pathname, ticket: JSON.parse(String(init?.body)).ticket });
@@ -341,10 +340,10 @@ describe("createChatServer", () => {
     ]);
     expect(await chat.forgetMedia(LOCAL, [ID as MediaId])).toBe(true);
     expect(sent.map((s) => s.path)).toEqual(Array(2).fill("/_synapse/client/unset/media/delete"));
-    const keys = new Map([["erase", erase.publicKey]]);
+    const keys = new Map([[ERASE, erase.publicKey]]);
     const [listed, forgot] = await Promise.all(sent.map((s) => verifyEnvelope(keys, s.ticket, "chat-server", NOW)));
-    expect(listed).toMatchObject({ kid: "erase", localpart: LOCAL, cmd: "list_media", media: "*" });
-    expect(forgot).toMatchObject({ kid: "erase", localpart: LOCAL, cmd: "delete_media", media: ID });
+    expect(listed).toMatchObject({ kid: ERASE, localpart: LOCAL, cmd: "list_media", media: "*" });
+    expect(forgot).toMatchObject({ kid: ERASE, localpart: LOCAL, cmd: "delete_media", media: ID });
     // A key that is not the provider's form is no answer: the API never deletes a key Synapse made up.
     answer = () => Response.json({ media: [{ media_id: ID, key: "local_content/../../unset/x" }] });
     expect(await chat.listMedia(LOCAL, "all")).toBeNull();
@@ -365,7 +364,7 @@ describe("createChatServer", () => {
     const methods: string[] = [];
     const chat = createChatServer({
       origin: "http://synapse:8008",
-      sign: createTicketSigner((await pair()).privateKey),
+      sign: createTicketSigner({ key: (await pair()).privateKey, kid: API }),
       now: () => NOW,
       fetch: async (url, init) => {
         const path = new URL(String(url)).pathname;

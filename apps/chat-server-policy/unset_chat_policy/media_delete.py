@@ -10,7 +10,7 @@ from typing import Any
 
 from synapse.module_api import DirectServeJsonResource, ModuleApi, SynapseRequest, parse_json_object_from_request
 
-from unset_chat_policy.ticket_login import LOCALPART, Cursor, burn, ensure_table, public_key, read_token
+from unset_chat_policy.ticket_login import LOCALPART, Cursor, burn, ensure_table, public_keys, read_token
 
 # shortcut: our own media deletion until Synapse implements MSC3911 (linking media to events, https://github.com/matrix-org/matrix-spec-proposals/pull/3911); switch to it then.
 MEDIA_DELETE_PATH = "/_synapse/client/unset/media/delete"
@@ -83,7 +83,7 @@ class MediaDelete:
             raise ValueError("unset_chat_policy.MediaDelete takes exactly path and erase_public_key_path")
         self.api = api
         self.root: str = config["path"]
-        self.keys = {"erase": public_key(config["erase_public_key_path"])}
+        self.keys = public_keys("erase", config["erase_public_key_path"])
         self.table_ready = False
         api.register_web_resource(MEDIA_DELETE_PATH, MediaDeleteResource(self))
 

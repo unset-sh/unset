@@ -11,6 +11,8 @@ import { createStore } from "../src/store.ts";
 import { softPasskey } from "./authenticator.ts";
 import { startDoorDatabase } from "./postgres.ts";
 
+const API_KID = "api.0a1b2c3d";
+
 let db: Awaited<ReturnType<typeof startDoorDatabase>>;
 beforeAll(async () => {
   db = await startDoorDatabase();
@@ -43,7 +45,7 @@ function door() {
     serverName: "unset.cc",
     notifyUrl: "http://10.250.38.19:8090/_matrix/push/v1/notify",
     page: { html: "", files: new Map() },
-    apiKeys: new Map([["api", api.publicKey]]),
+    apiKeys: new Map([[API_KID, api.publicKey]]),
     ...store,
     chat,
     lookups: {
@@ -77,7 +79,7 @@ const post = (app: ReturnType<typeof door>["app"], path: string, body: unknown, 
     }),
   );
 const redeem = async (app: ReturnType<typeof door>["app"], browser?: string) => {
-  const ticket = await signEnvelope(api.privateKey, "api", {
+  const ticket = await signEnvelope(api.privateKey, API_KID, {
     aud: "chat-door",
     jti: crypto.randomUUID().replaceAll("-", ""),
     exp: Math.floor(Date.now() / 1000) + 60,
@@ -138,14 +140,14 @@ describe("the door's store", () => {
     expect(sessions.length).toBeGreaterThanOrEqual(2);
     const count = createCountDoor({
       keys: store.pushKeys,
-      apiKeys: new Map([["api", api.publicKey]]),
+      apiKeys: new Map([[API_KID, api.publicKey]]),
       browsers: store.browsers,
       passkeys: store.passkeys,
       chat,
       now: () => new Date(),
       log: createLogger({ service: "chat-door", commit: "0".repeat(40), env: "test", write: () => undefined }),
     });
-    const envelope = await signEnvelope(api.privateKey, "api", {
+    const envelope = await signEnvelope(api.privateKey, API_KID, {
       aud: "chat-door",
       jti: crypto.randomUUID().replaceAll("-", ""),
       exp: Math.floor(Date.now() / 1000) + 60,
@@ -182,14 +184,14 @@ describe("the door's store", () => {
     });
     const count = createCountDoor({
       keys: store.pushKeys,
-      apiKeys: new Map([["api", api.publicKey]]),
+      apiKeys: new Map([[API_KID, api.publicKey]]),
       browsers: store.browsers,
       passkeys: store.passkeys,
       chat,
       now: () => new Date(),
       log: createLogger({ service: "chat-door", commit: "0".repeat(40), env: "test", write: () => undefined }),
     });
-    const envelope = await signEnvelope(api.privateKey, "api", {
+    const envelope = await signEnvelope(api.privateKey, API_KID, {
       aud: "chat-door",
       jti: crypto.randomUUID().replaceAll("-", ""),
       exp: Math.floor(Date.now() / 1000) + 60,

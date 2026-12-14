@@ -1,10 +1,12 @@
-// The door's envelopes are the ones the homeserver and the API accept: kid door, their audience, exactly their fields.
+// The door's envelopes are the ones the homeserver and the API accept: role door, their audience, exactly their fields.
 import { expect, test } from "bun:test";
-import { verifyEnvelope } from "@unset-sh/chat-envelope";
-import { createLookups, createSignIn } from "./upstream.ts";
+import { generateKeyPairSync } from "node:crypto";
+import { DOOR_ROLE, verifyEnvelope, verifyKeys } from "@unset-sh/chat-envelope";
+import { createLookups, createSignIn, importSigningKey } from "./upstream.ts";
 
-const door = (await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"])) as CryptoKeyPair;
-const keys = new Map([["door", door.publicKey]]);
+const pair = generateKeyPairSync("ed25519");
+const signer = await importSigningKey(pair.privateKey.export({ type: "pkcs8", format: "pem" }).toString());
+const keys = await verifyKeys(DOOR_ROLE, [String(pair.publicKey.export({ format: "jwk" }).x)]);
 const USER = "a".repeat(24);
 const TICKET = "aGVhZGVy.Ym9keQ.c2lnbmF0dXJl";
 
@@ -23,7 +25,7 @@ test("a sign-in is Synapse's ticket login: the ticket inside the door's envelope
   const { sent, fetcher } = recorder(() =>
     Response.json({ access_token: "t", device_id: "ABCDEFGHIJ012345", expires_in_ms: 86_400_000 }),
   );
-  const server = createSignIn({ origin: "http://synapse:8008", key: door.privateKey, fetcher, now: () => now });
+  const server = createSignIn({ origin: "http://synapse:8008", key: signer, fetcher, now: () => now });
   expect(await server.logIn(TICKET, USER, "ABCDEFGHIJ012345")).toEqual({
     token: "t",
     expiresAt: "2026-12-03T12:00:00.000Z",
@@ -37,7 +39,7 @@ test("a sign-in is Synapse's ticket login: the ticket inside the door's envelope
   });
   const body = await verifyEnvelope(keys, sent[0]?.envelope ?? "", "chat-server", now);
   // The ticket, never a member the door names.
-  expect(body).toMatchObject({ kid: "door", ticket: TICKET });
+  expect(body).toMatchObject({ kid: signer.kid, ticket: TICKET });
   expect(Object.keys(body).sort()).toEqual(["aud", "exp", "jti", "kid", "ticket"]);
 
   await server.logOut("t");
@@ -49,12 +51,12 @@ test("archiving is the door's archive_vault envelope to the module; 409 is a con
   const now = new Date("2026-12-02T12:00:00Z");
   let status = 200;
   const { sent, fetcher } = recorder(() => Response.json({}, { status }));
-  const server = createSignIn({ origin: "http://synapse:8008", key: door.privateKey, fetcher, now: () => now });
+  const server = createSignIn({ origin: "http://synapse:8008", key: signer, fetcher, now: () => now });
   expect(await server.archive(USER)).toBe("archived");
   expect(sent[0]?.url).toBe("http://synapse:8008/_synapse/client/unset/archive-vault");
   const body = await verifyEnvelope(keys, sent[0]?.envelope ?? "", "chat-server", now);
   expect(Object.keys(body).sort()).toEqual(["aud", "cmd", "exp", "jti", "kid", "localpart"]);
-  expect(body).toMatchObject({ kid: "door", localpart: USER, cmd: "archive_vault" });
+  expect(body).toMatchObject({ kid: signer.kid, localpart: USER, cmd: "archive_vault" });
   status = 409;
   expect(await server.archive(USER)).toBe("conflict");
   status = 403;
@@ -66,7 +68,7 @@ test("an account is vaultless only when its key backup and default key both answ
   const answering = (status: (url: string) => number) =>
     createSignIn({
       origin: "http://synapse:8008",
-      key: door.privateKey,
+      key: signer,
       fetcher: ((url: URL, init: RequestInit) => {
         asked.push({ url: String(url), auth: new Headers(init.headers).get("authorization") });
         return Promise.resolve(new Response("{}", { status: status(String(url)) }));
@@ -86,7 +88,7 @@ test("an account is vaultless only when its key backup and default key both answ
   expect(await answering(() => 500).vaultless("t", userId)).toBe(false);
   const down = createSignIn({
     origin: "http://synapse:8008",
-    key: door.privateKey,
+    key: signer,
     fetcher: (() => Promise.reject(new Error("down"))) as unknown as typeof fetch,
   });
   expect(await down.vaultless("t", userId)).toBe(false);
@@ -94,7 +96,7 @@ test("an account is vaultless only when its key backup and default key both answ
 
 test("Synapse's 403 is a refusal; another device, any other answer or none is unavailable", async () => {
   const answering = (answer: () => Response) =>
-    createSignIn({ origin: "http://synapse:8008", key: door.privateKey, fetcher: recorder(answer).fetcher });
+    createSignIn({ origin: "http://synapse:8008", key: signer, fetcher: recorder(answer).fetcher });
   const forbidden = () => Response.json({ errcode: "M_USER_DEACTIVATED" }, { status: 403 });
   expect(await answering(forbidden).logIn(TICKET, USER, "ABCDEFGHIJ012345")).toBe("refused");
   const limited = () => Response.json({ errcode: "M_LIMIT_EXCEEDED" }, { status: 429 });
@@ -103,7 +105,7 @@ test("Synapse's 403 is a refusal; another device, any other answer or none is un
   expect(await answering(otherDevice).logIn(TICKET, USER, "ABCDEFGHIJ012345")).toBe("unavailable");
   const down = createSignIn({
     origin: "http://synapse:8008",
-    key: door.privateKey,
+    key: signer,
     fetcher: (() => Promise.reject(new Error("down"))) as unknown as typeof fetch,
   });
   expect(await down.logIn(TICKET, USER, "ABCDEFGHIJ012345")).toBe("unavailable");
@@ -112,17 +114,23 @@ test("Synapse's 403 is a refusal; another device, any other answer or none is un
 test("the API's lookups name the viewer and its session reference; 404 is no answer, anything else unavailable", async () => {
   let status = 200;
   const { sent, fetcher } = recorder(() => Response.json({ localpart: USER }, { status }));
-  const lookups = createLookups({ origin: "http://backend:8080", key: door.privateKey, fetcher });
+  const lookups = createLookups({ origin: "http://backend:8080", key: signer, fetcher });
   const viewer = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", sessionRef: "R".repeat(43) };
   const did = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
   expect(await lookups.contact(viewer, did)).toEqual({ value: USER });
   const body = await verifyEnvelope(keys, sent[0]?.envelope ?? "", "api", new Date());
-  expect(body).toMatchObject({ kid: "door", cmd: "contact", viewer: viewer.did, sessionRef: viewer.sessionRef, did });
+  expect(body).toMatchObject({
+    kid: signer.kid,
+    cmd: "contact",
+    viewer: viewer.did,
+    sessionRef: viewer.sessionRef,
+    did,
+  });
   expect(Object.keys(body).sort()).toEqual(["aud", "cmd", "did", "exp", "jti", "kid", "sessionRef", "viewer"]);
   expect(sent[0]?.url).toBe("http://backend:8080/chat-door/contacts");
   const friendly = createLookups({
     origin: "http://backend:8080",
-    key: door.privateKey,
+    key: signer,
     fetcher: recorder(() => Response.json({ localpart: USER, friend: true })).fetcher,
   });
   expect(await friendly.contact(viewer, did)).toEqual({ value: USER, friend: true });
@@ -133,7 +141,7 @@ test("the API's lookups name the viewer and its session reference; 404 is no ans
   const refusing = (code: string) =>
     createLookups({
       origin: "http://backend:8080",
-      key: door.privateKey,
+      key: signer,
       fetcher: recorder(() => Response.json({ code }, { status: 403 })).fetcher,
     });
   expect(await refusing("new_member_limit").contact(viewer, did)).toBe("limited");
@@ -141,7 +149,7 @@ test("the API's lookups name the viewer and its session reference; 404 is no ans
   expect(await refusing("new_member_limit").name(viewer, "abc")).toBe("unavailable");
   const newcomer = createLookups({
     origin: "http://backend:8080",
-    key: door.privateKey,
+    key: signer,
     fetcher: recorder(() => Response.json({ name: "New", newMember: true })).fetcher,
   });
   expect(await newcomer.name(viewer, "abc")).toEqual({ value: "New", newMember: true });
@@ -151,7 +159,7 @@ test("the API's lookups name the viewer and its session reference; 404 is no ans
   ] as const) {
     const reset = createLookups({
       origin: "http://backend:8080",
-      key: door.privateKey,
+      key: signer,
       fetcher: recorder(() => Response.json({ name: "Reset", official: false, keyResetAt })).fetcher,
     });
     expect(await reset.name(viewer, "abc")).toEqual({ value: "Reset", ...(kept ? { keyResetAt } : {}) });
@@ -200,7 +208,7 @@ test("the key copy asks name the viewer and what to do; the file rides beside th
   const status = { available: true, writable: false, savedAt: null, keyCount: 12 };
   let answer: () => Response = () => Response.json(status);
   const { sent, fetcher } = recorder(() => answer());
-  const lookups = createLookups({ origin: "https://api.internal", key: door.privateKey, fetcher });
+  const lookups = createLookups({ origin: "https://api.internal", key: signer, fetcher });
   const viewer = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", sessionRef: "R".repeat(43) };
   expect(await lookups.spaceCopyStatus(viewer)).toEqual(status);
   answer = () => Response.json({ saved: true });

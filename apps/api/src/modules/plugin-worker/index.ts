@@ -50,7 +50,7 @@ export function pluginWorkerRoutes({ sessions, authorizer, pluginWorker, log }: 
         detail: {
           summary: "Opens a plugin worker session",
           description:
-            "The envelope is signed by the worker's key (kid `plugin-worker`, audience `plugin-worker-session`), lives " +
+            "The envelope is signed by the worker's key (role `plugin-worker`, audience `plugin-worker-session`), lives " +
             "at most 60 seconds, is accepted once by its `jti`, and holds exactly `aud`, `jti` and `exp`. The answer is " +
             "an opaque token for `Authorization: Bearer` on the other plugin worker routes, living until `expiresAt` " +
             "(10 minutes). A refused envelope is `worker_refused`; the token store not answering is " +

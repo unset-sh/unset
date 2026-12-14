@@ -4,10 +4,12 @@
 import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { timingSafeEqual } from "node:crypto";
 import {
+  API_ROLE,
   DID,
   EnvelopeError,
   type KeyMap,
   LOCALPART,
+  roleOf,
   type Ticket,
   TICKET_AUDIENCE,
   VALUE_43,
@@ -15,7 +17,6 @@ import {
 } from "@unset-sh/chat-envelope";
 import { type PasskeyPorts, REGISTER_S, verifySignIn } from "./passkey.ts";
 
-const API_KID = "api";
 const DEVICE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 /** door.browser.session_id's CHECK wants 26 characters of Crockford's base 32, so the renew token is drawn in that form. */
 const SIGN_IN_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -281,7 +282,7 @@ export async function readApiCommand(
   }
   const names = Object.keys(forms);
   if (
-    body.kid !== API_KID ||
+    roleOf(body.kid) !== API_ROLE ||
     body.cmd !== cmd ||
     Object.keys(body).sort().join() !== ["aud", "cmd", "exp", "jti", "kid", ...names].sort().join()
   ) {

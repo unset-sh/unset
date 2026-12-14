@@ -7,7 +7,7 @@ import { parseDoorAsk } from "./door-ask.ts";
 const VIEWER = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const REF = "R".repeat(43);
 const LOCAL = "a".repeat(24) as Localpart;
-const base = { aud: "api", exp: 1, jti: "j".repeat(22), kid: "door", sessionRef: REF, viewer: VIEWER };
+const base = { aud: "api", exp: 1, jti: "j".repeat(22), kid: "door.0a1b2c3d", sessionRef: REF, viewer: VIEWER };
 
 describe("parseDoorAsk", () => {
   test("each command reads its one field", () => {
@@ -38,7 +38,8 @@ describe("parseDoorAsk", () => {
 
   test("another signer, another command, or a missing or extra field is refused", () => {
     const ask = { ...base, cmd: "name", localpart: LOCAL };
-    expect(parseDoorAsk({ ...ask, kid: "api" }, "name")).toBeNull();
+    expect(parseDoorAsk({ ...ask, kid: "api.0a1b2c3d" }, "name")).toBeNull();
+    expect(parseDoorAsk({ ...ask, kid: "door" }, "name")).toBeNull();
     expect(parseDoorAsk(ask, "block")).toBeNull();
     const { localpart: _, ...missing } = ask;
     expect(parseDoorAsk(missing, "name")).toBeNull();

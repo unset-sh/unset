@@ -176,7 +176,7 @@ request before the member opens chat. A member from before that gets the row fro
 ticket. Lock, unlock and erase follow the unset.sh account: a locked or deleted account gets no ticket, so no new
 sign-in, and its devices are ended through the homeserver's client API.
 
-The chat door on unset.cc has no unset.sh session, so it asks the API with an envelope signed by its own key (kid
+The chat door on unset.cc has no unset.sh session, so it asks the API with an envelope signed by its own key (role
 `door`, audience `api`, `adapters/chat-server`). The envelope names the viewer, the member its browser signed in as,
 the reference of the unset.sh session that signed it in (the ticket's `sessionRef`), and what it asks about. Once the
 envelope verifies, its `jti` is accepted once, and that reference is one of the viewer's live unset.sh sessions, the API

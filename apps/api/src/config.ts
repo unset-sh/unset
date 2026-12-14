@@ -2,7 +2,7 @@
 // LISTEN_PORT) and those of each dependency it builds. A missing or invalid key refuses boot (exit 78). Secrets come
 // only from `<KEY>_FILE` files, which the operator places.
 import { authSecretsFile } from "./adapters/auth/secrets.ts";
-import { ed25519KeyFile, requiredEd25519KeyFile } from "./adapters/chat-server/index.ts";
+import { ed25519KeyFile, rawPublicKeys, requiredEd25519KeyFile } from "./adapters/chat-server/index.ts";
 import { LOCAL_PLC_ORIGIN } from "./adapters/egress/index.ts";
 import { openFgaFields } from "./adapters/openfga/index.ts";
 import { poolFields, postgresFields } from "./adapters/postgres/config.ts";
@@ -227,12 +227,15 @@ const chatFields = {
   CHAT_SERVER_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), chatHolds),
   CHAT_TICKET_SIGNING_KEY: withRule(ed25519KeyFile(), chatHolds),
   /**
-   * The erase key (kid `erase`), whose public half Synapse holds as chat_erase_public_key: it signs only the deactivation
+   * The erase key (role `erase`), whose public half Synapse holds as chat_erase_public_key: it signs only the deactivation
    * that deletes a member's chat account. Unset, account deletion stops for a member who has chat.
    */
   CHAT_ERASE_SIGNING_KEY: ed25519KeyFile(),
-  /** The door's raw Ed25519 public key, base64url (key id `door`): it signs the lookups and Log outs it asks. */
-  CHAT_DOOR_PUBLIC_KEY: withRule(rawPublicKey, chatHolds),
+  /**
+   * The door's raw Ed25519 public key, base64url (role `door`): it signs the lookups and Log outs it asks. Two,
+   * comma-separated, while the door's signing key is replaced.
+   */
+  CHAT_DOOR_PUBLIC_KEY: withRule(rawPublicKeys(), chatHolds),
   /**
    * The chat page's public origin (https://unset.cc), the only origin a chat unlock with an unset.sh passkey may be
    * made at (adapters/auth/chat-unlock.ts). Unset, chat unlocks only with its own chat passkeys.
@@ -335,10 +338,10 @@ export const backendConfig = defineEntrypointConfig("backend", {
   PLUGIN_DATA_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginDataHolds),
   PLUGIN_PACKAGES: list(str({ pattern: /^[0-9a-f]{64}$/ }), { default: [] }),
   /**
-   * The plugin worker's raw Ed25519 public key, base64url (key id `plugin-worker`): it signs the envelope that opens its
-   * session (modules/plugin-worker). Unset, or without Valkey or plugins, the worker's routes answer `plugin_worker_off`.
+   * The plugin worker's raw Ed25519 public key, base64url (role `plugin-worker`): it signs the envelope that opens its
+   * session (modules/plugin-worker); two, comma-separated, while its signing key is replaced. Unset, or without Valkey or plugins, the worker's routes answer `plugin_worker_off`.
    */
-  PLUGIN_WORKER_PUBLIC_KEY: rawPublicKey,
+  PLUGIN_WORKER_PUBLIC_KEY: rawPublicKeys(),
   /** The plugin runner's calls to Core (server/serve.ts `servePluginCalls`), when plugins are configured. */
   PLUGIN_CALLS_PORT: int({ min: 1024, max: 65535, default: 8082 }),
   /**

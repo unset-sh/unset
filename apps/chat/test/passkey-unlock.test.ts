@@ -15,7 +15,7 @@ import { startDoorDatabase, testSealer } from "../../chat-door/test/postgres.ts"
 import { createDoor, createLogger, STATE_COOKIE } from "../../chat-door/src/routes.ts";
 import { createStore } from "../../chat-door/src/store.ts";
 import { createSignIn } from "../../chat-door/src/upstream.ts";
-import { DOOR_KEY, newLocalpart, signInTicket } from "../../chat-server-policy/test/ticket.ts";
+import { API_KEY, DOOR_KEY, newLocalpart, signInTicket } from "../../chat-server-policy/test/ticket.ts";
 import type { ChatState } from "../src/core/chat.ts";
 import {
   claimSetup,
@@ -81,7 +81,10 @@ const door = createDoor({
   notifyUrl: "http://10.250.38.19:8090/_matrix/push/v1/notify",
   page: { html: "", files: new Map() },
   apiKeys: new Map([
-    ["api", await crypto.subtle.importKey("raw", Buffer.from(API_PUBLIC, "base64url"), "Ed25519", false, ["verify"])],
+    [
+      API_KEY.kid,
+      await crypto.subtle.importKey("raw", Buffer.from(API_PUBLIC, "base64url"), "Ed25519", false, ["verify"]),
+    ],
   ]),
   ...store,
   chat: { ...createSignIn({ origin: SYNAPSE, key: DOOR_KEY }), endDevice: () => Promise.resolve(true) },

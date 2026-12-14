@@ -13,9 +13,9 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
 
 ## Local rules
 
-- A ticket is the API's (kid `api`, audience `chat-door`): the door checks it, compares its `state` with the one-time
+- A ticket is the API's (role `api`, audience `chat-door`): the door checks it, compares its `state` with the one-time
   value cookie, and records its jti before anything acts. Then it forwards that same ticket to Synapse's `/login`
-  (`org.unset.door`, `session: "login"`, which keeps a door envelope out of every UIA) inside its own envelope (kid
+  (`org.unset.door`, `session: "login"`, which keeps a door envelope out of every UIA) inside its own envelope (role
   `door`, audience `chat-server`, exactly `ticket`), with the device id it chose; Synapse checks both, burns the ticket again and takes the member from it. The door also signs the
   `contact`, `name` and `end_device` asks for the API (naming the row's member and the ticket's `sessionRef`, which
   the API checks is one of that member's live unset.sh sessions for the lookups).
@@ -64,7 +64,7 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
   `frame-ancestors 'none'` and `X-Frame-Options: DENY`.
 - The count routes (`POST /_matrix/push/v1/notify`, and the API's `POST /count`) and the API's `POST /sessions/end` are
   on the count listener only, at `COUNT_HOST`, which Synapse's pusher whitelist names (10.250.38.19 on network `chat`).
-  `/sessions/end` takes the API's `end_sessions` envelope (kid `api`, audience `chat-door`, exactly `cmd` and
+  `/sessions/end` takes the API's `end_sessions` envelope (role `api`, audience `chat-door`, exactly `cmd` and
   `sessionRef`), burns its jti, and ends every row that unset.sh session signed in as Log out does.
   `/count` takes the API's `count` envelope the same way (exactly `cmd` and `did`), without a burn: see `src/count.ts`.
   `/accounts/erase` takes the API's `erase` envelope (exactly `cmd` and `localpart`), burns its jti, and deletes every

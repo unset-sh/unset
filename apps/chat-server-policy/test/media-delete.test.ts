@@ -8,8 +8,8 @@ const SYNAPSE = process.env.SYNAPSE_URL ?? "";
 if (SYNAPSE === "")
   throw new Error("media-delete.test.ts needs Synapse: set SYNAPSE_URL (root compose.yaml, profile chat)");
 
-const mediaTicket = (localpart: string, cmd: string, media: string, key = ERASE_KEY, kid = "erase") =>
-  signEnvelope(key, kid, {
+const mediaTicket = (localpart: string, cmd: string, media: string, key = ERASE_KEY, kid = ERASE_KEY.kid) =>
+  signEnvelope(key.key, kid, {
     aud: "chat-server",
     jti: Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url"),
     exp: Math.floor(Date.now() / 1000) + 60,
@@ -91,9 +91,9 @@ test("anything but the erase key's media ticket, used once, is refused", async (
   expect((await ask({ ticket })).status).toBe(200);
   for (const body of [
     { ticket },
-    { ticket: await mediaTicket(a.localpart, "list_media", media, API_KEY, "api") },
-    { ticket: await mediaTicket(a.localpart, "list_media", media, DOOR_KEY, "door") },
-    { ticket: await mediaTicket(a.localpart, "list_media", media, API_KEY, "erase") },
+    { ticket: await mediaTicket(a.localpart, "list_media", media, API_KEY, API_KEY.kid) },
+    { ticket: await mediaTicket(a.localpart, "list_media", media, DOOR_KEY, DOOR_KEY.kid) },
+    { ticket: await mediaTicket(a.localpart, "list_media", media, API_KEY, ERASE_KEY.kid) },
     { ticket: await eraseTicket(a.localpart) },
     { ticket: await mediaTicket(a.localpart, "delete_media", "*") },
     { ticket: await mediaTicket(a.localpart, "drop_media", media) },

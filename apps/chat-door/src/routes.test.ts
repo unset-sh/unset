@@ -13,6 +13,8 @@ import type { SetupClaims } from "./domain/setup.ts";
 import { pageCsp } from "./page.ts";
 import { BROWSER_COOKIE, createDoor, createLogger, type Lookups, STATE_COOKIE } from "./routes.ts";
 
+const API_KID = "api.0a1b2c3d";
+
 const ORIGIN = "https://unset.cc";
 const WEB = "https://unset.sh";
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -281,7 +283,7 @@ beforeEach(() => {
     serverName: "unset.cc",
     notifyUrl: "http://10.250.38.19:8090/_matrix/push/v1/notify",
     page: { html: "<!doctype html><title>chat</title>", files: new Map() },
-    apiKeys: new Map([["api", api.publicKey]]),
+    apiKeys: new Map([[API_KID, api.publicKey]]),
     ...world.ports,
     rp: { origin: ORIGIN, rpId: "unset.cc" },
     random: (bytes) => new Uint8Array(bytes).fill(++n),
@@ -293,7 +295,7 @@ beforeEach(() => {
 const countDoor = () =>
   createCountDoor({
     keys: world.ports.pushKeys,
-    apiKeys: new Map([["api", api.publicKey]]),
+    apiKeys: new Map([[API_KID, api.publicKey]]),
     browsers: world.ports.browsers,
     passkeys: world.ports.passkeys,
     chat: world.ports.chat,
@@ -301,7 +303,7 @@ const countDoor = () =>
     log: silent,
   });
 const endSessions = (claims: Record<string, string | number> = {}) =>
-  signEnvelope(api.privateKey, "api", {
+  signEnvelope(api.privateKey, API_KID, {
     aud: "chat-door",
     jti: crypto.randomUUID().replaceAll("-", ""),
     exp: NOW / 1000 + 60,
@@ -331,7 +333,7 @@ const postEnd = (envelope: string | Promise<string>, door?: { handle(r: Request)
   postCount("/sessions/end", envelope, door);
 /** The API's `count` for a DID (apps/api adapters/chat-door createChatCount). */
 const countFor = (claims: Record<string, string | number> = {}) =>
-  signEnvelope(api.privateKey, "api", {
+  signEnvelope(api.privateKey, API_KID, {
     aud: "chat-door",
     jti: crypto.randomUUID().replaceAll("-", ""),
     exp: NOW / 1000 + 60,
@@ -341,7 +343,7 @@ const countFor = (claims: Record<string, string | number> = {}) =>
   });
 
 const ticket = (claims: Record<string, string | number> = {}) =>
-  signEnvelope(api.privateKey, "api", {
+  signEnvelope(api.privateKey, API_KID, {
     aud: "chat-door",
     jti: crypto.randomUUID().replaceAll("-", ""),
     exp: NOW / 1000 + 60,
@@ -1057,7 +1059,7 @@ describe("POST /count on the count listener", () => {
       countFor({ did: "did:example:x" }),
       countFor({ sessionRef: SESSION_REF }),
       countFor({ aud: "api" }),
-      signEnvelope(other.privateKey, "api", {
+      signEnvelope(other.privateKey, API_KID, {
         aud: "chat-door",
         jti: "j".repeat(32),
         exp: NOW / 1000 + 60,
@@ -1114,7 +1116,7 @@ describe("POST /sessions/end on the count listener", () => {
       await postEnd(endSessions({ exp: NOW / 1000 - 1 })),
       await postEnd(endSessions({ aud: "chat-server" })),
       await postEnd(
-        signEnvelope(other.privateKey, "api", {
+        signEnvelope(other.privateKey, API_KID, {
           aud: "chat-door",
           jti: "j".repeat(32),
           exp: NOW / 1000 + 60,
@@ -1133,7 +1135,7 @@ describe("POST /sessions/end on the count listener", () => {
 
 describe("POST /accounts/erase on the count listener", () => {
   const erase = (claims: Record<string, string | number> = {}) =>
-    signEnvelope(api.privateKey, "api", {
+    signEnvelope(api.privateKey, API_KID, {
       aud: "chat-door",
       jti: crypto.randomUUID().replaceAll("-", ""),
       exp: NOW / 1000 + 60,
@@ -1175,7 +1177,7 @@ describe("POST /accounts/erase on the count listener", () => {
 
 describe("a member's chat passkeys for the API, on the count listener", () => {
   const command = (claims: Record<string, string | number>) =>
-    signEnvelope(api.privateKey, "api", {
+    signEnvelope(api.privateKey, API_KID, {
       aud: "chat-door",
       jti: crypto.randomUUID().replaceAll("-", ""),
       exp: NOW / 1000 + 60,

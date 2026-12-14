@@ -2,7 +2,7 @@
 // createChatAccountLifecycle), black-box against Synapse from the root compose.yaml's `chat` profile, with
 // SYNAPSE_URL: only the client API, the API's own server ticket and its erase ticket, no admin.
 import { describe, expect, test } from "bun:test";
-import { createChatServer, createTicketSigner, ERASE_KID } from "../../api/src/adapters/chat-server/index.ts";
+import { createChatServer, createTicketSigner } from "../../api/src/adapters/chat-server/index.ts";
 import {
   type ChatAccount,
   type ChatAccountStore,
@@ -23,7 +23,7 @@ const chatServer = createChatServer({
   origin: SYNAPSE,
   fetch,
   sign: createTicketSigner(API_KEY),
-  signErase: createTicketSigner(ERASE_KEY, ERASE_KID),
+  signErase: createTicketSigner(ERASE_KEY),
 });
 const server = {
   ...chatServer,

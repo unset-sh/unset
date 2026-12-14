@@ -2,6 +2,7 @@
 // It holds no secret shared with the API (decision 9): its own signing key opens a short-lived session token
 // (adapters/plugin-worker), its own client certificate reaches the API's internal listener, and the queue Valkey is
 // the one store it touches. Its configuration (pluginWorkerConfig) holds nothing else.
+import { WORKER_ROLE } from "@unset-sh/chat-envelope";
 import { bootOrExit, heartbeat, onProcessEvents, probeAnswer } from "@unset-sh/server-kit";
 import { pluginWorkerConfig } from "./config.ts";
 import { importSigningKey } from "./adapters/chat-server/index.ts";
@@ -15,7 +16,7 @@ const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_C
 const { API_TLS_CERT: cert, API_TLS_KEY: tlsKey, API_CA: ca } = config;
 const api = createWorkerApiClient({
   origin: new URL(config.API_INTERNAL_URL).origin,
-  key: await importSigningKey(config.PLUGIN_WORKER_SIGNING_KEY),
+  key: await importSigningKey(WORKER_ROLE, config.PLUGIN_WORKER_SIGNING_KEY),
   log,
   ...(cert && tlsKey && ca ? { tls: { cert: cert.reveal(), key: tlsKey.reveal(), ca: ca.reveal() } } : {}),
 });

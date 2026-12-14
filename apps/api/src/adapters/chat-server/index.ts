@@ -1,11 +1,23 @@
 // The API's side of the chat envelopes (packages/chat-envelope) and of the chat homeserver: the Ed25519 keys it signs
 // with, the door's lookups it verifies, and what it does to a member's Matrix account through Synapse's client API
-// (see docs/adapters.md, "Chat homeserver"). It signs in with its own server ticket (kid `api`); the separate erase
-// key (kid `erase`) is accepted only to deactivate an account and to list and delete that member's uploads. Nothing
+// (see docs/adapters.md, "Chat homeserver"). It signs in with its own server ticket (role `api`); the separate erase
+// key (role `erase`) is accepted only to deactivate an account and to list and delete that member's uploads. Nothing
 // here logs a localpart, DID or token.
 import { createPrivateKey } from "node:crypto";
-import { type EnvelopeBody, EnvelopeError, type KeyMap, signEnvelope, verifyEnvelope } from "@unset-sh/chat-envelope";
-import { type Field, Secret } from "@unset-sh/server-kit";
+import {
+  DOOR_ROLE,
+  type EnvelopeBody,
+  EnvelopeError,
+  type KeyMap,
+  MAX_KEYS_PER_ROLE,
+  type Role,
+  type SigningKey,
+  signEnvelope,
+  signingKey,
+  verifyEnvelope,
+  verifyKeys,
+} from "@unset-sh/chat-envelope";
+import { type Field, list, Secret, str } from "@unset-sh/server-kit";
 import {
   ARCHIVE_TYPE,
   type ChatServer,
@@ -18,10 +30,6 @@ import {
 import { type BurnJti, DOOR_ASK_AUDIENCE, parseDoorAsk, type ReadDoorAsk } from "../../domains/chat/door-ask.ts";
 import type { Fetch } from "../egress/index.ts";
 
-/** The key id the door and the homeserver know the API's ticket key by. */
-export const API_KID = "api";
-/** The key id of the API's erase key, which only deletes a chat account. */
-export const ERASE_KID = "erase";
 const SERVER_AUDIENCE = "chat-server";
 const LIFETIME_S = 60;
 
@@ -46,19 +54,27 @@ export const requiredEd25519KeyFile = (): Field<Secret> => ({
   parse: (raw) => (isEd25519(raw) ? new Secret(raw) : undefined),
 });
 
-/** The WebCrypto signing key for a PEM `ed25519KeyFile` accepted. Not extractable. */
-export const importSigningKey = (pem: Secret): Promise<CryptoKey> =>
-  crypto.subtle.importKey(
-    "pkcs8",
-    createPrivateKey(pem.reveal()).export({ type: "pkcs8", format: "der" }),
-    "Ed25519",
-    false,
-    ["sign"],
-  );
+/** One role's public keys, raw base64url, comma-separated: the current one, and the next or the last while they swap. */
+export const rawPublicKeys = (): Field<readonly string[] | undefined> => {
+  const field = list(str({ pattern: /[A-Za-z0-9_-]{43}/ }));
+  return {
+    ...field,
+    allowed: `one or ${MAX_KEYS_PER_ROLE} raw Ed25519 public keys, base64url, comma-separated`,
+    parse: (raw) => {
+      const keys = field.parse(raw);
+      return keys !== undefined && keys.length <= MAX_KEYS_PER_ROLE ? keys : undefined;
+    },
+    optional: true,
+  };
+};
 
-/** Signs with the ticket key, kid `api`: a sign-in ticket, `end_sessions` or `count` for the door, a server ticket. */
+/** The WebCrypto signing key for a PEM `ed25519KeyFile` accepted, as `role`, with its kid. Not extractable. */
+export const importSigningKey = (role: Role, pem: Secret): Promise<SigningKey> => signingKey(role, pem.reveal());
+
+/** Signs with `signer`: the ticket key (role `api`) for a sign-in ticket, `end_sessions` or `count` for the door and a
+ * server ticket, or the erase key (role `erase`). */
 export const createTicketSigner =
-  (key: CryptoKey, kid: string = API_KID) =>
+  ({ key, kid }: SigningKey) =>
   (body: EnvelopeBody): Promise<string> =>
     signEnvelope(key, kid, body);
 
@@ -272,11 +288,8 @@ export function createChatServer(options: {
   };
 }
 
-/** The door's raw Ed25519 public key (CHAT_DOOR_PUBLIC_KEY), as the key map its envelopes are checked with. */
-export const doorKeys = async (raw: string): Promise<KeyMap> =>
-  new Map([
-    ["door", await crypto.subtle.importKey("raw", Buffer.from(raw, "base64url"), "Ed25519", false, ["verify"])],
-  ]);
+/** The door's raw Ed25519 public keys (CHAT_DOOR_PUBLIC_KEY), as the key map its envelopes are checked with. */
+export const doorKeys = (raw: readonly string[]): Promise<KeyMap> => verifyKeys(DOOR_ROLE, raw);
 
 /** The door's lookups: signature, audience, time and fields first, then the jti, burnt only for a well-formed ask. */
 export function createDoorAskReader(options: {

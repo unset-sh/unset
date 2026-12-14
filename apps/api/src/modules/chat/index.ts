@@ -205,7 +205,7 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report, trust }:
         detail: {
           summary: "A member's chat localpart, asked by the chat door for the member its browser signed in as",
           description:
-            "The envelope is signed by the door's key (kid `door`, audience `api`), lives at most 60 seconds and is " +
+            "The envelope is signed by the door's key (role `door`, audience `api`), lives at most 60 seconds and is " +
             "accepted once; its fields are exactly `cmd: contact`, `viewer`, `sessionRef` and `did`, and " +
             "`sessionRef` must be the ticket reference of one of `viewer`'s live unset.sh sessions. The answer is the one " +
             "`GET /users/:actor/chat-contact` gives `viewer`, the same 404 included. When `viewer` and the member each hold " +

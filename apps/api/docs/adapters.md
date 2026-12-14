@@ -59,11 +59,11 @@ name this host as its authorization server.
 
 ## Chat homeserver (`adapters/chat-server`)
 
-The API signs in to the homeserver with its own server ticket (kid `api`, audience `chat-server`, exactly `localpart`),
+The API signs in to the homeserver with its own server ticket (role `api`, audience `chat-server`, exactly `localpart`),
 which the policy module (`apps/chat-server-policy` `ticket_login.py`) trades at `/_synapse/client/unset/server-login`
 for an `m.login.token`. That sign-in passes no user-interactive auth, so this key cannot reset a member's cross-signing.
 
-Deleting an account is the one request behind that auth. It passes only with the separate erase key (kid `erase`), which
+Deleting an account is the one request behind that auth. It passes only with the separate erase key (role `erase`), which
 the module accepts for `/account/deactivate` and, in its own ticket form, for listing and deleting the member's uploads
 (`media_delete.py`, `/_synapse/client/unset/media/delete`).
 

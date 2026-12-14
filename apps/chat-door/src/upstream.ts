@@ -1,12 +1,10 @@
-// The door's two internal callers, signing with its Ed25519 key (kid `door`): Synapse (ticket login, `/logout`, vault
+// The door's two internal callers, signing with its Ed25519 key (role `door`): Synapse (ticket login, `/logout`, vault
 // checks) and the API (lookups and device ends). Both are fixed internal origins, each call capped at 5 s; nothing
 // identifying is logged. See docs/design.md.
-import { createPrivateKey } from "node:crypto";
-import { type EnvelopeBody, signEnvelope } from "@unset-sh/chat-envelope";
+import { DOOR_ROLE, type EnvelopeBody, type SigningKey, signEnvelope, signingKey } from "@unset-sh/chat-envelope";
 import type { ChatServer, Minted } from "./domain/browser.ts";
 import type { Lookup, Lookups, SafetyOutcome } from "./routes.ts";
 
-const KID = "door";
 const LIFETIME_S = 60;
 const TIMEOUT_MS = 5_000;
 /** A key copy goes to or comes from the member's own PDS, up to 5 MiB: the API gives that call 30 s. */
@@ -15,17 +13,14 @@ const SPACE_COPY_TIMEOUT_MS = 45_000;
 export type Tls = { readonly cert: string; readonly key: string; readonly ca: string };
 type Caller = {
   readonly origin: string;
-  readonly key: CryptoKey;
+  readonly key: SigningKey;
   readonly tls?: Tls;
   readonly now?: () => Date;
   readonly fetcher?: typeof fetch;
 };
 
-/** The WebCrypto signing key for a PKCS #8 PEM Ed25519 private key (`openssl genpkey -algorithm ed25519`). */
-export const importSigningKey = (pem: string): Promise<CryptoKey> =>
-  crypto.subtle.importKey("pkcs8", createPrivateKey(pem).export({ type: "pkcs8", format: "der" }), "Ed25519", false, [
-    "sign",
-  ]);
+/** The door's signing key from its PKCS #8 PEM Ed25519 private key (`openssl genpkey -algorithm ed25519`). */
+export const importSigningKey = (pem: string): Promise<SigningKey> => signingKey(DOOR_ROLE, pem);
 
 /** A freshly signed envelope for `aud` with `fields`. */
 function sealer(options: Caller, aud: string) {
@@ -37,7 +32,7 @@ function sealer(options: Caller, aud: string) {
       exp: Math.floor(now().getTime() / 1000) + LIFETIME_S,
       ...fields,
     };
-    return signEnvelope(options.key, KID, body);
+    return signEnvelope(options.key.key, options.key.kid, body);
   };
 }
 
