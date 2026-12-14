@@ -205,7 +205,7 @@ hour cutoff (`uv --exclude-newer`, or `bun install --minimum-release-age=259200`
 
 Use each affected folder's completion checks. Root `bun run check` covers format, lint, boundaries, unused files, exports and dependencies (Knip, `knip.jsonc`; `bun run unused`),
 dependency advisories, workspace checks and tests. `bun run check:agents` covers organisation-kit integrity, recorded agent-asset
-hashes, MCP client export drift and the tests in `scripts/agents/`; CI runs it as the advisory `agents` job when agent files change. Format with
+hashes, MCP client export drift and the tests in `scripts/agents/`; CI runs it in its own advisory workflow, `.github/workflows/agents.yml`, when agent files change. Format with
 `bun run format`; a script named `fmt` would shadow Bun's command. Brand retains its own formatting/check
 ownership.
 
