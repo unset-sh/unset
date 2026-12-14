@@ -242,6 +242,7 @@ beforeAll(async () => {
     log,
   });
   const sessions = createSessions(auth, {
+    serializeErasure: (did, work) => erasedMembers.serialize(did, work),
     askEmail: async (did) => {
       emailAsks += 1;
       // A dead grant: pdsCall deletes the token set, which ends every session on it (migration 0006).
@@ -1365,6 +1366,29 @@ describe("deleting the account", () => {
       await admin(`SELECT kind, since < now() - interval '1 hour' FROM app.erasure_pending WHERE did = '${DID_C}'`),
     ).toBe("abandoned|t");
     await signIn(DID_C);
+    expect(await pendingRow(DID_C)).toBe("0");
+    await signOutEverywhere(DID_C);
+  });
+
+  test("agreeing to the terms waits for a retry holding the erasure lock, and then keeps the account", async () => {
+    const token = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await admin(`
+      UPDATE auth."user" SET "createdAt" = now() - interval '31 days', "legalAcceptedAt" = NULL WHERE id = '${userId}';
+      UPDATE auth.account SET "updatedAt" = now() - interval '31 days' WHERE "userId" = '${userId}';
+      INSERT INTO app.erasure_pending (did, since, next_at, kind) VALUES ('${DID_C}', now() - interval '2 hours', now() - interval '1 hour', 'abandoned');`);
+    let agreed: Promise<Response> | undefined;
+    await erasedMembers.serialize(DID_C as Did, async () => {
+      agreed = call("PUT", "/me/legal", {
+        headers: bearer(token),
+        body: { terms: "2026-12-01", privacy: "2026-12-01" },
+      });
+      await Bun.sleep(200);
+      expect(await admin(`SELECT "legalAcceptedAt" IS NULL FROM auth."user" WHERE id = '${userId}'`)).toBe("t");
+    });
+    expect((await agreed)?.status).toBe(204);
+    expect(await retryErasures()).toBe(0);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("1");
     expect(await pendingRow(DID_C)).toBe("0");
     await signOutEverywhere(DID_C);
   });
