@@ -131,6 +131,20 @@ describe("/me/notification-settings", () => {
     expect((await unread.api.handle(patch([{ source: "communities", show: false }]))).status).toBe(200);
   });
 
+  test("a community whose DID no settings entry can name gets no row of its own", async () => {
+    const web = { did: "did:web:groups.example.com" as Did, handle: "web.example.com" };
+    const body = (await (
+      await app(null, { communities: [RIDERS, web] }).api.handle(new Request("http://backend/me/notification-settings"))
+    ).json()) as { data: { source: string }[] };
+    expect(body.data.map((s) => s.source)).toEqual([
+      "security",
+      "people",
+      "communities",
+      `community:${GROUP}`,
+      "plugin:hello",
+    ]);
+  });
+
   test("security cannot be turned off", async () => {
     const { api, stored } = app(null);
     const response = await api.handle(patch([{ source: "security", show: false }]));

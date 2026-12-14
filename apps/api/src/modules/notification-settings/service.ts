@@ -7,6 +7,7 @@ import {
   choiceFor,
   communitySource,
   LOCKED,
+  parseSource,
   type NotificationSettings,
   pluginSource,
   type Settings,
@@ -23,7 +24,11 @@ export function createNotificationSettingsService(
   notifying: (did: Did) => Promise<readonly NotifyingPlugin[]>,
   communitiesOf: (did: Did) => Promise<readonly MemberCommunity[] | null>,
 ): NotificationSettingsPort {
-  const communitiesFor = (did: Did) => communitiesOf(did).catch(() => null);
+  /** Only communities a settings entry can name: a group DID outside the source pattern has no row of its own. */
+  const communitiesFor = async (did: Did) => {
+    const listed = await communitiesOf(did).catch(() => null);
+    return listed?.filter((community) => parseSource(communitySource(community.did)) !== null) ?? null;
+  };
   const viewsOf = (
     stored: Settings,
     plugins: readonly NotifyingPlugin[],

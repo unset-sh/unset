@@ -349,9 +349,9 @@ describe("a member's dealings with groups", () => {
     const { port, asked } = membership((_method, call) =>
       call.query.get("cursor") === null
         ? Response.json({ records: [record(ME, "2026-12-01T00:00:00.000Z"), record(ASKER, "soon")], cursor: "next" })
-        : Response.json({
-            records: [record(ASKER, "2026-12-02T00:00:00.000Z"), record(ASKER, "2026-12-03T00:00:00.000Z", ME)],
-          }),
+        : call.query.get("cursor") === "next"
+          ? Response.json({ records: [record(ASKER, "2026-12-02T00:00:00Z")], cursor: "last" })
+          : Response.json({ records: [record(ASKER, "2026-12-03T00:00:00.000Z", ME)] }),
     );
     expect(await port.joined(ME, GROUP)).toEqual({
       ok: true,
@@ -361,6 +361,7 @@ describe("a member's dealings with groups", () => {
       ],
     });
     expect(asked.map((call) => [call.method, call.query.get("space"), call.query.get("collection")])).toEqual([
+      ["org.atgrp.internal.listSpaceRecords", space, "org.atgrp.membership"],
       ["org.atgrp.internal.listSpaceRecords", space, "org.atgrp.membership"],
       ["org.atgrp.internal.listSpaceRecords", space, "org.atgrp.membership"],
     ]);

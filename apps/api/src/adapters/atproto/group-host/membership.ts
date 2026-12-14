@@ -38,7 +38,7 @@ export const MEMBER_METHODS = {
   records: "org.atgrp.internal.listSpaceRecords",
 } as const;
 const MEMBERSHIP = "org.atgrp.membership";
-const MOST_PAGES = 3;
+const MOST_PAGES = 50;
 
 /** A group's members space, where its memberships are. */
 export const membersSpace = (group: Did) => `at:space/${group}/org.atgrp.members/self`;
@@ -367,8 +367,9 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
           if (repo !== group || typeof uri !== "string" || !uri.startsWith(prefix)) continue;
           const did = uri.slice(prefix.length);
           const createdAt = (value as { createdAt?: unknown } | null)?.createdAt;
-          if (!isDid(did) || typeof createdAt !== "string" || Number.isNaN(Date.parse(createdAt))) continue;
-          joined.push({ did, createdAt });
+          const at = typeof createdAt === "string" ? Date.parse(createdAt) : Number.NaN;
+          if (!isDid(did) || Number.isNaN(at)) continue;
+          joined.push({ did, createdAt: new Date(at).toISOString() });
         }
         if (typeof answer.value.body.cursor !== "string") break;
         cursor = answer.value.body.cursor;

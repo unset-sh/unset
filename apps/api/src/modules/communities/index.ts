@@ -663,7 +663,8 @@ export function communityRoutes({
         detail: {
           summary: "A community's activity",
           description:
-            "What happened in the community `actor` names, newest first, fifty at a time: who joined, from the " +
+            "What happened in the community `actor` names, newest first, fifty at a time: who joined (the first five " +
+            "thousand membership records the host lists), from the " +
             "membership records in its members space, read as the caller, so `forbidden` unless the group host lets " +
             "them read it; and, to a caller whose roles let them admit people, the requests waiting to join.",
           tags: ["communities"],
@@ -691,13 +692,19 @@ export function communityRoutes({
             const handle = handles.get(did);
             return { kind: "joined" as const, did, at: createdAt, ...(handle === undefined ? {} : { handle }) };
           }),
-          ...(standing.ok ? (standing.value.requests ?? []) : []).map(({ did, handle, createdAt, message }) => ({
-            kind: "asked" as const,
-            did,
-            at: createdAt,
-            ...(handle === undefined ? {} : { handle }),
-            ...(message === undefined ? {} : { message }),
-          })),
+          ...(standing.ok ? (standing.value.requests ?? []) : []).flatMap(({ did, handle, createdAt, message }) => {
+            const at = Date.parse(createdAt);
+            if (Number.isNaN(at)) return [];
+            return [
+              {
+                kind: "asked" as const,
+                did,
+                at: new Date(at).toISOString(),
+                ...(handle === undefined ? {} : { handle }),
+                ...(message === undefined ? {} : { message }),
+              },
+            ];
+          }),
         ];
         const page = activityPage(entries, query.cursor);
         return {

@@ -16,7 +16,7 @@ export const SourceBody = closed({
   ),
   community: t.Optional(
     closed({
-      did: t.String({ pattern: "^did:[a-z]+:[a-zA-Z0-9._:%-]{1,54}$" }),
+      did: t.String({ pattern: "^did:plc:[a-z2-7]{24}$" }),
       handle: t.String({ minLength: 1, maxLength: 253 }),
       displayName: t.Optional(t.String({ maxLength: 640 })),
     }),

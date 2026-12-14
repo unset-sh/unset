@@ -1260,6 +1260,52 @@ describe("a member and their communities", () => {
     expect((await read()).status).toBe(403);
   });
 
+  test("activity says the host is unreachable rather than showing nothing", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          joined: async () => ({ ok: false, failure: "host_unreachable" }),
+          members: async () => ({ ok: false, failure: "host_unreachable" }),
+          standing: async () => ({ ok: false, failure: "host_unreachable" }),
+        }),
+      }),
+    );
+    expect((await call(app, "GET", "/communities/riders.c.unset.test/activity")).status).toBe(503);
+  });
+
+  test("activity orders joins and requests by when they happened, whatever form the host wrote the time in", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          joined: async () => ({ ok: true, value: [{ did: ME, createdAt: "2026-12-01T10:00:00.000Z" }] }),
+          members: async () => ({ ok: true, value: [] }),
+          standing: async () => ({
+            ok: true,
+            value: {
+              status: "member",
+              admits: true,
+              requests: [
+                { did: OTHER, createdAt: "2026-12-01T09:00:00Z" },
+                { did: OTHER, createdAt: "not a time" },
+              ],
+            },
+          }),
+        }),
+      }),
+    );
+    const body = (await (await call(app, "GET", "/communities/riders.c.unset.test/activity")).json()) as {
+      data: unknown[];
+    };
+    expect(body.data).toEqual([
+      { kind: "joined", did: ME, at: "2026-12-01T10:00:00.000Z" },
+      { kind: "asked", did: OTHER, at: "2026-12-01T09:00:00.000Z" },
+    ]);
+  });
+
   test("an admin's picture draft becomes the community's avatar; an old draft or a forbidden admin is refused", async () => {
     const DRAFT_ID = "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f";
     const WEBP = new Uint8Array([1, 2, 3]);
