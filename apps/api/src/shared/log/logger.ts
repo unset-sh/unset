@@ -9,6 +9,7 @@ const EVENTS = [
   "graph.sync_failed",
   "page.sync_done",
   "page.sync_failed",
+  "page.sync_dropped",
   // The HTTP server kit: one line per response, a fired deadline, a failed listen, and the shutdown drain.
   "http.request",
   "http.deadline",
