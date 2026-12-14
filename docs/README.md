@@ -7,7 +7,7 @@ Source and deployment definitions establish what exists, not which revision a ru
 ## Start with your task
 
 - **Guides:** [running web](../apps/web/docs/site/running.md), the [deployment guide](../deploy/README.md), [adding a feature](adding-a-feature.md), [running the tests](testing.md), [writing a plugin](plugins.md) and [agents and the MCP server](agents.md).
-- **Reference:** the app map below, the [stack and framework references](stack.md), [the settings each app reads](configuration.md), the [API conventions](../apps/api/docs/api-conventions.md) and the [decision records](decisions/README.md).
+- **Reference:** the app map below, the [stack and framework references](stack.md), [the settings each app reads](configuration.md), the [API conventions](../apps/api/docs/api-conventions.md), [trust boundaries](trust-boundaries.md) and the [decision records](decisions/README.md).
 - **Plans:** the [roadmap](roadmap.md) and [the bets we are making](bets.md).
 
 ## The apps and their boundaries
