@@ -76,6 +76,7 @@ const same = (given: string, expected: string) => {
 export function createTester(deps: TesterDeps) {
   const { persona } = deps;
   let open: { visit: Visit; deadline: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  let diaryDue = false;
   let queue: Promise<unknown> = Promise.resolve();
   /** Tool calls run one after another, as one person's hands would. */
   const serial = <T>(work: () => Promise<T>): Promise<T> => {
@@ -84,10 +85,12 @@ export function createTester(deps: TesterDeps) {
     return next;
   };
 
-  async function close(reason: string, reflection?: Reflection): Promise<void> {
+  /** Closes the browser; the visit's diary stays due until end_visit writes it. */
+  async function close(reason: string): Promise<void> {
     const current = open;
     if (current === null) return;
     open = null;
+    diaryDue = true;
     clearTimeout(current.timer);
     await current.visit.close();
     deps.events("visit.done", {
@@ -95,10 +98,12 @@ export function createTester(deps: TesterDeps) {
       count: current.visit.steps.length,
       reason,
     });
-    if (reflection !== undefined) {
-      const memory = await loadMemory(deps.stateDir, persona, deps.cast);
-      await saveMemory(deps.stateDir, persona.id, remember(memory, reflection, deps.now()));
-    }
+  }
+
+  async function writeDiary(reflection: Reflection): Promise<void> {
+    const memory = await loadMemory(deps.stateDir, persona, deps.cast);
+    await saveMemory(deps.stateDir, persona.id, remember(memory, reflection, deps.now()));
+    diaryDue = false;
   }
 
   /** The open visit, or why there is none to act in; a visit past its time or step limit closes here. */
@@ -117,6 +122,7 @@ export function createTester(deps: TesterDeps) {
 
   async function start(device: DeviceKind | undefined): Promise<CallToolResult> {
     await close("started another visit");
+    diaryDue = false;
     const secrets = await loadSecrets(deps.stateDir, persona.id);
     if (secrets === null) return said("This tester has no account on staging yet.", true);
     const kind = device ?? deviceFor(persona, deps.now(), deps.random);
@@ -194,8 +200,10 @@ export function createTester(deps: TesterDeps) {
       { description: "Close unset for now and write your diary entry for this visit.", inputSchema: END },
       (args) =>
         serial(async () => {
+          if (open === null && !diaryDue) return said("No visit to write about. Call start_visit first.", true);
           const goals = Array.isArray(args["goals"]) ? args["goals"].filter((goal) => typeof goal === "string") : [];
-          await close(String(args["reason"]), {
+          await close(String(args["reason"]));
+          await writeDiary({
             diary: String(args["diary"]).slice(0, 1_500),
             people: pairs(args["people"], "name", "feeling"),
             handles: pairs(args["handles"], "name", "handle"),

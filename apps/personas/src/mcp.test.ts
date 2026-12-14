@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { type Browser, chromium } from "@playwright/test";
 import { createTester } from "./mcp.ts";
 import { loadMemory } from "./memory.ts";
+import type { Persona } from "./persona.ts";
 import { CAST } from "./personas/index.ts";
 import { maya } from "./personas/maya.ts";
 import { loadSecrets, saveSecrets } from "./vault.ts";
@@ -43,10 +44,7 @@ afterAll(async () => {
 
 type Answer = { status: number; text: string; isError: boolean };
 
-test("a Grok Bot visits on Maya's phone: follows, notes a bug, leaves and writes a diary", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "personas-"));
-  await saveSecrets(dir, "maya", { handle: "maya-okafor.staging.unset.ac", password: "never-shown" });
-  const events: string[] = [];
+function testerFor(dir: string, persona: Persona, events: string[]) {
   const tester = createTester({
     browser,
     origins: { web, pds: new URL("https://staging.unset.ac"), chat: new URL("https://staging.unset.cc") },
@@ -54,7 +52,7 @@ test("a Grok Bot visits on Maya's phone: follows, notes a bug, leaves and writes
     stateDir: dir,
     now: () => new Date(),
     log: (event) => events.push(event),
-    persona: maya,
+    persona,
     cast: CAST,
     token: TOKEN,
     random: () => 0.5,
@@ -80,6 +78,14 @@ test("a Grok Bot visits on Maya's phone: follows, notes a bug, leaves and writes
         : (JSON.parse(data) as { result?: { content?: { text: string }[]; isError?: boolean } }).result;
     return { status: response.status, text: result?.content?.[0]?.text ?? "", isError: result?.isError === true };
   };
+  return call;
+}
+
+test("a Grok Bot visits on Maya's phone: follows, notes a bug, leaves and writes a diary", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "personas-"));
+  await saveSecrets(dir, "maya", { handle: "maya-okafor.staging.unset.ac", password: "never-shown" });
+  const events: string[] = [];
+  const call = testerFor(dir, maya, events);
   const seen: string[] = [];
   const said = async (name: string, args?: unknown) => {
     const answer = await call(name, args);
@@ -133,4 +139,18 @@ test("a Grok Bot visits on Maya's phone: follows, notes a bug, leaves and writes
   expect(reports.find((report) => report.title === "No confirmation")?.screenshot).not.toBeNull();
   expect((await loadSecrets(dir, "maya"))?.passkeys).toEqual({ phone: [] });
   expect(await Bun.file(join(dir, "browser", "maya-phone.json")).exists()).toBe(true);
+});
+
+test("a visit closed by its step limit still takes the diary once", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "personas-"));
+  await saveSecrets(dir, "maya", { handle: "maya-okafor.staging.unset.ac", password: "never-shown" });
+  const call = testerFor(dir, { ...maya, maxSteps: 1 }, []);
+  const diary = { reason: "done", diary: "Only had a minute.", people: [], goals: [] };
+
+  await call("start_visit", { device: "computer" });
+  await call("click", { role: "button", name: "Follow Theo" });
+  expect((await call("look")).text).toContain("Call end_visit to write your diary");
+  expect((await call("end_visit", diary)).text).toContain("Closed");
+  expect((await loadMemory(dir, maya, CAST)).diary.at(-1)?.text).toBe("Only had a minute.");
+  expect((await call("end_visit", diary)).isError).toBe(true);
 });
