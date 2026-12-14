@@ -3,7 +3,8 @@ import { t } from "elysia";
 import { Problem } from "../../server/problem.ts";
 import { closed } from "../../server/schema.ts";
 
-const SOURCE = "^(security|people|plugin:[a-z][a-z0-9-]{1,39})$";
+const SOURCE =
+  "^(security|people|communities|community:did:plc:[a-z2-7]{24}|plugin:[a-z][a-z0-9-]{1,39})$";
 
 export const SourceBody = closed({
   source: t.String({ pattern: SOURCE }),
@@ -13,6 +14,13 @@ export const SourceBody = closed({
   badge: t.Boolean(),
   plugin: t.Optional(
     closed({ name: t.String({ pattern: "^[a-z][a-z0-9-]{1,39}$" }), title: t.String({ minLength: 1, maxLength: 40 }) }),
+  ),
+  community: t.Optional(
+    closed({
+      did: t.String({ pattern: "^did:[a-z]+:[a-zA-Z0-9._:%-]{1,54}$" }),
+      handle: t.String({ minLength: 1, maxLength: 253 }),
+      displayName: t.Optional(t.String({ maxLength: 640 })),
+    }),
   ),
 });
 

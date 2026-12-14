@@ -45,7 +45,7 @@ import { createBookmarks, PLUGIN_BOOKMARKS_PER_HOUR } from "./domains/bookmarks/
 import { createGraph, INBOX } from "./domains/graph/graph.ts";
 import { notify } from "./domains/notifications/notifications.ts";
 import { createCommunityNotices } from "./domains/communities/notices.ts";
-import { pluginSource } from "./domains/notifications/settings.ts";
+import { communitySource, pluginSource } from "./domains/notifications/settings.ts";
 import { createNotificationSettingsService } from "./modules/notification-settings/service.ts";
 import { memberNotificationSettings } from "./server/notification-settings.ts";
 import { pluginNotices } from "./server/plugin-notices.ts";
@@ -1162,7 +1162,7 @@ const communityNotices =
           const standing = await communityMembership.standing(member, group);
           return standing.ok && standing.value.admits;
         },
-        tell: async (to, reason, topic) => {
+        tell: async (to, reason, group, topic) => {
           try {
             const userId = await memberUser(to);
             if (userId === null) return;
@@ -1174,11 +1174,14 @@ const communityNotices =
                   await notificationStore.insertUnder(userId, { ...notification, counted: choice.badge }, 1, 24);
                 },
               },
-              { reason, ...(topic === undefined ? {} : { topic }) },
+              { reason, community: group, ...(topic === undefined ? {} : { topic }) },
             );
           } catch {
             log.warn("communities.tell_failed", { reason });
           }
+        },
+        forget: async (member, group) => {
+          await notificationSettings.forget(member, communitySource(group));
         },
       });
 const textScreens = createTextSafety({
@@ -1427,16 +1430,23 @@ serve(
       },
       run: runPageMutation,
     },
-    notificationSettings: createNotificationSettingsService(notificationSettings, async (did) =>
-      plugins === undefined
-        ? []
-        : (await plugins.list(did))
-            .filter(
-              (plugin) =>
-                plugin.installation?.enabled === true &&
-                plugin.installation.operations.includes("sh.unset.plugin.notify"),
-            )
-            .map((plugin) => ({ name: plugin.manifest.name, title: plugin.manifest.title })),
+    notificationSettings: createNotificationSettingsService(
+      notificationSettings,
+      async (did) =>
+        plugins === undefined
+          ? []
+          : (await plugins.list(did))
+              .filter(
+                (plugin) =>
+                  plugin.installation?.enabled === true &&
+                  plugin.installation.operations.includes("sh.unset.plugin.notify"),
+              )
+              .map((plugin) => ({ name: plugin.manifest.name, title: plugin.manifest.title })),
+      async (did) => {
+        if (communityMembership === undefined) return [];
+        const listed = await communityMembership.communitiesOf(did);
+        return listed.ok ? listed.value : null;
+      },
     ),
     preferences: lockedPreferences(
       memberPreferences,

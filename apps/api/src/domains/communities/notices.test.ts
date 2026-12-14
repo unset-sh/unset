@@ -9,6 +9,7 @@ const ASKER = "did:plc:asker" as Did;
 
 function harness(options: { holders?: Did[]; admitting?: Did[]; failing?: Did[] } = {}) {
   const told: { to: Did; reason: CommunityNotice; topic: string | undefined }[] = [];
+  const forgot: [Did, Did][] = [];
   const notices = createCommunityNotices({
     holders: async (_group, limit, after) =>
       [...(options.holders ?? [FOUNDER, DEMOTED])]
@@ -19,11 +20,14 @@ function harness(options: { holders?: Did[]; admitting?: Did[]; failing?: Did[] 
       if (options.failing?.includes(member)) throw new Error("host down");
       return (options.admitting ?? [FOUNDER]).includes(member);
     },
-    tell: async (to, reason, topic) => {
+    tell: async (to, reason, _group, topic) => {
       told.push({ to, reason, topic });
     },
+    forget: async (member, group) => {
+      forgot.push([member, group]);
+    },
   });
-  return { notices, told };
+  return { notices, told, forgot };
 }
 
 describe("community notices", () => {
@@ -64,13 +68,19 @@ describe("community notices", () => {
 
   test("the member let in is told, by the community's handle", async () => {
     const { notices, told } = harness();
-    await notices.admitted("riders.c.unset.test", ASKER);
+    await notices.admitted(GROUP, "riders.c.unset.test", ASKER);
     expect(told).toEqual([{ to: ASKER, reason: "community_accepted", topic: "riders.c.unset.test" }]);
   });
 
   test("a handle too long for a topic is left out", async () => {
     const { notices, told } = harness();
-    await notices.admitted(`${"a".repeat(60)}.c.unset.test`, ASKER);
+    await notices.admitted(GROUP, `${"a".repeat(60)}.c.unset.test`, ASKER);
     expect(told[0]?.topic).toBeUndefined();
+  });
+
+  test("leaving forgets the member's choices for that community", async () => {
+    const { notices, forgot } = harness();
+    await notices.left(GROUP, ASKER);
+    expect(forgot).toEqual([[ASKER, GROUP]]);
   });
 });

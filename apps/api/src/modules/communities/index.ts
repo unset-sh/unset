@@ -11,6 +11,7 @@ import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../
 import { type Did, isReservedName, parseDid } from "../../domains/identity/index.ts";
 import { authz, type AuthzDeps } from "../../server/authz.ts";
 import { ALWAYS, Problem, problem } from "../../server/problem.ts";
+import { activityPage, type ActivityEntry } from "../../domains/communities/activity.ts";
 import { checkAnswers, joinFormRecord, joinMessage } from "../../domains/communities/join-form.ts";
 import type { TrustPort } from "../trust/contracts.ts";
 import type { CommunityNotices } from "../../domains/communities/notices.ts";
@@ -55,6 +56,8 @@ import {
   PublicTabRefused,
   StandingBody,
   StandingRefused,
+  ActivityBody,
+  ActivityQuery,
   TabBody,
   TabParams,
   TabPicturesBody,
@@ -589,8 +592,9 @@ export function communityRoutes({
             ? status(503, problem(503, "communities_unavailable"))
             : refuseMember(status, group.failure);
         const left = await group.membership.leave(session.did, group.did);
-        if (left.ok) return status(204, undefined);
-        return refuseMember(status, left.failure);
+        if (!left.ok) return refuseMember(status, left.failure);
+        void notices?.left(group.did, session.did).catch(() => undefined);
+        return status(204, undefined);
       },
     )
     .put(
@@ -618,7 +622,7 @@ export function communityRoutes({
             : refuseMember(status, group.failure);
         const admitted = await group.membership.answer(session.did, group.did, requester, true);
         if (!admitted.ok) return refuseMember(status, admitted.failure);
-        void notices?.admitted(group.handle, requester).catch(() => undefined);
+        void notices?.admitted(group.did, group.handle, requester).catch(() => undefined);
         return status(204, undefined);
       },
     )
@@ -647,6 +651,59 @@ export function communityRoutes({
         const denied = await group.membership.answer(session.did, group.did, requester, false);
         if (denied.ok) return status(204, undefined);
         return refuseMember(status, denied.failure);
+      },
+    )
+    .get(
+      "/communities/:actor/activity",
+      {
+        caller: true,
+        params: CommunityParams,
+        query: ActivityQuery,
+        response: { ...memberRefusals, 200: ActivityBody },
+        detail: {
+          summary: "A community's activity",
+          description:
+            "What happened in the community `actor` names, newest first, fifty at a time: who joined, from the " +
+            "membership records in its members space, read as the caller, so `forbidden` unless the group host lets " +
+            "them read it; and, to a caller whose roles let them admit people, the requests waiting to join.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, query, status }) => {
+        const group = await groupOf(params.actor);
+        if (!group.ok)
+          return group.failure === "unavailable"
+            ? status(503, problem(503, "communities_unavailable"))
+            : refuseMember(status, group.failure);
+        const [joined, listed, standing] = await Promise.all([
+          group.membership.joined(session.did, group.did),
+          group.membership.members(session.did, group.did),
+          group.membership.standing(session.did, group.did),
+        ]);
+        if (!joined.ok) return refuseMember(status, joined.failure);
+        const handles = new Map(
+          (listed.ok ? listed.value : []).flatMap((member) =>
+            member.handle === undefined ? [] : [[member.did, member.handle] as const],
+          ),
+        );
+        const entries: ActivityEntry[] = [
+          ...joined.value.map(({ did, createdAt }) => {
+            const handle = handles.get(did);
+            return { kind: "joined" as const, did, at: createdAt, ...(handle === undefined ? {} : { handle }) };
+          }),
+          ...(standing.ok ? (standing.value.requests ?? []) : []).map(({ did, handle, createdAt, message }) => ({
+            kind: "asked" as const,
+            did,
+            at: createdAt,
+            ...(handle === undefined ? {} : { handle }),
+            ...(message === undefined ? {} : { message }),
+          })),
+        ];
+        const page = activityPage(entries, query.cursor);
+        return {
+          data: page.entries.map((entry) => ({ ...entry })),
+          ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
+        };
       },
     )
     .get(

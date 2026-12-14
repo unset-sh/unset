@@ -1179,9 +1179,10 @@ describe("a member and their communities", () => {
         notices: createCommunityNotices({
           holders: async () => [ADMIN],
           admits: async (member) => member === ADMIN,
-          tell: async (to, reason, topic) => {
+          tell: async (to, reason, _group, topic) => {
             inbox.push([to, reason, topic]);
           },
+          forget: async () => undefined,
         }),
       }),
     );
@@ -1194,6 +1195,69 @@ describe("a member and their communities", () => {
       [ADMIN, "community_join_request", "riders.c.unset.test"],
       [OTHER, "community_accepted", "riders.c.unset.test"],
     ]);
+  });
+
+  test("leaving forgets the caller's notification choices for that community", async () => {
+    const forgot: [Did, Did][] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({ leave: async () => ({ ok: true, value: null }) }),
+        notices: createCommunityNotices({
+          holders: async () => [],
+          admits: async () => false,
+          tell: async () => undefined,
+          forget: async (member, group) => {
+            forgot.push([member, group]);
+          },
+        }),
+      }),
+    );
+    expect((await call(app, "DELETE", "/me/communities/riders.c.unset.test")).status).toBe(204);
+    await Bun.sleep(0);
+    expect(forgot).toEqual([[ME, GROUP]]);
+  });
+
+  test("activity lists joins to members, adds waiting requests for admins, and is forbidden to others", async () => {
+    let admits = true;
+    let member = true;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          joined: async () =>
+            member
+              ? { ok: true, value: [{ did: ME, createdAt: "2026-12-01T00:00:00.000Z" }] }
+              : { ok: false, failure: "forbidden" },
+          members: async () => ({ ok: true, value: [{ did: ME, handle: "me.unset.test", roles: ["member"] }] }),
+          standing: async () => ({
+            ok: true,
+            value: admits
+              ? {
+                  status: "member",
+                  admits: true,
+                  requests: [{ did: OTHER, createdAt: "2026-12-02T00:00:00.000Z", message: "Hello" }],
+                }
+              : { status: "member", admits: false },
+          }),
+        }),
+      }),
+    );
+    const read = async () => call(app, "GET", "/communities/riders.c.unset.test/activity");
+    expect(await (await read()).json()).toEqual({
+      data: [
+        { kind: "asked", did: OTHER, at: "2026-12-02T00:00:00.000Z", message: "Hello" },
+        { kind: "joined", did: ME, handle: "me.unset.test", at: "2026-12-01T00:00:00.000Z" },
+      ],
+    });
+    admits = false;
+    expect(await (await read()).json()).toEqual({
+      data: [{ kind: "joined", did: ME, handle: "me.unset.test", at: "2026-12-01T00:00:00.000Z" }],
+    });
+    member = false;
+    expect((await read()).status).toBe(403);
   });
 
   test("an admin's picture draft becomes the community's avatar; an old draft or a forbidden admin is refused", async () => {

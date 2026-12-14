@@ -10,7 +10,7 @@ export const SETTINGS_COLLECTION = sh.unset.notification.settings.$nsid;
 export const SETTINGS_KEY = "self";
 
 /** A sender: the account's own security, people (follows and friendships), or one plugin by its manifest name. */
-export type Source = "security" | "people" | `plugin:${string}`;
+export type Source = "security" | "people" | "communities" | `community:${Did}` | `plugin:${string}`;
 
 /** Sign-in and Messages key alerts: always shown and counted (Alex, 2026-12-10). */
 export const LOCKED: Source = "security";
@@ -22,27 +22,39 @@ export const DEFAULT_CHOICE: Choice = { show: true, badge: true };
 export type Settings = ReadonlyMap<Source, Choice>;
 
 const PLUGIN = /^plugin:[a-z][a-z0-9-]{1,39}$/;
+const COMMUNITY = /^community:did:plc:[a-z2-7]{24}$/;
+const COMMUNITY_REASONS: ReadonlySet<string> = new Set(["community_join_request", "community_accepted"]);
 const SECURITY_REASONS: ReadonlySet<string> = new Set(["sign_in", "chat_key_reset", "chat_history_deleted"]);
 const MAX_SOURCES = 500;
 
 /** A sender a member may change: people or a plugin. Security, and anything else, is null. */
 export function parseSource(raw: unknown): Exclude<Source, "security"> | null {
-  if (raw === "people") return raw;
-  return typeof raw === "string" && PLUGIN.test(raw) ? (raw as `plugin:${string}`) : null;
+  if (raw === "people" || raw === "communities") return raw;
+  if (typeof raw !== "string") return null;
+  if (COMMUNITY.test(raw)) return raw as `community:${Did}`;
+  return PLUGIN.test(raw) ? (raw as `plugin:${string}`) : null;
 }
 
 export const pluginSource = (name: string): `plugin:${string}` => `plugin:${name}`;
 
+export const communitySource = (group: Did): `community:${Did}` => `community:${group}`;
+
 /** Who sent a notification. */
-export function sourceOf(notification: Pick<Notification, "reason" | "plugin">): Source {
+export function sourceOf(notification: Pick<Notification, "reason" | "plugin" | "community">): Source {
   if (SECURITY_REASONS.has(notification.reason)) return "security";
+  if (COMMUNITY_REASONS.has(notification.reason))
+    return notification.community === undefined ? "communities" : communitySource(notification.community);
   if (notification.reason === "plugin") return pluginSource(notification.plugin ?? "");
   return "people";
 }
 
 /** What the member chose for `source`; security is always shown and counted. */
-export const choiceFor = (settings: Settings, source: Source): Choice =>
-  source === LOCKED ? DEFAULT_CHOICE : (settings.get(source) ?? DEFAULT_CHOICE);
+export const choiceFor = (settings: Settings, source: Source): Choice => {
+  if (source === LOCKED) return DEFAULT_CHOICE;
+  const own = settings.get(source);
+  if (own !== undefined) return own;
+  return source.startsWith("community:") ? (settings.get("communities") ?? DEFAULT_CHOICE) : DEFAULT_CHOICE;
+};
 
 const entriesOf = (stored: unknown): readonly unknown[] => {
   if (typeof stored !== "object" || stored === null || Array.isArray(stored)) return [];
@@ -185,7 +197,7 @@ export function createNotificationSettings({ store, cache, serialize, watch, now
      * What to do with a notification for `did`: from the cache, filled from their space once on a miss. Settings that
      * cannot be read, or a cache that cannot answer, mean shown and counted.
      */
-    async choose(did: Did, notification: Pick<Notification, "reason" | "plugin">): Promise<Choice> {
+    async choose(did: Did, notification: Pick<Notification, "reason" | "plugin" | "community">): Promise<Choice> {
       const source = sourceOf(notification);
       if (source === LOCKED) return DEFAULT_CHOICE;
       let cached: Cached | null;

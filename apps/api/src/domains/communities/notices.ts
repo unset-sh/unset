@@ -9,18 +9,20 @@ export type CommunityNotice = "community_join_request" | "community_accepted";
 export type CommunityNoticeDeps = {
   readonly holders: (group: Did, limit: number, after?: Did) => Promise<readonly Did[]>;
   readonly admits: (member: Did, group: Did) => Promise<boolean>;
-  readonly tell: (to: Did, reason: CommunityNotice, community: string | undefined) => Promise<void>;
+  readonly tell: (to: Did, reason: CommunityNotice, group: Did, topic: string | undefined) => Promise<void>;
+  readonly forget: (member: Did, group: Did) => Promise<void>;
 };
 
 export type CommunityNotices = {
   readonly requested: (group: Did, handle: string, requester: Did) => Promise<void>;
-  readonly admitted: (handle: string, member: Did) => Promise<void>;
+  readonly admitted: (group: Did, handle: string, member: Did) => Promise<void>;
+  readonly left: (group: Did, member: Did) => Promise<void>;
 };
 
 const TOPIC = /^[\x21-\x7e]{1,64}$/;
 const topicOf = (handle: string): string | undefined => (TOPIC.test(handle) ? handle : undefined);
 
-export function createCommunityNotices({ holders, admits, tell }: CommunityNoticeDeps): CommunityNotices {
+export function createCommunityNotices({ holders, admits, tell, forget }: CommunityNoticeDeps): CommunityNotices {
   const admitting = async (member: Did, group: Did) =>
     (await admits(member, group).catch(() => false)) ? member : null;
   return {
@@ -37,10 +39,15 @@ export function createCommunityNotices({ holders, admits, tell }: CommunityNotic
         if (page.length < HOLDERS_PAGE) break;
       }
       const topic = topicOf(handle);
-      await Promise.all(admins.map((admin) => tell(admin, "community_join_request", topic).catch(() => undefined)));
+      await Promise.all(
+        admins.map((admin) => tell(admin, "community_join_request", group, topic).catch(() => undefined)),
+      );
     },
-    async admitted(handle, member) {
-      await tell(member, "community_accepted", topicOf(handle));
+    async admitted(group, handle, member) {
+      await tell(member, "community_accepted", group, topicOf(handle));
+    },
+    async left(group, member) {
+      await forget(member, group);
     },
   };
 }
