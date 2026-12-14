@@ -2,7 +2,7 @@
 // It holds no secret shared with the API (decision 9): its own signing key opens a short-lived session token
 // (adapters/plugin-worker), its own client certificate reaches the API's internal listener, and the queue Valkey is
 // the one store it touches. Its configuration (pluginWorkerConfig) holds nothing else.
-import { bootOrExit, onProcessEvents } from "@unset-sh/server-kit";
+import { bootOrExit, heartbeat, onProcessEvents, serveProbe } from "@unset-sh/server-kit";
 import { pluginWorkerConfig } from "./config.ts";
 import { importSigningKey } from "./adapters/chat-server/index.ts";
 import { createWorkerApiClient } from "./adapters/plugin-worker/api-client.ts";
@@ -26,8 +26,17 @@ const queue = createPluginEvents({
   ...(config.VALKEY_PASSWORD ? { password: config.VALKEY_PASSWORD.reveal() } : {}),
   ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
 });
+// Well above the worker's longest wait (a 60 s backoff, a 5 s queue read), so only a stuck loop reads as down.
+const pulse = heartbeat(3 * 60_000);
+const probe = serveProbe(async () => pulse.fresh(), config.PROBE_PORT);
 const shutdown = new AbortController();
-const running = runPluginWorker({ api, queue, log, consumer: crypto.randomUUID() }, shutdown.signal);
+const running = (async () => {
+  try {
+    await runPluginWorker({ api, queue, log, consumer: crypto.randomUUID(), beat: pulse.beat }, shutdown.signal);
+  } finally {
+    await probe.stop();
+  }
+})();
 onProcessEvents(log, () => {
   shutdown.abort();
   return running;

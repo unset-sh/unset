@@ -37,7 +37,7 @@ after running it (`lex install --ci` deletes them too).
 
 ## Adding or changing a lexicon
 
-Decisions about the shape of these records are in [`docs/decisions/`](docs/decisions/).
+Decisions about the shape of these records are in the repository's [decision records](../../docs/decisions/README.md).
 
 Edit `lexicons/sh/unset/<name>.json` (repository root), then run `bun run generate` and commit the schema and the generated code
 together. `bun run check` fails while the generated code is out of date.

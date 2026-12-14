@@ -109,9 +109,13 @@ unset is early, and the first layer is where the work is. What the code does now
 - **Agents:** an MCP server at `/mcp`. The member allows each agent once through OAuth; there is one read tool for
   now. See [docs/agents.md](docs/agents.md).
 - **Communities** on Atmosphere Groups (`org.atgrp.*`): the API and screens for founding, joining and managing
-  members are written, but the group host does not run yet, so communities are not usable.
-- **Underneath:** every permission check goes through `may()` in `packages/authz`, which refuses when OpenFGA cannot
-  answer; an AppView index of public records is fed by Tap; the `sh.unset.*` lexicons are not yet published.
+  members are written, and the group host runs on staging. Founding a community still needs invite codes and
+  `FOUNDER_ISSUERS`, which staging does not set yet, so communities are not usable.
+- **Underneath:** `may()` in `packages/authz` decides what OpenFGA holds: a member's own resources, a profile's public,
+  signed-in and owner-only levels, and what each plugin was granted. It refuses when OpenFGA cannot answer. Audiences
+  (followers, friends, people chosen) and blocks are decided by the member's PDS spaces and the graph domain, and a
+  profile read combines them with `may()`; they stay out of OpenFGA, which fills gaps only, so there is no third copy to
+  keep in step. An AppView index of public records is fed by Tap; the `sh.unset.*` lexicons are not yet published.
 
 Everything else in [The vision](#the-vision) is not built yet.
 

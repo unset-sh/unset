@@ -1,5 +1,6 @@
 // Deleting a member's unset.sh account: everything unset.sh keeps about them goes and its access to their AT Protocol
-// account ends; the account and its records stay on their PDS. Step order and retry rules are in docs/domains.md.
+// account ends. The account stays on their PDS, and so do its records unless the member asks for ?records=delete,
+// which deletes every record unset.sh wrote there first. Step order and retry rules are in docs/domains.md.
 import type { AuthzFacts } from "../authz/index.ts";
 import type { ChatAccountStore } from "../chat/account.ts";
 import type { ChatAccountLifecycle } from "../chat/lifecycle.ts";

@@ -25,7 +25,7 @@ export type JobReport = {
 
 const ROOT_FILES = new Set(["package.json", "bun.lock", "bunfig.toml", ".bun-version"]);
 const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"] as const;
-const ALWAYS_JOBS = ["changes", "root"] as const;
+const ALWAYS_JOBS = ["changes", "root", "scan"] as const;
 /** Paths that workspaces read by file path, which no package.json records: a change there also rechecks these. */
 const PATH_READERS: Record<string, string[]> = {
   // The schemas sit at the root, and packages/lex generates their code.

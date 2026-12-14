@@ -13,6 +13,7 @@ import { authz, type AuthzDeps } from "../../server/authz.ts";
 import { ALWAYS, Problem, problem } from "../../server/problem.ts";
 import { checkAnswers, joinFormRecord, joinMessage } from "../../domains/communities/join-form.ts";
 import type { TrustPort } from "../trust/contracts.ts";
+import type { CommunityNotices } from "../../domains/communities/notices.ts";
 
 const BadTabBody = Problem(400, ["invalid_request"]);
 import {
@@ -74,6 +75,7 @@ export type CommunityDeps = AuthzDeps & {
   readonly official?: (did: Did) => boolean;
   /** The automatic text checks on what a tab save writes (domains/text-safety). Left out, nothing is checked. */
   readonly textScreens?: (where: Where) => TextScreen;
+  readonly notices?: CommunityNotices;
 };
 
 const MEMBER_FAILURE_STATUS = {
@@ -130,13 +132,14 @@ export function communityRoutes({
   trust,
   official,
   textScreens = () => OPEN_SCREEN,
+  notices,
 }: CommunityDeps) {
   /** The group `actor` names, by unset's own view of the host: its DID, or the problem to answer. */
   const groupOf = async (actor: string) => {
     if (communities === undefined || membership === undefined)
       return { ok: false as const, failure: "unavailable" as const };
     const read = await communities(actor);
-    if (read.ok) return { ok: true as const, did: read.community.did, membership };
+    if (read.ok) return { ok: true as const, did: read.community.did, handle: read.community.handle, membership };
     const failure: MemberFailure = read.reason === "not_found" ? "not_found" : "host_unreachable";
     return { ok: false as const, failure };
   };
@@ -558,6 +561,10 @@ export function communityRoutes({
         }
         const joined = await group.membership.join(session.did, group.did, message);
         if (!joined.ok) return refuseMember(status, joined.failure);
+        if (joined.value === "pending")
+          // The join stands whether or not admins hear of it; main.ts logs a failed notice.
+          // ast-grep-ignore: no-silent-catch
+          void notices?.requested(group.did, group.handle, session.did).catch(() => undefined);
         const after = await group.membership.standing(session.did, group.did);
         if (after.ok) return standingBody(group.did, after.value);
         return { did: group.did, status: joined.value, admits: false };
@@ -612,8 +619,11 @@ export function communityRoutes({
             ? status(503, problem(503, "communities_unavailable"))
             : refuseMember(status, group.failure);
         const admitted = await group.membership.answer(session.did, group.did, requester, true);
-        if (admitted.ok) return status(204, undefined);
-        return refuseMember(status, admitted.failure);
+        if (!admitted.ok) return refuseMember(status, admitted.failure);
+        // The member is in whether or not they hear of it; main.ts logs a failed notice.
+        // ast-grep-ignore: no-silent-catch
+        void notices?.admitted(group.handle, requester).catch(() => undefined);
+        return status(204, undefined);
       },
     )
     .delete(

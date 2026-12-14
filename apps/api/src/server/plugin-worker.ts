@@ -32,6 +32,8 @@ export type PluginWorkerPorts = {
   readonly log: Logger;
   readonly consumer: string;
   readonly now?: () => number;
+  /** Called at the start of each pass and after each event, so a stuck loop stops beating. */
+  readonly beat?: () => void;
 };
 
 const retried = (outcome: RunEnd | null) => outcome !== null && !outcome.ok && outcome.error === "unavailable";
@@ -39,7 +41,12 @@ const retried = (outcome: RunEnd | null) => outcome !== null && !outcome.ok && o
 /** Takes up to BATCH events, waiting `blockMs` for one, and runs each; answers how many were taken. */
 export async function handle(ports: PluginWorkerPorts, blockMs: number): Promise<number> {
   const taken = await ports.queue.take(ports.consumer, BATCH, blockMs, RETRY_MS);
-  await Promise.all(taken.map((event) => handleOne(ports, event)));
+  await Promise.all(
+    taken.map(async (event) => {
+      await handleOne(ports, event);
+      ports.beat?.();
+    }),
+  );
   return taken.length;
 }
 
@@ -57,6 +64,7 @@ export async function runPluginWorker(ports: PluginWorkerPorts, signal: AbortSig
   let nextSchedule = 0;
   let failures = 0;
   while (!signal.aborted) {
+    ports.beat?.();
     try {
       if (now() >= nextSchedule) {
         const queued = await ports.api.schedule();
