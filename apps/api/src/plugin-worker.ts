@@ -19,13 +19,16 @@ const api = createWorkerApiClient({
   log,
   ...(cert && tlsKey && ca ? { tls: { cert: cert.reveal(), key: tlsKey.reveal(), ca: ca.reveal() } } : {}),
 });
-const queue = createPluginEvents({
-  url: config.VALKEY_URL,
-  username: config.VALKEY_USER,
-  timeoutMs: config.VALKEY_TIMEOUT_MS,
-  ...(config.VALKEY_PASSWORD ? { password: config.VALKEY_PASSWORD.reveal() } : {}),
-  ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
-});
+const queue = createPluginEvents(
+  {
+    url: config.VALKEY_URL,
+    username: config.VALKEY_USER,
+    timeoutMs: config.VALKEY_TIMEOUT_MS,
+    ...(config.VALKEY_PASSWORD ? { password: config.VALKEY_PASSWORD.reveal() } : {}),
+    ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
+  },
+  { log },
+);
 // Well above the worker's longest wait (a 60 s backoff, a 5 s queue read), so only a stuck loop reads as down.
 const pulse = heartbeat(3 * 60_000);
 const probe = serveProbe(async () => pulse.fresh(), config.PROBE_PORT);
