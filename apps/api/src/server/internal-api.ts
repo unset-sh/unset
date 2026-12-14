@@ -113,7 +113,8 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
       set.headers["content-type"] = PROBLEM_CONTENT_TYPE;
       return status(404, problem(404, "not_found"));
     })
-    .onError("global", ({ set, status }) => {
+    .onError("global", ({ error, set, status }) => {
+      log?.logError(error);
       set.headers["content-type"] = PROBLEM_CONTENT_TYPE;
       return status(500, problem(500, "failed"));
     })
