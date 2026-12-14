@@ -16,7 +16,8 @@ answers. The rest are listed under `NOT RUN` in the summary with the command tha
 any `NOT RUN` into a failing exit code, so a run that skipped a service cannot pass for a full one. Not every
 `NOT RUN` line is a service: the Node tests in `.agents/tools/` appear there too until the runtime is installed.
 
-Build first: web's tests need `bun run --filter @unset-sh/ui build` and `bun run --filter @unset-sh/web build`
+Build first: brand's `dist/` is built, not committed, so start with `bun run --filter @unset-sh/brand build`. Web's tests
+need `bun run --filter @unset-sh/ui build` and `bun run --filter @unset-sh/web build`
 (`bun run --filter @unset-sh/web check` does the second), and the API's need `bun run --filter @unset-sh/rendering build`.
 Without them the tests fail rather than skip.
 

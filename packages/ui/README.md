@@ -16,9 +16,11 @@ Each app's `app.css` names `packages/ui/src` with `@source`, because Tailwind do
 
 ## Build
 
-Apps import the packaged `dist/`, not `src/`. Build it after `bun install` and after any change here:
+Apps import the packaged `dist/`, not `src/`. Build brand's `dist/` and then this one after `bun install` and after
+any change here:
 
 ```sh
+bun run --filter @unset-sh/brand build
 bun run --filter @unset-sh/ui build
 ```
 
@@ -41,6 +43,10 @@ than the pinned commit. Until then, to bring a gallery component here:
    applying the import rewrites `source.json` lists (they match `components.json`'s `#lib` aliases).
 2. Add each file to `source.json` with its gallery path and the sha256 of the gallery bytes.
 3. Run `bun test packages/ui` from the repository root. It fails on an unrecorded file or a changed byte.
+
+`components.json`'s `tailwind.css` names web's `src/app.css` on purpose: shadcn-svelte defines that field as the CSS
+file that imports Tailwind ([components.json](https://shadcn-svelte.com/docs/components-json)), and brand's
+`shadcn.css` imports none.
 
 Never edit a copied file here; change it in brand and copy the new pinned version.
 

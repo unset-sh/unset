@@ -21,7 +21,7 @@ src/contract.json → validation + generation → dist/ → @unset-sh/brand (wor
 | Path | Responsibility |
 | --- | --- |
 | `src/` | Editable contract, schema and shared style adapters |
-| `dist/` | Generated public CSS, JSON, syntax theme and manifest |
+| `dist/` | Generated public CSS, JSON, syntax theme and manifest; built, not committed (`source.json` records each file's hash) |
 | `fonts/`, `logo/`, `icons/` | Pinned assets and their licences |
 | `site/guide/` | Hugo content, templates and guide interactions |
 | `site/gallery/` | Interactive Svelte examples at `/components/` |
@@ -142,8 +142,9 @@ reflow, screen-reader and state checks.
 
 ## Rollout
 
-A change lands on `staging` with its generated `dist/`. Web and chat pick it up in
-their next image build; the rendering package in its next build. There is no
+A change lands on `staging` with its `source.json`, which records the hash of every
+`dist/` file; `dist/` itself is built, never committed. CI, the root check and each
+image (api, web, chat-door) run `scripts/build.mjs` before brand's consumers. There is no
 version to bump or package to publish.
 
 ## Licences and remaining decisions

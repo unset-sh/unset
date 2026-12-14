@@ -19,7 +19,7 @@
   "workspaces": {
     "api": {
       "services": ["openfga", "postgres", "valkey"],
-      "build": ["@unset-sh/rendering"],
+      "build": ["@unset-sh/brand", "@unset-sh/rendering"],
       "command": "bun run --filter @unset-sh/api check",
       "set": { "REQUIRE_IPV6": "1" },
       "timeoutMinutes": 10,
@@ -48,7 +48,7 @@
     },
     "chat": {
       "services": ["postgres"],
-      "build": ["@unset-sh/ui"],
+      "build": ["@unset-sh/brand", "@unset-sh/ui"],
       "command": "bun run --filter @unset-sh/chat check",
       "then": "docker compose -p unset-fulltest --profile chat up -d --build --wait synapse rustfs && docker compose -f apps/chat-server-policy/test/compose.yaml up -d --wait && SYNAPSE_URL=http://127.0.0.1:8008 SYNAPSE_EXPIRY_URL=http://127.0.0.1:8009 RUSTFS_URL=http://127.0.0.1:9100 bun test ./apps/chat-server-policy/test ./apps/chat/test",
       "timeoutMinutes": 40,
@@ -117,6 +117,7 @@
       "coverageFloor": 75
     },
     "rendering": {
+      "build": ["@unset-sh/brand"],
       "command": "bun run --filter @unset-sh/rendering check",
       "timeoutMinutes": 10,
       "coverageFloor": 85
@@ -138,7 +139,7 @@
     },
     "web": {
       "services": ["valkey"],
-      "build": ["@unset-sh/ui"],
+      "build": ["@unset-sh/brand", "@unset-sh/ui"],
       "command": "bun run --filter @unset-sh/web check && bun run --filter @unset-sh/web test",
       "set": { "REQUIRE_IPV6": "1" },
       "timeoutMinutes": 10,
