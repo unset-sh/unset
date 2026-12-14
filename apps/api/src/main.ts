@@ -1156,8 +1156,8 @@ const communityNotices =
   communityMembership === undefined
     ? undefined
     : createCommunityNotices({
-        holders: async (group, limit) =>
-          (await groupGrants.holdersOf(group, limit)).flatMap((held) => parseDid(held) ?? []),
+        holders: async (group, limit, after) =>
+          (await groupGrants.holdersOf(group, limit, after)).flatMap((held) => parseDid(held) ?? []),
         admits: async (member, group) => {
           const standing = await communityMembership.standing(member, group);
           return standing.ok && standing.value.admits;

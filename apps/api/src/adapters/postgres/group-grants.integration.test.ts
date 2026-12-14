@@ -75,7 +75,7 @@ describe("group grants", () => {
     expect(await grants.newest(1)).toEqual([NEW]);
   });
 
-  test("lists the members holding a grant on one group, earliest first, up to the limit", async () => {
+  test("lists the members holding a grant on one group by DID, a page at a time", async () => {
     const grants = createGroupGrantStores<Saved>({ pool: backend, sealer, log });
     const OTHER = "did:plc:oooooooooooooooooooooooo";
     await postgres.sql(
@@ -86,8 +86,10 @@ describe("group grants", () => {
          ('${GROUP} ${ALICE}', '${GROUP}', '${ALICE}', 's1.k1.x', 'A', now() - interval '1 day'),
          ('${OTHER} ${ALICE}', '${OTHER}', '${ALICE}', 's1.k1.x', 'A', now())`,
     );
-    expect(await grants.holdersOf(GROUP, 10)).toEqual([ALICE, BOB]);
-    expect(await grants.holdersOf(GROUP, 1)).toEqual([ALICE]);
+    expect(await grants.holdersOf(GROUP, 10)).toEqual([ALICE, BOB].sort());
+    const [first] = await grants.holdersOf(GROUP, 1);
+    expect(first).toBe([ALICE, BOB].sort()[0]);
+    expect(await grants.holdersOf(GROUP, 10, first)).toEqual([ALICE, BOB].sort().slice(1));
     expect(await grants.holdersOf("did:plc:zzzzzzzzzzzzzzzzzzzzzzzz", 10)).toEqual([]);
   });
 });

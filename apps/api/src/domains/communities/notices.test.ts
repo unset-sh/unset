@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../identity/index.ts";
-import { createCommunityNotices, type CommunityNotice } from "./notices.ts";
+import { ADMINS_ASKED, createCommunityNotices, type CommunityNotice } from "./notices.ts";
 
 const GROUP = "did:plc:group" as Did;
 const FOUNDER = "did:plc:founder" as Did;
@@ -10,7 +10,11 @@ const ASKER = "did:plc:asker" as Did;
 function harness(options: { holders?: Did[]; admitting?: Did[]; failing?: Did[] } = {}) {
   const told: { to: Did; reason: CommunityNotice; topic: string | undefined }[] = [];
   const notices = createCommunityNotices({
-    holders: async () => options.holders ?? [FOUNDER, DEMOTED],
+    holders: async (_group, limit, after) =>
+      [...(options.holders ?? [FOUNDER, DEMOTED])]
+        .sort()
+        .filter((member) => after === undefined || member > after)
+        .slice(0, limit),
     admits: async (member) => {
       if (options.failing?.includes(member)) throw new Error("host down");
       return (options.admitting ?? [FOUNDER]).includes(member);
@@ -33,6 +37,14 @@ describe("community notices", () => {
         topic: "riders.c.unset.test",
       },
     ]);
+  });
+
+  test("admins past the first page of grant holders are still told, up to the most asked", async () => {
+    const members = Array.from({ length: 60 }, (_, n) => `did:plc:m${String(n).padStart(3, "0")}` as Did);
+    const late = members.slice(-(ADMINS_ASKED + 2));
+    const { notices, told } = harness({ holders: members, admitting: late });
+    await notices.requested(GROUP, "riders.c.unset.test", ASKER);
+    expect(told.map((each) => each.to)).toEqual(late.slice(0, ADMINS_ASKED));
   });
 
   test("the one asking is never told of their own request", async () => {
