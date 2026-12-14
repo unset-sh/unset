@@ -351,3 +351,40 @@ describe("DID encoding", () => {
     expect(await access.may(me(escaped), "update", { kind: "profile", id: escaped })).toBe("deny");
   });
 });
+
+describe("model drift", () => {
+  const storeWith = async (model: Awaited<ReturnType<typeof loadModel>>) => {
+    const admin = new OpenFgaClient({
+      apiUrl: url,
+      credentials: { method: CredentialsMethod.ApiToken, config: { token: key } },
+    });
+    const id = (await admin.createStore({ name: `test-${crypto.randomUUID()}` })).id;
+    const store = new OpenFgaClient({
+      apiUrl: url,
+      storeId: id,
+      credentials: { method: CredentialsMethod.ApiToken, config: { token: key } },
+    });
+    const model_id = (await store.writeAuthorizationModel(model)).authorization_model_id;
+    return openFgaClient({ url, storeId: id, modelId: model_id, key, timeoutMs: 2_000 });
+  };
+
+  test("a store holding a model that lacks one of the shipped relations is not ready", async () => {
+    const shipped = await loadModel();
+    const trimmed = {
+      ...shipped,
+      type_definitions: shipped.type_definitions.map((t) => {
+        if (t.type !== "profile" || t.relations === undefined) return t;
+        const { can_update: _dropped, ...relations } = t.relations;
+        const { can_update: _droppedMeta, ...metadata } = t.metadata?.relations ?? {};
+        return { ...t, relations, metadata: { ...t.metadata, relations: metadata } };
+      }),
+    };
+    expect(await openFgaReady(await storeWith(trimmed))).toBe(false);
+    expect(await openFgaReady(await storeWith(shipped))).toBe(true);
+  });
+
+  test("a store that is gone is not ready, and the check does not throw", async () => {
+    const gone = openFgaClient({ url, storeId: "01ARZ3NDEKTSV4RRFFQ69G5FAV", modelId, key, timeoutMs: 2_000 });
+    expect(await openFgaReady(gone)).toBe(false);
+  });
+});
