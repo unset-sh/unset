@@ -98,6 +98,7 @@ import {
   createSessions,
   createSessionSweep,
   createErasureRetry,
+  createSignUpSweep,
   createUserErasure,
   telemetryVariablesSet,
 } from "./adapters/auth/index.ts";
@@ -1340,7 +1341,13 @@ const pluginWorker =
 // The runner's calls to Core, admitted by run token on their own listener.
 const pluginCalls = plugins === undefined ? undefined : servePluginCalls(plugins, config.PLUGIN_CALLS_PORT, log, tls);
 const evidenceCleanup = startCleanup({
-  sweep: () => evidenceStore.expire(),
+  // A package waiting over 7 days for a moderator is warned about, never destroyed by age.
+  sweep: async () => {
+    const destroyed = await evidenceStore.expire();
+    const stale = await evidenceStore.stale();
+    if (stale > 0) log.warn("evidence.review_stale", { count: stale });
+    return destroyed;
+  },
   log,
   events: { done: "evidence.sweep_done", failed: "evidence.sweep_failed" },
 });
@@ -1358,6 +1365,13 @@ const erasureRetry = startCleanup({
   sweep: createErasureRetry({ database: authDatabase, eraseUser, erased: erasedMembers, log }),
   log,
   events: { done: "account.erasure_retried", failed: "account.erasure_retry_failed" },
+  timeoutMs: 60_000,
+});
+// Sign-ups that never agreed to the terms and have not signed in for 30 days are queued for the erasure retry.
+const signUpCleanup = startCleanup({
+  sweep: createSignUpSweep({ database: authDatabase, erased: erasedMembers }),
+  log,
+  events: { done: "account.signup_abandoned", failed: "account.signup_sweep_failed" },
   timeoutMs: 60_000,
 });
 const sessionCleanup = startCleanup({
@@ -1595,6 +1609,7 @@ serve(
       noteCleanup.stop(),
       sessionCleanup.stop(),
       erasureRetry.stop(),
+      signUpCleanup.stop(),
       pluginCalls?.stop(),
     ]);
   },
