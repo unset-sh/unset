@@ -44,6 +44,7 @@ import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
 import { createBookmarks, PLUGIN_BOOKMARKS_PER_HOUR } from "./domains/bookmarks/bookmarks.ts";
 import { createGraph, INBOX } from "./domains/graph/graph.ts";
 import { notify } from "./domains/notifications/notifications.ts";
+import { createCommunityNotices } from "./domains/communities/notices.ts";
 import { pluginSource } from "./domains/notifications/settings.ts";
 import { createNotificationSettingsService } from "./modules/notification-settings/service.ts";
 import { memberNotificationSettings } from "./server/notification-settings.ts";
@@ -1151,6 +1152,35 @@ const textLists =
       );
 const textClassifierOrigin =
   config.TEXT_CLASSIFIER_URL === undefined ? undefined : new URL(config.TEXT_CLASSIFIER_URL).origin;
+const communityNotices =
+  communityMembership === undefined
+    ? undefined
+    : createCommunityNotices({
+        holders: async (group, limit) =>
+          (await groupGrants.holdersOf(group, limit)).flatMap((held) => parseDid(held) ?? []),
+        admits: async (member, group) => {
+          const standing = await communityMembership.standing(member, group);
+          return standing.ok && standing.value.admits;
+        },
+        tell: async (to, reason, topic) => {
+          try {
+            const userId = await memberUser(to);
+            if (userId === null) return;
+            await notify(
+              {
+                insert: async (notification) => {
+                  const choice = await notificationSettings.choose(to, notification);
+                  if (!choice.show) return;
+                  await notificationStore.insertUnder(userId, { ...notification, counted: choice.badge }, 1, 24);
+                },
+              },
+              { reason, ...(topic === undefined ? {} : { topic }) },
+            );
+          } catch {
+            log.warn("communities.tell_failed", { reason });
+          }
+        },
+      });
 const textScreens = createTextSafety({
   lists: textLists?.current ?? (() => EMPTY_LISTS),
   ...(textClassifierOrigin === undefined
@@ -1487,6 +1517,7 @@ serve(
     tabs: communityTabs,
     tabStore: communityTabStore,
     joinForms: communityJoinForms,
+    ...(communityNotices === undefined ? {} : { notices: communityNotices }),
     official: (did: Did) => config.OFFICIAL_ACCOUNTS.includes(did),
     officialAccounts: config.OFFICIAL_ACCOUNTS,
     chat,

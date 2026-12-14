@@ -74,4 +74,20 @@ describe("group grants", () => {
     expect(await grants.newest(10)).toEqual([NEW, OLD]);
     expect(await grants.newest(1)).toEqual([NEW]);
   });
+
+  test("lists the members holding a grant on one group, earliest first, up to the limit", async () => {
+    const grants = createGroupGrantStores<Saved>({ pool: backend, sealer, log });
+    const OTHER = "did:plc:oooooooooooooooooooooooo";
+    await postgres.sql(
+      database,
+      `DELETE FROM app.group_grant;
+       INSERT INTO app.group_grant (key, group_did, member_did, sealed, client_kid, updated_at) VALUES
+         ('${GROUP} ${BOB}', '${GROUP}', '${BOB}', 's1.k1.x', 'A', now()),
+         ('${GROUP} ${ALICE}', '${GROUP}', '${ALICE}', 's1.k1.x', 'A', now() - interval '1 day'),
+         ('${OTHER} ${ALICE}', '${OTHER}', '${ALICE}', 's1.k1.x', 'A', now())`,
+    );
+    expect(await grants.holdersOf(GROUP, 10)).toEqual([ALICE, BOB]);
+    expect(await grants.holdersOf(GROUP, 1)).toEqual([ALICE]);
+    expect(await grants.holdersOf("did:plc:zzzzzzzzzzzzzzzzzzzzzzzz", 10)).toEqual([]);
+  });
 });

@@ -20,6 +20,8 @@ export const REASONS = [
   "chat_history_deleted",
   // A plugin's notice (sh.unset.plugin.notify): the topic is the plugin's title.
   "plugin",
+  "community_join_request",
+  "community_accepted",
 ] as const;
 export type Reason = (typeof REASONS)[number];
 

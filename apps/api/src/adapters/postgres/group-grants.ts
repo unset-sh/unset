@@ -18,6 +18,8 @@ export type GroupGrantStores<V> = {
   forMember(member: string): SealedStore<V>;
   /** The groups the member holds a grant on. */
   groupsOf(member: string): Promise<string[]>;
+  /** Up to `limit` members who hold a grant on the group, earliest first. */
+  holdersOf(group: string, limit: number): Promise<string[]>;
   /** Up to `limit` groups any member holds a grant on, by their first grant, newest first. */
   newest(limit: number): Promise<string[]>;
 };
@@ -96,6 +98,18 @@ export function createGroupGrantStores<V extends BoundToKey>(options: {
         db.select({ groupDid: groupGrant.groupDid }).from(groupGrant).where(eq(groupGrant.memberDid, member)),
       );
       return rows.map((row) => row.group_did);
+    },
+    async holdersOf(group, limit) {
+      const rows = await compile<{ member_did: string }[]>(
+        pool,
+        db
+          .select({ memberDid: groupGrant.memberDid })
+          .from(groupGrant)
+          .where(eq(groupGrant.groupDid, group))
+          .orderBy(groupGrant.updatedAt, groupGrant.memberDid)
+          .limit(limit),
+      );
+      return rows.map((row) => row.member_did);
     },
     async newest(limit) {
       const rows = await compile<{ group_did: string }[]>(
