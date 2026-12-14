@@ -44,6 +44,7 @@ import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
 import { createBookmarks, PLUGIN_BOOKMARKS_PER_HOUR } from "./domains/bookmarks/bookmarks.ts";
 import { createGraph, INBOX } from "./domains/graph/graph.ts";
 import { notify } from "./domains/notifications/notifications.ts";
+import { createCommunityNotices } from "./domains/communities/notices.ts";
 import { pluginSource } from "./domains/notifications/settings.ts";
 import { createNotificationSettingsService } from "./modules/notification-settings/service.ts";
 import { memberNotificationSettings } from "./server/notification-settings.ts";
@@ -137,6 +138,7 @@ import { createWorkerEnvelopeReader, workerKeys } from "./adapters/plugin-worker
 import { createWorkerSessions } from "./domains/plugins/worker-session.ts";
 import { createNoticeLimit } from "./adapters/valkey/plugin-notices.ts";
 import { reportOnce } from "./adapters/valkey/report-once.ts";
+import { answers, clientOf } from "./adapters/valkey/client.ts";
 import { createPluginEvents } from "./adapters/valkey/plugin-events.ts";
 import { type MemberEvent, type PluginEvent, raiseFor, schedule } from "./domains/plugins/events.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
@@ -169,7 +171,7 @@ import { createCheckVerdicts, createDraftStore } from "./adapters/valkey/image-d
 import { backendConfig } from "./config.ts";
 import { checkedRead } from "./domains/image/served.ts";
 import { eraseMember } from "./domains/account/erasure.ts";
-import { exportMember } from "./domains/account/export.ts";
+import { exportMember, spacesOf } from "./domains/account/export.ts";
 import { createChatAccountLifecycle } from "./domains/chat/lifecycle.ts";
 import { createDeleteChatMedia } from "./domains/chat/media.ts";
 import { createImageUploads, skipCheckForTestAccounts, uploadsAllowed } from "./domains/image/upload.ts";
@@ -609,14 +611,25 @@ const communityAvatars =
         convert: imageConverter,
       });
 
-/** Ready when both pools and OpenFGA answer; one that is down makes /health 503, never an exception. */
+const queueClient = queueValkey === undefined ? undefined : clientOf(queueValkey);
+const queueUp = async () =>
+  queueValkey === undefined || queueClient === undefined || (await answers(queueClient, queueValkey.timeoutMs));
+/**
+ * Ready when both pools, OpenFGA and the queue Valkey (when configured) answer; one that is down makes /health 503,
+ * never an exception. The cache Valkey stays out: the API serves without it.
+ */
 const ready = async (): Promise<boolean> => {
   const backendUp = ping(pool).then(
     () => true,
     () => false,
   );
-  const [own, auth_, decides] = await Promise.all([backendUp, authDatabase.ready(), authorizer.ready()]);
-  return own && auth_ && decides;
+  const [own, auth_, decides, queued] = await Promise.all([
+    backendUp,
+    authDatabase.ready(),
+    authorizer.ready(),
+    queueUp(),
+  ]);
+  return own && auth_ && decides && queued;
 };
 
 // config.ts holds all three or none, and none only in dev and test.
@@ -1151,6 +1164,35 @@ const textLists =
       );
 const textClassifierOrigin =
   config.TEXT_CLASSIFIER_URL === undefined ? undefined : new URL(config.TEXT_CLASSIFIER_URL).origin;
+const communityNotices =
+  communityMembership === undefined
+    ? undefined
+    : createCommunityNotices({
+        holders: async (group, limit, after) =>
+          (await groupGrants.holdersOf(group, limit, after)).flatMap((held) => parseDid(held) ?? []),
+        admits: async (member, group) => {
+          const standing = await communityMembership.standing(member, group);
+          return standing.ok && standing.value.admits;
+        },
+        tell: async (to, reason, topic) => {
+          try {
+            const userId = await memberUser(to);
+            if (userId === null) return;
+            await notify(
+              {
+                insert: async (notification) => {
+                  const choice = await notificationSettings.choose(to, notification);
+                  if (!choice.show) return;
+                  await notificationStore.insertUnder(userId, { ...notification, counted: choice.badge }, 1, 24);
+                },
+              },
+              { reason, ...(topic === undefined ? {} : { topic }) },
+            );
+          } catch {
+            log.warn("communities.tell_failed", { reason });
+          }
+        },
+      });
 const textScreens = createTextSafety({
   lists: textLists?.current ?? (() => EMPTY_LISTS),
   ...(textClassifierOrigin === undefined
@@ -1361,6 +1403,12 @@ serve(
           auth: createAuthExport(authDatabase),
           app: createMemberExport(pool),
           plugins: async (member) => (plugins === undefined ? [] : plugins.held(member)),
+          spaces: (member) => spacesOf(spaceReader.list, member),
+          chatServer: async (member) => {
+            const account = await chatAccounts.find(member);
+            if (chatServer === undefined || account === null || account.state !== "ready") return null;
+            return (await chatServer.held(account.localpart)) ?? undefined;
+          },
         },
         did,
         headers,
@@ -1487,6 +1535,7 @@ serve(
     tabs: communityTabs,
     tabStore: communityTabStore,
     joinForms: communityJoinForms,
+    ...(communityNotices === undefined ? {} : { notices: communityNotices }),
     official: (did: Did) => config.OFFICIAL_ACCOUNTS.includes(did),
     officialAccounts: config.OFFICIAL_ACCOUNTS,
     chat,

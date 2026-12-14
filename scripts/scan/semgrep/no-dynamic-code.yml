@@ -1,0 +1,11 @@
+rules:
+  - id: no-eval
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: eval runs a string as code; parse the data instead.
+    pattern: eval(...)
+  - id: no-new-function
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: new Function builds code from a string; write the function instead.
+    pattern: new Function(...)

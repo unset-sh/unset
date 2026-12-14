@@ -45,8 +45,9 @@ render failure to use the standard card. Cache identity must include the supplie
 version; visibility and removal checks must also apply to image requests. Public image responses need their own
 explicit indexing policy; the current server exception covers only the fixed brand card.
 
-The web app does not yet call `packages/rendering`: there are no public content routes to feed it. Rendering
-already uses the workspace brand. This metadata contract accepts its image URLs when those routes are implemented.
+Public profile pages (`/@<handle>`) exist and set their metadata through `publicPageSeo`, but the web app does not
+call `packages/rendering` yet, so they share the standard card. Rendering already uses the workspace brand, and this
+metadata contract accepts its image URLs.
 
 ## Describe the visible content
 

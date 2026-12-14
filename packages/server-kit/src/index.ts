@@ -1,4 +1,4 @@
-// Typed configuration read once at boot (`bootOrExit`), the shared Postgres keys, and the structured logger.
+// Typed configuration read once at boot (`bootOrExit`), the shared Postgres keys, the structured logger and the health probe.
 export type { Declaration, LoadOptions, Problem, Reason } from "./load.ts";
 export { bootOrExit, ConfigError, declarations, describeConfig, exitOnConfigError, loadConfig } from "./load.ts";
 export type { Config, Field, Fields, Kind, Rule, Schema } from "./schema.ts";
@@ -37,3 +37,4 @@ export {
   withRequestId,
 } from "./request-id.ts";
 export { scrub } from "./scrub.ts";
+export { type Heartbeat, heartbeat, serveProbe } from "./probe.ts";
