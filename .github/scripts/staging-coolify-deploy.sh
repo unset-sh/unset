@@ -14,6 +14,19 @@ fail() { echo "::error::$1 (HTTP $code): $(jq -r '.message // empty' <<<"$out")"
 
 expected="${WEB_VERSION:?the web build version, read from the image by the attestation step}"
 
+# What staging runs now, as a rollback line: Deploy to Staging with that ref picks the same images again.
+api_call GET "/applications/$APP_UUID"
+[ "${code:0:1}" = 2 ] || fail "Coolify refused to read the application"
+previous="$(jq -r '.git_commit_sha // empty' <<<"$out")"
+api_call GET "/applications/$APP_UUID/envs"
+[ "${code:0:1}" = 2 ] || fail "Coolify refused to read the env"
+digests="$(jq -r '[.[] | select((.is_preview // false) | not) | select(.key | endswith("_IMAGE_DIGEST"))
+  | "\(.key)=\(.value)"] | sort | join(" ")' <<<"$out")"
+{
+  echo "Rollback: run Deploy to Staging with \`ref=${previous:-unknown}\`."
+  echo "Digests before this deploy: \`${digests:-none}\`"
+} >> "$GITHUB_STEP_SUMMARY"
+
 body="$(jq -n --arg c "$SHA" '{git_commit_sha:$c}')"
 api_call PATCH "/applications/$APP_UUID" "$body"
 [ "${code:0:1}" = 2 ] || fail "Coolify refused the source commit update"
@@ -44,11 +57,15 @@ done
 [ "${status:-}" = finished ] || { echo "::error::Timed out waiting for Coolify deployment $id."; exit 1; }
 # Coolify's "finished" does not mean the services are healthy: staging must answer /health and serve the web build
 # just deployed. Public /health names no commit (apps/web src/lib/server/http/health.ts), so the build version stands in.
-live="" healthy=""
+# The OAuth client metadata comes from the API through web, and unset.cc is the chat door.
+metadata_url=https://staging.unset.sh/oauth-client-metadata.json
+live="" healthy="" client="" chat=""
 for _ in $(seq 1 18); do # up to 3 minutes
   healthy="$(curl -fsS -m 10 https://staging.unset.sh/health | jq -r '.status // empty')" || healthy=""
   live="$(curl -fsS -m 10 https://staging.unset.sh/_app/version.json | jq -r '.version // empty')" || live=""
-  [ "$healthy" = ok ] && [ "$live" = "$expected" ] && break
+  client="$(curl -fsS -m 10 "$metadata_url" | jq -r '.client_id // empty')" || client=""
+  chat="$(curl -sS -o /dev/null -m 10 -w '%{http_code}' https://staging.unset.cc/)" || chat=""
+  [ "$healthy" = ok ] && [ "$live" = "$expected" ] && [ "$client" = "$metadata_url" ] && [ "$chat" = 200 ] && break
   sleep 10
 done
 [ "$healthy" = ok ] || { echo "::error::Deployment $id finished but staging /health answers '${healthy:-nothing}', not ok."; exit 1; }
@@ -56,4 +73,9 @@ done
   echo "::error::Deployment $id finished but staging serves web build '${live:-none}', not $expected (image $WEB)."
   exit 1
 }
-echo "Deployment finished; staging serves $SHA (web build $expected)." >> "$GITHUB_STEP_SUMMARY"
+[ "$client" = "$metadata_url" ] || {
+  echo "::error::Deployment $id finished but $metadata_url names client_id '${client:-none}'."
+  exit 1
+}
+[ "$chat" = 200 ] || { echo "::error::Deployment $id finished but https://staging.unset.cc/ answers ${chat:-nothing}, not 200."; exit 1; }
+echo "Deployment finished; staging serves $SHA (web build $expected), OAuth client metadata and unset.cc." >> "$GITHUB_STEP_SUMMARY"
