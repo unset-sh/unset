@@ -43,7 +43,7 @@ run in the `chat` job. The root `bun run test` is the local command that combine
 
 ## Repository scans
 
-`sh scripts/scan/scan.sh` runs Gitleaks over the git history, OSV-Scanner over every tracked lockfile, Trivy's
+`sh scripts/scan/scan.sh` runs Gitleaks over the history of the checked-out commit, OSV-Scanner over every tracked lockfile, Trivy's
 misconfiguration checks, and the Semgrep and ast-grep rules in `scripts/scan/`. Any finding fails it. The `scan` job in
 CI runs it on every change, and the `ci` gate requires that job.
 
