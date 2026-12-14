@@ -37,7 +37,7 @@ newer Core fails loudly instead of losing options. A refusal names only the firs
 
 ## Operations
 
-Each one is a lexicon in `lexicons/sh/unset/plugin/` and has a plain-words line the member agrees to
+Each one is a lexicon in `packages/lexicons/lexicons/sh/unset/plugin/` and has a plain-words line the member agrees to
 (`packages/plugin-contract/operations.ts`):
 
 | Operation                              | The member agrees to                                 |

@@ -250,7 +250,7 @@ services:
     secrets: [pds_admin_password, pds_ca_cert]
     volumes:
       - ./pds-accounts.ts:/setup/pds-accounts.ts:ro
-      - ../../../lexicons:/lexicons:ro
+      - ../../../packages/lexicons/lexicons:/lexicons:ro
     networks: [pds]
 
 volumes:

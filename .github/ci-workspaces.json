@@ -81,8 +81,8 @@
       "timeoutMinutes": 10,
       "coverageFloor": 80
     },
-    "lex": {
-      "command": "bun run --filter @unset-sh/lexicons check && bun test --coverage --coverage-dir packages/lex/coverage packages/lex",
+    "lexicons": {
+      "command": "bun run --filter @unset-sh/lexicons check && bun test --coverage --coverage-dir packages/lexicons/coverage packages/lexicons",
       "timeoutMinutes": 10,
       "coverageFloor": 90
     },

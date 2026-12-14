@@ -5,7 +5,7 @@ import { Problem } from "../../server/problem.ts";
 import { closed } from "../../server/schema.ts";
 import { CardLevel, Cid, Rkey } from "../../server/document-schema.ts";
 
-/** The levels sh.unset.actor.page `visibility` knows (lexicons/sh/unset/actor/page.json), earlier ones included. */
+/** The levels sh.unset.actor.page `visibility` knows (packages/lexicons/lexicons/sh/unset/actor/page.json), earlier ones included. */
 const Level = t.UnionEnum(VISIBILITIES);
 
 /** Who sees the caller's profile, as their main page chooses it. */

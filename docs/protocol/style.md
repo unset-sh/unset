@@ -12,7 +12,7 @@ their own repo, so it travels with the account to any app that honours it.
 
 ## The record
 
-The look is one `sh.unset.actor.style` record (`lexicons/sh/unset/actor/style.json`) at record key `self` in the
+The look is one `sh.unset.actor.style` record (`packages/lexicons/lexicons/sh/unset/actor/style.json`) at record key `self` in the
 member's repo, beside `sh.unset.actor.profile/self` and `sh.unset.actor.page/self`.
 
 - `accent` is one of `default`, `blue`, `violet`, `rose`, `orange` or `green`.

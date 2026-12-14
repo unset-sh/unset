@@ -435,7 +435,7 @@ describe("erasing a member's records", () => {
 });
 
 test("the erasure reaches every sh.unset record type the lexicons define", async () => {
-  const lexicons = new URL("../../../../../../lexicons/", import.meta.url).pathname;
+  const lexicons = new URL("../../../../../../packages/lexicons/lexicons/", import.meta.url).pathname;
   const records: string[] = [];
   for await (const file of new Bun.Glob("sh/unset/**/*.json").scan(lexicons)) {
     const lexicon = (await Bun.file(lexicons + file).json()) as { id: string; defs: { main?: { type?: string } } };

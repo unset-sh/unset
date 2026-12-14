@@ -11,7 +11,7 @@ export type Crop = Readonly<Omit<sh.unset.embed.defs.Crop, "$type">>;
 /** The stored file's exact size, from the image record's aspectRatio. */
 export type Pixels = { readonly width: number; readonly height: number };
 
-/** Whether a window fits the image and keeps its aspect to within a pixel (packages/lex src/crop.ts). */
+/** Whether a window fits the image and keeps its aspect to within a pixel (packages/lexicons src/crop.ts). */
 export { acceptedCrop } from "@unset-sh/lexicons/crop";
 
 /** A crop from untrusted input, checked by the generated validator; any other property is dropped. */
