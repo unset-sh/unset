@@ -67,6 +67,13 @@ describe("shared rate-limit store settings", () => {
     }
   });
 
+  test("the_user_is_an_acl_name", () => {
+    const field = schema.fields.VALKEY_USER;
+    expect(field.parse("web")).toBe("web");
+    expect(field.parse("a b")).toBeUndefined();
+    expect(field.parse("Web")).toBeUndefined();
+  });
+
   test("the_url_never_carries_credentials", () => {
     const field = schema.fields.VALKEY_URL;
     expect(field.parse("rediss://valkey.internal:6379/")).toBe("rediss://valkey.internal:6379/");
