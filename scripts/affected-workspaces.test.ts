@@ -419,6 +419,7 @@ describe("the ci gate", () => {
       gateError([
         { name: "changes", result: "success" },
         { name: "root", result: "success" },
+        { name: "scan", result: "success" },
         { name: "api", result: "skipped", affected: "false" },
         { name: "web", result: "success", affected: "true" },
       ]),
@@ -436,10 +437,11 @@ describe("the ci gate", () => {
       ]),
     ).toContain("changes");
     expect(gateError([{ name: "root", result: "" }])).toContain("root");
+    expect(gateError([{ name: "scan", result: "failure" }])).toContain("scan");
   });
 
   test("the workflow's environment is what --gate reads", async () => {
-    const values: Record<string, string> = { CHANGES: "success", ROOT: "success" };
+    const values: Record<string, string> = { CHANGES: "success", ROOT: "success", SCAN: "success" };
     for (const workspace of loadWorkspaces(repo)) {
       values[envKey(workspace.id)] = "success";
       values[`${envKey(workspace.id)}_AFFECTED`] = "false";
@@ -449,6 +451,9 @@ describe("the ci gate", () => {
     const failed = await run(["--gate"], "", inheritedEnv({ ...values, API: "failure", API_AFFECTED: "true" }));
     expect(failed.code).toBe(1);
     expect(failed.stderr).toContain("api failure");
+    const unscanned = await run(["--gate"], "", inheritedEnv({ ...values, SCAN: "failure" }));
+    expect(unscanned.code).toBe(1);
+    expect(unscanned.stderr).toContain("scan failure");
   });
 });
 
@@ -485,6 +490,8 @@ describe("ci.yml", () => {
     }
     expect(jobBlock(yml, "ci")).toContain("CHANGES:");
     expect(jobBlock(yml, "ci")).toContain("ROOT:");
+    expect(jobBlock(yml, "ci")).toContain("SCAN: ${{ needs.scan.result }}");
+    expect(jobBlock(yml, "scan")).toContain("sh scripts/scan/scan.sh");
   });
 
   test("api starts Postgres, OpenFGA and Valkey, authz starts OpenFGA, web starts Valkey, chat, chat-door and indexer start Postgres, and the other folders start none of them", () => {
@@ -515,23 +522,29 @@ describe("ci.yml", () => {
     expect(jobBlock(yml, "api")).toContain(
       "bun run --filter @unset-sh/rendering build && bun run --filter @unset-sh/api check",
     );
-    expect(jobBlock(yml, "authz")).toContain("bun test packages/authz");
-    expect(jobBlock(yml, "avatar")).toContain("bun test packages/avatar");
+    expect(jobBlock(yml, "authz")).toContain(
+      "bun test --coverage --coverage-dir packages/authz/coverage packages/authz && bun scripts/coverage-floor.ts authz",
+    );
+    expect(jobBlock(yml, "avatar")).toContain(
+      "bun test --coverage --coverage-dir packages/avatar/coverage packages/avatar && bun scripts/coverage-floor.ts avatar",
+    );
     expect(jobBlock(yml, "web")).toContain(
       "bun run --filter @unset-sh/web check && bun run --filter @unset-sh/web test",
     );
-    expect(jobBlock(yml, "lex")).toContain("bun test packages/lex");
+    expect(jobBlock(yml, "lex")).toContain(
+      "bun test --coverage --coverage-dir packages/lex/coverage packages/lex && bun scripts/coverage-floor.ts lex",
+    );
     expect(jobBlock(yml, "brand")).toContain("bun run --filter @unset-sh/brand check");
     expect(jobBlock(yml, "db")).toContain("bun run --filter @unset-sh/db check");
     expect(jobBlock(yml, "card-grid")).toContain(
-      "bun run --filter @unset-sh/card-grid check && bun test packages/card-grid",
+      "bun run --filter @unset-sh/card-grid check && bun test --coverage --coverage-dir packages/card-grid/coverage packages/card-grid && bun scripts/coverage-floor.ts card-grid",
     );
     expect(jobBlock(yml, "picture-metadata")).toContain(
-      "bun run --filter @unset-sh/picture-metadata check && bun test packages/picture-metadata",
+      "bun run --filter @unset-sh/picture-metadata check && bun test --coverage --coverage-dir packages/picture-metadata/coverage packages/picture-metadata && bun scripts/coverage-floor.ts picture-metadata",
     );
     expect(jobBlock(yml, "rendering")).toContain("bun run --filter @unset-sh/rendering check");
     expect(jobBlock(yml, "server-kit")).toContain(
-      "bun run --filter @unset-sh/server-kit check && bun test packages/server-kit",
+      "bun run --filter @unset-sh/server-kit check && bun test --coverage --coverage-dir packages/server-kit/coverage packages/server-kit && bun scripts/coverage-floor.ts server-kit",
     );
   });
 });

@@ -11,7 +11,7 @@ import * as CardEmbed from './card/embed.defs.ts';
 declare const $nsid = "sh.unset.card";
 type $nsid = typeof $nsid;
 export { $nsid };
-/** One card, listed by any page: an account's profile page (sh.unset.actor.page) and, later, a community page. It is not tied to the profile. It is shown only on a page whose cards list names it, in that order, and a card with nothing to show (an empty list, for example) is hidden. Readers apply the listing page's visibility to it. */
+/** One card, listed by any page: an account's profile page (sh.unset.actor.page) or a community's tab page, which is an sh.unset.actor.page in one of the group's spaces. It is not tied to the profile. It is shown only on a page whose cards list names it, in that order, and a card with nothing to show (an empty list, for example) is hidden. Readers apply the listing page's visibility to it. */
 type Main = {
     $type: 'sh.unset.card';
     /**
@@ -28,7 +28,7 @@ type Main = {
     createdAt?: l.DatetimeString;
 };
 export type { Main };
-/** One card, listed by any page: an account's profile page (sh.unset.actor.page) and, later, a community page. It is not tied to the profile. It is shown only on a page whose cards list names it, in that order, and a card with nothing to show (an empty list, for example) is hidden. Readers apply the listing page's visibility to it. */
+/** One card, listed by any page: an account's profile page (sh.unset.actor.page) or a community's tab page, which is an sh.unset.actor.page in one of the group's spaces. It is not tied to the profile. It is shown only on a page whose cards list names it, in that order, and a card with nothing to show (an empty list, for example) is hidden. Readers apply the listing page's visibility to it. */
 declare const main: l.RecordSchema<"tid", "sh.unset.card", l.Validator<Omit<Main, "$type">, Omit<Main, "$type">>>;
 export { main };
 declare const $type = "sh.unset.card";

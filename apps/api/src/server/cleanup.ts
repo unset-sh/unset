@@ -1,7 +1,7 @@
-// The API's housekeeping sweeps (expired OAuth state, old notifications, expired sessions): each one idempotent job, a
-// short deadline, at startup and hourly, and no row data in the log. The worker boundary is where other background
-// work belongs; these stay here because there is no worker process yet. Each store enforces its own expiry when this
-// process is down, and the next run catches up.
+// The API's housekeeping sweeps (expired OAuth state, old notifications, expired sessions, old evidence packages): each
+// one idempotent job, a short deadline, at startup and hourly, and no row data in the log. Other background work runs
+// in the graph worker and the plugin worker; these narrow sweeps stay in the API. Each store enforces its own expiry
+// when this process is down, and the next run catches up.
 import type { LogEvent, Logger } from "../shared/log/index.ts";
 
 type Options = {

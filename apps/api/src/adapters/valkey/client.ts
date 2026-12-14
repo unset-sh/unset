@@ -23,3 +23,22 @@ export function clientOf(options: ValkeyOptions): RedisClient {
     ...(url.protocol === "rediss:" ? { tls: options.ca === undefined ? true : { ca: options.ca } } : {}),
   });
 }
+
+/** Whether Valkey answers PING within `timeoutMs`; a refusal or a wait past it reads as down. */
+export async function answers(client: { ping(): Promise<unknown> }, timeoutMs: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), timeoutMs);
+  });
+  try {
+    return await Promise.race([
+      client.ping().then(
+        () => true,
+        () => false,
+      ),
+      late,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

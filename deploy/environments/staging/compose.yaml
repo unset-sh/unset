@@ -210,9 +210,6 @@ services:
     networks: !override [data, egress, plc-clients, pds-api]
     mem_limit: 512m
     cpus: 0.5
-    # The image's probe asks the API's /health, which this process does not serve.
-    healthcheck:
-      disable: true
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -250,9 +247,6 @@ services:
     mem_limit: 256m
     cpus: 0.5
     pids_limit: 64
-    # The image's probe asks the API's /health, which this process does not serve.
-    healthcheck:
-      disable: true
     depends_on:
       api:
         condition: service_healthy
@@ -998,9 +992,6 @@ services:
       TAP_URL: http://tap:2480
     secrets: [pg_indexer_password]
     networks: [index, data]
-    # The image's probe asks the API's /health, which this process does not serve.
-    healthcheck:
-      disable: true
     depends_on:
       migrate:
         condition: service_completed_successfully

@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { testPki } from "@unset-sh/server-kit/test-pki";
 import { createLogger } from "../shared/log/index.ts";
-import { createServer, serveProbe, serverTls } from "./serve.ts";
+import { createServer, serverTls } from "./serve.ts";
 import { testDeps } from "./test-deps.ts";
 
 const { pem, ca, leaf, remove } = testPki("backend-tls-");
@@ -56,22 +56,5 @@ describe("internal API over mutual TLS", () => {
 
   test("plain_http_gets_no_answer", async () => {
     await expect(fetch(`http://localhost:${port}/health`)).rejects.toThrow();
-  });
-});
-
-describe("the image's health probe", () => {
-  test("answers_health_on_loopback_in_plain_http_and_nothing_else", async () => {
-    let ready = true;
-    const probe = serveProbe(async () => ready, 0);
-    try {
-      const at = `http://127.0.0.1:${probe.port}`;
-      expect((await fetch(`${at}/health`)).status).toBe(200);
-      ready = false;
-      expect(await (await fetch(`${at}/health`)).json()).toEqual({ status: "unavailable" });
-      expect((await fetch(`${at}/me/session`)).status).toBe(404);
-      expect(probe.hostname).toBe("127.0.0.1");
-    } finally {
-      await probe.stop(true);
-    }
   });
 });
