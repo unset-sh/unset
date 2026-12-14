@@ -44,7 +44,7 @@ test directory first and then `https://plc.directory`, so members' DIDs and grou
 resolve; writes go to the test directory only and never to the public one. Members' DIDs stay on the public directory
 (PDS, Ozone and Tap are unchanged). The image is `deploy/services/plc/Dockerfile` (`image-staging-plc.yml`); its digest
 is pinned in `compose.yaml` on the `plc-directory` service, like plugin-runner's, and is not one of the digests in
-`staging.env`. Back up `plc-data` with the group host's data: it holds the groups' DID histories. No VM315 data is copied
+`staging.env`. The nightly backup ([backup/README.md](backup/README.md)) saves `plc-data`: it holds the groups' DID histories. No VM315 data is copied
 or deleted. Its existing services remain available until the operator verifies and switches the edge routes.
 
 The pinned RustFS deployment is a staging choice, not a final production-provider decision. The required
@@ -441,9 +441,10 @@ restart. Confirm requests to `/`, `/robots.txt`, `/sitemap.xml` and `/sharing/un
 noindex behaviour. Test API rejection without web's client certificate and rejection of forged forwarded
 client addresses. Restart the VM to confirm restart policies, data and ACME state persist.
 
-Before an update, record source SHA, all six app digests (including `IMAGE_WORKER_IMAGE_DIGEST` and `PERSONAS_IMAGE_DIGEST`), store/model IDs and consistent backups of the application database,
-Synapse database, RustFS data, PDS data and their keys.
-Take backups through the operator's existing protected procedure. Keep schema, model and app versions
+Before an update, record source SHA, all six app digests (including `IMAGE_WORKER_IMAGE_DIGEST` and `PERSONAS_IMAGE_DIGEST`) and store/model IDs,
+and run the backup by hand (`/opt/unset-backup/backup.sh`, [backup/README.md](backup/README.md)), which also runs
+nightly. It covers the databases and the PDS, group host and RustFS data; the keys in `STAGING_SECRETS_DIR` stay
+under the operator's own protected procedure. Keep schema, model and app versions
 compatible; the session-expiry API change must precede its web update. Run migrations before replacing API,
 then update web and confirm the same checks. Monitor readiness failures, authentication errors, migration
 errors and certificate renewal failures; stop rollout on any critical-flow failure.
@@ -492,5 +493,5 @@ covers it. Community handles need:
 
 The first two were in place on 2026-12-08.
 
-The `group-host-data` volume holds every group's database, blobs and signing keys (`host-secrets.json`): include it in
-backups. Never run two hosts over it.
+The `group-host-data` volume holds every group's database, blobs and signing keys (`host-secrets.json`); the nightly
+backup ([backup/README.md](backup/README.md)) includes it. Never run two hosts over it.
