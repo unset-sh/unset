@@ -5,7 +5,6 @@
 // Bun's undici shim ignores connect hooks.
 import { isIP } from "node:net";
 import { pipeline, Readable, Transform } from "node:stream";
-import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import { classifyAddress, isInternalName, normaliseHost } from "./classify.ts";
 import { type Policy, requestCap } from "./policies.ts";
@@ -169,9 +168,13 @@ function decoderFor(encoding: string): Transform | null {
   throw new NetGuardError("egress.encoding");
 }
 
+const codeOf = (error: unknown): string => {
+  const code = (error as { code?: unknown } | null | undefined)?.code;
+  return typeof code === "string" ? code : "";
+};
+
 /** zlib (`Z_DATA_ERROR`, `Z_BUF_ERROR`) and brotli (`ERR__ERROR_FORMAT_…`) decode failures. */
-const isDecodeError = (error: unknown): boolean =>
-  /^(Z_|ERR__ERROR_)/.test(String((error as { code?: unknown } | null)?.code ?? ""));
+const isDecodeError = (error: unknown): boolean => /^(Z_|ERR__ERROR_)/.test(codeOf(error));
 
 /** Drops a body we will not read; the abort it causes is expected, not an unhandled error. */
 function discard(body: Readable): void {
@@ -180,9 +183,10 @@ function discard(body: Readable): void {
 }
 
 /** A redirect the request asked to follow: where it points, before that target is vetted. */
-class Redirected {
+class Redirected extends Error {
   readonly location: string;
   constructor(location: string) {
+    super("redirected");
     this.location = location;
   }
 }
@@ -245,9 +249,7 @@ function headersOf(response: Response): GuardedResponse["headers"] {
 async function readBody(response: Response, req: GuardedRequest, maxBytes: number) {
   const { status } = response;
   const headers = headersOf(response);
-  const body = response.body
-    ? Readable.fromWeb(response.body as unknown as NodeReadableStream<Uint8Array>)
-    : Readable.from([]);
+  const body = response.body ? Readable.fromWeb(response.body) : Readable.from([]);
   if (status < 200 || status > 599) refuse(body, "egress.connect");
   if (REDIRECTS.has(status)) {
     const location = headers.location;
@@ -274,8 +276,8 @@ function egressError(error: unknown, signal: AbortSignal): NetGuardError {
     return new NetGuardError("egress.timeout");
   }
   if (isGuardError) return error;
-  const code = String((error as { code?: unknown; cause?: { code?: unknown } })?.code ?? "");
-  const cause = String((error as { cause?: { code?: unknown } })?.cause?.code ?? "");
+  const code = codeOf(error);
+  const cause = codeOf((error as { cause?: unknown } | null | undefined)?.cause);
   return /CERT|SSL|TLS|SIGNATURE|DEPTH_ZERO|ISSUER/.test(`${code} ${cause}`)
     ? new NetGuardError("egress.tls")
     : new NetGuardError("egress.connect");

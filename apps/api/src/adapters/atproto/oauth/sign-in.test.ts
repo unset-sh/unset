@@ -92,7 +92,9 @@ async function standIn(url: URL, request: Request, box: StandIn): Promise<Respon
   if (advertised) return advertised;
   if (url.pathname === "/oauth/par" && request.method === "POST") {
     box.pars.push(new URLSearchParams(await request.text()));
-    return (box.par[box.pars.length - 1] ?? (box.par.at(-1) as () => Response))();
+    const answer = box.par[box.pars.length - 1] ?? box.par.at(-1);
+    if (answer === undefined) throw new Error("no PAR answer set");
+    return answer();
   }
   if (url.pathname === "/oauth/token" && request.method === "POST") {
     box.tokenBodies.push(new URLSearchParams(await request.text()));

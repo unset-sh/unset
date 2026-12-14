@@ -66,7 +66,7 @@ function withJwk<V extends { dpopKey: Key }, S extends { dpopJwk: PrivateJwk }>(
       const saved = await store.get(key, options);
       if (saved === undefined) return undefined;
       const { dpopJwk, ...rest } = saved;
-      return { ...rest, dpopKey: await JoseKey.fromJWK(dpopJwk as Record<string, unknown>) } as unknown as V;
+      return { ...rest, dpopKey: await JoseKey.fromJWK(dpopJwk) } as unknown as V;
     },
     async set(key, value) {
       const { dpopKey, ...rest } = value;
@@ -219,9 +219,9 @@ export type OAuthClientOptions = {
 
 /** A cache that never holds anything, so every identity lookup reaches the domain's resolvers. */
 const NO_CACHE = {
-  get: async () => undefined,
-  set: async () => undefined,
-  del: async () => undefined,
+  get: () => Promise.resolve(undefined),
+  set: () => Promise.resolve(),
+  del: () => Promise.resolve(),
 };
 
 /**

@@ -109,6 +109,7 @@ describe("resolveTxt", () => {
     const answers = [
       () => Promise.reject(dnsError("ESERVFAIL")),
       () => Promise.reject(dnsError("ECONNREFUSED")),
+      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- a resolver may reject with a non-Error
       () => Promise.reject("not an error"),
       () => {
         throw new Error("synchronous");

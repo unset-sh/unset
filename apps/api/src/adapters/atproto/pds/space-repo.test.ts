@@ -26,7 +26,7 @@ function pds() {
   const fetchHandler = async (path: string, init: RequestInit) => {
     const url = new URL(path, "https://pds.example");
     const nsid = url.pathname.slice("/xrpc/".length);
-    const body = init.body === undefined ? {} : (JSON.parse(String(init.body)) as Record<string, unknown>);
+    const body = init.body === undefined ? {} : (JSON.parse(init.body as string) as Record<string, unknown>);
     switch (nsid) {
       case "com.atproto.space.listSpaces":
         // An OAuth grant for one space type lists only that type's spaces of its own authority.
@@ -143,7 +143,7 @@ describe("a library image in a member's private space", () => {
     })) as never;
 
     const result = await createPrivateImages(pdsCall).read(DID, "3jzfcijpj2z2i", "bafyreicid");
-    expect(result).toEqual({ ok: true, bytes: expect.any(Uint8Array), pixels: { width: 1, height: 1 } });
+    expect(result).toEqual({ ok: true, bytes: expect.any(Uint8Array) as Uint8Array, pixels: { width: 1, height: 1 } });
     const served = new TextDecoder().decode(result.ok ? result.bytes : undefined);
     expect(served).toStartWith("RIFF");
     expect(served).toContain("pixels");
@@ -211,7 +211,7 @@ describe("a member's chat key copy in their private space", () => {
           return json({ space: SPACE });
         case "com.atproto.space.putRecord":
           if (state.refusePut) return json({ error: "InvalidRequest", message: "refused" }, 400);
-          state.record = (JSON.parse(String(init.body)) as { record: Record<string, unknown> }).record;
+          state.record = (JSON.parse(init.body as string) as { record: Record<string, unknown> }).record;
           return json({ uri: `${SPACE}/x`, cid: "bafyreicid" });
         case "com.atproto.space.getRecord":
           return state.record === null
@@ -403,7 +403,7 @@ describe("erasing a member's records", () => {
           return json({ records: query("cursor") === "" ? keys.map((rkey) => ({ rkey })) : [], cursor: "end" });
         }
         case "com.atproto.space.deleteRecord": {
-          const body = JSON.parse(String(init.body)) as Record<string, string>;
+          const body = JSON.parse(init.body as string) as Record<string, string>;
           deleted.push(`${body.space} ${body.collection}/${body.rkey}`);
           return json({});
         }

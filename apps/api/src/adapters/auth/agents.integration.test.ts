@@ -43,7 +43,7 @@ const publicProfiles: Pick<PublicProfilesPort, "read"> = {
       cards: [{ kind: "text", text: "hello", sourceUri: `at://${did}/sh.unset.card.text/3jzfcijpj2z2a` }],
       visibility,
       style: DEFAULT_STYLE,
-    } as Awaited<ReturnType<PublicProfilesPort["read"]>>;
+    };
   },
 };
 
@@ -124,6 +124,15 @@ async function connect(session: string, scope: string): Promise<string> {
 
 let rpcId = 0;
 /** One JSON-RPC call to the MCP server, 2025-era, as most MCP clients still send it. */
+type RpcBody = {
+  readonly result?: {
+    readonly tools?: readonly { readonly name: string }[];
+    readonly isError?: boolean;
+    readonly structuredContent?: unknown;
+  };
+  readonly error?: unknown;
+} | null;
+
 async function rpc(token: string | null, method: string, params: Record<string, unknown> = {}) {
   const response = await agents.mcp(
     new Request("http://backend/mcp", {
@@ -141,7 +150,11 @@ async function rpc(token: string | null, method: string, params: Record<string, 
   const data = text.startsWith("{")
     ? text
     : (text.split("\n").find((line) => line.startsWith("data: ")) ?? "").slice(6);
-  return { status: response.status, headers: response.headers, body: data === "" ? null : JSON.parse(data) };
+  return {
+    status: response.status,
+    headers: response.headers,
+    body: data === "" ? null : (JSON.parse(data) as RpcBody),
+  };
 }
 
 let sessionA: string;
@@ -196,12 +209,12 @@ describe("an agent the member allowed", () => {
     const token = await connect(sessionA, "profile.read");
     const tools = await rpc(token, "tools/list");
     expect(tools.status).toBe(200);
-    expect(tools.body.result.tools.map((tool: { name: string }) => tool.name)).toEqual(["profile_read"]);
+    expect(tools.body?.result?.tools?.map((tool) => tool.name)).toEqual(["profile_read"]);
     read.length = 0;
     // A DID in the arguments changes nothing: the tool takes none, and reads for the token's member.
     const call = await rpc(token, "tools/call", { name: "profile_read", arguments: { did: B } });
-    expect(call.body.result.isError).toBeFalsy();
-    expect(call.body.result.structuredContent).toEqual({
+    expect(call.body?.result?.isError).toBeFalsy();
+    expect(call.body?.result?.structuredContent).toEqual({
       did: A,
       handle: "a.test",
       displayName: "Amara",
@@ -215,7 +228,7 @@ describe("an agent the member allowed", () => {
     visibility = "signed-in";
     try {
       const call = await rpc(token, "tools/call", { name: "profile_read", arguments: {} });
-      expect(call.body.result.structuredContent).toMatchObject({ did: A, cards: [], restricted: true });
+      expect(call.body?.result?.structuredContent).toMatchObject({ did: A, cards: [], restricted: true });
     } finally {
       visibility = "public";
     }
@@ -224,10 +237,10 @@ describe("an agent the member allowed", () => {
   test("a token without the tool's scope sees no tool and cannot call it", async () => {
     const token = await connect(sessionB, "offline_access");
     const tools = await rpc(token, "tools/list");
-    expect(tools.body.result?.tools ?? []).toEqual([]);
+    expect(tools.body?.result?.tools ?? []).toEqual([]);
     read.length = 0;
     const call = await rpc(token, "tools/call", { name: "profile_read", arguments: {} });
-    expect(call.body.error ?? call.body.result?.isError).toBeTruthy();
+    expect(call.body?.error ?? call.body?.result?.isError).toBeTruthy();
     expect(read).toEqual([]);
   });
 });
@@ -244,7 +257,7 @@ describe("the MCP server refuses", () => {
   test("a tampered token and one signed by someone else", async () => {
     const token = await connect(sessionA, "profile.read");
     const [header, payload] = token.split(".") as [string, string, string];
-    const claims = JSON.parse(Buffer.from(payload, "base64url").toString());
+    const claims = JSON.parse(Buffer.from(payload, "base64url").toString()) as Record<string, unknown>;
     const swapped = Buffer.from(JSON.stringify({ ...claims, sub: "00000000-0000-4000-8000-000000000000" })).toString(
       "base64url",
     );
@@ -255,7 +268,10 @@ describe("the MCP server refuses", () => {
 
   test("a token signed by our key but for another resource or issuer", async () => {
     const token = await connect(sessionA, "profile.read");
-    const claims = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString());
+    const claims = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString()) as Record<
+      string,
+      unknown
+    >;
     const { exp, iat, ...kept } = claims;
     expect(exp).toBeNumber();
     expect(iat).toBeNumber();

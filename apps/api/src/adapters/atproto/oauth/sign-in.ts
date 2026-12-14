@@ -201,7 +201,7 @@ function callbackReason(error: unknown): Exclude<CallbackFailure, "consent_denie
 /** The error and its causes, outermost first; a short bounded walk, since a cause chain is the library's to build. */
 function causes(error: unknown): unknown[] {
   const chain: unknown[] = [];
-  for (let current = error; current !== undefined && chain.length < 8; current = (current as Error).cause) {
+  for (let current = error; current !== undefined && chain.length < 8; current = current.cause) {
     chain.push(current);
     if (!(current instanceof Error)) break;
   }

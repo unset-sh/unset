@@ -10,7 +10,7 @@ const COMMIT = "c".repeat(40);
 const PUBLIC = "93.184.215.14";
 
 let handler: Handler = (_req, res) => res.end("ok");
-const servers = { https: { port: 0 }, http: { port: 0 } } as { https: { port: number }; http: { port: number } };
+const servers = { https: { port: 0 }, http: { port: 0 } };
 const closers: (() => Promise<void>)[] = [];
 beforeAll(async () => {
   const https = await httpsServer(tls, (req, res) => handler(req, res));
@@ -357,7 +357,9 @@ describe("guardedRequest", () => {
     await guard.request(atproto, { url: "https://bsky.social/x" });
     await codeOf(guard.request(atproto, { url: "https://10.0.0.1/x" }));
     for (const event of events) {
-      expect(Object.keys(event).sort()).toEqual(expect.arrayContaining(["counts", "dep", "event", "ms", "status"]));
+      expect(Object.keys(event).sort()).toEqual(
+        expect.arrayContaining(["counts", "dep", "event", "ms", "status"]) as string[],
+      );
       expect(Object.keys(event.counts)).toEqual(["bytes"]);
       for (const [key, value] of Object.entries(event)) {
         expect(["event", "dep", "status", "ms", "counts", "code"], key).toContain(key);

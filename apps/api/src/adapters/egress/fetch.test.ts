@@ -196,7 +196,7 @@ describe("library fetch and the in-stack PLC directory", () => {
         return { status: 200, headers: {}, body: new Uint8Array() };
       },
     };
-    return { fetch: libraryFetch(guard as never, new URL(plcUrl)), policies };
+    return { fetch: libraryFetch(guard, new URL(plcUrl)), policies };
   }
 
   test("reads_it_under_local_plc_only_when_plc_url_names_it", async () => {

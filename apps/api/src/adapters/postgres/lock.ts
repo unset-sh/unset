@@ -69,7 +69,7 @@ export async function withAdvisoryLock<T>(
       // gets `waitMs` + 1 s, and the role's value comes back once the lock is held. set_config takes bound values.
       await tx`SELECT set_config('lock_timeout', ${`${waitMs}ms`}, true),
                       set_config('idle_in_transaction_session_timeout', ${options.keepAlive ? "0" : `${holdMs + 5000}ms`}, true)`;
-      const roleTimeout = await tx`SELECT current_setting('statement_timeout') AS value`;
+      const roleTimeout = await tx<{ value: string }[]>`SELECT current_setting('statement_timeout') AS value`;
       await tx`SELECT set_config('statement_timeout', ${`${waitMs + 1000}ms`}, true)`;
       try {
         await tx`SELECT pg_advisory_xact_lock(${namespace}::int4, hashtext(${key}))`;
@@ -79,7 +79,7 @@ export async function withAdvisoryLock<T>(
           ? new LockError("lock.timeout", { cause: error })
           : error;
       }
-      await tx`SELECT set_config('statement_timeout', ${String(roleTimeout[0]?.value ?? "0")}, true)`;
+      await tx`SELECT set_config('statement_timeout', ${roleTimeout[0]?.value ?? "0"}, true)`;
       // Page saves can make many bounded PDS calls, so this opt-in operation disables the idle timeout: the lock lives
       // until fn finishes or the connection is lost. The watchdog still reports long holds.
       running = runWatched(lock.log, namespace, fn, holdMs);

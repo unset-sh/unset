@@ -14,7 +14,7 @@ const json = (body: unknown, status = 200) =>
 function appview(answer: () => Response) {
   const asked: string[] = [];
   const fetch: Fetch = async (input) => {
-    asked.push(String(input));
+    asked.push(input instanceof Request ? input.url : input.toString());
     return answer();
   };
   return { history: createNetworkHistory(fetch), asked };

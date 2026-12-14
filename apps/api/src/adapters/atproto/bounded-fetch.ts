@@ -72,7 +72,9 @@ async function readCapped(response: Response, signal: AbortSignal): Promise<Resp
   let total = 0;
   try {
     while (true) {
-      const { done, value } = await untilAbort(reader.read(), signal);
+      const { done, value } = await untilAbort<
+        ReadableStreamDefaultReadValueResult<Uint8Array> | ReadableStreamDefaultReadDoneResult
+      >(reader.read(), signal);
       if (done) break;
       total += value.byteLength;
       if (total > ATPROTO_RESPONSE_MAX_BYTES) throw new AtprotoResponseTooLargeError();

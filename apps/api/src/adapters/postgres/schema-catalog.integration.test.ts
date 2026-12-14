@@ -54,12 +54,12 @@ function expected(table: PgTable) {
       ...config.columns.filter((c) => c.primary).map((c) => c.name),
       ...config.primaryKeys.flatMap((k) => k.columns.map((c) => c.name)),
     ].sort(),
-    uniques: Object.fromEntries(
-      config.uniqueConstraints.map((u) => [u.getName(), u.columns.map((c) => c.name).join(",")]),
+    uniques: Object.fromEntries<string>(
+      config.uniqueConstraints.map((u) => [u.getName() ?? "?", u.columns.map((c) => c.name).join(",")]),
     ),
-    indexes: Object.fromEntries(
+    indexes: Object.fromEntries<string>(
       config.indexes.map((i) => [
-        i.config.name,
+        i.config.name ?? "?",
         `${i.config.unique ? "unique " : ""}(${i.config.columns.map((c) => ("name" in c ? c.name : "?")).join(",")})`,
       ]),
     ),
@@ -104,20 +104,20 @@ async function catalog(schema: string, name: string): Promise<ReturnType<typeof 
   return {
     columns: Object.fromEntries(
       columns.map(([attname, type, notNull, hasDefault]) => [
-        attname,
-        { type, notNull: notNull === "t", hasDefault: hasDefault === "t" },
+        attname ?? "?",
+        { type: type ?? "?", notNull: notNull === "t", hasDefault: hasDefault === "t" },
       ]),
     ),
     primaryKey: of("p")
       .flatMap((c) => (c[2] ?? "").split(","))
       .sort(),
-    uniques: Object.fromEntries(of("u").map((c) => [c[0], c[2]])),
+    uniques: Object.fromEntries(of("u").map((c) => [c[0] ?? "?", c[2] ?? "?"])),
     indexes: Object.fromEntries(
-      indexes.map(([relname, unique, keys]) => [relname, `${unique === "t" ? "unique " : ""}(${keys})`]),
+      indexes.map(([relname, unique, keys]) => [relname ?? "?", `${unique === "t" ? "unique " : ""}(${keys})`]),
     ),
     foreignKeys: Object.fromEntries(
       of("f").map((c) => [
-        c[0],
+        c[0] ?? "?",
         // regclass quotes a name that needs it (`auth."user"`); Drizzle's side never does.
         `${c[2]} -> ${c[3]?.replaceAll('"', "")}(${c[5]}) on delete ${ACTIONS[c[4] ?? "a"]}`,
       ]),

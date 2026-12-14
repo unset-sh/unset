@@ -76,7 +76,7 @@ export default defineConfig(
     // here (2026-11-25), mostly require-await and no-floating-promises in tests; each folder turns them on in its
     // own pull request with its fixes. Everything Biome enforced is enforced above.
     files: ["apps/api/**", "apps/web/**"],
-    ignores: ["apps/api/src/domains/**", "apps/api/src/modules/**"],
+    ignores: ["apps/api/src/domains/**", "apps/api/src/modules/**", "apps/api/src/adapters/**"],
     extends: [ts.configs.disableTypeChecked],
   },
   {
@@ -85,9 +85,9 @@ export default defineConfig(
     extends: [ts.configs.disableTypeChecked],
   },
   {
-    // Test plugins: plain JavaScript built into container images and run there (src/sandbox.test.ts), some hostile on
-    // purpose, outside every TypeScript project.
-    files: ["apps/plugin-runner/src/fixtures/**"],
+    // Test plugins: plain JavaScript the plugin runner runs in its own tests and the API's runner integration test, some
+    // hostile on purpose, outside every TypeScript project.
+    files: ["apps/plugin-runner/src/fixtures/**", "apps/api/src/adapters/plugin-runner/plugin-fixtures/**"],
     extends: [ts.configs.disableTypeChecked],
   },
   {

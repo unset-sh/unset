@@ -86,15 +86,18 @@ export function createLocalSettingsCache(now: () => number = Date.now): Settings
     copies.set(did, { value, until: now() + ttl });
   };
   const cache: SettingsCache = {
-    get: async (did) => held(did)?.value ?? null,
-    async fill(did, value) {
+    get: (did) => Promise.resolve(held(did)?.value ?? null),
+    fill(did, value) {
       if (held(did) === undefined) keep(did, value, ttlOf(value));
+      return Promise.resolve();
     },
-    async put(did, value) {
+    put(did, value) {
       keep(did, value, ttlOf(value));
+      return Promise.resolve();
     },
-    async drop(did) {
+    drop(did) {
       keep(did, null, DROP_FENCE_MS);
+      return Promise.resolve();
     },
   };
   return cache;

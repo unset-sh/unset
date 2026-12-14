@@ -15,7 +15,7 @@ describe("boundAtprotoFetch", () => {
     const original = JSON.parse;
     JSON.parse = ((text: string, reviver?: (key: string, value: unknown) => unknown) => {
       parsed += 1;
-      return original(text, reviver);
+      return original(text, reviver) as unknown;
     }) as typeof JSON.parse;
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -39,7 +39,7 @@ describe("boundAtprotoFetch", () => {
     const original = JSON.parse;
     JSON.parse = ((text: string, reviver?: (key: string, value: unknown) => unknown) => {
       parsed += 1;
-      return original(text, reviver);
+      return original(text, reviver) as unknown;
     }) as typeof JSON.parse;
     const stream = new ReadableStream<Uint8Array>({
       pull(controller) {

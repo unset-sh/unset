@@ -73,7 +73,8 @@ export function createAgents({ auth, database, webOrigin, tools, log }: AgentsOp
 
   const mcpHandler = createMcpHandler(
     ({ authInfo }) => {
-      const member = parseDid(String(authInfo?.extra?.["member"] ?? ""));
+      const claimed = authInfo?.extra?.["member"];
+      const member = typeof claimed === "string" ? parseDid(claimed) : null;
       if (member === null) throw new Error("mcp: no verified member");
       return serverFor(member, new Set(authInfo?.scopes ?? []));
     },
