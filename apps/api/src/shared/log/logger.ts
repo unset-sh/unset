@@ -82,6 +82,9 @@ const EVENTS = [
   // A revocation that failed when a grant ended (adapters/atproto/oauth/grant.ts: the last browser's sign-out, a
   // refused callback's stray grant, or a lock or count that failed). `kind` is the class name. No DID.
   "oauth.revoke_failed",
+  // A fact the API wrote to OpenFGA (adapters/openfga): the fact's kind, and its op (record, retract or forget) as
+  // phase. No DID, plugin, level or store id.
+  "authz.fact_changed",
   // Recording an owner fact failed. `kind` is the error class. No DID, URL or store id.
   "openfga.fact_failed",
   // One call from the plugin runner (server/serve.ts servePluginCalls): status and ms only. No token, operation or DID.
