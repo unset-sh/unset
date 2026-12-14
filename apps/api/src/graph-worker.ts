@@ -1,6 +1,6 @@
 // Separate process: synchronizes private relationship state without a browser or inbox visit, and brings the
 // authorizer in line with each main page whose visibility the index saw change.
-import { bootOrExit, exitOnConfigError } from "@unset-sh/server-kit";
+import { bootOrExit, exitOnConfigError, heartbeat, serveProbe } from "@unset-sh/server-kit";
 import { backendConfig } from "./config.ts";
 import { createAtprotoRuntime } from "./server/atproto-runtime.ts";
 import { NOTIFIED_SWEEP_MS, runGraphWorker, UNNOTIFIED_SWEEP_MS } from "./server/graph-worker.ts";
@@ -140,6 +140,10 @@ const pages = createProfileVisibility({
   now: () => new Date().toISOString(),
 });
 const pageChanges = createPageChanges(pool);
+// Above the graph loop's longest backoff (300 s) and page sync's (160 s), so only a loop that stopped turning reads as down.
+const graphPulse = heartbeat(6 * 60_000);
+const pagePulse = heartbeat(3 * 60_000);
+const probe = serveProbe(async () => graphPulse.fresh() && pagePulse.fresh(), config.PROBE_PORT);
 const shutdown = new AbortController();
 const stop = () => shutdown.abort();
 process.on("SIGINT", stop);
@@ -157,6 +161,7 @@ try {
           log.info("graph.sync_done", { count });
           if (failed > 0) log.warn("graph.sync_failed", { count: failed });
         },
+        beat: graphPulse.beat,
       },
       shutdown.signal,
       { sweepMs: spaceNotify === undefined ? UNNOTIFIED_SWEEP_MS : NOTIFIED_SWEEP_MS },
@@ -170,6 +175,7 @@ try {
           log.info("page.sync_done", { count });
           if (failed > 0) log.warn("page.sync_failed", { count: failed });
         },
+        beat: pagePulse.beat,
       },
       shutdown.signal,
     ),
@@ -177,5 +183,5 @@ try {
 } finally {
   process.off("SIGINT", stop);
   process.off("SIGTERM", stop);
-  await Promise.allSettled([authDatabase.close(), pool.close(), lockPool.close(), graphLockPool.close()]);
+  await Promise.allSettled([probe.stop(), authDatabase.close(), pool.close(), lockPool.close(), graphLockPool.close()]);
 }
