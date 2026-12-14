@@ -17,7 +17,7 @@ step() {
   "$BIN/$name" "$@" || failed="$failed $name"
 }
 
-step gitleaks git --redact --no-banner --gitleaks-ignore-path "$HERE/.gitleaksignore" .
+step gitleaks git --redact --no-banner --verbose --log-opts=HEAD --gitleaks-ignore-path "$HERE/.gitleaksignore" .
 
 set --
 for lockfile in $(git ls-files '*bun.lock' '*package-lock.json' '*requirements*.lock' '*requirements*.txt'); do
