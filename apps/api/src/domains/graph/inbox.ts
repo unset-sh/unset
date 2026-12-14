@@ -106,11 +106,12 @@ export function createInbox(
   /**
    * Takes `from` off the member's followers once their follow ended at `at`, which `end` does at once unless the
    * member's grant was gone. Follows need no answer, so the follower's own record says whether the notice is history:
-   * a follow made again since keeps them listed, and one that cannot be read changes nothing.
+   * a follow made again since keeps them listed. An unreachable host fails, so the notice is read again; any other
+   * read failure, such as a grant that is gone, changes nothing.
    */
   async function followEnded(me: Did, from: Did, at: string): Promise<Outcome<boolean>> {
     const theirs = await own.get(from, FOLLOW, me);
-    if (!theirs.ok) return { ok: true, value: false };
+    if (!theirs.ok) return theirs.failure === "pds_unreachable" ? fail(theirs.failure) : { ok: true, value: false };
     const since = field(theirs.value?.value, "createdAt");
     if (theirs.value !== null && (typeof since !== "string" || since > at)) return { ok: true, value: false };
     const dropped = await members.remove(me, "sh.unset.space.followers", [from]);

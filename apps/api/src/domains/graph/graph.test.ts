@@ -461,6 +461,34 @@ describe("blocks and mutes", () => {
     expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
   });
 
+  test("a follow-ended notice whose follower cannot be read for now is applied by a later reconcile", async () => {
+    const { graph, list, gone, ports } = world();
+    await graph.ask(A, B, "follow");
+    gone.add(B);
+    await graph.end(A, B, "follow");
+    gone.delete(B);
+    const own = ports.own as { get: GraphPorts["own"]["get"] };
+    const get = own.get;
+    own.get = (did, collection, rkey) =>
+      did === A ? Promise.resolve({ ok: false, failure: "pds_unreachable" }) : get(did, collection, rkey);
+    expect(await graph.reconcile(B)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
+    own.get = get;
+    expect((await graph.reconcile(B)).ok).toBe(true);
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+  });
+
+  test("a follow-ended notice from a follower whose grant is gone changes nothing and never stops reconcile", async () => {
+    const { graph, list, gone } = world();
+    await graph.ask(A, B, "follow");
+    gone.add(B);
+    await graph.end(A, B, "follow");
+    gone.delete(B);
+    gone.add(A);
+    expect((await graph.reconcile(B)).ok).toBe(true);
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
+  });
+
   test("no one blocks or mutes themself", async () => {
     const { graph } = world();
     expect(await graph.block(A, A)).toEqual({ ok: false, failure: "self" });
