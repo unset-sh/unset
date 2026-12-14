@@ -133,6 +133,12 @@ admit (`getGroup` as them), one inbox entry per community a day (`community_join
 them (`community_accepted`). Both name the community by its handle and open its page. Admins who never approved unset
 for the group are not told yet.
 
+A community's Activity tab (`?tab=activity`, `GET /communities/:actor/activity`) shows members what happened, newest
+first, fifty at a time: who joined, from the `org.atgrp.membership` records in its members space (read as the member
+with `listSpaceRecords`, so only those the host lets read it see it), and, to whoever may admit, the requests waiting.
+Nothing is stored for it: the group host's own records are the history. Turned-down requests and people who left are
+not shown, because the host keeps no record of them; keeping one needs an admin-only space and a lexicon of our own.
+
 A community's page shows its Public tab to anyone and its Members tab (`?tab=members`) to members. unset reads both
 from the host's space index (`org.atgrp.internal.listSpaceRecords`): Public as itself, which a `publicRead` policy lets
 any signed-in caller do, and Members as the member, with service auth their PDS signs. A tab whose space was never
