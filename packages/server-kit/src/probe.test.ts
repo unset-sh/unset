@@ -1,32 +1,25 @@
 import { describe, expect, test } from "bun:test";
-import { heartbeat, serveProbe } from "./index.ts";
+import { heartbeat, probeAnswer } from "./index.ts";
 
-describe("serveProbe", () => {
-  test("answers_health_on_loopback_in_plain_http_and_nothing_else", async () => {
+describe("probeAnswer", () => {
+  const at = (path: string, method = "GET") => new Request(`http://127.0.0.1${path}`, { method });
+
+  test("answers_get_health_and_nothing_else", async () => {
     let ready = true;
-    const probe = serveProbe(() => Promise.resolve(ready), 0);
-    try {
-      const at = `http://127.0.0.1:${probe.port}`;
-      expect((await fetch(`${at}/health`)).status).toBe(200);
-      ready = false;
-      const down = await fetch(`${at}/health`);
-      expect(down.status).toBe(503);
-      expect(await down.json()).toEqual({ status: "unavailable" });
-      expect((await fetch(`${at}/health`, { method: "POST" })).status).toBe(404);
-      expect((await fetch(`${at}/me/session`)).status).toBe(404);
-      expect(probe.hostname).toBe("127.0.0.1");
-    } finally {
-      await probe.stop(true);
-    }
+    const answer = probeAnswer(() => Promise.resolve(ready));
+    expect((await answer(at("/health"))).status).toBe(200);
+    ready = false;
+    const down = await answer(at("/health"));
+    expect(down.status).toBe(503);
+    expect(await down.json()).toEqual({ status: "unavailable" });
+    expect((await answer(at("/health", "POST"))).status).toBe(404);
+    expect((await answer(at("/me/session"))).status).toBe(404);
+    expect((await answer(at("/health?x=1"))).status).toBe(503);
   });
 
   test("a_ready_that_throws_counts_as_down", async () => {
-    const probe = serveProbe(() => Promise.reject(new Error("store down")), 0);
-    try {
-      expect((await fetch(`http://127.0.0.1:${probe.port}/health`)).status).toBe(503);
-    } finally {
-      await probe.stop(true);
-    }
+    const answer = probeAnswer(() => Promise.reject(new Error("store down")));
+    expect((await answer(at("/health"))).status).toBe(503);
   });
 });
 

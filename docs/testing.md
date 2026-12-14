@@ -25,7 +25,8 @@ Without them the tests fail rather than skip.
 Each workspace's tests run with coverage in CI and write `coverage/lcov.info` in that workspace: the apps' `test`
 scripts pass `--coverage`, the packages' jobs run `bun test --coverage --coverage-dir packages/<name>/coverage
 packages/<name>`, and web's Vitest writes it through `@vitest/coverage-v8`. `bun scripts/coverage-floor.ts <workspace>`
-then totals the lines of that workspace's own files and fails below its floor in the script. Floors are the measured
+then totals the lines of that workspace's own files and fails below its `coverageFloor` in
+`.github/ci-workspaces.json`. Floors are the measured
 coverage rounded down to 5%; raise one when the tests do. Generated lexicon code and test files are not counted.
 
 ## Which tests need which service
@@ -36,6 +37,7 @@ coverage rounded down to 5%; raise one when the tests do. Generated lexicon code
 | Valkey   | `apps/api/src/adapters/valkey/*.test.ts`, `apps/web/src/lib/server/valkey/buckets.test.ts` (Vitest)                                                                                                                                                                                                                                                                                                                                                                              | `VALKEY_URL` and `VALKEY_PASSWORD`                                                                                 | `docker compose up -d valkey`, then `VALKEY_URL=redis://127.0.0.1:6379 VALKEY_PASSWORD=local-only-valkey-password-for-tests`                                                                                                                                                               |
 | OpenFGA  | `apps/api/src/adapters/openfga/authz.integration.test.ts`, `apps/api/src/adapters/plugin-runner/runner.integration.test.ts`, `packages/authz/src/openfga/model.test.ts`, `packages/authz/src/openfga/openfga.test.ts`                                                                                                                                                                                                                                                            | A server answering `/healthz` at `FGA_URL` (default `http://127.0.0.1:8080`); `FGA_KEY` (default `local-only-key`) | `docker compose up -d openfga`                                                                                                                                                                                                                                                             |
 | Synapse  | `apps/chat-server-policy/test/*.test.ts` and `apps/chat/test/*.test.ts`, black-box tests against the `chat` profile of the root `compose.yaml`, with RustFS for attachments and a second Synapse whose sessions end after 90 seconds                                                                                                                                                                                                                                             | `SYNAPSE_URL`, `SYNAPSE_EXPIRY_URL` and `RUSTFS_URL`; `SERVER_NAME` if not `unset.test`                            | `docker compose -p unset-fulltest --profile chat up -d --build --wait synapse rustfs`, then `docker compose -f apps/chat-server-policy/test/compose.yaml up -d --wait`, then `SYNAPSE_URL=http://127.0.0.1:8008 SYNAPSE_EXPIRY_URL=http://127.0.0.1:8009 RUSTFS_URL=http://127.0.0.1:9100` |
+| Docker   | `deploy/test/health/health.test.ts`, black-box health checks: the indexer and plugin worker from the API image turn healthy, then unhealthy when Postgres, Tap or the queue Valkey stops answering (about 5 minutes); OpenFGA metrics answer only inside its network                                                                                                                                                                                                             | `HEALTH_STACK=1`                                                                                                   | Docker only: the test starts and removes `deploy/test/health/compose.yaml` itself, building the API image when it is missing                                                                                                                                                               |
 
 The project name `unset-fulltest` is the one the Synapse tests expect for the database container they run commands in
 (`SYNAPSE_DB_CONTAINER`). Every other test needs no service. Postgres tests make their own databases and drop them, so a
@@ -46,8 +48,48 @@ test that reads one of these variables, or starts a test database, is missing fr
 
 ## In CI
 
-Each workspace's CI job runs its own `check` and `bun test <path>` with the services that job starts. The Synapse tests
-run in the `chat` job. The root `bun run test` is the local command that combines them.
+Each workspace is one row of the `workspaces` matrix job in `ci.yml`, built from its entry in
+`.github/ci-workspaces.json`: the services it starts, the packages it builds before its command, its command, its time
+limit and its coverage floor. Services are named once there, each image pinned by digest, the same images
+`compose.yaml` runs, with the variables tooling's check sets for them (Postgres: `PGHOST`, `PGPORT`, `PGUSER`,
+`PGDATABASE`; OpenFGA: `FGA_URL`, `FGA_KEY`; Valkey: `VALKEY_URL`, `VALKEY_PASSWORD`). The `changes` job reads the
+changed files and prints the affected rows (`scripts/affected-workspaces.ts`); the `ci` gate requires `changes`, `root`,
+`scan` and `workspaces`. To match CI locally, start the same services and build the same packages first:
+
+- `api`: services `openfga`, `postgres`, `valkey`; builds first `@unset-sh/rendering`
+- `authz`: services `openfga`; builds first none
+- `avatar`: services none; builds first none
+- `brand`: services none; builds first none
+- `card-grid`: services none; builds first none
+- `chat`: services `postgres`; builds first `@unset-sh/ui`
+- `chat-door`: services `postgres`; builds first none
+- `chat-envelope`: services none; builds first none
+- `db`: services none; builds first none
+- `image-worker`: services none; builds first none
+- `indexer`: services `postgres`; builds first none
+- `lex`: services none; builds first none
+- `personas`: services none; builds first none
+- `picture-metadata`: services none; builds first none
+- `plugin-contract`: services none; builds first none
+- `plugin-hello`: services none; builds first none
+- `plugin-runner`: services none; builds first none
+- `plugin-sdk`: services none; builds first none
+- `rendering`: services none; builds first none
+- `seal`: services none; builds first none
+- `server-kit`: services none; builds first none
+- `ui`: services none; builds first none
+- `web`: services `valkey`; builds first `@unset-sh/ui`
+
+The Synapse tests still run in the `chat` row, after its own tests.
+
+## IPv6 loopback
+
+Three tests listen on or dial `::1`: `silent_address_gives_way_to_the_next` in
+`apps/api/src/adapters/egress/dial.test.ts`, and `default_ipv4_loopback` and `explicit_ipv6_loopback` in
+`apps/web/src/listen.test.ts`. They ask `ipv6Loopback()` from `@unset-sh/server-kit/test-net` first, and are skipped,
+under a name that says they need IPv6 loopback, on a machine that cannot listen on `::1` (many containers and cloud
+sandboxes). With `REQUIRE_IPV6=1` a missing `::1` fails the file instead. The `api` and `web` rows set it through
+`set` in `.github/ci-workspaces.json`, so CI never skips them.
 
 ## Repository scans
 

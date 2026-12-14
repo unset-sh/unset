@@ -32,7 +32,9 @@ rate limit apply, cookies are dropped, and the rest goes to the API. Every page 
 
 Each tool in `apps/api/src/modules/agents/tools.ts` names the one scope it needs. A token lists only the tools its
 scopes allow, and a tool runs for the token's member, never for a DID in its arguments. Before a tool runs, the
-token's signature, issuer, audience and expiry are checked, and the member must still have an account.
+token's signature, issuer, audience and expiry are checked, the member must still have an account, and the member's
+consent for that agent must still cover every scope the token carries. The consent check is one indexed query on
+each call, never cached.
 
 | Tool           | Scope          | Reads                                                                |
 | -------------- | -------------- | -------------------------------------------------------------------- |
@@ -43,9 +45,19 @@ scope and an OpenFGA grant for the agent that is checked together with the membe
 plugin installations work. `apps/api/src/adapters/auth/agents.integration.test.ts` holds the boundary tests every
 new tool extends.
 
+## Connected agents
+
+Settings › Security lists every agent that can act for the member (`GET /me/agents`): its name, the scopes allowed,
+when it connected and when it last got a token. Access tokens are JWTs and are not stored, so "last used" is the
+newest stored token: a refresh token, or an opaque access token. Disconnect (`DELETE /me/agents/:clientId`) deletes
+the member's consent and every refresh and access token of that agent in one transaction. The agent's next MCP call
+is refused, even with an access token that has not expired, and it has to ask the member again to reconnect.
+Disconnecting needs no passkey step, since it only removes access. Another member's agent answers `not_found`.
+
+Signing out does not disconnect agents: an agent's access is meant to outlive a browser session (`offline_access`).
+
 ## Known limits
 
-- An access token lasts an hour (the oauth-provider default). Refusing or removing an agent stops new tokens and
-  refreshes, but a token already issued keeps working until it expires.
+- An access token lasts an hour (the oauth-provider default). A disconnect stops it at once.
 - The `agents` rate limit counts per address. Hosted MCP clients that share an address share its bucket.
 - The lane answers no CORS preflight, so an agent that runs in a browser cannot connect yet.

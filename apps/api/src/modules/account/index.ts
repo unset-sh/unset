@@ -71,7 +71,7 @@ export type AccountDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
   readonly accounts: AccountsPort;
   readonly clearRecords: MemberRecordsPort;
-  readonly passkeys: Pick<PasskeysPort, "gate">;
+  readonly passkeys: Pick<PasskeysPort, "gate" | "takeStepUp">;
   readonly authorizer: Authorizer;
   readonly exportOf: ExportPort;
 };
@@ -133,7 +133,8 @@ export function accountRoutes({ sessions, accounts, clearRecords, passkeys, auth
             "and retracts what it told the authorizer. Their AT Protocol account and records stay on their sign-in " +
             "server. A member with a way to confirm must have used one in the last five minutes " +
             "(`POST /me/passkey-assertions` or " +
-            "`POST /me/confirmations`), else `passkey_required`; a member with none must have signed in within ten " +
+            "`POST /me/confirmations`), else `passkey_required`; the request uses that confirmation up, so any retry, " +
+            "after `failed` or `records_failed` too, needs a new one. A member with none must have signed in within ten " +
             "minutes, else `sign_in_again`. A stolen session alone cannot delete the account. " +
             "With `records=delete`, every record Unset wrote on the member's PDS is deleted first, while the grant still " +
             "allows it; when that does not finish, nothing on unset.sh is deleted (`records_failed`). `failed`: a " +
@@ -145,6 +146,9 @@ export function accountRoutes({ sessions, accounts, clearRecords, passkeys, auth
         const gate = await passkeys.gate(request.headers);
         if (gate === "no_session") return status(401, problem(401, "no_session"));
         if (gate !== null) return status(403, problem(403, gate));
+        const taken = await passkeys.takeStepUp(request.headers);
+        if (taken === "no_session") return status(401, problem(401, taken));
+        if (taken !== null) return status(403, problem(403, taken));
         if (query.records === "delete") {
           const cleared = await clearRecords(session.did);
           if (cleared === "session_ended") return status(401, problem(401, "no_session"));

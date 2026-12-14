@@ -7,8 +7,10 @@
 // A live session's sign-in address is cleared 30 days after the sign-in.
 import { and, eq, exists, gt, lte, ne, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { parseDid } from "../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../domains/identity/index.ts";
+import type { Logger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
+import type { GrantCheck } from "../atproto/pds/pds-call.ts";
 import type { AuthDatabase } from "./database.ts";
 import { session } from "./schema.ts";
 
@@ -18,7 +20,20 @@ const ADDRESS_KEPT = "30 days";
 /** Grants ended per run; the rest wait for the next run, so one run stays within its deadline. */
 const GRANTS_PER_RUN = 50;
 
-export function createSessionSweep(database: AuthDatabase, grant: Pick<Grant, "endIfLast">) {
+const GRANT_CHECK_AFTER_S = 24 * 60 * 60;
+const GRANT_CHECKS_PER_RUN = 50;
+
+export type LiveGrants = {
+  readonly notRefreshedSince: (dids: readonly Did[], olderThanS: number, limit: number) => Promise<readonly string[]>;
+  readonly check: (did: Did, signal: AbortSignal) => Promise<GrantCheck>;
+};
+
+export function createSessionSweep(
+  database: AuthDatabase,
+  grant: Pick<Grant, "endIfLast">,
+  grants: LiveGrants,
+  log: Logger,
+) {
   const { db } = database;
   const live = sql`now()`;
   return async (options: { readonly signal?: AbortSignal } = {}): Promise<number> => {
@@ -50,6 +65,25 @@ export function createSessionSweep(database: AuthDatabase, grant: Pick<Grant, "e
         failed.push(error); // its rows stay, so the next run finds it again
       }
     }
+    let refused = 0;
+    if (!signal.aborted) {
+      const liveDids = await db.selectDistinct({ did: session.did }).from(session).where(gt(session.expiresAt, live));
+      const members = liveDids.map((row) => parseDid(row.did)).filter((did): did is Did => did !== null);
+      const due = await grants.notRefreshedSince(members, GRANT_CHECK_AFTER_S, GRANT_CHECKS_PER_RUN);
+      for (const row of due) {
+        if (signal.aborted) break;
+        const did = parseDid(row);
+        if (did === null) continue;
+        const outcome = await grants.check(did, signal);
+        if (outcome === "live") continue;
+        if (outcome === "auth_dead") {
+          refused += 1;
+          log.info("session.grant_check", { reason: outcome });
+        } else {
+          log.warn("session.grant_check", { reason: outcome });
+        }
+      }
+    }
     const withLive = alias(session, "live");
     const deleted = await db.delete(session).where(
       and(
@@ -67,6 +101,6 @@ export function createSessionSweep(database: AuthDatabase, grant: Pick<Grant, "e
       .set({ ipAddress: "" })
       .where(and(lte(session.createdAt, sql`now() - ${ADDRESS_KEPT}::interval`), ne(session.ipAddress, "")));
     if (failed.length > 0) throw new AggregateError(failed, `${failed.length} grants not ended`);
-    return ended + (deleted.rowCount ?? 0) + (cleared.rowCount ?? 0);
+    return ended + refused + (deleted.rowCount ?? 0) + (cleared.rowCount ?? 0);
   };
 }

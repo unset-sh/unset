@@ -155,6 +155,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "agents.expired": "This request has expired or was already answered. Start connecting again from the app.",
   "agents.forbidden": "You can't connect apps from this session.",
   "agents.unavailable": "Connecting apps isn't available right now. Try again.",
+  "agents.not_found": "That app is already disconnected. Reload to see your connected apps.",
   "plugins.not_removed":
     "The plugin's permissions are off, but what it stored for you couldn't be deleted yet, so it is still listed. Remove it again to finish.",
   "plugins.sign_in_again":

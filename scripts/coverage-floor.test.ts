@@ -2,8 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FLOORS, floorError, lineTotals } from "./coverage-floor.ts";
-import { loadWorkspaces } from "./affected-workspaces.ts";
+import { floorError, lineTotals } from "./coverage-floor.ts";
 
 const repo = join(import.meta.dirname, "..");
 
@@ -44,10 +43,5 @@ describe("coverage floor", () => {
     const above = await floor("api", lcovFile(record("package.json", 100, 95)));
     expect(above.code).toBe(0);
     expect(above.stdout).toContain("95.00%");
-  });
-
-  test("names only workspaces that exist", () => {
-    const ids = new Set(loadWorkspaces(repo).map((workspace) => workspace.id));
-    for (const id of Object.keys(FLOORS)) expect(ids.has(id)).toBe(true);
   });
 });

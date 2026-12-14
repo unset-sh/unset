@@ -9,6 +9,7 @@ const EVENTS = [
   "graph.sync_failed",
   "page.sync_done",
   "page.sync_failed",
+  "page.sync_dropped",
   // The HTTP server kit: one line per response, a fired deadline, a failed listen, and the shutdown drain.
   "http.request",
   "http.deadline",
@@ -41,6 +42,7 @@ const EVENTS = [
   // Expired sessions: grants left with no live session are ended and expired rows deleted. Aggregate count only.
   "session.sweep_done",
   "session.sweep_failed",
+  "session.grant_check",
   // A follow or friend notification that could not be stored. The action itself already succeeded. Reason only.
   "graph.tell_failed",
   "communities.tell_failed",
@@ -93,10 +95,14 @@ const EVENTS = [
   // A plugin package's manifest that Core refused (domains/plugins parseManifest): which field, as reason. No name.
   "plugin.package_refused",
   // The plugin worker (server/plugin-worker.ts): events queued (count), a run that failed (the run's error as reason),
-  // one given up after its tries, and a loop turn that failed (attempt). No member, plugin or token.
+  // one given up after its tries, an entry that did not parse, a delivery the queue no longer holds, the stream nearing
+  // its cap (its length as count), and a loop turn that failed (attempt). No member, plugin or token.
   "plugin.events_queued",
   "plugin.event_failed",
   "plugin.event_dropped",
+  "plugin.event_unreadable",
+  "plugin.event_gone",
+  "plugin.events_near_cap",
   "plugin.worker_failed",
   // The plugin worker's session envelope refused by the API (adapters/plugin-worker): the status only; check the
   // worker's clock and that PLUGIN_WORKER_PUBLIC_KEY is its key's public half.
@@ -117,6 +123,10 @@ const EVENTS = [
   // run or one erasure that failed (the step as reason, or the run's phase and reason). No DID or user id.
   "account.erasure_retried",
   "account.erasure_retry_failed",
+  // The hourly removal of sign-ups that never agreed to the terms (adapters/auth/user-erasure.ts): how many went, and a
+  // run or one removal that failed (the step as reason). No DID or user id.
+  "account.signup_abandoned",
+  "account.signup_sweep_failed",
   // A chat key reset's or history deletion's email notice was not sent (main.ts chat `tell`); the inbox has it. The
   // notice as reason only.
   "chat.notice_mail_failed",
@@ -150,6 +160,8 @@ const EVENTS = [
   // Evidence retention (adapters/postgres/evidence-store.ts): packages destroyed, aggregate count only.
   "evidence.sweep_done",
   "evidence.sweep_failed",
+  // Evidence packages kept over 7 days ago that no moderator has notified or dismissed: the count only.
+  "evidence.review_stale",
 ] as const;
 
 export const createLogger = defineLogger(EVENTS, (error): ErrorCode =>
