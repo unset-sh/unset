@@ -250,6 +250,13 @@ const bookmarkLockPool = createPool({
   max: 2,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
 });
+// unset's grants on communities are revoked while an erasure holds the member's OAuth lock from lockPool.
+const groupLockPool = createPool({
+  connection,
+  service: "group-lock",
+  max: 2,
+  connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
+});
 // The erasure lock is taken while a sign-in or the erasure retry holds the account's OAuth lock from lockPool.
 const erasureLockPool = createPool({
   connection,
@@ -281,7 +288,7 @@ const {
   clientFor,
   oauthClientMetadata,
   pdsCall,
-} = await createAtprotoRuntime(config, pool, lockPool, log).catch(exitOnConfigError);
+} = await createAtprotoRuntime(config, pool, lockPool, log, groupLockPool).catch(exitOnConfigError);
 const serviceIdentity = await loadServiceIdentity(config.WEB_ORIGIN, config.SERVICE_SIGNING_KEY).catch(
   exitOnConfigError,
 );

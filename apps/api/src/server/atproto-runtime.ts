@@ -17,7 +17,13 @@ import type { Logger } from "../shared/log/index.ts";
 import { timedStep } from "../shared/log/steps.ts";
 
 /** The API and graph worker share token restoration, sealing, refresh locks and network policy. */
-export async function createAtprotoRuntime(config: BackendConfig, pool: Pool, lockPool: Pool, log: Logger) {
+export async function createAtprotoRuntime(
+  config: BackendConfig,
+  pool: Pool,
+  lockPool: Pool,
+  log: Logger,
+  groupLockPool: Pool = lockPool,
+) {
   const sealer = createSealer(config.SEAL_KEYRING);
   const guard = createNetGuard({
     internalHosts: config.INTERNAL_HOSTS,
@@ -58,6 +64,7 @@ export async function createAtprotoRuntime(config: BackendConfig, pool: Pool, lo
     stateStore,
     sessionStore: signInLock.tokenSets,
     requestLock: signInLock.requestLock,
+    groupLock: createRequestLock({ pool: groupLockPool, log }),
     fetch: (input, init) => timedStep("pds-fetch", () => oauthFetch(input, init)),
     network,
     resolveDid,
