@@ -22,6 +22,7 @@ import {
   createPrivateRecords,
   createPublicRecords,
   createSpaceCardRepo,
+  createSpaceFinder,
   newRecordKey,
 } from "./adapters/atproto/pds/space-repo.ts";
 import { createAccountReports } from "./adapters/atproto/pds/report.ts";
@@ -45,7 +46,7 @@ import { createBookmarks, PLUGIN_BOOKMARKS_PER_HOUR } from "./domains/bookmarks/
 import { createGraph, INBOX } from "./domains/graph/graph.ts";
 import { notify } from "./domains/notifications/notifications.ts";
 import { createCommunityNotices } from "./domains/communities/notices.ts";
-import { pluginSource } from "./domains/notifications/settings.ts";
+import { communitySource, pluginSource } from "./domains/notifications/settings.ts";
 import { createNotificationSettingsService } from "./modules/notification-settings/service.ts";
 import { memberNotificationSettings } from "./server/notification-settings.ts";
 import { pluginNotices } from "./server/plugin-notices.ts";
@@ -96,6 +97,9 @@ import {
   createPasskeys,
   createSessions,
   createSessionSweep,
+  createErasureRetry,
+  createSignUpSweep,
+  createUserErasure,
   telemetryVariablesSet,
 } from "./adapters/auth/index.ts";
 import {
@@ -155,6 +159,7 @@ import { createChatJtiStore } from "./adapters/postgres/chat-jti-store.ts";
 import { createChatSessionEndStore } from "./adapters/postgres/chat-session-end-store.ts";
 import { createDiscoverabilityStore } from "./adapters/postgres/discoverability-store.ts";
 import { createMemberRows } from "./adapters/postgres/member-rows.ts";
+import { createErasedMembers } from "./adapters/postgres/erased-members.ts";
 import { createMemberExport } from "./adapters/postgres/member-export.ts";
 import { createNotificationStore } from "./adapters/postgres/notification-store.ts";
 import { createPool } from "./adapters/postgres/pool.ts";
@@ -375,6 +380,33 @@ const {
   log,
 });
 
+const erasedMembers = createErasedMembers(pool, { pool: lockPool, log });
+// Their chat goes through the chat lifecycle (domains/chat/lifecycle.ts), set up with the homeserver below; the caches
+// are the handle verifier's and the DID resolver's below.
+const eraseUser = createUserErasure(authDatabase, (member, deadline) =>
+  eraseMember(
+    {
+      chatAccounts,
+      eraseChat: chatLifecycle?.erase,
+      chatUnconfigured: () => log.warn("account.erase_chat_unconfigured", {}),
+      ...(plugins === undefined ? {} : { forgetPlugins: (did: Did) => plugins.forget(did) }),
+      rows: createMemberRows(pool),
+      erased: erasedMembers,
+      endGrant: (did, signal) => grant.end(did, signal),
+      endGroupGrants: createGroupGrantRevocation({
+        grants: groupGrants,
+        clientFor,
+      }),
+      facts,
+      forgetCaches: (did) => {
+        handles.invalidateHandle(did);
+        resolveDid.forget(did);
+      },
+    },
+    member,
+    deadline,
+  ),
+);
 const auth = createAuth({
   database: authDatabase,
   secret: config.BETTER_AUTH_SECRET,
@@ -382,26 +414,9 @@ const auth = createAuth({
   webOrigin: config.WEB_ORIGIN,
   grant,
   facts,
-  // A member who deletes their account (domains/account/erasure.ts). Their chat goes through the chat lifecycle
-  // (domains/chat/lifecycle.ts), set up with the homeserver below.
-  erase: (member, deadline) =>
-    eraseMember(
-      {
-        chatAccounts,
-        eraseChat: chatLifecycle?.erase,
-        chatUnconfigured: () => log.warn("account.erase_chat_unconfigured", {}),
-        ...(plugins === undefined ? {} : { forgetPlugins: (did: Did) => plugins.forget(did) }),
-        rows: createMemberRows(pool),
-        endGrant: (did, signal) => grant.end(did, signal),
-        endGroupGrants: createGroupGrantRevocation({
-          grants: groupGrants,
-          clientFor,
-        }),
-        facts,
-      },
-      member,
-      deadline,
-    ),
+  // A member who deletes their account (domains/account/erasure.ts), and the hourly retry of one that stopped part-way.
+  erase: (userId) => eraseUser(userId),
+  returned: (did) => erasedMembers.returned(did),
   // Only where chat is configured (chatAccountMaker below), so a stack without chat keeps no chat rows.
   drawChatAccount: async (did) => chatAccountMaker?.draw(did),
   clientMetadataFetch: guardedFetch(guard, agentClientMetadata, {
@@ -1161,7 +1176,7 @@ const communityNotices =
           const standing = await communityMembership.standing(member, group);
           return standing.ok && standing.value.admits;
         },
-        tell: async (to, reason, topic) => {
+        tell: async (to, reason, group, topic) => {
           try {
             const userId = await memberUser(to);
             if (userId === null) return;
@@ -1173,11 +1188,14 @@ const communityNotices =
                   await notificationStore.insertUnder(userId, { ...notification, counted: choice.badge }, 1, 24);
                 },
               },
-              { reason, ...(topic === undefined ? {} : { topic }) },
+              { reason, community: group, ...(topic === undefined ? {} : { topic }) },
             );
           } catch {
             log.warn("communities.tell_failed", { reason });
           }
+        },
+        forget: async (member, group) => {
+          await notificationSettings.forget(member, communitySource(group));
         },
       });
 const textScreens = createTextSafety({
@@ -1229,6 +1247,10 @@ const plugins =
           timeoutMs: PLUGIN_RUN_TIMEOUT_MS,
         }),
         authorizer,
+        blockedBy: async (owner, viewer) => {
+          const read = await graph.safety(owner, viewer).catch(() => null);
+          return read?.ok !== true || read.value.blocked;
+        },
         ...(pluginData === undefined ? {} : { data: pluginData }),
         // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
         serialize: (key, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pluginData, key, work),
@@ -1308,7 +1330,13 @@ const pluginWorker =
 // The runner's calls to Core, admitted by run token on their own listener.
 const pluginCalls = plugins === undefined ? undefined : servePluginCalls(plugins, config.PLUGIN_CALLS_PORT, log, tls);
 const evidenceCleanup = startCleanup({
-  sweep: () => evidenceStore.expire(),
+  // A package waiting over 7 days for a moderator is warned about, never destroyed by age.
+  sweep: async () => {
+    const destroyed = await evidenceStore.expire();
+    const stale = await evidenceStore.stale();
+    if (stale > 0) log.warn("evidence.review_stale", { count: stale });
+    return destroyed;
+  },
   log,
   events: { done: "evidence.sweep_done", failed: "evidence.sweep_failed" },
 });
@@ -1322,6 +1350,19 @@ const noteCleanup = startCleanup({
 });
 // Each grant it ends is a revoke call to the member's PDS, so a run may take longer than a single statement.
 const sessionSweep = createSessionSweep(authDatabase, grant);
+const erasureRetry = startCleanup({
+  sweep: createErasureRetry({ database: authDatabase, eraseUser, erased: erasedMembers, log }),
+  log,
+  events: { done: "account.erasure_retried", failed: "account.erasure_retry_failed" },
+  timeoutMs: 60_000,
+});
+// Sign-ups that never agreed to the terms and have not signed in for 30 days are queued for the erasure retry.
+const signUpCleanup = startCleanup({
+  sweep: createSignUpSweep({ database: authDatabase, erased: erasedMembers }),
+  log,
+  events: { done: "account.signup_abandoned", failed: "account.signup_sweep_failed" },
+  timeoutMs: 60_000,
+});
 const sessionCleanup = startCleanup({
   // The chat devices of ended sessions are part of what a session leaves behind: the sweep sends the queued ones too.
   sweep: async (options) => {
@@ -1390,7 +1431,7 @@ serve(
           auth: createAuthExport(authDatabase),
           app: createMemberExport(pool),
           plugins: async (member) => (plugins === undefined ? [] : plugins.held(member)),
-          spaces: (member) => spacesOf(spaceReader.list, member),
+          spaces: (member) => spacesOf(createSpaceFinder(pdsCall), spaceReader.list, member),
           chatServer: async (member) => {
             const account = await chatAccounts.find(member);
             if (chatServer === undefined || account === null || account.state !== "ready") return null;
@@ -1432,16 +1473,23 @@ serve(
       },
       run: runPageMutation,
     },
-    notificationSettings: createNotificationSettingsService(notificationSettings, async (did) =>
-      plugins === undefined
-        ? []
-        : (await plugins.list(did))
-            .filter(
-              (plugin) =>
-                plugin.installation?.enabled === true &&
-                plugin.installation.operations.includes("sh.unset.plugin.notify"),
-            )
-            .map((plugin) => ({ name: plugin.manifest.name, title: plugin.manifest.title })),
+    notificationSettings: createNotificationSettingsService(
+      notificationSettings,
+      async (did) =>
+        plugins === undefined
+          ? []
+          : (await plugins.list(did))
+              .filter(
+                (plugin) =>
+                  plugin.installation?.enabled === true &&
+                  plugin.installation.operations.includes("sh.unset.plugin.notify"),
+              )
+              .map((plugin) => ({ name: plugin.manifest.name, title: plugin.manifest.title })),
+      async (did) => {
+        if (communityMembership === undefined) return [];
+        const listed = await communityMembership.communitiesOf(did);
+        return listed.ok ? listed.value : null;
+      },
     ),
     preferences: lockedPreferences(
       memberPreferences,
@@ -1555,6 +1603,8 @@ serve(
       evidenceCleanup.stop(),
       noteCleanup.stop(),
       sessionCleanup.stop(),
+      erasureRetry.stop(),
+      signUpCleanup.stop(),
       pluginCalls?.stop(),
     ]);
   },

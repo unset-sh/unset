@@ -42,7 +42,13 @@
       route: "/setup/messages",
     },
   } as const;
-  const ICONS = { people: "community", plugins: "apps", security: "private", messages: "comment" } as const;
+  const ICONS = {
+    people: "community",
+    communities: "tabler:users",
+    plugins: "apps",
+    security: "private",
+    messages: "comment",
+  } as const;
   const PLACES = [
     {
       label: "Pictures",

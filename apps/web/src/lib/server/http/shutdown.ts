@@ -1,10 +1,10 @@
 // Graceful shutdown: stop accepting, let in-flight requests finish within the grace period, run the close
-// hooks, and report the exit code. A second signal during the drain exits at once.
+// hooks together, each within HOOK_TIMEOUT_MS, and report the exit code. server-kit's onProcessEvents runs it on a signal.
 export type CloseHook = () => Promise<void>;
 /** The parts of Node's HTTP server a drain needs. */
 export type Drainable = { close(): unknown; closeIdleConnections(): void; closeAllConnections(): void };
 
-const HOOK_TIMEOUT_MS = 5000;
+export const HOOK_TIMEOUT_MS = 5000;
 const POLL_MS = 10;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -38,18 +38,6 @@ export async function drain(
   while (options.inFlight() > 0 && performance.now() < deadline) await sleep(POLL_MS);
   const finished = options.inFlight() === 0;
   if (!finished) server.closeAllConnections();
-  for (const hook of options.hooks) await runHook(hook);
+  await Promise.all(options.hooks.map(runHook));
   return finished ? 0 : 1;
-}
-
-/** The first SIGTERM or SIGINT starts `onSignal` and exits with its code; a second one exits 1 immediately. */
-export function exitOnSignals(onSignal: () => Promise<0 | 1>, exit: (code: number) => void): void {
-  let draining = false;
-  const handle = () => {
-    if (draining) return exit(1);
-    draining = true;
-    onSignal().then(exit, () => exit(1));
-  };
-  process.on("SIGTERM", handle);
-  process.on("SIGINT", handle);
 }

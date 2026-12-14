@@ -251,7 +251,8 @@ does not remove existing results.
 See [Adding public page metadata](seo.md) for the route and content requirements.
 
 `/health` answers 200 with only `{"status":"ok"}` while the server runs, and 503 once it is draining. SIGTERM stops
-new connections, lets requests in flight finish within the grace period, and exits 0.
+new connections, lets requests in flight finish within the grace period, and exits 0; it exits 1 when requests had to
+be cut, and at once on a second signal. An unhandled rejection is logged and drains the same way, then exits 1.
 
 ### Crawler tokens
 

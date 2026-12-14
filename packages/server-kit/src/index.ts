@@ -16,6 +16,7 @@ export {
   secretFile,
   str,
   url,
+  valkeyUser,
   withRule,
 } from "./schema.ts";
 export { Secret } from "./secret.ts";
@@ -36,5 +37,6 @@ export {
   requestIdOf,
   withRequestId,
 } from "./request-id.ts";
+export { onProcessEvents, type ProcessLog, type ProcessOptions, type Stop } from "./process.ts";
 export { scrub } from "./scrub.ts";
 export { type Heartbeat, heartbeat, serveProbe } from "./probe.ts";

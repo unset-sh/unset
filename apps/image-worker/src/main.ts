@@ -1,5 +1,5 @@
 // The image worker process: no database role, store key or session, only its own TLS identity.
-import { defineLogger } from "@unset-sh/server-kit";
+import { defineLogger, onProcessEvents } from "@unset-sh/server-kit";
 import { listenFrom } from "./listen.ts";
 import { createWorker } from "./worker.ts";
 
@@ -15,11 +15,12 @@ const log = defineLogger(["convert.done"], (error) => (error instanceof Error ? 
   env,
 });
 const worker = createWorker(undefined, (fields) => log.info("convert.done", fields));
-Bun.serve({ hostname, port, ...(tls === undefined ? {} : { tls }), ...worker });
+const server = Bun.serve({ hostname, port, ...(tls === undefined ? {} : { tls }), ...worker });
 // GET /health in plain HTTP on loopback, for the image's HEALTHCHECK, which has no client certificate.
-Bun.serve({
+const probe = Bun.serve({
   hostname: "127.0.0.1",
   port: probePort,
   routes: { "/health": new Response("ok") },
   fetch: () => new Response(null, { status: 404 }),
 });
+onProcessEvents(log, () => Promise.all([server.stop(), probe.stop()]));

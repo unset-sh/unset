@@ -5,6 +5,7 @@ import { access } from "node:fs/promises";
 import { join } from "node:path";
 import type { Browser, BrowserContext, CDPSession, Frame, Page } from "@playwright/test";
 import { fence } from "./guard.ts";
+import { placeOf } from "./memory.ts";
 import { observe } from "./observe.ts";
 import type { DeviceKind, Persona } from "./persona.ts";
 import { ensurePictures } from "./pictures.ts";
@@ -27,6 +28,10 @@ export type Bug = { readonly title: string; readonly whatHappened: string; reado
 export type Visit = {
   readonly device: DeviceKind;
   readonly steps: readonly string[];
+  /** Pages visited, as `placeOf` names them. */
+  readonly places: ReadonlySet<string>;
+  /** The path of the page in front of the persona. */
+  path(): string;
   /** What the persona sees now. */
   look(): Promise<string>;
   /** The screen as a picture, or why there is none. */
@@ -109,6 +114,7 @@ export async function openVisit(persona: Persona, secrets: Secrets, kind: Device
   const errors: string[] = [];
   const reported = new Set<string>();
   const steps: string[] = [];
+  const places = new Set<string>();
   const tabs: Tab[] = [];
   let opening: Promise<void> = Promise.resolve();
   const onError = (message: string) => {
@@ -211,6 +217,8 @@ export async function openVisit(persona: Persona, secrets: Secrets, kind: Device
   return {
     device: kind,
     steps,
+    places,
+    path: () => placeOf(new URL(current().page.url()).pathname),
     async look() {
       let page = await ready();
       while (await settleSignIn(page, deps.origins, secrets)) {
@@ -218,6 +226,7 @@ export async function openVisit(persona: Persona, secrets: Secrets, kind: Device
         page = await ready();
       }
       await captureKey();
+      if (page.url().startsWith(deps.origins.web.origin)) places.add(placeOf(new URL(page.url()).pathname));
       for (const error of errors.splice(0)) {
         if (reported.has(error) || reported.size >= MAX_PAGE_BUGS) continue;
         reported.add(error);

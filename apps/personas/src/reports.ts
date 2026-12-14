@@ -1,4 +1,5 @@
-// What the personas found: one JSON line per bug, a screenshot beside it, and a daily Markdown digest grouped by page.
+// What the personas found and thought: one JSON line per bug, with a screenshot beside it, one per idea, wish, question or
+// pain point, and a daily Markdown digest of both.
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { dayOf } from "./files.ts";
@@ -16,7 +17,32 @@ export type BugReport = {
   readonly screenshot: string | null;
 };
 
+export const THOUGHTS = {
+  feature_request: "Features they asked for",
+  missing: "Things they found missing",
+  pain_point: "Pain points",
+  confusion: "What confused them",
+  question: "Questions",
+  idea: "Ideas",
+  like: "What they liked",
+} as const;
+export type ThoughtKind = keyof typeof THOUGHTS;
+
+export type Thought = {
+  readonly at: string;
+  readonly persona: string;
+  readonly kind: ThoughtKind;
+  readonly path: string;
+  readonly text: string;
+};
+
 const bugsDir = (stateDir: string) => join(stateDir, "bugs");
+const thoughtsDir = (stateDir: string) => join(stateDir, "thoughts");
+
+export async function recordThought(stateDir: string, thought: Thought): Promise<void> {
+  await mkdir(thoughtsDir(stateDir), { recursive: true });
+  await appendFile(join(thoughtsDir(stateDir), `${dayOf(new Date(thought.at))}.jsonl`), `${JSON.stringify(thought)}\n`);
+}
 
 export async function recordBug(stateDir: string, bug: BugReport): Promise<void> {
   await mkdir(bugsDir(stateDir), { recursive: true });
@@ -26,19 +52,34 @@ export async function recordBug(stateDir: string, bug: BugReport): Promise<void>
 export const screenshotPath = (stateDir: string, persona: string, at: Date) =>
   join(bugsDir(stateDir), "shots", `${at.toISOString().replace(/[:.]/g, "-")}-${persona}.png`);
 
-async function bugsOn(stateDir: string, day: string): Promise<BugReport[]> {
+async function linesOf<T>(dir: string, day: string): Promise<T[]> {
   try {
-    const lines = (await readFile(join(bugsDir(stateDir), `${day}.jsonl`), "utf8")).split("\n");
-    return lines.filter((line) => line.trim() !== "").map((line) => JSON.parse(line) as BugReport);
+    const lines = (await readFile(join(dir, `${day}.jsonl`), "utf8")).split("\n");
+    return lines.filter((line) => line.trim() !== "").map((line) => JSON.parse(line) as T);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
   }
 }
 
-/** The day's digest: bugs grouped by page, the same title from several personas counted once. */
-export function digestOf(day: string, bugs: readonly BugReport[]): string {
-  if (bugs.length === 0) return `# Persona findings, ${day}\n\nNothing was reported.\n`;
+function thoughtsSection(thoughts: readonly Thought[]): string {
+  return (Object.entries(THOUGHTS) as [ThoughtKind, string][])
+    .map(([kind, heading]) => {
+      const these = thoughts.filter((thought) => thought.kind === kind);
+      return these.length === 0
+        ? ""
+        : `## ${heading}\n\n${these.map((thought) => `- ${thought.text} (${thought.persona}, ${thought.path})`).join("\n")}\n\n`;
+    })
+    .join("");
+}
+
+/** The day's digest: bugs grouped by page, the same title from several personas counted once, then their thoughts. */
+export function digestOf(day: string, bugs: readonly BugReport[], thoughts: readonly Thought[] = []): string {
+  const title = `# Persona findings, ${day}\n\n`;
+  if (bugs.length === 0)
+    return thoughts.length === 0
+      ? `${title}Nothing was reported.\n`
+      : `${title}No bugs.\n\n${thoughtsSection(thoughts)}`;
   const byPath = new Map<string, BugReport[]>();
   for (const bug of bugs) byPath.set(bug.path, [...(byPath.get(bug.path) ?? []), bug]);
   const sections = [...byPath.entries()]
@@ -55,12 +96,13 @@ export function digestOf(day: string, bugs: readonly BugReport[]): string {
       });
       return `## ${path}\n\n${items.join("\n")}`;
     });
-  return `# Persona findings, ${day}\n\n${bugs.length} reports on ${byPath.size} pages.\n\n${sections.join("\n\n")}\n`;
+  return `${title}${bugs.length} reports on ${byPath.size} pages.\n\n${sections.join("\n\n")}\n\n${thoughtsSection(thoughts)}`;
 }
 
 export async function writeDigest(stateDir: string, day: string): Promise<string> {
   const path = join(stateDir, "digests", `${day}.md`);
   await mkdir(join(stateDir, "digests"), { recursive: true });
-  await writeFile(path, digestOf(day, await bugsOn(stateDir, day)));
+  const bugs = await linesOf<BugReport>(bugsDir(stateDir), day);
+  await writeFile(path, digestOf(day, bugs, await linesOf<Thought>(thoughtsDir(stateDir), day)));
   return path;
 }

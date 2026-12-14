@@ -125,6 +125,32 @@ describe("OAuth client discovery", () => {
     expect(lines.join("")).not.toContain(marker);
   });
 
+  test("an error no handler catches is logged by kind and request id, and answers 500 failed", async () => {
+    const lines: string[] = [];
+    const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: (l) => lines.push(l) });
+    const reqId = "0f8e2b9c-4d1a-4e6f-9a3b-7c5d1e2f3a4b";
+    const leaked = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const response = await createServer(
+      testDeps({
+        oauthClientMetadata: () => {
+          throw new RangeError(leaked);
+        },
+      }),
+      log,
+    ).handle(new Request("http://backend/auth/oauth-client-metadata", { headers: { "x-request-id": reqId } }));
+    expect(response.status).toBe(500);
+    expect(await problemOf(response)).toEqual({
+      type: "about:blank",
+      title: "Internal Server Error",
+      status: 500,
+      code: "failed",
+    });
+    const errors = lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((l) => l.level === "error");
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ event: "error", kind: "RangeError", reqId });
+    expect(lines.join("")).not.toContain(leaked);
+  });
+
   test("private_jwk_fields_cannot_cross_the_response_contract", async () => {
     const app = internalApi(
       testDeps({
@@ -1179,9 +1205,10 @@ describe("a member and their communities", () => {
         notices: createCommunityNotices({
           holders: async () => [ADMIN],
           admits: async (member) => member === ADMIN,
-          tell: async (to, reason, topic) => {
+          tell: async (to, reason, _group, topic) => {
             inbox.push([to, reason, topic]);
           },
+          forget: async () => undefined,
         }),
       }),
     );
@@ -1193,6 +1220,115 @@ describe("a member and their communities", () => {
     expect(inbox).toEqual([
       [ADMIN, "community_join_request", "riders.c.unset.test"],
       [OTHER, "community_accepted", "riders.c.unset.test"],
+    ]);
+  });
+
+  test("leaving forgets the caller's notification choices for that community", async () => {
+    const forgot: [Did, Did][] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({ leave: async () => ({ ok: true, value: null }) }),
+        notices: createCommunityNotices({
+          holders: async () => [],
+          admits: async () => false,
+          tell: async () => undefined,
+          forget: async (member, group) => {
+            forgot.push([member, group]);
+          },
+        }),
+      }),
+    );
+    expect((await call(app, "DELETE", "/me/communities/riders.c.unset.test")).status).toBe(204);
+    await Bun.sleep(0);
+    expect(forgot).toEqual([[ME, GROUP]]);
+  });
+
+  test("activity lists joins to members, adds waiting requests for admins, and is forbidden to others", async () => {
+    let admits = true;
+    let member = true;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          joined: async () =>
+            member
+              ? { ok: true, value: [{ did: ME, createdAt: "2026-12-01T00:00:00.000Z" }] }
+              : { ok: false, failure: "forbidden" },
+          members: async () => ({ ok: true, value: [{ did: ME, handle: "me.unset.test", roles: ["member"] }] }),
+          standing: async () => ({
+            ok: true,
+            value: admits
+              ? {
+                  status: "member",
+                  admits: true,
+                  requests: [{ did: OTHER, createdAt: "2026-12-02T00:00:00.000Z", message: "Hello" }],
+                }
+              : { status: "member", admits: false },
+          }),
+        }),
+      }),
+    );
+    const read = async () => call(app, "GET", "/communities/riders.c.unset.test/activity");
+    expect(await (await read()).json()).toEqual({
+      data: [
+        { kind: "asked", did: OTHER, at: "2026-12-02T00:00:00.000Z", message: "Hello" },
+        { kind: "joined", did: ME, handle: "me.unset.test", at: "2026-12-01T00:00:00.000Z" },
+      ],
+    });
+    admits = false;
+    expect(await (await read()).json()).toEqual({
+      data: [{ kind: "joined", did: ME, handle: "me.unset.test", at: "2026-12-01T00:00:00.000Z" }],
+    });
+    member = false;
+    expect((await read()).status).toBe(403);
+  });
+
+  test("activity says the host is unreachable rather than showing nothing", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          joined: async () => ({ ok: false, failure: "host_unreachable" }),
+          members: async () => ({ ok: false, failure: "host_unreachable" }),
+          standing: async () => ({ ok: false, failure: "host_unreachable" }),
+        }),
+      }),
+    );
+    expect((await call(app, "GET", "/communities/riders.c.unset.test/activity")).status).toBe(503);
+  });
+
+  test("activity orders joins and requests by when they happened, whatever form the host wrote the time in", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          joined: async () => ({ ok: true, value: [{ did: ME, createdAt: "2026-12-01T10:00:00.000Z" }] }),
+          members: async () => ({ ok: true, value: [] }),
+          standing: async () => ({
+            ok: true,
+            value: {
+              status: "member",
+              admits: true,
+              requests: [
+                { did: OTHER, createdAt: "2026-12-01T09:00:00Z" },
+                { did: OTHER, createdAt: "not a time" },
+              ],
+            },
+          }),
+        }),
+      }),
+    );
+    const body = (await (await call(app, "GET", "/communities/riders.c.unset.test/activity")).json()) as {
+      data: unknown[];
+    };
+    expect(body.data).toEqual([
+      { kind: "joined", did: ME, at: "2026-12-01T10:00:00.000Z" },
+      { kind: "asked", did: OTHER, at: "2026-12-01T09:00:00.000Z" },
     ]);
   });
 

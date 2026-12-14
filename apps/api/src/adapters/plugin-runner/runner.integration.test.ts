@@ -4,7 +4,8 @@
 // adapters/plugin-store test the real ones, and apps/plugin-runner tests each isolate's limits. Fails, never skips,
 // without OpenFGA.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { readdir } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import {
@@ -54,6 +55,7 @@ const freePort = () => {
 };
 let port = 0;
 let runnerProcess: ReturnType<typeof Bun.spawn> | undefined;
+let runnerTmp = "";
 const records = new Map<string, InstallationState>();
 const store: InstallationStore = {
   list: async (did) =>
@@ -96,6 +98,7 @@ const plugins = (timeoutMs = 10_000, authorizer = () => access.authorizer) =>
     projection: access.plugins,
     runner: createPluginRunner({ url: `http://127.0.0.1:${port}`, timeoutMs }),
     authorizer: authorizer(),
+    blockedBy: async () => false,
     core: { readProfile: (m, p) => core.readProfile(m, p), notify: async () => "sent", ...noBookmarks },
   }));
 
@@ -137,9 +140,11 @@ beforeAll(async () => {
     log,
   );
   port = freePort();
+  runnerTmp = await mkdtemp(join(tmpdir(), "runner-it-"));
   runnerProcess = Bun.spawn(["bun", RUNNER], {
     env: {
       PATH: process.env.PATH ?? "",
+      TMPDIR: runnerTmp,
       LISTEN_PORT: String(port),
       CORE_URL: `http://127.0.0.1:${pluginCalls.server?.port}`,
     },
@@ -154,8 +159,14 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
-  runnerProcess?.kill();
+  runnerProcess?.kill("SIGTERM");
+  expect(await runnerProcess?.exited).toBe(0);
   await pluginCalls?.stop();
+  const left = Bun.spawnSync(["pgrep", "-f", `workerd serve ${runnerTmp}/`])
+    .stdout.toString()
+    .trim();
+  await rm(runnerTmp, { recursive: true, force: true });
+  expect(left).toBe("");
 });
 
 describe("the plugin boundary", () => {

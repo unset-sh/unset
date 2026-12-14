@@ -1,6 +1,6 @@
 // GET /communities/<actor>: a community on unset's group host. Anyone sees what the host shows a stranger and its Public
 // tab's cards; a member also sees where they stand with it, and, once in, who else is and the Members tab
-// (?tab=members). Its forms join it, or leave it or withdraw the ask; an admin's answer the requests waiting
+// (?tab=members) and its Activity (?tab=activity). Its forms join it, or leave it or withdraw the ask; an admin's answer the requests waiting
 // and save a tab from the shared page editor (?edit).
 import { error, fail, redirect } from "@sveltejs/kit";
 import { resolve } from "$app/paths";
@@ -22,7 +22,7 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
   // During SSR, resolve() answers a path relative to the request ("../communities/x"), so compare the absolute one.
   const path = new URL(resolve("/(app)/communities/[actor=actor]", { actor: read.community.handle }), url).pathname;
   if (url.pathname !== path) redirect(301, `${path}${url.search}`);
-  const tab: Tab = url.searchParams.get("tab") === "members" ? "members" : "public";
+  const tab = tabOf(url);
   const accounts = services().accounts;
   const did = read.community.did;
   const member = locals.member;
@@ -32,15 +32,19 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
     outsideChoiceOf(member, locals.deadline),
   ]);
   const isMember = standing?.ok === true && standing.standing.status === "member";
-  const editing = url.searchParams.has("edit") && member !== undefined && isMember;
-  const [cards, members, owned] = await Promise.all([
+  const editing = url.searchParams.has("edit") && member !== undefined && isMember && tab !== "activity";
+  const cursor = url.searchParams.get("cursor") ?? undefined;
+  const [cards, members, owned, activity] = await Promise.all([
     tab === "public"
       ? accounts.communityTab(did, { tab: "public" }, locals.deadline)
-      : member !== undefined && isMember
+      : tab === "members" && member !== undefined && isMember
         ? accounts.communityTab(did, { tab: "members", token: member.token }, locals.deadline)
         : null,
     member !== undefined && isMember ? accounts.communityMembers(member.token, did, locals.deadline) : null,
     editing ? accounts.communityTabCards(member.token, did, tab, locals.deadline) : null,
+    tab === "activity" && member !== undefined && isMember
+      ? accounts.communityActivity(member.token, did, cursor, locals.deadline)
+      : null,
   ]);
   return {
     community: read.community,
@@ -50,6 +54,9 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
     cards: cards?.ok === true ? cards.cards : null,
     tabProblem: cards !== null && !cards.ok ? messageOf(refusalCode(cards, cookies)) : null,
     standing: standing?.ok ? standing.standing : null,
+    /** The Activity tab's page for a member; null elsewhere, for anyone not in, or when it failed to load. */
+    activity: activity?.ok ? { entries: activity.entries, cursor: activity.cursor ?? null } : null,
+    activityProblem: activity !== null && !activity.ok,
     members: members?.ok ? members.members : null,
     /** The tab's cards with their keys, while an admin edits it (?edit); null otherwise. */
     editing: owned?.ok ? owned.cards : null,
@@ -63,7 +70,13 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
   };
 };
 
-type Tab = "public" | "members";
+type Tab = "public" | "members" | "activity";
+type CardTab = Exclude<Tab, "activity">;
+
+const tabOf = (url: URL): Tab => {
+  const asked = url.searchParams.get("tab");
+  return asked === "members" || asked === "activity" ? asked : "public";
+};
 
 /** Joins the community, leaves it, or withdraws the ask; the page then shows where the member stands. */
 async function change({ params, locals, cookies }: Parameters<Actions[string]>[0], to: "join" | "leave" | "withdraw") {
@@ -111,7 +124,7 @@ const TAB_CODES: SaveCodes = {
 async function saveTab({ params, locals, request, url }: Parameters<Actions[string]>[0]) {
   const member = locals.member;
   if (member === undefined) redirect(303, withErrorParam("/login", "login.session_ended"));
-  const tab: Tab = url.searchParams.get("tab") === "members" ? "members" : "public";
+  const tab: CardTab = url.searchParams.get("tab") === "members" ? "members" : "public";
   return savePage(request, TAB_CODES, (documents) =>
     services().accounts.saveCommunityTab(member.token, params.actor, tab, documents, locals.deadline),
   );

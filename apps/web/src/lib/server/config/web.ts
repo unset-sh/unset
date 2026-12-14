@@ -12,6 +12,7 @@ import {
   optionalUrl,
   origin,
   str,
+  valkeyUser,
   withRule,
 } from "@unset-sh/server-kit";
 import { httpKitConfig } from "../http/index.ts";
@@ -50,8 +51,9 @@ const backendConfig = {
 
 /**
  * The store every copy of web shares its per-address and per-member rate limits through. Unset, each process limits from
- * its own memory. Set, it needs the server's password and the key the copies derive bucket names from (32 random bytes
- * or more), and outside dev and test it is `rediss:`, verified against VALKEY_TLS_CA when given.
+ * its own memory. Set, it needs the password of VALKEY_USER (an ACL user on the queue Valkey, or `default`) and the key
+ * the copies derive bucket names from (32 random bytes or more), and outside dev and test it is `rediss:`, verified
+ * against VALKEY_TLS_CA when given.
  */
 const VALKEY_SECRETS = ["VALKEY_PASSWORD", "RATE_LIMIT_KEY"] as const;
 const valkeyHolds = (config: Readonly<Record<string, unknown>>): boolean => {
@@ -64,6 +66,7 @@ const valkeyHolds = (config: Readonly<Record<string, unknown>>): boolean => {
 };
 const sharedLimitConfig = {
   VALKEY_URL: withRule(optionalUrl({ protocols: ["redis:", "rediss:"] }), valkeyHolds),
+  VALKEY_USER: valkeyUser(),
   VALKEY_PASSWORD: withRule(optionalSecretFile({ minBytes: 32 }), valkeyHolds),
   VALKEY_TLS_CA: withRule(optionalSecretFile({ minBytes: 64 }), valkeyHolds),
   RATE_LIMIT_KEY: withRule(optionalSecretFile({ minBytes: 32 }), valkeyHolds),

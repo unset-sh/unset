@@ -102,12 +102,18 @@ export function createDidResolver(options: DidResolverOptions) {
   };
 
   /** Throws IdentityError: `invalid_doc` (also for a malformed DID, before any request), `not_found`, `unavailable`. */
-  return async function resolveDid(did: Did, { consistency, signal }: Consistency): Promise<ResolvedDid> {
+  async function resolveDid(did: Did, { consistency, signal }: Consistency): Promise<ResolvedDid> {
     if (parseDid(did) === null) throw new IdentityError("invalid_doc");
     if (signal?.aborted) detached();
     const hit = consistency === "cached" ? cached(did) : null;
     if (hit !== null) return hit;
     const flight = inFlight.share(did, consistency === "fresh", (mayWrite) => lookup(did, mayWrite));
     return awaitFlight(flight, signal, detached);
+  }
+  /** Drops the cached document and any lookup in flight, so the next call resolves again. */
+  const forget = (did: Did): void => {
+    cache.delete(did);
+    inFlight.drop(did);
   };
+  return Object.assign(resolveDid, { forget });
 }
