@@ -104,6 +104,32 @@ jobs:
       # can leave the Coolify copy stale too. It only renders (`docker compose config`); no daemon is needed.
       command: bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun run unused && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun test ./scripts && bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts && python3 .agents/tools/export-clients.py --check && python3 deploy/environments/staging/generate-coolify.py --check
 
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      # Full history, so Gitleaks reads every commit the change adds, not only the tip.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true # never restore a runner from a cache another run wrote
+          token: "" # an exact version needs no API call, so the action gets no token
+      - name: Bun is the exact version .bun-version names
+        env:
+          BUN_VERSION_FILE: .bun-version
+        run: test "$(bun --version)" = "$(cat "$BUN_VERSION_FILE")"
+      # The pins and checksums in scripts/scan/tools.json, Semgrep's and ast-grep's lockfiles.
+      - name: Install the scanners
+        run: sh scripts/scan/install.sh "$RUNNER_TEMP/scan"
+      - name: Gitleaks, OSV-Scanner, Trivy, Semgrep and ast-grep
+        run: SCAN_TOOLS="$RUNNER_TEMP/scan" sh scripts/scan/scan.sh
+
   api:
     needs: changes
     if: needs.changes.outputs.api == 'true'
@@ -123,7 +149,7 @@ jobs:
       valkey-image: valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420
       # The API draws the generated avatar with @unset-sh/rendering, whose exports name its built dist/, so it is built
       # first: the type check, the boundary rules and the tests resolve it there.
-      command: bun run --filter @unset-sh/rendering build && bun run --filter @unset-sh/api check
+      command: bun run --filter @unset-sh/rendering build && bun run --filter @unset-sh/api check && bun scripts/coverage-floor.ts api
 
   web:
     needs: changes
@@ -139,7 +165,7 @@ jobs:
       # The shared rate-limit tests fail, rather than skip, without Valkey. 9.0.8, tag digest read from Docker Hub
       # on 2026-11-26, the image compose.yaml runs.
       valkey-image: valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420
-      command: bun run --filter @unset-sh/ui build && bun run --filter @unset-sh/web check && bun run --filter @unset-sh/web test
+      command: bun run --filter @unset-sh/ui build && bun run --filter @unset-sh/web check && bun run --filter @unset-sh/web test && bun scripts/coverage-floor.ts web
 
   avatar:
     needs: changes
@@ -150,7 +176,7 @@ jobs:
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
       install: true
-      command: bun run --filter @unset-sh/avatar check && bun test packages/avatar
+      command: bun run --filter @unset-sh/avatar check && bun test --coverage --coverage-dir packages/avatar/coverage packages/avatar && bun scripts/coverage-floor.ts avatar
 
   authz:
     needs: changes
@@ -163,7 +189,7 @@ jobs:
       install: true
       # check is the type check. The OpenFGA tests are `bun test`, and they fail without a server.
       openfga-image: openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02
-      command: bun run --filter @unset-sh/authz check && bun test packages/authz
+      command: bun run --filter @unset-sh/authz check && bun test --coverage --coverage-dir packages/authz/coverage packages/authz && bun scripts/coverage-floor.ts authz
 
   brand:
     needs: changes
@@ -185,7 +211,7 @@ jobs:
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
       install: true
-      command: bun run --filter @unset-sh/card-grid check && bun test packages/card-grid
+      command: bun run --filter @unset-sh/card-grid check && bun test --coverage --coverage-dir packages/card-grid/coverage packages/card-grid && bun scripts/coverage-floor.ts card-grid
 
   chat:
     needs: changes
@@ -205,7 +231,7 @@ jobs:
       postgres-image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
       timeout-minutes: 40
       command: >-
-        bun run --filter @unset-sh/ui build && bun run --filter @unset-sh/chat check &&
+        bun run --filter @unset-sh/ui build && bun run --filter @unset-sh/chat check && bun scripts/coverage-floor.ts chat &&
         docker compose -p unset-fulltest --profile chat up -d --build --wait synapse rustfs &&
         docker compose -f apps/chat-server-policy/test/compose.yaml up -d --wait &&
         SYNAPSE_URL=http://127.0.0.1:8008 SYNAPSE_EXPIRY_URL=http://127.0.0.1:8009 RUSTFS_URL=http://127.0.0.1:9100
@@ -222,7 +248,7 @@ jobs:
       install: true
       # The store tests (test/) run against Postgres with the API's migrations; the image the api job runs.
       postgres-image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
-      command: bun run --filter @unset-sh/chat-door check
+      command: bun run --filter @unset-sh/chat-door check && bun scripts/coverage-floor.ts chat-door
 
   chat-envelope:
     needs: changes
@@ -233,7 +259,7 @@ jobs:
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
       install: true
-      command: bun run --filter @unset-sh/chat-envelope check && bun test packages/chat-envelope
+      command: bun run --filter @unset-sh/chat-envelope check && bun test --coverage --coverage-dir packages/chat-envelope/coverage packages/chat-envelope && bun scripts/coverage-floor.ts chat-envelope
 
   db:
     needs: changes
@@ -255,7 +281,7 @@ jobs:
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
       install: true
-      command: bun run --filter @unset-sh/image-worker check
+      command: bun run --filter @unset-sh/image-worker check && bun scripts/coverage-floor.ts image-worker
 
   plugin-hello:
     needs: changes
@@ -266,7 +292,7 @@ jobs:
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
       install: true
-      command: bun run --filter @unset-sh/plugin-hello check
+      command: bun run --filter @unset-sh/plugin-hello check && bun scripts/coverage-floor.ts plugin-hello
 
   plugin-runner:
     needs: changes
@@ -277,7 +303,7 @@ jobs:
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
       install: true
-      command: bun run --filter @unset-sh/plugin-runner check
+      command: bun run --filter @unset-sh/plugin-runner check && bun scripts/coverage-floor.ts plugin-runner
 
   indexer:
     needs: changes
@@ -290,7 +316,7 @@ jobs:
       install: true
       # The store tests run against Postgres with the API's migrations; the image the api job runs.
       postgres-image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
-      command: bun run --filter @unset-sh/indexer check
+      command: bun run --filter @unset-sh/indexer check && bun scripts/coverage-floor.ts indexer
 
   lex:
     needs: changes
@@ -301,7 +327,7 @@ jobs:
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
       install: true
-      command: bun run --filter @unset-sh/lexicons check && bun test packages/lex
+      command: bun run --filter @unset-sh/lexicons check && bun test --coverage --coverage-dir packages/lex/coverage packages/lex && bun scripts/coverage-floor.ts lex
 
   picture-metadata:
     needs: changes
@@ -312,7 +338,7 @@ jobs:
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
       install: true
-      command: bun run --filter @unset-sh/picture-metadata check && bun test packages/picture-metadata
+      command: bun run --filter @unset-sh/picture-metadata check && bun test --coverage --coverage-dir packages/picture-metadata/coverage packages/picture-metadata && bun scripts/coverage-floor.ts picture-metadata
 
   plugin-contract:
     needs: changes
@@ -323,7 +349,7 @@ jobs:
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
       install: true
-      command: bun run --filter @unset-sh/plugin-contract check
+      command: bun run --filter @unset-sh/plugin-contract check && bun scripts/coverage-floor.ts plugin-contract
 
   plugin-sdk:
     needs: changes
@@ -334,7 +360,7 @@ jobs:
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
       install: true
-      command: bun run --filter @unset-sh/plugin-sdk check
+      command: bun run --filter @unset-sh/plugin-sdk check && bun scripts/coverage-floor.ts plugin-sdk
 
   rendering:
     needs: changes
@@ -345,7 +371,7 @@ jobs:
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
       install: true
-      command: bun run --filter @unset-sh/rendering check
+      command: bun run --filter @unset-sh/rendering check && bun scripts/coverage-floor.ts rendering
 
   seal:
     needs: changes
@@ -356,7 +382,7 @@ jobs:
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
       install: true
-      command: bun run --filter @unset-sh/seal check && bun test packages/seal
+      command: bun run --filter @unset-sh/seal check && bun test --coverage --coverage-dir packages/seal/coverage packages/seal && bun scripts/coverage-floor.ts seal
 
   server-kit:
     needs: changes
@@ -367,7 +393,7 @@ jobs:
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
       install: true
-      command: bun run --filter @unset-sh/server-kit check && bun test packages/server-kit
+      command: bun run --filter @unset-sh/server-kit check && bun test --coverage --coverage-dir packages/server-kit/coverage packages/server-kit && bun scripts/coverage-floor.ts server-kit
 
   ui:
     needs: changes
@@ -387,6 +413,7 @@ jobs:
       [
         changes,
         root,
+        scan,
         api,
         web,
         authz,
@@ -432,6 +459,7 @@ jobs:
         env:
           CHANGES: ${{ needs.changes.result }}
           ROOT: ${{ needs.root.result }}
+          SCAN: ${{ needs.scan.result }}
           AUTHZ: ${{ needs.authz.result }}
           AUTHZ_AFFECTED: ${{ needs.changes.outputs.authz }}
           AVATAR: ${{ needs.avatar.result }}

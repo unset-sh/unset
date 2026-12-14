@@ -1,0 +1,19 @@
+# Trivy misconfiguration findings accepted on 2026-12-14 until P17 (image scans and Dockerfile fixes) handles them.
+misconfigurations:
+  - id: DS-0026
+    paths:
+      - .agents/tools/postgres/Dockerfile
+      - apps/plugin-hello/Dockerfile
+      - deploy/services/plc/Dockerfile
+    statement: No HEALTHCHECK; compose and Coolify run these health checks. P17 decides per image.
+    expired_at: 2027-03-14
+  - id: DS-0013
+    paths:
+      - apps/chat-door/Dockerfile
+    statement: RUN cd in a build stage; P17 moves it to WORKDIR with the other Dockerfile fixes.
+    expired_at: 2027-03-14
+  - id: DS-0025
+    paths:
+      - deploy/services/plc/Dockerfile
+    statement: apk add without --no-cache in the test PLC image; P17 fixes it with the image scan.
+    expired_at: 2027-03-14

@@ -138,6 +138,7 @@ import { createWorkerEnvelopeReader, workerKeys } from "./adapters/plugin-worker
 import { createWorkerSessions } from "./domains/plugins/worker-session.ts";
 import { createNoticeLimit } from "./adapters/valkey/plugin-notices.ts";
 import { reportOnce } from "./adapters/valkey/report-once.ts";
+import { answers, clientOf } from "./adapters/valkey/client.ts";
 import { createPluginEvents } from "./adapters/valkey/plugin-events.ts";
 import { type MemberEvent, type PluginEvent, raiseFor, schedule } from "./domains/plugins/events.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
@@ -170,7 +171,7 @@ import { createCheckVerdicts, createDraftStore } from "./adapters/valkey/image-d
 import { backendConfig } from "./config.ts";
 import { checkedRead } from "./domains/image/served.ts";
 import { eraseMember } from "./domains/account/erasure.ts";
-import { exportMember } from "./domains/account/export.ts";
+import { exportMember, spacesOf } from "./domains/account/export.ts";
 import { createChatAccountLifecycle } from "./domains/chat/lifecycle.ts";
 import { createDeleteChatMedia } from "./domains/chat/media.ts";
 import { createImageUploads, skipCheckForTestAccounts, uploadsAllowed } from "./domains/image/upload.ts";
@@ -610,14 +611,25 @@ const communityAvatars =
         convert: imageConverter,
       });
 
-/** Ready when both pools and OpenFGA answer; one that is down makes /health 503, never an exception. */
+const queueClient = queueValkey === undefined ? undefined : clientOf(queueValkey);
+const queueUp = async () =>
+  queueValkey === undefined || queueClient === undefined || (await answers(queueClient, queueValkey.timeoutMs));
+/**
+ * Ready when both pools, OpenFGA and the queue Valkey (when configured) answer; one that is down makes /health 503,
+ * never an exception. The cache Valkey stays out: the API serves without it.
+ */
 const ready = async (): Promise<boolean> => {
   const backendUp = ping(pool).then(
     () => true,
     () => false,
   );
-  const [own, auth_, decides] = await Promise.all([backendUp, authDatabase.ready(), authorizer.ready()]);
-  return own && auth_ && decides;
+  const [own, auth_, decides, queued] = await Promise.all([
+    backendUp,
+    authDatabase.ready(),
+    authorizer.ready(),
+    queueUp(),
+  ]);
+  return own && auth_ && decides && queued;
 };
 
 // config.ts holds all three or none, and none only in dev and test.
@@ -1394,6 +1406,12 @@ serve(
           auth: createAuthExport(authDatabase),
           app: createMemberExport(pool),
           plugins: async (member) => (plugins === undefined ? [] : plugins.held(member)),
+          spaces: (member) => spacesOf(spaceReader.list, member),
+          chatServer: async (member) => {
+            const account = await chatAccounts.find(member);
+            if (chatServer === undefined || account === null || account.state !== "ready") return null;
+            return (await chatServer.held(account.localpart)) ?? undefined;
+          },
         },
         did,
         headers,

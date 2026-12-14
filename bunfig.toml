@@ -34,6 +34,11 @@ pathIgnorePatterns = [
   # Standalone Node/Python tools use their isolated developer runtimes and explicit checks.
   ".agents/tools/**",
 ]
+# With --coverage, every workspace job writes text and coverage/lcov.info, which scripts/coverage-floor.ts totals against
+# that workspace's floor. Test files and the generated lexicon code are not counted.
+coverageReporter = ["text", "lcov"]
+coverageSkipTestFiles = true
+coveragePathIgnorePatterns = ["packages/lex/src/generated/**"]
 
 # bun fmt: Prettier's output and options (docs/format/index.mdx, bun-v1.4.5). One width for the whole repository.
 [fmt]

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../domains/identity/index.ts";
-import { PAGE_SYNC_ATTEMPTS, syncPageChanges } from "./page-sync.ts";
+import { PAGE_SYNC_ATTEMPTS, runPageSync, syncPageChanges } from "./page-sync.ts";
 
 const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
@@ -33,5 +33,36 @@ describe("page sync", () => {
       report: () => undefined,
     });
     expect(later).toEqual([A]);
+  });
+
+  test("beats on each pass while idle and after each change", async () => {
+    const stop = new AbortController();
+    let beats = 0;
+    await runPageSync(
+      {
+        take: async () => [],
+        sync: async () => true,
+        later: async () => undefined,
+        report: () => undefined,
+        beat: () => {
+          beats++;
+          stop.abort();
+        },
+      },
+      stop.signal,
+    );
+    expect(beats).toBe(1);
+    beats = 0;
+    await syncPageChanges({
+      take: async () => [
+        { did: A, attempts: 0 },
+        { did: B, attempts: 0 },
+      ],
+      sync: async (did) => did === A,
+      later: async () => undefined,
+      report: () => undefined,
+      beat: () => void beats++,
+    });
+    expect(beats).toBe(2);
   });
 });
