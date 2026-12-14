@@ -2,7 +2,7 @@
 // listener on the one internal address Synapse may push to, and GET /health in plain HTTP on loopback for the image.
 import { randomBytes } from "node:crypto";
 import { createSealer } from "@unset-sh/seal";
-import { bootOrExit, connectionOf, onProcessEvents, probeAnswer, watchCertificate } from "@unset-sh/server-kit";
+import { bootOrExit, connectionOf, onProcessEvents } from "@unset-sh/server-kit";
 import { SQL } from "bun";
 import { configSchema } from "./config.ts";
 import { createCountDoor, NOTIFY_PATH } from "./count.ts";
@@ -77,11 +77,10 @@ const count = createCountDoor({
 const probe = Bun.serve({
   hostname: "127.0.0.1",
   port: config.PROBE_PORT,
-  fetch: probeAnswer(() => Promise.resolve(true), cert?.reveal()),
+  routes: { "/health": new Response("ok") },
+  fetch: () => new Response(null, { status: 404 }),
 });
-const unwatch = cert && watchCertificate(cert.reveal(), (days) => log.warn("tls.cert_expiring", { count: days }));
 onProcessEvents(log, async () => {
-  if (unwatch) unwatch();
   await Promise.all([door.stop(), count.stop(), probe.stop()]);
   await pool.close();
 });

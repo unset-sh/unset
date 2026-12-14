@@ -31,7 +31,7 @@ import {
 import { claimSetup, releaseSetup, reportInterrupted, type SetupClaims, type SetupReport } from "./domain/setup.ts";
 import { ASSETS, type ChatPage, pageCsp } from "./page.ts";
 
-export const createLogger = defineLogger(["http.request", "http.failed", "tls.cert_expiring"], (error) =>
+export const createLogger = defineLogger(["http.request", "http.failed"], (error) =>
   error instanceof Error ? error.name : "unknown",
 );
 export type Logger = ReturnType<typeof createLogger>;
