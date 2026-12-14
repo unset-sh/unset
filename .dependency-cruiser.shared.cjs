@@ -6,21 +6,21 @@ const otherApp = (name, allow) => [
     severity: "error",
     comment: "An app reaches another app's files only through that app's package exports.",
     from: { pathNot: ["^\\.\\./", ...paths(allow)] },
-    to: { dependencyTypes: ["local"], path: "^\\.\\./[^./]" },
+    to: { dependencyTypes: ["local"], dependencyTypesNot: ["aliased"], path: "^\\.\\./[^./]" },
   },
   {
     name,
     severity: "error",
     comment: "An app reaches another app's files only through that app's package exports.",
     from: { path: "^apps/([^/]+)/", pathNot: paths(allow) },
-    to: { dependencyTypes: ["local"], path: "^apps/", pathNot: "^apps/$1/" },
+    to: { dependencyTypes: ["local"], dependencyTypesNot: ["aliased"], path: "^apps/", pathNot: "^apps/$1/" },
   },
   {
     name,
     severity: "error",
     comment: "Nothing outside apps/ reaches into an app's files.",
     from: { pathNot: ["^apps/", ...paths(allow)] },
-    to: { dependencyTypes: ["local"], path: "^apps/" },
+    to: { dependencyTypes: ["local"], dependencyTypesNot: ["aliased"], path: "^apps/" },
   },
 ];
 
@@ -30,21 +30,21 @@ const packagesByName = (name, allow) => [
     severity: "error",
     comment: "A package is imported by its name, so only its exports are reachable.",
     from: { pathNot: ["^\\.\\./", ...paths(allow)] },
-    to: { dependencyTypes: ["local"], path: "^(\\.\\./)+packages/" },
+    to: { dependencyTypes: ["local"], dependencyTypesNot: ["aliased"], path: "^(\\.\\./)+packages/" },
   },
   {
     name,
     severity: "error",
     comment: "A package is imported by its name, so only its exports are reachable.",
     from: { path: "^packages/([^/]+)/", pathNot: paths(allow) },
-    to: { dependencyTypes: ["local"], path: "^packages/", pathNot: "^packages/$1/" },
+    to: { dependencyTypes: ["local"], dependencyTypesNot: ["aliased"], path: "^packages/", pathNot: "^packages/$1/" },
   },
   {
     name,
     severity: "error",
     comment: "A package is imported by its name, so only its exports are reachable.",
     from: { pathNot: ["^packages/", ...paths(allow)] },
-    to: { dependencyTypes: ["local"], path: "^packages/" },
+    to: { dependencyTypes: ["local"], dependencyTypesNot: ["aliased"], path: "^packages/" },
   },
 ];
 
