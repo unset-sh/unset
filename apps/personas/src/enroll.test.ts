@@ -25,12 +25,13 @@ test("makes the account once with an invite, and keeps the password in the vault
     );
   }) as unknown as typeof fetch;
   const options = {
-    pds: new URL("https://staging.unset.ac"),
+    pds: new URL("http://pds:2583"),
+    handleDomain: ".staging.unset.name",
     adminPassword: "admin-pass",
     stateDir: dir,
     send,
   };
-  expect(await enroll(maya, options)).toBe("maya-okafor.staging.unset.ac");
+  expect(await enroll(maya, options)).toBe("maya-okafor.staging.unset.name");
   expect(await enroll(maya, options)).toBeNull();
   expect(calls.map((call) => call.path)).toEqual([
     "/xrpc/com.atproto.server.createInviteCode",
@@ -38,7 +39,7 @@ test("makes the account once with an invite, and keeps the password in the vault
   ]);
   expect(calls[0]?.auth).toBe(`Basic ${btoa("admin:admin-pass")}`);
   expect(calls[1]?.body).toMatchObject({
-    handle: "maya-okafor.staging.unset.ac",
+    handle: "maya-okafor.staging.unset.name",
     inviteCode: "inv-1",
   });
   expect(calls[1]?.auth).toBeNull();
