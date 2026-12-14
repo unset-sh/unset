@@ -703,10 +703,10 @@ const sendMail =
       });
 const confirmations = createConfirmations(auth, sendMail, createCodeAttempts(authDatabase), methodChanges);
 const deletionRequests = createDeletionRequests(auth, {
-  announce: async (userId, sentAt) => {
+  announce: async (userId, sessionId) => {
     const sent = await notify(
-      { insert: (notification) => notificationStore.insert(userId, notification, sentAt) },
-      { reason: "account_deletion_requested", olderSessionsOnly: true },
+      { insert: (notification) => notificationStore.insert(userId, notification, undefined) },
+      { reason: "account_deletion_requested", requesterSessionId: sessionId },
     );
     if (!sent.ok) throw new Error("notification.account_deletion_requested_refused");
   },

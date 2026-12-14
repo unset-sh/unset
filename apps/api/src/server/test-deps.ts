@@ -263,7 +263,7 @@ export function testDeps(
       current: unused("deletionRequests.current"),
       request: unused("deletionRequests.request"),
       cancel: unused("deletionRequests.cancel"),
-      take: unused("deletionRequests.take"),
+      check: unused("deletionRequests.check"),
       tellDeleted: unused("deletionRequests.tellDeleted"),
     },
     webOrigin: WEB_ORIGIN,

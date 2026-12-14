@@ -174,7 +174,8 @@ export function accountRoutes({
             "after `failed` or `records_failed` too, needs a new one. A member with none must have signed in within ten " +
             "minutes, else `sign_in_again`. A stolen session alone cannot delete the account. A member who cannot use " +
             "their way to confirm may instead use a deletion request (`POST /me/account/deletion-request`) once it has " +
-            "waited, from a session signed in within ten minutes; before then, `deletion_waiting`. " +
+            "waited, from a session signed in within ten minutes; before then, `deletion_waiting`. The request stays " +
+            "until the account is gone, so a failed try can be repeated. " +
             "With `records=delete`, every record Unset wrote on the member's PDS is deleted first, while the grant still " +
             "allows it; when that does not finish, nothing on unset.sh is deleted (`records_failed`). `failed`: a " +
             "step did not finish; trying again is safe, after signing in again if this session has ended.",
@@ -186,7 +187,7 @@ export function accountRoutes({
         if (gate === "no_session") return status(401, problem(401, "no_session"));
         let farewell: string | null = null;
         if (gate === "passkey_required") {
-          const waited = await deletionRequests.take(request.headers);
+          const waited = await deletionRequests.check(request.headers);
           if (!waited.ok) {
             if (waited.reason === "no_session") return status(401, problem(401, "no_session"));
             if (waited.reason === "none") return status(403, problem(403, "passkey_required"));
@@ -268,8 +269,9 @@ export function accountRoutes({
             "For a member who has a way to confirm and can no longer use it. Needs a session signed in within ten " +
             "minutes (`sign_in_again`); a member who can delete now (a fresh confirmation, or no way to confirm) gets " +
             "`not_needed`. The account can be deleted with `DELETE /me/account` from `deletableFrom` (72 hours on) " +
-            "until `expiresAt`, from a session signed in within ten minutes. The member's other browsers get a notice " +
-            "and can cancel it, and their security email is told when mail is configured. A pending request answers " +
+            "until `expiresAt`, from a session signed in within ten minutes. Every session but this one gets a notice, " +
+            "sessions signed in later too, and any can cancel it; their security email is told when mail is configured. " +
+            "When the notice cannot be stored, no request is kept and the call fails. A pending request answers " +
             "200 as it is; a new one 201.",
           tags: ["account"],
         },

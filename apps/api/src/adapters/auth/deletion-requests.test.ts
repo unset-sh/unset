@@ -13,7 +13,7 @@ const utc = (offsetS: number) =>
 
 type Session = { id: string; signedInAt: Date };
 
-function world(options: { passkeys?: number; email?: string; confirmed?: boolean } = {}) {
+function world(options: { passkeys?: number; email?: string; confirmed?: boolean; announceFails?: boolean } = {}) {
   let clock = START.getTime();
   const now = () => new Date(clock);
   const kept = new Map<string, { value: string; expiresAt: Date }>();
@@ -51,10 +51,14 @@ function world(options: { passkeys?: number; email?: string; confirmed?: boolean
     }),
   } as unknown as Auth;
   if (options.confirmed) kept.set(`passkey-step-up:s1`, { value: "u1", expiresAt: new Date(Date.now() + 60_000) });
-  const announced: { userId: string; sentAt: Date }[] = [];
+  const announced: { userId: string; sessionId: string }[] = [];
+  let announceFails = options.announceFails ?? false;
   const sent: Mail[] = [];
   const requests = createDeletionRequests(auth, {
-    announce: async (userId, sentAt) => void announced.push({ userId, sentAt }),
+    announce: async (userId, sessionId) => {
+      if (announceFails) throw new Error("notice store down");
+      announced.push({ userId, sessionId });
+    },
     sendMail: async (mail) => {
       sent.push(mail);
       return "sent";
@@ -69,6 +73,8 @@ function world(options: { passkeys?: number; email?: string; confirmed?: boolean
     after: (seconds: number) => void (clock += seconds * 1000),
     signIn: (id: string) => void (session = { id, signedInAt: now() }),
     use: (other: Session) => void (session = other),
+    as: (userId: string) => void (user.id = userId),
+    announceWorks: () => void (announceFails = false),
   };
 }
 
@@ -116,10 +122,31 @@ describe("asking to delete without a confirmation", () => {
     expect(announced).toHaveLength(1);
   });
 
-  test("other sessions get the notice, sent as of the asking session's sign-in", async () => {
+  test("every session but the asking one gets the notice", async () => {
     const { requests, announced } = world();
     await requests.request(h);
-    expect(announced).toEqual([{ userId: "u1", sentAt: START }]);
+    expect(announced).toEqual([{ userId: "u1", sessionId: "s1" }]);
+  });
+
+  test("a notice that cannot be stored keeps no request, and asking again announces it", async () => {
+    const { requests, kept, announced, sent, announceWorks } = world({ email: "me@example.com", announceFails: true });
+    await expect(requests.request(h)).rejects.toThrow("notice store down");
+    expect(kept.has(deletionRequestKey("u1"))).toBe(false);
+    expect(sent).toEqual([]);
+    announceWorks();
+    const again = await requests.request(h);
+    expect(again.ok && again.created).toBe(true);
+    expect(announced).toEqual([{ userId: "u1", sessionId: "s1" }]);
+    expect(sent).toHaveLength(1);
+  });
+
+  test("another member neither sees nor cancels the request", async () => {
+    const { requests, as, kept } = world();
+    await requests.request(h);
+    as("u2");
+    expect(await requests.current(h)).toBeNull();
+    expect(await requests.cancel(h)).toBe("not_found");
+    expect(kept.has(deletionRequestKey("u1"))).toBe(true);
   });
 
   test("the security email is told when and until when, and again once deleted", async () => {
@@ -142,19 +169,19 @@ describe("deleting with a request", () => {
     await requests.request(h);
     after(71 * HOUR_S);
     signIn("s2");
-    expect(await requests.take(h)).toEqual({ ok: false, reason: "waiting" });
+    expect(await requests.check(h)).toEqual({ ok: false, reason: "waiting" });
     expect(kept.has(deletionRequestKey("u1"))).toBe(true);
   });
 
-  test("deletion after the wait with a fresh sign-in succeeds and uses the request up", async () => {
-    const { requests, after, signIn } = world({ email: "me@example.com" });
+  test("deletion after the wait with a fresh sign-in is allowed, and the request stays for a retry", async () => {
+    const { requests, after, signIn, kept } = world({ email: "me@example.com" });
     await requests.request(h);
     after(73 * HOUR_S);
-    expect(await requests.take(h)).toEqual({ ok: false, reason: "sign_in_again" });
+    expect(await requests.check(h)).toEqual({ ok: false, reason: "sign_in_again" });
     signIn("s2");
-    expect(await requests.take(h)).toEqual({ ok: true, email: "me@example.com" });
-    expect(await requests.take(h)).toEqual({ ok: false, reason: "none" });
-    expect(await requests.current(h)).toBeNull();
+    expect(await requests.check(h)).toEqual({ ok: true, email: "me@example.com" });
+    expect(await requests.check(h)).toEqual({ ok: true, email: "me@example.com" });
+    expect(kept.has(deletionRequestKey("u1"))).toBe(true);
   });
 
   test("a request past its window has lapsed", async () => {
@@ -162,7 +189,7 @@ describe("deleting with a request", () => {
     await requests.request(h);
     after(DELETE_WAIT_S + DELETE_WINDOW_S + 1);
     signIn("s2");
-    expect(await requests.take(h)).toEqual({ ok: false, reason: "none" });
+    expect(await requests.check(h)).toEqual({ ok: false, reason: "none" });
     expect(await requests.current(h)).toBeNull();
     const fresh = await requests.request(h);
     expect(fresh.ok && fresh.created).toBe(true);
@@ -174,7 +201,7 @@ describe("deleting with a request", () => {
     expect(await requests.cancel(h)).toBe("ok");
     after(73 * HOUR_S);
     signIn("s2");
-    expect(await requests.take(h)).toEqual({ ok: false, reason: "none" });
+    expect(await requests.check(h)).toEqual({ ok: false, reason: "none" });
     expect(await requests.cancel(h)).toBe("not_found");
   });
 

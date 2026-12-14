@@ -1,7 +1,8 @@
 // Deleting the account without a confirmation, for a member who has a way to confirm and cannot use it: a request kept
 // as one Better Auth verification row per member (`deletionRequestKey`), holding when it was made and lapsing with the
-// row. The request alone deletes nothing: DELETE /me/account uses it up once DELETE_WAIT_S has passed, from a session
-// signed in within ten minutes. The member's other browsers get a notice and may cancel it meanwhile.
+// row. The request alone deletes nothing: DELETE /me/account accepts it once DELETE_WAIT_S has passed, from a session
+// signed in within ten minutes, and the erasure deletes it with the account, so a deletion that fails can be tried
+// again. Every session but the asking one gets a notice, sessions signed in later too, and any may cancel it.
 import {
   DELETE_WAIT_S,
   DELETE_WINDOW_S,
@@ -15,8 +16,8 @@ import { changeGate } from "./confirmations.ts";
 const MAIL_DEADLINE_MS = 10_000;
 
 export type DeletionRequestOptions = {
-  /** Tells the member's sessions older than `sentAt` that a deletion was asked for (domains/notifications). */
-  readonly announce: (userId: string, sentAt: Date) => Promise<void>;
+  /** Tells the member's sessions, all but `sessionId`, that a deletion was asked for (domains/notifications). */
+  readonly announce: (userId: string, sessionId: string) => Promise<void>;
   readonly sendMail: SendMail | undefined;
   readonly now?: () => Date;
 };
@@ -97,7 +98,12 @@ export function createDeletionRequests(
         return { ok: true, created: false, request: requestOf(raced) };
       }
       const request = requestOf(row);
-      await announce(found.user.id, new Date(found.session.createdAt));
+      try {
+        await announce(found.user.id, found.session.id);
+      } catch (error) {
+        await context.internalAdapter.consumeVerificationValue(identifier);
+        throw error;
+      }
       const email = emailOf(found);
       if (email !== null) {
         await mail(
@@ -120,17 +126,13 @@ export function createDeletionRequests(
       return kept !== null && new Date(kept.expiresAt).getTime() > now().getTime() ? "ok" : "not_found";
     },
 
-    async take(headers) {
+    async check(headers) {
       const found = await sessionOf(headers);
       if (found === null) return { ok: false, reason: "no_session" };
       const row = await pending(found.user.id);
       if (row === null) return { ok: false, reason: "none" };
       if (now().getTime() < requestOf(row).deletableFrom.getTime()) return { ok: false, reason: "waiting" };
       if (!signedInLately(found)) return { ok: false, reason: "sign_in_again" };
-      const taken = await (
-        await auth.$context
-      ).internalAdapter.consumeVerificationValue(deletionRequestKey(found.user.id));
-      if (taken === null || taken.value !== row.value) return { ok: false, reason: "none" };
       return { ok: true, email: emailOf(found) };
     },
 

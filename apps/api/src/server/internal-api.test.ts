@@ -3238,7 +3238,7 @@ describe("deleting the caller's account", () => {
             return "ok";
           },
           accounts: { delete: async () => "ok" },
-          deletionRequests: { ...testDeps().deletionRequests, take: async () => ({ ok: false, reason: "none" }) },
+          deletionRequests: { ...testDeps().deletionRequests, check: async () => ({ ok: false, reason: "none" }) },
         }),
       );
       const response = await remove(app, {}, "?records=delete");
@@ -3271,7 +3271,7 @@ describe("deleting the caller's account", () => {
           },
           deletionRequests: {
             ...testDeps().deletionRequests,
-            take: async () => taken,
+            check: async () => taken,
             tellDeleted: async (email) => void told.push(email),
           },
         }),
@@ -3356,6 +3356,31 @@ describe("deleting the caller's account", () => {
       );
       const response = await app.handle(new Request("http://backend/me/account/deletion-request", { method: "POST" }));
       expect([response.status, ((await problemOf(response)) as { code: string }).code]).toEqual([status, reason]);
+    }
+  });
+
+  test("the deletion request routes need a session and the caller's own account, and a refusal reaches no request", async () => {
+    // testDeps' deletion requests fail the test if called, so reaching one fails here.
+    const call = (app: ReturnType<typeof internalApi>, method: string) =>
+      app.handle(new Request("http://backend/me/account/deletion-request", { method }));
+    for (const [deps, status, code] of [
+      [{ sessions: { current: async () => null } }, 401, "no_session"],
+      [{ sessions: signedIn, authorizer: { may: async () => "deny" as const } }, 403, "forbidden"],
+      [
+        { sessions: signedIn, authorizer: { may: async () => "unavailable" as const } },
+        503,
+        "authorization_unavailable",
+      ],
+    ] as const) {
+      const app = internalApi(testDeps(deps));
+      for (const method of ["GET", "POST", "DELETE"]) {
+        const response = await call(app, method);
+        expect({
+          method,
+          status: response.status,
+          code: ((await problemOf(response)) as { code: string }).code,
+        }).toEqual({ method, status, code });
+      }
     }
   });
 

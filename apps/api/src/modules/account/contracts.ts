@@ -40,7 +40,7 @@ export type DeletionRequest = {
 };
 
 export type RequestRefusal = "no_session" | "sign_in_again" | "not_needed";
-export type TakeRefusal = "no_session" | "none" | "waiting" | "sign_in_again";
+export type CheckRefusal = "no_session" | "none" | "waiting" | "sign_in_again";
 
 /**
  * Deleting the account for a member who has a way to confirm and can no longer use it (adapters/auth/deletion-requests.ts).
@@ -60,10 +60,11 @@ export type DeletionRequestsPort = {
   /** Cancels the pending request, from any of the member's sessions. */
   cancel(headers: Headers): Promise<"ok" | "no_session" | "not_found">;
   /**
-   * Uses the request up for a deletion: past its wait, not lapsed (`waiting`, `none`), and the session signed in within
-   * ten minutes (`sign_in_again`). `email`: the member's proven security address, read before the deletion.
+   * Whether the request lets this session delete: past its wait, not lapsed (`waiting`, `none`), and the session signed
+   * in within ten minutes (`sign_in_again`). It stays until the erasure deletes it with the account, so a deletion that
+   * fails can be tried again. `email`: the member's proven security address, read before the deletion.
    */
-  take(headers: Headers): Promise<{ ok: true; email: string | null } | { ok: false; reason: TakeRefusal }>;
+  check(headers: Headers): Promise<{ ok: true; email: string | null } | { ok: false; reason: CheckRefusal }>;
   /** Tells `email` the account was deleted. Keeps no copy of it. */
   tellDeleted(email: string): Promise<void>;
 };

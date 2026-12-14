@@ -249,8 +249,10 @@ A member who has a way to confirm must use it to delete. One who can no longer u
 (`POST /me/account/deletion-request`, from a session signed in within ten minutes). The request is one verification row,
 `account-delete-request:<userId>`, holding when it was made. It can be used by `DELETE /me/account` from a session
 signed in within ten minutes once `DELETE_WAIT_S` (72 hours) has passed and for `DELETE_WINDOW_S` (seven days) after,
-and only once. Asking sends `account_deletion_requested` to the member's older sessions and, with mail configured, to
-their security email; any session can cancel it, and the security email is told again once the account is gone. Whoever
+and stays until the erasure deletes it with the account, so a deletion that fails can be tried again. Asking sends
+`account_deletion_requested` to every session but the asking one, sessions signed in later included, and the asking
+session cannot hide it for 24 hours; with mail configured, it also goes to their security email. When the notice cannot
+be stored the request is removed again and the call fails, so no request waits unannounced. Any session can cancel it, and the security email is told again once the account is gone. Whoever
 holds the member's PDS sign-in can ask too, so the wait, the notice and the cancel are the guard. Changes to the ways to
 confirm run under a per-member advisory lock (`LockNamespace.confirmationMethods`), so a member with none cannot get two
 first methods past the ten-minute sign-in at once.

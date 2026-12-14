@@ -379,8 +379,10 @@ export function createConfirmations(
       return Array.isArray(result) ? { ok: true, backupCodes: result } : { ok: false, reason: result };
     },
 
+    // Only the gate is checked alone: the code adds no method until verifyEmail, which checks again.
     async startEmail(headers, email) {
-      return gated(headers, (found, first) => sendEmailCode(found, email, "setup", first));
+      const allowed = await gated(headers, async (found, first) => ({ found, first }));
+      return typeof allowed === "string" ? allowed : sendEmailCode(allowed.found, email, "setup", allowed.first);
     },
 
     // Proving the address confirms nothing: the change that started it was already gated. A code sent as the member's
