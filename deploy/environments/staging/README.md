@@ -490,6 +490,12 @@ and certificates") unless the entry says otherwise. Rotation is the same three s
 beside the current one, switch to it (and rewrap or wait), then retire the old one only once nothing still needs it.
 Never print a key while doing this; name files by path. Every secret is rotated again at the first production deploy.
 
+Two rules hold for every step below. A replacement file keeps the old file's owner and mode
+(`chown --reference=<old> <new> && chmod --reference=<old> <new>` before moving it into place), since file-backed
+secrets keep host permissions and each service reads as its own UID. And "recreate" means a Coolify redeploy of that
+service (or `docker compose up -d --force-recreate <service>`): a plain restart keeps the old environment values and the
+file the container was created with.
+
 ### Seal keyrings
 
 `seal-keyring.json` (API) and `door-seal-keyring.json` (chat door) each hold one to four keys and name the `active`
@@ -498,8 +504,10 @@ one ([keyring parser](../../../packages/seal/src/keyring.ts)). The two keyrings 
 1. Add: write 32 random bytes to a private file, `(umask 077; openssl rand -base64 32 > next-seal-key)`, and put
    them under a new kid beside the existing keys as the `active` one without printing them:
    `(umask 077; jq --arg kid <new-kid> --rawfile key next-seal-key '.keys[$kid] = ($key | rtrimstr("\n")) | .active = $kid' seal-keyring.json > seal-keyring.next.json)`,
-   then move the new file over the old one and delete `next-seal-key`. Restart the service: new values seal under the
-   new kid, and every listed kid still opens.
+   then move the new file over the old one and delete `next-seal-key`. Recreate every service that reads the keyring:
+   the API and the graph worker for `seal-keyring.json`, the chat door for `door-seal-keyring.json`. New values seal
+   under the new kid, and every listed kid still opens. Rewrap only once all of them run with the new keyring, or one
+   still on the old keyring cannot open what the others seal and keeps sealing under the old kid.
 2. Rewrap: `docker exec <api> bun run seal:rewrap` and `docker exec <chat-door> bun run seal:rewrap`. Each run
    re-wraps every sealed value's data key under the active kid without decrypting the data, logs
    `seal.rewrap_moved`, `seal.rewrap_failed` and `seal.rewrap_left` per column and kid, and exits 0 only when nothing
@@ -527,10 +535,10 @@ kid is `<role>.<first 8 hex of SHA-256 of the raw public key>`, computed from th
    `(umask 077; openssl genpkey -algorithm ed25519 -out next-signing-key)`, and its raw public key as unpadded
    base64url to another,
    `openssl pkey -in next-signing-key -pubout -outform DER | tail -c 32 | basenc --base64url | tr -d '=\n' > next-public-key`.
-   Set each reader to `current,next` (the Coolify variable, or the Synapse config file's content) and restart the
+   Set each reader to `current,next` (the Coolify variable, or the Synapse config file's content) and recreate the
    readers.
-2. Switch: replace the signer's private key file with the next key and restart the signer.
-3. Retire: after at least 60 seconds, set each reader back to one key (`next`) and restart the readers.
+2. Switch: replace the signer's private key file with the next key and recreate the signer.
+3. Retire: after at least 60 seconds, set each reader back to one key (`next`) and recreate the readers.
 
 The API holds both the `api` and the `erase` keys, and account and media deletion run in the API. That is accepted
 for staging; moving the erase key out of the API is a separate piece of work.
@@ -582,14 +590,14 @@ existing upstream sessions. Startup refuses malformed keys, duplicate IDs and a 
 
 The API, chat door, plugin worker and image worker show `certDaysLeft` in their loopback `/health` answer, and they
 and web log `tls.cert_expiring` daily from 21 days before expiry (see "Health, metrics and alerts"). A process reads
-its certificate at start only, so a renewed certificate takes effect at the next restart.
+its certificate at start only, so a renewed certificate takes effect when the service is recreated.
 
 1. Add: issue the next leaf from the same CA with the same SAN and key usage as the table in "Prepare secret files
    and certificates".
-2. Switch: replace the `.crt` and `.key` files together and restart that service. Check `certDaysLeft` went up.
+2. Switch: replace the `.crt` and `.key` files together and recreate that service. Check `certDaysLeft` went up.
 3. Retire: nothing to remove for a leaf under the same CA.
 
-A new CA is a longer change: first add the new CA to every trust file beside the old one, restart every service that
+A new CA is a longer change: first add the new CA to every trust file beside the old one, recreate every service that
 trusts it, then move leaves to the new CA one by one, and remove the old CA last. Whether Bun 1.4.5 accepts two CA
 certificates in one file is unverified here; check a handshake from each client before retiring the old CA.
 
