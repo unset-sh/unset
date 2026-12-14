@@ -951,18 +951,35 @@ describe("devices", () => {
     await signOutEverywhere(DID_A);
   });
 
-  test("a member with a way to confirm exports only after a fresh confirmation, which stays usable", async () => {
+  test("a member with a way to confirm exports once per fresh confirmation of their own session", async () => {
     const token = await signIn(DID_A);
+    const other = await signIn(DID_A);
     const userId = await admin(`SELECT "userId" FROM auth.account WHERE "accountId" = '${DID_A}'`);
-    const sessionId = await admin(`SELECT id FROM auth.session WHERE token = '${String(token.split(".")[0])}'`);
+    const idOf = async (t: string) => admin(`SELECT id FROM auth.session WHERE token = '${String(t.split(".")[0])}'`);
+    const sessionId = await idOf(token);
+    const otherSessionId = await idOf(other);
     await admin(`UPDATE auth."user" SET "securityEmail" = 'member@example.invalid', "securityEmailVerifiedAt" = now()
       WHERE id = '${userId}'`);
-    const first = await call("GET", "/me/export", { headers: bearer(token) });
-    expect([first.status, ((await first.json()) as { code: string }).code]).toEqual([403, "passkey_required"]);
-    await admin(`INSERT INTO auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
-      VALUES (gen_random_uuid(), 'passkey-step-up:${sessionId}', '${userId}', now() + interval '5 minutes', now(), now())`);
-    expect((await call("GET", "/me/export", { headers: bearer(token) })).status).toBe(200);
-    expect((await call("GET", "/me/export", { headers: bearer(token) })).status).toBe(200);
+    const confirm = (forSession: string, value: string, expires: string) =>
+      admin(`DELETE FROM auth.verification WHERE identifier LIKE 'passkey-step-up:%';
+        INSERT INTO auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
+        VALUES (gen_random_uuid(), 'passkey-step-up:${forSession}', '${value}', ${expires}, now(), now())`);
+    const download = async () => {
+      const response = await call("GET", "/me/export", { headers: bearer(token) });
+      return response.status === 200 ? 200 : [response.status, ((await response.json()) as { code: string }).code];
+    };
+    const refused = [403, "passkey_required"];
+    expect(await download()).toEqual(refused);
+    await confirm(sessionId, userId, "now() - interval '1 second'");
+    expect(await download()).toEqual(refused);
+    await confirm(otherSessionId, userId, "now() + interval '5 minutes'");
+    expect(await download()).toEqual(refused);
+    await confirm(sessionId, "00000000-0000-4000-8000-000000000000", "now() + interval '5 minutes'");
+    expect(await download()).toEqual(refused);
+    await confirm(sessionId, userId, "now() + interval '5 minutes'");
+    expect(await download()).toBe(200);
+    expect(await download()).toEqual(refused);
+    await admin(`DELETE FROM auth.verification WHERE identifier LIKE 'passkey-step-up:%'`);
     await admin(
       `UPDATE auth."user" SET "securityEmail" = NULL, "securityEmailVerifiedAt" = NULL WHERE id = '${userId}'`,
     );
