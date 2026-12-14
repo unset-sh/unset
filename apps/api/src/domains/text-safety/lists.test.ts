@@ -14,6 +14,7 @@ describe("addressKey", () => {
   test("drops a trailing dot on the host", () => {
     expect(addressKey("https://Blocked.Example./path")).toBe("blocked.example/path");
     expect(addressKey("https://blocked.example.:8443/")).toBe("blocked.example:8443");
+    expect(addressKey("https://blocked.example../path")).toBe("blocked.example/path");
   });
 
   test("is undefined for anything but a web address", () => {
@@ -89,6 +90,46 @@ describe("termHits", () => {
     expect(termHits(paypal, ["pay\u200bpal", "pa\u00adypal", "páypal"])).toBe(1);
     expect(termHits(paypal, ["one"])).toBe(1);
     expect(termHits(paypal, ["p\u0430ypals", "pауpаl"])).toBe(1);
+  });
+
+  test("finds a term that an invisible character separates from the word before it", () => {
+    const term = listsFrom({ source: "test", terms: ["term"] });
+    if (term === undefined) throw new Error("test list refused");
+    expect(termHits(term, ["good\u200bterm"])).toBe(1);
+    expect(termHits(term, ["te\u200brm"])).toBe(1);
+  });
+
+  test("folds letters with a stroke or without a dot", () => {
+    const words = listsFrom({ source: "test", terms: ["lodz", "oil"] });
+    if (words === undefined) throw new Error("test list refused");
+    expect(termHits(words, ["\u0141\u00f3\u0111\u017a", "\u00f8\u0131l"])).toBe(2);
+  });
+
+  test("keeps the marks of other scripts, so their words stay apart", () => {
+    const thai = listsFrom({ source: "test", terms: ["\u0e17", "\u0e17\u0e01", "\u0915\u092f\u093e", "\u304b"] });
+    if (thai === undefined) throw new Error("test list refused");
+    expect(termHits(thai, ["\u0e17\u0e35\u0e48 \u0e17\u0e38\u0e01", "\u0915\u094d\u092f\u093e", "\u304c"])).toBe(0);
+  });
+
+  test("finds nothing in ordinary sentences of other scripts", () => {
+    const listed = listsFrom({ source: "test", terms: ["cop", "pop", "kak", "tome"] });
+    if (listed === undefined) throw new Error("test list refused");
+    expect(
+      termHits(listed, [
+        "\u041a\u0430\u043a \u0434\u0435\u043b\u0430? \u0412\u0441\u0451 \u0445\u043e\u0440\u043e\u0448\u043e.",
+      ]),
+    ).toBe(0);
+    expect(
+      termHits(listed, [
+        "\u039a\u03b1\u03bb\u03b7\u03bc\u03ad\u03c1\u03b1, \u03c4\u03af \u03ba\u03ac\u03bd\u03b5\u03b9\u03c2;",
+      ]),
+    ).toBe(0);
+    expect(
+      termHits(listed, [
+        "\u0906\u092a \u0915\u0948\u0938\u0947 \u0939\u0948\u0902?",
+        "\u0e2a\u0e27\u0e31\u0e2a\u0e14\u0e35\u0e04\u0e23\u0e31\u0e1a",
+      ]),
+    ).toBe(0);
   });
 
   test("does not find a term inside a longer word", () => {

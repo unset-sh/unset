@@ -36,27 +36,29 @@ export function addressKey(raw: string): string | undefined {
   const url = new URL(withScheme);
   if ((url.protocol !== "http:" && url.protocol !== "https:") || url.hostname === "") return undefined;
   const path = url.pathname === "/" ? "" : url.pathname;
-  const host = url.host.replace(/\.(?=$|:)/, "");
+  const host = url.host.replace(/\.+(?=$|:)/, "");
   return `${host}${path}${url.search}`;
 }
 
 const hashOf = (key: string) => createHash("sha256").update(key).digest("hex");
 
 const IGNORABLE = /\p{Default_Ignorable_Code_Point}/gu;
-const MARKS = /\p{Mn}/gu;
+const ACCENTS = /[\u0300-\u036f]/g;
 const LOOK_ALIKE = new RegExp(`[${[...LOOK_ALIKES.keys()].join("")}]`, "gu");
 
 /**
- * Folds width, invisible characters, accents, Cyrillic and Greek look-alikes and case, so `pаypal` with a Cyrillic а,
- * `pa\u200bypal` or `páypal` reads as `paypal`. Terms and text are folded alike.
+ * Folds width, accents (U+0300 to U+036F), look-alike letters and case, so `pаypal` with a Cyrillic а or `páypal` reads as
+ * `paypal`. Invisible characters become `gap`: `""` reads `pa\u200bypal` as `paypal`, `" "` keeps a word they separate.
+ * Terms and text are folded alike; other scripts' marks stay, so their words keep apart.
  */
-const folded = (text: string) =>
+const folded = (text: string, gap = "") =>
   text
     .normalize("NFKC")
-    .replace(IGNORABLE, "")
+    .replace(IGNORABLE, gap)
     .normalize("NFD")
-    .replace(MARKS, "")
+    .replace(ACCENTS, "")
     .replace(LOOK_ALIKE, (letter) => LOOK_ALIKES.get(letter) ?? letter)
+    .normalize("NFC")
     .toLowerCase();
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -90,7 +92,7 @@ export function listsFrom(value: unknown): SafetyLists | undefined {
     terms:
       termList.length === 0
         ? undefined
-        : new RegExp(`(?<![\\p{L}\\p{N}])(?:${termList.map(escaped).join("|")})(?![\\p{L}\\p{N}])`, "gu"),
+        : new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${termList.map(escaped).join("|")})(?![\\p{L}\\p{M}\\p{N}])`, "gu"),
   };
 }
 
@@ -114,6 +116,7 @@ export function blockedAddress(lists: SafetyLists, urls: readonly string[]): boo
 export function termHits(lists: SafetyLists, words: readonly string[]): number {
   if (lists.terms === undefined) return 0;
   const found = new Set<string>();
-  for (const text of words) for (const match of folded(text).matchAll(lists.terms)) found.add(match[0]);
+  for (const text of words)
+    for (const gap of ["", " "]) for (const match of folded(text, gap).matchAll(lists.terms)) found.add(match[0]);
   return found.size;
 }

@@ -1,7 +1,8 @@
 // Cyrillic and Greek letters that look like a Latin one, mapped to that Latin letter, so a listed term still matches
 // when a look-alike stands in for one of its letters. Taken from Unicode's confusables.txt (UTS #39, Unicode Security
 // Mechanisms), Unicode License v3 (https://www.unicode.org/license.txt), keeping single letters of those two scripts;
-// capitals that look like I map to I rather than the file's l, so they fold as Latin I does.
+// capitals that look like I map to I rather than the file's l, so they fold as Latin I does. Last, Latin letters with a
+// stroke or without a dot, which NFD does not take apart.
 export const LOOK_ALIKES: ReadonlyMap<string, string> = new Map([
   ["\u0410", "A"],
   ["\u0412", "B"],
@@ -18,7 +19,7 @@ export const LOOK_ALIKES: ReadonlyMap<string, string> = new Map([
   ["\u0405", "S"],
   ["\u0406", "I"],
   ["\u0408", "J"],
-  ["\u04c0", "l"],
+  ["\u04c0", "I"],
   ["\u051a", "Q"],
   ["\u051c", "W"],
   ["\u0430", "a"],
@@ -58,4 +59,11 @@ export const LOOK_ALIKES: ReadonlyMap<string, string> = new Map([
   ["\u03c1", "p"],
   ["\u03c5", "u"],
   ["\u03f3", "j"],
+  ["\u00d8", "O"],
+  ["\u00f8", "o"],
+  ["\u0110", "D"],
+  ["\u0111", "d"],
+  ["\u0131", "i"],
+  ["\u0141", "L"],
+  ["\u0142", "l"],
 ]);
