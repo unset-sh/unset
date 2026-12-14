@@ -1,6 +1,9 @@
 // One message from Tap's channel: a record write or an account's identity, numbered so it can be
-// acknowledged. Tap checked the repo's signatures and structure; this checks the shape before anything reaches the
-// index, so a message the index cannot hold is refused, never half written.
+// acknowledged. Tap checked the repo's signatures and structure; this checks the message's size and shape and each
+// record against its lexicon before anything reaches the index, so a message the index cannot hold is refused, never
+// half written.
+import { fromJson, recordSchema } from "@unset-sh/lexicons";
+
 export type TapEvent =
   | {
       readonly id: number;
@@ -30,6 +33,10 @@ const COLLECTION = /^sh\.unset(\.[a-zA-Z][a-zA-Z0-9]{0,62}){1,8}$/;
 const RKEY = /^[A-Za-z0-9._:~-]{1,512}$/;
 const TID = /^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$/;
 const CID = /^b[a-z2-7]{50,100}$/;
+/** The largest message parsed: a record is at most 1 MiB in a repo, and Tap's envelope adds little. */
+export const MAX_MESSAGE_BYTES = 1 << 20;
+/** Tap writes `id` first (its Go struct's first field), so an oversized message can still be acked unparsed. */
+const LEADING_ID = /^\{"id":([0-9]{1,15}),/;
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -37,6 +44,10 @@ const str = (value: unknown, pattern: RegExp) => typeof value === "string" && pa
 
 /** The event in `raw`, or why it was refused. `id` is returned whenever it could be read, so the caller can still ack. */
 export function parseEvent(raw: string): { ok: true; event: TapEvent } | { ok: false; id?: number; reason: string } {
+  if (raw.length > MAX_MESSAGE_BYTES || Buffer.byteLength(raw, "utf8") > MAX_MESSAGE_BYTES) {
+    const id = Number(LEADING_ID.exec(raw)?.[1]);
+    return Number.isSafeInteger(id) ? { ok: false, id, reason: "too_large" } : { ok: false, reason: "too_large" };
+  }
   let message: unknown;
   try {
     message = JSON.parse(raw);
@@ -56,6 +67,7 @@ export function parseEvent(raw: string): { ok: true; event: TapEvent } | { ok: f
     if ((r.action !== "create" && r.action !== "update") || !str(r.cid, CID) || !isObject(r.record))
       return refuse("bad_write");
     if (r.record.$type !== r.collection) return refuse("type_mismatch");
+    if (recordSchema(r.collection as string)?.$safeParse(fromJson(r.record)).success !== true) return refuse("lexicon");
     return {
       ok: true,
       event: { ...at, ...key, write: { action: r.action, cid: r.cid as string, value: r.record } },

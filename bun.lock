@@ -130,6 +130,7 @@
       "name": "@unset-sh/indexer",
       "version": "0.0.0",
       "dependencies": {
+        "@unset-sh/lexicons": "workspace:*",
         "@unset-sh/server-kit": "workspace:*",
       },
       "devDependencies": {
