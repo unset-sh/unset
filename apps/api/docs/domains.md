@@ -245,3 +245,18 @@ the member with it (migration 0006); the authorization facts last. Better Auth d
 after this returns (`adapters/auth/better-auth.ts` `beforeDelete`). When the grant or the facts step fails, the member
 is signed out or refused; signing in again records them anew (`atproto-plugin.ts` `atprotoCallback`) and the next try
 finishes the job.
+
+## Data export
+
+`GET /me/export` (`domains/account/export.ts`) answers everything unset.sh keeps about the caller, for a session signed
+in within the day: the account and its agreements, sign-ins with their addresses, passkeys, the agents they allowed
+(Better Auth's `oauthConsent`: client, scopes and times), notifications, Search and AI choices, new member limits, the
+chat account, community grants and plugin data. It also reads, with the member's own grant, their records in each of
+their spaces (`SPACE_COLLECTIONS`, following [spaces](../../../docs/protocol/spaces.md)); a space that can't be read is
+marked `available: false` rather than failing the export. The chat server is asked for the member's devices and how
+many rooms they are in; their messages are encrypted on their devices and are only listed as held.
+
+`sections` labels each part with its source (unset, your PDS, chat server) and how long it is kept, from one table
+(`domains/account/held.ts`) whose unset rows must quote the privacy notice's "How long we keep it" (`held.test.ts`).
+Secrets stay out: session tokens, the authenticator secret and backup codes, sealed grants and keys, the chat key copy.
+So do sealed picture-safety evidence and the public records in the member's repo, which their PDS's own copy holds.

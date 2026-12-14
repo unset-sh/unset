@@ -25,7 +25,7 @@ import type { Pool } from "../adapters/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../adapters/postgres/test-database.ts";
 import { createSealer, parseKeyring } from "@unset-sh/seal";
 import { eraseMember } from "../domains/account/erasure.ts";
-import { exportMember } from "../domains/account/export.ts";
+import { exportMember, spacesOf } from "../domains/account/export.ts";
 import type { Localpart } from "../domains/chat/account.ts";
 import type { EmailAnswer } from "../domains/identity/email.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
@@ -242,6 +242,15 @@ beforeAll(async () => {
             auth: createAuthExport(authDatabase),
             app: createMemberExport(backend),
             plugins: async () => [],
+            // The member's PDS stands in: one bookmark in the private space, the chosen space unreachable.
+            spaces: (member) =>
+              spacesOf(async (_viewer, space, _repo, collection) => {
+                if (space.includes("chosen")) return { ok: false, reason: "unavailable" };
+                return collection === "sh.unset.bookmark" && space.includes("private")
+                  ? { ok: true, records: [{ rkey: "3n3pfgfshrz2d", value: { url: "https://example.com/" } }] }
+                  : { ok: false, reason: "not_found" };
+              }, member),
+            chatServer: async () => ({ devices: [{ name: "unset chat", lastSeenAt: null }], joinedRooms: 2 }),
           },
           did,
           headers,
@@ -837,6 +846,11 @@ describe("devices", () => {
       INSERT INTO app.member_trust (did, state, lifts_at) VALUES ('${DID_A}', 'limited', now() + interval '7 days')
       ON CONFLICT (did) DO NOTHING;
       INSERT INTO app.member_trust (did, state, lifts_at) VALUES ('${DID_B}', 'held', now()) ON CONFLICT (did) DO NOTHING;
+      INSERT INTO auth."oauthClient" ("clientId", "redirectUris") VALUES ('https://agent.example/client.json', '{}')
+      ON CONFLICT DO NOTHING;
+      INSERT INTO auth."oauthConsent" ("clientId", "userId", scopes, "createdAt", "updatedAt")
+      SELECT 'https://agent.example/client.json', "userId", '{profile:read}', now(), now()
+        FROM auth.account WHERE "accountId" = '${DID_A}';
     `);
     const response = await call("GET", "/me/export", { headers: bearer(token) });
     expect(response.status).toBe(200);
@@ -848,6 +862,10 @@ describe("devices", () => {
       newMemberLimits: { state: string } | null;
       passkeys: unknown[];
       plugins: unknown[];
+      agentConsents: unknown[];
+      spaces: { space: string; available: boolean; records?: { collection: string; rkey: string }[] }[];
+      chatServer: unknown;
+      sections: Record<string, { source: string; kept: string } | undefined>;
     };
     expect(held.account).toMatchObject({ did: DID_A, authenticatorApp: false, securityEmail: null });
     expect(held.signIns.map(({ browser, thisBrowser, address }) => ({ browser, thisBrowser, address }))).toEqual([
@@ -856,12 +874,31 @@ describe("devices", () => {
     ]);
     expect([held.searchAndAi?.searchEngines, held.newMemberLimits?.state]).toEqual([true, "limited"]);
     expect([held.passkeys, held.plugins]).toEqual([[], []]);
+    expect(held.agentConsents).toMatchObject([
+      { clientId: "https://agent.example/client.json", scopes: ["profile:read"] },
+    ]);
+    expect(held.spaces.map((s) => [s.space, s.available, s.records?.length ?? null])).toEqual([
+      ["sh.unset.space.private", true, 1],
+      ["sh.unset.space.followers", true, 0],
+      ["sh.unset.space.friends", true, 0],
+      ["sh.unset.space.chosen", false, null],
+    ]);
+    expect(held.spaces[0]?.records?.[0]).toMatchObject({ collection: "sh.unset.bookmark", rkey: "3n3pfgfshrz2d" });
+    expect(held.chatServer).toEqual({
+      available: true,
+      devices: [{ name: "unset chat", lastSeenAt: null }],
+      joinedRooms: 2,
+    });
+    expect(held.sections.notifications).toEqual({ source: "unset", kept: "30 days" });
+    expect(held.sections.spaces?.source).toBe("your PDS");
+    expect(held.sections.chatServer?.source).toBe("chat server");
     expect(text).not.toContain(DID_B);
     expect(text).not.toContain("198.51.100.9");
     const stored = (await admin(`SELECT token FROM auth.session`)).split("\n");
     for (const kept of stored) expect(text).not.toContain(kept);
     for (const t of [older, token]) expect(text).not.toContain(t);
-    await admin(`DELETE FROM app.discoverability WHERE did = '${DID_A}'; DELETE FROM app.member_trust;`);
+    await admin(`DELETE FROM app.discoverability WHERE did = '${DID_A}'; DELETE FROM app.member_trust;
+      DELETE FROM auth."oauthConsent";`);
     await signOutEverywhere(DID_A);
     await signOutEverywhere(DID_B);
   });
