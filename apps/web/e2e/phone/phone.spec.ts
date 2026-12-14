@@ -133,7 +133,6 @@ test("2. A text card is posted from the phone", async () => {
 });
 
 test("3. The editor's toolbar for selected words stays clear of the phone's own selection menu", async () => {
-  test.fail(true, "Crepe's toolbar opens 10px below the selection, where the native menu and handles go");
   await page.goto(`${WEB}/me/@${handle}`);
   await selectWord("Second");
   const toolbar = page.locator(".milkdown-toolbar");
