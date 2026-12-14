@@ -107,6 +107,15 @@ const SPECS: Readonly<Record<string, ToolSpec>> = {
     description: "Wait a few seconds, as when something is loading or you are reading.",
     parameters: object({ seconds: { type: "integer", minimum: 1, maximum: 15 } }, ["seconds"]),
   },
+  tap: {
+    name: "tap",
+    description:
+      "Tap (on a phone) or click (on a computer) a point you see on the screen, by its x and y in the latest see_screen picture.",
+    parameters: object(
+      { x: { type: "integer", minimum: 0 }, y: { type: "integer", minimum: 0 }, long: { type: "boolean" } },
+      ["x", "y"],
+    ),
+  },
   use_saved_recovery_key: {
     name: "use_saved_recovery_key",
     description: "Put your saved Messages recovery key into the recovery key field, as a password manager would.",
@@ -114,7 +123,7 @@ const SPECS: Readonly<Record<string, ToolSpec>> = {
   },
 };
 
-const POINTER = ["click", "fill", "choose_file", "press", "type", "open", "back", "scroll", "wait"];
+const POINTER = ["tap", "click", "fill", "choose_file", "press", "type", "open", "back", "scroll", "wait"];
 const KEYBOARD = ["press", "type", "open", "back", "wait"];
 const ALWAYS = ["use_saved_recovery_key"];
 
@@ -133,6 +142,8 @@ export type ActContext = {
   readonly messages: () => Frame | null;
   readonly recoveryKey: () => string | null;
   readonly picture: (name: string) => string | null;
+  /** A phone's touch screen rather than a mouse. */
+  readonly touch: boolean;
 };
 
 const ACTION_TIMEOUT = 5_000;
@@ -183,6 +194,20 @@ export async function act(context: ActContext, name: string, args: Args): Promis
           ]);
           await chooser.setFiles(path);
         }
+        return "ok";
+      }
+      case "tap": {
+        const { x, y } = args;
+        const size = page.viewportSize();
+        if (typeof x !== "number" || typeof y !== "number" || size === null || x >= size.width || y >= size.height)
+          return "that point is off the screen";
+        if (args["long"] === true) {
+          await page.mouse.move(x, y);
+          await page.mouse.down();
+          await page.waitForTimeout(700);
+          await page.mouse.up();
+        } else if (context.touch) await page.touchscreen.tap(x, y);
+        else await page.mouse.click(x, y);
         return "ok";
       }
       case "press":

@@ -159,6 +159,26 @@ export function createTester(deps: TesterDeps) {
         return typeof visit === "string" ? said(visit, true) : said(await visit.look());
       }),
     );
+    mcp.registerTool(
+      "see_screen",
+      {
+        description:
+          "See the screen as a picture, the way your eyes would. Tap points on it with tap; x and y count from its top left.",
+      },
+      () =>
+        serial(async (): Promise<CallToolResult> => {
+          const visit = await current();
+          if (typeof visit === "string") return said(visit, true);
+          const seen = await visit.see();
+          if (typeof seen === "string") return said(seen);
+          return {
+            content: [
+              { type: "image", data: seen.picture.toString("base64"), mimeType: "image/jpeg" },
+              { type: "text", text: `The screen is ${seen.width} wide and ${seen.height} tall.` },
+            ],
+          };
+        }),
+    );
     for (const action of ALL_ACTIONS)
       mcp.registerTool(
         action.name,

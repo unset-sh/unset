@@ -25,6 +25,7 @@ const context = (input: "pointer" | "keyboard" = "pointer"): ActContext => ({
   messages: () => null,
   recoveryKey: () => "EsTc abcd 1234 WXYZ 9f9f qqqq",
   picture: () => null,
+  touch: false,
 });
 
 describe("act", () => {
@@ -47,6 +48,15 @@ describe("act", () => {
     const outcome = await act(context("keyboard"), "click", { role: "button", name: "Follow" });
     expect(outcome).toBe("click is not something you can do on this device");
     expect(toolsFor("keyboard").map((t) => t.name)).not.toContain("click");
+  });
+
+  test("taps a point on the screen, as a finger or mouse would", async () => {
+    await fresh(
+      `<button style="position:absolute;left:100px;top:200px;width:80px;height:40px" onclick="this.textContent='Tapped'">Tap me</button>`,
+    );
+    expect(await act(context(), "tap", { x: 140, y: 220 })).toBe("ok");
+    expect(await page.getByRole("button").textContent()).toBe("Tapped");
+    expect(await act(context(), "tap", { x: 99_999, y: 10 })).toBe("that point is off the screen");
   });
 
   test("types no more at once than a person would", async () => {

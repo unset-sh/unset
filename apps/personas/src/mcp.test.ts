@@ -42,7 +42,7 @@ afterAll(async () => {
   await site.stop();
 });
 
-type Answer = { status: number; text: string; isError: boolean };
+type Answer = { status: number; text: string; isError: boolean; images: number };
 
 function testerFor(dir: string, persona: Persona, events: string[], origin = web) {
   const tester = createTester({
@@ -75,8 +75,14 @@ function testerFor(dir: string, persona: Persona, events: string[], origin = web
     const result =
       data === undefined
         ? {}
-        : (JSON.parse(data) as { result?: { content?: { text: string }[]; isError?: boolean } }).result;
-    return { status: response.status, text: result?.content?.[0]?.text ?? "", isError: result?.isError === true };
+        : (JSON.parse(data) as { result?: { content?: { type: string; text?: string }[]; isError?: boolean } }).result;
+    const content = result?.content ?? [];
+    return {
+      status: response.status,
+      text: content.find((part) => part.type === "text")?.text ?? "",
+      isError: result?.isError === true,
+      images: content.filter((part) => part.type === "image").length,
+    };
   };
   return call;
 }
@@ -109,7 +115,11 @@ test("a Grok Bot visits on Maya's phone: follows, notes a bug, leaves and writes
     (await said("note_bug", { title: "No confirmation", what_happened: "Nothing said so", expected: "A message" }))
       .text,
   ).toBe("Noted.");
+  expect((await said("see_screen")).images).toBe(1);
   const setup = await said("click", { role: "button", name: "Set up Messages" });
+  const keyScreen = await said("see_screen");
+  expect(keyScreen.images).toBe(0);
+  expect(keyScreen.text).toContain("no picture");
   expect(setup.text).toContain('heading "Save your recovery key"');
   expect((await said("note_bug", { title: "Key screen", what_happened: "Shown", expected: "Fine" })).text).toBe(
     "Noted.",
