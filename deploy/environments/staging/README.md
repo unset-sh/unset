@@ -399,14 +399,26 @@ Complete these prerequisites:
 
 ## Invite codes
 
-The staging PDS keeps `PDS_INVITE_REQUIRED: "true"`, so every sign-up needs a code. Issue one on the staging VM with
-the PDS admin API, reading the admin password from its secret file so it never reaches the screen, the shell history
-or the process list (`printf` is a shell builtin, and curl reads its login from standard input):
+The staging PDS keeps `PDS_INVITE_REQUIRED: "true"`, so every sign-up needs a code. Traefik never routes
+`createInviteCode` (see [traefik/pds.yaml](traefik/pds.yaml)), so issue one from inside the `pds` container on the
+staging VM, with `dc` from [Before first boot](#before-first-boot). The admin password is read there from the
+container's own secret file, so it never reaches the host's screen, shell history or process list:
 
 ```sh
-printf 'user = "admin:%s"\n' "$(sudo cat "$STAGING_SECRETS_DIR/pds-admin-password")" |
-  curl -fsS -K - -H 'content-type: application/json' -d '{"useCount":1}' \
-    https://staging.unset.ac/xrpc/com.atproto.server.createInviteCode
+dc exec -T pds node -e '
+const password = require("fs").readFileSync("/run/secrets/pds_admin_password", "utf8").replace(/\n+$/, "");
+fetch("http://127.0.0.1:2583/xrpc/com.atproto.server.createInviteCode", {
+  method: "POST",
+  headers: {
+    "content-type": "application/json",
+    authorization: "Basic " + Buffer.from("admin:" + password).toString("base64"),
+  },
+  body: JSON.stringify({ useCount: 1 }),
+}).then(async (response) => {
+  console.log(await response.text());
+  process.exitCode = response.ok ? 0 : 1;
+});
+'
 ```
 
 The answer is `{"code":"..."}`; give that code to one tester. Raise `useCount` for a code several testers share.
