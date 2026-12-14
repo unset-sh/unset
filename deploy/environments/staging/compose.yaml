@@ -157,7 +157,7 @@ services:
       INTERNAL_HOSTS: staging.unset.ac
       # The packages offered, each by its index's SHA-256, which its publisher below prints
       # (`bun deploy/services/plugin-store/publish.ts apps/plugin-hello --print` gives the same from a checkout).
-      PLUGIN_PACKAGES: &plugin-packages 538b1f88c522fd24395459e6e18e89bc8591a20c1f42d7b24f19e0a34ccb56cf
+      PLUGIN_PACKAGES: &plugin-packages 92300344116dda75cd4bced7edb40f5c17d305b5ff13c6ea8bf966057bd487e6
       # The known-abuse screen (domains/image/safety.ts): staging's list holds only its test picture's hash. Evidence is
       # sealed to a placeholder key no one holds the private half of, so staging packages can never be opened.
       PICTURE_HASH_LIST: /config/picture-hash-list.txt
