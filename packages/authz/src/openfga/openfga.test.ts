@@ -259,3 +259,77 @@ describe("forgetting a member's plugin installations", () => {
     expect(await failed(openFgaForgetInstallations(down, alice))).toBe(true);
   });
 });
+
+describe("a plugin installation's grants", () => {
+  const held = async (did: string, plugin: string, relation: string) =>
+    (
+      await client.check({
+        user: `member:${encodeDid(did)}`,
+        relation,
+        object: `installation:${encodeDid(`${did}/${plugin}`)}`,
+      })
+    ).allowed;
+
+  test("recording it again with fewer operations and disabled revokes what was dropped, at once", async () => {
+    const did = "did:plc:installer";
+    const plugin = "revoked";
+    const installation = { kind: "installation", id: `${did}/${plugin}` } as const;
+    await facts.record({
+      kind: "plugin-installation",
+      did,
+      plugin,
+      enabled: true,
+      operations: ["notify", "profile_read"],
+    });
+    expect(await access.may(me(did), "notify", installation)).toBe("allow");
+    expect(await access.may(me(did), "profile_read", installation)).toBe("allow");
+    expect(await access.may(me(did), "storage_write", installation)).toBe("deny");
+    expect(await access.may(me(bob), "notify", { kind: "installation", id: `${bob}/${plugin}` })).toBe("deny");
+
+    await facts.record({ kind: "plugin-installation", did, plugin, enabled: false, operations: ["profile_read"] });
+    expect(await held(did, plugin, "granted_notify")).toBe(false);
+    expect(await held(did, plugin, "enabled")).toBe(false);
+    expect(await held(did, plugin, "granted_profile_read")).toBe(true);
+    expect(await access.may(me(did), "profile_read", installation)).toBe("deny");
+
+    await facts.record({ kind: "plugin-installation", did, plugin, enabled: true, operations: ["profile_read"] });
+    expect(await access.may(me(did), "profile_read", installation)).toBe("allow");
+    expect(await access.may(me(did), "notify", installation)).toBe("deny");
+
+    await facts.retract({ kind: "plugin-installation", did, plugin, enabled: true, operations: ["profile_read"] });
+    const left = await client.read({
+      user: `member:${encodeDid(did)}`,
+      object: `installation:${encodeDid(`${did}/${plugin}`)}`,
+    });
+    expect(left.tuples).toEqual([]);
+  });
+
+  test("retracting removes grants the retracted fact does not list", async () => {
+    const did = "did:plc:retracts";
+    const plugin = "stale";
+    await facts.record({ kind: "plugin-installation", did, plugin, enabled: true, operations: GRANTS });
+    await facts.retract({ kind: "plugin-installation", did, plugin, enabled: false, operations: [] });
+    expect(await installationTuples(did)).toEqual([]);
+  });
+
+  test("an installation that cannot be written is an error for the caller", async () => {
+    const down = openFgaFactWriter(
+      openFgaClient({
+        url: "http://127.0.0.1:9",
+        storeId: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        modelId: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        key,
+        timeoutMs: 2_000,
+      }),
+    );
+    const fact = {
+      kind: "plugin-installation",
+      did: alice,
+      plugin: "p",
+      enabled: true,
+      operations: ["notify"],
+    } as const;
+    expect(await failed(down.record(fact))).toBe(true);
+    expect(await failed(down.retract(fact))).toBe(true);
+  });
+});
