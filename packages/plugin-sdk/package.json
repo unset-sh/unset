@@ -7,7 +7,7 @@
     "./testing": "./testing.ts"
   },
   "scripts": {
-    "check": "tsc -p . && bun test --coverage --coverage-reporter=text --coverage-reporter=lcov"
+    "check": "tsc -p . && bun test --randomize --coverage --coverage-reporter=text --coverage-reporter=lcov"
   },
   "devDependencies": {
     "@types/bun": "catalog:",

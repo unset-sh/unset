@@ -1,7 +1,7 @@
 // The rows erasure deletes (member-rows.ts) against real Postgres, connected as `backend`: one member's go, another's
 // stay, and running it twice is harmless. The catalog check fails when a table in `app` gains a column that names a
 // member (a DID, a user id or a session id) that erasure does not cover yet.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
 import { createMemberRows } from "./member-rows.ts";
 import type { Pool } from "./pool.ts";
@@ -17,6 +17,7 @@ beforeAll(async () => {
   backend = await postgres.connectAs(database, "backend");
 });
 afterAll(() => postgres.stop());
+beforeEach(() => postgres.empty(database));
 
 const admin = (text: string) => postgres.sql(database, text);
 

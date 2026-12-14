@@ -13,7 +13,7 @@
     "build": "vite build",
     "typecheck": "svelte-check --tsgo --tsconfig ./tsconfig.json --threshold warning --fail-on-warnings",
     "boundaries": "bun --bun depcruise --config .dependency-cruiser.cjs src scripts",
-    "test": "bun test --coverage --coverage-reporter=text --coverage-reporter=lcov src scripts",
+    "test": "bun test --randomize --coverage --coverage-reporter=text --coverage-reporter=lcov src scripts",
     "check": "bun run typecheck && bun run boundaries && bun run test && bun run build"
   },
   "dependencies": {

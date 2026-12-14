@@ -1,6 +1,6 @@
 // The expired-session sweep against the migrated database: grants with no live session are ended, a grant with one
 // stays, and expired rows go.
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
@@ -40,6 +40,15 @@ beforeAll(async () => {
       if (count === 0) await admin(`DELETE FROM app.oauth_session WHERE did = '${did}'`);
     },
   });
+});
+
+afterAll(async () => {
+  await close?.();
+  await postgres?.stop();
+});
+beforeEach(async () => {
+  await postgres.empty(database);
+  ended.length = 0;
   await admin(
     `INSERT INTO auth."user" (name, email, "emailVerified") VALUES ('', '${"0".repeat(64)}@did.invalid', false)`,
   );
@@ -56,11 +65,6 @@ beforeAll(async () => {
   await row("back-live", BACK, "now() + interval '1 day'");
 });
 
-afterAll(async () => {
-  await close?.();
-  await postgres?.stop();
-});
-
 test("a member's live sessions are the ones not yet expired (the chat door's lookups check against them)", async () => {
   const liveId = (await admin(`SELECT id FROM auth."session" WHERE token = 'back-live'`)).trim();
   expect((await live(BACK as Did)).map((row) => row.id)).toEqual([liveId]);
@@ -72,8 +76,6 @@ test("a run cut short keeps the rows of every grant it did not end, so the next 
   expect(await sweep({ signal: AbortSignal.abort() })).toBe(1);
   expect(ended).toEqual([]);
   expect(await admin(`SELECT count(*) FROM auth."session" WHERE did = '${GONE}'`)).toBe("2");
-  await admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
-    SELECT now() - interval '1 day', 'back-old', now(), id, '${BACK}' FROM auth."user"`);
 });
 
 test("a grant whose sessions all expired is ended, a live one stays, and expired rows go", async () => {
@@ -104,7 +106,7 @@ test("a grant that fails to end does not stop the others, and the run reports it
     },
   });
   await expect(flaky()).rejects.toThrow("1 grants not ended");
-  expect(reached.sort()).toEqual([C, D]);
+  expect(reached.sort()).toEqual([GONE, C, D]);
 });
 
 test("a live session's sign-in address is cleared once it is 30 days old, and a younger one keeps its", async () => {

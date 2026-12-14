@@ -1,6 +1,6 @@
 // Sign-in and session end to end through the internal API, against real Postgres, with a software authenticator for
 // passkeys. Only the authorization server is a stand-in: `grant` plays the OAuth client's part.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
 import { createGrant, type FinishResult, type Grant } from "../adapters/atproto/oauth/grant.ts";
 import { grantCovers } from "../adapters/atproto/oauth/scopes.ts";
@@ -300,6 +300,17 @@ beforeAll(async () => {
 afterAll(async () => {
   await closeAuth();
   await postgres.stop();
+});
+beforeEach(async () => {
+  await postgres.empty(database);
+  for (const list of [ended, owners, accountOwners, doorEnded, forgotten, recordsCleared, deactivated]) list.length = 0;
+  grantDown = false;
+  engineDown = false;
+  doorDown = false;
+  chatDown = false;
+  chatConfigured = true;
+  pdsEmail = "unknown_scope";
+  emailAsks = 0;
 });
 
 const call = (method: string, path: string, options: { body?: unknown; headers?: Record<string, string> } = {}) =>
@@ -1185,6 +1196,7 @@ describe("deleting the account", () => {
   const pendingRow = (did: string) => admin(`SELECT count(*) FROM app.erasure_pending WHERE did = '${did}'`);
 
   test("signing in again forgets a finished erasure, so people search lists the member again", async () => {
+    expect(await remove(await signIn(DID_C))).toEqual([204]);
     expect(await erasedRow()).toBe("1");
     const token = await signIn(DID_C);
     expect(await erasedRow()).toBe("0");
@@ -1276,16 +1288,22 @@ describe("deleting the account", () => {
     expect(await erasedMembers.retry(DID_C as Did, new Date(), async () => "done")).toBe("skipped");
   });
 
-  test("its log names the step that failed and nothing about the member", () => {
-    const retried = lines.filter((line) => line.includes("account.erasure_retry_failed"));
+  test("its log names the step that failed and nothing about the member", async () => {
+    const from = lines.length;
+    const token = await signIn(DID_C);
+    await admin(`UPDATE app.chat_account SET localpart = '${LOCAL}', state = 'ready' WHERE did = '${DID_C}'`);
+    chatDown = true;
+    expect(await remove(token)).toEqual([503, "failed"]);
+    chatDown = false;
+    engineDown = true;
+    expect(await remove(token)).toEqual([503, "failed"]);
+    expect(await retryErasures()).toBe(0);
+    engineDown = false;
+    const logged = lines.slice(from);
+    const retried = logged.filter((line) => line.includes("account.erasure_retry_failed"));
     expect(retried.map((line) => (JSON.parse(line) as { reason: string }).reason)).toEqual(["facts"]);
-    const incomplete = lines.filter((line) => line.includes("account.erase_incomplete"));
-    expect(incomplete.map((line) => (JSON.parse(line) as { reason: string }).reason)).toEqual([
-      "chat",
-      "facts",
-      "facts",
-      "facts",
-    ]);
+    const incomplete = logged.filter((line) => line.includes("account.erase_incomplete"));
+    expect(incomplete.map((line) => (JSON.parse(line) as { reason: string }).reason)).toEqual(["chat", "facts"]);
     for (const line of [...incomplete, ...retried]) {
       expect(line).not.toContain(DID_C);
       expect(line).not.toContain(LOCAL);
@@ -1617,7 +1635,11 @@ describe("sign-in and session", () => {
     await admin(`DELETE FROM auth.session WHERE token = '${stale}'`);
   });
 
-  test("logs hold no DID, handle, email or token", () => {
+  test("logs hold no DID, handle, email or token", async () => {
+    await call("POST", "/auth/sign-out", { headers: bearer(await signIn(DID_A)) });
+    await call("POST", "/auth/sign-in/atproto/callback", {
+      body: { query: `code=c&state=s&sub=${DID_B}`, nonce: OTHER_NONCE },
+    });
     const text = lines.join("\n");
     expect(lines.length).toBeGreaterThan(0);
     for (const secret of [
@@ -1661,6 +1683,7 @@ describe("confirmed email", () => {
   });
 
   test("a stale answer is served while the session read asks again, and the new one replaces it", async () => {
+    pdsEmail = "confirmed";
     const token = await signIn(DID_D);
     pdsEmail = "unconfirmed";
     await admin(`UPDATE auth."user" SET "emailCheckedAt" = now() - interval '16 minutes' WHERE "emailVerified"`);
@@ -1675,6 +1698,7 @@ describe("confirmed email", () => {
   });
 
   test("the member's check asks now; a PDS that does not answer is 503 and keeps the cache", async () => {
+    pdsEmail = "unconfirmed";
     const token = await signIn(DID_D);
     pdsEmail = "unavailable";
     const down = await check(token);

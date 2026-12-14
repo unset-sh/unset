@@ -1,6 +1,6 @@
 // The request gate on the built server (`bun server.ts`): host check, headers, per-group CSP, method and body checks,
 // address limit, log line and drain. With no build this file fails, it never skips.
-import { type ChildProcess, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
@@ -16,8 +16,6 @@ const ORIGIN = `https://${HOST}`;
 type Answer = { status: number; headers: Record<string, string | string[] | undefined>; body: string };
 
 let port = 0;
-let web: ChildProcess;
-let output = "";
 let address = 0;
 /** A fresh client address the trusted proxy names, so no test shares another's bucket. */
 const clientAddress = () => `198.51.100.${(address++ % 250) + 1}`;
@@ -36,13 +34,19 @@ function freePort(): Promise<number> {
 /** One request over loopback, with the Host and headers given exactly (fetch would set its own Host). */
 function call(
   path: string,
-  options: { method?: string; host?: string | null; headers?: Record<string, string>; body?: string } = {},
+  options: {
+    method?: string;
+    host?: string | null;
+    headers?: Record<string, string>;
+    body?: string;
+    port?: number;
+  } = {},
 ) {
   const headers: Record<string, string> = { "x-forwarded-for": clientAddress(), ...options.headers };
   if (options.host !== null) headers.host = options.host ?? HOST;
   return new Promise<Answer>((done, fail) => {
     const req = httpRequest(
-      { host: "127.0.0.1", port, path, method: options.method ?? "GET", headers, setHost: false },
+      { host: "127.0.0.1", port: options.port ?? port, path, method: options.method ?? "GET", headers, setHost: false },
       (res) => {
         let body = "";
         res.setEncoding("utf8");
@@ -57,17 +61,17 @@ function call(
   });
 }
 
-beforeAll(async () => {
-  if (!existsSync(join(WEB, "build", "handler.js"))) throw new Error("no build: run `bun run build` first");
-  port = await freePort();
-  web = spawn("bun", ["server.ts"], {
+async function startWeb() {
+  const listen = await freePort();
+  const log = { text: "" };
+  const child = spawn("bun", ["server.ts"], {
     cwd: WEB,
     env: {
       PATH: process.env.PATH ?? "",
       UNSET_ENV: "test",
       UNSET_SERVICE: "web",
       UNSET_COMMIT: "c".repeat(40),
-      LISTEN_PORT: String(port),
+      LISTEN_PORT: String(listen),
       PUBLIC_ORIGIN: ORIGIN,
       HTTP_ALLOWED_HOSTS: HOST,
       TRUSTED_PROXY_MODE: "header",
@@ -77,25 +81,33 @@ beforeAll(async () => {
       BACKEND_URL: "http://127.0.0.1:9",
     },
   });
-  web.stdout?.on("data", (chunk: Buffer) => {
-    output += chunk.toString("utf8");
+  child.stdout?.on("data", (chunk: Buffer) => {
+    log.text += chunk.toString("utf8");
   });
-  web.stderr?.on("data", (chunk: Buffer) => {
-    output += chunk.toString("utf8");
+  child.stderr?.on("data", (chunk: Buffer) => {
+    log.text += chunk.toString("utf8");
   });
   for (let tries = 0; ; tries += 1) {
-    const ready = await call("/health").then(
+    const ready = await call("/health", { port: listen }).then(
       (answer) => answer.status === 200,
       () => false,
     );
     if (ready) break;
-    if (tries > 100 || web.exitCode !== null) throw new Error(`web did not start:\n${output}`);
+    if (tries > 100 || child.exitCode !== null) throw new Error(`web did not start:\n${log.text}`);
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
+  return { child, port: listen, log };
+}
+
+let shared: Awaited<ReturnType<typeof startWeb>>;
+beforeAll(async () => {
+  if (!existsSync(join(WEB, "build", "handler.js"))) throw new Error("no build: run `bun run build` first");
+  shared = await startWeb();
+  port = shared.port;
 }, 30_000);
 
 afterAll(() => {
-  if (web.exitCode === null) web.kill("SIGKILL");
+  if (shared.child.exitCode === null) shared.child.kill("SIGKILL");
 });
 
 const SECURITY = {
@@ -536,23 +548,24 @@ describe("policies and logs", () => {
     for (const path of ["/settings/profile", "/settings/privacy"]) expect((await call(path)).status).toBe(303);
     await call("/a-path-that-names-someone?handle=alice.example.com", { headers: { "x-forwarded-for": "192.0.2.77" } });
     await new Promise((resolve) => setTimeout(resolve, 100));
-    const lines = output.trim().split("\n");
+    const lines = shared.log.text.trim().split("\n");
     expect(lines.length).toBeGreaterThan(0);
     for (const line of lines) {
       const record = JSON.parse(line) as Record<string, unknown>;
       expect(record.svc).toBe("web");
     }
     for (const route of ["/(app)/settings/profile", "/(app)/settings/privacy", "/unmatched"])
-      expect(output).toContain(`"route":"${route}"`);
+      expect(shared.log.text).toContain(`"route":"${route}"`);
     for (const leak of ["192.0.2.77", "198.51.100.", "alice", "a-path-that-names-someone", "evil.example"]) {
-      expect(output).not.toContain(leak);
+      expect(shared.log.text).not.toContain(leak);
     }
   });
 
   test("the_process_drains_and_exits_0", async () => {
-    const exited = new Promise<number | null>((done) => web.once("exit", (code) => done(code)));
-    web.kill("SIGTERM");
+    const own = await startWeb();
+    const exited = new Promise<number | null>((done) => own.child.once("exit", (code) => done(code)));
+    own.child.kill("SIGTERM");
     expect(await exited).toBe(0);
-    expect(output).toContain('"event":"http.drain"');
-  });
+    expect(own.log.text).toContain('"event":"http.drain"');
+  }, 30_000);
 });

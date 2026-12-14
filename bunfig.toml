@@ -16,6 +16,7 @@ minimumReleaseAge = 259200
 "@unset-sh" = { url = "https://npm.pkg.github.com", token = "$GITHUB_PACKAGES_TOKEN" }
 
 [test]
+randomize = true
 # Product tests run from the root with `bun test`, or every suite with `bun run test` (docs/testing.md); build output
 # and vendored agent knowledge are skipped.
 pathIgnorePatterns = [

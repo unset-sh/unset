@@ -8,12 +8,12 @@ import { createStore } from "./store.ts";
 
 const DID = "did:plc:6yr5pi7d3q3ttn36dyswl4zp";
 const CID = "bafyreifrkdbnkvfjujntdaeigolnrjj3srrs53tfixjhmacclps72qlov4";
-const card = (rev: string, text: string): TapEvent => ({
+const card = (rev: string, text: string, rkey = "3n3nteahpxc2o"): TapEvent => ({
   id: 1,
   type: "record",
   did: DID,
   collection: "sh.unset.card",
-  rkey: "3n3nteahpxc2o",
+  rkey,
   rev,
   write: { action: "update", cid: CID, value: { $type: "sh.unset.card", text } },
 });
@@ -24,8 +24,8 @@ beforeAll(async () => {
 });
 afterAll(() => db.stop());
 
-const stored = async () =>
-  (await db.backend`SELECT rev, value->>'text' AS text FROM appview.record WHERE did = ${DID}`) as {
+const stored = async (rkey: string) =>
+  (await db.backend`SELECT rev, value->>'text' AS text FROM appview.record WHERE did = ${DID} AND rkey = ${rkey}`) as {
     rev: string;
     text: string;
   }[];
@@ -36,16 +36,18 @@ describe("the index", () => {
     await store.apply(card("3n3pfgfshrz2d", "second"));
     await store.apply(card("3n3ntgxp46p2d", "first"));
     await store.apply(card("3n3pfgfshrz2d", "second"));
-    expect(await stored()).toEqual([{ rev: "3n3pfgfshrz2d", text: "second" }]);
+    expect(await stored("3n3nteahpxc2o")).toEqual([{ rev: "3n3pfgfshrz2d", text: "second" }]);
   });
 
   test("a delete at a newer revision removes the record; one at an older revision does not", async () => {
     const store = createStore(db.indexer);
-    const del = (rev: string): TapEvent => ({ ...card(rev, ""), write: { action: "delete" } }) as TapEvent;
+    const RKEY = "3n3nteahpxc2p";
+    const del = (rev: string): TapEvent => ({ ...card(rev, "", RKEY), write: { action: "delete" } }) as TapEvent;
+    await store.apply(card("3n3pfgfshrz2d", "kept", RKEY));
     await store.apply(del("3n3ntgxp46p2d"));
-    expect(await stored()).toHaveLength(1);
+    expect(await stored(RKEY)).toHaveLength(1);
     await store.apply(del("3n3pfgfshrz2e"));
-    expect(await stored()).toEqual([]);
+    expect(await stored(RKEY)).toEqual([]);
   });
 
   test("an identity is stored and replaced", async () => {
