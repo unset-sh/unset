@@ -222,8 +222,13 @@ export const erasurePending = app.table(
       .default(sql`now()`),
     nextAt: timestamp("next_at", { withTimezone: true, mode: "date" }).notNull(),
     attempts: integer().notNull().default(0),
+    /** "deletion" when the member asked, "abandoned" when the sign-up sweep queued it. */
+    kind: text().notNull().default("deletion"),
   },
-  (table) => [index("erasure_pending_next_at").on(table.nextAt)],
+  (table) => [
+    index("erasure_pending_next_at").on(table.nextAt),
+    check("erasure_pending_kind", sql`${table.kind} IN ('deletion', 'abandoned')`),
+  ],
 );
 
 /**

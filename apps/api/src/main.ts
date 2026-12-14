@@ -251,6 +251,20 @@ const bookmarkLockPool = createPool({
   max: 2,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
 });
+// unset's grants on communities are revoked while an erasure holds the member's OAuth lock from lockPool.
+const groupLockPool = createPool({
+  connection,
+  service: "group-lock",
+  max: 2,
+  connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
+});
+// The erasure lock is taken while a sign-in or the erasure retry holds the account's OAuth lock from lockPool.
+const erasureLockPool = createPool({
+  connection,
+  service: "erasure-lock",
+  max: 2,
+  connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
+});
 const authDatabase = createAuthDatabase({
   connection: {
     ...connection,
@@ -276,7 +290,7 @@ const {
   oauthClientMetadata,
   pdsCall,
   liveGrants,
-} = await createAtprotoRuntime(config, pool, lockPool, log).catch(exitOnConfigError);
+} = await createAtprotoRuntime(config, pool, lockPool, log, groupLockPool).catch(exitOnConfigError);
 const serviceIdentity = await loadServiceIdentity(config.WEB_ORIGIN, config.SERVICE_SIGNING_KEY).catch(
   exitOnConfigError,
 );
@@ -384,7 +398,7 @@ const {
   log,
 });
 
-const erasedMembers = createErasedMembers(pool, { pool: lockPool, log });
+const erasedMembers = createErasedMembers(pool, { pool: erasureLockPool, log }, signInLock.exclusive);
 // Their chat goes through the chat lifecycle (domains/chat/lifecycle.ts), set up with the homeserver below; the caches
 // are the handle verifier's and the DID resolver's below.
 const eraseUser = createUserErasure(authDatabase, (member, deadline) =>
@@ -420,7 +434,7 @@ const auth = createAuth({
   facts,
   // A member who deletes their account (domains/account/erasure.ts), and the hourly retry of one that stopped part-way.
   erase: (userId) => eraseUser(userId),
-  returned: (did) => erasedMembers.returned(did),
+  returned: (did, signedUp) => erasedMembers.returned(did, signedUp),
   // Only where chat is configured (chatAccountMaker below), so a stack without chat keeps no chat rows.
   drawChatAccount: async (did) => chatAccountMaker?.draw(did),
   clientMetadataFetch: guardedFetch(publicGuard, agentClientMetadata, {
