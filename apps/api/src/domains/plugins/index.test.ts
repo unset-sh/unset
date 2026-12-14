@@ -128,6 +128,41 @@ describe("a run token", () => {
     await run;
   });
 
+  test("reads a profile whose owner blocked the member as a visitor would", async () => {
+    runs.length = 0;
+    const CAROL = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
+    const asked: unknown[] = [];
+    const plugins = createPlugins({
+      ...ports(),
+      authorizer: {
+        may: async (principal, action, resource) => {
+          if (action !== "read") return "allow";
+          asked.push(principal);
+          return principal.kind === "member" || resource.id === BOB ? "allow" : "deny";
+        },
+        ready: async () => true,
+      },
+      blockedBy: async (owner, viewer) => {
+        expect(viewer).toBe(ALICE);
+        if (owner === ALICE) throw new Error("own profile asked");
+        return true;
+      },
+      core: { readProfile: async (_, did) => ({ did }), notify: async () => "sent", ...noBookmarks },
+    });
+    const run = plugins.invoke(ALICE, "notes", null);
+    await Bun.sleep(0);
+    const [a] = runs;
+    if (a === undefined) throw new Error("no run");
+    const call = (did?: string) =>
+      plugins.call(a.token, "sh.unset.plugin.profile.read", did === undefined ? {} : { did });
+    expect(await call(BOB)).toEqual({ ok: true, value: { did: BOB } });
+    expect(await call(CAROL)).toEqual(denied);
+    expect(await call()).toEqual(read);
+    expect(asked).toEqual([{ kind: "anonymous" }, { kind: "anonymous" }, { kind: "member", did: ALICE }]);
+    a.end();
+    await run;
+  });
+
   test("stops answering when its run ends or its deadline passes", async () => {
     runs.length = 0;
     clock = 0;
