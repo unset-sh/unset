@@ -1,6 +1,6 @@
 // Starts the HTTP server for the internal API and writes one log line per response. The line holds the route
 // template, never the raw path, so a handle or DID in a URL never reaches the log (shared/log).
-import { requestIdOf, serveProbe, withRequestId } from "@unset-sh/server-kit";
+import { onProcessEvents, requestIdOf, serveProbe, withRequestId } from "@unset-sh/server-kit";
 import { Elysia } from "elysia";
 import { SPACE_COPY_FILE_LENGTH } from "../modules/chat/model.ts";
 import { MAX_UPLOAD_BYTES } from "../modules/images/model.ts";
@@ -198,23 +198,18 @@ export function serve(
     log.error("http.listen_failed", { kind: error instanceof Error ? error.name : typeof error });
     process.exit(1);
   }
-  let stopping: Promise<void> | undefined;
-  const stop = () => {
-    if (stopping) return;
+  const stop = async () => {
     log.info("http.drain");
-    // Start asynchronous housekeeping shutdown alongside HTTP drain, and observe failures from every
-    // stop operation. The application owns these resources independently of Elysia's listener lifecycle.
-    stopping = Promise.allSettled([
+    // Housekeeping stops alongside the HTTP drain: the application owns those resources, not Elysia's listener.
+    const results = await Promise.allSettled([
       Promise.resolve().then(() => onShutdown?.()),
       Promise.resolve().then(() => app.stop()),
       Promise.resolve().then(() => probe?.stop()),
-    ]).then((results) => {
-      for (const result of results) {
-        if (result.status === "rejected") log.error("error", { reason: "shutdown" });
-      }
-    });
+    ]);
+    const failed = results.filter((result) => result.status === "rejected");
+    for (const result of failed) log.logError(result.reason);
+    return failed.length > 0 ? 1 : 0;
   };
-  process.once("SIGTERM", stop);
-  process.once("SIGINT", stop);
+  onProcessEvents(log, stop);
   return app;
 }
