@@ -34,7 +34,8 @@ export function createStore(pool: SQL) {
       if (event.type === "identity") {
         await pool`
           INSERT INTO appview.account (did, handle, active, status, updated_at)
-          VALUES (${event.did}, ${event.handle}, ${event.active}, ${event.status}, now())
+          SELECT ${event.did}, ${event.handle}, ${event.active}, ${event.status}, now()
+           WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${event.did})
           ON CONFLICT (did) DO UPDATE
             SET handle = EXCLUDED.handle, active = EXCLUDED.active, status = EXCLUDED.status, updated_at = now()`;
         if (event.status === "deleted") await pool`DELETE FROM appview.record WHERE did = ${event.did}`;

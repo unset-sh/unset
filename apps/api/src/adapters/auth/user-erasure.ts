@@ -21,8 +21,6 @@ import * as schema from "./schema.ts";
 
 /** How long an erasure may take: chat-admin's 5 s, the grant's revoke and the authorization engine, with room. */
 const ERASE_DEADLINE_MS = 20_000;
-/** An erasure younger than this may still be running in its request, so the retry leaves it. */
-const RETRY_AFTER_MS = 15 * 60 * 1000;
 /** Erasures retried per run; the rest wait for the next, so one run stays within its deadline. */
 const RETRIES_PER_RUN = 20;
 
@@ -72,14 +70,14 @@ export type ErasureRetryOptions = {
 };
 
 /**
- * Finishes erasures that stopped part-way: each DID erased over 15 minutes ago whose Better Auth user is older than the
- * erasure. A member who signed up again after a finished erasure has a newer user and is never touched; one who signed
- * in again on the old user is no longer listed. Answers how many it finished; a failure is logged by step and retried
- * next run.
+ * Finishes erasures that stopped part-way: each due DID's Better Auth user older than its erasure is erased and deleted.
+ * A member who signed up again after a finished erasure has a newer user and is never touched; one who signed in again
+ * is no longer pending. An erasure whose user is gone is done. Answers how many it finished; a failure is logged by step
+ * and tried again later.
  */
 export function createErasureRetry({ database, eraseUser, erased, log, now = () => new Date() }: ErasureRetryOptions) {
   const { db } = database;
-  const staleUser = (did: Did, erasedAt: Date) =>
+  const staleUser = (did: Did, since: Date) =>
     db
       .select({ id: schema.user.id })
       .from(schema.user)
@@ -88,28 +86,30 @@ export function createErasureRetry({ database, eraseUser, erased, log, now = () 
         and(
           eq(schema.account.providerId, PROVIDER_ID),
           eq(schema.account.accountId, did),
-          lt(schema.user.createdAt, erasedAt),
+          lt(schema.user.createdAt, since),
         ),
       );
   return async (options: { readonly signal?: AbortSignal } = {}): Promise<number> => {
     const signal = options.signal ?? AbortSignal.timeout(60_000);
-    const pending = await erased.pending(new Date(now().getTime() - RETRY_AFTER_MS), RETRIES_PER_RUN);
+    const at = now();
     let finished = 0;
-    for (const { did } of pending) {
+    for (const did of await erased.due(at, RETRIES_PER_RUN)) {
       if (signal.aborted) break;
-      const erasedAt = await erased.erasedAt(did);
-      if (erasedAt === null) continue;
-      const [user] = await staleUser(did, erasedAt);
-      if (user === undefined) continue;
-      try {
-        await eraseUser(user.id, signal);
-        await db.delete(schema.user).where(eq(schema.user.id, user.id));
-        finished += 1;
-      } catch (error) {
-        log.warn("account.erasure_retry_failed", {
-          reason: error instanceof ErasureIncomplete ? error.step : "user",
-        });
-      }
+      await erased.retry(did, at, async (since) => {
+        const [user] = await staleUser(did, since);
+        if (user === undefined) return "done";
+        try {
+          await eraseUser(user.id, signal);
+          await db.delete(schema.user).where(eq(schema.user.id, user.id));
+          finished += 1;
+          return "done";
+        } catch (error) {
+          log.warn("account.erasure_retry_failed", {
+            reason: error instanceof ErasureIncomplete ? error.step : "user",
+          });
+          return "failed";
+        }
+      });
     }
     return finished;
   };

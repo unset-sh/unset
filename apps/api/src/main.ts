@@ -378,7 +378,7 @@ const {
   log,
 });
 
-const erasedMembers = createErasedMembers(pool);
+const erasedMembers = createErasedMembers(pool, { pool: lockPool, log });
 // Their chat goes through the chat lifecycle (domains/chat/lifecycle.ts), set up with the homeserver below; the caches
 // are the handle verifier's and the DID resolver's below.
 const eraseUser = createUserErasure(authDatabase, (member, deadline) =>
@@ -389,6 +389,7 @@ const eraseUser = createUserErasure(authDatabase, (member, deadline) =>
       chatUnconfigured: () => log.warn("account.erase_chat_unconfigured", {}),
       ...(plugins === undefined ? {} : { forgetPlugins: (did: Did) => plugins.forget(did) }),
       rows: createMemberRows(pool),
+      erased: erasedMembers,
       endGrant: (did, signal) => grant.end(did, signal),
       endGroupGrants: createGroupGrantRevocation({
         grants: groupGrants,

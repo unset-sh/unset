@@ -65,9 +65,14 @@ describe("the index", () => {
     const count = async () =>
       ((await db.backend`SELECT count(*)::int AS n FROM appview.record WHERE did = ${ERASED}`) as { n: number }[])[0]
         ?.n;
+    const accounts = async () =>
+      ((await db.backend`SELECT count(*)::int AS n FROM appview.account WHERE did = ${ERASED}`) as { n: number }[])[0]
+        ?.n;
     await db.owner`INSERT INTO app.erased_member (did) VALUES (${ERASED})`;
     await store.apply(theirs("3n3ntgxp46p2d"));
+    await store.apply({ id: 5, type: "identity", did: ERASED, handle: "e.example", active: true, status: "active" });
     expect(await count()).toBe(0);
+    expect(await accounts()).toBe(0);
     await db.owner`DELETE FROM app.erased_member WHERE did = ${ERASED}`;
     await store.apply(theirs("3n3ntgxp46p2e"));
     expect(await count()).toBe(1);

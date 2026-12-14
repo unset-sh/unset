@@ -37,6 +37,11 @@ function ports(initial: ChatAccount | null, options: { fail?: string; deactivate
     endGrant: async () => run("grant"),
     endGroupGrants: async () => run("groups"),
     facts: { forgetMember: async () => run("facts") },
+    erased: {
+      begin: async () => {
+        if (options.fail === "start") throw new Error("start down");
+      },
+    },
   };
   return { given, calls };
 }
@@ -63,6 +68,12 @@ describe("eraseMember", () => {
       "rows",
       "facts",
     ]);
+  });
+
+  test("the erasure is recorded before any step, and nothing runs when it cannot be", async () => {
+    const { given, calls } = ports({ localpart: LOCAL, state: "ready" }, { fail: "start" });
+    expect(await stepOf(eraseMember(given, MEMBER, deadline()))).toBe("start");
+    expect(calls).toEqual([]);
   });
 
   test("the cached DID document and handle are dropped once every step is done, and not before", async () => {

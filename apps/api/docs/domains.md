@@ -248,17 +248,19 @@ deletes other members' follow and friend notifications that name the member by D
 expire theirs within `DID_DOC_CACHE_TTL_S` and `HANDLE_VERIFY_TTL_S`). Chat deletes every key backup version before the
 Matrix user is deactivated, since the deactivation ends the sign-in that needs.
 
-An erasure that stops after the rows step finishes without the member: an hourly retry (`createErasureRetry`, 60 s per
-run) takes each DID in `app.erased_member` erased over 15 minutes ago whose Better Auth user is older than the erasure,
-runs the whole erasure again and deletes the user, whose foreign keys take its sessions, accounts, passkeys, two-factor
-rows and agent tokens and consents. `backend` lists the DIDs and `backend_auth` finds and deletes the user; neither
+Every erasure is recorded in `app.erasure_pending` before its first step, so one that stops anywhere finishes without
+the member: an hourly retry (`createErasureRetry`, 60 s per run) takes up to 20 due DIDs, longest waiting first, finds
+each one's Better Auth user older than the erasure, runs the whole erasure again and deletes the user, whose foreign keys
+take its sessions, accounts, passkeys, two-factor rows and agent tokens and consents. A DID becomes due 15 minutes after
+its erasure began; a failed try waits an hour, doubling to a day. Once the user is gone the row is deleted, so finished
+erasures never crowd out a stopped one. `backend` lists the DIDs and `backend_auth` finds and deletes the user; neither
 reads the other's schema. A member who signs up again after a finished erasure has a newer user and is never touched.
-One that stops before the rows step leaves nothing on record; the member, still signed in, tries again.
 
-Every sign-in deletes the DID's `app.erased_member` row (`atproto-plugin.ts` `atprotoCallback`), so people search lists
-them again; a failure there fails the sign-in. Signing in on a user whose erasure stopped part-way keeps that user and
+Every sign-in deletes the DID's `app.erased_member` and `app.erasure_pending` rows (`atproto-plugin.ts`
+`atprotoCallback`), so people search lists them again; a failure there fails the sign-in. The sign-in and the retry take
+the same per-DID advisory lock, so a sign-in waits for a retry already running and a retry after it finds nothing due. Signing in on a user whose erasure stopped part-way keeps that user and
 cancels the pending erasure: the retry no longer finds it, and the member deletes their account again if they still
-want to. The indexer reads `app.erased_member` too: it stores no record of an erased DID, and drops every record of an
+want to. The indexer reads `app.erased_member` too: it stores no record or account row of an erased DID, and drops every record of an
 account whose host reports it deleted. Records an erased member published are not indexed again when they come back
 until they write them again or Tap backfills their repo.
 
