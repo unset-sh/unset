@@ -30,7 +30,7 @@ import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createPageChanges } from "./adapters/postgres/page-changes.ts";
 import { createProfileVisibility } from "./domains/profile/operations.ts";
-import { runPageSync } from "./server/page-sync.ts";
+import { reportPageSync, runPageSync } from "./server/page-sync.ts";
 
 const config = bootOrExit(backendConfig);
 const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
@@ -167,12 +167,11 @@ const running = (async () => {
       runPageSync(
         {
           take: pageChanges.take,
+          done: pageChanges.done,
           later: pageChanges.later,
+          sweep: pageChanges.sweep,
           sync: (did) => pages.sync(did),
-          report: ({ count, failed }) => {
-            log.info("page.sync_done", { count });
-            if (failed > 0) log.warn("page.sync_failed", { count: failed });
-          },
+          report: reportPageSync(log),
           beat: pagePulse.beat,
         },
         shutdown.signal,
