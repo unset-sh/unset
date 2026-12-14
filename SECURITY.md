@@ -17,7 +17,8 @@ maintainers. Do not access other people's data, disrupt services or test systems
 
 ## Scope and versions
 
-This policy covers the apps, shared packages and deployment definitions in this repository. Development is on
+This policy covers the apps, shared packages and deployment definitions in this repository. Which services talk to
+each other and what each boundary checks is in [docs/trust-boundaries.md](docs/trust-boundaries.md). Development is on
 [`staging`](https://github.com/unset-sh/unset/tree/staging). This repository has no published product releases or
 declared supported release lines; identify the affected revision in your report rather than assuming a version
 is supported.

@@ -65,10 +65,10 @@ const oauthHolds = (config: Readonly<Record<string, unknown>>): boolean => {
 };
 
 /**
- * The internal API's TLS (mutual TLS between web and backend, staging included): backend's server
- * certificate and key, and the CA that signs web's client certificate, the only one accepted. Each is a PEM file named
- * by `<KEY>_FILE`, made with unset-sh/deployment's scripts/internal-tls.sh. All three or none; none only where
- * UNSET_ENV is dev or test, which serve plain HTTP.
+ * The internal API's TLS (mutual TLS with its callers, staging included): backend's server certificate and key, and
+ * the CA that signs its callers' client certificates; web, chat-door and the plugin worker each present one. Each is
+ * a PEM file named by `<KEY>_FILE`, made with unset-sh/deployment's scripts/internal-tls.sh. All three or none; none
+ * only where UNSET_ENV is dev or test, which serve plain HTTP.
  */
 const TLS_KEYS = ["INTERNAL_TLS_CERT", "INTERNAL_TLS_KEY", "INTERNAL_TLS_CLIENT_CA"] as const;
 const tlsHolds = (config: Readonly<Record<string, unknown>>): boolean => {
