@@ -12,6 +12,7 @@ export type NotificationView = Omit<ReasonScreen, "topicTitle" | "topicBody"> & 
   readonly seen: boolean;
   /** A plugin's notice opens the plugin's page, at the place it named, in place of `href`. */
   readonly plugin?: { readonly name: string; readonly at?: string };
+  readonly community?: string;
 };
 
 const time = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", dateStyle: "medium", timeStyle: "short" });
@@ -33,6 +34,8 @@ export function agoText(sentAt: string, now: number): string {
   if (days < 7) return `${days} days ago`;
   return day.format(new Date(sentAt));
 }
+
+const COMMUNITY_REASONS: ReadonlySet<string> = new Set(["community_join_request", "community_accepted"]);
 
 export type Source = "people" | "plugins" | "security";
 const SECURITY_REASONS: ReadonlySet<string> = new Set(["sign_in", "chat_key_reset", "chat_history_deleted"]);
@@ -70,6 +73,7 @@ export function viewOf(entry: NotificationEntry): NotificationView | undefined {
     sentAt: entry.sentAt,
     seen: entry.seen,
     ...plugin,
+    ...(COMMUNITY_REASONS.has(entry.reason) && entry.topic !== null ? { community: entry.topic } : {}),
   };
 }
 
