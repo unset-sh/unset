@@ -141,7 +141,7 @@ You can download your messages from the chat page (Download my messages). Your b
 | Search and AI choices                                   | Until you turn them all off or delete your account                        |
 | Rate-limit counters                                     | A day at most, under a keyed hash that changes every day and names no one |
 
-Server logs and request logs hold no IP address or account identifier, and are kept about 30 days. We do not record your clicks. If we ever count how the site is used, it will be only as totals, or with your opt-in. Backup retention will be set here before launch.
+Server logs and request logs hold no IP address or account identifier, and are kept about 30 days. We do not record your clicks. If we ever count how the site is used, it will be only as totals, or with your opt-in. We keep encrypted backups of our servers for about 5 weeks, so anything deleted is gone from them within that time.
 
 # Your rights
 
