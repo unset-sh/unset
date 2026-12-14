@@ -130,7 +130,13 @@ describe("worker", () => {
   test("a_refusal_is_a_422_problem_with_its_code", async () => {
     const response = await post(createWorker(), new Uint8Array([1, 2, 3]));
     expect(response.status).toBe(422);
-    expect(await response.json()).toEqual({ status: 422, code: "unsupported" });
+    expect(response.headers.get("content-type")).toBe("application/problem+json");
+    expect(await response.json()).toEqual({
+      type: "about:blank",
+      title: "Unprocessable Content",
+      status: 422,
+      code: "unsupported",
+    });
   });
 
   test("each_conversion_is_reported_under_the_callers_request_id_or_a_new_one", async () => {

@@ -83,8 +83,10 @@ The door serves apps/chat's Vite build, read once at start. The document is at `
 file is at `/assets/<name>`, content-hashed, so cached for good. Only the kinds the page ships are served, each with its
 one type; any other file in the build stops the start. Outside production a missing build serves a placeholder; in
 production it stops the start. Every answer carries the security headers and no-store, except the content-hashed
-files. Every POST must come from the door's own origin. A refusal is `{ code }` with a fixed word and carries no ticket,
-token, key, DID or chat id.
+files. Every POST must come from the door's own origin. A refusal is an RFC 9457 problem document
+(`application/problem+json`: `type`, `title`, `status` and `code`, a fixed word) and carries no ticket, token, key, DID
+or chat id. Each request runs under its request id (`x-request-id` from the edge, or a new one): its log lines carry it,
+and the door sends it on with each call to the API.
 
 ## Internal callers (`src/upstream.ts`)
 

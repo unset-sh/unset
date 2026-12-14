@@ -1,9 +1,10 @@
 // The door's public listener on unset.cc. Every answer carries the security headers and no-store, except the page's
-// content-hashed files; every POST must come from the door's own origin. A refusal is `{ code }` with a fixed word.
+// content-hashed files; every POST must come from the door's own origin. A refusal is an RFC 9457 problem document
+// whose `code` is a fixed word, and each request runs under its request id.
 import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { createHash } from "node:crypto";
-import { defineLogger } from "@unset-sh/server-kit";
-import { Elysia, NotFound, ParseError, t, ValidationError } from "elysia";
+import { defineLogger, problem, PROBLEM_CONTENT_TYPE, requestIdOf, withRequestId } from "@unset-sh/server-kit";
+import { Elysia, ElysiaStatus, NotFound, ParseError, t, ValidationError } from "elysia";
 import { DEVICE_ID, type KeyMap, LOCALPART, readTicket, VALUE_43 } from "@unset-sh/chat-envelope";
 import {
   archiveVault,
@@ -30,6 +31,24 @@ import {
 } from "./domain/passkey.ts";
 import { claimSetup, releaseSetup, reportInterrupted, type SetupClaims, type SetupReport } from "./domain/setup.ts";
 import { ASSETS, type ChatPage, pageCsp } from "./page.ts";
+
+/** Runs each request under its request id (the edge's, when well formed, or a new one), so its log lines carry it. */
+export const underRequestId =
+  (handle: (request: Request, ...rest: unknown[]) => Response | Promise<Response>) =>
+  (request: Request, ...rest: unknown[]) =>
+    withRequestId(requestIdOf(request.headers), () => handle(request, ...rest));
+
+/** Marks every refusal, made by a route, a hook or an error handler, as a problem document. */
+export const problemType = ({
+  responseValue,
+  set,
+}: {
+  responseValue: unknown;
+  set: { status?: unknown; headers: Record<string, unknown> };
+}) => {
+  const status: unknown = responseValue instanceof ElysiaStatus ? (responseValue.status as unknown) : set.status;
+  if (typeof status === "number" && status >= 400) set.headers["content-type"] = PROBLEM_CONTENT_TYPE;
+};
 
 export const createLogger = defineLogger(["http.request", "http.failed"], (error) =>
   error instanceof Error ? error.name : "unknown",
@@ -271,8 +290,8 @@ export function createDoor(deps: DoorDeps) {
     outcome === "done"
       ? { done: true }
       : outcome === "not_found"
-        ? status(404, { code: "not_found" })
-        : status(503, { code: "unavailable" });
+        ? status(404, problem(404, "not_found"))
+        : status(503, problem(503, "unavailable"));
   const checkWeb: CheckWeb = (viewer, challenge, assertion) => deps.lookups.verifyPasskey(viewer, challenge, assertion);
   const passkeyPorts = {
     ...deps,
@@ -281,45 +300,47 @@ export function createDoor(deps: DoorDeps) {
   };
   const setupPorts = { ...deps, tellSetup: (row: Viewer, state: SetupReport) => deps.lookups.setup(row, state) };
   const hex = (hash: Uint8Array) => Buffer.from(hash).toString("hex");
-  const limited = { code: "rate_limited" } as const;
+  const limited = problem(429, "rate_limited");
 
   return (
     new Elysia({ name: "chat-door" })
+      .wrap(underRequestId)
+      .mapResponse("global", problemType)
       .onRequest(async ({ request, set, status }) => {
         Object.assign(set.headers, SECURITY);
         if (request.method === "GET" || request.method === "HEAD") return;
         // A body is read before any route's checks, so its size is held to the route's before then. Over HTTP/1.1 a
         // body is framed by its length or by chunks, and only a declared length can be held to a cap.
-        if (request.headers.has("transfer-encoding")) return status(411, { code: "length_required" });
+        if (request.headers.has("transfer-encoding")) return status(411, problem(411, "length_required"));
         const url = new URL(request.url);
         const copy = url.pathname === "/space-copy";
         const length = request.headers.get("content-length");
-        if (Number(length ?? 0) > (copy ? MAX_BODY_BYTES : BODY_BYTES)) return status(413, { code: "too_large" });
+        if (Number(length ?? 0) > (copy ? MAX_BODY_BYTES : BODY_BYTES)) return status(413, problem(413, "too_large"));
         if (!copy) return;
         // The one large body: its origin, browser, device and member's limits are checked before a byte of it is read.
-        if (length === null) return status(411, { code: "length_required" });
-        if (request.headers.get("origin") !== origin) return status(403, { code: "origin" });
+        if (length === null) return status(411, problem(411, "length_required"));
+        if (request.headers.get("origin") !== origin) return status(403, problem(403, "origin"));
         const value = cookieValue(new Bun.CookieMap(request.headers.get("cookie") ?? "").get(BROWSER_COOKIE));
         const deviceId = url.searchParams.get("deviceId") ?? "";
-        if (value === null || !DEVICE_ID.test(deviceId)) return status(401, { code: "no_session" });
+        if (value === null || !DEVICE_ID.test(deviceId)) return status(401, problem(401, "no_session"));
         const hash = browserHashOf(value);
         if (!deviceLimit(hex(hash))) return status(429, limited);
         const row = await browsers.findDevice(hash, deviceId);
-        if (row === null) return status(401, { code: "no_session" });
+        if (row === null) return status(401, problem(401, "no_session"));
         if (!copyLimit(row.did) || !copyHourly(row.did)) return status(429, limited);
         copyRows.set(request, row);
       })
-      .onError("global", ValidationError, ({ status }) => status(400, { code: "malformed" }))
-      .onError("global", ParseError, ({ status }) => status(400, { code: "malformed" }))
-      .onError("global", NotFound, ({ status }) => status(404, { code: "not_found" }))
+      .onError("global", ValidationError, ({ status }) => status(400, problem(400, "malformed")))
+      .onError("global", ParseError, ({ status }) => status(400, problem(400, "malformed")))
+      .onError("global", NotFound, ({ status }) => status(404, problem(404, "not_found")))
       .onError("global", ({ error, status }) => {
         log.logError(error);
-        return status(503, { code: "unavailable" });
+        return status(503, problem(503, "unavailable"));
       })
       // A cookie rides along on any cross-site POST, so every POST must name this origin.
       .onBeforeHandle(({ request, status }) => {
         if (request.method !== "GET" && request.method !== "HEAD" && request.headers.get("origin") !== origin) {
-          return status(403, { code: "origin" });
+          return status(403, problem(403, "origin"));
         }
       })
       .onAfterResponse(({ route, set }) => {
@@ -350,7 +371,7 @@ export function createDoor(deps: DoorDeps) {
       })
       .get(`${ASSETS}*`, ({ params, set, status }) => {
         const file = deps.page.files.get(`${ASSETS}${params["*"]}`);
-        if (file === undefined) return status(404, { code: "not_found" });
+        if (file === undefined) return status(404, problem(404, "not_found"));
         set.headers["content-type"] = file.type;
         set.headers["cache-control"] = "public, max-age=31536000, immutable";
         return file.body;
@@ -372,9 +393,9 @@ export function createDoor(deps: DoorDeps) {
         },
         ({ query, cookie, redirect, status }) => {
           const back = query.return ?? "/";
-          if (!RETURN_PATH.test(back) || back.startsWith("/sign-in")) return status(400, { code: "bad_return" });
+          if (!RETURN_PATH.test(back) || back.startsWith("/sign-in")) return status(400, problem(400, "bad_return"));
           if (query.reset !== undefined && query["force-reset"] !== undefined)
-            return status(400, { code: "bad_return" });
+            return status(400, problem(400, "bad_return"));
           const second =
             query.reset !== undefined ? "reset" : query["force-reset"] !== undefined ? "force-reset" : null;
           const state = newValue();
@@ -400,7 +421,7 @@ export function createDoor(deps: DoorDeps) {
           const by = cookieValue(cookie[BROWSER_COOKIE]?.value) ?? cookieValue(cookie[STATE_COOKIE]?.value);
           if (!redeemLimit(by === null ? "none" : hex(browserHashOf(by)))) return status(429, limited);
           const ticket = await readTicket(deps.apiKeys, body.ticket, deps.now());
-          if (ticket?.gate !== "door") return status(401, { code: "ticket_refused" });
+          if (ticket?.gate !== "door") return status(401, problem(401, "ticket_refused"));
           const listed = await deps.passkeys.list(ticket.localpart);
           const ids = (rp: "door" | "web") =>
             listed.filter((passkey) => passkey.rp === rp).map((passkey) => passkey.id);
@@ -452,10 +473,10 @@ export function createDoor(deps: DoorDeps) {
             cookie[STATE_COOKIE]?.set({ value: "", ...cookieFor(dock, 0, "lax") });
             if (!dock) cookie[RETURN_COOKIE]?.set({ value: "", ...cookieFor(false, 0, "lax") });
           }
-          if (outcome.kind === "refused") return status(401, { code: "ticket_refused" });
-          if (outcome.kind === "passkey_refused") return status(401, { code: "passkey_refused" });
-          if (outcome.kind === "busy") return status(409, { code: "busy" });
-          if (outcome.kind !== "signed_in") return status(503, { code: "unavailable" });
+          if (outcome.kind === "refused") return status(401, problem(401, "ticket_refused"));
+          if (outcome.kind === "passkey_refused") return status(401, problem(401, "passkey_refused"));
+          if (outcome.kind === "busy") return status(409, problem(409, "busy"));
+          if (outcome.kind !== "signed_in") return status(503, problem(503, "unavailable"));
           cookie[BROWSER_COOKIE]?.set({ value: browser, ...cookieFor(dock, BROWSER_S, "strict") });
           const { row, minted, newDevice, wrappedKey, passkeyChallenge } = outcome;
           const base64url = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
@@ -492,10 +513,10 @@ export function createDoor(deps: DoorDeps) {
         return { browserHash: value === null ? null : browserHashOf(value) };
       })
       .post("/log-out", { body: Device }, async ({ body, browserHash, status }) => {
-        if (browserHash === null) return status(401, { code: "no_session" });
+        if (browserHash === null) return status(401, problem(401, "no_session"));
         if (!deviceLimit(hex(browserHash))) return status(429, limited);
         const outcome = await logOut(deps, browserHash, body.deviceId);
-        return outcome === "signed_out" ? { signedOut: true } : status(503, { code: "unavailable" });
+        return outcome === "signed_out" ? { signedOut: true } : status(503, problem(503, "unavailable"));
       })
       // `takeOver`: "Set up here instead", over another browser's live claim.
       // A file the member sent goes from the homeserver and the bucket, once their page deletes its message.
@@ -508,45 +529,45 @@ export function createDoor(deps: DoorDeps) {
           ),
         },
         async ({ body, browserHash, status }) => {
-          if (browserHash === null) return status(401, { code: "no_session" });
+          if (browserHash === null) return status(401, problem(401, "no_session"));
           if (!deviceLimit(hex(browserHash))) return status(429, limited);
           const row = await browsers.findDevice(browserHash, body.deviceId);
-          if (row === null) return status(401, { code: "no_session" });
+          if (row === null) return status(401, problem(401, "no_session"));
           const outcome = await deps.lookups.deleteMedia(row, body.mediaId);
-          if (outcome === "not_found") return status(404, { code: "not_found" });
-          return outcome === "done" ? { deleted: true } : status(503, { code: "unavailable" });
+          if (outcome === "not_found") return status(404, problem(404, "not_found"));
+          return outcome === "done" ? { deleted: true } : status(503, problem(503, "unavailable"));
         },
       )
       // Before a new recovery key overwrites the vault: the module appends it to the archive (ticket_login.py).
       .post("/vault/archive", { body: Device }, async ({ body, browserHash, status }) => {
-        if (browserHash === null) return status(401, { code: "no_session" });
+        if (browserHash === null) return status(401, problem(401, "no_session"));
         if (!deviceLimit(hex(browserHash))) return status(429, limited);
         const outcome = await archiveVault(deps, browserHash, body.deviceId);
-        if (outcome === "no_session") return status(401, { code: "no_session" });
-        if (outcome === "conflict") return status(409, { code: "vault_incomplete" });
-        return outcome === "archived" ? { archived: true } : status(503, { code: "unavailable" });
+        if (outcome === "no_session") return status(401, problem(401, "no_session"));
+        if (outcome === "conflict") return status(409, problem(409, "vault_incomplete"));
+        return outcome === "archived" ? { archived: true } : status(503, problem(503, "unavailable"));
       })
       .post("/setup/claim", { body: SetupClaim }, async ({ body, browserHash, status }) => {
-        if (browserHash === null) return status(401, { code: "no_session" });
+        if (browserHash === null) return status(401, problem(401, "no_session"));
         if (!deviceLimit(hex(browserHash))) return status(429, limited);
         const outcome = await claimSetup(setupPorts, browserHash, body.deviceId, body.takeOver === true);
-        if (outcome === "no_session") return status(401, { code: "no_session" });
-        if (outcome === "elsewhere") return status(409, { code: "setup_elsewhere" });
+        if (outcome === "no_session") return status(401, problem(401, "no_session"));
+        if (outcome === "elsewhere") return status(409, problem(409, "setup_elsewhere"));
         return { claimed: true };
       })
       // `saved` after a written vault; without it, the page's `pagehide` keepalive fetch giving the claim back (its own
       // same-origin POST, so Origin and the strict browser cookie come with it).
       .post("/setup/release", { body: SetupRelease }, async ({ body, browserHash, status }) => {
-        if (browserHash === null) return status(401, { code: "no_session" });
+        if (browserHash === null) return status(401, problem(401, "no_session"));
         if (!deviceLimit(hex(browserHash))) return status(429, limited);
         const outcome = await releaseSetup(setupPorts, browserHash, body.deviceId, body.saved === true);
-        return outcome === "no_session" ? status(401, { code: "no_session" }) : { released: true };
+        return outcome === "no_session" ? status(401, problem(401, "no_session")) : { released: true };
       })
       .post("/setup/interrupted", { body: Device }, async ({ body, browserHash, status }) => {
-        if (browserHash === null) return status(401, { code: "no_session" });
+        if (browserHash === null) return status(401, problem(401, "no_session"));
         if (!deviceLimit(hex(browserHash))) return status(429, limited);
         const outcome = await reportInterrupted(setupPorts, browserHash, body.deviceId);
-        return outcome === "no_session" ? status(401, { code: "no_session" }) : { reported: true };
+        return outcome === "no_session" ? status(401, problem(401, "no_session")) : { reported: true };
       })
       // A chat passkey for this browser's member, made with the challenge its sign-in drew, and its wrapped key.
       .post(
@@ -559,24 +580,24 @@ export function createDoor(deps: DoorDeps) {
           }),
         },
         async ({ body, browserHash, status }) => {
-          if (browserHash === null) return status(401, { code: "no_session" });
+          if (browserHash === null) return status(401, problem(401, "no_session"));
           if (!passkeyLimit(hex(browserHash))) return status(429, limited);
           const row = await browsers.findDevice(browserHash, body.deviceId);
-          if (row === null) return status(401, { code: "no_session" });
+          if (row === null) return status(401, problem(401, "no_session"));
           const wrapped = body.wrappedKey === null ? null : new Uint8Array(Buffer.from(body.wrappedKey, "base64url"));
           const outcome = await registerPasskey(passkeyPorts, row, body.response, wrapped);
-          if (outcome === "expired") return status(403, { code: "sign_in_again" });
-          return outcome === "added" ? { added: true } : status(400, { code: "passkey_refused" });
+          if (outcome === "expired") return status(403, problem(403, "sign_in_again"));
+          return outcome === "added" ? { added: true } : status(400, problem(400, "passkey_refused"));
         },
       )
       // The member's PRF salt for their unset.sh passkey, while this browser holds its sign-in's challenge.
       .post("/passkeys/salt", { body: Device }, async ({ body, browserHash, status }) => {
-        if (browserHash === null) return status(401, { code: "no_session" });
+        if (browserHash === null) return status(401, problem(401, "no_session"));
         if (!passkeyLimit(hex(browserHash))) return status(429, limited);
         const row = await browsers.findDevice(browserHash, body.deviceId);
-        if (row === null) return status(401, { code: "no_session" });
+        if (row === null) return status(401, problem(401, "no_session"));
         const salt = await webSalt(passkeyPorts, row);
-        if (salt === null) return status(403, { code: "sign_in_again" });
+        if (salt === null) return status(403, problem(403, "sign_in_again"));
         return { salt: Buffer.from(salt).toString("base64url") };
       })
       // The member's unset.sh passkey as a way to unlock: its assertion over the sign-in's challenge, and the key the
@@ -591,36 +612,36 @@ export function createDoor(deps: DoorDeps) {
           }),
         },
         async ({ body, browserHash, status }) => {
-          if (browserHash === null) return status(401, { code: "no_session" });
+          if (browserHash === null) return status(401, problem(401, "no_session"));
           if (!passkeyLimit(hex(browserHash))) return status(429, limited);
           const row = await browsers.findDevice(browserHash, body.deviceId);
-          if (row === null) return status(401, { code: "no_session" });
+          if (row === null) return status(401, problem(401, "no_session"));
           const wrapped = new Uint8Array(Buffer.from(body.wrappedKey, "base64url"));
           const outcome = await linkWebPasskey(passkeyPorts, row, body.assertion, wrapped);
-          if (outcome === "expired") return status(403, { code: "sign_in_again" });
-          return outcome === "added" ? { added: true } : status(400, { code: "passkey_refused" });
+          if (outcome === "expired") return status(403, problem(403, "sign_in_again"));
+          return outcome === "added" ? { added: true } : status(400, problem(400, "passkey_refused"));
         },
       )
       // Every chat passkey of this browser's member, after its setup made a new recovery key their wrapped keys miss;
       // only within its sign-in's challenge, as /passkeys.
       .post("/passkeys/forget", { body: Device }, async ({ body, browserHash, status }) => {
-        if (browserHash === null) return status(401, { code: "no_session" });
+        if (browserHash === null) return status(401, problem(401, "no_session"));
         if (!passkeyLimit(hex(browserHash))) return status(429, limited);
         const row = await browsers.findDevice(browserHash, body.deviceId);
-        if (row === null) return status(401, { code: "no_session" });
+        if (row === null) return status(401, problem(401, "no_session"));
         const outcome = await forgetPasskeys(passkeyPorts, row);
-        if (outcome === "expired") return status(403, { code: "sign_in_again" });
-        return outcome === "forgotten" ? { forgotten: true } : status(503, { code: "unavailable" });
+        if (outcome === "expired") return status(403, problem(403, "sign_in_again"));
+        return outcome === "forgotten" ? { forgotten: true } : status(503, problem(503, "unavailable"));
       })
       // The member's retired passkeys, which still open the recovery keys they wrapped before a reset, with a challenge
       // for one of them: none is 404.
       .post("/passkeys/retired", { body: Device }, async ({ body, browserHash, status }) => {
-        if (browserHash === null) return status(401, { code: "no_session" });
+        if (browserHash === null) return status(401, problem(401, "no_session"));
         if (!passkeyLimit(hex(browserHash))) return status(429, limited);
         const row = await browsers.findDevice(browserHash, body.deviceId);
-        if (row === null) return status(401, { code: "no_session" });
+        if (row === null) return status(401, problem(401, "no_session"));
         const offer = await offerRetired(passkeyPorts, row);
-        if (offer === null) return status(404, { code: "not_found" });
+        if (offer === null) return status(404, problem(404, "not_found"));
         return {
           challenge: Buffer.from(offer.challenge).toString("base64url"),
           credentials: offer.credentials,
@@ -632,22 +653,22 @@ export function createDoor(deps: DoorDeps) {
         "/passkeys/retired/open",
         { body: closed({ deviceId: t.String({ pattern: DEVICE_ID.source }), assertion: Assertion }) },
         async ({ body, browserHash, status }) => {
-          if (browserHash === null) return status(401, { code: "no_session" });
+          if (browserHash === null) return status(401, problem(401, "no_session"));
           if (!passkeyLimit(hex(browserHash))) return status(429, limited);
           const row = await browsers.findDevice(browserHash, body.deviceId);
-          if (row === null) return status(401, { code: "no_session" });
+          if (row === null) return status(401, problem(401, "no_session"));
           const opened = await openRetired(passkeyPorts, row, body.assertion);
-          if (opened === "expired") return status(403, { code: "expired" });
-          if (opened === "refused") return status(400, { code: "passkey_refused" });
+          if (opened === "expired") return status(403, problem(403, "expired"));
+          if (opened === "refused") return status(400, problem(400, "passkey_refused"));
           return { wrappedKeys: opened.map((key) => Buffer.from(key).toString("base64url")) };
         },
       )
       .post("/push/key", { body: Device }, async ({ body, browserHash, status }) => {
-        if (browserHash === null) return status(401, { code: "no_session" });
+        if (browserHash === null) return status(401, problem(401, "no_session"));
         if (!deviceLimit(hex(browserHash))) return status(429, limited);
         const keys = { browsers, keys: deps.pushKeys };
         const pushkey = await issuePushKey(keys, deps.random, browserHash, body.deviceId);
-        return pushkey === null ? status(401, { code: "no_session" }) : { pushkey, url: deps.notifyUrl };
+        return pushkey === null ? status(401, problem(401, "no_session")) : { pushkey, url: deps.notifyUrl };
       })
       // The chat id behind a profile's Message link, asked as the member this browser signed in as.
       .post(
@@ -659,15 +680,15 @@ export function createDoor(deps: DoorDeps) {
           ),
         },
         async ({ body, browserHash, status }) => {
-          if (browserHash === null) return status(401, { code: "no_session" });
+          if (browserHash === null) return status(401, problem(401, "no_session"));
           if (!lookupLimit(hex(browserHash))) return status(429, limited);
           const row = await browsers.findDevice(browserHash, body.deviceId);
-          if (row === null) return status(401, { code: "no_session" });
+          if (row === null) return status(401, problem(401, "no_session"));
           const localpart = await deps.lookups.contact(row, body.did);
-          if (localpart === "unavailable") return status(503, { code: "unavailable" });
-          if (localpart === "limited") return status(403, { code: "new_member_limit" });
+          if (localpart === "unavailable") return status(503, problem(503, "unavailable"));
+          if (localpart === "limited") return status(403, problem(403, "new_member_limit"));
           return localpart === null
-            ? status(404, { code: "not_found" })
+            ? status(404, problem(404, "not_found"))
             : { chatId: userId(localpart.value), friend: localpart.friend === true };
         },
       )
@@ -681,15 +702,15 @@ export function createDoor(deps: DoorDeps) {
           ),
         },
         async ({ body, browserHash, status }) => {
-          if (browserHash === null) return status(401, { code: "no_session" });
+          if (browserHash === null) return status(401, problem(401, "no_session"));
           if (!lookupLimit(hex(browserHash))) return status(429, limited);
           const row = await browsers.findDevice(browserHash, body.deviceId);
-          if (row === null) return status(401, { code: "no_session" });
+          if (row === null) return status(401, problem(401, "no_session"));
           const local = localOf(body.chatId);
-          if (local === null) return status(404, { code: "not_found" });
+          if (local === null) return status(404, problem(404, "not_found"));
           const name = await deps.lookups.name(row, local);
-          if (name === "unavailable") return status(503, { code: "unavailable" });
-          if (name === null) return status(404, { code: "not_found" });
+          if (name === "unavailable") return status(503, problem(503, "unavailable"));
+          if (name === null) return status(404, problem(404, "not_found"));
           return {
             name: name.value,
             ...(name.handle === undefined ? {} : { handle: name.handle }),
@@ -701,11 +722,11 @@ export function createDoor(deps: DoorDeps) {
       )
       // The member's encrypted key copy in their own space: only the page, with their recovery key, opens it.
       .post("/space-copy/status", { body: Device }, async ({ body, browserHash, status }) => {
-        if (browserHash === null) return status(401, { code: "no_session" });
+        if (browserHash === null) return status(401, problem(401, "no_session"));
         if (!lookupLimit(hex(browserHash))) return status(429, limited);
         const row = await browsers.findDevice(browserHash, body.deviceId);
-        if (row === null) return status(401, { code: "no_session" });
-        return (await deps.lookups.spaceCopyStatus(row)) ?? status(503, { code: "unavailable" });
+        if (row === null) return status(401, problem(401, "no_session"));
+        return (await deps.lookups.spaceCopyStatus(row)) ?? status(503, problem(503, "unavailable"));
       })
       // The device rides in the query, so the onRequest gate can check it before the body is read.
       .post(
@@ -716,21 +737,21 @@ export function createDoor(deps: DoorDeps) {
         },
         async ({ body, request, status }) => {
           const row = copyRows.get(request);
-          if (row === undefined) return status(401, { code: "no_session" });
+          if (row === undefined) return status(401, problem(401, "no_session"));
           return (await deps.lookups.saveSpaceCopy(row, body.file, body.keyCount))
             ? { saved: true }
-            : status(503, { code: "unavailable" });
+            : status(503, problem(503, "unavailable"));
         },
       )
       .post("/space-copy/read", { body: Device }, async ({ body, browserHash, status }) => {
-        if (browserHash === null) return status(401, { code: "no_session" });
+        if (browserHash === null) return status(401, problem(401, "no_session"));
         if (!lookupLimit(hex(browserHash))) return status(429, limited);
         const row = await browsers.findDevice(browserHash, body.deviceId);
-        if (row === null) return status(401, { code: "no_session" });
+        if (row === null) return status(401, problem(401, "no_session"));
         if (!readHourly(row.did)) return status(429, limited);
         const file = await deps.lookups.readSpaceCopy(row);
-        if (file === "unavailable") return status(503, { code: "unavailable" });
-        return file === null ? status(404, { code: "not_found" }) : { file: file.value };
+        if (file === "unavailable") return status(503, problem(503, "unavailable"));
+        return file === null ? status(404, problem(404, "not_found")) : { file: file.value };
       })
       // Block or report a chat partner as this browser's member, as from their profile on unset.sh.
       .post(
@@ -742,13 +763,13 @@ export function createDoor(deps: DoorDeps) {
           ),
         },
         async ({ body, browserHash, status }) => {
-          if (browserHash === null) return status(401, { code: "no_session" });
+          if (browserHash === null) return status(401, problem(401, "no_session"));
           if (!browserSafety(hex(browserHash))) return status(429, limited);
           const row = await browsers.findDevice(browserHash, body.deviceId);
-          if (row === null) return status(401, { code: "no_session" });
+          if (row === null) return status(401, problem(401, "no_session"));
           if (!memberSafety(row.did)) return status(429, limited);
           const local = localOf(body.chatId);
-          if (local === null) return status(404, { code: "not_found" });
+          if (local === null) return status(404, problem(404, "not_found"));
           return safetyAnswer(await deps.lookups.block(row, local), status);
         },
       )
@@ -758,15 +779,15 @@ export function createDoor(deps: DoorDeps) {
           body: Report,
         },
         async ({ body, browserHash, status }) => {
-          if (browserHash === null) return status(401, { code: "no_session" });
+          if (browserHash === null) return status(401, problem(401, "no_session"));
           if (!browserSafety(hex(browserHash))) return status(429, limited);
           const row = await browsers.findDevice(browserHash, body.deviceId);
-          if (row === null) return status(401, { code: "no_session" });
+          if (row === null) return status(401, problem(401, "no_session"));
           if (!memberSafety(row.did)) return status(429, limited);
           const local = localOf(body.chatId);
-          if (local === null) return status(404, { code: "not_found" });
+          if (local === null) return status(404, problem(404, "not_found"));
           const { reason, message, earlier } = body;
-          if (message === undefined && earlier.length > 0) return status(400, { code: "malformed" });
+          if (message === undefined && earlier.length > 0) return status(400, problem(400, "malformed"));
           const report = { reason, earlier, ...(message === undefined ? {} : { message }) };
           return safetyAnswer(await deps.lookups.report(row, local, report), status);
         },
