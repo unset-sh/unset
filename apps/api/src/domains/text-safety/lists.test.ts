@@ -11,6 +11,11 @@ describe("addressKey", () => {
     expect(addressKey("blocked.example/path")).toBe("blocked.example/path");
   });
 
+  test("drops a trailing dot on the host", () => {
+    expect(addressKey("https://Blocked.Example./path")).toBe("blocked.example/path");
+    expect(addressKey("https://blocked.example.:8443/")).toBe("blocked.example:8443");
+  });
+
   test("is undefined for anything but a web address", () => {
     expect(addressKey("mailto:a@example.com")).toBeUndefined();
     expect(addressKey("not an address")).toBeUndefined();
@@ -74,6 +79,16 @@ describe("termHits", () => {
 
   test("finds whole terms in any case or width", () => {
     expect(termHits(lists, ["An UNSET Test Term here", "shout!"])).toBe(2);
+  });
+
+  test("finds a term written with look-alike letters, invisible characters or accents", () => {
+    const paypal = listsFrom({ source: "test", terms: ["paypal", "Οnе"] });
+    if (paypal === undefined) throw new Error("test list refused");
+    expect(termHits(paypal, ["p\u0430ypal"])).toBe(1);
+    expect(termHits(paypal, ["P\u0410YP\u0391L"])).toBe(1);
+    expect(termHits(paypal, ["pay\u200bpal", "pa\u00adypal", "páypal"])).toBe(1);
+    expect(termHits(paypal, ["one"])).toBe(1);
+    expect(termHits(paypal, ["p\u0430ypals", "pауpаl"])).toBe(1);
   });
 
   test("does not find a term inside a longer word", () => {

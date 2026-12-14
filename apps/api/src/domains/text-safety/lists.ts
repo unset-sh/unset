@@ -1,8 +1,9 @@
 // Known-abuse address and term lists, as vetted sources (the Canadian Centre for Child Protection) hand them to
 // platforms, held in memory. An address matches exactly, whatever its scheme, host case, leading www or fragment; a list may give an
 // address as the SHA-256 of its key so the list file does not hold the address itself. A term matches as a whole word,
-// in any case or character width.
+// in any case or character width, through invisible characters, accents and Cyrillic or Greek look-alike letters.
 import { createHash } from "node:crypto";
+import { LOOK_ALIKES } from "./confusables.ts";
 
 export type SafetyLists = {
   /** Where the lists came from, for logs. */
@@ -26,8 +27,8 @@ const SHA256 = /^[0-9a-f]{64}$/;
 const MAX_TERM = 200;
 
 /**
- * An address as the lists compare it: host in lowercase, then path and query, with no scheme, fragment or bare root
- * path. An entry without a scheme is read as http.
+ * An address as the lists compare it: host in lowercase without a trailing dot, then path and query, with no scheme,
+ * fragment or bare root path. An entry without a scheme is read as http.
  */
 export function addressKey(raw: string): string | undefined {
   const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `http://${raw}`;
@@ -35,13 +36,28 @@ export function addressKey(raw: string): string | undefined {
   const url = new URL(withScheme);
   if ((url.protocol !== "http:" && url.protocol !== "https:") || url.hostname === "") return undefined;
   const path = url.pathname === "/" ? "" : url.pathname;
-  return `${url.host}${path}${url.search}`;
+  const host = url.host.replace(/\.(?=$|:)/, "");
+  return `${host}${path}${url.search}`;
 }
 
 const hashOf = (key: string) => createHash("sha256").update(key).digest("hex");
 
-/** Folds case and character width, so a full-width or upper-case term reads as the plain one. */
-const folded = (text: string) => text.normalize("NFKC").toLowerCase();
+const IGNORABLE = /\p{Default_Ignorable_Code_Point}/gu;
+const MARKS = /\p{Mn}/gu;
+const LOOK_ALIKE = new RegExp(`[${[...LOOK_ALIKES.keys()].join("")}]`, "gu");
+
+/**
+ * Folds width, invisible characters, accents, Cyrillic and Greek look-alikes and case, so `pаypal` with a Cyrillic а,
+ * `pa\u200bypal` or `páypal` reads as `paypal`. Terms and text are folded alike.
+ */
+const folded = (text: string) =>
+  text
+    .normalize("NFKC")
+    .replace(IGNORABLE, "")
+    .normalize("NFD")
+    .replace(MARKS, "")
+    .replace(LOOK_ALIKE, (letter) => LOOK_ALIKES.get(letter) ?? letter)
+    .toLowerCase();
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
