@@ -1,6 +1,7 @@
 // The rows erasure deletes (member-rows.ts) against real Postgres, connected as `backend`: one member's go, another's
-// stay, and running it twice is harmless. The catalog check fails when a table in `app` gains a column that names a
-// member (a DID, a user id or a session id) that erasure does not cover yet.
+// stay, and running it twice is harmless. The catalog check fails when a table in any schema gains a column that names
+// a member (a DID, a user id or a session id) that erasure neither covers nor names as an exception. Evidence packages
+// name no member by column and stay outside deletion by decision.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
 import { createMemberRows } from "./member-rows.ts";
@@ -95,33 +96,45 @@ describe("member rows", () => {
     expect(await countsOf(member)).toBe("0|0|2|0|0|0|0|0|0|0");
   });
 
-  test("every column in `app` that names a member is one erasure covers", async () => {
-    // A DID column, or a Better Auth user or session id, in a table that is not erasure's own list. oauth_session is
-    // the AT Protocol token set, which the grant's end deletes (domains/account/erasure.ts). chat_session_end holds the
-    // ended sessions the door has yet to end, keyed by a session that no longer exists; the door's answer deletes each.
-    // erased_member is what erasure keeps: the DID, so people search stops listing it. erasure_pending is erasure's own
-    // record until the retry confirms it finished. group_grant.group_did names a community, not a member.
+  test("every column in any schema that names a member is one erasure covers, or a named exception", async () => {
     const found = await admin(`
-      SELECT c.table_name || '.' || c.column_name
+      SELECT c.table_schema || '.' || c.table_name || '.' || c.column_name
         FROM information_schema.columns c
-       WHERE c.table_schema = 'app'
-         AND (c.domain_name = 'did' OR c.column_name IN ('user_id', 'session_id'))
+       WHERE c.table_schema NOT IN ('pg_catalog', 'information_schema')
+         AND (c.domain_name = 'did' OR c.column_name IN ('did', 'user_id', 'session_id', 'userId'))
        ORDER BY 1`);
-    expect(found.split("\n")).toEqual([
-      "chat_account.did",
-      "chat_session_end.session_id",
-      "discoverability.did",
-      "erased_member.did",
-      "erasure_pending.did",
-      "graph_due.did",
-      "group_grant.group_did",
-      "group_grant.member_did",
-      "member_trust.did",
-      "notification.user_id",
-      "notification_account_seen.user_id",
-      "notification_session_seen.session_id",
-      "oauth_session.did",
-      "plugin_installation.did",
-    ]);
+    const covered = [
+      "app.chat_account.did",
+      "app.discoverability.did",
+      "app.graph_due.did",
+      "app.group_grant.member_did",
+      "app.member_trust.did",
+      "app.notification.user_id",
+      "app.notification_account_seen.user_id",
+      "app.notification_session_seen.session_id",
+      "app.plugin_installation.did",
+      "appview.account.did",
+      "appview.page_change.did",
+      "appview.record.did",
+    ];
+    const exceptions: Record<string, string> = {
+      "app.oauth_session.did": "the AT Protocol token set, deleted when erasure ends the grant",
+      "app.chat_session_end.session_id": "a session that no longer exists, deleted once the door ends it",
+      "app.erased_member.did": "what erasure keeps, so people search stops listing the DID",
+      "app.erasure_pending.did": "erasure's own record until the retry confirms it finished",
+      "app.group_grant.group_did": "names a community, not a member",
+      "auth.account.userId": "Better Auth's, cascaded when the user is deleted",
+      "auth.oauthAccessToken.userId": "Better Auth's, cascaded when the user is deleted",
+      "auth.oauthClient.userId": "Better Auth's, cascaded when the user is deleted",
+      "auth.oauthConsent.userId": "Better Auth's, cascaded when the user is deleted",
+      "auth.oauthRefreshToken.userId": "Better Auth's, cascaded when the user is deleted",
+      "auth.passkey.userId": "Better Auth's, cascaded when the user is deleted",
+      "auth.session.did": "Better Auth's, cascaded when the user is deleted",
+      "auth.session.userId": "Better Auth's, cascaded when the user is deleted",
+      "auth.twoFactor.userId": "Better Auth's, cascaded when the user is deleted",
+      "door.browser.did": "the chat door's, erased by eraseAtDoor",
+      "door.browser.session_id": "the chat door's, erased by eraseAtDoor",
+    };
+    expect(found.split("\n")).toEqual([...covered, ...Object.keys(exceptions)].sort());
   });
 });

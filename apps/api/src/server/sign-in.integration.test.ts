@@ -20,7 +20,7 @@ import { createChatSessionEndStore } from "../adapters/postgres/chat-session-end
 import { createMemberExport } from "../adapters/postgres/member-export.ts";
 import { createMemberRows } from "../adapters/postgres/member-rows.ts";
 import { createErasedMembers } from "../adapters/postgres/erased-members.ts";
-import { createErasureRetry, createUserErasure } from "../adapters/auth/user-erasure.ts";
+import { createErasureRetry, createSignUpSweep, createUserErasure } from "../adapters/auth/user-erasure.ts";
 import { createRequestLock } from "../adapters/postgres/lock.ts";
 import { createOAuthSessionStore, oauthSessionExists } from "../adapters/postgres/oauth-stores.ts";
 import type { Pool } from "../adapters/postgres/pool.ts";
@@ -68,6 +68,7 @@ let erasedMembers: ReturnType<typeof createErasedMembers>;
 let eraseUser: ReturnType<typeof createUserErasure>;
 /** The hourly retry, run as if 16 minutes had passed, so a failure just now is past its 15-minute wait. */
 let retryErasures: ReturnType<typeof createErasureRetry>;
+let sweepSignUps: ReturnType<typeof createSignUpSweep>;
 /** The hourly retry run `minutes` from now. */
 let retryIn: (minutes: number) => ReturnType<typeof createErasureRetry>;
 /** The nonce the signing-in browser holds, and another browser's. */
@@ -211,6 +212,12 @@ beforeAll(async () => {
       now: () => new Date(Date.now() + minutes * 60 * 1000),
     });
   retryErasures = retryIn(16);
+  // As if the terms step had shipped 60 days ago.
+  sweepSignUps = createSignUpSweep({
+    database: authDatabase,
+    erased: erasedMembers,
+    sweptFrom: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000),
+  });
   const auth = createAuth({
     database: authDatabase,
     secret: new Secret(AUTH_SECRET),
@@ -1286,6 +1293,40 @@ describe("deleting the account", () => {
     );
     await erasedMembers.returned(DID_C as Did);
     expect(await erasedMembers.retry(DID_C as Did, new Date(), async () => "done")).toBe("skipped");
+  });
+
+  test("a sign-up that never agreed to the terms and has not signed in for 30 days goes; an agreed one stays", async () => {
+    const AGREED = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee" as Did;
+    await signIn(DID_C);
+    await signIn(AGREED);
+    const [abandoned, agreed] = [await userIdOf(DID_C), await userIdOf(AGREED)];
+    await admin(`
+      UPDATE auth."user" SET "createdAt" = now() - interval '31 days', "legalAcceptedAt" = NULL
+        WHERE id IN ('${abandoned}', '${agreed}');
+      UPDATE auth."user" SET "legalAcceptedAt" = now() - interval '31 days', "legalTerms" = 't', "legalPrivacy" = 'p'
+        WHERE id = '${agreed}';
+      UPDATE auth.session SET "createdAt" = now() - interval '31 days' WHERE "userId" IN ('${abandoned}', '${agreed}');`);
+    expect(await sweepSignUps()).toBe(1);
+    expect(await pendingRow(AGREED)).toBe("0");
+    expect(await retryErasures()).toBe(1);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${abandoned}'`)).toBe("0");
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${agreed}'`)).toBe("1");
+    expect(await sweepSignUps()).toBe(0);
+    await erasedMembers.returned(DID_C);
+    await signOutEverywhere(AGREED);
+  });
+
+  test("a sign-up made before the terms step, or with a sign-in in the last 30 days, stays", async () => {
+    await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await admin(`UPDATE auth."user" SET "createdAt" = now() - interval '40 days' WHERE id = '${userId}'`);
+    expect(await sweepSignUps()).toBe(0);
+    await admin(`
+      UPDATE auth."user" SET "createdAt" = now() - interval '61 days', "legalAcceptedAt" = NULL WHERE id = '${userId}';
+      UPDATE auth.session SET "createdAt" = now() - interval '61 days' WHERE "userId" = '${userId}';`);
+    expect(await sweepSignUps()).toBe(0);
+    expect(await pendingRow(DID_C)).toBe("0");
+    await signOutEverywhere(DID_C);
   });
 
   test("its log names the step that failed and nothing about the member", async () => {

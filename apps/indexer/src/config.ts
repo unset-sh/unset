@@ -8,6 +8,6 @@ export const configSchema = defineEntrypointConfig("indexer", {
   TAP_ADMIN_PASSWORD: optionalSecretFile({ minBytes: 16 }),
   ...postgresFields({ user: "indexer" }),
   ...poolFields({ max: 10, default: 2 }),
-  /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `serveProbe`). */
+  /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `probeAnswer`). */
   PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
 });
