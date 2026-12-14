@@ -164,9 +164,9 @@ profiles and Context7 rules are in [.agents/tools/README.md](.agents/tools/READM
   [RustFS guide](deploy/services/rustfs/AGENTS.md) records the open provider decision.
 - Independent background work belongs at the planned worker boundary with bounded retries, idempotency,
   backoff, timeouts, concurrency limits, duplicate handling, recovery and non-sensitive telemetry.
-  Four narrow housekeeping exceptions run in the API at startup and hourly: expired OAuth state,
-  notification entries past the inbox's 30-day keep window, expired sessions with the grants they leave, and evidence
-  packages past their retention. Expiry stays enforced while cleanup is paused.
+  Five narrow housekeeping exceptions run in the API at startup and hourly: expired OAuth state,
+  notification entries past the inbox's 30-day keep window, expired sessions with the grants they leave, evidence
+  packages past their retention, and account erasures that stopped part-way. Expiry stays enforced while cleanup is paused.
 
 ## Runtime, privacy and operations
 

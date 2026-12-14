@@ -14,6 +14,19 @@ export type ErasedMember = {
   readonly sessionIds: readonly string[];
 };
 
+/**
+ * The DIDs whose erasure recorded them (app.erased_member, written by MemberRows), as `backend` keeps them. A member who
+ * signs in again is no longer erased; a pending erasure whose user still exists is finished by the hourly retry.
+ */
+export type ErasedMembers = {
+  /** DIDs erased before `before`, oldest first, at most `limit`, each with when. */
+  pending(before: Date, limit: number): Promise<readonly { readonly did: Did; readonly erasedAt: Date }[]>;
+  /** When `did` was erased, or null once it signed in again. */
+  erasedAt(did: Did): Promise<Date | null>;
+  /** Forgets that `did` was erased: it signed in again. */
+  returned(did: Did): Promise<void>;
+};
+
 /** The rows the API's own role keeps about a member, all deleted in one transaction (adapters/postgres). */
 export type MemberRows = { forget(member: ErasedMember): Promise<void> };
 
@@ -40,6 +53,11 @@ export type ErasurePorts = {
    */
   readonly endGroupGrants: (did: Did) => Promise<void>;
   readonly facts: Pick<AuthzFacts, "forgetMember">;
+  /**
+   * Drops this process's cached DID document and handle verdict for the member once the erasure is done; other
+   * processes' copies expire within DID_DOC_CACHE_TTL_S and HANDLE_VERIFY_TTL_S.
+   */
+  readonly forgetCaches?: (did: Did) => void;
 };
 
 /** The step that did not finish. Nothing after it ran; everything before it is done and safe to repeat. */
@@ -87,4 +105,5 @@ export async function eraseMember(ports: ErasurePorts, member: ErasedMember, dea
   // pass is final.
   await chatAndRows();
   await step("facts", () => ports.facts.forgetMember(member.did));
+  ports.forgetCaches?.(member.did);
 }

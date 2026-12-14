@@ -72,6 +72,22 @@ describe("member rows", () => {
     expect(await admin(`SELECT did FROM app.erased_member`)).toBe(gone.did);
   });
 
+  test("other members' notifications naming the member by DID or handle go; others' and their own stay", async () => {
+    const [gone, other] = [await seed("d"), await seed("e")];
+    const kept = (await seed("f")).did;
+    await admin(`
+      INSERT INTO app.notification (user_id, reason, topic) VALUES
+        ('${other.userId}', 'new_follower', '${gone.did}'),
+        ('${other.userId}', 'friend_request', 'd.test'),
+        ('${other.userId}', 'follow_request', '${kept}'),
+        ('${other.userId}', 'chat_key_reset', 'd.test')`);
+    await createMemberRows(backend).forget(gone);
+    expect(
+      await admin(`SELECT reason || ' ' || coalesce(topic, '-') FROM app.notification
+        WHERE user_id = '${other.userId}' ORDER BY reason`),
+    ).toBe(`chat_key_reset d.test\nfollow_request ${kept}\nsign_in -`);
+  });
+
   test("a member with no session left still loses the rest", async () => {
     const member = await seed("c");
     await createMemberRows(backend).forget({ ...member, sessionIds: [] });

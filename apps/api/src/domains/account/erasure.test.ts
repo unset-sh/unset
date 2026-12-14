@@ -65,6 +65,20 @@ describe("eraseMember", () => {
     ]);
   });
 
+  test("the cached DID document and handle are dropped once every step is done, and not before", async () => {
+    const { given, calls } = ports(null);
+    const forgotten: Did[] = [];
+    const withCaches: ErasurePorts = { ...given, forgetCaches: (did) => void forgotten.push(did) };
+    expect(await stepOf(eraseMember(withCaches, MEMBER, deadline()))).toBe("done");
+    expect(forgotten).toEqual([DID]);
+    const failing = ports(null, { fail: "facts" });
+    forgotten.length = 0;
+    const stopped: ErasurePorts = { ...failing.given, forgetCaches: (did) => void forgotten.push(did) };
+    expect(await stepOf(eraseMember(stopped, MEMBER, deadline()))).toBe("facts");
+    expect(forgotten).toEqual([]);
+    expect(calls.at(-1)).toBe("facts");
+  });
+
   test("a community grant that can't be revoked stops before its row is forgotten", async () => {
     const { given, calls } = ports(null, { fail: "groups" });
     expect(await stepOf(eraseMember(given, MEMBER, deadline()))).toBe("groups");

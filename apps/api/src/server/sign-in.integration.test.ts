@@ -19,6 +19,8 @@ import { createChatAccountStore } from "../adapters/postgres/chat-account-store.
 import { createChatSessionEndStore } from "../adapters/postgres/chat-session-end-store.ts";
 import { createMemberExport } from "../adapters/postgres/member-export.ts";
 import { createMemberRows } from "../adapters/postgres/member-rows.ts";
+import { createErasedMembers } from "../adapters/postgres/erased-members.ts";
+import { createErasureRetry, createUserErasure } from "../adapters/auth/user-erasure.ts";
 import { createRequestLock } from "../adapters/postgres/lock.ts";
 import { createOAuthSessionStore, oauthSessionExists } from "../adapters/postgres/oauth-stores.ts";
 import type { Pool } from "../adapters/postgres/pool.ts";
@@ -61,6 +63,11 @@ const log = createLogger({
 });
 let app: ReturnType<typeof createServer>;
 let closeAuth: () => Promise<void>;
+let authDatabaseOf: () => ReturnType<typeof createAuthDatabase>;
+let erasedMembers: ReturnType<typeof createErasedMembers>;
+let eraseUser: ReturnType<typeof createUserErasure>;
+/** The hourly retry, run as if 16 minutes had passed, so a failure just now is past its 15-minute wait. */
+let retryErasures: ReturnType<typeof createErasureRetry>;
 /** The nonce the signing-in browser holds, and another browser's. */
 const AUTH_SECRET = "s".repeat(48);
 const NONCE = `${"A".repeat(42)}Q`;
@@ -161,8 +168,44 @@ beforeAll(async () => {
     log,
   });
   closeAuth = authDatabase.close;
+  authDatabaseOf = () => authDatabase;
   const store = createOAuthSessionStore({ pool: backend, sealer: createSealer(keyring), log });
   const grant = standInGrant(store, await postgres.connectAs(database, "backend"));
+  erasedMembers = createErasedMembers(backend);
+  eraseUser = createUserErasure(authDatabase, (member, deadline) =>
+    eraseMember(
+      {
+        chatAccounts: createChatAccountStore(backend),
+        eraseChat: createChatAccountLifecycle(
+          createChatAccountStore(backend),
+          {
+            endDevices: async () => true,
+            deleteAllBackups: async () => !chatDown,
+            deactivate: async (localpart) => {
+              if (chatDown) return false;
+              deactivated.push(localpart);
+              return true;
+            },
+            deleteMedia: async () => (chatDown ? "unavailable" : "deleted"),
+          },
+          async () => !chatDown,
+        ).erase,
+        rows: createMemberRows(backend),
+        endGrant: (did, signal) => grant.end(did, signal),
+        endGroupGrants: async () => undefined,
+        facts,
+      },
+      member,
+      deadline,
+    ),
+  );
+  retryErasures = createErasureRetry({
+    database: authDatabase,
+    eraseUser,
+    erased: erasedMembers,
+    log,
+    now: () => new Date(Date.now() + 16 * 60 * 1000),
+  });
   const auth = createAuth({
     database: authDatabase,
     secret: new Secret(AUTH_SECRET),
@@ -172,31 +215,8 @@ beforeAll(async () => {
     clientMetadataFetch: async () => new Response(null, { status: 404 }),
     // The real erasure over the real rows, grant and chat lifecycle; only the homeserver, the door and the
     // authorization engine stand in.
-    erase: (member, deadline) =>
-      eraseMember(
-        {
-          chatAccounts: createChatAccountStore(backend),
-          eraseChat: createChatAccountLifecycle(
-            createChatAccountStore(backend),
-            {
-              endDevices: async () => true,
-              deactivate: async (localpart) => {
-                if (chatDown) return false;
-                deactivated.push(localpart);
-                return true;
-              },
-              deleteMedia: async () => (chatDown ? "unavailable" : "deleted"),
-            },
-            async () => !chatDown,
-          ).erase,
-          rows: createMemberRows(backend),
-          endGrant: (did, signal) => grant.end(did, signal),
-          endGroupGrants: async () => undefined,
-          facts,
-        },
-        member,
-        deadline,
-      ),
+    erase: (userId) => eraseUser(userId),
+    returned: (did) => erasedMembers.returned(did),
     drawChatAccount: async (did) => {
       if (chatConfigured)
         await createChatAccountMaker(createChatAccountStore(backend), { create: async () => false }).draw(did);
@@ -1151,10 +1171,63 @@ describe("deleting the account", () => {
     expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("0");
   });
 
+  const erasedRow = () => admin(`SELECT count(*) FROM app.erased_member WHERE did = '${DID_C}'`);
+
+  test("signing in again forgets a finished erasure, so people search lists the member again", async () => {
+    expect(await erasedRow()).toBe("1");
+    const token = await signIn(DID_C);
+    expect(await erasedRow()).toBe("0");
+    await signOutEverywhere(DID_C);
+    expect(await whoami(token)).toBe(401);
+  });
+
+  test("an erasure stopped at the facts is finished by the hourly retry, which deletes the user", async () => {
+    forgotten.length = 0;
+    const token = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    engineDown = true;
+    expect(await remove(token)).toEqual([503, "failed"]);
+    engineDown = false;
+    expect(await erasedRow()).toBe("1");
+    const soon = createErasureRetry({ database: authDatabaseOf(), eraseUser, erased: erasedMembers, log });
+    expect(await soon()).toBe(0);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("1");
+    engineDown = true;
+    expect(await retryErasures()).toBe(0);
+    engineDown = false;
+    expect(await retryErasures()).toBe(1);
+    expect(forgotten).toEqual([DID_C]);
+    expect(
+      await admin(`SELECT
+        (SELECT count(*) FROM auth."user" WHERE id = '${userId}'),
+        (SELECT count(*) FROM auth.account WHERE "userId" = '${userId}'),
+        (SELECT count(*) FROM auth.session WHERE "userId" = '${userId}')`),
+    ).toBe("0|0|0");
+    expect(await erasedRow()).toBe("1");
+    expect(await retryErasures()).toBe(0);
+  });
+
+  test("the retry never erases a member who signed up again after a finished erasure", async () => {
+    const token = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await admin(`INSERT INTO app.erased_member (did, erased_at) VALUES ('${DID_C}', now() - interval '1 hour')`);
+    expect(await retryErasures()).toBe(0);
+    expect(await whoami(token)).toBe(DID_C);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("1");
+    await admin(`DELETE FROM app.erased_member WHERE did = '${DID_C}'`);
+    await signOutEverywhere(DID_C);
+  });
+
   test("its log names the step that failed and nothing about the member", () => {
+    const retried = lines.filter((line) => line.includes("account.erasure_retry_failed"));
+    expect(retried.map((line) => (JSON.parse(line) as { reason: string }).reason)).toEqual(["facts"]);
     const incomplete = lines.filter((line) => line.includes("account.erase_incomplete"));
-    expect(incomplete.map((line) => (JSON.parse(line) as { reason: string }).reason)).toEqual(["chat", "facts"]);
-    for (const line of incomplete) {
+    expect(incomplete.map((line) => (JSON.parse(line) as { reason: string }).reason)).toEqual([
+      "chat",
+      "facts",
+      "facts",
+    ]);
+    for (const line of [...incomplete, ...retried]) {
       expect(line).not.toContain(DID_C);
       expect(line).not.toContain(LOCAL);
     }

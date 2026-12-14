@@ -1,6 +1,8 @@
 // The index in Postgres (schema appview, apps/api migration appview), as role `indexer`, on Bun.sql: tagged templates
 // bind every value. Tap delivers at least once and in order per repo, and several indexers may share one channel, so
-// each write is idempotent and a revision older than the stored one changes nothing (TIDs sort as strings).
+// each write is idempotent and a revision older than the stored one changes nothing (TIDs sort as strings). A record of
+// a DID whose unset.sh account was erased (app.erased_member) is not stored, and an account its host deleted loses its
+// records.
 // shortcut: a delete leaves no tombstone, so an older create replayed after it would bring the record back; Tap sends a
 // repo's next event only after the last one is acked, so that needs a redelivery out of order. Keep the deleted rev
 // before the indexer reads any feed that does not wait for acks (Jetstream, a firehose replay).
@@ -18,7 +20,8 @@ async function writeRecord(sql: SQL, event: Extract<TapEvent, { type: "record" }
           WHERE did = ${did} AND collection = ${collection} AND rkey = ${rkey} AND rev <= ${rev}`
       : await sql`
           INSERT INTO appview.record (did, collection, rkey, cid, rev, value, indexed_at)
-          VALUES (${did}, ${collection}, ${rkey}, ${write.cid}, ${rev}, ${write.value}::jsonb, now())
+          SELECT ${did}, ${collection}, ${rkey}, ${write.cid}, ${rev}, ${write.value}::jsonb, now()
+          WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
           ON CONFLICT (did, collection, rkey) DO UPDATE
             SET cid = EXCLUDED.cid, rev = EXCLUDED.rev, value = EXCLUDED.value, indexed_at = now()
             WHERE appview.record.rev <= EXCLUDED.rev`;
@@ -34,6 +37,7 @@ export function createStore(pool: SQL) {
           VALUES (${event.did}, ${event.handle}, ${event.active}, ${event.status}, now())
           ON CONFLICT (did) DO UPDATE
             SET handle = EXCLUDED.handle, active = EXCLUDED.active, status = EXCLUDED.status, updated_at = now()`;
+        if (event.status === "deleted") await pool`DELETE FROM appview.record WHERE did = ${event.did}`;
         return;
       }
       const { did, collection, rkey, write } = event;

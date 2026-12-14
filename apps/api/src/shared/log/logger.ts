@@ -109,6 +109,10 @@ const EVENTS = [
   // Deleting an account where chat is not configured found a chat row that was not pending (domains/account/
   // erasure.ts): the row goes with the others, since no homeserver is reachable to hold anything. No field.
   "account.erase_chat_unconfigured",
+  // The hourly retry of erasures that stopped part-way (adapters/auth/user-erasure.ts): how many it finished, and a
+  // run or one erasure that failed (the step as reason, or the run's phase and reason). No DID or user id.
+  "account.erasure_retried",
+  "account.erasure_retry_failed",
   // A chat key reset's or history deletion's email notice was not sent (main.ts chat `tell`); the inbox has it. The
   // notice as reason only.
   "chat.notice_mail_failed",
