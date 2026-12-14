@@ -2,7 +2,7 @@
   "$schema": "../../node_modules/@stryker-mutator/core/schema/stryker-schema.json",
   "testRunner": "command",
   "commandRunner": {
-    "command": "bun test apps/api/src/adapters/openfga apps/api/src/server/authz.test.ts apps/api/src/server/internal-api.test.ts"
+    "command": "bun test apps/api/src/adapters/openfga apps/api/src/server/authz.test.ts apps/api/src/server/internal-api.test.ts apps/api/src/config.test.ts"
   },
   "mutate": ["apps/api/src/adapters/openfga/index.ts", "apps/api/src/server/authz.ts"],
   "incremental": true,
