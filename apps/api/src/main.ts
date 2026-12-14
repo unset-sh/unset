@@ -92,10 +92,12 @@ import {
   createAuthDatabase,
   createCodeAttempts,
   createConfirmations,
+  createDeletionRequests,
   createPasskeys,
   createSessions,
   createSessionSweep,
   createErasureRetry,
+  type MethodChanges,
   createSignUpSweep,
   createUserErasure,
   telemetryVariablesSet,
@@ -682,7 +684,9 @@ const sessions = createSessions(auth, {
   askEmail: createEmailCheck(pdsCall),
   log,
 });
-const passkeys = createPasskeys(auth);
+const methodChanges: MethodChanges = (userId, work) =>
+  withAdvisoryLock({ pool: lockPool, log }, LockNamespace.confirmationMethods, userId, work);
+const passkeys = createPasskeys(auth, methodChanges);
 // Confirmation codes by email, when a mail server is configured; the URL is checked here, so a bad one refuses boot.
 const mailServer =
   config.MAIL_SMTP_URL === undefined
@@ -697,7 +701,17 @@ const sendMail =
         from: config.MAIL_FROM,
         timeoutMs: 5_000,
       });
-const confirmations = createConfirmations(auth, sendMail, createCodeAttempts(authDatabase));
+const confirmations = createConfirmations(auth, sendMail, createCodeAttempts(authDatabase), methodChanges);
+const deletionRequests = createDeletionRequests(auth, {
+  announce: async (userId, sentAt) => {
+    const sent = await notify(
+      { insert: (notification) => notificationStore.insert(userId, notification, sentAt) },
+      { reason: "account_deletion_requested", olderSessionsOnly: true },
+    );
+    if (!sent.ok) throw new Error("notification.account_deletion_requested_refused");
+  },
+  sendMail,
+});
 const accounts = createAccounts(auth, log);
 const notifications = createNotifications(notificationStore, (headers) => sessions.viewer(headers));
 // SearXNG is one origin inside the stack; its answer is capped at 5 s and 1 MiB, JSON only.
@@ -1472,6 +1486,7 @@ serve(
     confirmations,
     accounts,
     clearRecords: createMemberRecordsCleanup(pdsCall),
+    deletionRequests,
     exportOf: (did, headers) =>
       exportMember(
         {

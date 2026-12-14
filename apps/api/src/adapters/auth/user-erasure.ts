@@ -11,6 +11,7 @@ import {
   codeDayKey,
   codeFailuresKey,
   chatResetKey,
+  deletionRequestKey,
   emailCodeKey,
   forgetVerifications,
   stepUpKey,
@@ -56,6 +57,7 @@ export function createUserErasure(database: AuthDatabase, eraseRest: EraseRest) 
       ...member.sessionIds.flatMap((id) => [stepUpKey(id), chatResetKey(id), emailCodeKey(id)]),
       codeFailuresKey(userId),
       codeDayKey(userId),
+      deletionRequestKey(userId),
     ];
     await forgetVerifications(db, userId, keys);
   };

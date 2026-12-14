@@ -26,3 +26,69 @@ export type AccountsPort = {
    */
   delete(headers: Headers): Promise<DeleteOutcome>;
 };
+
+/** How long a deletion request waits before it can be used, so the member's other browsers can see it and cancel it. */
+export const DELETE_WAIT_S = 72 * 60 * 60;
+/** How long a request stays usable once its wait is over; after that it lapses. */
+export const DELETE_WINDOW_S = 7 * 24 * 60 * 60;
+
+/** A request to delete the account without a confirmation: made, usable from, and lapsing at. */
+export type DeletionRequest = {
+  readonly requestedAt: Date;
+  readonly deletableFrom: Date;
+  readonly expiresAt: Date;
+};
+
+export type RequestRefusal = "no_session" | "sign_in_again" | "not_needed";
+export type TakeRefusal = "no_session" | "none" | "waiting" | "sign_in_again";
+
+/**
+ * Deleting the account for a member who has a way to confirm and can no longer use it (adapters/auth/deletion-requests.ts).
+ * Someone else holding their sign-in could ask too, so the wait, the notice to their other browsers and the cancel are
+ * the guard.
+ */
+export type DeletionRequestsPort = {
+  /** The caller's pending request, or null once it is used, cancelled or lapsed. */
+  current(headers: Headers): Promise<DeletionRequest | null | "no_session">;
+  /**
+   * Asks to delete. Needs a session signed in within ten minutes (`sign_in_again`) of a member who has a way to confirm
+   * and has not just used it (`not_needed`: they can delete now). A pending request answers as it is, `created: false`.
+   */
+  request(
+    headers: Headers,
+  ): Promise<{ ok: true; created: boolean; request: DeletionRequest } | { ok: false; reason: RequestRefusal }>;
+  /** Cancels the pending request, from any of the member's sessions. */
+  cancel(headers: Headers): Promise<"ok" | "no_session" | "not_found">;
+  /**
+   * Uses the request up for a deletion: past its wait, not lapsed (`waiting`, `none`), and the session signed in within
+   * ten minutes (`sign_in_again`). `email`: the member's proven security address, read before the deletion.
+   */
+  take(headers: Headers): Promise<{ ok: true; email: string | null } | { ok: false; reason: TakeRefusal }>;
+  /** Tells `email` the account was deleted. Keeps no copy of it. */
+  tellDeleted(email: string): Promise<void>;
+};
+
+/**
+ * What deleting the account removes and what stays, as the account page lists it. Keyed by the data export's sections
+ * (domains/account/held.ts), plus the grant and the member's own PDS account.
+ */
+export const DELETION_LIST = {
+  deleted: {
+    account: "Your unset account and its security email",
+    signIns: "Your signed-in browsers",
+    passkeys: "Your passkeys, authenticator app and backup codes",
+    agentConsents: "The agents you connected",
+    notifications: "Your notifications",
+    searchAndAi: "Your Search and AI choices",
+    newMemberLimits: "Your new-member limits",
+    chat: "Your Messages account, which is closed for good",
+    chatServer: "Your devices and encrypted history on the chat server",
+    communities: "unset's access to the communities you joined through it",
+    plugins: "What your plugins stored with unset",
+    grant: "unset's permission to use your account",
+  },
+  kept: {
+    pdsAccount: "Your main account, handle and password, with your account provider",
+    spaces: "Your page, cards, pictures, follows and friends there, unless you also delete what unset saved",
+  },
+} as const;

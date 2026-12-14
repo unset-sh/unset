@@ -245,6 +245,16 @@ stays on their sign-in server. Its records, the private space on their PDS inclu
 asks for `DELETE /me/account?records=delete`: then every record unset.sh wrote on their PDS is deleted first, while the
 grant still allows it, and if that does not finish nothing on unset.sh is deleted.
 
+A member who has a way to confirm must use it to delete. One who can no longer use it asks instead
+(`POST /me/account/deletion-request`, from a session signed in within ten minutes). The request is one verification row,
+`account-delete-request:<userId>`, holding when it was made. It can be used by `DELETE /me/account` from a session
+signed in within ten minutes once `DELETE_WAIT_S` (72 hours) has passed and for `DELETE_WINDOW_S` (seven days) after,
+and only once. Asking sends `account_deletion_requested` to the member's older sessions and, with mail configured, to
+their security email; any session can cancel it, and the security email is told again once the account is gone. Whoever
+holds the member's PDS sign-in can ask too, so the wait, the notice and the cancel are the guard. Changes to the ways to
+confirm run under a per-member advisory lock (`LockNamespace.confirmationMethods`), so a member with none cannot get two
+first methods past the ten-minute sign-in at once.
+
 No step spans the systems, so each step is safe to repeat and an erasure that fails part-way is run again from the
 start. The order keeps that retry open as long as possible: chat, what plugins stored and the application rows first,
 which leave the session and its permission in place; then the AT Protocol grant, whose token set takes every session of

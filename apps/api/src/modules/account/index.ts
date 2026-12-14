@@ -9,10 +9,33 @@ import { unreachable } from "../../shared/unreachable.ts";
 import type { MemberExport } from "../../domains/account/export.ts";
 import type { PasskeysPort } from "../passkey/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
-import { DeleteRefused, ExportBody, ExportRefused } from "./model.ts";
-import type { AccountsPort, ExportPort, MemberRecordsPort } from "./contracts.ts";
+import {
+  DeleteRefused,
+  DeletionCancelRefused,
+  DeletionRequestBody,
+  DeletionRequestRefused,
+  DeletionStateBody,
+  ExportBody,
+  ExportRefused,
+} from "./model.ts";
+import {
+  type AccountsPort,
+  DELETE_WAIT_S,
+  DELETE_WINDOW_S,
+  DELETION_LIST,
+  type DeletionRequest,
+  type DeletionRequestsPort,
+  type ExportPort,
+  type MemberRecordsPort,
+} from "./contracts.ts";
 
 const iso = (at: Date | null) => (at === null ? null : at.toISOString());
+
+const timesOf = (request: DeletionRequest) => ({
+  requestedAt: request.requestedAt.toISOString(),
+  deletableFrom: request.deletableFrom.toISOString(),
+  expiresAt: request.expiresAt.toISOString(),
+});
 
 const exportBody = (held: MemberExport) => ({
   account: {
@@ -74,9 +97,18 @@ export type AccountDeps = {
   readonly passkeys: Pick<PasskeysPort, "gate" | "takeStepUp">;
   readonly authorizer: Authorizer;
   readonly exportOf: ExportPort;
+  readonly deletionRequests: DeletionRequestsPort;
 };
 
-export function accountRoutes({ sessions, accounts, clearRecords, passkeys, authorizer, exportOf }: AccountDeps) {
+export function accountRoutes({
+  sessions,
+  accounts,
+  clearRecords,
+  passkeys,
+  authorizer,
+  exportOf,
+  deletionRequests,
+}: AccountDeps) {
   return new Elysia({ name: "account" })
     .use(authz({ sessions, authorizer }))
     .get(
@@ -140,7 +172,9 @@ export function accountRoutes({ sessions, accounts, clearRecords, passkeys, auth
             "(`POST /me/passkey-assertions` or " +
             "`POST /me/confirmations`), else `passkey_required`; the request uses that confirmation up, so any retry, " +
             "after `failed` or `records_failed` too, needs a new one. A member with none must have signed in within ten " +
-            "minutes, else `sign_in_again`. A stolen session alone cannot delete the account. " +
+            "minutes, else `sign_in_again`. A stolen session alone cannot delete the account. A member who cannot use " +
+            "their way to confirm may instead use a deletion request (`POST /me/account/deletion-request`) once it has " +
+            "waited, from a session signed in within ten minutes; before then, `deletion_waiting`. " +
             "With `records=delete`, every record Unset wrote on the member's PDS is deleted first, while the grant still " +
             "allows it; when that does not finish, nothing on unset.sh is deleted (`records_failed`). `failed`: a " +
             "step did not finish; trying again is safe, after signing in again if this session has ended.",
@@ -150,10 +184,21 @@ export function accountRoutes({ sessions, accounts, clearRecords, passkeys, auth
       async ({ request, query, session, status }) => {
         const gate = await passkeys.gate(request.headers);
         if (gate === "no_session") return status(401, problem(401, "no_session"));
-        if (gate !== null) return status(403, problem(403, gate));
-        const taken = await passkeys.takeStepUp(request.headers);
-        if (taken === "no_session") return status(401, problem(401, taken));
-        if (taken !== null) return status(403, problem(403, taken));
+        let farewell: string | null = null;
+        if (gate === "passkey_required") {
+          const waited = await deletionRequests.take(request.headers);
+          if (!waited.ok) {
+            if (waited.reason === "no_session") return status(401, problem(401, "no_session"));
+            if (waited.reason === "none") return status(403, problem(403, "passkey_required"));
+            return status(403, problem(403, waited.reason === "waiting" ? "deletion_waiting" : "sign_in_again"));
+          }
+          farewell = waited.email;
+        } else {
+          if (gate !== null) return status(403, problem(403, gate));
+          const taken = await passkeys.takeStepUp(request.headers);
+          if (taken === "no_session") return status(401, problem(401, taken));
+          if (taken !== null) return status(403, problem(403, taken));
+        }
         if (query.records === "delete") {
           const cleared = await clearRecords(session.did);
           if (cleared === "session_ended") return status(401, problem(401, "no_session"));
@@ -162,6 +207,7 @@ export function accountRoutes({ sessions, accounts, clearRecords, passkeys, auth
         const outcome = await accounts.delete(request.headers);
         switch (outcome) {
           case "ok":
+            if (farewell !== null) await deletionRequests.tellDeleted(farewell);
             return status(204, undefined);
           case "no_session":
             return status(401, problem(401, outcome));
@@ -170,6 +216,96 @@ export function accountRoutes({ sessions, accounts, clearRecords, passkeys, auth
           default:
             return unreachable(outcome);
         }
+      },
+    )
+    .get(
+      "/me/account/deletion-request",
+      {
+        authz: { resource: "account", action: "delete" },
+        response: {
+          200: DeletionStateBody,
+          401: DeletionRequestRefused[401],
+          403: DeletionRequestRefused[403],
+          503: DeletionRequestRefused[503],
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "The caller's pending deletion request, and what deletion removes",
+          description:
+            "`request` is null when none is pending. `waitS` and `windowS`: how long a new request waits before it " +
+            "can be used, and how long it stays usable after. `deleted` and `kept`: what deleting the account removes " +
+            "and what stays with the member's account provider. Readable from any of the member's sessions.",
+          tags: ["account"],
+        },
+      },
+      async ({ request, status }) => {
+        const current = await deletionRequests.current(request.headers);
+        if (current === "no_session") return status(401, problem(401, current));
+        return status(200, {
+          request: current === null ? null : timesOf(current),
+          waitS: DELETE_WAIT_S,
+          windowS: DELETE_WINDOW_S,
+          deleted: Object.values(DELETION_LIST.deleted),
+          kept: Object.values(DELETION_LIST.kept),
+        });
+      },
+    )
+    .post(
+      "/me/account/deletion-request",
+      {
+        authz: { resource: "account", action: "delete" },
+        response: {
+          200: DeletionRequestBody,
+          201: DeletionRequestBody,
+          401: DeletionRequestRefused[401],
+          403: DeletionRequestRefused[403],
+          503: DeletionRequestRefused[503],
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "Ask to delete the account without a confirmation",
+          description:
+            "For a member who has a way to confirm and can no longer use it. Needs a session signed in within ten " +
+            "minutes (`sign_in_again`); a member who can delete now (a fresh confirmation, or no way to confirm) gets " +
+            "`not_needed`. The account can be deleted with `DELETE /me/account` from `deletableFrom` (72 hours on) " +
+            "until `expiresAt`, from a session signed in within ten minutes. The member's other browsers get a notice " +
+            "and can cancel it, and their security email is told when mail is configured. A pending request answers " +
+            "200 as it is; a new one 201.",
+          tags: ["account"],
+        },
+      },
+      async ({ request, status }) => {
+        const asked = await deletionRequests.request(request.headers);
+        if (!asked.ok) {
+          if (asked.reason === "no_session") return status(401, problem(401, asked.reason));
+          return status(403, problem(403, asked.reason));
+        }
+        return asked.created ? status(201, timesOf(asked.request)) : status(200, timesOf(asked.request));
+      },
+    )
+    .delete(
+      "/me/account/deletion-request",
+      {
+        authz: { resource: "account", action: "delete" },
+        response: {
+          204: t.Undefined(),
+          401: DeletionCancelRefused[401],
+          403: DeletionCancelRefused[403],
+          404: DeletionCancelRefused[404],
+          503: DeletionCancelRefused[503],
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "Cancel the pending deletion request",
+          description: "From any of the member's sessions, however old. `not_found`: none is pending.",
+          tags: ["account"],
+        },
+      },
+      async ({ request, status }) => {
+        const cancelled = await deletionRequests.cancel(request.headers);
+        if (cancelled === "no_session") return status(401, problem(401, cancelled));
+        if (cancelled === "not_found") return status(404, problem(404, cancelled));
+        return status(204, undefined);
       },
     );
 }
