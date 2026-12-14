@@ -18,9 +18,13 @@ shows (domains/image in the API). The port follows the reference Python hasher i
 (`pdq/python/pdqhashing`) and agrees with it bit for bit; `src/pdq.test.ts` keeps a known answer. The worker only
 hashes: it holds no hash list and judges nothing.
 
-## One process per job (`src/job.ts`)
+The hash is taken in a second child process (`src/hash-job.ts`), apart from the one that decoded the upload: it is sent
+only the converted WebP, refuses anything that does not start as a RIFF/WEBP file, and allows libvips no loader but
+WebP's (`src/loaders.ts`), so the hasher never reads the member's original bytes.
 
-Each conversion runs in its own process, so a decoder that crashes, hangs or is exploited takes only that process and
+## One process per job (`src/job.ts`, `src/hash-job.ts`)
+
+Each conversion, and then its hash, runs in its own process, so a decoder that crashes, hangs or is exploited takes only that process and
 the bytes it was sent. The parent starts it with `Bun.spawn`: an empty environment, a time limit after which it is
 killed, and Bun's IPC channel with structured clone (`advanced` serialization), which carries the bytes in and the
 result out with no format of our own.
