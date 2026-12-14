@@ -172,7 +172,8 @@ export function createChat(deps: {
       if (ask?.cmd !== "verify_passkey") return null;
       // Only the live session that signed the browser in may ask: this unlocks chat as a passkey step-up would.
       if (!(await askedAsSignedIn(deps.doorAsk.liveSessions, ask))) return null;
-      return deps.unsetPasskeys(ask.viewer, ask.challenge, assertion);
+      const credentialId = await deps.unsetPasskeys(ask.viewer, ask.challenge, assertion);
+      return credentialId === null ? null : { credentialId };
     },
     setup: async (did) => (deps.setups === undefined ? "not_started" : setupState(await deps.setups.read(did))),
     async passkeys(did) {

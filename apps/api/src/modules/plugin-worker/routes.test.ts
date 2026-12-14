@@ -129,7 +129,9 @@ describe("plugin worker routes", () => {
     });
     const storeDown = port({ check: () => Promise.reject(new Error(DID)) }).worker;
     expect(await post(storeDown, "run", BODY, TOKEN, log)).toEqual({ status: 503, body: "plugin_worker_unavailable" });
-    const events = lines.map((l) => JSON.parse(l)).filter((l) => String(l.event).startsWith("plugin."));
+    const events = lines
+      .map((l) => JSON.parse(l) as { event: string; reason?: string })
+      .filter((l) => String(l.event).startsWith("plugin."));
     expect(events.map((l) => [l.event, l.reason])).toEqual([
       ["plugin.worker_run_failed", "queue"],
       ["plugin.worker_run_failed", "run"],

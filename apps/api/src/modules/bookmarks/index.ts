@@ -97,7 +97,9 @@ export function bookmarkRoutes({
     const usesPlugins = entries.some((entry) => entry.via !== undefined || entry.place !== undefined);
     const [owners, titles] = await Promise.all([
       Promise.all(dids.map(async (did) => [did, await ownerOf(did)] as const)).then((pairs) => new Map(pairs)),
-      usesPlugins && plugins !== undefined ? plugins.titles().catch(() => new Map<string, string>()) : new Map(),
+      usesPlugins && plugins !== undefined
+        ? plugins.titles().catch(() => new Map<string, string>())
+        : new Map<string, string>(),
     ]);
     const plugin = (name: string): Plugin => ({ name, title: titles.get(name) ?? name });
     return entries.map((entry): Presented => {
