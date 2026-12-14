@@ -176,6 +176,9 @@ import { createSmtpMailer, parseSmtpUrl } from "./adapters/mail/index.ts";
 import { createCheckVerdicts, createDraftStore } from "./adapters/valkey/image-drafts.ts";
 import { backendConfig } from "./config.ts";
 import { checkedRead } from "./domains/image/served.ts";
+import { pictureFiles, rehomeCards } from "./domains/profile/card-visibility.ts";
+import { readOwnedDocuments } from "./domains/profile/own-documents.ts";
+import { createPageChanges } from "./adapters/postgres/page-changes.ts";
 import { eraseMember } from "./domains/account/erasure.ts";
 import { exportMember, spacesOf } from "./domains/account/export.ts";
 import { createChatAccountLifecycle } from "./domains/chat/lifecycle.ts";
@@ -793,6 +796,36 @@ const publishAudiences = async (did: Did): Promise<boolean> => {
   });
   if (!published) log.warn("page.audience_unpublished");
   return published && pageLease.getStore()?.active !== false;
+};
+const libraryImages = {
+  // Ozone labels the record that holds a picture: the library image, or the profile that holds the avatar.
+  read: checkedRead(
+    publicImages.read,
+    pictureCheck,
+    verdicts,
+    (did, rkey) => `at://${did}/${IMAGE_COLLECTION}/${rkey}`,
+  ),
+  readAvatar: checkedRead(
+    publicImages.readAvatar,
+    pictureCheck,
+    verdicts,
+    (did) => `at://${did}/${PROFILE_COLLECTION}/${MAIN_PAGE}`,
+  ),
+};
+const privateImages = createPrivateImages(pdsCall);
+const pageCards = {
+  public: guardedPageRepo(createCardRepo(pdsCall)),
+  private: guardedPageRepo(createSpaceCardRepo(pdsCall)),
+};
+const pageChanges = createPageChanges(pool);
+/** Has the graph worker move again the cards a level change left in the wrong place. */
+const queuePageChange = (did: Did): Promise<void> =>
+  pageChanges.enqueue(did).catch(() => log.warn("page.retry_unqueued"));
+/** Caller holds the page's lock: moves each card whose place no longer matches the page's level. */
+const rehomePage = async (did: Did): Promise<void> => {
+  const files = pictureFiles({ public: libraryImages.read, private: privateImages.read });
+  const unmoved = await rehomeCards(pageCards, did, new Date().toISOString(), files, readOwnedDocuments);
+  if (unmoved > 0) await queuePageChange(did);
 };
 // Follows, friendships and requests over the members' own spaces; the space host decides who reads what.
 const memberUser = createMemberUser(authDatabase);
@@ -1421,10 +1454,11 @@ serve(
             // and the next sign-in or their first visit to Notifications makes it if this fails.
             void memberLists.ensure(viewer.did, INBOX).catch(() => undefined);
             // The authorizer's tuples reconciled with the page record, so a level that failed to land or one another
-            // app wrote reaches them; then a page for an audience made before pages were copied to its space gets
-            // copied. Not awaited.
+            // app wrote reaches them, and the cards moved to match it; then a page for an audience made before pages
+            // were copied to its space gets copied. Not awaited.
             void runPageMutation(viewer.did, async () => {
               await pages.sync(viewer.did);
+              await rehomePage(viewer.did);
               return publishAudiences(viewer.did);
             }).catch(() => undefined);
             void plugins?.sync(viewer.did).catch(() => undefined);
@@ -1522,7 +1556,8 @@ serve(
       () => new Date().toISOString(),
     ),
     privatePages: createPrivatePages(pdsCall),
-    privateImages: createPrivateImages(pdsCall),
+    privateImages,
+    pageChanges: { enqueue: queuePageChange },
     pages: {
       ...pages,
       sync: (did) => (pageLease.getStore()?.active === false ? Promise.resolve(false) : pages.sync(did)),
@@ -1532,25 +1567,11 @@ serve(
           : pages.set(did, visibility),
     },
     discoverability,
-    cards: guardedPageRepo(createCardRepo(pdsCall)),
-    privateCards: guardedPageRepo(createSpaceCardRepo(pdsCall)),
+    cards: pageCards.public,
+    privateCards: pageCards.private,
     textScreens,
     images,
-    libraryImages: {
-      // Ozone labels the record that holds a picture: the library image, or the profile that holds the avatar.
-      read: checkedRead(
-        publicImages.read,
-        pictureCheck,
-        verdicts,
-        (did, rkey) => `at://${did}/${IMAGE_COLLECTION}/${rkey}`,
-      ),
-      readAvatar: checkedRead(
-        publicImages.readAvatar,
-        pictureCheck,
-        verdicts,
-        (did) => `at://${did}/${PROFILE_COLLECTION}/${MAIN_PAGE}`,
-      ),
-    },
+    libraryImages,
     ...(communityAvatars === undefined
       ? {}
       : {

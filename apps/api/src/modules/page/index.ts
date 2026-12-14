@@ -4,7 +4,7 @@ import { authz } from "../../server/authz.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import type { CardRepo } from "../../domains/profile/card-repo.ts";
-import { type PictureFiles, rehomeCards, setCardVisibility } from "../../domains/profile/card-visibility.ts";
+import { pictureFiles, rehomeCards, setCardVisibility } from "../../domains/profile/card-visibility.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "../images/contracts.ts";
 import type { ProfilesPort } from "../profile/contracts.ts";
 import { addPicture, deletePicture, listPictures } from "../../domains/profile/pictures.ts";
@@ -64,6 +64,8 @@ export type PageDeps = {
   readonly privateImages: PrivateImagesPort;
   /** A picture deleted while it is the avatar takes the avatar back to the generated one first. */
   readonly profiles: Pick<ProfilesPort, "get" | "edit">;
+  /** Queues the page for the graph worker, which moves again the cards a level change left in the wrong place. */
+  readonly pageChanges: { enqueue(did: Did): Promise<void> };
   /** The automatic text checks on what a save writes (domains/text-safety). Left out, nothing is checked. */
   readonly textScreens?: (where: Where) => TextScreen;
 };
@@ -79,15 +81,10 @@ export function pageRoutes({
   libraryImages,
   privateImages,
   profiles,
+  pageChanges,
   textScreens = () => OPEN_SCREEN,
 }: PageDeps) {
-  const pictureFiles: PictureFiles = {
-    async read(store, did, rkey, cid) {
-      const read =
-        store === "public" ? await libraryImages.read(did, rkey, cid) : await privateImages.read(did, rkey, cid);
-      return read.ok ? read.bytes : undefined;
-    },
-  };
+  const files = pictureFiles({ public: libraryImages.read, private: privateImages.read });
   return new Elysia({ name: "page" })
     .use(authz({ sessions, authorizer }))
     .get(
@@ -180,7 +177,7 @@ export function pageRoutes({
             body.cid,
             body.visibility,
             new Date().toISOString(),
-            pictureFiles,
+            files,
           );
           if (result.ok) {
             // A card for signed-in members reaches them through the page's viewer tuples, recorded here if never before.
@@ -387,9 +384,10 @@ export function pageRoutes({
               { public: cards, private: privateCards },
               session.did,
               new Date().toISOString(),
-              pictureFiles,
+              files,
               readOwnedDocuments,
             );
+            if (unmoved > 0) await pageChanges.enqueue(session.did);
             if (!(await audiences.publish(session.did))) return status(503, problem(503, "pds_unreachable"));
             return { visibility: result.visibility, ...(unmoved === 0 ? {} : { unmoved }) };
           }

@@ -73,9 +73,9 @@ for each device. Each token lives only for the call that uses it.
 
 ## Work queues and events between services
 
-Work passes between services through three queues: `appview.page_change` (indexer to graph worker), `app.graph_due`
-(API to graph worker) and the `plugin-events` Valkey stream (API to plugin worker). There is no outbox or event bus.
-Each follows the same rule, and a new queue follows it too:
+Work passes between services through three queues: `appview.page_change` (indexer and API to graph worker),
+`app.graph_due` (API to graph worker) and the `plugin-events` Valkey stream (API to plugin worker). There is no outbox
+or event bus. Each follows the same rule, and a new queue follows it too:
 
 - Delivery is at least once. A consumer can see the same work twice, after a crash, a deploy or a slow run.
 - Each consumer is idempotent by its key: the DID for `page_change` and `graph_due`, the dedupe key for plugin events
@@ -84,6 +84,10 @@ Each follows the same rule, and a new queue follows it too:
   the lease and deletes only while that lease still holds, so a crash leaves the row to come back, and a change queued
   again during the run is not lost. The plugin stream's pending entries play the same part: an unfinished delivery is
   claimed again once idle.
+- A `page_change` run syncs the page's level with the authorizer, then moves each card its level puts in the other
+  store under the page's own lock (`server/page-sync.ts` `syncPage`); a card that stays where it was keeps the change
+  queued and backing off. `PATCH /me/page` and sign-in queue the page themselves when a card stayed, so a move the PDS
+  refused is tried again even when the indexer saw no change.
 - Every drop is logged with an event code and counts, never a member id: `page.sync_dropped`, `plugin.event_dropped`,
   `plugin.event_unreadable` and `plugin.event_gone`. A raise that fails is logged as `plugin.event_raise_failed`; the
   member's own action has already succeeded.

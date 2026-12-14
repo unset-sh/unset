@@ -28,6 +28,27 @@ export const reportPageSync =
     if (dropped > 0) log.error("page.sync_dropped", { count: dropped });
   };
 
+/**
+ * One page's sync for the graph worker: the authorizer's copy of its level, then its cards moved to match, under the
+ * page's own lock. False when either is not done, a card stayed where it was or the lock could not be held, so the
+ * change is tried again.
+ */
+export const syncPage =
+  ({
+    sync,
+    rehome,
+    locked,
+  }: {
+    readonly sync: (did: Did) => Promise<boolean>;
+    readonly rehome: (did: Did) => Promise<number>;
+    readonly locked: <T>(did: Did, work: () => Promise<T>) => Promise<T>;
+  }) =>
+  async (did: Did): Promise<boolean> => {
+    if (!(await sync(did))) return false;
+    const unmoved = await locked(did, () => rehome(did)).catch(() => null);
+    return unmoved === 0;
+  };
+
 export async function syncPageChanges(ports: PageSyncPorts, limit = 50): Promise<number> {
   const changes = await ports.take(limit);
   let failed = 0;

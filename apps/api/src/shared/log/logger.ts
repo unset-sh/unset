@@ -10,6 +10,8 @@ const EVENTS = [
   "page.sync_done",
   "page.sync_failed",
   "page.sync_dropped",
+  // Queuing a page whose cards a level change left in the wrong place for the graph worker failed (main.ts). No DID.
+  "page.retry_unqueued",
   // The HTTP server kit: one line per response, a fired deadline, a failed listen, and the shutdown drain.
   "http.request",
   "http.deadline",

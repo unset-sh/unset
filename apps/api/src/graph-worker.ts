@@ -18,11 +18,18 @@ import { createNotificationStore } from "./adapters/postgres/notification-store.
 import {
   createForeignSpaceWrites,
   createMemberLists,
+  createPrivateImages,
   createPrivateRecords,
+  createSpaceCardRepo,
   newRecordKey,
 } from "./adapters/atproto/pds/space-repo.ts";
+import { createCardRepo } from "./adapters/atproto/pds/card-repo.ts";
+import { createPublicImages } from "./adapters/atproto/public-image.ts";
+import { MAX_FILE_BYTES } from "./domains/image/image.ts";
+import { pictureFiles, rehomeCards } from "./domains/profile/card-visibility.ts";
+import { readOwnedDocuments } from "./domains/profile/own-documents.ts";
 import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
-import { libraryFetch } from "./adapters/egress/index.ts";
+import { atproto, guardedFetch, libraryFetch } from "./adapters/egress/index.ts";
 import { createGraph } from "./domains/graph/graph.ts";
 import { notify } from "./domains/notifications/notifications.ts";
 import { memberNotificationSettings } from "./server/notification-settings.ts";
@@ -30,7 +37,7 @@ import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createPageChanges } from "./adapters/postgres/page-changes.ts";
 import { createProfileVisibility } from "./domains/profile/operations.ts";
-import { reportPageSync, runPageSync } from "./server/page-sync.ts";
+import { reportPageSync, runPageSync, syncPage } from "./server/page-sync.ts";
 
 const config = bootOrExit(backendConfig);
 const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
@@ -140,6 +147,32 @@ const pages = createProfileVisibility({
   now: () => new Date().toISOString(),
 });
 const pageChanges = createPageChanges(pool);
+// shortcut: copies main.ts's card stores and picture readers for moving cards; P20 gives both one wiring. The public
+// library is read without main.ts's Ozone check, which this worker cannot reach: a move only copies the member's own
+// picture into their own personal space.
+const pageCards = { public: createCardRepo(pdsCall), private: createSpaceCardRepo(pdsCall) };
+const publicImages = createPublicImages({
+  fetch: libraryFetch(guard, plcUrl),
+  fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_FILE_BYTES }),
+  plcUrl,
+});
+const pageFiles = pictureFiles({ public: publicImages.read, private: createPrivateImages(pdsCall).read });
+const syncPageChange = syncPage({
+  sync: (did) => pages.sync(did),
+  rehome: (did) => rehomeCards(pageCards, did, new Date().toISOString(), pageFiles, readOwnedDocuments),
+  locked: (did, work) => {
+    let lost = false;
+    return withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pageAudience, did, work, {
+      keepAlive: true,
+      onLost: () => {
+        lost = true;
+      },
+    }).then((value) => {
+      if (lost) throw new Error("page lock lost");
+      return value;
+    });
+  },
+});
 // Above the graph loop's longest backoff (300 s) and page sync's (160 s), so only a loop that stopped turning reads as down.
 const graphPulse = heartbeat(6 * 60_000);
 const pagePulse = heartbeat(3 * 60_000);
@@ -174,7 +207,7 @@ const running = (async () => {
           done: pageChanges.done,
           later: pageChanges.later,
           sweep: pageChanges.sweep,
-          sync: (did) => pages.sync(did),
+          sync: syncPageChange,
           report: reportPageSync(log),
           beat: pagePulse.beat,
         },
