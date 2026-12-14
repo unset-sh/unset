@@ -105,6 +105,27 @@ export const REASON_SCREENS = {
     icon: "apps",
     href: "/(app)/settings/plugins",
   },
+  community_join_request: {
+    title: "Someone asked to join your community",
+    topicTitle: "Someone asked to join {topic}",
+    hint: "Let them in or turn them down on the community's page.",
+    body: "Someone asked to join a community you admit people to. Read their answers on the community's page, then let them in or turn them down.",
+    topicBody:
+      "Someone asked to join {topic}. Read their answers on the community's page, then let them in or turn them down.",
+    action: "Open community",
+    icon: "tabler:user-plus",
+    href: "/(app)/communities",
+  },
+  community_accepted: {
+    title: "You were let into a community",
+    topicTitle: "You're now a member of {topic}",
+    hint: "You now see what it shares with members.",
+    body: "Your request to join a community was approved. You now see its Members tab.",
+    topicBody: "Your request to join {topic} was approved. You now see its Members tab.",
+    action: "Open community",
+    icon: "tabler:user-check",
+    href: "/(app)/communities",
+  },
 } as const satisfies Record<string, ReasonScreen>;
 
 export type NotificationReason = keyof typeof REASON_SCREENS;

@@ -67,6 +67,7 @@ changed files and prints the affected rows (`scripts/affected-workspaces.ts`); t
 - `image-worker`: services none; builds first none
 - `indexer`: services `postgres`; builds first none
 - `lex`: services none; builds first none
+- `personas`: services none; builds first none
 - `picture-metadata`: services none; builds first none
 - `plugin-contract`: services none; builds first none
 - `plugin-hello`: services none; builds first none
@@ -91,6 +92,7 @@ checked against its SHA-256) and in Semgrep's and ast-grep's lockfiles under `.a
 them in `.agents/tools/.runtime/scan` from `.agents/tools/setup-cloud.sh`; `scan.sh` reads that folder unless
 `SCAN_TOOLS` names another. The release pins are Linux x86_64 only.
 
-A finding that cannot be fixed at once is accepted with a dated reason: `osv-scanner.toml` (`effectiveUntil`),
+A finding that cannot be fixed at once is accepted with a dated reason that names the control limiting it and its
+owner, as `.github/workflows/AGENTS.md` asks: `osv-scanner.toml` (`effectiveUntil`),
 `trivyignore.yaml` (`expired_at`) or `.gitleaksignore` (one fingerprint per commit, file, rule and line). An expired
 entry fails the scan again.
