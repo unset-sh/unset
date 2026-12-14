@@ -474,6 +474,8 @@ export type PluginPorts = {
   readonly now?: () => number;
   /** Where a failure answered as `unavailable` is logged, by its kind only. */
   readonly log?: { readonly logError: (error: unknown) => void };
+  /** Told when a failed install could not put the earlier record back. */
+  readonly onRollbackFailed?: () => void;
 };
 
 export type { OperationResult, RunOutcome };
@@ -542,7 +544,8 @@ export function createPlugins(ports: PluginPorts) {
 
     /**
      * Installs or changes the plugin with exactly these grants. The record is written first, so a failed projection
-     * write never grants more than chosen.
+     * write never grants more than chosen; the earlier record is then put back, so the sign-in sync never projects
+     * an install the member was told had failed.
      */
     async install(
       did: Did,
@@ -554,10 +557,18 @@ export function createPlugins(ports: PluginPorts) {
       if (!operations.every((op) => found.manifest.operations.includes(op)))
         return { ok: false, reason: "not_requested" };
       const state = { enabled: true, operations: [...new Set(operations)] };
+      const previous = await ports.store.get(did, name);
       await ports.store.save(did, name, state);
       try {
         await ports.projection.project(did, name, state);
       } catch {
+        try {
+          await (previous === null ? ports.store.remove(did, name) : ports.store.save(did, name, previous));
+        } catch {
+          ports.onRollbackFailed?.();
+          return { ok: false, reason: "unavailable" };
+        }
+        await ports.projection.project(did, name, previous).catch(() => {});
         return { ok: false, reason: "unavailable" };
       }
       return { ok: true };
