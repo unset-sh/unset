@@ -125,6 +125,32 @@ describe("OAuth client discovery", () => {
     expect(lines.join("")).not.toContain(marker);
   });
 
+  test("an error no handler catches is logged by kind and request id, and answers 500 failed", async () => {
+    const lines: string[] = [];
+    const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: (l) => lines.push(l) });
+    const reqId = "0f8e2b9c-4d1a-4e6f-9a3b-7c5d1e2f3a4b";
+    const leaked = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const response = await createServer(
+      testDeps({
+        oauthClientMetadata: () => {
+          throw new RangeError(leaked);
+        },
+      }),
+      log,
+    ).handle(new Request("http://backend/auth/oauth-client-metadata", { headers: { "x-request-id": reqId } }));
+    expect(response.status).toBe(500);
+    expect(await problemOf(response)).toEqual({
+      type: "about:blank",
+      title: "Internal Server Error",
+      status: 500,
+      code: "failed",
+    });
+    const errors = lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((l) => l.level === "error");
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ event: "error", kind: "RangeError", reqId });
+    expect(lines.join("")).not.toContain(leaked);
+  });
+
   test("private_jwk_fields_cannot_cross_the_response_contract", async () => {
     const app = internalApi(
       testDeps({
@@ -4033,12 +4059,17 @@ describe("people search", () => {
     handle: "bea.test",
     displayName: "Bea",
   };
-  const hiding = (blocked: string[] = [], muted: string[] = []) =>
+  const hiding = (blocked: string[] = [], muted: string[] = [], blockedMe: string[] = [], unreadable: string[] = []) =>
     ({
       hidden: async () => ({
         ok: true,
         value: { blocked: new Set(blocked), muted: new Set(muted) },
       }),
+      safety: async (owner: string, viewer: string) => {
+        expect(viewer).toBe(ME);
+        if (unreadable.includes(owner)) return { ok: false, failure: "pds_unreachable" };
+        return { ok: true, value: { blocked: blockedMe.includes(owner), muted: false } };
+      },
     }) as never;
 
   test("a member gets the people the query finds, and the latest edits without one", async () => {
@@ -4165,6 +4196,23 @@ describe("people search", () => {
       hidden: async () => ({ ok: false, failure: "pds_unreachable" }),
     } as never);
     expect(down.status).toBe(503);
+  });
+
+  test("people who blocked the member, or whose blocks cannot be read, are left out of the page", async () => {
+    const found = (graph: never) =>
+      find(
+        internalApi(
+          testDeps({
+            sessions: signedIn,
+            graph,
+            searchPeople: async () => ({ people: [ADA, BEA], more: true }),
+          }),
+        ),
+        "?q=a",
+      );
+    expect(await (await found(hiding([], [], [ADA.did]))).json()).toEqual({ data: [BEA], cursor: "2" });
+    expect(await (await found(hiding([], [], [], [BEA.did]))).json()).toEqual({ data: [ADA], cursor: "2" });
+    expect(await (await found(hiding())).json()).toEqual({ data: [ADA, BEA], cursor: "2" });
   });
 });
 

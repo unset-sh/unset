@@ -22,6 +22,7 @@ import {
   createPrivateRecords,
   createPublicRecords,
   createSpaceCardRepo,
+  createSpaceFinder,
   newRecordKey,
 } from "./adapters/atproto/pds/space-repo.ts";
 import { createAccountReports } from "./adapters/atproto/pds/report.ts";
@@ -96,6 +97,8 @@ import {
   createPasskeys,
   createSessions,
   createSessionSweep,
+  createErasureRetry,
+  createUserErasure,
   telemetryVariablesSet,
 } from "./adapters/auth/index.ts";
 import {
@@ -156,6 +159,7 @@ import { createChatJtiStore } from "./adapters/postgres/chat-jti-store.ts";
 import { createChatSessionEndStore } from "./adapters/postgres/chat-session-end-store.ts";
 import { createDiscoverabilityStore } from "./adapters/postgres/discoverability-store.ts";
 import { createMemberRows } from "./adapters/postgres/member-rows.ts";
+import { createErasedMembers } from "./adapters/postgres/erased-members.ts";
 import { createMemberExport } from "./adapters/postgres/member-export.ts";
 import { createNotificationStore } from "./adapters/postgres/notification-store.ts";
 import { createPool } from "./adapters/postgres/pool.ts";
@@ -376,6 +380,33 @@ const {
   log,
 });
 
+const erasedMembers = createErasedMembers(pool, { pool: lockPool, log });
+// Their chat goes through the chat lifecycle (domains/chat/lifecycle.ts), set up with the homeserver below; the caches
+// are the handle verifier's and the DID resolver's below.
+const eraseUser = createUserErasure(authDatabase, (member, deadline) =>
+  eraseMember(
+    {
+      chatAccounts,
+      eraseChat: chatLifecycle?.erase,
+      chatUnconfigured: () => log.warn("account.erase_chat_unconfigured", {}),
+      ...(plugins === undefined ? {} : { forgetPlugins: (did: Did) => plugins.forget(did) }),
+      rows: createMemberRows(pool),
+      erased: erasedMembers,
+      endGrant: (did, signal) => grant.end(did, signal),
+      endGroupGrants: createGroupGrantRevocation({
+        grants: groupGrants,
+        clientFor,
+      }),
+      facts,
+      forgetCaches: (did) => {
+        handles.invalidateHandle(did);
+        resolveDid.forget(did);
+      },
+    },
+    member,
+    deadline,
+  ),
+);
 const auth = createAuth({
   database: authDatabase,
   secret: config.BETTER_AUTH_SECRET,
@@ -383,26 +414,9 @@ const auth = createAuth({
   webOrigin: config.WEB_ORIGIN,
   grant,
   facts,
-  // A member who deletes their account (domains/account/erasure.ts). Their chat goes through the chat lifecycle
-  // (domains/chat/lifecycle.ts), set up with the homeserver below.
-  erase: (member, deadline) =>
-    eraseMember(
-      {
-        chatAccounts,
-        eraseChat: chatLifecycle?.erase,
-        chatUnconfigured: () => log.warn("account.erase_chat_unconfigured", {}),
-        ...(plugins === undefined ? {} : { forgetPlugins: (did: Did) => plugins.forget(did) }),
-        rows: createMemberRows(pool),
-        endGrant: (did, signal) => grant.end(did, signal),
-        endGroupGrants: createGroupGrantRevocation({
-          grants: groupGrants,
-          clientFor,
-        }),
-        facts,
-      },
-      member,
-      deadline,
-    ),
+  // A member who deletes their account (domains/account/erasure.ts), and the hourly retry of one that stopped part-way.
+  erase: (userId) => eraseUser(userId),
+  returned: (did) => erasedMembers.returned(did),
   // Only where chat is configured (chatAccountMaker below), so a stack without chat keeps no chat rows.
   drawChatAccount: async (did) => chatAccountMaker?.draw(did),
   clientMetadataFetch: guardedFetch(guard, agentClientMetadata, {
@@ -482,7 +496,8 @@ const valkey =
         ...(config.VALKEY_PASSWORD ? { password: config.VALKEY_PASSWORD.reveal() } : {}),
         ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
       };
-// The queue Valkey: plugin events, run tokens and notice limits, as the API's own ACL user with its own password.
+// The queue Valkey, which never evicts: plugin events, run tokens, notice limits, new members' daily counts and
+// report-once claims, as the API's own ACL user with its own password.
 const queueValkey =
   valkey === undefined || config.VALKEY_QUEUE_URL === undefined
     ? valkey
@@ -849,12 +864,12 @@ const graph = createGraph({
   newKey: newRecordKey,
   now: () => new Date().toISOString(),
 });
-// New accounts earn trust (domains/trust): the standing in Postgres, today's allowances in Valkey (or this process
-// without it), and the ways to lift the limits early, looked at again on each review and never stored.
+// New accounts earn trust (domains/trust): the standing in Postgres, today's allowances in the queue Valkey (or this
+// process without it), and the ways to lift the limits early, looked at again on each review and never stored.
 const trust = createTrust({
   store: createTrustStore(pool),
   joinedAt: createMemberJoined(authDatabase),
-  counter: valkey === undefined ? createLocalDailyCounts() : createDailyCounts(valkey),
+  counter: queueValkey === undefined ? createLocalDailyCounts() : createDailyCounts(queueValkey),
   signals: {
     strongSignIn: createStrongSignIn(authDatabase),
     networkHistory: createNetworkHistory(
@@ -1143,7 +1158,7 @@ const reports =
     ? undefined
     : createAccountReports(pdsCall, config.MODERATION_SERVICE_DID as Did, log);
 const onceReports =
-  reports === undefined || valkey === undefined ? reports : reportOnce(valkey, reports, REPORT_WINDOW_MS);
+  reports === undefined || queueValkey === undefined ? reports : reportOnce(queueValkey, reports, REPORT_WINDOW_MS);
 // A report sent holds a new member's limits until a moderator decides (domains/trust); it never fails the report.
 const accountReports: typeof onceReports =
   onceReports === undefined
@@ -1245,6 +1260,10 @@ const plugins =
           timeoutMs: PLUGIN_RUN_TIMEOUT_MS,
         }),
         authorizer,
+        blockedBy: async (owner, viewer) => {
+          const read = await graph.safety(owner, viewer).catch(() => null);
+          return read?.ok !== true || read.value.blocked;
+        },
         ...(pluginData === undefined ? {} : { data: pluginData }),
         // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
         serialize: (key, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pluginData, key, work),
@@ -1338,6 +1357,12 @@ const noteCleanup = startCleanup({
 });
 // Each grant it ends is a revoke call to the member's PDS, so a run may take longer than a single statement.
 const sessionSweep = createSessionSweep(authDatabase, grant);
+const erasureRetry = startCleanup({
+  sweep: createErasureRetry({ database: authDatabase, eraseUser, erased: erasedMembers, log }),
+  log,
+  events: { done: "account.erasure_retried", failed: "account.erasure_retry_failed" },
+  timeoutMs: 60_000,
+});
 const sessionCleanup = startCleanup({
   // The chat devices of ended sessions are part of what a session leaves behind: the sweep sends the queued ones too.
   sweep: async (options) => {
@@ -1406,7 +1431,7 @@ serve(
           auth: createAuthExport(authDatabase),
           app: createMemberExport(pool),
           plugins: async (member) => (plugins === undefined ? [] : plugins.held(member)),
-          spaces: (member) => spacesOf(spaceReader.list, member),
+          spaces: (member) => spacesOf(createSpaceFinder(pdsCall), spaceReader.list, member),
           chatServer: async (member) => {
             const account = await chatAccounts.find(member);
             if (chatServer === undefined || account === null || account.state !== "ready") return null;
@@ -1579,6 +1604,7 @@ serve(
       evidenceCleanup.stop(),
       noteCleanup.stop(),
       sessionCleanup.stop(),
+      erasureRetry.stop(),
       pluginCalls?.stop(),
     ]);
   },

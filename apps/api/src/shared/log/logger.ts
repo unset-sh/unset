@@ -83,6 +83,9 @@ const EVENTS = [
   // A revocation that failed when a grant ended (adapters/atproto/oauth/grant.ts: the last browser's sign-out, a
   // refused callback's stray grant, or a lock or count that failed). `kind` is the class name. No DID.
   "oauth.revoke_failed",
+  // A fact the API wrote to OpenFGA (adapters/openfga): the fact's kind, and its op (record, retract or forget) as
+  // phase. No DID, plugin, level or store id.
+  "authz.fact_changed",
   // Recording an owner fact failed. `kind` is the error class. No DID, URL or store id.
   "openfga.fact_failed",
   // One call from the plugin runner (server/serve.ts servePluginCalls): status and ms only. No token, operation or DID.
@@ -110,6 +113,10 @@ const EVENTS = [
   // Deleting an account where chat is not configured found a chat row that was not pending (domains/account/
   // erasure.ts): the row goes with the others, since no homeserver is reachable to hold anything. No field.
   "account.erase_chat_unconfigured",
+  // The hourly retry of erasures that stopped part-way (adapters/auth/user-erasure.ts): how many it finished, and a
+  // run or one erasure that failed (the step as reason, or the run's phase and reason). No DID or user id.
+  "account.erasure_retried",
+  "account.erasure_retry_failed",
   // A chat key reset's or history deletion's email notice was not sent (main.ts chat `tell`); the inbox has it. The
   // notice as reason only.
   "chat.notice_mail_failed",

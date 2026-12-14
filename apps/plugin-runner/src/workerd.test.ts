@@ -2,21 +2,29 @@
 // `workerd` package. The same plugins the containers run, unchanged: what passes, what is refused, and what a plugin
 // that spins can and cannot hold up.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createWorkerdRunner } from "./workerd.ts";
 
 const source = (path: string) => Bun.file(join(import.meta.dirname, path)).text();
 let runner: Awaited<ReturnType<typeof createWorkerdRunner>>;
+/** This suite's own parent folder, so only its workerd processes are counted. */
+let tmp = "";
 const backends: Record<string, string> = {};
 
 beforeAll(async () => {
-  runner = await createWorkerdRunner();
+  tmp = await mkdtemp(join(tmpdir(), "workerd-test-"));
+  runner = await createWorkerdRunner({ tmp });
   backends.hello = await source("../../plugin-hello/backend.js");
   for (const fixture of ["escape", "forge", "hog", "state"])
     backends[fixture] = await source(`fixtures/${fixture}/backend.js`);
   backends.nothing = "export default () => {};";
 });
-afterAll(() => runner?.close());
+afterAll(async () => {
+  await runner?.close();
+  await rm(tmp, { recursive: true, force: true });
+});
 
 // Core's answers: a profile named Alex, two greetings stored, no hourly run yet.
 const answers = (operation: unknown, input: unknown) => {
@@ -113,7 +121,9 @@ describe("a plugin in a workerd isolate", () => {
     expect(await pending).toEqual({ ok: false, error: "cancelled" });
     // Every killed process has exited: only the runner's live processes are left.
     await Bun.sleep(300);
-    const left = Bun.spawnSync(["pgrep", "-f", "workerd serve .*unset-workerd-"]).stdout.toString().trim();
+    const left = Bun.spawnSync(["pgrep", "-f", `workerd serve ${tmp}/`])
+      .stdout.toString()
+      .trim();
     expect(left.split("\n").filter(Boolean)).toHaveLength(runner.processes());
   });
 });

@@ -1,7 +1,7 @@
-// The draft store (domains/image/upload.ts `DraftStore`) on Valkey, through Bun's built-in client, as web's rate limits
-// are (apps/web/src/lib/server/valkey/buckets.ts). Valkey's own key expiry removes a draft after a day, so nothing
-// sweeps, and Valkey keeps nothing on disk (deploy/services/valkey): a restart loses drafts, and the member uploads
-// again. Its `maxmemory` with `noeviction` refuses a save when full rather than dropping a draft or other data.
+// The draft store (domains/image/upload.ts `DraftStore`) on the cache Valkey, through Bun's built-in client, as web's
+// rate limits are (apps/web/src/lib/server/valkey/buckets.ts). Valkey's own key expiry removes a draft after a day, so
+// nothing sweeps. The cache (deploy/services/valkey) keeps nothing on disk and evicts the least recently used keys when
+// full, so a restart or memory pressure can lose a draft, and the member uploads again.
 // A draft is two keys with the same expiry: the WebP, and its pixel size. Keys hold the member's DID, so a draft is
 // only ever found by its owner. A daily counter per member bounds what one account can store.
 import { clientOf, type ValkeyOptions } from "./client.ts";
