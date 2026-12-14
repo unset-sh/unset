@@ -3007,7 +3007,7 @@ describe("deleting the caller's account", () => {
         testDeps({
           sessions: signedIn,
           authorizer: { may: async () => "allow" },
-          passkeys: { gate: async () => null },
+          passkeys: { gate: async () => null, takeStepUp: async () => null },
           accounts: {
             delete: async (headers) => {
               seen.push(headers.get("authorization"));
@@ -3039,7 +3039,7 @@ describe("deleting the caller's account", () => {
         testDeps({
           sessions: signedIn,
           authorizer: { may: async () => "allow" },
-          passkeys: { gate: async () => gate },
+          passkeys: { gate: async () => gate, takeStepUp: async () => null },
           clearRecords: async () => {
             cleared += 1;
             return "ok";
@@ -3053,13 +3053,58 @@ describe("deleting the caller's account", () => {
     }
   });
 
+  test("a deletion confirmation works once, so a retry after a failure asks for a new one", async () => {
+    const confirmations = new Set(["Bearer t.s"]);
+    let deletes = 0;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: { may: async () => "allow" },
+        passkeys: {
+          gate: async () => null,
+          takeStepUp: async (headers) =>
+            confirmations.delete(headers.get("authorization") ?? "") ? null : "passkey_required",
+        },
+        accounts: {
+          delete: async () => {
+            deletes += 1;
+            return "failed";
+          },
+        },
+      }),
+    );
+    const first = await remove(app, { authorization: "Bearer t.s" });
+    const second = await remove(app, { authorization: "Bearer t.s" });
+    expect([first.status, second.status, deletes]).toEqual([503, 403, 1]);
+    expect(((await problemOf(second)) as { code: string }).code).toBe("passkey_required");
+  });
+
+  test("a session that ends before its confirmation is taken is 401 and deletes nothing", async () => {
+    let deletes = 0;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: { may: async () => "allow" },
+        passkeys: { gate: async () => null, takeStepUp: async () => "no_session" },
+        accounts: {
+          delete: async () => {
+            deletes += 1;
+            return "ok";
+          },
+        },
+      }),
+    );
+    const response = await remove(app);
+    expect([response.status, deletes]).toEqual([401, 0]);
+  });
+
   test("only the caller's own records are cleared, whatever the request names", async () => {
     const cleared: Did[] = [];
     const app = internalApi(
       testDeps({
         sessions: signedIn,
         authorizer: { may: async () => "allow" },
-        passkeys: { gate: async () => null },
+        passkeys: { gate: async () => null, takeStepUp: async () => null },
         clearRecords: async (did) => {
           cleared.push(did);
           return "ok";
@@ -3084,7 +3129,7 @@ describe("deleting the caller's account", () => {
         testDeps({
           sessions: signedIn,
           authorizer: { may: async () => "allow" },
-          passkeys: { gate: async () => null },
+          passkeys: { gate: async () => null, takeStepUp: async () => null },
           clearRecords: async (did) => {
             asked.push(did);
             return cleared;

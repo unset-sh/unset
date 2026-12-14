@@ -9,6 +9,7 @@ const EVENTS = [
   "graph.sync_failed",
   "page.sync_done",
   "page.sync_failed",
+  "page.sync_dropped",
   // The HTTP server kit: one line per response, a fired deadline, a failed listen, and the shutdown drain.
   "http.request",
   "http.deadline",
@@ -41,6 +42,7 @@ const EVENTS = [
   // Expired sessions: grants left with no live session are ended and expired rows deleted. Aggregate count only.
   "session.sweep_done",
   "session.sweep_failed",
+  "session.grant_check",
   // A follow or friend notification that could not be stored. The action itself already succeeded. Reason only.
   "graph.tell_failed",
   "communities.tell_failed",
@@ -117,6 +119,10 @@ const EVENTS = [
   // run or one erasure that failed (the step as reason, or the run's phase and reason). No DID or user id.
   "account.erasure_retried",
   "account.erasure_retry_failed",
+  // The hourly removal of sign-ups that never agreed to the terms (adapters/auth/user-erasure.ts): how many went, and a
+  // run or one removal that failed (the step as reason). No DID or user id.
+  "account.signup_abandoned",
+  "account.signup_sweep_failed",
   // A chat key reset's or history deletion's email notice was not sent (main.ts chat `tell`); the inbox has it. The
   // notice as reason only.
   "chat.notice_mail_failed",
@@ -150,6 +156,8 @@ const EVENTS = [
   // Evidence retention (adapters/postgres/evidence-store.ts): packages destroyed, aggregate count only.
   "evidence.sweep_done",
   "evidence.sweep_failed",
+  // Evidence packages kept over 7 days ago that no moderator has notified or dismissed: the count only.
+  "evidence.review_stale",
 ] as const;
 
 export const createLogger = defineLogger(EVENTS, (error): ErrorCode =>

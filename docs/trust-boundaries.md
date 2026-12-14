@@ -56,7 +56,9 @@ budget (`apps/api/src/modules/plugin-calls/index.ts`). The runner holds no sessi
 and database.
 
 **API to PDS and PLC.** The member's AT Protocol OAuth grant; every caller-influenced outbound connection goes
-through the egress guard (`apps/api/src/adapters/egress/`), which vets the resolved address.
+through the egress guard (`apps/api/src/adapters/egress/`), which vets the resolved address. Link previews and
+agents' client metadata, whose addresses a member or an agent picks, use a guard without the `INTERNAL_HOSTS`
+exception, so they never reach unset's own PDS.
 
 **PDS to indexer.** Tap delivers public record events; the indexer writes only the AppView projection, and the PDS
 stays authoritative.
