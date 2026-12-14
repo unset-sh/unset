@@ -52,6 +52,9 @@ export function str(options: { pattern?: RegExp; default?: string } = {}): Field
   return withDefault({ kind: "str", parse: (raw) => (whole && !whole.test(raw) ? undefined : raw) }, options.default);
 }
 
+/** A Valkey ACL user name (https://valkey.io/topics/acl/); `default` is the user `requirepass` sets. */
+export const valkeyUser = (): Field<string> => str({ pattern: /[a-z][a-z0-9-]{0,63}/, default: "default" });
+
 /** A decimal integer in `[min, max]`; no leading zeros, `-0`, exponents, hex or surrounding spaces. */
 export function int(options: { min: number; max: number; default?: number }): Field<number> {
   const parse = (raw: string): number | undefined => {

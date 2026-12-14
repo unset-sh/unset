@@ -12,6 +12,7 @@ import {
   optionalUrl,
   origin,
   str,
+  valkeyUser,
   withRule,
 } from "@unset-sh/server-kit";
 import { httpKitConfig } from "../http/index.ts";
@@ -50,8 +51,9 @@ const backendConfig = {
 
 /**
  * The store every copy of web shares its per-address and per-member rate limits through. Unset, each process limits from
- * its own memory. Set, it needs the server's password and the key the copies derive bucket names from (32 random bytes
- * or more), and outside dev and test it is `rediss:`, verified against VALKEY_TLS_CA when given.
+ * its own memory. Set, it needs the password of VALKEY_USER (an ACL user on the queue Valkey, or `default`) and the key
+ * the copies derive bucket names from (32 random bytes or more), and outside dev and test it is `rediss:`, verified
+ * against VALKEY_TLS_CA when given.
  */
 const VALKEY_SECRETS = ["VALKEY_PASSWORD", "RATE_LIMIT_KEY"] as const;
 const valkeyHolds = (config: Readonly<Record<string, unknown>>): boolean => {
@@ -64,6 +66,7 @@ const valkeyHolds = (config: Readonly<Record<string, unknown>>): boolean => {
 };
 const sharedLimitConfig = {
   VALKEY_URL: withRule(optionalUrl({ protocols: ["redis:", "rediss:"] }), valkeyHolds),
+  VALKEY_USER: valkeyUser(),
   VALKEY_PASSWORD: withRule(optionalSecretFile({ minBytes: 32 }), valkeyHolds),
   VALKEY_TLS_CA: withRule(optionalSecretFile({ minBytes: 64 }), valkeyHolds),
   RATE_LIMIT_KEY: withRule(optionalSecretFile({ minBytes: 32 }), valkeyHolds),
@@ -71,16 +74,21 @@ const sharedLimitConfig = {
   VALKEY_TIMEOUT_MS: int({ min: 10, max: 2_000, default: 250 }),
 };
 
-/** Chat on unset.cc (apps/chat-door's PUBLIC_ORIGIN). Unset, Messages stays "coming soon" and no frame is allowed. Set, the shell links and frames it; https outside dev and test. */
+/**
+ * Chat on unset.cc (apps/chat-door's PUBLIC_ORIGIN). Unset, Messages stays "coming soon" and no frame is allowed. Set,
+ * the shell links and frames it; https outside dev and test, and never web's own origin, since the dock's frame is
+ * allowed scripts and same-origin.
+ */
 const chatOrigin: Field<string | undefined> = { ...origin({ protocols: ["https:", "http:"] }), optional: true };
+const chatSecure = (config: Readonly<Record<string, unknown>>): boolean =>
+  String(config.CHAT_ORIGIN).startsWith("https:") || config.UNSET_ENV === "dev" || config.UNSET_ENV === "test";
+const chatApart = (config: Readonly<Record<string, unknown>>): boolean =>
+  !URL.canParse(String(config.PUBLIC_ORIGIN)) ||
+  new URL(String(config.CHAT_ORIGIN)).origin !== new URL(String(config.PUBLIC_ORIGIN)).origin;
 const chatConfig = {
   CHAT_ORIGIN: withRule(
     chatOrigin,
-    (config) =>
-      config.CHAT_ORIGIN === undefined ||
-      String(config.CHAT_ORIGIN).startsWith("https:") ||
-      config.UNSET_ENV === "dev" ||
-      config.UNSET_ENV === "test",
+    (config) => config.CHAT_ORIGIN === undefined || (chatSecure(config) && chatApart(config)),
   ),
 };
 

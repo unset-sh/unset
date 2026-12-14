@@ -67,6 +67,13 @@ describe("shared rate-limit store settings", () => {
     }
   });
 
+  test("the_user_is_an_acl_name", () => {
+    const field = schema.fields.VALKEY_USER;
+    expect(field.parse("web")).toBe("web");
+    expect(field.parse("a b")).toBeUndefined();
+    expect(field.parse("Web")).toBeUndefined();
+  });
+
   test("the_url_never_carries_credentials", () => {
     const field = schema.fields.VALKEY_URL;
     expect(field.parse("rediss://valkey.internal:6379/")).toBe("rediss://valkey.internal:6379/");
@@ -133,6 +140,16 @@ describe("chat origin", () => {
     // prod with this env breaks the backend rule too; only the chat key is asserted here.
     expect(() => loadConfig(schema, { ...env, CHAT_ORIGIN: "http://127.0.0.1:4000" })).toThrow(
       expect.objectContaining({ problems: expect.arrayContaining([{ key: "CHAT_ORIGIN", reason: "invalid" }]) }),
+    );
+  });
+
+  test("never_web's_own_origin", () => {
+    expect(() => loadConfig(schema, { ...test_env, CHAT_ORIGIN: "https://unset.test" })).toThrow(
+      expect.objectContaining({ problems: [{ key: "CHAT_ORIGIN", reason: "invalid" }] }),
+    );
+    expect(() => loadConfig(schema, { ...test_env, CHAT_ORIGIN: "https://unset.test:443" })).toThrow(ConfigError);
+    expect(loadConfig(schema, { ...test_env, CHAT_ORIGIN: "https://chat.unset.test" }).CHAT_ORIGIN).toBe(
+      "https://chat.unset.test",
     );
   });
 });

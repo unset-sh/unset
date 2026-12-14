@@ -37,5 +37,8 @@ describe("dependency-cruiser rules", () => {
     expect(found.get("src/modules/other/index.ts")).toContain("modules-meet-through-contracts");
     expect(found.get("src/modules/demo/uses-other.ts")).toBeUndefined();
     expect(found.get("src/modules/demo/model.ts")).toBeUndefined();
+    expect(found.get("src/cycle/value-first.ts")).toContain("no-circular");
+    expect(found.get("src/cycle/type-first.ts")).toBeUndefined();
+    expect(found.get("src/cycle/type-second.ts")).toBeUndefined();
   });
 });

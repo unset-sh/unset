@@ -1,4 +1,4 @@
-export type Service = "postgres" | "valkey" | "openfga" | "synapse";
+export type Service = "postgres" | "valkey" | "openfga" | "synapse" | "docker";
 
 export type ServiceInfo = {
   readonly files: readonly string[];
@@ -43,6 +43,11 @@ export const SERVICES: Record<Service, ServiceInfo> = {
     start:
       "docker compose -p unset-fulltest --profile chat up -d --build --wait synapse rustfs && docker compose -f apps/chat-server-policy/test/compose.yaml up -d --wait",
     files: ["apps/chat-server-policy/test/*.test.ts", "apps/chat/test/*.test.ts"],
+  },
+  docker: {
+    env: ["HEALTH_STACK"],
+    start: "HEALTH_STACK=1 (the test starts deploy/test/health/compose.yaml itself; it needs only Docker)",
+    files: ["deploy/test/health/health.test.ts"],
   },
 };
 

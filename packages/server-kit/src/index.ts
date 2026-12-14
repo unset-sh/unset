@@ -16,6 +16,7 @@ export {
   secretFile,
   str,
   url,
+  valkeyUser,
   withRule,
 } from "./schema.ts";
 export { Secret } from "./secret.ts";
@@ -39,4 +40,4 @@ export {
 export { problem, PROBLEM_CONTENT_TYPE, PROBLEM_TITLES, type ProblemBody, type ProblemStatus } from "./problem.ts";
 export { onProcessEvents, type ProcessLog, type ProcessOptions, type Stop } from "./process.ts";
 export { scrub } from "./scrub.ts";
-export { type Heartbeat, heartbeat, serveProbe } from "./probe.ts";
+export { type Heartbeat, heartbeat, probeAnswer } from "./probe.ts";

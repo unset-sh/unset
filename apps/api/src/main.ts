@@ -98,6 +98,7 @@ import {
   createSessions,
   createSessionSweep,
   createErasureRetry,
+  createSignUpSweep,
   createUserErasure,
   telemetryVariablesSet,
 } from "./adapters/auth/index.ts";
@@ -119,6 +120,7 @@ import { drawAvatar } from "./adapters/avatar/draw.ts";
 import {
   agentClientMetadata,
   atproto,
+  createNetGuard,
   guardedFetch,
   internalPolicy,
   libraryFetch,
@@ -273,10 +275,12 @@ const {
   clientFor,
   oauthClientMetadata,
   pdsCall,
+  liveGrants,
 } = await createAtprotoRuntime(config, pool, lockPool, log).catch(exitOnConfigError);
 const serviceIdentity = await loadServiceIdentity(config.WEB_ORIGIN, config.SERVICE_SIGNING_KEY).catch(
   exitOnConfigError,
 );
+const publicGuard = createNetGuard({ internalHosts: [], allowLoopback: false, commit: config.UNSET_COMMIT });
 const groupGrants = createGroupGrantStores<SavedSession>({ pool, sealer, log });
 const groupHostDid = config.GROUP_HOST_URL === undefined ? undefined : serviceDid(config.GROUP_HOST_URL);
 const foundCommunity =
@@ -419,7 +423,7 @@ const auth = createAuth({
   returned: (did) => erasedMembers.returned(did),
   // Only where chat is configured (chatAccountMaker below), so a stack without chat keeps no chat rows.
   drawChatAccount: async (did) => chatAccountMaker?.draw(did),
-  clientMetadataFetch: guardedFetch(guard, agentClientMetadata, {
+  clientMetadataFetch: guardedFetch(publicGuard, agentClientMetadata, {
     timeoutMs: 5_000,
     maxBytes: 64 * 1024,
     accept: ["application/json"],
@@ -908,7 +912,7 @@ const trust = createTrust({
   now: () => new Date(),
 });
 const linkPreview = createLinkPreview({
-  guard,
+  guard: publicGuard,
   timeoutMs: 8_000,
   pageBytes: 4 * 1024 * 1024,
   pictureBytes: 10 * 1024 * 1024,
@@ -1336,7 +1340,8 @@ const plugins =
       });
 // The events about a member that Core raises for their plugins, on the plugin worker's queue. A raise that fails is
 // logged and dropped: the member's own action has already succeeded.
-const pluginEvents = plugins === undefined || queueValkey === undefined ? undefined : createPluginEvents(queueValkey);
+const pluginEvents =
+  plugins === undefined || queueValkey === undefined ? undefined : createPluginEvents(queueValkey, { log });
 const raisePluginEvent = (did: Did, event: MemberEvent, input: object, key: string): void => {
   if (pluginEvents === undefined) return;
   raiseFor({ installations: pluginInstallations, queue: pluginEvents }, did, event, input, key).catch(() =>
@@ -1362,7 +1367,13 @@ const pluginWorker =
 // The runner's calls to Core, admitted by run token on their own listener.
 const pluginCalls = plugins === undefined ? undefined : servePluginCalls(plugins, config.PLUGIN_CALLS_PORT, log, tls);
 const evidenceCleanup = startCleanup({
-  sweep: () => evidenceStore.expire(),
+  // A package waiting over 7 days for a moderator is warned about, never destroyed by age.
+  sweep: async () => {
+    const destroyed = await evidenceStore.expire();
+    const stale = await evidenceStore.stale();
+    if (stale > 0) log.warn("evidence.review_stale", { count: stale });
+    return destroyed;
+  },
   log,
   events: { done: "evidence.sweep_done", failed: "evidence.sweep_failed" },
 });
@@ -1375,11 +1386,18 @@ const noteCleanup = startCleanup({
   },
 });
 // Each grant it ends is a revoke call to the member's PDS, so a run may take longer than a single statement.
-const sessionSweep = createSessionSweep(authDatabase, grant);
+const sessionSweep = createSessionSweep(authDatabase, grant, liveGrants, log);
 const erasureRetry = startCleanup({
   sweep: createErasureRetry({ database: authDatabase, eraseUser, erased: erasedMembers, log }),
   log,
   events: { done: "account.erasure_retried", failed: "account.erasure_retry_failed" },
+  timeoutMs: 60_000,
+});
+// Sign-ups that never agreed to the terms and have not signed in for 30 days are queued for the erasure retry.
+const signUpCleanup = startCleanup({
+  sweep: createSignUpSweep({ database: authDatabase, erased: erasedMembers }),
+  log,
+  events: { done: "account.signup_abandoned", failed: "account.signup_sweep_failed" },
   timeoutMs: 60_000,
 });
 const sessionCleanup = startCleanup({
@@ -1624,6 +1642,7 @@ serve(
       noteCleanup.stop(),
       sessionCleanup.stop(),
       erasureRetry.stop(),
+      signUpCleanup.stop(),
       pluginCalls?.stop(),
     ]);
   },

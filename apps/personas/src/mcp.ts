@@ -8,9 +8,10 @@ import {
   type JsonSchemaType,
   McpServer,
 } from "@modelcontextprotocol/server";
-import { loadMemory, type Reflection, remember, saveMemory } from "./memory.ts";
+import { askedQuestion, loadMemory, type Memory, type Reflection, remember, saveMemory, sawPlaces } from "./memory.ts";
 import type { DeviceKind, Persona } from "./persona.ts";
-import { aboutMe, localTime } from "./prompt.ts";
+import { aboutMe, localTime, moodOf } from "./prompt.ts";
+import { recordThought, THOUGHTS, type ThoughtKind } from "./reports.ts";
 import { deviceFor, visitMinutes } from "./schedule.ts";
 import { ALL_ACTIONS, type Args } from "./tools.ts";
 import { loadSecrets } from "./vault.ts";
@@ -55,7 +56,12 @@ const END = object(
       description: "Handles you learned for people, such as name.staging.unset.ac.",
       items: shape({ name: { type: "string" }, handle: { type: "string" } }, ["name", "handle"]),
     },
-    goals: { type: "array", items: { type: "string" }, description: "What you want to do on your next visits." },
+    goals: { type: "array", items: { type: "string" }, description: "What you might do on your next visits." },
+    questions: {
+      type: "array",
+      items: { type: "string" },
+      description: "Questions about unset you still have. Leave out to keep the ones you had.",
+    },
   },
   ["reason", "diary"],
 );
@@ -73,17 +79,32 @@ const same = (given: string, expected: string) => {
   return timingSafeEqual(digest(given), digest(expected));
 };
 
-export function createTester(deps: TesterDeps) {
-  const { persona } = deps;
-  let open: { visit: Visit; deadline: number; timer: ReturnType<typeof setTimeout> } | null = null;
-  let diaryDue = false;
+/** share_thought calls one visit, or the time between two, may make. */
+export const MAX_THOUGHTS = 12;
+
+/** Runs the work it is given one piece after another, whether or not an earlier piece failed. */
+function oneAtATime() {
   let queue: Promise<unknown> = Promise.resolve();
-  /** Tool calls run one after another, as one person's hands would. */
-  const serial = <T>(work: () => Promise<T>): Promise<T> => {
+  return <T>(work: () => Promise<T>): Promise<T> => {
     const next = queue.then(work, work);
     queue = next.catch(() => {});
     return next;
   };
+}
+
+export function createTester(deps: TesterDeps) {
+  const { persona } = deps;
+  let open: { visit: Visit; deadline: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  let diaryDue = false;
+  let thoughts = 0;
+  /** Tool calls run one after another, as one person's hands would. */
+  const serial = oneAtATime();
+  /** Memory changes run one after another, so a visit's timer and a tool never overwrite each other's change. */
+  const inMemoryOrder = oneAtATime();
+  const changeMemory = (change: (memory: Memory) => Memory): Promise<void> =>
+    inMemoryOrder(async () =>
+      saveMemory(deps.stateDir, persona.id, change(await loadMemory(deps.stateDir, persona, deps.cast))),
+    );
 
   /** Closes the browser; the visit's diary stays due until end_visit writes it. */
   async function close(reason: string): Promise<void> {
@@ -93,6 +114,7 @@ export function createTester(deps: TesterDeps) {
     diaryDue = true;
     clearTimeout(current.timer);
     await current.visit.close();
+    await changeMemory((memory) => sawPlaces(memory, current.visit.places));
     deps.events("visit.done", {
       job: `${persona.id}-${current.visit.device}`,
       count: current.visit.steps.length,
@@ -101,8 +123,7 @@ export function createTester(deps: TesterDeps) {
   }
 
   async function writeDiary(reflection: Reflection): Promise<void> {
-    const memory = await loadMemory(deps.stateDir, persona, deps.cast);
-    await saveMemory(deps.stateDir, persona.id, remember(memory, reflection, deps.now()));
+    await changeMemory((memory) => remember(memory, reflection, deps.now()));
     diaryDue = false;
   }
 
@@ -123,6 +144,7 @@ export function createTester(deps: TesterDeps) {
   async function start(device: DeviceKind | undefined): Promise<CallToolResult> {
     await close("started another visit");
     diaryDue = false;
+    thoughts = 0;
     const secrets = await loadSecrets(deps.stateDir, persona.id);
     if (secrets === null) return said("This tester has no account on staging yet.", true);
     const kind = device ?? deviceFor(persona, deps.now(), deps.random);
@@ -134,7 +156,7 @@ export function createTester(deps: TesterDeps) {
     deps.events("visit.start", { job: `${persona.id}-${kind}` });
     const label = persona.devices[kind].label;
     return said(
-      `You picked up your ${label}. It is ${localTime(persona, deps.now())} where you are, and you have about ${minutes} minutes and ${persona.maxSteps} actions.\n\n${await visit.look()}`,
+      `You picked up your ${label}. It is ${localTime(persona, deps.now())} where you are, and you have about ${minutes} minutes and ${persona.maxSteps} actions. ${moodOf(deps.random)}\n\n${await visit.look()}`,
     );
   }
 
@@ -195,6 +217,37 @@ export function createTester(deps: TesterDeps) {
           }),
       );
     mcp.registerTool(
+      "share_thought",
+      {
+        description:
+          "Write down a thought about unset in your own words: a feature you wish for, something missing, a pain point, something confusing, a question, an idea, or something you liked.",
+        inputSchema: object(
+          { kind: { type: "string", enum: Object.keys(THOUGHTS) }, text: words("Your thought, in a sentence or two.") },
+          ["kind", "text"],
+        ),
+      },
+      (args) =>
+        serial(async () => {
+          if (thoughts >= MAX_THOUGHTS) {
+            return said("Your notebook is full for now. Keep the rest in mind for your diary.", true);
+          }
+          thoughts += 1;
+          const kind = args["kind"] as ThoughtKind;
+          const text = String(args["text"]).slice(0, 1_000);
+          await recordThought(deps.stateDir, {
+            at: deps.now().toISOString(),
+            persona: persona.id,
+            kind,
+            path: open === null ? "between visits" : open.visit.path(),
+            text,
+          });
+          if (kind === "question") {
+            await changeMemory((memory) => askedQuestion(memory, text));
+          }
+          return said("Written down.");
+        }),
+    );
+    mcp.registerTool(
       "note_bug",
       {
         description: "Write down something that seems broken, confusing or wrong, in your own words.",
@@ -228,6 +281,9 @@ export function createTester(deps: TesterDeps) {
             people: pairs(args["people"], "name", "feeling"),
             handles: pairs(args["handles"], "name", "handle"),
             goals,
+            ...(Array.isArray(args["questions"])
+              ? { questions: args["questions"].filter((question) => typeof question === "string") }
+              : {}),
           });
           return said("Closed. See you next time.");
         }),
