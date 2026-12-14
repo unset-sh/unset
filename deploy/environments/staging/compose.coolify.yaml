@@ -1833,10 +1833,7 @@ services:
     cpus: 0.25
     image: ghcr.io/stripe/smokescreen:v1.0.1@sha256:e62052a184ce5ef97c32b00a32583fc5376d4ca5d9ec941cf9a4566eef0556e8
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 128m
     networks:
       searxng-proxy: null
