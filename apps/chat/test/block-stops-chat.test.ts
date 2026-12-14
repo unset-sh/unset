@@ -42,9 +42,16 @@ const call = (who: Member, method: string, path: string, body?: unknown) =>
   matrix(SYNAPSE, method, path, body, who.token);
 const send = (who: Member, room: string) =>
   call(who, "PUT", `/rooms/${encodeURIComponent(room)}/send/m.room.encrypted/b${++txn}`, MEGOLM);
-const invite = async (from: Member, to: Member) =>
-  (await call(from, "POST", "/createRoom", { preset: "trusted_private_chat", is_direct: true, invite: [to.userId] }))
-    .body.room_id as string;
+async function invite(from: Member, to: Member): Promise<string> {
+  const created = await call(from, "POST", "/createRoom", {
+    preset: "trusted_private_chat",
+    is_direct: true,
+    invite: [to.userId],
+  });
+  expect(created.status).toBe(200);
+  expect(created.body.room_id).toBeString();
+  return created.body.room_id as string;
+}
 const joinedRooms = async (who: Member) =>
   ((await call(who, "GET", "/joined_rooms")).body.joined_rooms ?? []) as string[];
 const invites = async (who: Member) =>
@@ -59,13 +66,14 @@ async function joined(who: Member, room: string): Promise<boolean> {
 }
 
 describe("friends who already share a conversation", () => {
-  test("keep it after an unfriend, and a block stops it, new requests and the friend grant", async () => {
+  test("keep it once the friendship ends, and a block stops it, new requests and the friend grant", async () => {
     const [a, b] = await Promise.all([member("a"), member("b")]);
     expect(await api.befriend(a.localpart as Localpart, b.localpart as Localpart)).toBe(true);
     const shared = await invite(a, b);
     expect(await joined(b, shared)).toBe(true);
 
-    // Unfriending writes nothing on the chat side: the conversation goes on both ways.
+    // The API's unfriend (domains/graph friendships.ts endFriend) has no chat step, so ending the friendship sends
+    // nothing here: the conversation goes on both ways.
     for (const from of [a, b]) expect((await send(from, shared)).status).toBe(200);
 
     expect(await api.befriend(a.localpart as Localpart, b.localpart as Localpart)).toBe(true);
