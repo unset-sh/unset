@@ -29,6 +29,8 @@ export type Visit = {
   readonly steps: readonly string[];
   /** What the persona sees now. */
   look(): Promise<string>;
+  /** The screen as a picture, or why there is none. */
+  see(): Promise<{ readonly picture: Buffer; readonly width: number; readonly height: number } | string>;
   /** Runs one browser action and says how it went. */
   act(name: string, args: Args): Promise<string>;
   noteBug(bug: Bug): Promise<void>;
@@ -223,6 +225,15 @@ export async function openVisit(persona: Persona, secrets: Secrets, kind: Device
       }
       return observe(page, device.input, messages(), [...reported]);
     },
+    async see() {
+      if (device.input === "keyboard") return "You do not look at the screen; read it with look.";
+      const page = await ready();
+      if (await showsSecret(page))
+        return "The screen shows a password or recovery key, so there is no picture of it. Use look.";
+      const size = page.viewportSize() ?? { width: 0, height: 0 };
+      const picture = await page.screenshot({ type: "jpeg", quality: 70, scale: "css" });
+      return { picture, width: size.width, height: size.height };
+    },
     async act(name, args) {
       const page = await ready();
       const opened =
@@ -237,6 +248,7 @@ export async function openVisit(persona: Persona, secrets: Secrets, kind: Device
           messages,
           recoveryKey: () => recoveryKey,
           picture: (picture) => pictures.get(picture.toLowerCase()) ?? null,
+          touch: device.mobile,
         },
         name,
         args,

@@ -32,10 +32,13 @@ shares one computer, so each Bot is kept to its own connector by its instruction
    the nearest visit window gives it (`src/schedule.ts`). The answer is the page: its accessibility outline, the
    Messages box, focus for keyboard users, and errors the page reported (`src/observe.ts`). Requests to any host
    outside `PERSONAS_ALLOWED_HOSTS` are aborted.
-3. Each tool does one thing and answers with the page after it: `click`, `fill`, `choose_file`, `press`, `type`,
-   `open`, `back`, `scroll`, `wait`, `use_saved_recovery_key` and `look` (`src/tools.ts`, `src/mcp.ts`). A keyboard
-   device allows only keys, typing, `open`, `back` and `wait`. `note_bug` files a report with a screenshot. A page error
-   becomes a report on its own, up to three a visit.
+3. The Bot uses the screen as a person does: `see_screen` returns a picture of it, and `tap` touches (phone) or clicks
+   (computer) a point on that picture, or presses it long. Each action does one thing and answers with the page after
+   it: `tap`, `click`, `fill`, `choose_file`, `press`, `type`, `open`, `back`, `scroll`, `wait`,
+   `use_saved_recovery_key` and `look` (`src/tools.ts`, `src/mcp.ts`). A keyboard device belongs to a screen reader
+   user: it has no picture and allows only keys, typing, `open`, `back` and `wait`. A screen showing a password or
+   recovery key field gives no picture, and a bug noted there no screenshot. `note_bug` files a report with a
+   screenshot. A page error becomes a report on its own, up to three a visit.
 4. `end_visit` closes the device, keeps its cookies, storage and passkeys, and saves the diary entry, people, handles
    and goals the Bot wrote (`src/memory.ts`). A visit that reaches its window's length or `maxSteps` closes by itself.
 

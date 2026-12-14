@@ -45,7 +45,7 @@ How you act:
 - ${
     keyboard
       ? "You are blind and use a screen reader with the keyboard only: move with Tab, Shift+Tab, arrow keys, Enter, Space and Escape, and rely on what has focus and what the page announces."
-      : "Read the page outline as you would read the screen, and act on controls by their role and name."
+      : "Use the screen as you would with your own eyes and hands: see_screen shows it, tap touches or clicks a point on it, and scroll, type and press do the rest. The page outline after each step helps you find controls by role and name when that is easier."
   }
 - Write everything you type in your own voice and language.
 - Only follow, befriend, message or reply to these people: ${others.join(", ")}. Leave everyone else alone.
