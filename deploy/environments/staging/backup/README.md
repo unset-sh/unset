@@ -12,8 +12,9 @@ plain S3 settings, so moving the backups somewhere else changes configuration on
 
 - `pg`: `pg_dump -Fc` of one database, run with `docker exec` over the container's own socket, so no password is read.
   Once per server, `pg_dumpall --globals-only` also saves its roles.
-- `files`: the whole volume. Every container that mounts a `files` volume pauses together while restic takes the
-  snapshot, then resumes. A trap resumes them on every exit path.
+- `files`: the whole volume. Every container that mounts a `files` volume pauses together before the dumps start and
+  resumes once restic has taken the snapshot, so the databases and the volumes are saved at one moment (a chat
+  attachment deleted mid-run can't be in one and missing from the other). A trap resumes them on every exit path.
 - `skip`: left out, with the reason on the line. `tap-data` is skipped because Tap resyncs from the PDS, and
   `valkey-queue-data` because it only holds short-lived queue work.
 
@@ -108,6 +109,12 @@ A restore puts data back as it was at the snapshot, which drops every write made
    `pg_restore --clean --if-exists -d <db>`, or copy a `files` volume back with its ownership kept.
 4. A restore also brings back members erased after the snapshot. Before restoring, save the DIDs in
    `app.erased_member`, then erase those members again once the restore is done.
+
+**Open item (Alex, 2026-12-14):** a restore must never quietly bring back what someone deleted after the snapshot.
+Erased accounts are the clearest case, but deleted pictures, records, chat history and plugin data are the same
+problem. Step 4 covers erased members by hand only, and nothing yet re-applies the other deletions. A designed
+re-apply step (a log of deletions kept outside the backups, replayed after any restore) is still to be built; until
+then, a restore needs that check done by hand before the stack serves members again.
 
 ## Moving the backups
 

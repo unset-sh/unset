@@ -9,16 +9,13 @@ scratch=$(mktemp -d "$state/drill.XXXXXX")
 database=unset-backup-drill-$$
 cleanup() {
   local status=$?
-  docker rm -f "$database" >/dev/null 2>&1 || :
+  docker rm -f -v "$database" >/dev/null 2>&1 || :
   rm -rf "$scratch" "$restic_env"
   [[ $status -eq 0 ]] || echo "unset-backup: drill of $COMPOSE_PROJECT failed (exit $status)" >&2
   exit "$status"
 }
 trap cleanup EXIT
 fail() { echo "unset-backup: $*" >&2; exit 1; }
-
-exec 9> "$state/lock"
-flock -n 9 || fail "another backup or drill is running"
 
 restic_run -v "$scratch:/restore" -- restore latest --host "$COMPOSE_PROJECT" --target /restore
 data=$scratch/data

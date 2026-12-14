@@ -20,6 +20,12 @@ for setting in BACKUP_DIR RESTIC_PASSWORD_FILE BACKUP_S3_ENDPOINT BACKUP_S3_BUCK
 done
 [[ $BACKUP_DIR == /*/* ]] || { echo "unset-backup: BACKUP_DIR must be an absolute path below /" >&2; exit 1; }
 state=$(dirname "$BACKUP_DIR")
+[[ -r $BACKUP_TARGETS ]] || { echo "unset-backup: cannot read $BACKUP_TARGETS" >&2; exit 1; }
+grep -Eq '^[[:space:]]*(pg|files)[[:space:]]' "$BACKUP_TARGETS" ||
+  { echo "unset-backup: $BACKUP_TARGETS lists nothing to back up" >&2; exit 1; }
+mkdir -p "$state"
+exec 9> "$state/lock"
+flock -n 9 || { echo "unset-backup: another backup or drill is running" >&2; exit 1; }
 
 targets() { grep -Ev '^[[:space:]]*(#|$)' "$BACKUP_TARGETS"; }
 read_key() { local value; IFS= read -r value < "$1" || :; value=${value%$'\r'}; printf '%s' "$value"; }

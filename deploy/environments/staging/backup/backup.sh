@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # One backup of a Compose project's data (targets) into restic on S3, run nightly by unset-backup.timer (README.md).
-# pg targets are dumped first; then every files target's containers pause together while restic takes one snapshot
-# of the dumps and those volumes. Keeps 7 daily and 4 weekly snapshots; on Sundays reads back 5% of the data.
+# Every files target's containers pause first, so the dumps and those volumes show one moment across stores. Then the
+# pg targets are dumped and restic takes one snapshot of the dumps and the volumes before the containers resume.
+# Keeps 7 daily and 4 weekly snapshots; on Sundays reads back 5% of the data.
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
 
@@ -16,8 +17,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-exec 9> "$state/lock"
-flock -n 9 || { echo "unset-backup: another backup or drill is running" >&2; exit 1; }
 mkdir -p "$BACKUP_DIR"
 chmod 0700 "$BACKUP_DIR"
 find "$BACKUP_DIR" -mindepth 1 -delete
@@ -30,25 +29,16 @@ one_container_of() {
   printf '%s' "$ids"
 }
 
-declare -A globals_done=()
 mounts=(-v "$BACKUP_DIR:/data/dumps:ro")
 files_volumes=()
-while read -r kind name volume database user; do
+while read -r kind name volume _; do
   case $kind in
-    pg)
-      container=$(one_container_of "$volume")
-      docker exec "$container" pg_dump -U "$user" -Fc "$database" > "$BACKUP_DIR/$name.dump"
-      if [[ -z ${globals_done[$volume]:-} ]]; then
-        docker exec "$container" pg_dumpall -U "$user" --globals-only > "$BACKUP_DIR/$volume.globals.sql"
-        globals_done[$volume]=1
-      fi
-      ;;
     files)
       docker volume inspect "${COMPOSE_PROJECT}_$volume" >/dev/null
       mounts+=(-v "${COMPOSE_PROJECT}_$volume:/data/$name:ro")
       files_volumes+=("$volume")
       ;;
-    skip) ;;
+    pg | skip) ;;
     *) echo "unset-backup: unknown kind $kind in $BACKUP_TARGETS" >&2; exit 1 ;;
   esac
 done < <(targets)
@@ -68,6 +58,18 @@ for volume in "${files_volumes[@]}"; do
     paused+=("$container")
   done
 done
+
+declare -A globals_done=()
+while read -r kind name volume database user; do
+  [[ $kind == pg ]] || continue
+  container=$(one_container_of "$volume")
+  docker exec "$container" pg_dump -U "$user" -Fc "$database" > "$BACKUP_DIR/$name.dump"
+  if [[ -z ${globals_done[$volume]:-} ]]; then
+    docker exec "$container" pg_dumpall -U "$user" --globals-only > "$BACKUP_DIR/$volume.globals.sql"
+    globals_done[$volume]=1
+  fi
+done < <(targets)
+
 restic_run "${mounts[@]}" -- backup --host "$COMPOSE_PROJECT" --tag nightly /data
 if [[ ${#paused[@]} -gt 0 ]]; then docker unpause "${paused[@]}" >/dev/null; fi
 paused=()
