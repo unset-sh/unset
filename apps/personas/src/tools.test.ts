@@ -49,6 +49,12 @@ describe("act", () => {
     expect(toolsFor("keyboard").map((t) => t.name)).not.toContain("click");
   });
 
+  test("types no more at once than a person would", async () => {
+    await fresh(`<input autofocus>`);
+    expect(await act(context(), "type", { text: "x".repeat(501) })).toBe("that is more than you would type at once");
+    expect(await page.getByRole("textbox").inputValue()).toBe("");
+  });
+
   test("opens only paths on unset", async () => {
     await fresh(`<p>hi</p>`);
     expect(await act(context(), "open", { path: "https://unset.sh/home" })).toBe("use a path such as /home");

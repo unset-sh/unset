@@ -128,7 +128,7 @@ export function createTester(deps: TesterDeps) {
     const kind = device ?? deviceFor(persona, deps.now(), deps.random);
     const visit = await openVisit(persona, secrets, kind, deps);
     const minutes = visitMinutes(persona);
-    const timer = setTimeout(() => void serial(() => close("ran out of time")), minutes * 60_000);
+    const timer = setTimeout(() => void close("ran out of time"), minutes * 60_000);
     timer.unref();
     open = { visit, deadline: deps.now().getTime() + minutes * 60_000, timer };
     deps.events("visit.start", { job: `${persona.id}-${kind}` });

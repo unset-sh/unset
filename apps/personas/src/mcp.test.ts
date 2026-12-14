@@ -44,10 +44,10 @@ afterAll(async () => {
 
 type Answer = { status: number; text: string; isError: boolean };
 
-function testerFor(dir: string, persona: Persona, events: string[]) {
+function testerFor(dir: string, persona: Persona, events: string[], origin = web) {
   const tester = createTester({
     browser,
-    origins: { web, pds: new URL("https://staging.unset.ac"), chat: new URL("https://staging.unset.cc") },
+    origins: { web: origin, pds: new URL("https://staging.unset.ac"), chat: new URL("https://staging.unset.cc") },
     allowed: ["127.0.0.1"],
     stateDir: dir,
     now: () => new Date(),
@@ -153,4 +153,14 @@ test("a visit closed by its step limit still takes the diary once", async () => 
   expect((await call("end_visit", diary)).text).toContain("Closed");
   expect((await loadMemory(dir, maya, CAST)).diary.at(-1)?.text).toBe("Only had a minute.");
   expect((await call("end_visit", diary)).isError).toBe(true);
+});
+
+test("a visit that cannot reach unset leaves no browser open", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "personas-"));
+  await saveSecrets(dir, "maya", { handle: "maya-okafor.staging.unset.ac", password: "never-shown" });
+  const before = browser.contexts().length;
+  const call = testerFor(dir, maya, [], new URL("http://127.0.0.1:9"));
+
+  expect((await call("start_visit", { device: "phone" })).isError).toBe(true);
+  expect(browser.contexts().length).toBe(before);
 });

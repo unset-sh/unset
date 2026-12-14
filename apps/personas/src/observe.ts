@@ -1,7 +1,7 @@
 // What a persona sees each step: the page as an accessibility outline, the Messages box, focus and new errors.
 import type { Frame, Page } from "@playwright/test";
 import type { Input } from "./persona.ts";
-import { redact } from "./redact.ts";
+import { address, redact } from "./redact.ts";
 
 const MAX_OUTLINE = 14_000;
 
@@ -35,8 +35,7 @@ export async function observe(
   messages: Frame | null,
   errors: readonly string[],
 ): Promise<string> {
-  const url = new URL(page.url());
-  const parts = [`Address: ${url.pathname}${url.search}`, `Title: ${await page.title().catch(() => "")}`];
+  const parts = [`Address: ${address(new URL(page.url()))}`, `Title: ${await page.title().catch(() => "")}`];
   if (input === "keyboard") parts.push(`Focus is on: ${await focusOf(page)}`);
   parts.push("Page:", cut(await outlineOf(page.mainFrame()), MAX_OUTLINE));
   if (messages !== null) parts.push("Inside the Messages box:", cut(await outlineOf(messages), 4_000));
