@@ -6,10 +6,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import workerdBinary from "workerd";
 import type { RunOutcome } from "@unset-sh/plugin-sdk";
+import { BodyTooLargeError, readCapped } from "@unset-sh/server-kit";
 
 const HERE = join(import.meta.dirname, "workerd");
 const ENTRY = await Bun.file(join(HERE, "entry.js")).text();
 const MAX_ANSWER = 1 << 20;
+/** The largest call a plugin may send Core: twice what Core's own listener takes, so Core is the one that refuses. */
+export const MAX_CALL = 64 * 1024;
 const READY_MS = 5_000;
 
 /** One call a plugin makes to Core: only its operation and input pass on, numbered within its run. */
@@ -91,7 +94,18 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
       const handler = pending.get(request.headers.get("x-run") ?? "");
       if (handler === undefined || new URL(request.url).pathname !== "/call")
         return new Response(null, { status: 404 });
-      const { operation, input } = (await request.json()) as { operation?: unknown; input?: unknown };
+      let body: Uint8Array;
+      try {
+        body = await readCapped(request, MAX_CALL);
+      } catch (error) {
+        if (!(error instanceof BodyTooLargeError)) throw error;
+        report("plugin call refused: over MAX_CALL");
+        return Response.json({ ok: false, error: "unavailable" }, { status: 413 });
+      }
+      const { operation, input } = JSON.parse(new TextDecoder().decode(body)) as {
+        operation?: unknown;
+        input?: unknown;
+      };
       return Response.json(await handler(operation, input));
     },
   });
@@ -192,9 +206,18 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
         body: JSON.stringify({ run: id, entry: ENTRY, backend: request.backend, input: request.input }),
         signal: stop.signal,
       } as RequestInit);
-      const text = await answer.text();
-      if (text.length > MAX_ANSWER) return { ok: false, error: "protocol" };
-      const message = JSON.parse(text) as { type?: unknown; value?: unknown; detail?: unknown };
+      let bytes: Uint8Array;
+      try {
+        bytes = await readCapped(answer, MAX_ANSWER, stop.signal);
+      } catch (error) {
+        if (error instanceof BodyTooLargeError) return { ok: false, error: "protocol" };
+        throw error;
+      }
+      const message = JSON.parse(new TextDecoder().decode(bytes)) as {
+        type?: unknown;
+        value?: unknown;
+        detail?: unknown;
+      };
       if (message.type === "done") return { ok: true, value: message.value ?? null };
       if (message.type === "failed") {
         if (debug) report(`plugin ${request.plugin} failed: ${String(message.detail)}`);
