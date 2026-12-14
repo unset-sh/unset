@@ -257,16 +257,22 @@ erasures never crowd out a stopped one. `backend` lists the DIDs and `backend_au
 reads the other's schema. A member who signs up again after a finished erasure has a newer user and is never touched.
 
 Sign-ups abandoned before the terms were accepted (no agreement, created over 30 days ago, no sign-in in that time) are
-queued for the same retry by an hourly sweep (`createSignUpSweep`). Only users created from 2026-12-15 are swept: the
-agreement column came with no backfill, so an older user without one may be a member from before the terms step.
+queued for the same retry by an hourly sweep (`createSignUpSweep`). Each sign-in touches the atproto account's
+`updatedAt`, which outlives the session that sign-out or the session sweep deletes, so it is the last sign-in the sweep
+reads. Only users created from 2026-12-15 are swept: the agreement column came with no backfill, so an older user without
+one may be a member from before the terms step. The sweep queuing a DID already queued changes nothing, so a failing
+erasure keeps its spacing between tries; a member's own deletion restarts it.
 
-Every sign-in deletes the DID's `app.erased_member` and `app.erasure_pending` rows (`atproto-plugin.ts`
-`atprotoCallback`), so people search lists them again; a failure there fails the sign-in. A deletion that began under a
-minute ago is still running, so a sign-in racing it leaves both rows and the retry settles them. The sign-in and the
-retry take the same per-DID advisory lock, so a sign-in waits for a retry already running. The retry rechecks under the
-lock: a user created after the erasure began, or an abandoned sign-up that has since signed in or agreed, means the
-member is back and both rows go; no user at all means the erasure finished and the DID stays in `app.erased_member`. A
-failed try is logged with its step and attempt number.
+A sign-in deletes the DID's `app.erased_member` and `app.erasure_pending` rows (`atproto-plugin.ts` `atprotoCallback`)
+only after it has recorded the member's facts, so people search lists them again; a failure there fails the sign-in and
+leaves both rows. A deletion that began under a minute ago may still be running in its request (20 seconds at most), so a
+sign-in on the old user leaves both rows: a member who signs in within that minute of a deletion that then stalls is
+still erased by the retry about 15 minutes later. A sign-up after the old user is gone forgets the erasure at once.
+Storing a grant does not touch either row. A retry holds the account's OAuth sign-in lock, then the per-DID erasure lock;
+a sign-in holds the same sign-in lock from its callback to its session, so the two never interleave. The retry rechecks
+under the lock: a user created after the erasure began, or an abandoned sign-up that has since signed in or agreed, means
+the member is back and both rows go; no user at all means the erasure finished and the DID stays in
+`app.erased_member`. A failed try is logged with its step and attempt number.
 
 ## Data export
 

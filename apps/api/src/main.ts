@@ -381,7 +381,7 @@ const {
   log,
 });
 
-const erasedMembers = createErasedMembers(pool, { pool: lockPool, log });
+const erasedMembers = createErasedMembers(pool, { pool: lockPool, log }, signInLock.exclusive);
 // Their chat goes through the chat lifecycle (domains/chat/lifecycle.ts), set up with the homeserver below; the caches
 // are the handle verifier's and the DID resolver's below.
 const eraseUser = createUserErasure(authDatabase, (member, deadline) =>
@@ -417,7 +417,7 @@ const auth = createAuth({
   facts,
   // A member who deletes their account (domains/account/erasure.ts), and the hourly retry of one that stopped part-way.
   erase: (userId) => eraseUser(userId),
-  returned: (did) => erasedMembers.returned(did),
+  returned: (did, signedUp) => erasedMembers.returned(did, signedUp),
   // Only where chat is configured (chatAccountMaker below), so a stack without chat keeps no chat rows.
   drawChatAccount: async (did) => chatAccountMaker?.draw(did),
   clientMetadataFetch: guardedFetch(guard, agentClientMetadata, {

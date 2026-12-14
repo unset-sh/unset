@@ -107,7 +107,7 @@ export type AuthOptions = {
    */
   readonly erase: (userId: string) => Promise<void>;
   /** Forgets that the DID's account was erased, at each sign-in (app.erased_member); a failure fails the sign-in. */
-  readonly returned: (did: Did) => Promise<void>;
+  readonly returned: (did: Did, signedUp: boolean) => Promise<void>;
   /**
    * Draws a new member's pending chat account after Better Auth inserts their atproto account; absent where chat is not
    * configured, so no chat row exists there (domains/chat/account.ts createChatAccountMaker `draw`).
