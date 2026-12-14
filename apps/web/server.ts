@@ -59,6 +59,7 @@ const valkey =
     ? undefined
     : createValkeyBuckets({
         url: config.VALKEY_URL,
+        username: config.VALKEY_USER,
         password: config.VALKEY_PASSWORD.reveal(),
         ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
         timeoutMs: config.VALKEY_TIMEOUT_MS,

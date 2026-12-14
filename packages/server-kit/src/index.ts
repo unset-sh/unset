@@ -16,6 +16,7 @@ export {
   secretFile,
   str,
   url,
+  valkeyUser,
   withRule,
 } from "./schema.ts";
 export { Secret } from "./secret.ts";
