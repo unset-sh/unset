@@ -134,11 +134,18 @@ record holds except types, links to records and blobs, CIDs and dates, and the w
 words, with or without `http(s)://`.
 
 - **Known-abuse addresses** (`lists.ts`): an address that matches the list exactly, whatever its scheme (or none), host
-  case, leading `www.` or fragment, keeps the card from being written. The save refuses it as `content_refused` with no
-  field, so the member is not told why, and unset reports the author's account to its moderators. A list may give an
+  case, trailing dots on the host, leading `www.` or fragment, keeps the card from being written. The save refuses it
+  as `content_refused` with no field, so the member is not told why, and unset reports the author's account to its moderators. A list may give an
   address as the SHA-256 of its key (host, path and query), so the file need not hold the address itself.
-- **Known-abuse terms and the classifier**: once a card is saved, a listed term or a classifier label scored at or
-  above the threshold sends it to review in Ozone as unset itself, through the automatic reports of
+- **Known-abuse terms and the classifier**: a term matches as a whole word after terms and text are folded alike:
+  width (NFKC), invisible characters (default-ignorable code points, read both as nothing and as a word break),
+  accents (U+0300 to U+036F; other scripts' marks stay), Cyrillic and Greek letters that look like Latin ones and Latin
+  letters with a stroke (`confusables.ts`, from Unicode's confusables.txt) and case. Folding is one-way, so a Cyrillic
+  or Greek term made only of look-alikes, such as `сор`, folds to Latin (`cop`) and also matches the Latin word, in
+  either case. Stripping that accent block also folds Cyrillic `й` and `ё` and Vietnamese tone marks.
+  Tracking parameters are not removed from addresses: address matching is exact by design. Once a card is saved, a
+  listed term or a classifier label scored at or above the threshold sends it to review in Ozone as unset itself,
+  through the automatic reports of
   `domains/moderation` (marked automated). A list hit reports as child sexual abuse material, a child-safety label as
   child safety, anything else as other. Nothing is removed automatically; moderators decide. A record in a repo is reported by its strong ref. Ozone cannot name a space record, so one in a space is
   reported by its author's account and where it is, without its words.
