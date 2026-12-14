@@ -36,5 +36,6 @@ export {
   requestIdOf,
   withRequestId,
 } from "./request-id.ts";
+export { problem, PROBLEM_CONTENT_TYPE, PROBLEM_TITLES, type ProblemBody, type ProblemStatus } from "./problem.ts";
 export { onProcessEvents, type ProcessLog, type ProcessOptions, type Stop } from "./process.ts";
 export { scrub } from "./scrub.ts";

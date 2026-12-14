@@ -3,6 +3,7 @@
 // identifying is logged. See docs/design.md.
 import { createPrivateKey } from "node:crypto";
 import { type EnvelopeBody, signEnvelope } from "@unset-sh/chat-envelope";
+import { requestIdHeaders } from "@unset-sh/server-kit";
 import type { ChatServer, Minted } from "./domain/browser.ts";
 import type { Lookup, Lookups, SafetyOutcome } from "./routes.ts";
 
@@ -48,7 +49,7 @@ function poster(options: Caller, timeoutMs = TIMEOUT_MS) {
     try {
       return await send(new URL(path, options.origin), {
         method: "POST",
-        headers: { "content-type": "application/json", ...headers },
+        headers: { "content-type": "application/json", ...requestIdHeaders(), ...headers },
         body: JSON.stringify(body),
         redirect: "error",
         signal: AbortSignal.timeout(timeoutMs),

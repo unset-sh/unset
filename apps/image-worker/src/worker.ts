@@ -4,7 +4,7 @@
 import type { Converted } from "./convert.ts";
 import { LONGEST_SIDE, MAX_UPLOAD_BYTES } from "./convert.ts";
 import type { Job } from "./job.ts";
-import { requestIdOf } from "@unset-sh/server-kit";
+import { problem, PROBLEM_CONTENT_TYPE, type ProblemStatus, requestIdOf } from "@unset-sh/server-kit";
 
 /** How long one conversion may take before its process is killed. */
 const JOB_MS = 20_000;
@@ -37,8 +37,8 @@ export const runJob: RunJob = (job) =>
     void child.exited.then(() => resolve({ ok: false, code: "failed" }));
   });
 
-const problem = (status: number, code: string) =>
-  Response.json({ status, code }, { status, headers: { "content-type": "application/problem+json" } });
+const refuse = (status: ProblemStatus, code: string) =>
+  Response.json(problem(status, code), { status, headers: { "content-type": PROBLEM_CONTENT_TYPE } });
 
 /** One line per conversion asked for: its answer, how long it took and the caller's request id. */
 export type Report = (fields: { readonly status: number; readonly ms: number; readonly reqId: string }) => void;
@@ -48,14 +48,14 @@ export function createWorker(run: RunJob = runJob, report: Report = () => undefi
   let running = 0;
   const convert = async (request: Request): Promise<Response> => {
     const length = Number(request.headers.get("content-length"));
-    if (!Number.isInteger(length) || length <= 0) return problem(411, "length_required");
-    if (length > MAX_UPLOAD_BYTES) return problem(413, "too_large");
+    if (!Number.isInteger(length) || length <= 0) return refuse(411, "length_required");
+    if (length > MAX_UPLOAD_BYTES) return refuse(413, "too_large");
     const side = request.headers.get("longest-side");
     const longestSide = side === null ? LONGEST_SIDE : Number(side);
     if (!/^[0-9]{2,4}$/.test(side ?? "2560") || longestSide < MIN_SIDE || longestSide > LONGEST_SIDE) {
-      return problem(400, "bad_side");
+      return refuse(400, "bad_side");
     }
-    if (running >= MAX_JOBS) return problem(503, "busy");
+    if (running >= MAX_JOBS) return refuse(503, "busy");
     running += 1;
     try {
       const bytes = new Uint8Array(await request.arrayBuffer());
@@ -71,7 +71,7 @@ export function createWorker(run: RunJob = runJob, report: Report = () => undefi
           },
         });
       }
-      return result.code === "failed" ? problem(500, "failed") : problem(422, result.code);
+      return result.code === "failed" ? refuse(500, "failed") : refuse(422, result.code);
     } finally {
       running -= 1;
     }
@@ -92,6 +92,6 @@ export function createWorker(run: RunJob = runJob, report: Report = () => undefi
         },
       },
     },
-    fetch: () => problem(404, "not_found"),
+    fetch: () => refuse(404, "not_found"),
   };
 }

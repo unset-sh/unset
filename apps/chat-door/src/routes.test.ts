@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { signEnvelope } from "@unset-sh/chat-envelope";
+import { problem } from "@unset-sh/server-kit";
 import { createCountDoor } from "./count.ts";
 import type { BrowserRow, Browsers, ChatServer } from "./domain/browser.ts";
 import type { Passkeys, StoredPasskey } from "./domain/passkey.ts";
@@ -400,7 +401,7 @@ describe("POST /sign-in/redeem", () => {
     expect(statuses.slice(0, 10).every((status) => status !== 429)).toBe(true);
     expect(statuses[10]).toBe(429);
     const calls = world.calls.length;
-    expect((await redeemed()).body).toEqual({ code: "rate_limited" });
+    expect((await redeemed()).body).toMatchObject({ code: "rate_limited" });
     expect(world.calls).toHaveLength(calls);
     // Callers with no cookie at all share one bucket, so they cannot spend another browser's.
     for (let i = 0; i < 10; i++) await post("/sign-in/redeem", { ticket: await ticket() });
@@ -422,7 +423,7 @@ describe("POST /sign-in/redeem", () => {
     ];
     for (const refused of refusals) {
       expect(refused.status).toBe(401);
-      expect(await refused.json()).toEqual({ code: "ticket_refused" });
+      expect(await refused.json()).toMatchObject({ code: "ticket_refused" });
     }
     expect(world.calls).toEqual([]);
   });
@@ -502,7 +503,7 @@ describe("chat passkeys", () => {
     expect(world.asked).toEqual([`passkeys ${DID} true`]);
     const gated = await ticket({ gate: "door" });
     const bare = await post("/sign-in/redeem", { ticket: gated }, { [STATE_COOKIE]: STATE });
-    expect([bare.status, await bare.json()]).toEqual([401, { code: "passkey_refused" }]);
+    expect([bare.status, await bare.json()]).toEqual([401, problem(401, "passkey_refused")]);
     // The member's passkeys, read without spending the ticket: the prompt offers only these.
     const listed = await post("/sign-in/passkeys", { ticket: gated });
     expect([listed.status, await listed.json()]).toEqual([200, { credentials: [key.id], web: null }]);
@@ -580,17 +581,17 @@ describe("chat passkeys", () => {
       { ticket: await ticket({ gate: "door" }) },
       { ...stranger, [STATE_COOKIE]: STATE },
     );
-    expect([unknown.status, await unknown.json()]).toEqual([401, { code: "passkey_refused" }]);
+    expect([unknown.status, await unknown.json()]).toEqual([401, problem(401, "passkey_refused")]);
   });
 
   test("a registration needs the sign-in's challenge, once; forget tells the API before the passkeys go", async () => {
     const { key, browser, deviceId } = await withPasskey();
     const again = key.create(PAGE, Buffer.alloc(32).toString("base64url"), SALT);
     const late = await post("/passkeys", { deviceId, response: again.response, wrappedKey: null }, browser);
-    expect([late.status, await late.json()]).toEqual([403, { code: "sign_in_again" }]);
+    expect([late.status, await late.json()]).toEqual([403, problem(403, "sign_in_again")]);
     // An old row's cookie, its sign-in's challenge spent, cannot forget them either.
     const old = await post("/passkeys/forget", { deviceId }, browser);
-    expect([old.status, await old.json()]).toEqual([403, { code: "sign_in_again" }]);
+    expect([old.status, await old.json()]).toEqual([403, problem(403, "sign_in_again")]);
     expect(world.kept.size).toBe(1);
     // A browser fresh from its sign-in can, as the page does after a setup.
     const fresh = await redeemed();
@@ -617,11 +618,11 @@ describe("chat passkeys", () => {
     const opened = await post("/passkeys/retired/open", { deviceId, assertion }, browser);
     expect([opened.status, await opened.json()]).toEqual([200, { wrappedKeys: [WRAPPED] }]);
     const again = await post("/passkeys/retired/open", { deviceId, assertion }, browser);
-    expect([again.status, await again.json()]).toEqual([403, { code: "expired" }]);
+    expect([again.status, await again.json()]).toEqual([403, problem(403, "expired")]);
     const stale = key.get(PAGE, Buffer.alloc(32, 1).toString("base64url"), SALT).response;
     await post("/passkeys/retired", { deviceId }, browser);
     const refused = await post("/passkeys/retired/open", { deviceId, assertion: stale }, browser);
-    expect([refused.status, await refused.json()]).toEqual([400, { code: "passkey_refused" }]);
+    expect([refused.status, await refused.json()]).toEqual([400, problem(400, "passkey_refused")]);
   });
 });
 
@@ -662,7 +663,7 @@ describe("the routes behind the browser cookie", () => {
     });
     const refused = await post("/setup/claim", { deviceId: second.deviceId }, second.browser);
     expect(refused.status).toBe(409);
-    expect(await refused.json()).toEqual({ code: "setup_elsewhere" });
+    expect(await refused.json()).toMatchObject({ code: "setup_elsewhere" });
     await post("/setup/release", { deviceId: first.deviceId }, first.browser);
     expect((await post("/setup/claim", { deviceId: second.deviceId }, second.browser)).status).toBe(200);
   });
@@ -813,7 +814,7 @@ describe("the routes behind the browser cookie", () => {
     const asked = world.asked.length;
     const limited = await post("/chat-id", { deviceId, did: OTHER }, browser);
     expect(limited.status).toBe(429);
-    expect(await limited.json()).toEqual({ code: "rate_limited" });
+    expect(await limited.json()).toMatchObject({ code: "rate_limited" });
     expect((await post("/chat-name", { deviceId, chatId: `@${LOCAL}:unset.cc` }, browser)).status).toBe(429);
     expect(world.asked).toHaveLength(asked);
     // Another browser's cookie has its own bucket (401 here: it holds no device).
@@ -845,7 +846,7 @@ describe("the routes behind the browser cookie", () => {
     const { browser, deviceId } = await signedIn();
     const refused = await post("/chat-id", { deviceId, did: FOLLOWS_NOT }, browser);
     expect(refused.status).toBe(403);
-    expect(await refused.json()).toEqual({ code: "new_member_limit" });
+    expect(await refused.json()).toMatchObject({ code: "new_member_limit" });
   });
 
   test("a sent file's deletion goes to the API as this browser's member; an id of another form is never asked", async () => {
@@ -1049,7 +1050,7 @@ describe("POST /count on the count listener", () => {
     for (const body of [{}, { did: DID }]) {
       const refused = await ask(body);
       expect(refused.status).toBe(401);
-      expect(await refused.json()).toEqual({ code: "refused" });
+      expect(await refused.json()).toMatchObject({ code: "refused" });
     }
     for (const envelope of [
       ticket(),
@@ -1067,7 +1068,7 @@ describe("POST /count on the count listener", () => {
     ]) {
       const refused = await postCount("/count", envelope, door);
       expect(refused.status).toBe(401);
-      expect(await refused.json()).toEqual({ code: "refused" });
+      expect(await refused.json()).toMatchObject({ code: "refused" });
     }
     expect(await (await postCount("/count", countFor(), door)).json()).toEqual({ unread: null });
   });
@@ -1125,7 +1126,7 @@ describe("POST /sessions/end on the count listener", () => {
     ];
     for (const refused of refusals) {
       expect(refused.status).toBe(401);
-      expect(await refused.json()).toEqual({ code: "refused" });
+      expect(await refused.json()).toMatchObject({ code: "refused" });
     }
     expect(world.rows).toHaveLength(1);
   });
@@ -1206,7 +1207,7 @@ describe("a member's chat passkeys for the API, on the count listener", () => {
     const door = countDoor();
     const forget = (id: string) => command({ cmd: "forget_passkey", localpart: LOCAL, id });
     const theirs = await postCount("/accounts/passkeys/forget", await forget(THEIRS), door);
-    expect([theirs.status, await theirs.json()]).toEqual([404, { code: "not_found" }]);
+    expect([theirs.status, await theirs.json()]).toEqual([404, problem(404, "not_found")]);
     expect(world.kept.has(THEIRS)).toBe(true);
     const envelope = await forget(MINE);
     const first = await postCount("/accounts/passkeys/forget", envelope, door);
@@ -1312,5 +1313,69 @@ describe("what the public listener serves", () => {
       new RegExp(`^${WEB}/chat/sign-in\\?state=[A-Za-z0-9_-]{43}&step-up&force-reset$`),
     );
     expect((await app.handle(new Request(`${ORIGIN}/sign-in?return=/setup&reset&force-reset`))).status).toBe(400);
+  });
+});
+
+describe("refusals and request ids", () => {
+  const REQ_ID = "0f8e2b9c-4d1a-4e6f-9a3b-7c5d1e2f3a4b";
+  const refusal = async (response: Response) => [
+    response.status,
+    response.headers.get("content-type"),
+    await response.json(),
+  ];
+
+  test("every refusal, from a hook, a route or no route, is a problem document that keeps its code", async () => {
+    const post = (path: string, headers: Record<string, string>) =>
+      app.handle(new Request(`${ORIGIN}${path}`, { method: "POST", headers, body: "{}" }));
+    expect(await refusal(await post("/log-out", { origin: ORIGIN, "transfer-encoding": "chunked" }))).toEqual([
+      411,
+      "application/problem+json",
+      { type: "about:blank", title: "Length Required", status: 411, code: "length_required" },
+    ]);
+    expect(await refusal(await post("/log-out", { origin: ORIGIN, "content-type": "application/json" }))).toEqual([
+      400,
+      "application/problem+json",
+      problem(400, "malformed"),
+    ]);
+    expect(await refusal(await app.handle(new Request(`${ORIGIN}/nothing-here`)))).toEqual([
+      404,
+      "application/problem+json",
+      problem(404, "not_found"),
+    ]);
+    const count = new Request("http://door/count", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ envelope: "not-an-envelope" }),
+    });
+    expect(await refusal(await countDoor().handle(count))).toEqual([
+      401,
+      "application/problem+json",
+      problem(401, "refused"),
+    ]);
+  });
+
+  test("a request's log lines carry the request id it came with", async () => {
+    const lines: Record<string, unknown>[] = [];
+    const log = createLogger({
+      service: "chat-door",
+      commit: "0".repeat(40),
+      env: "test",
+      write: (line) => lines.push(JSON.parse(line) as Record<string, unknown>),
+    });
+    const door = createDoor({
+      origin: ORIGIN,
+      webOrigin: WEB,
+      serverName: "unset.cc",
+      notifyUrl: "http://10.250.38.19:8090/_matrix/push/v1/notify",
+      page: { html: "<!doctype html><title>chat</title>", files: new Map() },
+      apiKeys: new Map([["api", api.publicKey]]),
+      ...world.ports,
+      rp: { origin: ORIGIN, rpId: "unset.cc" },
+      random: (bytes) => new Uint8Array(bytes),
+      now: () => new Date(NOW),
+      log,
+    });
+    await door.handle(new Request(`${ORIGIN}/nothing-here`, { headers: { "x-request-id": REQ_ID } }));
+    expect(lines.find((line) => line.event === "http.request")).toMatchObject({ status: 404, reqId: REQ_ID });
   });
 });

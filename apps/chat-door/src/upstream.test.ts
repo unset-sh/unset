@@ -1,6 +1,7 @@
 // The door's envelopes are the ones the homeserver and the API accept: kid door, their audience, exactly their fields.
 import { expect, test } from "bun:test";
 import { verifyEnvelope } from "@unset-sh/chat-envelope";
+import { withRequestId } from "@unset-sh/server-kit";
 import { createLookups, createSignIn } from "./upstream.ts";
 
 const door = (await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"])) as CryptoKeyPair;
@@ -230,4 +231,13 @@ test("the key copy asks name the viewer and what to do; the file rides beside th
     expect(Object.keys(body).sort()).toEqual(["aud", "cmd", "exp", "jti", "kid", "op", "sessionRef", "viewer"]);
     expect(body).toMatchObject({ cmd: "space_copy", viewer: viewer.did, sessionRef: viewer.sessionRef, op });
   }
+});
+
+test("an API call made while serving a request carries that request's id", async () => {
+  const id = "0f8e2b9c-4d1a-4e6f-9a3b-7c5d1e2f3a4b";
+  const { sent, fetcher } = recorder(() => Response.json({ localpart: USER }));
+  const lookups = createLookups({ origin: "http://backend:8080", key: door.privateKey, fetcher });
+  const viewer = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", sessionRef: "R".repeat(43) };
+  await withRequestId(id, () => lookups.contact(viewer, "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb"));
+  expect(sent[0]?.headers.get("x-request-id")).toBe(id);
 });

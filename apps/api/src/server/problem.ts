@@ -1,35 +1,9 @@
 // The one error shape every route answers: an RFC 9457 `application/problem+json` document with `type` about:blank,
 // the status's standard phrase as `title`, and a `code` web branches on. It carries no `detail` or message text.
+import { PROBLEM_TITLES as TITLES, problem, type ProblemBody, type ProblemStatus } from "@unset-sh/server-kit";
 import { t } from "elysia";
 
-export const PROBLEM_CONTENT_TYPE = "application/problem+json";
-
-/** The statuses backend refuses with, and their phrases (RFC 9110 §15). */
-const TITLES = {
-  400: "Bad Request",
-  401: "Unauthorized",
-  403: "Forbidden",
-  404: "Not Found",
-  409: "Conflict",
-  413: "Content Too Large",
-  422: "Unprocessable Content",
-  429: "Too Many Requests",
-  500: "Internal Server Error",
-  502: "Bad Gateway",
-  503: "Service Unavailable",
-} as const;
-
-export type ProblemStatus = keyof typeof TITLES;
-type Title<S extends ProblemStatus> = (typeof TITLES)[S];
-
-/** Distributes over a union of statuses, so each status keeps its own title. */
-export type ProblemBody<S extends ProblemStatus, C extends string> = S extends ProblemStatus
-  ? { readonly type: "about:blank"; readonly title: Title<S>; readonly status: S; readonly code: C }
-  : never;
-
-/** The problem document for `status` and `code`. */
-export const problem = <const S extends ProblemStatus, const C extends string>(status: S, code: C): ProblemBody<S, C> =>
-  ({ type: "about:blank", title: TITLES[status], status, code }) as ProblemBody<S, C>;
+export { PROBLEM_CONTENT_TYPE, problem, type ProblemBody, type ProblemStatus } from "@unset-sh/server-kit";
 
 /** The schema of the problem a route answers with `status`, naming every `code` it can carry. */
 export const Problem = <const S extends ProblemStatus, const C extends readonly [string, ...string[]]>(
