@@ -53,9 +53,42 @@ describe("the index", () => {
     const identity = { id: 2, type: "identity" as const, did: DID, handle: "t.example", status: "active" };
     await store.apply({ ...identity, active: true });
     await store.apply({ ...identity, active: false, status: "deactivated" });
-    expect(await db.backend`SELECT active, status FROM appview.account`).toEqual([
+    expect(await db.backend`SELECT active, status FROM appview.account WHERE did = ${DID}`).toEqual([
       { active: false, status: "deactivated" },
     ]);
+  });
+
+  test("a record of an erased member is not stored, and storing resumes once they sign in again", async () => {
+    const ERASED = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee";
+    const store = createStore(db.indexer);
+    const theirs = (rev: string): TapEvent => ({ ...card(rev, "back"), did: ERASED });
+    const count = async () =>
+      ((await db.backend`SELECT count(*)::int AS n FROM appview.record WHERE did = ${ERASED}`) as { n: number }[])[0]
+        ?.n;
+    const accounts = async () =>
+      ((await db.backend`SELECT count(*)::int AS n FROM appview.account WHERE did = ${ERASED}`) as { n: number }[])[0]
+        ?.n;
+    await db.owner`INSERT INTO app.erased_member (did) VALUES (${ERASED})`;
+    await store.apply(theirs("3n3ntgxp46p2d"));
+    await store.apply({ id: 5, type: "identity", did: ERASED, handle: "e.example", active: true, status: "active" });
+    expect(await count()).toBe(0);
+    expect(await accounts()).toBe(0);
+    await db.owner`DELETE FROM app.erased_member WHERE did = ${ERASED}`;
+    await store.apply(theirs("3n3ntgxp46p2e"));
+    expect(await count()).toBe(1);
+  });
+
+  test("an account its host deleted loses its records; a deactivated one keeps them", async () => {
+    const GONE = "did:plc:gggggggggggggggggggggggg";
+    const store = createStore(db.indexer);
+    await store.apply({ ...card("3n3ntgxp46p2d", "x"), did: GONE });
+    const identity = { id: 4, type: "identity" as const, did: GONE, handle: "g.example", active: false };
+    const count = async () =>
+      ((await db.backend`SELECT count(*)::int AS n FROM appview.record WHERE did = ${GONE}`) as { n: number }[])[0]?.n;
+    await store.apply({ ...identity, status: "deactivated" });
+    expect(await count()).toBe(1);
+    await store.apply({ ...identity, status: "deleted" });
+    expect(await count()).toBe(0);
   });
 
   test("a main page joins the change queue only when its visibility changes", async () => {

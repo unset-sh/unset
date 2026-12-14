@@ -136,6 +136,23 @@ export const MembersBody = closed({
   ),
 });
 
+export const ActivityQuery = t.Object({ cursor: t.Optional(t.String({ minLength: 1, maxLength: 2200 })) });
+
+/** A community's Activity, newest first: who joined and, to whoever admits people, who asks to join. */
+export const ActivityBody = closed({
+  data: t.Array(
+    closed({
+      kind: t.Union([t.Literal("joined"), t.Literal("asked")]),
+      did: t.String(),
+      handle: t.Optional(t.String()),
+      at: t.String(),
+      message: t.Optional(t.String()),
+    }),
+    { maxItems: 50 },
+  ),
+  cursor: t.Optional(t.String()),
+});
+
 /** A community tab's cards, in page order, each with its layout there. Text is the document source, not HTML. */
 export const TabBody = closed({
   cards: t.Array(cardSchema({ layout: t.Optional(Layout) }, { keepEmpty: false }), { maxItems: 100 }),

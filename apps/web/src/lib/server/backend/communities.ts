@@ -138,6 +138,7 @@ type CommunityPort = Pick<
   | "communityHandleDomain"
   | "answerJoinRequest"
   | "communityMembers"
+  | "communityActivity"
   | "communityTab"
   | "communityTabCards"
   | "communityTabPictures"
@@ -245,6 +246,18 @@ export function createCommunities(client: BackendClient): CommunityPort {
         const result = await api.communities({ actor }).members.get(as(token, deadline));
         if (result.error) return mapped(result.error, MEMBER);
         return { ok: true, members: result.data.data };
+      }),
+    communityActivity: (token, actor, cursor, deadline) =>
+      call(async () => {
+        const result = await api
+          .communities({ actor })
+          .activity.get({ ...as(token, deadline), query: cursor === undefined ? {} : { cursor } });
+        if (result.error) return mapped(result.error, MEMBER);
+        return {
+          ok: true,
+          entries: result.data.data,
+          ...(result.data.cursor === undefined ? {} : { cursor: result.data.cursor }),
+        };
       }),
     communityTabCards: (token, actor, tab, deadline) =>
       call(async () => {

@@ -2,8 +2,8 @@
 // drawn, so a save sends only the senders changed here and a tab left open cannot put back another tab's choice.
 import type { NotificationSourceChange } from "#lib/server/accounts/index.ts";
 
-const SOURCE = /^(people|plugin:[a-z][a-z0-9-]{1,39})$/;
-const MAX_SOURCES = 100;
+const SOURCE = /^(people|communities|community:did:plc:[a-z2-7]{24}|plugin:[a-z][a-z0-9-]{1,39})$/;
+const MAX_SOURCES = 250;
 
 /** What a sender's boxes were when drawn: show then badge, as two digits. */
 export const wasOf = (choice: { readonly show: boolean; readonly badge: boolean }): string =>

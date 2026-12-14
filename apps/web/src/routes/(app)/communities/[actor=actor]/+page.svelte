@@ -40,7 +40,13 @@
   const tabs = $derived([
     { tab: "public", label: "Public", href: page.url.pathname },
     { tab: "members", label: "Members", href: `${page.url.pathname}?tab=members` },
-  ] as const);
+    ...(standing?.status === "member" || data.tab === "activity"
+      ? [{ tab: "activity", label: "Activity", href: `${page.url.pathname}?tab=activity` } as const]
+      : []),
+  ]);
+  const cardTab = $derived(data.tab === "members" ? "members" : "public");
+  const when = (at: string) =>
+    new Date(at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
   const here = $derived(tabs.find((each) => each.tab === data.tab)?.href ?? page.url.pathname);
   /** Keeps the tab across a form post or edit, so a no-JS answer lands where it was asked. */
   const withQuery = (key: string) => `${here}${here.includes("?") ? "&" : "?"}${key}`;
@@ -108,6 +114,14 @@
           label="Community settings"
         />
       {/if}
+      {#if standing?.status === "member"}
+        <IconButton
+          href="{resolve('/(app)/settings/notifications')}#community-{data.community.did}"
+          variant="ghost"
+          icon="notifications"
+          label="Notifications from {name}"
+        />
+      {/if}
       {#if data.bookmark !== null}
         <BookmarkButton subject={pageSubject(data.community.did)} saved={data.bookmark} {name} />
       {/if}
@@ -146,15 +160,47 @@
         {/each}
       </nav>
     </div>
-    {#if data.editProblem !== null && editing === null && !data.signInAgain}
+    {#if data.tab === "activity"}
+      {#if data.activityProblem}
+        <LoadProblem title="This community's activity couldn't be loaded" />
+      {:else if data.activity === null}
+        <p class="text-muted-foreground">Only members of {name} can see its activity.</p>
+      {:else if data.activity.entries.length === 0}
+        <p class="text-muted-foreground">Nothing has happened here yet.</p>
+      {:else}
+        <ol class="m-0 flex list-none flex-col gap-3 p-0">
+          {#each data.activity.entries as entry (`${entry.kind} ${entry.did} ${entry.at}`)}
+            {@const who = entry.handle ?? entry.did}
+            <li class="flex flex-col gap-1 border-b pb-3 last:border-b-0">
+              <span>
+                <a class="underline" href={resolve("/(app)/@[actor=actor]", { actor: who })}>@{who}</a>
+                {entry.kind === "joined" ? "joined" : "asked to join"}
+                <span class="text-sm text-muted-foreground">· <time datetime={entry.at}>{when(entry.at)}</time></span>
+              </span>
+              {#if entry.message !== undefined}
+                <span class="text-sm whitespace-pre-line text-muted-foreground">{entry.message}</span>
+              {/if}
+            </li>
+          {/each}
+        </ol>
+        {#if data.activity.cursor !== null}
+          <Button
+            href="{page.url.pathname}?tab=activity&cursor={encodeURIComponent(data.activity.cursor)}"
+            variant="outline"
+            size="sm"
+            class="self-start">Older</Button
+          >
+        {/if}
+      {/if}
+    {:else if data.editProblem !== null && editing === null && !data.signInAgain}
       <LoadProblem title="This page's cards couldn't be loaded for editing" />
     {/if}
     {#if editing !== null}
       <noscript><p class="text-sm">Editing this page needs JavaScript. Turn it on to change these cards.</p></noscript>
       <PageEditor
-        data={{ cards: editing, asPublic: false, profile: data.community, pageLevel: data.tab }}
+        data={{ cards: editing, asPublic: false, profile: data.community, pageLevel: cardTab }}
         form={form !== null && "save" in form ? form : null}
-        target={communityTarget(data.community.did, `${editHref}&/save`, data.community.handle, data.tab)}
+        target={communityTarget(data.community.did, `${editHref}&/save`, data.community.handle, cardTab)}
       >
         {#snippet header()}
           <p class="text-sm text-muted-foreground">

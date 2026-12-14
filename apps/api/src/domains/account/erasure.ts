@@ -14,6 +14,24 @@ export type ErasedMember = {
   readonly sessionIds: readonly string[];
 };
 
+/**
+ * Erasures not yet confirmed finished. One is recorded before its first step and stays until the hourly retry finds the
+ * member's user gone, or the account signs in again; a retry and a sign-in for one DID never run at once.
+ */
+export type ErasedMembers = {
+  /** Records that `did`'s erasure began; one already recorded keeps when it began. */
+  begin(did: Did): Promise<void>;
+  /** DIDs whose retry is due at `at`, the longest waiting first, at most `limit`. */
+  due(at: Date, limit: number): Promise<readonly Did[]>;
+  /**
+   * Runs `work` with when the erasure began, unless it is no longer due: "done" forgets it, "failed" (or a throw) waits
+   * longer before the next try. Answers the outcome, or "skipped".
+   */
+  retry(did: Did, at: Date, work: (since: Date) => Promise<"done" | "failed">): Promise<"done" | "failed" | "skipped">;
+  /** Forgets that `did` was erased: it signed in again. */
+  returned(did: Did): Promise<void>;
+};
+
 /** The rows the API's own role keeps about a member, all deleted in one transaction (adapters/postgres). */
 export type MemberRows = { forget(member: ErasedMember): Promise<void> };
 
@@ -32,6 +50,8 @@ export type ErasurePorts = {
    */
   readonly forgetPlugins?: (did: Did) => Promise<void>;
   readonly rows: MemberRows;
+  /** Records the erasure before anything else, so the retry finds it whichever step stops it. */
+  readonly erased: Pick<ErasedMembers, "begin">;
   /** Revokes the AT Protocol grant and deletes its token set (adapters/atproto/oauth/grant.ts `end`). */
   readonly endGrant: (did: Did, deadline: AbortSignal) => Promise<void>;
   /**
@@ -40,10 +60,15 @@ export type ErasurePorts = {
    */
   readonly endGroupGrants: (did: Did) => Promise<void>;
   readonly facts: Pick<AuthzFacts, "forgetMember">;
+  /**
+   * Drops this process's cached DID document and handle verdict for the member once the erasure is done; other
+   * processes' copies expire within DID_DOC_CACHE_TTL_S and HANDLE_VERIFY_TTL_S.
+   */
+  readonly forgetCaches?: (did: Did) => void;
 };
 
 /** The step that did not finish. Nothing after it ran; everything before it is done and safe to repeat. */
-export type ErasureStep = "chat" | "groups" | "plugins" | "rows" | "grant" | "facts";
+export type ErasureStep = "start" | "chat" | "groups" | "plugins" | "rows" | "grant" | "facts";
 
 export class ErasureIncomplete extends Error {
   override readonly name = "ErasureIncomplete";
@@ -64,6 +89,7 @@ async function step(name: ErasureStep, run: () => Promise<void>): Promise<void> 
 
 /** Erases `member`, or throws ErasureIncomplete naming the step that failed. */
 export async function eraseMember(ports: ErasurePorts, member: ErasedMember, deadline: AbortSignal): Promise<void> {
+  await step("start", () => ports.erased.begin(member.did));
   const chatAndRows = async () => {
     await step("chat", async () => {
       // A live Matrix account would outlive its row, so it is erased first and a failure stops here. A row already marked
@@ -87,4 +113,5 @@ export async function eraseMember(ports: ErasurePorts, member: ErasedMember, dea
   // pass is final.
   await chatAndRows();
   await step("facts", () => ports.facts.forgetMember(member.did));
+  ports.forgetCaches?.(member.did);
 }

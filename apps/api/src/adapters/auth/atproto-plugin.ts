@@ -117,7 +117,11 @@ const nonceOnly: StandardSchemaV1<{ nonce: string }> = {
   },
 };
 
-export function atproto(grant: Grant, facts: Pick<AuthzFacts, "recordProfileOwner" | "recordAccountOwner">) {
+export function atproto(
+  grant: Grant,
+  facts: Pick<AuthzFacts, "recordProfileOwner" | "recordAccountOwner">,
+  returned: (did: Did) => Promise<void>,
+) {
   return {
     id: "atproto",
     endpoints: {
@@ -164,10 +168,11 @@ export function atproto(grant: Grant, facts: Pick<AuthzFacts, "recordProfileOwne
                 }
               }
               // The member owns their profile and account in the authorization engine before any session exists,
-              // so a session never meets either one it cannot reach. Not recorded: no session; the next
-              // sign-in records them.
+              // so a session never meets either one it cannot reach, and an erasure on record is forgotten, so people
+              // search lists them again and the retry leaves them. Not recorded: no session; the next sign-in records
+              // them. Signing in on a user whose erasure stopped part-way keeps that user and cancels the erasure.
               try {
-                await Promise.all([facts.recordProfileOwner(did), facts.recordAccountOwner(did)]);
+                await Promise.all([facts.recordProfileOwner(did), facts.recordAccountOwner(did), returned(did)]);
               } catch {
                 // The grant is already stored. End it after this scope when no other session rides on it.
                 return { ok: false, reason: "failed", stray: did };

@@ -35,6 +35,7 @@
     ["unread", "Unread"],
     ["requests", "Requests"],
     ["people", "People"],
+    ["communities", "Communities"],
     ["plugins", "Plugins"],
     ["security", "Security"],
   ] as const;
@@ -211,9 +212,11 @@
       <p class="mt-2 text-sm text-muted-foreground">
         {filter === "plugins"
           ? "Notices from plugins you installed show up here."
-          : filter === "security"
-            ? "Sign-ins from new browsers and changes to your Messages keys show up here."
-            : "New followers and answers to your requests show up here."}
+          : filter === "communities"
+            ? "Requests to join communities you run, and being let into one, show up here."
+            : filter === "security"
+              ? "Sign-ins from new browsers and changes to your Messages keys show up here."
+              : "New followers and answers to your requests show up here."}
       </p>
       <Button href={resolve(`/(app)/notifications?${queryOf({}, false)}`)} variant="outline" size="sm" class="mt-4"
         >Show all notifications</Button
@@ -381,9 +384,18 @@
         size="sm">{entry.action}</Button
       >
     {:else if entry.community !== undefined}
-      <Button href={resolve("/(app)/communities/[actor=actor]", { actor: entry.community })} size="sm"
-        >{entry.action}</Button
-      >
+      <span class="flex flex-wrap items-center gap-2">
+        <Button
+          href="{resolve('/(app)/communities/[actor=actor]', { actor: entry.community })}{entry.reason ===
+          'community_join_request'
+            ? '?tab=activity'
+            : ''}"
+          size="sm">{entry.action}</Button
+        >
+        <Button href="{resolve('/(app)/settings/notifications')}#communities-title" variant="ghost" size="sm"
+          >Notification choices</Button
+        >
+      </span>
     {:else if entry.href !== "/(app)/notifications"}
       <Button href={resolve(...staticRoute(entry.href))} size="sm">{entry.action}</Button>
     {:else}

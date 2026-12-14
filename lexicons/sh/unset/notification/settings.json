@@ -31,8 +31,8 @@
         "source": {
           "type": "string",
           "maxLength": 64,
-          "knownValues": ["people", "messages"],
-          "description": "The sender: `people` (follows and friendships), `messages`, or `plugin:<name>` for a plugin the account installed, by its manifest name."
+          "knownValues": ["people", "messages", "communities"],
+          "description": "The sender: `people` (follows and friendships), `messages`, `communities` (every community the account is in, unless it has its own entry), `community:<did>` for one community by its group DID, or `plugin:<name>` for a plugin the account installed, by its manifest name."
         },
         "show": {
           "type": "boolean",

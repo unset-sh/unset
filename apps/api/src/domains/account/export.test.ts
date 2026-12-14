@@ -4,23 +4,48 @@ import { exportMember, SPACE_COLLECTIONS, spacesOf, type ExportPorts } from "./e
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 
-test("a space that refuses or fails is marked unavailable, and a missing space or record is empty", async () => {
+test("a space is read where its PDS names it; one that refuses or fails is unavailable, a missing one empty", async () => {
   const asked: string[] = [];
-  const spaces = await spacesOf(async (viewer, space, repo, collection) => {
-    asked.push(`${space} ${collection}`);
-    expect([viewer, repo]).toEqual([DID, DID]);
-    if (space.includes("followers")) return { ok: false, reason: "forbidden" };
-    if (space.includes("friends")) throw new Error("down");
-    return { ok: false, reason: "not_found" };
-  }, DID);
+  const PRIVATE = `at:space/${DID}/sh.unset.space.private/3n3nuu23k2l2d`;
+  const spaces = await spacesOf(
+    async (did, type) => {
+      expect(did).toBe(DID);
+      if (type === "sh.unset.space.private") return PRIVATE;
+      if (type === "sh.unset.space.chosen") return undefined;
+      return `at:space/${DID}/${type}/self`;
+    },
+    async (viewer, space, repo, collection) => {
+      asked.push(`${space} ${collection}`);
+      expect([viewer, repo]).toEqual([DID, DID]);
+      if (space.includes("followers")) return { ok: false, reason: "forbidden" };
+      if (space.includes("friends")) throw new Error("down");
+      if (collection === "sh.unset.bookmark") return { ok: true, records: [{ rkey: "b", value: { n: 1 } }] };
+      return { ok: false, reason: "not_found" };
+    },
+    DID,
+  );
   expect(spaces).toEqual([
-    { space: "sh.unset.space.private", available: true, records: [] },
+    {
+      space: "sh.unset.space.private",
+      available: true,
+      records: [{ collection: "sh.unset.bookmark", rkey: "b", value: { n: 1 } }],
+    },
     { space: "sh.unset.space.followers", available: false },
     { space: "sh.unset.space.friends", available: false },
     { space: "sh.unset.space.chosen", available: true, records: [] },
   ]);
-  expect(asked).toContain(`at:space/${DID}/sh.unset.space.private/self sh.unset.bookmark`);
+  expect(asked).toContain(`${PRIVATE} sh.unset.bookmark`);
+  expect(asked.some((line) => line.includes("chosen"))).toBe(false);
   expect(Object.values(SPACE_COLLECTIONS).flat()).not.toContain("sh.unset.chat.keyBackup");
+});
+
+test("a space whose PDS cannot say where it is, is unavailable", async () => {
+  const spaces = await spacesOf(
+    async () => null,
+    async () => ({ ok: true, records: [] }),
+    DID,
+  );
+  expect(spaces.every((space) => !space.available)).toBe(true);
 });
 
 test("a chat server that does not answer is unavailable; no chat account is null", async () => {
