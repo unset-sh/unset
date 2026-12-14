@@ -32,13 +32,16 @@
     "format": "bun fmt",
     "boundaries": "bun --bun depcruise packages --config .dependency-cruiser.cjs",
     "lint": "bun --bun eslint . --max-warnings 0",
-    "unused": "bun --bun knip"
+    "unused": "bun --bun knip",
+    "mutation": "stryker run scripts/scan/stryker.config.json"
   },
   "overrides": {
-    "cross-spawn": "7.1.2"
+    "cross-spawn": "7.1.2",
+    "qs": "6.16.3"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@stryker-mutator/core": "10.1.1",
     "@types/bun": "catalog:",
     "dependency-cruiser": "18.7.2",
     "eslint": "10.15.0",
