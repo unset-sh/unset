@@ -16,7 +16,7 @@
     "plugin:worker": "bun src/plugin-worker.ts",
     "typecheck": "bun run app-types && tsc -p tsconfig.json",
     "boundaries": "bun --bun depcruise --config .dependency-cruiser.cjs src scripts",
-    "test": "bun test",
+    "test": "bun test --coverage --coverage-reporter=text --coverage-reporter=lcov",
     "check": "bun run typecheck && bun run boundaries && bun run auth:check && bun run db:check && bun run test",
     "migrate": "bun src/adapters/postgres/migrate-cli.ts",
     "app-types": "bun scripts/app-types.ts",

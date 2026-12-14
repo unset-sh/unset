@@ -1,0 +1,425 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "4f7582ee-7016-4492-88d9-f42d9a02c991",
+  "prevIds": [
+    "2f4b73c7-8fd4-4a81-95ed-bfe05c2084fb"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "door",
+        "retired_challenge"
+      ],
+      "writes": [
+        "s|tbl|door.retired_challenge",
+        "n|tbl|door.retired_challenge",
+        "e|tbl|door.retired_challenge",
+        "n|rel|door.retired_challenge",
+        "n|type|door.retired_challenge",
+        "n|rel|door.retired_challenge_pkey"
+      ],
+      "reads": [
+        "n|sch|door"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "door",
+        "retired_passkey"
+      ],
+      "writes": [
+        "s|tbl|door.retired_passkey",
+        "n|tbl|door.retired_passkey",
+        "e|tbl|door.retired_passkey",
+        "n|rel|door.retired_passkey",
+        "n|type|door.retired_passkey",
+        "n|rel|door.retired_passkey_pkey"
+      ],
+      "reads": [
+        "n|sch|door"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "door",
+        "retired_passkey",
+        "retired_passkey_member"
+      ],
+      "writes": [
+        "s|idx|door.retired_passkey_member",
+        "n|idx|door.retired_passkey_member",
+        "e|idx|door.retired_passkey_member",
+        "n|rel|door.retired_passkey_member"
+      ],
+      "reads": [
+        "n|tbl|door.retired_passkey",
+        "n|sch|door",
+        "n|col|door.retired_passkey.localpart",
+        "n|col|door.retired_passkey.credential_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "door",
+        "retired_challenge"
+      ],
+      "writes": [
+        "s|fk|door.retired_challenge.retired_challenge_browser",
+        "n|fk|door.retired_challenge.retired_challenge_browser",
+        "e|fk|door.retired_challenge.retired_challenge_browser",
+        "n|con|door.retired_challenge.retired_challenge_browser"
+      ],
+      "reads": [
+        "n|tbl|door.retired_challenge",
+        "n|sch|door",
+        "n|tbl|door.browser",
+        "n|sch|door",
+        "n|col|door.retired_challenge.browser_id",
+        "n|col|door.browser.id",
+        "e|uniqueness|door.browser.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "name": "retired_challenge",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "name": "retired_passkey",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "retired_challenge",
+        "name": "browser_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "retired_challenge",
+        "name": "challenge",
+        "type": "bytea",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "retired_challenge",
+        "name": "expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "retired_passkey",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "pg_catalog.gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "retired_passkey",
+        "name": "credential_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "retired_passkey",
+        "name": "localpart",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "retired_passkey",
+        "name": "rp",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "retired_passkey",
+        "name": "public_key",
+        "type": "bytea",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "retired_passkey",
+        "name": "sign_count",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "retired_passkey",
+        "name": "wrapped_key",
+        "type": "bytea",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "retired_passkey",
+        "name": "retired_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "retired_passkey",
+        "name": "retired_passkey_member",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "localpart",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "credential_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "retired_challenge",
+        "name": "retired_challenge_browser",
+        "nameExplicit": true,
+        "columns": [
+          "browser_id"
+        ],
+        "schemaTo": "door",
+        "tableTo": "browser",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "retired_challenge",
+        "name": "retired_challenge_pkey",
+        "columns": [
+          "browser_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "retired_passkey",
+        "name": "retired_passkey_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "retired_challenge",
+        "name": "retired_challenge_length",
+        "value": "octet_length(\"challenge\") = 32",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "retired_passkey",
+        "name": "retired_passkey_credential_form",
+        "value": "\"credential_id\" ~ '^[A-Za-z0-9_-]+$' AND length(\"credential_id\") BETWEEN 16 AND 1366",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "retired_passkey",
+        "name": "retired_passkey_localpart_form",
+        "value": "\"localpart\" ~ '^[a-z0-9]{24}$'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "retired_passkey",
+        "name": "retired_passkey_sign_count",
+        "value": "\"sign_count\" >= 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "retired_passkey",
+        "name": "retired_passkey_wrapped_length",
+        "value": "octet_length(\"wrapped_key\") BETWEEN 29 AND 1024",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "retired_passkey",
+        "name": "retired_passkey_rp",
+        "value": "\"rp\" IN ('door', 'web') AND (\"rp\" = 'door') = (\"public_key\" IS NOT NULL)",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

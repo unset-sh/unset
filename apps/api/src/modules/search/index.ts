@@ -22,13 +22,14 @@ import {
   type WebSearchPort,
 } from "./contracts.ts";
 import type { GraphPort } from "../graph/contracts.ts";
+import { parseDid, type Did } from "../../domains/identity/index.ts";
 
 export type SearchDeps = AuthzDeps & {
   readonly searchWeb: WebSearchPort;
   readonly searchCapabilities: SearchCapabilitiesPort;
   readonly searchMedia: SearchMediaPort;
   readonly searchPeople: PeopleSearchPort;
-  readonly graph: Pick<GraphPort, "hidden">;
+  readonly graph: Pick<GraphPort, "hidden" | "safety">;
 };
 
 export function searchRoutes({
@@ -40,6 +41,17 @@ export function searchRoutes({
   graph,
   authorizer,
 }: SearchDeps) {
+  // Blocks that cannot be read count as a block, as a profile read treats them.
+  const blockedBy = async (owner: string, viewer: Did): Promise<boolean> => {
+    const did = parseDid(owner);
+    if (did === null) return true;
+    const read = await graph.safety(did, viewer).catch(() => null);
+    return read?.ok !== true || read.value.blocked;
+  };
+  const unblocked = async <P extends { readonly did: string }>(people: readonly P[], viewer: Did) => {
+    const blocked = await Promise.all(people.map((person) => person.did !== viewer && blockedBy(person.did, viewer)));
+    return people.filter((_, at) => !blocked[at]);
+  };
   return new Elysia({ name: "search" })
     .use(authz({ sessions, authorizer }))
     .get(
@@ -183,10 +195,12 @@ export function searchRoutes({
           description:
             "Up to 24 members whose handle, display name or description holds `q`, handle prefixes first; without `q`, " +
             "everyone. Then by `order`: `updated` (the default), the latest profile edits; `joined`, the newest profiles by " +
-            "the `createdAt` they record, a future or malformed one last. Every active member with an unset profile, whatever their page's audience: only " +
-            "the public name, description and avatar are shown. Drawn from the AppView's index of public records, " +
+            "the `createdAt` they record, a future or malformed one last. Every active member with an unset profile whose main " +
+            "page someone else may see; a page kept to its owner (owner-only, only-me or a level unset does not know) " +
+            "leaves its member out. Only the public name, description and avatar are shown. Drawn from the AppView's index of public records, " +
             "so a profile not indexed yet is missing. `avatar` is the chosen picture's CID. Public: a signed-out " +
-            "visitor may browse it. For a signed-in caller, people they blocked or muted are left out. `cursor` " +
+            "visitor may browse it. For a signed-in caller, people they blocked or muted are left out, and so is anyone " +
+            "who blocked them or whose blocks cannot be read, so a page may hold fewer than 24. `cursor` " +
             "names the next page while there is one (at most 50). `search_unavailable` when the index, or the " +
             "caller's blocks and mutes, cannot be read.",
           tags: ["search"],
@@ -206,7 +220,8 @@ export function searchRoutes({
         const found = await searchPeople(query.q ?? null, excluded, page, query.order ?? "updated").catch(() => null);
         if (found === null) return status(503, problem(503, "search_unavailable"));
         const next = found.more && page < MAX_PEOPLE_PAGE ? { cursor: String(page + 1) } : {};
-        return { data: found.people.map((person) => ({ ...person })), ...next };
+        const people = viewer === null ? found.people : await unblocked(found.people, viewer.did);
+        return { data: people.map((person) => ({ ...person })), ...next };
       },
     );
 }

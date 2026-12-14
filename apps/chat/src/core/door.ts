@@ -192,6 +192,41 @@ export async function forgetPasskeys(fetchFn: Fetch, deviceId: string): Promise<
   return (await post(fetchFn, "/passkeys/forget", { deviceId }))?.body.forgotten === true;
 }
 
+/** The member's retired passkeys and a challenge for them: the door's own, and their unset.sh ones with the salt. */
+export type RetiredPasskeys = {
+  readonly challenge: Uint8Array;
+  readonly door: readonly string[];
+  readonly web: { readonly credentials: readonly string[]; readonly salt: Uint8Array } | null;
+};
+
+/** POST /passkeys/retired: the passkeys a reset retired, which still open old keys; null when none or no answer. */
+export async function retiredPasskeys(fetchFn: Fetch, deviceId: string): Promise<RetiredPasskeys | null> {
+  const body = (await post(fetchFn, "/passkeys/retired", { deviceId }))?.body;
+  const challenge = typeof body?.challenge === "string" ? fromBase64url(body.challenge) : null;
+  if (challenge?.length !== 32 || !Array.isArray(body?.credentials)) return null;
+  const listed = (body.credentials as unknown[]).flatMap((entry) => {
+    const { id, rp } = (entry ?? {}) as { id?: unknown; rp?: unknown };
+    return typeof id === "string" && (rp === "door" || rp === "web") ? [{ id, rp }] : [];
+  });
+  const salt = typeof body.salt === "string" ? fromBase64url(body.salt) : null;
+  const webIds = listed.filter((entry) => entry.rp === "web").map((entry) => entry.id);
+  return {
+    challenge,
+    door: listed.filter((entry) => entry.rp === "door").map((entry) => entry.id),
+    web: salt?.length === 32 && webIds.length > 0 ? { credentials: webIds, salt } : null,
+  };
+}
+
+/** POST /passkeys/retired/open: the old wrapped keys of the retired passkey that answered; null when refused. */
+export async function openRetiredPasskey(
+  fetchFn: Fetch,
+  deviceId: string,
+  assertion: PasskeyAnswer["response"],
+): Promise<string[] | null> {
+  const keys = (await post(fetchFn, "/passkeys/retired/open", { deviceId, assertion }))?.body.wrappedKeys;
+  return Array.isArray(keys) ? keys.filter((key): key is string => typeof key === "string") : null;
+}
+
 /** POST /sign-in/dock: the box's one-time value, which the door also keeps in the box's partitioned cookie. */
 export async function dockState(fetchFn: Fetch): Promise<string | null> {
   const state = (await post(fetchFn, "/sign-in/dock", {}))?.body.state;
@@ -279,6 +314,12 @@ const shownHandle = (raw: unknown): string | undefined =>
     ? raw.toLowerCase()
     : undefined;
 
+/** A reset time as the door gives it: an ISO time, not in the future. */
+const resetOf = (value: unknown): { keyResetAt?: number } => {
+  const at = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  return Number.isNaN(at) || at > Date.now() ? {} : { keyResetAt: at };
+};
+
 /**
  * POST /chat-name, asked once per chat id while the page is open: a partner's public name, cleaned, or null. A 429 is
  * not kept, so the name is asked again the next time it is shown.
@@ -298,6 +339,7 @@ export function publicNames(fetchFn: Fetch, deviceId: string): (chatId: string) 
           ...(handle === undefined ? {} : { handle }),
           official: a?.body.official === true,
           ...(a?.body.newMember === true ? { newMember: true } : {}),
+          ...resetOf(a?.body.keyResetAt),
         };
       });
       asked.set(chatId, answer);

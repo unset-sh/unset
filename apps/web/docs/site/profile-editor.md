@@ -210,7 +210,6 @@ A save can fail or finish only partly. Your unsaved changes stay on the page.
 
 ## What isn't possible yet
 
-- **Cropping.** A picture is drawn whole, cut to fill its tile; the crop a card records is not applied yet.
 - **Card titles.** The editor has no field for a card's own title (links, projects), or for a contact card's heading
   and words. Whatever the card already holds is kept.
 
@@ -259,6 +258,10 @@ is there the tile drops its own `role="img"` and name. A draft, a reference to a
 another DID's repository than the profile's own (compared exactly, as DIDs are case-sensitive) has no drawing: a card
 another client wrote to the PDS could name someone else's picture, and web keeps the placeholder for it. The page's
 `img-src 'self'` allows the same-origin `/images/` route, so no CSP change was needed.
+
+A picture with a crop draws only that window over its tile (`image-library/cropped-image.svelte`): an SVG whose
+viewBox is the window, since the CSP refuses a `style` attribute. A window that does not fit the file's pixel size
+(`crop.ts` `acceptedCrop`) is dropped once the file loads, and the whole picture covers the tile.
 
 When the route answers 404 or 503 the `<img>` is removed and the tile is the image again. `cards/picture-drawing.ts`
 notices the failure with an attachment rather than an `onerror` attribute: for an `onerror` on an `<img>`, Svelte's

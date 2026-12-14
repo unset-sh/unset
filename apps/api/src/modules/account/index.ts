@@ -31,6 +31,12 @@ const exportBody = (held: MemberExport) => ({
     lastActiveAt: s.lastActiveAt.toISOString(),
   })),
   passkeys: held.passkeys.map((p) => ({ ...p, createdAt: iso(p.createdAt) })),
+  agentConsents: held.agentConsents.map((c) => ({
+    ...c,
+    scopes: [...c.scopes],
+    createdAt: iso(c.createdAt),
+    updatedAt: iso(c.updatedAt),
+  })),
   notifications: held.notifications.map((n) => ({ ...n, createdAt: n.createdAt.toISOString(), seenAt: iso(n.seenAt) })),
   searchAndAi:
     held.searchAndAi === null ? null : { ...held.searchAndAi, updatedAt: held.searchAndAi.updatedAt.toISOString() },
@@ -38,13 +44,27 @@ const exportBody = (held: MemberExport) => ({
     held.newMemberLimits === null
       ? null
       : { ...held.newMemberLimits, liftsAt: held.newMemberLimits.liftsAt.toISOString() },
-  chat: held.chat === null ? null : { ...held.chat, historyDeletedAt: iso(held.chat.historyDeletedAt) },
+  chat:
+    held.chat === null
+      ? null
+      : { ...held.chat, historyDeletedAt: iso(held.chat.historyDeletedAt), keyResetAt: iso(held.chat.keyResetAt) },
   communities: held.communities.map((c) => ({ ...c, since: c.since.toISOString() })),
   plugins: held.plugins.map((p) => ({
     name: p.name,
     installed: p.installed === null ? null : { enabled: p.installed.enabled, operations: [...p.installed.operations] },
     values: p.values,
   })),
+  spaces: held.spaces.map((s) =>
+    s.available ? { ...s, records: s.records.map((r) => ({ ...r })) } : { space: s.space, available: false as const },
+  ),
+  chatServer:
+    held.chatServer === null || !held.chatServer.available
+      ? held.chatServer
+      : {
+          ...held.chatServer,
+          devices: held.chatServer.devices.map((d) => ({ ...d, lastSeenAt: iso(d.lastSeenAt) })),
+        },
+  sections: held.sections,
 });
 
 export type AccountDeps = {

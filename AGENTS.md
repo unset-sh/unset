@@ -90,6 +90,7 @@ with [writing-for-agents](.agents/skills/writing-for-agents/SKILL.md).
 | [apps/chat-server-policy](apps/chat-server-policy/AGENTS.md)     | The Synapse image, its encrypted-DM room policy and ticket sign-in    |
 | [apps/image-worker](apps/image-worker/AGENTS.md)                 | Decoding uploaded pictures into library WebP, apart from every secret |
 | [apps/indexer](apps/indexer/AGENTS.md)                           | The AppView's index of members' public records, fed by Tap            |
+| [apps/personas](apps/personas/AGENTS.md)                         | Tester containers a Grok Bot drives to use staging as a member        |
 | [apps/plugin-runner](apps/plugin-runner/AGENTS.md)               | Running plugin calls in workerd isolates                              |
 | [packages/authz](packages/authz/AGENTS.md)                       | OpenFGA model and `may()`                                             |
 | [packages/avatar](packages/avatar/AGENTS.md)                     | Generated `ascii-framed-v1` avatar from a DID                         |
@@ -187,7 +188,12 @@ hour cutoff (`uv --exclude-newer`, or `bun install --minimum-release-age=259200`
   bundles, commits and model prompts. Use synthetic fixtures. Source uploads and remote analysis require an
   explicit data-access decision.
 - Alex provisions deployment credentials, private keys and write-capable tokens. Agents do not read, generate,
-  copy or rotate them without his explicit authorization for that action and target.
+  copy or rotate them without his explicit authorization for that action and target. Staging is the exception until
+  the first production deployment (Alex, 2026-12-14): agents create, read, store, rotate and use staging secrets
+  without asking, keep them in Coolify's secret env settings or another place agents can reach, and record where in
+  the project notes, never the values. Where a built-in rule blocks a step (a password typed into a sign-in form),
+  use an API token, CLI or server-side config instead. Every secret is rotated at the first production deployment;
+  production stays off-limits.
 - Staging/production changes require Alex's review. Obtain explicit approval for protected-branch merges,
   production deployment/data/secrets, destructive infrastructure/database actions, irreversible migrations
   and weakened security/privacy controls. Preserve authorization already given for the current task.

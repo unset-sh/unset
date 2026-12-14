@@ -57,6 +57,8 @@ export const PartnerName = closed({
   official: t.Boolean(),
   /** The partner is a new member, still under the new-account limits. */
   newMember: t.Optional(t.Literal(true)),
+  /** The partner reset their chat key, having lost their passkey and recovery key, within the last 30 days. */
+  keyResetAt: t.Optional(t.String({ format: "date-time" })),
 });
 /** A door envelope that does not verify, names other fields, or was used before. */
 export const DoorRefused = Problem(401, ["door_refused"]);

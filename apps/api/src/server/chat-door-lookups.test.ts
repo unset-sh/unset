@@ -49,6 +49,7 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
     serverAnswers = true,
     friends?: boolean,
     newMember?: { readonly followedBack: boolean | "unreadable" },
+    resetAt: Date | null = null,
   ) => {
     const door = (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair;
     const stranger = (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair;
@@ -105,6 +106,10 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
       setups: {
         read: async () => expect.unreachable(),
         report: async (did, state) => void reported.set(did, state),
+      },
+      keyResets: {
+        mark: async () => expect.unreachable(),
+        resetAt: async (did) => (did === OTHER ? resetAt : null),
       },
     });
     const app = internalApi(
@@ -258,6 +263,21 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
       official: false,
       newMember: true,
     });
+  });
+
+  test("a partner who reset their key in the last 30 days is named with when, and an older reset is not", async () => {
+    const ask = async (daysAgo: number) => {
+      const at = new Date(Date.now() - daysAgo * 86_400_000);
+      const { envelope, post } = await setup(false, true, undefined, undefined, at);
+      const name = await post(
+        "names",
+        await envelope({ cmd: "name", viewer: VIEWER, sessionRef: REF, localpart: LOCAL }),
+      );
+      return [at.toISOString(), (JSON.parse(name.body) as { keyResetAt?: string }).keyResetAt];
+    };
+    const [recent, told] = await ask(2);
+    expect(told).toBe(recent);
+    expect((await ask(31))[1]).toBeUndefined();
   });
 
   test("a viewer the door names without one of their live sessions is door_refused, and nothing is read", async () => {

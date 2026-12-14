@@ -409,7 +409,7 @@
       "arguments": [".agents/tools/.runtime/eslint-mcp/node_modules/@eslint/mcp/src/mcp-cli.js"],
       "package_manifest": ".agents/tools/eslint-mcp/package.json",
       "package_lock": ".agents/tools/eslint-mcp/package-lock.json",
-      "package_lock_sha256": "31417f1b115d0388d929b965e42a693529ea82b234260f58a7036184acecac49",
+      "package_lock_sha256": "9d67fdf18fd869670f0096bfec1047b716ac1bd05240005572bf942ed88e9bce",
       "installation_flags": [
         "--ignore-scripts",
         "--workspaces=false",

@@ -17,6 +17,7 @@ describe("ending a member's community grants", () => {
         return { get: async () => undefined, set: async () => undefined, del: async () => undefined };
       },
       newest: async () => [],
+      holdersOf: async () => [],
     } as GroupGrantStores<SavedSession>;
     const end = createGroupGrantRevocation({
       grants,

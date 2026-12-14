@@ -89,3 +89,52 @@ describe("an OpenFGA error is no decision", () => {
     });
   }
 });
+
+describe("a fact write", () => {
+  async function write(status: number, change: (access: ReturnType<typeof createOpenFgaAuthz>) => Promise<void>) {
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => (status === 200 ? Response.json({}) : refused(status, "internal_error")),
+    });
+    const recorded = recordingLog();
+    try {
+      const access = createOpenFgaAuthz({
+        url: `http://127.0.0.1:${server.port}`,
+        storeId: STORE,
+        modelId: MODEL,
+        key: new Secret(KEY),
+        timeoutMs: 500,
+        log: recorded.log,
+      });
+      const failed = await change(access).then(
+        () => false,
+        () => true,
+      );
+      return { failed, events: recorded.lines.map((line) => JSON.parse(line) as Record<string, unknown>), ...recorded };
+    } finally {
+      server.stop(true);
+    }
+  }
+
+  test("that succeeds logs authz.fact_changed with its kind and op, and no DID or plugin", async () => {
+    const owner = await write(200, (access) => access.facts.recordProfileOwner(DID));
+    expect(owner.failed).toBe(false);
+    expect(owner.events).toMatchObject([{ event: "authz.fact_changed", kind: "profile_owner", phase: "record" }]);
+    const removed = await write(200, (access) => access.plugins.project(DID, "hello", null));
+    expect(removed.events).toMatchObject([
+      { event: "authz.fact_changed", kind: "plugin_installation", phase: "retract" },
+    ]);
+    expect([...owner.events, ...removed.events].filter((line) => "dropped" in line)).toEqual([]);
+    const written = [...owner.lines, ...removed.lines].join("\n");
+    expect(written).not.toContain(DID);
+    expect(written).not.toContain("hello");
+  });
+
+  test("that fails logs only openfga.fact_failed", async () => {
+    const { failed, events, lines } = await write(500, (access) => access.facts.recordAccountOwner(DID));
+    expect(failed).toBe(true);
+    expect(events.map((line) => line.event)).toEqual(["openfga.fact_failed"]);
+    expect(lines.join("\n")).not.toContain(DID);
+  });
+});

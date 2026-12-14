@@ -5,6 +5,7 @@ import type {
   ChatAccountState,
   ChatAccountStore,
   ChatHistoryMarks,
+  ChatKeyResets,
   ChatSetupReport,
   ChatSetups,
   DoorPasskeyFlags,
@@ -82,6 +83,21 @@ export function createChatHistoryMarks(pool: Pool): ChatHistoryMarks {
         history_deleted_at: Date | null;
       }[];
       return row?.history_deleted_at ?? null;
+    },
+  };
+}
+
+/** The member's last lost-everything key reset (migration 20261212070442_chat_key_reset_at). */
+export function createChatKeyResets(pool: Pool): ChatKeyResets {
+  return {
+    async mark(did, at) {
+      await pool`UPDATE app.chat_account SET key_reset_at = ${at} WHERE did = ${did}`;
+    },
+    async resetAt(did) {
+      const [row] = (await pool`SELECT key_reset_at FROM app.chat_account WHERE did = ${did}`) as {
+        key_reset_at: Date | null;
+      }[];
+      return row?.key_reset_at ?? null;
     },
   };
 }

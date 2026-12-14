@@ -5,6 +5,7 @@ import { backendConfig, pluginWorkerConfig } from "../apps/api/src/config.ts";
 import { configSchema as chatDoorConfig } from "../apps/chat-door/src/config.ts";
 import { configSchema as imageWorkerConfig } from "../apps/image-worker/src/listen.ts";
 import { configSchema as indexerConfig } from "../apps/indexer/src/config.ts";
+import { configSchema as personasConfig } from "../apps/personas/src/config.ts";
 import { configSchema as pluginRunnerConfig } from "../apps/plugin-runner/src/config.ts";
 import { schema as webConfig } from "../apps/web/src/lib/server/config/web.ts";
 
@@ -18,6 +19,7 @@ export const apps: Readonly<Record<string, readonly Section[]>> = {
   "chat-door": [{ title: "Chat door", schema: chatDoorConfig }],
   "image-worker": [{ title: "Image worker", schema: imageWorkerConfig }],
   indexer: [{ title: "Indexer", schema: indexerConfig }],
+  personas: [{ title: "Personas", schema: personasConfig }],
   "plugin-runner": [{ title: "Plugin runner", schema: pluginRunnerConfig }],
   web: [{ title: "Web", schema: webConfig }],
 };

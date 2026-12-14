@@ -253,7 +253,9 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report, trust }:
             "The answer is the member's " +
             "profile display name, else their handle, with the handle when it verifies and whether the account is " +
             "official, when their chat account is ready; an unknown localpart and a " +
-            "member with no name are the same `not_found`.",
+            "member with no name are the same `not_found`. `keyResetAt`: the member reset their chat key in the " +
+            "last 30 days, having lost their passkey and recovery key (`forceReset`), so the page tells the viewer " +
+            "it may not be them.",
           tags: ["chat"],
         },
       },
@@ -264,7 +266,12 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report, trust }:
         const owner = await chat.owner(ask.localpart);
         const name = owner === null ? null : await chat.name(owner);
         if (owner === null || name === null) return status(404, problem(404, "not_found"));
-        return (await trust.newcomer(owner)) ? { ...name, newMember: true as const } : name;
+        const [newcomer, reset] = await Promise.all([trust.newcomer(owner), chat.keyReset(owner)]);
+        return {
+          ...name,
+          ...(newcomer ? { newMember: true as const } : {}),
+          ...(reset === null ? {} : { keyResetAt: reset.toISOString() }),
+        };
       },
     )
     .post(
@@ -656,7 +663,8 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report, trust }:
           summary: "Deletes the chat history the caller's key resets kept",
           description:
             "Every key backup version a chat reset archived, and the archive with its old vaults, are deleted on the " +
-            "homeserver, and the encrypted key copy in the caller's own atproto space goes too; the current backup stays. Every file the caller sent goes from the homeserver and the media bucket too. Messages only those held can no longer be read by anyone, an old " +
+            "homeserver, and the encrypted key copy in the caller's own atproto space goes too, as do the passkeys a reset " +
+            "retired at the chat door, whose wrapped old keys opened them; the current backup stays. Every file the caller sent goes from the homeserver and the media bucket too. Messages only those held can no longer be read by anyone, an old " +
             "recovery key included. The session must have asserted an unset.sh passkey in the last five minutes " +
             "(`POST /me/passkey-assertions`), and no other confirmation method counts: else `passkey_required`, " +
             "or `passkey_missing` with none. No chat account is `not_found`. It writes a `chat_history_deleted` " +

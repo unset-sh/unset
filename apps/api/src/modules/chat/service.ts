@@ -3,6 +3,8 @@
 import {
   type ChatAccountStore,
   type ChatHistoryMarks,
+  type ChatKeyResets,
+  noticedReset,
   type ChatServer,
   type ChatSetups,
   type DoorPasskeyFlags,
@@ -73,6 +75,8 @@ export function createChat(deps: {
   readonly spaceCopies?: SpaceCopyPort;
   /** Absent, no history deletion is recorded, and a session's copies are never refused for one. */
   readonly historyMarks?: ChatHistoryMarks;
+  /** Absent, no key reset is recorded, and no partner is told of one. */
+  readonly keyResets?: ChatKeyResets;
   readonly now?: () => Date;
 }): ChatPort {
   const now = deps.now ?? (() => new Date());
@@ -84,7 +88,9 @@ export function createChat(deps: {
     if (!account.ok) return account;
     const ticket = await deps.server.forceResetTicket(account.localpart);
     if (ticket === null) return { ok: false, reason: "unavailable" };
-    // Told before the page can use it, so a reset the member did not ask for never goes unannounced.
+    // Told before the page can use it, so a reset the member did not ask for never goes unannounced, to them or to
+    // the people they chat with.
+    await deps.keyResets?.mark(viewer.did, now());
     await deps.tell?.(viewer.did, "chat_key_reset", when(), viewer.sessionId);
     return { ok: true, ticket };
   };
@@ -149,6 +155,7 @@ export function createChat(deps: {
       return deps.server.endDevice(account.localpart, ask.deviceId);
     },
     name: async (did) => (deps.name === undefined ? null : deps.name(did)),
+    keyReset: async (did) => noticedReset((await deps.keyResets?.resetAt(did)) ?? null, now()),
     async doorPasskeys(token) {
       if (deps.doorAsk === undefined || deps.doorPasskeys === undefined) return "unavailable";
       const ask = await deps.doorAsk.read("passkeys", token);
@@ -198,6 +205,9 @@ export function createChat(deps: {
       // The copy in the member's space holds the old keys too, so it goes first; a later copy holds only what remains.
       if ((await deps.spaceCopies?.remove(viewer.did)) === false) return "unavailable";
       if (deps.server === undefined || !(await deps.server.deleteHistory(account.localpart))) return "unavailable";
+      // Their retired passkeys opened old keys to that history, so they go with it.
+      if (deps.doorPasskeyList !== undefined && !(await deps.doorPasskeyList.forgetRetired(account.localpart)))
+        return "unavailable";
       if ((await deps.deleteMedia?.(account.localpart, "all")) !== "deleted") return "unavailable";
       await deps.tell?.(viewer.did, "chat_history_deleted", when());
       return "deleted";

@@ -208,6 +208,7 @@ export function testDeps(
     forgetPasskey: unused("chat.forgetPasskey"),
     deleteHistory: unused("chat.deleteHistory"),
     name: unused("chat.name"),
+    keyReset: async () => null,
     endDevice: unused("chat.endDevice"),
     deleteMedia: unused("chat.deleteMedia"),
     spaceCopyStatus: unused("chat.spaceCopyStatus"),

@@ -65,10 +65,10 @@ const oauthHolds = (config: Readonly<Record<string, unknown>>): boolean => {
 };
 
 /**
- * The internal API's TLS (mutual TLS between web and backend, staging included): backend's server
- * certificate and key, and the CA that signs web's client certificate, the only one accepted. Each is a PEM file named
- * by `<KEY>_FILE`, made with unset-sh/deployment's scripts/internal-tls.sh. All three or none; none only where
- * UNSET_ENV is dev or test, which serve plain HTTP.
+ * The internal API's TLS (mutual TLS with its callers, staging included): backend's server certificate and key, and
+ * the CA that signs its callers' client certificates; web, chat-door and the plugin worker each present one. Each is
+ * a PEM file named by `<KEY>_FILE`, made with unset-sh/deployment's scripts/internal-tls.sh. All three or none; none
+ * only where UNSET_ENV is dev or test, which serve plain HTTP.
  */
 const TLS_KEYS = ["INTERNAL_TLS_CERT", "INTERNAL_TLS_KEY", "INTERNAL_TLS_CLIENT_CA"] as const;
 const tlsHolds = (config: Readonly<Record<string, unknown>>): boolean => {
@@ -359,7 +359,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
     ...str({ pattern: /^did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]+)$/ }),
     optional: true,
   } as Field<string | undefined>,
-  /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (serve.ts `serveProbe`). */
+  /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `serveProbe`). */
   PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
 });
 
@@ -403,4 +403,6 @@ export const pluginWorkerConfig = defineEntrypointConfig("plugin-worker", {
     (config) => config.VALKEY_TLS_CA === undefined || String(config.VALKEY_URL).startsWith("rediss:"),
   ),
   VALKEY_TIMEOUT_MS: int({ min: 10, max: 5_000, default: 1_000 }),
+  /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `serveProbe`). */
+  PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
 });

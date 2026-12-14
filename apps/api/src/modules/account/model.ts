@@ -37,6 +37,9 @@ export const ExportBody = closed({
     }),
   ),
   passkeys: t.Array(closed({ name: maybe(t.String()), createdAt: maybe(date), backedUp: t.Boolean() })),
+  agentConsents: t.Array(
+    closed({ clientId: t.String(), scopes: t.Array(t.String()), createdAt: maybe(date), updatedAt: maybe(date) }),
+  ),
   notifications: t.Array(
     closed({
       reason: t.String(),
@@ -57,13 +60,40 @@ export const ExportBody = closed({
     }),
   ),
   newMemberLimits: maybe(closed({ state: t.String(), liftsAt: date })),
-  chat: maybe(closed({ state: t.String(), setup: t.String(), historyDeletedAt: maybe(date) })),
+  chat: maybe(closed({ state: t.String(), setup: t.String(), historyDeletedAt: maybe(date), keyResetAt: maybe(date) })),
   communities: t.Array(closed({ group: t.String(), since: date })),
   plugins: t.Array(
     closed({
       name: t.String(),
       installed: maybe(closed({ enabled: t.Boolean(), operations: t.Array(t.String()) })),
       values: t.Record(t.String(), t.Unknown()),
+    }),
+  ),
+  spaces: t.Array(
+    t.Union([
+      closed({
+        space: t.String(),
+        available: t.Literal(true),
+        records: t.Array(closed({ collection: t.String(), rkey: t.String(), value: t.Unknown() })),
+      }),
+      closed({ space: t.String(), available: t.Literal(false) }),
+    ]),
+  ),
+  chatServer: maybe(
+    t.Union([
+      closed({
+        available: t.Literal(true),
+        devices: t.Array(closed({ name: maybe(t.String()), lastSeenAt: maybe(date) })),
+        joinedRooms: t.Integer({ minimum: 0 }),
+      }),
+      closed({ available: t.Literal(false) }),
+    ]),
+  ),
+  sections: t.Record(
+    t.String(),
+    closed({
+      source: t.Union([t.Literal("unset"), t.Literal("your PDS"), t.Literal("chat server")]),
+      kept: t.String(),
     }),
   ),
 });

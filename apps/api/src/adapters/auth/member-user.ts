@@ -4,7 +4,7 @@ import { and, count, eq } from "drizzle-orm";
 import type { AuthHeld } from "../../domains/account/export.ts";
 import type { AuthDatabase } from "./database.ts";
 import { PROVIDER_ID } from "./atproto-plugin.ts";
-import { account, passkey, twoFactor, user } from "./schema.ts";
+import { account, oauthConsent, passkey, twoFactor, user } from "./schema.ts";
 
 export function createMemberUser(database: AuthDatabase) {
   return async (did: string): Promise<string | null> => {
@@ -66,7 +66,7 @@ export function createAuthExport(database: AuthDatabase) {
   return async (userId: string): Promise<AuthHeld | null> => {
     const [found] = await database.db.select().from(user).where(eq(user.id, userId)).limit(1);
     if (found === undefined) return null;
-    const [keys, apps] = await Promise.all([
+    const [keys, apps, consents] = await Promise.all([
       database.db
         .select({ name: passkey.name, createdAt: passkey.createdAt, backedUp: passkey.backedUp })
         .from(passkey)
@@ -76,6 +76,16 @@ export function createAuthExport(database: AuthDatabase) {
         .select({ n: count() })
         .from(twoFactor)
         .where(and(eq(twoFactor.userId, userId), eq(twoFactor.verified, true))),
+      database.db
+        .select({
+          clientId: oauthConsent.clientId,
+          scopes: oauthConsent.scopes,
+          createdAt: oauthConsent.createdAt,
+          updatedAt: oauthConsent.updatedAt,
+        })
+        .from(oauthConsent)
+        .where(eq(oauthConsent.userId, userId))
+        .orderBy(oauthConsent.createdAt),
     ]);
     const { legalTerms: terms, legalPrivacy: privacy, legalAcceptedAt: at } = found;
     return {
@@ -88,6 +98,7 @@ export function createAuthExport(database: AuthDatabase) {
           : { address: found.securityEmail, verifiedAt: found.securityEmailVerifiedAt },
       authenticatorApp: (apps[0]?.n ?? 0) > 0,
       passkeys: keys,
+      agentConsents: consents,
     };
   };
 }

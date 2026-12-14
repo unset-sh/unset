@@ -46,6 +46,14 @@ import { createVerifications } from "./verification.ts";
 
 export { toMessages } from "./messages.ts";
 
+/** The account data where this member keeps the partners' key resets they reviewed: chat id to the reset's time. */
+const REVIEWED_RESETS = "sh.unset.chat.reviewed_resets";
+declare module "matrix-js-sdk/lib/@types/event.js" {
+  interface AccountDataEvents {
+    [REVIEWED_RESETS]: Record<string, unknown>;
+  }
+}
+
 /** How long a new room may take to arrive from sync. */
 const ARRIVAL_MS = 30_000;
 const OLDER_PAGE = 30;
@@ -296,7 +304,22 @@ export function createConversations(
       withDirect(client.getAccountData(EventType.Direct)?.getContent(), roomId, other),
     );
 
+  // Kept in this member's own account data, so every browser of theirs knows a reset was reviewed.
+  const reviewed = (): Record<string, unknown> => client.getAccountData(REVIEWED_RESETS)?.getContent() ?? {};
+
   return {
+    resetReviewed(chatId, at) {
+      const seen = reviewed()[chatId];
+      return typeof seen === "number" && seen >= at;
+    },
+    async reviewReset(chatId, at) {
+      try {
+        await client.setAccountData(REVIEWED_RESETS, { ...reviewed(), [chatId]: at });
+        return true;
+      } catch {
+        return false;
+      }
+    },
     watchList(onList) {
       let latest = 0;
       return changes.watch(async () => {
