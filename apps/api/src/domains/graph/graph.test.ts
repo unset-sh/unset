@@ -429,6 +429,38 @@ describe("blocks and mutes", () => {
     expect(asked.ok && typeof asked.value === "string" && asked.value !== (first.ok ? first.value : "")).toBe(true);
   });
 
+  test("a block whose list removal failed is finished by the next reconcile, which then settles", async () => {
+    const { graph, list, ports } = world();
+    await graph.ask(B, A, "follow");
+    await graph.choose(A, B, true);
+    const members = ports.members as { remove: GraphPorts["members"]["remove"] };
+    const remove = members.remove;
+    members.remove = async () => ({ ok: false, failure: "pds_unreachable" });
+    expect(await graph.block(A, B)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect([...list(A, "sh.unset.space.followers")]).toEqual([B]);
+    expect(await graph.reconcile(A)).toEqual({ ok: false, failure: "pds_unreachable" });
+    members.remove = remove;
+    list(A, "barred").clear();
+    expect(await graph.reconcile(A)).toEqual({ ok: true, value: null });
+    expect([...list(A, "sh.unset.space.followers")]).toEqual([]);
+    expect([...list(A, "sh.unset.space.chosen")]).toEqual([]);
+    expect([...list(A, "barred")]).toEqual([B]);
+    const settled = await graph.reconcile(A);
+    expect(settled.ok && typeof settled.value === "string").toBe(true);
+    expect(await graph.reconcile(A)).toEqual(settled);
+  });
+
+  test("an unfollow whose list removal met an ended grant is finished by the followed member's reconcile", async () => {
+    const { graph, list, gone } = world();
+    await graph.ask(A, B, "follow");
+    gone.add(B);
+    expect(await graph.end(A, B, "follow")).toEqual({ ok: true, value: undefined });
+    gone.delete(B);
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
+    expect((await graph.reconcile(B)).ok).toBe(true);
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+  });
+
   test("no one blocks or mutes themself", async () => {
     const { graph } = world();
     expect(await graph.block(A, A)).toEqual({ ok: false, failure: "self" });
