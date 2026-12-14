@@ -24,6 +24,14 @@ const EVENTS = [
   "migrate.done",
   // The runtime roles' passwords set from their secret files after the migrations (the count of roles, never a name).
   "migrate.passwords_set",
+  // `seal:rewrap`: per column, values moved to the active key and values that did not open (both by key id, the
+  // `kind`), values a concurrent write replaced, values still on an old key, and a skipped `form` column.
+  "seal.rewrap_moved",
+  "seal.rewrap_failed",
+  "seal.rewrap_raced",
+  "seal.rewrap_left",
+  "seal.rewrap_skipped",
+  "seal.rewrap_done",
   // The advisory lock: work still running past its hold time, and a session lost while holding a lock (both
   // with the namespace as kind, never the key, which is usually a DID).
   "lock.hold_exceeded",
