@@ -70,8 +70,8 @@ describe("valkey buckets", () => {
   });
 
   test("an_acl_user_limited_to_rl_keys_takes", async () => {
-    const admin = new URL(url as string);
-    admin.password = encodeURIComponent(password as string);
+    const admin = new URL(url);
+    admin.password = encodeURIComponent(password);
     const client = new RedisClient(admin.href);
     const username = `web-${randomUUID()}`;
     const secret = randomUUID();

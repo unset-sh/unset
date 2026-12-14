@@ -207,7 +207,10 @@
   });
 </script>
 
-<svelte:window onmessage={onMessage} onkeydown={(event) => onWeb && shown && event.key === "Escape" && close()} />
+<svelte:window
+  onmessage={onMessage}
+  onkeydown={(event: KeyboardEvent) => onWeb && shown && event.key === "Escape" && close()}
+/>
 <svelte:document onclick={messageLink} onsubmit={logOut} onvisibilitychange={visible} />
 
 {#if made}

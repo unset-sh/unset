@@ -64,7 +64,7 @@
         if (found === null) return;
         menu = found;
         restore = document.activeElement;
-        if (typeof show === "function") show(event);
+        if (typeof show === "function") (show as (event: MouseEvent) => void)(event);
       },
     };
   }

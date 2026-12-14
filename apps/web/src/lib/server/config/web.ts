@@ -60,7 +60,7 @@ const valkeyHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   const url = config.VALKEY_URL;
   if (url === undefined)
     return VALKEY_SECRETS.every((key) => config[key] === undefined) && config.VALKEY_TLS_CA === undefined;
-  const tls = String(url).startsWith("rediss:");
+  const tls = typeof url === "string" && url.startsWith("rediss:");
   const relaxed = config.UNSET_ENV === "dev" || config.UNSET_ENV === "test";
   return VALKEY_SECRETS.every((key) => config[key] !== undefined) && (tls || relaxed) && (tls || !config.VALKEY_TLS_CA);
 };
@@ -80,8 +80,8 @@ const chatConfig = {
   CHAT_ORIGIN: withRule(
     chatOrigin,
     (config) =>
-      config.CHAT_ORIGIN === undefined ||
-      String(config.CHAT_ORIGIN).startsWith("https:") ||
+      typeof config.CHAT_ORIGIN !== "string" ||
+      config.CHAT_ORIGIN.startsWith("https:") ||
       config.UNSET_ENV === "dev" ||
       config.UNSET_ENV === "test",
   ),

@@ -67,7 +67,7 @@ export const policies = definePolicies({
   ],
 });
 
-export type PolicyName = keyof typeof policies & string;
+export type PolicyName = keyof typeof policies;
 
 /** The catalog code a refusal by `name` answers with: its own where the generic text would mislead. */
 export const refusalOf = (name: PolicyName): "http.rate_limited" | "security.busy" =>

@@ -5,7 +5,7 @@ import type { Accounts } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
 import { call, type CodesOf, mapped } from "./responses.ts";
 
-type Codes = CodesOf<Api["me"]["agent-requests"]["get"]> | CodesOf<Api["me"]["agent-consents"]["post"]>;
+type Codes = CodesOf<Api["me"]["agent-requests"]["get"] | Api["me"]["agent-consents"]["post"]>;
 
 const AGENTS = {
   no_session: "login.session_ended",

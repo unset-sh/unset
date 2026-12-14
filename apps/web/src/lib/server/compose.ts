@@ -73,7 +73,7 @@ function build(): Services {
   const health = createHealth({ checks: [], now: () => performance.now() });
   health.setState("running");
   shutdown.draining.push(() => health.setState("draining"));
-  shutdown.close.push(async () => clearInterval(sweeper));
+  shutdown.close.push(() => Promise.resolve(clearInterval(sweeper)));
   // Backend's own readiness is not web's: a page that needs it answers service.unavailable while it is down.
   // config/web.ts holds all three files for an https backend and none for plain http (dev and test only).
   const { BACKEND_TLS_CERT: cert, BACKEND_TLS_KEY: key, BACKEND_TLS_CA: ca } = config;

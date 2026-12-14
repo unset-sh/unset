@@ -11,10 +11,11 @@ type NotificationMethods =
   | "notificationSettings"
   | "setNotificationSettings";
 
-type NotificationCodes =
-  | CodesOf<Api["me"]["notifications"]["get"]>
-  | CodesOf<Api["me"]["notifications"]["seen"]["post"]>
-  | CodesOf<Api["me"]["notifications"]["dismissals"]["post"]>;
+type NotificationCodes = CodesOf<
+  | Api["me"]["notifications"]["get"]
+  | Api["me"]["notifications"]["seen"]["post"]
+  | Api["me"]["notifications"]["dismissals"]["post"]
+>;
 
 const NOTIFICATIONS = {
   no_session: "login.session_ended",
@@ -24,8 +25,7 @@ const NOTIFICATIONS = {
   failed: "notifications.unavailable",
 } as const satisfies Record<NotificationCodes, ErrorCode>;
 
-type SettingsCodes =
-  CodesOf<Api["me"]["notification-settings"]["get"]> | CodesOf<Api["me"]["notification-settings"]["patch"]>;
+type SettingsCodes = CodesOf<Api["me"]["notification-settings"]["get"] | Api["me"]["notification-settings"]["patch"]>;
 
 const SETTINGS = {
   no_session: "login.session_ended",
