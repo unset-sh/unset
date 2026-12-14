@@ -495,8 +495,11 @@ Never print a key while doing this; name files by path. Every secret is rotated 
 `seal-keyring.json` (API) and `door-seal-keyring.json` (chat door) each hold one to four keys and name the `active`
 one ([keyring parser](../../../packages/seal/src/keyring.ts)). The two keyrings never share a key.
 
-1. Add: put a new kid with 32 random bytes (`openssl rand -base64 32`) beside the existing keys and make it `active`.
-   Restart the service: new values seal under the new kid, and every listed kid still opens.
+1. Add: write 32 random bytes to a private file, `(umask 077; openssl rand -base64 32 > next-seal-key)`, and put
+   them under a new kid beside the existing keys as the `active` one without printing them:
+   `(umask 077; jq --arg kid <new-kid> --rawfile key next-seal-key '.keys[$kid] = ($key | rtrimstr("\n")) | .active = $kid' seal-keyring.json > seal-keyring.next.json)`,
+   then move the new file over the old one and delete `next-seal-key`. Restart the service: new values seal under the
+   new kid, and every listed kid still opens.
 2. Rewrap: `docker exec <api> bun run seal:rewrap` and `docker exec <chat-door> bun run seal:rewrap`. Each run
    re-wraps every sealed value's data key under the active kid without decrypting the data, logs
    `seal.rewrap_moved`, `seal.rewrap_failed` and `seal.rewrap_left` per column and kid, and exits 0 only when nothing
@@ -520,7 +523,10 @@ kid is `<role>.<first 8 hex of SHA-256 of the raw public key>`, computed from th
 | `door` (`chat-door-signing-key`)              | Chat door     | API `CHAT_DOOR_PUBLIC_KEY`; Synapse config `chat_door_public_key`           |
 | `plugin-worker` (`plugin-worker-signing-key`) | Plugin worker | API `PLUGIN_WORKER_PUBLIC_KEY`                                              |
 
-1. Add: make the next private key (`openssl genpkey -algorithm ed25519`) and its raw public key as unpadded base64url.
+1. Add: write the next private key straight to a private file,
+   `(umask 077; openssl genpkey -algorithm ed25519 -out next-signing-key)`, and its raw public key as unpadded
+   base64url to another,
+   `openssl pkey -in next-signing-key -pubout -outform DER | tail -c 32 | basenc --base64url | tr -d '=\n' > next-public-key`.
    Set each reader to `current,next` (the Coolify variable, or the Synapse config file's content) and restart the
    readers.
 2. Switch: replace the signer's private key file with the next key and restart the signer.
