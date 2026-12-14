@@ -480,7 +480,8 @@ const valkey =
         ...(config.VALKEY_PASSWORD ? { password: config.VALKEY_PASSWORD.reveal() } : {}),
         ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
       };
-// The queue Valkey: plugin events, run tokens and notice limits, as the API's own ACL user with its own password.
+// The queue Valkey, which never evicts: plugin events, run tokens, notice limits, new members' daily counts and
+// report-once claims, as the API's own ACL user with its own password.
 const queueValkey =
   valkey === undefined || config.VALKEY_QUEUE_URL === undefined
     ? valkey
@@ -836,12 +837,12 @@ const graph = createGraph({
   newKey: newRecordKey,
   now: () => new Date().toISOString(),
 });
-// New accounts earn trust (domains/trust): the standing in Postgres, today's allowances in Valkey (or this process
-// without it), and the ways to lift the limits early, looked at again on each review and never stored.
+// New accounts earn trust (domains/trust): the standing in Postgres, today's allowances in the queue Valkey (or this
+// process without it), and the ways to lift the limits early, looked at again on each review and never stored.
 const trust = createTrust({
   store: createTrustStore(pool),
   joinedAt: createMemberJoined(authDatabase),
-  counter: valkey === undefined ? createLocalDailyCounts() : createDailyCounts(valkey),
+  counter: queueValkey === undefined ? createLocalDailyCounts() : createDailyCounts(queueValkey),
   signals: {
     strongSignIn: createStrongSignIn(authDatabase),
     networkHistory: createNetworkHistory(
@@ -1130,7 +1131,7 @@ const reports =
     ? undefined
     : createAccountReports(pdsCall, config.MODERATION_SERVICE_DID as Did, log);
 const onceReports =
-  reports === undefined || valkey === undefined ? reports : reportOnce(valkey, reports, REPORT_WINDOW_MS);
+  reports === undefined || queueValkey === undefined ? reports : reportOnce(queueValkey, reports, REPORT_WINDOW_MS);
 // A report sent holds a new member's limits until a moderator decides (domains/trust); it never fails the report.
 const accountReports: typeof onceReports =
   onceReports === undefined
