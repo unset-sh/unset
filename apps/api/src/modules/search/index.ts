@@ -210,10 +210,12 @@ export function searchRoutes({
           description:
             "Up to 24 members whose handle, display name or description holds `q`, handle prefixes first; without `q`, " +
             "everyone. Then by `order`: `updated` (the default), the latest profile edits; `joined`, the newest profiles by " +
-            "the `createdAt` they record, a future or malformed one last. Every active member with an unset profile, whatever their page's audience: only " +
-            "the public name, description and avatar are shown. Drawn from the AppView's index of public records, " +
+            "the `createdAt` they record, a future or malformed one last. Every active member with an unset profile whose main " +
+            "page someone else may see; a page kept to its owner (owner-only, only-me or a level unset does not know) " +
+            "leaves its member out. Only the public name, description and avatar are shown. Drawn from the AppView's index of public records, " +
             "so a profile not indexed yet is missing. `avatar` is the chosen picture's CID. Public: a signed-out " +
-            "visitor may browse it. For a signed-in caller, people they blocked or muted are left out. `cursor` " +
+            "visitor may browse it. For a signed-in caller, people they blocked or muted are left out, and so is anyone " +
+            "who blocked them or whose blocks cannot be read, so a page may hold fewer than 24. `cursor` " +
             "names the next page while there is one (at most 50). `search_unavailable` when the index, or the " +
             "caller's blocks and mutes, cannot be read.",
           tags: ["search"],
