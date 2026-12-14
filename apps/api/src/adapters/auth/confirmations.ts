@@ -103,6 +103,20 @@ export async function changeGate(auth: Auth, headers: Headers): Promise<Gate | n
   return state === "fresh" ? null : state;
 }
 
+export async function takeConfirmation(
+  auth: Auth,
+  headers: Headers,
+): Promise<"no_session" | "passkey_required" | null> {
+  const found = await sessionOf(auth, headers);
+  if (found === null) return "no_session";
+  const context = await auth.$context;
+  if (!(await hasMethod(context, found))) return null;
+  const kept = await context.internalAdapter.consumeVerificationValue(stepUpKey(found.session.id));
+  const by = [confirmedBy(found.user.id, "passkey"), confirmedBy(found.user.id, "code")];
+  const fresh = kept !== null && by.includes(kept.value) && new Date(kept.expiresAt).getTime() > Date.now();
+  return fresh ? null : "passkey_required";
+}
+
 /**
  * Keeps a confirmation against the session, by `method`, and, with `chatReset`, for that one chat hop's reset.
  */
