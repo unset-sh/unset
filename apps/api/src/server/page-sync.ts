@@ -6,6 +6,8 @@ export type PageSyncPorts = {
   readonly later: (change: PageChange, delayMs: number) => Promise<void>;
   readonly sync: (did: Did) => Promise<boolean>;
   readonly report: (counts: { count: number; failed: number; dropped: number }) => void;
+  /** Called at the start of each pass and after each change, so a stuck loop stops beating. */
+  readonly beat?: () => void;
 };
 
 export const PAGE_SYNC_ATTEMPTS = 8;
@@ -17,10 +19,13 @@ export async function syncPageChanges(ports: PageSyncPorts, limit = 50): Promise
   let failed = 0;
   let dropped = 0;
   for (const change of changes) {
-    if (await ports.sync(change.did).catch(() => false)) continue;
-    failed++;
-    if (change.attempts + 1 >= PAGE_SYNC_ATTEMPTS) dropped++;
-    else await ports.later(change, RETRY_FIRST_MS * 2 ** change.attempts);
+    const synced = await ports.sync(change.did).catch(() => false);
+    if (!synced) {
+      failed++;
+      if (change.attempts + 1 >= PAGE_SYNC_ATTEMPTS) dropped++;
+      else await ports.later(change, RETRY_FIRST_MS * 2 ** change.attempts);
+    }
+    ports.beat?.();
   }
   if (changes.length > 0) ports.report({ count: changes.length, failed, dropped });
   return changes.length;
@@ -29,6 +34,7 @@ export async function syncPageChanges(ports: PageSyncPorts, limit = 50): Promise
 export async function runPageSync(ports: PageSyncPorts, signal: AbortSignal): Promise<void> {
   let failures = 0;
   while (!signal.aborted) {
+    ports.beat?.();
     let delay = IDLE_MS;
     try {
       const count = await syncPageChanges(ports);

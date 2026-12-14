@@ -25,6 +25,11 @@ root `compose.yaml`.
    [the template](.github/pull_request_template.md) and exactly one `kind:*` label. It lands through the merge
    queue.
 
+A bug fix comes with a test that fails before the fix. A choice that is costly to reverse (a data model, a public
+contract, a boundary) gets a decision record in [docs/decisions/](docs/decisions/README.md). To depart from a rule,
+say which and why in the pull request, as [AGENTS.md](AGENTS.md) describes. A change is approved when it clearly
+improves the code's health, even if it is not perfect.
+
 Commit subjects are a capitalised imperative of at most 72 characters with no trailing period and no
 Conventional Commits prefix. The body says what changed and why.
 

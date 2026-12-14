@@ -162,4 +162,5 @@ as-group token (`PUT` and `DELETE /communities/<actor>/avatar`). It is served fr
 (`/avatars/<group DID>`): the CID getGroup gives, read from the meta space with `getSpaceBlob` as unset, so only while
 the meta space is one anyone may read.
 
-To do: admitting people (approval and invitations) and the background.
+An admin approves someone who asked to join (`PUT /communities/<actor>/members/<did>`). To do: invitations and the
+background.
