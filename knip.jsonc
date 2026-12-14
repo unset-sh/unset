@@ -67,6 +67,9 @@
       // modules are read as text by src/workerd.ts and run inside workerd.
       "entry": ["src/**/*.test.ts", "src/fixtures/*/backend.js", "src/workerd/*.js", "src/dev.ts"],
     },
+    "apps/personas": {
+      "entry": ["src/**/*.test.ts"],
+    },
     "apps/image-worker": {
       "entry": ["src/job.ts", "src/**/*.test.ts"],
     },

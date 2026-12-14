@@ -1,0 +1,24 @@
+{
+  "name": "@unset-sh/personas",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Simulated members on staging: each persona visits on its own schedule in a real browser that Grok steers.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "start": "bun src/main.ts",
+    "install-browser": "playwright install --with-deps chromium",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "bun test",
+    "check": "bun run typecheck && bun run test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
+    "@playwright/test": "catalog:",
+    "@unset-sh/server-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "typescript": "7.0.2"
+  }
+}

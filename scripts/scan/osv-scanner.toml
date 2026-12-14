@@ -1,561 +1,560 @@
-# OSV-Scanner advisories triaged on 2026-12-14. Each entry expires on its ignoreUntil date and then fails the scan again.
+# OSV-Scanner advisories triaged on 2026-12-14. Each reason names the artifact, why the risk is accepted, the control that
+# limits it and its owner; each entry expires on its effectiveUntil date and then fails the scan again.
 
 [[IgnoredVulns]]
 id = "GHSA-22wc-j8c9-7gxg"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-238p-pmpm-9mq7"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "katex 0.16.47 in bun.lock. Product lockfile: katex 0.16.47 through svelte-streamdown and micromark-extension-math, which bun audit does not report. Needs a fix in those parents; review with the next dependency pass."
+reason = "katex 0.16.47 in bun.lock, through svelte-streamdown and micromark-extension-math in apps/web; bun audit does not report it. Control: the advisory is a read-side gadget that needs a separate prototype-pollution bug first, and the scan job's Semgrep and the code review look for those. Fixed in katex 0.18.2, outside the parents' ranges; take it when svelte-streamdown does. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-23c5-xmqv-rm74"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "minimatch 10.1.1 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From eslint, ts-morph, glob and vercel; patterns come from the repository's own config."
+reason = "minimatch 10.1.1 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From eslint, ts-morph, glob and vercel; patterns come from the repository's own config. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-25mm-r35j-6hgm"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24)."
+reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-27v5-c462-wpq7"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "path-to-regexp 8.3.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From vercel CLI builders that match the repository's own routes."
+reason = "path-to-regexp 8.3.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From vercel CLI builders that match the repository's own routes. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-2883-xcg3-v3hh"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "js-yaml 4.1.1 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From eslintrc and vercel python analysis, which read the repository's own YAML."
+reason = "js-yaml 4.1.1 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From eslintrc and vercel python analysis, which read the repository's own YAML. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-2g4f-4pwh-qvx6"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "ajv 8.17.1 in bun.lock; ajv 8.6.3 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From eslint, MCP SDK and vercel config validation with schemas the tools ship. Product lockfile, triaged in scripts/audit-advisories.baseline.json (brand development dependency, $data option not used)."
+reason = "ajv 8.17.1 in bun.lock; ajv 8.6.3 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From eslint, MCP SDK and vercel config validation with schemas the tools ship. Product lockfile, triaged in scripts/audit-advisories.baseline.json (brand development dependency, $data option not used). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-2m5v-pch6-74hx"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges."
+reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-2mjp-6q6p-2qxm"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges."
+reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-343g-5v7x-x325"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24)."
+reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-35p6-xmwp-9g52"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges."
+reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-386w-3w6q-9c53"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-3924-r96c-gp9w"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "minimatch 11.0.9 in .agents/tools/eslint-mcp/package-lock.json; minimatch 11.0.9 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From eslint, ts-morph, glob and vercel; patterns come from the repository's own config. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. minimatch 11.0.9 from eslint; fixed in 11.0.10 once eslint takes it."
+reason = "minimatch 11.0.9 in .agents/tools/eslint-mcp/package-lock.json; minimatch 11.0.9 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From eslint, ts-morph, glob and vercel; patterns come from the repository's own config. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. minimatch 11.0.9 from eslint; fixed in 11.0.10 once eslint takes it. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-3ppc-4f35-3m26"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "minimatch 10.1.1 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From eslint, ts-morph, glob and vercel; patterns come from the repository's own config."
+reason = "minimatch 10.1.1 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From eslint, ts-morph, glob and vercel; patterns come from the repository's own config. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-3wwj-8j6r-q339"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24)."
+reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-4992-7rv2-5pvq"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges."
+reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-4pf9-5fpx-xmr6"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24)."
+reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-52cp-r559-cp3m"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "js-yaml 4.1.1 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From eslintrc and vercel python analysis, which read the repository's own YAML."
+reason = "js-yaml 4.1.1 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From eslintrc and vercel python analysis, which read the repository's own YAML. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-53pm-wgxf-c6qf"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "wcmatch 8.5.2 in .agents/tools/semgrep/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Semgrep's path matcher over the repository's own files; the fix is in wcmatch 11, outside semgrep 1.186's range."
+reason = "wcmatch 8.5.2 in .agents/tools/semgrep/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Semgrep's path matcher over the repository's own files; the fix is in wcmatch 11, outside semgrep 1.186's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-567q-5qvw-pf92"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-57mc-wxv7-332q"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-5h93-6whr-6q8j"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "mcp 1.29.0 in .agents/tools/semgrep/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Semgrep's own MCP dependency; the scan job runs the semgrep CLI only, not its MCP server."
+reason = "mcp 1.29.0 in .agents/tools/semgrep/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Semgrep's own MCP dependency; the scan job runs the semgrep CLI only, not its MCP server. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-5p4m-2wfm-xmqj"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "js-yaml 4.1.1 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From eslintrc and vercel python analysis, which read the repository's own YAML."
+reason = "js-yaml 4.1.1 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From eslintrc and vercel python analysis, which read the repository's own YAML. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-5qxg-3g64-7g62"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-5qxq-cgm8-6j7r"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24)."
+reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-69hj-f68j-2879"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-6hxh-7x44-pwfg"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-6w8w-m5rc-xhvp"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-6wwr-g865-f46r"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24)."
+reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-72fp-85cc-g945"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24)."
+reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-7c32-79xj-j3jp"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24)."
+reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-7mx6-8qvh-pvc4"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-7r86-cg39-jmmj"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "minimatch 10.1.1 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From eslint, ts-morph, glob and vercel; patterns come from the repository's own config."
+reason = "minimatch 10.1.1 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From eslint, ts-morph, glob and vercel; patterns come from the repository's own config. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-7w5x-hrqm-74c2"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "smol-toml 1.5.2 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From vercel CLI builders, which parse the repository's own TOML."
+reason = "smol-toml 1.5.2 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From vercel CLI builders, which parse the repository's own TOML. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-84m7-p3x7-pcfv"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "mcp 1.29.0 in .agents/tools/semgrep/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Semgrep's own MCP dependency; the scan job runs the semgrep CLI only, not its MCP server."
+reason = "mcp 1.29.0 in .agents/tools/semgrep/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Semgrep's own MCP dependency; the scan job runs the semgrep CLI only, not its MCP server. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-8f2v-28m2-26xx"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-8gxc-gmm5-cjc4"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-8mx5-7m5m-r77g"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-8xcm-r25x-g524"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges."
+reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-9239-v992-p74f"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24)."
+reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-98v3-7xjr-fg83"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24)."
+reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-9fm3-97px-rjf6"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges."
+reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-9hmx-4f52-v64x"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24)."
+reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-9vhv-jxww-xfm5"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-9wv6-86v2-598j"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "path-to-regexp 6.1.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From vercel CLI builders that match the repository's own routes."
+reason = "path-to-regexp 6.1.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From vercel CLI builders that match the repository's own routes. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-c6wh-w8c3-cv3g"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "glob 13.0.7 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From @vercel/nft, which walks the repository's own files."
+reason = "glob 13.0.7 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From @vercel/nft, which walks the repository's own files. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-c76h-2ccp-4975"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "undici 5.28.4 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges."
+reason = "undici 5.28.4 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-c7vg-7rqj-fjhq"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-c859-jr93-m5j4"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "minimatch 10.1.1 in .agents/tools/node/package-lock.json; minimatch 10.2.6 in .agents/tools/node/package-lock.json; minimatch 10.2.6 in bun.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From eslint, ts-morph, glob and vercel; patterns come from the repository's own config. Product lockfile, triaged in scripts/audit-advisories.baseline.json (development tools on minimatch 10.x)."
+reason = "minimatch 10.1.1 in .agents/tools/node/package-lock.json; minimatch 10.2.6 in .agents/tools/node/package-lock.json; minimatch 10.2.6 in bun.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From eslint, ts-morph, glob and vercel; patterns come from the repository's own config. Product lockfile, triaged in scripts/audit-advisories.baseline.json (development tools on minimatch 10.x). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-cwqr-hh33-gh44"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-cx2x-xp53-fq3w"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-cxrh-j4jr-qwg3"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "undici 5.28.4 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges."
+reason = "undici 5.28.4 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-f37p-fqrx-f498"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-f65c-c2qh-wf3m"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-fff3-xpx8-wvvv"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-ffhw-4r4q-5cwv"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24)."
+reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-fm4j-4xhm-xpwx"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "sandbox 4.11.1 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Unmaintained package with no fixed release, pulled by @vercel/cli-support; the vercel CLI does not run untrusted code through it."
+reason = "sandbox 4.11.1 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Unmaintained package with no fixed release, pulled by @vercel/cli-support; the vercel CLI does not run untrusted code through it. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-fmp2-7mgr-gp5h"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-fq56-3cx3-fjxp"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-g3hv-75wg-m249"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "minimatch 10.1.1 in .agents/tools/node/package-lock.json; minimatch 10.2.6 in .agents/tools/node/package-lock.json; minimatch 10.2.6 in bun.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From eslint, ts-morph, glob and vercel; patterns come from the repository's own config. Product lockfile, triaged in scripts/audit-advisories.baseline.json (development tools on minimatch 10.x)."
+reason = "minimatch 10.1.1 in .agents/tools/node/package-lock.json; minimatch 10.2.6 in .agents/tools/node/package-lock.json; minimatch 10.2.6 in bun.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From eslint, ts-morph, glob and vercel; patterns come from the repository's own config. Product lockfile, triaged in scripts/audit-advisories.baseline.json (development tools on minimatch 10.x). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-g6x2-hccm-hh4m"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "werkzeug 3.1.7 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's dashboard server, bound to localhost; fixed in 3.1.9."
+reason = "werkzeug 3.1.7 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's dashboard server, bound to localhost; fixed in 3.1.9. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-g8m3-5g58-fq7m"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges."
+reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-g9mf-h72j-4rw9"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges."
+reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-gc25-3vc5-2jf9"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "sandbox 4.11.1 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Unmaintained package with no fixed release, pulled by @vercel/cli-support; the vercel CLI does not run untrusted code through it."
+reason = "sandbox 4.11.1 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Unmaintained package with no fixed release, pulled by @vercel/cli-support; the vercel CLI does not run untrusted code through it. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-gqj6-5294-r46r"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-gvrf-jx37-rjv5"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24)."
+reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-gxm5-99cw-xjw9"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "@fastify/busboy 2.1.1 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Reached through undici 5 (vercel CLI); fixed only in busboy 3."
+reason = "@fastify/busboy 2.1.1 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Reached through undici 5 (vercel CLI); fixed only in busboy 3. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-h4mc-mqxc-5vrm"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-h67p-54hq-rp68"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "js-yaml 4.1.1 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From eslintrc and vercel python analysis, which read the repository's own YAML."
+reason = "js-yaml 4.1.1 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From eslintrc and vercel python analysis, which read the repository's own YAML. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-hjx8-83j4-9x3q"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-hqgx-p3r3-2cfg"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24)."
+reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-j3q9-mxjg-w52f"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "path-to-regexp 8.3.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From vercel CLI builders that match the repository's own routes."
+reason = "path-to-regexp 8.3.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From vercel CLI builders that match the repository's own routes. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-j77v-qg7h-37qr"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-j8f7-rjxc-mr56"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-jcqr-c9r9-vgjh"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-jmj2-9c5q-vw73"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24)."
+reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-jw9g-h6rh-jp8v"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-m8rv-5g2x-5cg5"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges."
+reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-mf5v-w3w3-f6cg"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "opentelemetry-api 1.37.0 in .agents/tools/semgrep/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Semgrep's telemetry library; scan.sh runs with metrics off."
+reason = "opentelemetry-api 1.37.0 in .agents/tools/semgrep/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Semgrep's telemetry library; scan.sh runs with metrics off. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-mhqm-9wj8-w7r4"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24)."
+reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-mpg7-vg3p-wc3m"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24)."
+reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-mrhx-c7xc-m3w5"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "zod 3.22.4 in .agents/tools/node/package-lock.json; zod 3.25.76 in bun.lock; zod 4.1.11 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. zod 3 and 4.1 from openspec, MCP SDK and vercel; every release below 4.6.6 is affected and the consumers pin older ranges. Product lockfile, triaged in scripts/audit-advisories.baseline.json (zod 3 through @atproto packages, no patched 3.x)."
+reason = "zod 3.22.4 in .agents/tools/node/package-lock.json; zod 3.25.76 in bun.lock; zod 4.1.11 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. zod 3 and 4.1 from openspec, MCP SDK and vercel; every release below 4.6.6 is affected and the consumers pin older ranges. Product lockfile, triaged in scripts/audit-advisories.baseline.json (zod 3 through @atproto packages, no patched 3.x). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-p88m-4jfj-68fv"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges."
+reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-p96f-8xj2-g85p"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24)."
+reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-q5j8-xrw5-8mhf"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-qg3h-xpfc-449f"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-qhq2-c99f-cqjv"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-qrxm-fqhp-jwvm"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges."
+reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-qv2w-fc3h-pm27"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24)."
+reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-qx49-fqc8-xw99"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "mcp 1.29.0 in .agents/tools/semgrep/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Semgrep's own MCP dependency; the scan job runs the semgrep CLI only, not its MCP server."
+reason = "mcp 1.29.0 in .agents/tools/semgrep/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Semgrep's own MCP dependency; the scan job runs the semgrep CLI only, not its MCP server. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-qxr8-q827-836c"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "glob 13.0.7 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From @vercel/nft, which walks the repository's own files."
+reason = "glob 13.0.7 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From @vercel/nft, which walks the repository's own files. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-r4xh-jqrq-34v2"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "smol-toml 1.5.2 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From vercel CLI builders, which parse the repository's own TOML."
+reason = "smol-toml 1.5.2 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From vercel CLI builders, which parse the repository's own TOML. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-r53p-7pc4-xj5r"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges."
+reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-rfpc-qcw5-3pc4"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-rgjp-p5j7-w36x"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24)."
+reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-rwrf-2pqf-9j8j"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "mcp 1.29.0 in .agents/tools/semgrep/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Semgrep's own MCP dependency; the scan job runs the semgrep CLI only, not its MCP server."
+reason = "mcp 1.29.0 in .agents/tools/semgrep/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Semgrep's own MCP dependency; the scan job runs the semgrep CLI only, not its MCP server. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-v3r7-h72x-cjcm"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges."
+reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-v3rj-xjv7-4jmq"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "smol-toml 1.5.2 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From vercel CLI builders, which parse the repository's own TOML."
+reason = "smol-toml 1.5.2 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. From vercel CLI builders, which parse the repository's own TOML. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-v4x8-3wr5-3wq8"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-v72p-9mx4-gh3c"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-v9p9-hfj2-hcw8"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges."
+reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-vggp-mrgc-7g8j"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-vrm6-8vpv-qv8q"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges."
+reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-vxpw-j846-p89q"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges."
+reason = "undici 5.28.4 in .agents/tools/node/package-lock.json; undici 5.29.0 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. undici 5 from vercel and context7-mcp; fixes are in 7 and 8, outside their ranges. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-w4fh-qvv9-3v23"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "mcp 1.29.0 in .agents/tools/semgrep/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Semgrep's own MCP dependency; the scan job runs the semgrep CLI only, not its MCP server."
+reason = "mcp 1.29.0 in .agents/tools/semgrep/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Semgrep's own MCP dependency; the scan job runs the semgrep CLI only, not its MCP server. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-wpwg-r92p-fjjh"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24)."
+reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-x3f4-g3q6-f985"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range."
+reason = "filelock 3.25.2 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's lock-file library on the developer's own machine; fixed in filelock 4, outside serena's range. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-x8mw-p69m-v3mx"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "@fastify/busboy 2.1.1 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Reached through undici 5 (vercel CLI); fixed only in busboy 3."
+reason = "@fastify/busboy 2.1.1 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Reached through undici 5 (vercel CLI); fixed only in busboy 3. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-xcq7-p3pf-p88h"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "opentelemetry-api 1.37.0 in .agents/tools/semgrep/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Semgrep's telemetry library; scan.sh runs with metrics off."
+reason = "opentelemetry-api 1.37.0 in .agents/tools/semgrep/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Semgrep's telemetry library; scan.sh runs with metrics off. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-xm6h-2993-3ch9"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24)."
+reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24). Owner: Alex."
 
 [[IgnoredVulns]]
 id = "PYSEC-2026-4312"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "werkzeug 3.1.7 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's dashboard server, bound to localhost; fixed in 3.1.9."
-
-# Prerelease watch (scripts/prerelease-watch.ts): advisories filed against a package whose prerelease is pinned, checked on 2026-12-14.
+reason = "werkzeug 3.1.7 in .agents/tools/serena/requirements.lock. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Serena's dashboard server, bound to localhost; fixed in 3.1.9. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-8hq9-phh3-p2wp"
