@@ -220,7 +220,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
     },
 
     /** Records of `collection` that `repo` wrote in `space`; a bounded/incomplete scan is a failure. */
-    async list(
+    list: async (
       viewer: Did,
       space: string,
       repo: Did,
@@ -228,7 +228,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
     ): Promise<
       | { readonly ok: true; readonly records: readonly { rkey: string; value: unknown }[] }
       | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
-    > {
+    > => {
       const auth = await signed(viewer, space, repo, repo);
       if (!auth.ok) return auth;
       const found: { rkey: string; value: unknown }[] = [];

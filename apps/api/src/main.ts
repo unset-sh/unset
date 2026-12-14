@@ -688,7 +688,7 @@ const notifications = createNotifications(notificationStore, (headers) => sessio
 const searxng = config.SEARXNG_URL === undefined ? undefined : new URL(config.SEARXNG_URL).origin;
 const searchWeb: WebSearchPort =
   searxng === undefined
-    ? async () => ({ ok: false, reason: "unavailable" })
+    ? () => Promise.resolve({ ok: false, reason: "unavailable" })
     : createWebSearch({
         origin: searxng,
         fetch: guardedFetch(guard, internalPolicy("searxng", [searxng]), {
@@ -699,7 +699,7 @@ const searchWeb: WebSearchPort =
       });
 const searchCapabilities: SearchCapabilitiesPort =
   searxng === undefined
-    ? async () => NO_SEARCH_CAPABILITIES
+    ? () => Promise.resolve(NO_SEARCH_CAPABILITIES)
     : cacheCapabilities(
         createSearchCapabilities({
           origin: searxng,
@@ -713,7 +713,7 @@ const searchCapabilities: SearchCapabilitiesPort =
       );
 const searchMedia: SearchMediaPort =
   searxng === undefined
-    ? async () => ({ ok: false, reason: "unavailable" })
+    ? () => Promise.resolve({ ok: false, reason: "unavailable" })
     : createSearchMedia({
         origin: searxng,
         fetch: guardedFetch(guard, internalPolicy("searxng", [searxng]), {
@@ -1019,7 +1019,7 @@ const chatLifecycle =
         chatAccounts,
         {
           ...chatServer,
-          deleteMedia: deleteChatMedia ?? (async () => "unavailable" as const),
+          deleteMedia: deleteChatMedia ?? (() => Promise.resolve("unavailable" as const)),
         },
         createEraseAtDoor({
           origin: doorCount,
@@ -1120,7 +1120,7 @@ const chat = createChat({
   },
   count:
     doorCount === undefined || doorFetch === undefined || ticketSigner === undefined
-      ? async () => null
+      ? () => Promise.resolve(null)
       : createChatCount({
           origin: doorCount,
           fetch: doorFetch,

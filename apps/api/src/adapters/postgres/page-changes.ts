@@ -5,7 +5,7 @@ export type PageChange = { readonly did: Did; readonly attempts: number };
 
 export function createPageChanges(pool: Pool) {
   return {
-    async take(limit: number): Promise<PageChange[]> {
+    take: async (limit: number): Promise<PageChange[]> => {
       const rows = (await pool`
         DELETE FROM appview.page_change
         WHERE did IN (
@@ -17,7 +17,7 @@ export function createPageChanges(pool: Pool) {
         return parsed === null ? [] : [{ did: parsed, attempts }];
       });
     },
-    async later(change: PageChange, delayMs: number): Promise<void> {
+    later: async (change: PageChange, delayMs: number): Promise<void> => {
       await pool`
         INSERT INTO appview.page_change (did, due_at, attempts)
         VALUES (${change.did}, now() + ${delayMs} * interval '1 millisecond', ${change.attempts + 1})

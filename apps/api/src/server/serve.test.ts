@@ -27,7 +27,10 @@ describe("request log", () => {
     await settle();
     expect(response.status).toBe(503);
     expect(records()).toEqual([
-      expect.objectContaining({ event: "http.request", route: "/health", method: "GET", status: 503 }),
+      expect.objectContaining({ event: "http.request", route: "/health", method: "GET", status: 503 }) as Record<
+        string,
+        unknown
+      >,
     ]);
   });
 

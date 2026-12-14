@@ -52,6 +52,12 @@ export function str(options: { pattern?: RegExp; default?: string } = {}): Field
   return withDefault({ kind: "str", parse: (raw) => (whole && !whole.test(raw) ? undefined : raw) }, options.default);
 }
 
+/** A str() that may be left unset. */
+export const optionalStr = (options: { pattern?: RegExp } = {}): Field<string | undefined> => ({
+  ...str(options),
+  optional: true,
+});
+
 /** A Valkey ACL user name (https://valkey.io/topics/acl/); `default` is the user `requirepass` sets. */
 export const valkeyUser = (): Field<string> => str({ pattern: /[a-z][a-z0-9-]{0,63}/, default: "default" });
 

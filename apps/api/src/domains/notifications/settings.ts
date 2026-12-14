@@ -202,7 +202,7 @@ export function createNotificationSettings({ store, cache, serialize, watch, now
      * What to do with a notification for `did`: from the cache, filled from their space once on a miss. Settings that
      * cannot be read, or a cache that cannot answer, mean shown and counted.
      */
-    async choose(did: Did, notification: Pick<Notification, "reason" | "plugin" | "community">): Promise<Choice> {
+    choose: async (did: Did, notification: Pick<Notification, "reason" | "plugin" | "community">): Promise<Choice> => {
       const source = sourceOf(notification);
       if (source === LOCKED) return DEFAULT_CHOICE;
       let cached: Cached | null;

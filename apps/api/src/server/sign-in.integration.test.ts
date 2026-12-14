@@ -1259,8 +1259,8 @@ describe("deleting the account", () => {
     );
     const order: string[] = [];
     let signedIn: Promise<void> | undefined;
-    const outcome = await erasedMembers.retry(DID_C as Did, new Date(), async () => {
-      signedIn = erasedMembers.returned(DID_C as Did).then(() => void order.push("returned"));
+    const outcome = await erasedMembers.retry(DID_C, new Date(), async () => {
+      signedIn = erasedMembers.returned(DID_C).then(() => void order.push("returned"));
       await Bun.sleep(200);
       order.push("retry");
       return "failed";
@@ -1272,8 +1272,8 @@ describe("deleting the account", () => {
     await admin(
       `INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour')`,
     );
-    await erasedMembers.returned(DID_C as Did);
-    expect(await erasedMembers.retry(DID_C as Did, new Date(), async () => "done")).toBe("skipped");
+    await erasedMembers.returned(DID_C);
+    expect(await erasedMembers.retry(DID_C, new Date(), async () => "done")).toBe("skipped");
   });
 
   test("its log names the step that failed and nothing about the member", () => {

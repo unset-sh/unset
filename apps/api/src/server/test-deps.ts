@@ -134,7 +134,7 @@ export function testDeps(
   // No personal space unless a test gives one: no private cards.
   const privateCards: CardRepo = {
     latestCommit: unused("privateCards.latestCommit"),
-    loadPage: async () => ({ ok: true, value: null }),
+    loadPage: () => Promise.resolve({ ok: true, value: null }),
     loadCard: unused("privateCards.loadCard"),
     listRecords: (did, collection) => listedCards(privateCards, did, collection),
     allocateRkey: unused("privateCards.allocateRkey"),
@@ -208,7 +208,7 @@ export function testDeps(
     forgetPasskey: unused("chat.forgetPasskey"),
     deleteHistory: unused("chat.deleteHistory"),
     name: unused("chat.name"),
-    keyReset: async () => null,
+    keyReset: () => Promise.resolve(null),
     endDevice: unused("chat.endDevice"),
     deleteMedia: unused("chat.deleteMedia"),
     spaceCopyStatus: unused("chat.spaceCopyStatus"),
@@ -222,7 +222,7 @@ export function testDeps(
     ...overrides.authorizer,
   };
   return {
-    ready: async () => true,
+    ready: () => Promise.resolve(true),
     oauthClientMetadata: unused("oauthClientMetadata"),
     serviceDidDocument: () => undefined,
     signInServer: unused("signInServer"),
@@ -267,13 +267,13 @@ export function testDeps(
       describe: unused("agents.describe"),
       consent: unused("agents.consent"),
     },
-    members: { has: unused("members.has"), known: async () => true },
+    members: { has: unused("members.has"), known: () => Promise.resolve(true) },
     // No audience space admits a viewer unless a test says so.
-    audiencePages: { read: async () => ({ ok: false, reason: "forbidden" }) },
+    audiencePages: { read: () => Promise.resolve({ ok: false, reason: "forbidden" }) },
     // Pages are not for an audience unless a test says so: nothing to publish.
     audiences: {
-      publish: async () => true,
-      withdraw: async () => true,
+      publish: () => Promise.resolve(true),
+      withdraw: () => Promise.resolve(true),
       run: async (_did, operation) => operation(),
     },
     preferences: {
@@ -287,10 +287,10 @@ export function testDeps(
     styles: { get: unused("styles.get"), edit: unused("styles.edit") },
     // Every caller is an established member unless a test says otherwise.
     trust: {
-      allow: async () => "ok",
-      refund: async () => undefined,
-      mayMessage: async () => "ok",
-      newcomer: async () => false,
+      allow: () => Promise.resolve("ok"),
+      refund: () => Promise.resolve(),
+      mayMessage: () => Promise.resolve("ok"),
+      newcomer: () => Promise.resolve(false),
     },
     trustStatus: {
       review: unused("trustStatus.review"),
@@ -298,7 +298,7 @@ export function testDeps(
     },
     graph: {
       // No follow or friendship unless a test says so.
-      side: async () => ({ ok: true, value: "none" }),
+      side: () => Promise.resolve({ ok: true, value: "none" }),
       sync: unused("graph.sync"),
       ask: unused("graph.ask"),
       end: unused("graph.end"),

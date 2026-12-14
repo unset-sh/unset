@@ -28,7 +28,7 @@ const queue = createPluginEvents({
 });
 // Well above the worker's longest wait (a 60 s backoff, a 5 s queue read), so only a stuck loop reads as down.
 const pulse = heartbeat(3 * 60_000);
-const probe = serveProbe(async () => pulse.fresh(), config.PROBE_PORT);
+const probe = serveProbe(() => Promise.resolve(pulse.fresh()), config.PROBE_PORT);
 const shutdown = new AbortController();
 const running = (async () => {
   try {
