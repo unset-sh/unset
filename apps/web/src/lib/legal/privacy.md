@@ -1,5 +1,5 @@
 ---
-version: 2026-12-11
+version: 2026-12-14
 ---
 
 # Who we are
@@ -21,6 +21,7 @@ The operator of unset.sh decides why the personal information in this notice is 
 - **Our copy of your public records**, such as your public page, cards and follows, so we can show them quickly and list you in people search and Explore.
 - **The plugins you install and what each one stores for you.** See Plugins below.
 - **The agents you connect**, such as an AI assistant using our MCP server, and what you allowed each one to read.
+- **Your access to the communities you join**, so unset.sh can act in them for you.
 - **Whether your account is still new**: limited, lifted, or held after a report, and when the limits lift. While it is limited, we also count how many follows, friend requests and uploads you made today. See New member limits below.
 - **A new picture you upload**, for up to a day before you save it, while it waits to be added to your page.
 
@@ -135,10 +136,12 @@ You can download your messages from the chat page (Download my messages). Your b
 | Chat account                                            | Until you delete your unset.sh account                                    |
 | Chat sessions                                           | 24 hours from sign-in                                                     |
 | Encrypted chat history                                  | Until you delete it                                                       |
+| Agents you allowed and what each may read               | Until you delete your unset.sh account                                    |
+| Your access to communities                              | Until you delete your unset.sh account                                    |
 | Search and AI choices                                   | Until you turn them all off or delete your account                        |
 | Rate-limit counters                                     | A day at most, under a keyed hash that changes every day and names no one |
 
-Server logs and request logs hold no IP address or account identifier, and are kept about 30 days. We do not record your clicks. If we ever count how the site is used, it will be only as totals, or with your opt-in. Backup retention will be set here before launch.
+Server logs and request logs hold no IP address or account identifier, and are kept about 30 days. We do not record your clicks. If we ever count how the site is used, it will be only as totals, or with your opt-in. We keep encrypted backups of our servers for about 5 weeks, so anything deleted is gone from them within that time.
 
 # Your rights
 
@@ -164,3 +167,4 @@ Privacy: {{privacyContact}}. Support: {{supportContact}}. See also [our domains]
 - 2026-12-10: Added automatic text safety checks.
 - 2026-12-10: Added new member limits and the public history lookup that can lift them early.
 - 2026-12-11: We now keep the IP address each sign-in came from for 30 days, shown in Settings › Security; sessions keep only the browser and system name; you can download everything unset.sh keeps about you. Not reviewed by a lawyer.
+- 2026-12-14: Added the agents you allow and your access to communities to what we hold and how long we keep it. Not reviewed by a lawyer.

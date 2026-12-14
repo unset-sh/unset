@@ -187,7 +187,12 @@ hour cutoff (`uv --exclude-newer`, or `bun install --minimum-release-age=259200`
   bundles, commits and model prompts. Use synthetic fixtures. Source uploads and remote analysis require an
   explicit data-access decision.
 - Alex provisions deployment credentials, private keys and write-capable tokens. Agents do not read, generate,
-  copy or rotate them without his explicit authorization for that action and target.
+  copy or rotate them without his explicit authorization for that action and target. Staging is the exception until
+  the first production deployment (Alex, 2026-12-14): agents create, read, store, rotate and use staging secrets
+  without asking, keep them in Coolify's secret env settings or another place agents can reach, and record where in
+  the project notes, never the values. Where a built-in rule blocks a step (a password typed into a sign-in form),
+  use an API token, CLI or server-side config instead. Every secret is rotated at the first production deployment;
+  production stays off-limits.
 - Staging/production changes require Alex's review. Obtain explicit approval for protected-branch merges,
   production deployment/data/secrets, destructive infrastructure/database actions, irreversible migrations
   and weakened security/privacy controls. Preserve authorization already given for the current task.

@@ -170,7 +170,7 @@ import { createCheckVerdicts, createDraftStore } from "./adapters/valkey/image-d
 import { backendConfig } from "./config.ts";
 import { checkedRead } from "./domains/image/served.ts";
 import { eraseMember } from "./domains/account/erasure.ts";
-import { exportMember } from "./domains/account/export.ts";
+import { exportMember, spacesOf } from "./domains/account/export.ts";
 import { createChatAccountLifecycle } from "./domains/chat/lifecycle.ts";
 import { createDeleteChatMedia } from "./domains/chat/media.ts";
 import { createImageUploads, skipCheckForTestAccounts, uploadsAllowed } from "./domains/image/upload.ts";
@@ -1373,6 +1373,12 @@ serve(
           auth: createAuthExport(authDatabase),
           app: createMemberExport(pool),
           plugins: async (member) => (plugins === undefined ? [] : plugins.held(member)),
+          spaces: (member) => spacesOf(spaceReader.list, member),
+          chatServer: async (member) => {
+            const account = await chatAccounts.find(member);
+            if (chatServer === undefined || account === null || account.state !== "ready") return null;
+            return (await chatServer.held(account.localpart)) ?? undefined;
+          },
         },
         did,
         headers,

@@ -1,0 +1,74 @@
+# The backup store (README.md): a second RustFS with its own volume, root key and one bucket, unset-backups, on its
+# own internal network with no published port. backup.sh's restic joins that network. backup-account makes the
+# backup-writer key (account.sh). It is apart from the app's RustFS, which backup.sh pauses while it copies
+# rustfs-data, and whose volume must not hold its own backups.
+name: unset-backup
+
+x-logging: &logging
+  driver: local
+  options:
+    max-size: 50m
+    max-file: "5"
+
+services:
+  rustfs-backup:
+    extends:
+      file: ../../../services/rustfs/compose.yaml
+      service: rustfs
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY_FILE: /run/secrets/rustfs_backup_access_key
+      RUSTFS_SECRET_KEY_FILE: /run/secrets/rustfs_backup_secret_key
+      RUSTFS_BUCKET: unset-backups
+    secrets: !override [rustfs_backup_access_key, rustfs_backup_secret_key]
+    volumes: !override
+      - rustfs-backup-data:/data
+      - ./buckets.json:/etc/rustfs/bootstrap/buckets.json:ro
+      - ../../../services/rustfs/bootstrap/public-access-block.json:/etc/rustfs/bootstrap/public-access-block.json:ro
+      - ../../../services/rustfs/healthcheck.sh:/usr/local/bin/rustfs-healthcheck:ro
+    networks: !override [backup]
+    mem_limit: 1g
+    cpus: 0.5
+    pids_limit: 512
+    logging: *logging
+
+  backup-account:
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    entrypoint: ["/bin/sh", "/etc/unset-backup/account.sh"]
+    restart: "no"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    secrets:
+      - rustfs_backup_access_key
+      - rustfs_backup_secret_key
+      - backup_writer_access_key
+      - backup_writer_secret_key
+    volumes:
+      - ./account.sh:/etc/unset-backup/account.sh:ro
+      - ./writer-policy.json:/etc/unset-backup/writer-policy.json:ro
+    depends_on:
+      rustfs-backup: { condition: service_healthy }
+    networks: [backup]
+    mem_limit: 128m
+    cpus: 0.25
+    pids_limit: 64
+    logging: *logging
+
+volumes:
+  rustfs-backup-data:
+
+networks:
+  backup:
+    internal: true
+
+secrets:
+  rustfs_backup_access_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/rustfs-backup-access-key
+  rustfs_backup_secret_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/rustfs-backup-secret-key
+  backup_writer_access_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/backup-writer-access-key
+  backup_writer_secret_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/backup-writer-secret-key

@@ -44,6 +44,9 @@ if [ ! -x "$TOOLS/.runtime/impeccable/bin/$(cut -d' ' -f1 "$ROOT/.agents/vendor/
   python3 "$TOOLS/impeccable/install.py"
 fi
 
+# Repository scanners (Gitleaks, OSV-Scanner, Trivy, Semgrep, ast-grep) at the pins CI uses; sh scripts/scan/scan.sh runs them.
+sh "$ROOT/scripts/scan/install.sh" "$TOOLS/.runtime/scan"
+
 # Jev prompt router (.agents/jev): its pinned SDK, installed with the lockfile and the 72-hour release wait in
 # .agents/jev/bunfig.toml. Without it the UserPromptSubmit hook cannot load and reports that as a system message.
 if [ ! -d "$ROOT/.agents/jev/node_modules/@typesafe-ai/sdk" ]; then
