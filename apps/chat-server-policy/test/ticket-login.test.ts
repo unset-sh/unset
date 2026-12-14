@@ -464,7 +464,7 @@ describe("the vault archive", () => {
     const jti = () => Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url");
     const body = { aud: "chat-server", exp: now() + 60, localpart: me.localpart, cmd: "archive_vault" };
     for (const envelope of [
-      await signEnvelope(API_KEY, "api", { ...body, jti: jti() }),
+      await signEnvelope(API_KEY.key, API_KEY.kid, { ...body, jti: jti() }),
       await signEnvelope(API_KEY.key, DOOR_KEY.kid, { ...body, jti: jti() }),
       await archiveEnvelope(me.localpart, { cmd: "force_reset" }),
       await archiveEnvelope(me.localpart, { extra: "x" }),
