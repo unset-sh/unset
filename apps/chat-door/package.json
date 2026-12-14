@@ -5,6 +5,9 @@
   "description": "The public door of unset.cc chat: signs browsers in, keeps their devices and lock keys, serves the chat page and its count.",
   "license": "AGPL-3.0-only",
   "type": "module",
+  "exports": {
+    "./passkey": "./src/domain/passkey.ts"
+  },
   "scripts": {
     "start": "bun src/main.ts",
     "typecheck": "tsc -p tsconfig.json",

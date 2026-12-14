@@ -3,7 +3,7 @@
 // opens a new pool, or a new service on this Postgres, adds its line to POOLS.
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { declarations, type Fields, type Schema } from "../packages/server-kit/src/index.ts";
+import { declarations, type Fields, type Schema } from "@unset-sh/server-kit";
 import { backendConfig } from "../apps/api/src/config.ts";
 import { configSchema as chatDoorConfig } from "../apps/chat-door/src/config.ts";
 import { configSchema as indexerConfig } from "../apps/indexer/src/config.ts";
