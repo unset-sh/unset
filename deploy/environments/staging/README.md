@@ -397,6 +397,20 @@ Complete these prerequisites:
 - **Edge:** retain the old chat/PDS routes until the new services pass readiness and trusted-TLS checks.
   Switch the two resources deliberately; do not move or delete the old storage during cutover.
 
+## Invite codes
+
+The staging PDS keeps `PDS_INVITE_REQUIRED: "true"`, so every sign-up needs a code. Issue one on the staging VM with
+the PDS admin API, reading the admin password from its secret file so it never reaches the screen, the shell history
+or the process list (`printf` is a shell builtin, and curl reads its login from standard input):
+
+```sh
+printf 'user = "admin:%s"\n' "$(sudo cat "$STAGING_SECRETS_DIR/pds-admin-password")" |
+  curl -fsS -K - -H 'content-type: application/json' -d '{"useCount":1}' \
+    https://staging.unset.ac/xrpc/com.atproto.server.createInviteCode
+```
+
+The answer is `{"code":"..."}`; give that code to one tester. Raise `useCount` for a code several testers share.
+
 ## Moderation (Ozone)
 
 `ozone` is unset's own moderation service ([Ozone](../../services/ozone/README.md)): members' reports land in its
@@ -516,8 +530,8 @@ covers it. Community handles need:
   ([traefik/groups.yaml](traefik/groups.yaml)).
 - Pangolin's hand-written SNI passthrough (`dynamic_config.yml`, router `unset-staging-pds-handles`) also matching
   `*.c.staging.unset.name`, sent to Traefik `:8444`. Pangolin's UI cannot express SNI passthrough.
-- `GROUP_HOST_FOUNDER_ISSUERS` in Coolify: unset's DID, once unset signs founders' admissions. Until then no one can found
-  a group (`INVITE_REQUIRED`).
+- `FOUNDER_ISSUERS` (in compose.yaml): unset's DID, `did:web:staging.unset.sh`, which signs founders' admissions with
+  the API's `SERVICE_SIGNING_KEY_FILE`. Only a member founding through unset gets an admission the host accepts.
 - `HOST_ADMINS` (in compose.yaml): unset's DID, so after each founding unset ends the founder status the admission gave
   (`removeFounder`); a member founds only through unset. Without it the host refuses that call and the API logs
   `community.founder_kept`.
