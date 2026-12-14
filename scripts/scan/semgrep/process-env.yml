@@ -30,3 +30,5 @@ rules:
         - /apps/api/src/adapters/postgres/test-database.ts
         # A one-shot tool run by hand and in CI to write the OpenFGA model, outside any service.
         - /packages/authz/src/openfga/write-model.ts
+        # A helper only tests import, for REQUIRE_IPV6 in CI.
+        - /packages/server-kit/src/test-net.ts

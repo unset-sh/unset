@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { affectedIds, envKey, gateError, loadWorkspaces, outputLines } from "./affected-workspaces.ts";
+import { affectedIds, gateError, loadWorkspaces } from "./affected-workspaces.ts";
+import type { MatrixRow } from "./ci-workspaces.ts";
 
 const repo = join(import.meta.dirname, "..");
 
@@ -301,119 +302,67 @@ describe("this repository", () => {
   });
 });
 
+function matrix(stdout: string): MatrixRow[] {
+  const line = stdout.split("\n").find((candidate) => candidate.startsWith("matrix="));
+  if (line === undefined) throw new Error(`no matrix line in ${stdout}`);
+  return JSON.parse(line.slice("matrix=".length)) as MatrixRow[];
+}
+
+const ids = (stdout: string): string[] => matrix(stdout).map((row) => row.id);
+
 describe("script output", () => {
-  test("a brand change", async () => {
+  test("a brand change runs brand and its readers", async () => {
     const result = await run([], "packages/brand/src/contract.json\n");
     expect(result.code).toBe(0);
-    expect(result.stdout).toBe(
-      [
-        "api=true",
-        "authz=false",
-        "avatar=false",
-        "brand=true",
-        "card-grid=false",
-        "chat-door=false",
-        "chat-envelope=false",
-        "chat=true",
-        "db=false",
-        "image-worker=false",
-        "indexer=false",
-        "lex=false",
-        "personas=false",
-        "picture-metadata=false",
-        "plugin-contract=false",
-        "plugin-hello=false",
-        "plugin-runner=false",
-        "plugin-sdk=false",
-        "rendering=true",
-        "seal=false",
-        "server-kit=false",
-        "ui=true",
-        "web=true",
-      ].join("\n") + "\n",
-    );
+    expect(ids(result.stdout)).toEqual(["api", "brand", "chat", "rendering", "ui", "web"]);
+    expect(result.stdout).toContain("\nany=true\n");
   });
 
   test("an api change", async () => {
     const result = await run([], "apps/api/src/main.ts\n");
-    expect(result.code).toBe(0);
-    expect(result.stdout).toBe(
-      [
-        "api=true",
-        "authz=false",
-        "avatar=false",
-        "brand=false",
-        "card-grid=false",
-        "chat-door=false",
-        "chat-envelope=false",
-        "chat=false",
-        "db=false",
-        "image-worker=false",
-        "indexer=false",
-        "lex=false",
-        "personas=false",
-        "picture-metadata=false",
-        "plugin-contract=false",
-        "plugin-hello=false",
-        "plugin-runner=false",
-        "plugin-sdk=false",
-        "rendering=false",
-        "seal=false",
-        "server-kit=false",
-        "ui=false",
-        "web=true",
-      ].join("\n") + "\n",
-    );
+    expect(ids(result.stdout)).toEqual(["api", "web"]);
   });
 
   test("a shared audience rule change selects its API and web consumers", async () => {
     const result = await run([], "packages/authz/src/visibility.ts\n");
-    expect(result.code).toBe(0);
-    expect(
-      result.stdout
-        .trim()
-        .split("\n")
-        .filter((line) => line.endsWith("=true")),
-    ).toEqual(["api=true", "authz=true", "web=true"]);
+    expect(ids(result.stdout)).toEqual(["api", "authz", "web"]);
   });
 
-  test("a bun.lock change", async () => {
-    const result = await run([], "bun.lock\n");
-    expect(result.code).toBe(0);
-    expect(result.stdout).toBe(
-      [
-        "api=true",
-        "authz=true",
-        "avatar=true",
-        "brand=true",
-        "card-grid=true",
-        "chat-door=true",
-        "chat-envelope=true",
-        "chat=true",
-        "db=true",
-        "image-worker=true",
-        "indexer=true",
-        "lex=true",
-        "personas=true",
-        "picture-metadata=true",
-        "plugin-contract=true",
-        "plugin-hello=true",
-        "plugin-runner=true",
-        "plugin-sdk=true",
-        "rendering=true",
-        "seal=true",
-        "server-kit=true",
-        "ui=true",
-        "web=true",
-      ].join("\n") + "\n",
-    );
-  });
-
-  test("--all selects every workspace", async () => {
-    const result = await run(["--all"], "");
-    expect(result.code).toBe(0);
+  test("a seal change runs seal and the workspaces that depend on it, and nothing else", async () => {
+    const result = await run([], "packages/seal/src/index.ts\n");
     const workspaces = loadWorkspaces(repo);
-    expect(result.stdout).toBe(outputLines(workspaces, new Set(workspaces.map((workspace) => workspace.id))));
+    expect(ids(result.stdout)).toEqual([...affectedIds(["packages/seal/src/index.ts"], workspaces)].sort());
+    expect(ids(result.stdout)).toContain("seal");
+    expect(ids(result.stdout)).not.toContain("brand");
+  });
+
+  test("a change outside every workspace runs none, and says so", async () => {
+    const result = await run([], "docs/testing.md\n");
+    expect(result.stdout).toBe("matrix=[]\nany=false\n");
+  });
+
+  test("a bun.lock change, the CI entries, the shared job scripts and --all run every workspace", async () => {
+    const every = loadWorkspaces(repo)
+      .map((workspace) => workspace.id)
+      .sort();
+    expect(ids((await run([], "bun.lock\n")).stdout)).toEqual(every);
+    expect(ids((await run([], ".github/ci-workspaces.json\n")).stdout)).toEqual(every);
+    expect(ids((await run([], "scripts/coverage-floor.ts\n")).stdout)).toEqual(every);
+    expect(ids((await run([], "scripts/ci-workspaces.ts\n")).stdout)).toEqual(every);
+    expect(ids((await run(["--all"], "")).stdout)).toEqual(every);
+  });
+
+  test("each row carries ci-check.yml's inputs, with an empty image for a service the workspace does not start", async () => {
+    const [seal] = matrix((await run([], "packages/seal/README.md\n")).stdout).filter((row) => row.id === "seal");
+    expect(seal).toEqual({
+      id: "seal",
+      command:
+        "bun run --filter @unset-sh/seal check && bun test --coverage --coverage-dir packages/seal/coverage packages/seal && bun scripts/coverage-floor.ts seal",
+      "timeout-minutes": 10,
+      "postgres-image": "",
+      "openfga-image": "",
+      "valkey-image": "",
+    });
   });
 });
 
@@ -423,7 +372,6 @@ describe("the ci gate", () => {
       gateError([
         { name: "changes", result: "success" },
         { name: "root", result: "success" },
-        { name: "scan", result: "success" },
         { name: "api", result: "skipped", affected: "false" },
         { name: "web", result: "success", affected: "true" },
       ]),
@@ -445,16 +393,26 @@ describe("the ci gate", () => {
   });
 
   test("the workflow's environment is what --gate reads", async () => {
-    const values: Record<string, string> = { CHANGES: "success", ROOT: "success", SCAN: "success" };
-    for (const workspace of loadWorkspaces(repo)) {
-      values[envKey(workspace.id)] = "success";
-      values[`${envKey(workspace.id)}_AFFECTED`] = "false";
-    }
+    const values: Record<string, string> = {
+      CHANGES: "success",
+      ROOT: "success",
+      SCAN: "success",
+      WORKSPACES: "success",
+      WORKSPACES_AFFECTED: "true",
+    };
     const passed = await run(["--gate"], "", inheritedEnv(values));
     expect(passed.code).toBe(0);
-    const failed = await run(["--gate"], "", inheritedEnv({ ...values, API: "failure", API_AFFECTED: "true" }));
+    const failed = await run(["--gate"], "", inheritedEnv({ ...values, WORKSPACES: "failure" }));
     expect(failed.code).toBe(1);
-    expect(failed.stderr).toContain("api failure");
+    expect(failed.stderr).toContain("workspaces failure");
+    const skipped = await run(["--gate"], "", inheritedEnv({ ...values, WORKSPACES: "skipped" }));
+    expect(skipped.code).toBe(1);
+    const none = await run(
+      ["--gate"],
+      "",
+      inheritedEnv({ ...values, WORKSPACES: "skipped", WORKSPACES_AFFECTED: "false" }),
+    );
+    expect(none.code).toBe(0);
     const unscanned = await run(["--gate"], "", inheritedEnv({ ...values, SCAN: "failure" }));
     expect(unscanned.code).toBe(1);
     expect(unscanned.stderr).toContain("scan failure");
@@ -473,7 +431,7 @@ function jobBlock(yml: string, id: string): string {
 describe("ci.yml", () => {
   const yml = readFileSync(join(repo, ".github/workflows/ci.yml"), "utf8");
 
-  test("has a job for every workspace, the root checks, and a gate named ci", () => {
+  test("runs the root checks, the scans, one matrix job for the affected workspaces, and a gate named ci", () => {
     expect(yml.startsWith("name: ci\n")).toBe(true);
     expect(yml).toContain("\npermissions: {}\n");
     expect(yml).not.toContain("pull_request_target");
@@ -484,71 +442,17 @@ describe("ci.yml", () => {
     expect(jobBlock(yml, "root")).toContain("sync.mjs --check");
     expect(jobBlock(yml, "root")).toContain("bun scripts/verify-agent-assets.ts");
     expect(jobBlock(yml, "root")).toContain("export-clients.py --check");
-    for (const workspace of loadWorkspaces(repo)) {
-      const block = jobBlock(yml, workspace.id);
-      const key = envKey(workspace.id);
-      expect(block).toContain(`needs.changes.outputs.${workspace.id} == 'true'`);
-      expect(jobBlock(yml, "changes")).toContain(`${workspace.id}: \${{ steps.affected.outputs.${workspace.id} }}`);
-      expect(jobBlock(yml, "ci")).toContain(`${key}:`);
-      expect(jobBlock(yml, "ci")).toContain(`${key}_AFFECTED:`);
-    }
-    expect(jobBlock(yml, "ci")).toContain("CHANGES:");
-    expect(jobBlock(yml, "ci")).toContain("ROOT:");
-    expect(jobBlock(yml, "ci")).toContain("SCAN: ${{ needs.scan.result }}");
     expect(jobBlock(yml, "scan")).toContain("sh scripts/scan/scan.sh");
-  });
-
-  test("api starts Postgres, OpenFGA and Valkey, authz starts OpenFGA, web starts Valkey, chat, chat-door and indexer start Postgres, and the other folders start none of them", () => {
-    const imagesByJob = {
-      api: ["openfga", "postgres", "valkey"],
-      authz: ["openfga"],
-      avatar: [],
-      web: ["valkey"],
-      brand: [],
-      "card-grid": [],
-      chat: ["postgres"],
-      "chat-door": ["postgres"],
-      "chat-envelope": [],
-      indexer: ["postgres"],
-      db: [],
-      lex: [],
-      "picture-metadata": [],
-      "plugin-runner": [],
-      rendering: [],
-      seal: [],
-      "server-kit": [],
-      root: [],
-    };
-    for (const [id, images] of Object.entries(imagesByJob)) {
-      const inputs = [...jobBlock(yml, id).matchAll(/^\s+(\S+)-image:/gm)].map((match) => match[1]).sort();
-      expect(inputs).toEqual(images);
+    const workspaces = jobBlock(yml, "workspaces");
+    expect(workspaces).toContain("if: needs.changes.outputs.any == 'true'");
+    expect(workspaces).toContain("include: ${{ fromJSON(needs.changes.outputs.matrix) }}");
+    expect(workspaces).toContain("fail-fast: false");
+    for (const input of ["command", "timeout-minutes", "postgres-image", "openfga-image", "valkey-image"]) {
+      expect(workspaces).toContain(`${input}: \${{ matrix['${input}'] }}`);
     }
-    expect(jobBlock(yml, "api")).toContain(
-      "bun run --filter @unset-sh/rendering build && bun run --filter @unset-sh/api check",
-    );
-    expect(jobBlock(yml, "authz")).toContain(
-      "bun test --coverage --coverage-dir packages/authz/coverage packages/authz && bun scripts/coverage-floor.ts authz",
-    );
-    expect(jobBlock(yml, "avatar")).toContain(
-      "bun test --coverage --coverage-dir packages/avatar/coverage packages/avatar && bun scripts/coverage-floor.ts avatar",
-    );
-    expect(jobBlock(yml, "web")).toContain(
-      "bun run --filter @unset-sh/web check && bun run --filter @unset-sh/web test",
-    );
-    expect(jobBlock(yml, "lex")).toContain(
-      "bun test --coverage --coverage-dir packages/lex/coverage packages/lex && bun scripts/coverage-floor.ts lex",
-    );
-    expect(jobBlock(yml, "brand")).toContain("bun run --filter @unset-sh/brand check");
-    expect(jobBlock(yml, "db")).toContain("bun run --filter @unset-sh/db check");
-    expect(jobBlock(yml, "card-grid")).toContain(
-      "bun run --filter @unset-sh/card-grid check && bun test --coverage --coverage-dir packages/card-grid/coverage packages/card-grid && bun scripts/coverage-floor.ts card-grid",
-    );
-    expect(jobBlock(yml, "picture-metadata")).toContain(
-      "bun run --filter @unset-sh/picture-metadata check && bun test --coverage --coverage-dir packages/picture-metadata/coverage packages/picture-metadata && bun scripts/coverage-floor.ts picture-metadata",
-    );
-    expect(jobBlock(yml, "rendering")).toContain("bun run --filter @unset-sh/rendering check");
-    expect(jobBlock(yml, "server-kit")).toContain(
-      "bun run --filter @unset-sh/server-kit check && bun test --coverage --coverage-dir packages/server-kit/coverage packages/server-kit && bun scripts/coverage-floor.ts server-kit",
-    );
+    for (const key of ["CHANGES", "ROOT", "SCAN", "WORKSPACES", "WORKSPACES_AFFECTED"]) {
+      expect(jobBlock(yml, "ci")).toContain(`${key}:`);
+    }
+    for (const workspace of loadWorkspaces(repo)) expect(yml).not.toContain(`\n  ${workspace.id}:\n`);
   });
 });

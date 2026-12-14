@@ -103,7 +103,12 @@ export function withoutSource(existing: unknown, source: Source, now: string) {
 function recordOf(existing: unknown, settings: Settings, now: string) {
   const kept = typeof existing === "object" && existing !== null && !Array.isArray(existing) ? existing : {};
   const sources = [...settings]
-    .filter(([, choice]) => !choice.show || !choice.badge)
+    .filter(([source, choice]) => {
+      const fallback = source.startsWith("community:")
+        ? (settings.get("communities") ?? DEFAULT_CHOICE)
+        : DEFAULT_CHOICE;
+      return choice.show !== fallback.show || choice.badge !== fallback.badge;
+    })
     .map(([source, choice]) => ({ source, show: choice.show, badge: choice.badge }));
   if (sources.length > MAX_SOURCES) return null;
   return { ...kept, $type: SETTINGS_COLLECTION, sources, updatedAt: now };

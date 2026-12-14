@@ -33,6 +33,8 @@ return 0
 export type ValkeyBucketsOptions = {
   /** `redis:` or `rediss:` with no credentials (config/web.ts refuses them in the URL). */
   url: string;
+  /** The ACL user; `default` is the one `requirepass` sets. */
+  username?: string;
   password: string;
   /** The CA that signed Valkey's certificate, for `rediss:`; none trusts the public CAs. */
   ca?: string;
@@ -47,6 +49,7 @@ export function createValkeyBuckets(
   options: ValkeyBucketsOptions,
 ): SharedBuckets & { ready(): Promise<void>; close(): void } {
   const url = new URL(options.url);
+  if (options.username !== undefined) url.username = encodeURIComponent(options.username);
   url.password = encodeURIComponent(options.password);
   const client = new RedisClient(url.href, {
     connectionTimeout: options.timeoutMs,
