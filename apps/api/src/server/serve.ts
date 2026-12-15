@@ -1,6 +1,6 @@
 // Starts the HTTP server for the internal API and writes one log line per response. The line holds the route
 // template, never the raw path, so a handle or DID in a URL never reaches the log (shared/log).
-import { onProcessEvents, requestIdOf, probeAnswer, withRequestId } from "@unset-sh/server-kit";
+import { onProcessEvents, requestIdOf, probeAnswer, watchCertificate, withRequestId } from "@unset-sh/server-kit";
 import { Elysia } from "elysia";
 import { SPACE_COPY_FILE_LENGTH } from "../modules/chat/model.ts";
 import { MAX_UPLOAD_BYTES } from "../modules/images/model.ts";
@@ -196,13 +196,16 @@ export function serve(
   let probe: Bun.Server<undefined> | undefined;
   try {
     app.listen(apiListen(ports.api, tls));
-    probe = Bun.serve({ hostname: "127.0.0.1", port: ports.probe, fetch: probeAnswer(deps.ready) });
+    probe = Bun.serve({ hostname: "127.0.0.1", port: ports.probe, fetch: probeAnswer(deps.ready, tls?.cert) });
   } catch (error) {
     log.error("http.listen_failed", { kind: error instanceof Error ? error.name : typeof error });
     process.exit(1);
   }
+  const unwatch =
+    tls === undefined ? undefined : watchCertificate(tls.cert, (count) => log.warn("tls.cert_expiring", { count }));
   const stop = async () => {
     log.info("http.drain");
+    unwatch?.();
     // Housekeeping stops alongside the HTTP drain: the application owns those resources, not Elysia's listener.
     const results = await Promise.allSettled([
       Promise.resolve().then(() => onShutdown?.()),

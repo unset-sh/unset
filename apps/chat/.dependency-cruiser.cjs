@@ -12,10 +12,6 @@ module.exports = {
           reason:
             "The Synapse end-to-end suite starts the door, the API's chat adapter and the policy's ticket signer.",
         },
-        {
-          path: "^src/core/passkey-unlock\\.test\\.ts$",
-          reason: "Checks the page's challenge against the door's own; chat-door exports nothing yet.",
-        },
       ],
     }),
     {

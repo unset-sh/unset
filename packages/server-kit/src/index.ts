@@ -39,4 +39,11 @@ export {
 } from "./request-id.ts";
 export { onProcessEvents, type ProcessLog, type ProcessOptions, type Stop } from "./process.ts";
 export { scrub } from "./scrub.ts";
-export { type Heartbeat, heartbeat, probeAnswer } from "./probe.ts";
+export {
+  CERT_WARN_DAYS,
+  certificateDaysLeft,
+  type Heartbeat,
+  heartbeat,
+  probeAnswer,
+  watchCertificate,
+} from "./probe.ts";
