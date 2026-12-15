@@ -636,10 +636,10 @@
         "packages/brand/checks/tokens.test.mjs",
         "packages/brand/checks/package.test.mjs",
         "packages/brand/checks/consumer.test.mjs",
-        "packages/brand/docs/decisions/0001-contract-and-guide.md",
+        "docs/decisions/0005-brand-contract-and-guide.md",
         "packages/brand/docs/migration.md",
         "packages/brand/docs/verification.md",
-        "packages/brand/docs/decisions/0002-initial-contract-version.md",
+        "docs/decisions/0006-brand-initial-contract-version.md",
         "packages/brand/scripts/query.mjs"
       ]
     },

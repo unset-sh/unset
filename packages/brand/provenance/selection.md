@@ -2,7 +2,7 @@
 
 The owner selected the shared contract and its component gallery on 2026-11-22
 and authorised replacing the old sheet-copy workflow in this repository.
-`docs/decisions/0001-contract-and-guide.md` records the resulting boundaries.
+`docs/decisions/0005-brand-contract-and-guide.md` (repository root) records the resulting boundaries.
 
 The selected visual direction is typography-led: Graphite neutrals, Pacific
 unvisited content links and lavender visited content links, neutral primary
