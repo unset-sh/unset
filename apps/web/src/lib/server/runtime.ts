@@ -12,8 +12,6 @@ const note = publishedNote();
 export const config: WebConfig = building ? ({} as WebConfig) : webConfig(env);
 /** Shutdown steps; under `vite dev` nobody runs them. */
 export const shutdown: Shutdown = note?.shutdown ?? { draining: [], close: [] };
-/** The shared rate-limit store server.ts built, if any; none under `vite dev`. */
-export const sharedBuckets = note?.sharedBuckets;
 /** The build's stylesheet path for the gate's refusal page (server.ts sets it once it has loaded the build, so it is
  * read here per call); none under `vite dev`. */
 export const stylesheet = (): string | undefined => note?.stylesheet;

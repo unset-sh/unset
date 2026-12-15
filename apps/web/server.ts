@@ -21,7 +21,6 @@ import {
 } from "./src/lib/server/http/index.ts";
 import { createLogger, methodField } from "./src/lib/server/log/index.ts";
 import { NOTE_KEY, type ProcessNote } from "./src/lib/server/note.ts";
-import { createValkeyBuckets } from "./src/lib/server/valkey/buckets.ts";
 import { DEFAULT_SHARE_IMAGE_PATH } from "./src/lib/server/seo.ts";
 
 const config = settingsOrExit();
@@ -65,27 +64,7 @@ async function buildStylesheet(): Promise<string | undefined> {
   }
 }
 
-/**
- * The shared rate-limit store (config/web.ts VALKEY_URL). Its first connection gets VALKEY_TIMEOUT_MS before the handler
- * loads; a store that is down never stops the start: the gate limits from process memory until it answers.
- */
-const valkey =
-  config.VALKEY_URL === undefined || config.VALKEY_PASSWORD === undefined
-    ? undefined
-    : createValkeyBuckets({
-        url: config.VALKEY_URL,
-        username: config.VALKEY_USER,
-        password: config.VALKEY_PASSWORD.reveal(),
-        ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
-        timeoutMs: config.VALKEY_TIMEOUT_MS,
-      });
-await valkey?.ready();
-
-const note: ProcessNote = {
-  logged: new WeakSet(),
-  shutdown: { draining: [], close: valkey ? [() => Promise.resolve(valkey.close())] : [] },
-  ...(valkey ? { sharedBuckets: valkey } : {}),
-};
+const note: ProcessNote = { logged: new WeakSet(), shutdown: { draining: [], close: [] } };
 (globalThis as Record<symbol, unknown>)[NOTE_KEY] = note;
 
 // adapter-node reads BODY_SIZE_LIMIT when its handler loads (adapter-node src/handler.js): the cap on any request body,

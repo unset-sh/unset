@@ -216,8 +216,8 @@ async function withDeadline(
 }
 
 /** Builds every service before the first request, so a failure stops the process before server.ts listens. */
-export const init: ServerInit = () => {
-  if (!building) startServices();
+export const init: ServerInit = async () => {
+  if (!building) await startServices();
 };
 
 /** What the gate answers for a caught error: a public catalog failure keeps its status and code, else 500. Only the code is sent. */
