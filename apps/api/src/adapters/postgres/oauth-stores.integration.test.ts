@@ -135,7 +135,7 @@ describe("oauth stores", () => {
       await expect(state.sweep({ signal: AbortSignal.timeout(50) })).rejects.toMatchObject({ code: "store.deadline" });
     } finally {
       await unlocked;
-      locker.release();
+      await locker.release();
     }
     expect(await admin("SELECT key FROM app.oauth_state WHERE key = 'sweep-blocked'")).toBe("sweep-blocked");
     await state.del("sweep-blocked");

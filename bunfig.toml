@@ -76,7 +76,7 @@ ignorePatterns = [
   "packages/ui/src/lib/components/native-radio-group/context.ts",
   "packages/ui/src/lib/utils.ts",
   "apps/api/src/adapters/auth/schema.ts",
-  "apps/api/src/adapters/postgres/migrations/*/snapshot.json",
+  "packages/db/migrations/*/snapshot.json",
   "packages/lexicons/src/generated/",
   "packages/lexicons/types/",
 ]

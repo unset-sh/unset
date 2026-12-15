@@ -101,14 +101,15 @@ connector. No token is ever written into chat, a commit or a log. Traefik answer
 `/health` on these names and refuses every other path. The names sit under `*.staging.unset.ac`, so DNS, Pangolin's
 passthrough and the certificate are the ones the PDS, Ozone and the group host already use.
 
-**Enroll** a persona once, before or while its tester is stopped, from the repository root on the VM (`dc` is the
-function in the staging guide):
+**Enroll** a persona once, with its tester stopped, using the Compose project Coolify deployed (`unset-staging`), so the
+one-shot writes into the same `personas-<id>-state` volume the tester mounts:
 
 ```sh
-dc --profile personas-enroll run --rm personas-maya-enroll
+docker compose -p unset-staging -f <Coolify's docker-compose.yaml> --profile personas-enroll run --rm --no-deps personas-maya-enroll
 ```
 
-It mounts `pds-admin-password` (the file must be readable by UID 65532 as well as the PDS's 1000), joins only the `pds`
+It mounts `pds-admin-password`, which stays readable by its owner alone; let UID 65532 read it only while the
+enrollments run, then restore the owner-only mode. It joins only the `pds`
 network, calls the PDS's admin XRPC at `PERSONAS_PDS_ADMIN_ORIGIN` (default `http://pds:2583`) with handles under
 `PERSONAS_HANDLE_DOMAIN` (default `.staging.unset.name`), and writes the account's password to the persona's volume. The long-running services never see that secret.
 

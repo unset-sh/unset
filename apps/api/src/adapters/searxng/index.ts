@@ -127,7 +127,8 @@ export function resultsOf(body: unknown, category: SearchCategory = "web"): WebR
     const title = text(entry.title, 200);
     if (url === null || title === null || title === "") continue;
     const engines = engineNames(entry.engines, entry.engine);
-    const key = category === "images" ? `${samePage(url)}|${String(entry.img_src ?? "")}` : samePage(url);
+    const imageSource = typeof entry.img_src === "string" ? entry.img_src : "";
+    const key = category === "images" ? `${samePage(url)}|${imageSource}` : samePage(url);
     const previous = seen.get(key);
     if (previous !== undefined) {
       const first = kept[previous];
@@ -282,8 +283,8 @@ export function createSearchCapabilities(options: {
         if (categories.length === 0) continue;
         const language = engine.language_support === true;
         const tags = languageTags([
-          ...(Array.isArray(engine.languages) ? engine.languages : []),
-          ...(Array.isArray(engine.regions) ? engine.regions : []),
+          ...(Array.isArray(engine.languages) ? (engine.languages as unknown[]) : []),
+          ...(Array.isArray(engine.regions) ? (engine.regions as unknown[]) : []),
         ]);
         names.add(name);
         const shortcut = text(engine.shortcut, 100);
