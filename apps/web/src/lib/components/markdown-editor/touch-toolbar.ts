@@ -5,8 +5,8 @@ import { computePosition, flip, offset, shift } from "@floating-ui/dom";
 import type { EditorView } from "@milkdown/kit/prose/view";
 
 const TOOLBAR = ".milkdown-toolbar";
-/** Clear of the phone's selection handles, which hang under the words. */
-const GAP = 28;
+/** Clear of the phone's own selection menu and handles: iOS and Android open them within about 56px of the words. */
+const GAP = 56;
 
 /** Keeps the toolbar under `root`'s selection while the pointer is coarse; returns what stops it. */
 export function toolbarBelowOnTouch(root: HTMLElement, view: () => EditorView): () => void {
