@@ -60,11 +60,14 @@ async function readCapped(response: Response, signal: AbortSignal): Promise<Resp
   if (body === null) return response;
   const declared = declaredLength(response);
   if (declared !== undefined && declared > ATPROTO_RESPONSE_MAX_BYTES) {
+    // A body being refused is cancelled; a cancel that fails changes nothing.
+    // ast-grep-ignore: no-silent-catch
     await body.cancel().catch(() => undefined);
     throw new AtprotoResponseTooLargeError();
   }
   const reader = body.getReader();
   const onAbort = () => {
+    // ast-grep-ignore: no-silent-catch
     reader.cancel().catch(() => undefined);
   };
   signal.addEventListener("abort", onAbort, { once: true });
@@ -79,6 +82,7 @@ async function readCapped(response: Response, signal: AbortSignal): Promise<Resp
       chunks.push(value);
     }
   } catch (error) {
+    // ast-grep-ignore: no-silent-catch
     await reader.cancel().catch(() => undefined);
     throw error;
   } finally {

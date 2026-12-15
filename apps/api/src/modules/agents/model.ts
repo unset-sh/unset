@@ -19,6 +19,22 @@ export const AgentRequestBody = closed({
 export const ConsentBody = closed({ oauth_query: OauthQuery, accept: t.Boolean() });
 /** Where the member's browser goes next: back to the agent, with a code or with the refusal. */
 export const ConsentAnswer = closed({ url: t.String({ maxLength: 16384 }) });
+const ClientId = t.String({ minLength: 1, maxLength: 2048 });
+export const AgentParams = closed({ clientId: ClientId });
+export const AgentList = closed({
+  data: t.Array(
+    closed({
+      clientId: ClientId,
+      name: t.Optional(t.String({ maxLength: 256 })),
+      scopes: t.Array(t.UnionEnum(CONSENT_SCOPES), {
+        maxItems: CONSENT_SCOPES.length,
+      }),
+      connectedAt: t.Optional(t.String({ format: "date-time" })),
+      lastUsedAt: t.Optional(t.String({ format: "date-time" })),
+    }),
+  ),
+});
+export const AgentNotFound = { 404: Problem(404, ["not_found"]) };
 export const Refused = {
   401: Problem(401, ["no_session"]),
   403: Problem(403, ["forbidden", "untrusted_origin"]),

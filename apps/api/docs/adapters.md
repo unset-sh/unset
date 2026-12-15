@@ -1,13 +1,13 @@
 ---
 title: "How backend's adapters talk to the outside"
-description: "Design notes for the outbound egress guard, the OAuth sign-in lock, community founding and the chat homeserver client."
+description: "Design notes for the outbound egress guard, the OAuth sign-in lock, community founding, the chat homeserver client and the rule every work queue follows."
 weight: 30
 params:
   doc_kind: explanation
 ---
 
 The adapters in `src/adapters/` wrap every SDK and outside service. Each file keeps a short header saying what it is
-for; this page holds the longer explanations behind four of them.
+for; this page holds the longer explanations behind four of them, and the rule every queue between services follows.
 
 ## Egress guard (`adapters/egress`)
 
@@ -70,3 +70,24 @@ the module accepts for `/account/deactivate` and, in its own ticket form, for li
 Synapse is one fixed, configured origin on the internal network `chat`, reached through the egress guard. There is no
 admin API and no admin token: ending a device is a sign-in on it followed by `/logout`, and ending all of them is that
 for each device. Each token lives only for the call that uses it.
+
+## Work queues and events between services
+
+Work passes between services through three queues: `appview.page_change` (indexer to graph worker), `app.graph_due`
+(API to graph worker) and the `plugin-events` Valkey stream (API to plugin worker). There is no outbox or event bus.
+Each follows the same rule, and a new queue follows it too:
+
+- Delivery is at least once. A consumer can see the same work twice, after a crash, a deploy or a slow run.
+- Each consumer is idempotent by its key: the DID for `page_change` and `graph_due`, the dedupe key for plugin events
+  (`plugin-event:<key>`, set by the publish script), and the record's `rev` for the indexer (`apps/indexer/src/store.ts`).
+- A consumer claims work with a lease and deletes it only once the work is done. `page_change` pushes `due_at` out by
+  the lease and deletes only while that lease still holds, so a crash leaves the row to come back, and a change queued
+  again during the run is not lost. The plugin stream's pending entries play the same part: an unfinished delivery is
+  claimed again once idle.
+- Every drop is logged with an event code and counts, never a member id: `page.sync_dropped`, `plugin.event_dropped`,
+  `plugin.event_unreadable` and `plugin.event_gone`. A raise that fails is logged as `plugin.event_raise_failed`; the
+  member's own action has already succeeded.
+- A capped queue warns before it trims: the plugin stream keeps about 10 000 entries and logs `plugin.events_near_cap`
+  at 80%, at most once a minute per process.
+- A daily sweep queues every signed-in member again for `page_change` and `graph_due`, so anything lost outside these
+  rules is repaired within a day.

@@ -364,7 +364,7 @@ describe("the door's store", () => {
       );
     expect(await refused(db.pool`SELECT 1 FROM app.chat_account`)).toBe("refused");
     expect(await refused(db.pool`UPDATE door.browser SET did = ${DID}`)).toBe("refused");
-    expect(await refused(db.pool`UPDATE door.browser SET lock_key = lock_key`)).toBe("refused");
+    expect(await refused(db.pool`UPDATE door.browser SET device_id = device_id`)).toBe("refused");
     expect(await refused(db.pool`UPDATE door.passkey SET wrapped_key = wrapped_key`)).toBe("refused");
     expect(await refused(db.pool`UPDATE door.passkey SET localpart = localpart`)).toBe("refused");
   });

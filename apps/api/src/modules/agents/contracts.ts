@@ -10,6 +10,15 @@ export type AgentScope = (typeof AGENT_SCOPES)[number];
 export const CONSENT_SCOPES = ["offline_access", ...AGENT_SCOPES] as const;
 export type ConsentScope = (typeof CONSENT_SCOPES)[number];
 
+/** How many MCP calls one agent connection (a member and a client) may make in an hour. */
+export const AGENT_CALLS_PER_HOUR = 300;
+
+/** Spends one call of a connection's hourly budget; over it, how many seconds until the window ends. */
+export type AgentBudget = (
+  userId: string,
+  clientId: string,
+) => Promise<{ readonly ok: true } | { readonly ok: false; readonly retryAfterS: number }>;
+
 /** What a tool answers: data an agent may read, or a refusal it may show the member. */
 export type ToolAnswer =
   | { readonly ok: true; readonly value: Readonly<Record<string, unknown>> }
@@ -31,6 +40,15 @@ export type AgentRequest = {
   readonly returnTo: string;
 };
 
+/** An agent connection: a client the member allowed, and when it last got a token. */
+export type ConnectedAgent = {
+  readonly clientId: string;
+  readonly name?: string;
+  readonly scopes: readonly ConsentScope[];
+  readonly connectedAt?: string;
+  readonly lastUsedAt?: string;
+};
+
 export type AgentsPort = {
   /** Answers one of the authorization server's public paths (modules/agents/index.ts) as web's origin would. */
   oauth(request: Request): Promise<Response>;
@@ -47,4 +65,10 @@ export type AgentsPort = {
     oauthQuery: string,
     accept: boolean,
   ): Promise<{ ok: true; url: string } | { ok: false; reason: "invalid_request" }>;
+  /** The caller's agent connections, the most recently allowed first; one entry per client. */
+  list(
+    headers: Headers,
+  ): Promise<{ ok: true; agents: readonly ConnectedAgent[] } | { ok: false; reason: "no_session" }>;
+  /** Removes the caller's consent and every token of one client at once; another member's client is `not_found`. */
+  disconnect(headers: Headers, clientId: string): Promise<"ok" | "not_found" | "no_session">;
 };
