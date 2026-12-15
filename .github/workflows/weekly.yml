@@ -83,8 +83,8 @@ jobs:
         >> "$GITHUB_STEP_SUMMARY"
 
   # The same for the API's permission code: its OpenFGA adapter and route authorization
-  # (scripts/scan/stryker.api.config.json), through their own tests, which need OpenFGA only. A baseline for now:
-  # thresholds.break is null until the tests raise the score.
+  # (scripts/scan/stryker.api.config.json), through their own tests, which need OpenFGA only. thresholds.break
+  # fails the job below 75%.
   mutation-api:
     uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
     permissions:
