@@ -1,6 +1,6 @@
 // The new-member standing (trust-store.ts, migration 20261210004955_member_trust) against real Postgres, as `backend`:
 // a first sight keeps one row however many arrive at once, a put replaces it, and the table refuses an unknown state.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
 import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
@@ -16,6 +16,7 @@ beforeAll(async () => {
   backend = await postgres.connectAs(database, "backend", 8);
 });
 afterAll(() => postgres.stop());
+beforeEach(() => postgres.empty(database));
 
 const DID = `did:plc:${"t".repeat(24)}` as Did;
 const LIFTS = new Date("2026-12-17T00:00:00Z");

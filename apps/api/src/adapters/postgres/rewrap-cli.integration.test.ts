@@ -1,6 +1,6 @@
 // `seal:rewrap` against real Postgres as `backend`: values sealed under one key move to the newly active key and open
 // with it alone, a value under a key the keyring lacks is counted and left, and the door's columns are not touched.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createSealer, type Keyring, parseKeyring, type RewrapStore, rewrapColumn } from "@unset-sh/seal";
 import type { LogEvent, LogFields, Logger } from "../../shared/log/index.ts";
 import { createOAuthStateStore } from "./oauth-stores.ts";
@@ -17,6 +17,7 @@ beforeAll(async () => {
   database = await postgres.migratedDatabase();
   backend = await postgres.connectAs(database, "backend");
 });
+beforeEach(() => postgres.empty(database));
 afterAll(() => postgres.stop());
 
 const key = (fill: number) => Buffer.alloc(32, fill).toString("base64");
@@ -61,13 +62,14 @@ describe("seal:rewrap", () => {
   });
 
   test("a second run finds nothing to move", async () => {
+    await store(onlyA).set("state-again", { n: 1 });
+    expect(await rewrapSealedColumns({ pool: backend, keyring: aThenB, log: silent })).toBe(0);
     const { lines, log } = recorder();
     expect(await rewrapSealedColumns({ pool: backend, keyring: aThenB, log })).toBe(0);
     expect(lines.filter(({ event }) => event === "seal.rewrap_moved")).toEqual([]);
   });
 
   test("works through more rows than one batch", async () => {
-    await admin(`DELETE FROM app.oauth_state`);
     for (let n = 0; n < 5; n += 1) await store(onlyA).set(`batch-${n}`, { n });
     const states = columnStore(backend, "app.oauth_state.sealed", "key");
     const counts = await rewrapColumn(states, createSealer(aThenB), "b", 2);

@@ -8,16 +8,16 @@
   "scripts": {
     "validate": "bun ../../packages/plugin-contract/validate.ts .",
     "dev": "bun ../plugin-runner/src/dev.ts .",
-    "test": "bun test",
-    "check": "tsc -p . && bun run boundaries && bun run validate && bun test --coverage --coverage-reporter=text --coverage-reporter=lcov",
+    "test": "bun test --randomize",
+    "check": "tsc -p . && bun run boundaries && bun run validate && bun test --randomize --coverage --coverage-reporter=text --coverage-reporter=lcov",
     "boundaries": "bun --bun depcruise --config .dependency-cruiser.cjs backend.js backend.test.ts"
   },
   "devDependencies": {
-    "@swc/core": "1.16.18",
+    "@swc/core": "catalog:",
     "@types/bun": "catalog:",
     "@unset-sh/plugin-contract": "workspace:*",
     "@unset-sh/plugin-sdk": "workspace:*",
     "dependency-cruiser": "catalog:",
-    "typescript": "7.0.2"
+    "typescript": "catalog:ts7"
   }
 }

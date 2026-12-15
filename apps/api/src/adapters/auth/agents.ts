@@ -6,6 +6,7 @@ import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { APIError } from "better-auth/api";
 import { and, desc, eq, isNotNull, max, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import {
   AGENT_SCOPES,
@@ -40,19 +41,20 @@ const isConsentScope = (scope: string): scope is ConsentScope => (CONSENT_SCOPES
 
 type Transaction = Parameters<Parameters<AuthDatabase["db"]["transaction"]>[0]>[0];
 
-/** Deletes a member's consent and tokens for one client; answers how many consents and refresh tokens went. */
-async function removeAccess(tx: Transaction, userId: string, clientId: string): Promise<number> {
-  await tx
-    .delete(schema.oauthAccessToken)
-    .where(and(eq(schema.oauthAccessToken.userId, userId), eq(schema.oauthAccessToken.clientId, clientId)));
+/** Deletes a member's consent and tokens for one client, or for every client; answers how many consents and refresh tokens went. */
+async function removeAccess(tx: Transaction, userId: string, clientId?: string): Promise<number> {
+  const theirs = (user: AnyPgColumn, client: AnyPgColumn) =>
+    clientId === undefined ? eq(user, userId) : and(eq(user, userId), eq(client, clientId));
+  const { oauthAccessToken: access, oauthRefreshToken: refreshTokens, oauthConsent: consent } = schema;
+  await tx.delete(access).where(theirs(access.userId, access.clientId));
   const refresh = await tx
-    .delete(schema.oauthRefreshToken)
-    .where(and(eq(schema.oauthRefreshToken.userId, userId), eq(schema.oauthRefreshToken.clientId, clientId)))
-    .returning({ id: schema.oauthRefreshToken.id });
+    .delete(refreshTokens)
+    .where(theirs(refreshTokens.userId, refreshTokens.clientId))
+    .returning({ id: refreshTokens.id });
   const consents = await tx
-    .delete(schema.oauthConsent)
-    .where(and(eq(schema.oauthConsent.userId, userId), eq(schema.oauthConsent.clientId, clientId)))
-    .returning({ id: schema.oauthConsent.id });
+    .delete(consent)
+    .where(theirs(consent.userId, consent.clientId))
+    .returning({ id: consent.id });
   return refresh.length + consents.length;
 }
 
@@ -65,6 +67,10 @@ const atWebOrigin = (request: Request, webOrigin: string): Request => {
   const url = new URL(request.url);
   return new Request(new URL(url.pathname + url.search, webOrigin).href, request);
 };
+
+export async function disconnectAllAgents(database: AuthDatabase, userId: string): Promise<void> {
+  await database.db.transaction((tx) => removeAccess(tx, userId));
+}
 
 export function createAgents({ auth, database, webOrigin, tools, budget, log }: AgentsOptions): AgentsPort {
   const { db } = database;
@@ -112,10 +118,18 @@ export function createAgents({ auth, database, webOrigin, tools, budget, log }: 
       if (!granted.has(tool.scope)) continue;
       server.registerTool(
         tool.name,
-        { title: tool.title, description: tool.description, annotations: { readOnlyHint: true } },
+        {
+          title: tool.title,
+          description: tool.description,
+          annotations: { readOnlyHint: true },
+        },
         async () => {
           const answer = await tool.run(member);
-          if (!answer.ok) return { isError: true, content: [{ type: "text", text: answer.message }] };
+          if (!answer.ok)
+            return {
+              isError: true,
+              content: [{ type: "text", text: answer.message }],
+            };
           return {
             content: [{ type: "text", text: JSON.stringify(answer.value) }],
             structuredContent: { ...answer.value },
@@ -215,7 +229,10 @@ export function createAgents({ auth, database, webOrigin, tools, budget, log }: 
       if (clientId === null || returnTo === null || !scopes.some(isAgentScope))
         return { ok: false, reason: "invalid_request" };
       try {
-        const client = await auth.api.getOAuthClientPublic({ headers, query: { client_id: clientId } });
+        const client = await auth.api.getOAuthClientPublic({
+          headers,
+          query: { client_id: clientId },
+        });
         const request: AgentRequest = {
           client: {
             id: clientId,
@@ -231,7 +248,10 @@ export function createAgents({ auth, database, webOrigin, tools, budget, log }: 
     },
     async consent(headers, oauthQuery, accept) {
       try {
-        const answer = await auth.api.oauth2Consent({ headers, body: { accept, oauth_query: oauthQuery } });
+        const answer = await auth.api.oauth2Consent({
+          headers,
+          body: { accept, oauth_query: oauthQuery },
+        });
         return { ok: true, url: answer.url };
       } catch (error) {
         return invalid(error);
