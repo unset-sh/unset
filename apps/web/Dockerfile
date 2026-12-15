@@ -47,6 +47,7 @@ COPY packages/ui/package.json packages/ui/
 # Exactly as locked, with no lifecycle scripts (bunfig.toml).
 RUN bun install --frozen-lockfile --ignore-scripts --filter @unset-sh/web
 WORKDIR /app/apps/web
+COPY tsconfig.base.json /app/
 COPY apps/web/tsconfig.json apps/web/vite.config.ts apps/web/server.ts ./
 COPY apps/web/static static
 COPY apps/web/src src
@@ -89,6 +90,7 @@ ENV LISTEN_HOST=0.0.0.0
 WORKDIR /app
 # package.json for its `imports` map (#kit/handler, #kit/manifest), which server.ts resolves to build/.
 COPY bunfig.toml ./
+COPY tsconfig.base.json /app/
 COPY apps/web/package.json apps/web/tsconfig.json apps/web/server.ts ./
 COPY --from=build /app/apps/web/build /app/build
 # The sources server.ts imports at run time; Dockerfile.dockerignore keeps the tests out.

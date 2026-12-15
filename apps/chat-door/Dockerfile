@@ -53,6 +53,7 @@ COPY packages/brand/icons /app/packages/brand/icons
 COPY packages/brand/logo /app/packages/brand/logo
 RUN bun /app/packages/brand/scripts/build.mjs
 COPY packages/ui/src packages/ui/src
+COPY tsconfig.base.json ./
 COPY packages/ui/tsconfig.json packages/ui/
 COPY packages/picture-metadata/src packages/picture-metadata/src
 RUN bun run --filter @unset-sh/ui build

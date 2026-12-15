@@ -27,6 +27,7 @@
 !packages/seal/package.json
 !packages/server-kit/package.json
 !packages/ui/package.json
+!tsconfig.base.json
 !apps/api/tsconfig.json
 !apps/api/src/
 !packages/authz/src/

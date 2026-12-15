@@ -27,6 +27,7 @@
 !packages/seal/package.json
 !packages/server-kit/package.json
 !packages/ui/package.json
+!tsconfig.base.json
 !packages/ui/tsconfig.json
 !apps/chat-door/src/
 !apps/chat/index.html
