@@ -8,7 +8,7 @@
   import { resolve } from "$app/paths";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
-  import PluginSettingsForm from "#lib/components/plugins/plugin-settings-form.svelte";
+  import PluginSettingsForm from "#lib/plugins/plugin-settings-form.svelte";
   import { openFrameChannel } from "#lib/plugins/frame-channel.ts";
   import type { PageProps } from "./$types";
 

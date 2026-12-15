@@ -6,7 +6,7 @@
   import type { Gesture } from "#lib/card-board/drag.ts";
   import { COLUMNS, type Move, type Shown } from "#lib/card-board/layout.ts";
   import BoardHandles from "./board-handles.svelte";
-  import CardBoard from "../cards/card-board.svelte";
+  import CardBoard from "../components/cards/card-board.svelte";
   import {
     type CardActions,
     type CardPrivacy,
@@ -32,7 +32,7 @@
   import { setPrivacy } from "#lib/page-editor/card-privacy.ts";
   import { type Draft, draftsAfterMove, rulesOf } from "#lib/page-editor/drafts.ts";
   import type { EditorDialogs } from "#lib/page-editor/editor-dialogs.svelte.ts";
-  import { type BoardState, cellId, nameAt } from "#lib/page-editor/editor-board.svelte.ts";
+  import { type BoardState, cellId, nameAt } from "#lib/page-editor/board-state.svelte.ts";
   import type { ItemForms } from "#lib/page-editor/item-forms.svelte.ts";
   import type { SaveFlow } from "#lib/page-editor/save-flow.svelte.ts";
 

@@ -575,6 +575,11 @@ describe("passkeys", () => {
       userVerification: "required",
     });
     expect(started.options.extensions).toEqual({ credProps: true, prf: {} });
+    expect(started.options.pubKeyCredParams).toEqual([
+      { alg: -8, type: "public-key" },
+      { alg: -7, type: "public-key" },
+      { alg: -257, type: "public-key" },
+    ]);
 
     const added = await addPasskey(token, started, await authenticatorAnswer(started.options), "Laptop");
     expect(added.status).toBe(201);

@@ -8,7 +8,7 @@
 -->
 <script lang="ts">
   import { hasName, profileName } from "#lib/profile/path.ts";
-  import OfficialBadge from "#lib/components/profile/official-badge.svelte";
+  import OfficialBadge from "#lib/profile/official-badge.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import Command from "@unset-sh/ui/components/ui/command/command.svelte";

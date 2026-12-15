@@ -3,7 +3,7 @@
   goes home and Setup goes back to the roadmap. Drawn phone-first; from `md` up the column sits in a bordered panel.
 -->
 <script lang="ts">
-  import SkipLink from "#lib/components/shell/skip-link.svelte";
+  import SkipLink from "#lib/shell/skip-link.svelte";
   import { resolve } from "$app/paths";
   import { SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import type { LayoutProps } from "./$types";

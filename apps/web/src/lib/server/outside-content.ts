@@ -1,4 +1,4 @@
-// The server side of Core's outside content gate (#lib/components/outside-content), shared by every page that shows
+// The server side of Core's outside content gate (#lib/outside-content), shared by every page that shows
 // one: the viewer's choice, and the `?/outside` action whose answer loads one item for that page view.
 import { fail } from "@sveltejs/kit";
 import { messageOf } from "#lib/errors/index.ts";

@@ -12,7 +12,7 @@
   import { BoardDrag } from "#lib/page-editor/board-drag.svelte.ts";
   import { BoardKeys } from "#lib/page-editor/board-keys.ts";
   import { draftsAfterDiscard } from "#lib/page-editor/drafts.ts";
-  import { BoardState, cellId } from "#lib/page-editor/editor-board.svelte.ts";
+  import { BoardState, cellId } from "#lib/page-editor/board-state.svelte.ts";
   import { EditorDialogs } from "#lib/page-editor/editor-dialogs.svelte.ts";
   import { setLibraries } from "#lib/image-library/libraries.ts";
   import { ItemForms } from "#lib/page-editor/item-forms.svelte.ts";
@@ -20,7 +20,7 @@
   import { SaveFlow, saveKeys } from "#lib/page-editor/save-flow.svelte.ts";
   import type { EditorTarget } from "#lib/page-editor/target.ts";
   import type { EditorView } from "#lib/page-editor/view.ts";
-  import CodeDialog from "../cards/code-dialog.svelte";
+  import CodeDialog from "../components/cards/code-dialog.svelte";
   import AddCardDialog from "./add-card-dialog.svelte";
   import DiscardDialog from "./discard-dialog.svelte";
   import EditorBoard from "./editor-board.svelte";

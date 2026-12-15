@@ -104,7 +104,7 @@ A new feature adds the same folders, named for the concept:
 | Elysia      | 2.0.0-rc.6                           | [Feature layout](https://next.elysiajs.com/essential/best-practice.html)                  |
 | Eden        | 2.0.0-rc.1                           | Type generated from the server routes                                                     |
 | Drizzle     | ORM and Kit 1.0.0-rc.6               | [Bun SQL](https://orm.drizzle.team/docs/get-started/bun-sql-new)                          |
-| Better Auth | 1.7.25                               | [Sessions](https://better-auth.com/docs/concepts/session-management)                      |
+| Better Auth | 1.7.30                               | [Sessions](https://better-auth.com/docs/concepts/session-management)                      |
 | OpenFGA     | server 1.23.0, SDK 0.9.8             | Model in `packages/authz/model`                                                           |
 | AT Protocol | `@atproto/*` as pinned on the server | [AT Protocol](https://atproto.com)                                                        |
 

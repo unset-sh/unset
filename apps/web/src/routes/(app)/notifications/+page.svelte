@@ -4,8 +4,8 @@
   when the oldest was sent (`u`), so a reload or a dismissal keeps listing them.
 -->
 <script lang="ts">
-  import OfficialBadge from "#lib/components/profile/official-badge.svelte";
-  import NewMemberTag from "#lib/components/profile/new-member-tag.svelte";
+  import OfficialBadge from "#lib/profile/official-badge.svelte";
+  import NewMemberTag from "#lib/profile/new-member-tag.svelte";
   import { untrack } from "svelte";
   import { enhance } from "$app/forms";
   import { resolve } from "$app/paths";
