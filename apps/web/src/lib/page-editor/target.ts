@@ -2,7 +2,7 @@
 // have their own audience or the page has a preview as an audience.
 import { KIND_ORDER } from "#lib/components/cards/registry.ts";
 import { OWN_PICTURES, type PictureLibrary, tabPictures } from "#lib/image-library/libraries.ts";
-import type { Kind } from "./editor-board.svelte.ts";
+import type { Kind } from "./board-state.svelte.ts";
 
 /** The part of a page's address an editor reads. */
 export type Address = { readonly pathname: string; readonly searchParams: Pick<URLSearchParams, "get" | "has"> };

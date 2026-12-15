@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import IconButton from "../icon-button.svelte";
+  import IconButton from "../components/icon-button.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { Kbd } from "@unset-sh/ui/components/ui/kbd/index.js";

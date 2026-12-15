@@ -13,6 +13,8 @@ domains/plugins and adapters/plugin-runner own every decision about who may run 
   RpcTarget (which the runner relays to Core over HTTPS with the run's token, trusting only `CORE_CA_FILE`), and kills its plugin's process at its deadline or on cancel: open-source workerd has no per-isolate CPU or
   memory limit, so the process (and the container or pod around it) is the unit of containment
   ([isolation](docs/isolation.md)). Loosening any of these is a security change: ask first.
+- The host worker's call back to the runner refuses a redirect (`redirect: "error"`, which needs the
+  `fetch_redirect_error` flag), so an answer can never send a run's call somewhere else.
 - It never reads what a plugin says about who it acts for: only the operation and its input pass to the API.
 
 ## Completion checks
