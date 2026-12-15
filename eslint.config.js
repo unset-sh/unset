@@ -76,7 +76,7 @@ export default defineConfig(
     // here (2026-11-25), mostly require-await and no-floating-promises in tests; each folder turns them on in its
     // own pull request with its fixes. Everything Biome enforced is enforced above.
     files: ["apps/api/**", "apps/web/**"],
-    ignores: ["apps/api/src/domains/**"],
+    ignores: ["apps/api/src/domains/**", "apps/api/src/modules/**"],
     extends: [ts.configs.disableTypeChecked],
   },
   {

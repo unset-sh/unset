@@ -131,6 +131,29 @@ module.exports = {
       to: { path: "^src/adapters/|^src/main\\.ts$" },
     },
     {
+      name: "server-imports",
+      severity: "error",
+      comment:
+        "The HTTP shell reaches adapters only from the runtime pieces every process shares; P20 moves these and tightens the rule.",
+      from: {
+        path: "^src/server/",
+        pathNot: [
+          "^src/server/(atproto-runtime|graph-worker|notification-settings|page-lock|page-sync|picture-check)\\.ts$",
+          "\\.test\\.ts$",
+        ],
+      },
+      to: { path: "^src/adapters/" },
+    },
+    {
+      name: "adapters-through-contracts",
+      severity: "error",
+      comment:
+        "An adapter implements a port a module's contracts.ts names, and imports nothing else of the module " +
+        "(dependency inversion: the module owns the contract, the adapter depends on it).",
+      from: { path: "^src/adapters/", pathNot: "\\.test\\.ts$" },
+      to: { path: "^src/modules/", pathNot: "^src/modules/[^/]+/contracts\\.ts$" },
+    },
+    {
       name: "modules-meet-through-contracts",
       severity: "error",
       comment: "A feature module reaches another module only through that module's contracts.ts.",

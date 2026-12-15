@@ -35,10 +35,10 @@ describe("oauth stores", () => {
     const signal = AbortSignal.abort();
     const session = createOAuthSessionStore({ pool, sealer, log });
     const state = createOAuthStateStore({ pool, sealer, log });
-    await expect(session.get(DID, { signal })).rejects.toMatchObject({ code: "http.deadline" });
-    await expect(state.get("state-1", { signal })).rejects.toMatchObject({ code: "http.deadline" });
-    await expect(session.del(DID, { signal })).rejects.toMatchObject({ code: "http.deadline" });
-    await expect(state.del("state-1", { signal })).rejects.toMatchObject({ code: "http.deadline" });
+    await expect(session.get(DID, { signal })).rejects.toMatchObject({ code: "store.deadline" });
+    await expect(state.get("state-1", { signal })).rejects.toMatchObject({ code: "store.deadline" });
+    await expect(session.del(DID, { signal })).rejects.toMatchObject({ code: "store.deadline" });
+    await expect(state.del("state-1", { signal })).rejects.toMatchObject({ code: "store.deadline" });
     expect(counts).toEqual({ ran: 0, cancelled: 4 });
   });
 
@@ -55,7 +55,7 @@ describe("oauth stores", () => {
     const sealed = createSealer(other).sealJson({ verifier: "v" }, sealedContext("app.oauth_state.sealed", "state-1"));
     const { pool, counts } = countingPool([{ sealed }]);
     const state = createOAuthStateStore({ pool, sealer, log });
-    await expect(state.get("state-1")).rejects.toMatchObject({ code: "service.unavailable", status: 503 });
+    await expect(state.get("state-1")).rejects.toMatchObject({ code: "store.unavailable" });
     expect(counts.ran).toBe(1); // the select only: no delete
 
     const sessionSealed = createSealer(other).sealJson(
@@ -64,7 +64,7 @@ describe("oauth stores", () => {
     );
     const session = countingPool([{ sealed: sessionSealed }]);
     await expect(createOAuthSessionStore({ pool: session.pool, sealer, log }).get(DID)).rejects.toMatchObject({
-      code: "service.unavailable",
+      code: "store.unavailable",
     });
     expect(session.counts.ran).toBe(1);
   });

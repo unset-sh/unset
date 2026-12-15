@@ -157,6 +157,7 @@ describe("this repository", () => {
           "@unset-sh/card-grid",
           "@unset-sh/lexicons",
           "@unset-sh/picture-metadata",
+          "@unset-sh/plugin-contract",
           "@unset-sh/server-kit",
           "@unset-sh/ui",
         ],

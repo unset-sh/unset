@@ -212,6 +212,7 @@
         "@unset-sh/card-grid": "workspace:*",
         "@unset-sh/lexicons": "workspace:*",
         "@unset-sh/picture-metadata": "workspace:*",
+        "@unset-sh/plugin-contract": "workspace:*",
         "@unset-sh/server-kit": "workspace:*",
         "@unset-sh/ui": "workspace:*",
         "@vitest/coverage-v8": "5.1.0",

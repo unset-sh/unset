@@ -96,6 +96,7 @@ import {
   createPasskeys,
   createSessions,
   createSessionSweep,
+  disconnectAllAgents,
   createErasureRetry,
   type MethodChanges,
   createSignUpSweep,
@@ -682,6 +683,7 @@ const notificationStore = createNotificationStore(pool);
 // stale (domains/identity/email.ts).
 const sessions = createSessions(auth, {
   askEmail: createEmailCheck(pdsCall),
+  disconnectAgents: (userId) => disconnectAllAgents(authDatabase, userId),
   serializeErasure: (did, work) => erasedMembers.serialize(did, work),
   log,
 });
