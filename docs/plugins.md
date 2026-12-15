@@ -154,12 +154,13 @@ const core = new Promise((resolve) => {
   };
   addEventListener("message", take);
 });
-const port = await core;
-port.onmessage = (event) => {
-  if (event.data?.type !== "result") return;
-  const outcome = event.data.outcome; // { ok: true, value } or { ok: false, error }
-};
-port.postMessage({ type: "invoke", id: 1, input: { action: "get" } });
+core.then((port) => {
+  port.onmessage = (event) => {
+    if (event.data?.type !== "result") return;
+    const outcome = event.data.outcome; // { ok: true, value } or { ok: false, error }
+  };
+  port.postMessage({ type: "invoke", id: 1, input: { action: "get" } });
+});
 ```
 
 Messages posted to the parent window are ignored.
