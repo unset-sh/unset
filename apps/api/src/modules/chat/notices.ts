@@ -1,5 +1,4 @@
-/** What the chat tells a member's notification inbox (domains/notifications REASONS), with the time as its topic. */
-export type ChatNotice = "chat_key_reset" | "chat_history_deleted";
+import type { ChatNotice } from "../../domains/chat/notice.ts";
 
 /** The same notice as an email to the member's proven security address: no name, no message, only what happened. */
 export function chatNoticeMail(to: string, notice: ChatNotice, time: string, webOrigin: string | undefined) {

@@ -1,6 +1,6 @@
 <!--
   An embed card: another site's player (#lib/embeds/providers.ts), framed only through Core's outside content gate
-  (#lib/components/outside-content), which follows the viewer's choice. An address no known site plays is a plain link.
+  (#lib/outside-content), which follows the viewer's choice. An address no known site plays is a plain link.
   The frame is sandboxed and sends only this origin as its referrer (YouTube refuses a frame with none). In the editor
   nothing is framed: the title opens embed-form.svelte.
 -->
@@ -15,7 +15,7 @@
   import EmbedForm from "./embed-form.svelte";
   import { type ItemEditor, itemId } from "./item-editor.ts";
   import ItemPopover from "./item-popover.svelte";
-  import OutsideContent from "#lib/components/outside-content/outside-content.svelte";
+  import OutsideContent from "#lib/outside-content/outside-content.svelte";
 
   let {
     card,

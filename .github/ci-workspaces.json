@@ -87,7 +87,7 @@
       "coverageFloor": 80
     },
     "lexicons": {
-      "command": "bun run --filter @unset-sh/lexicons check && bun test --coverage --coverage-dir packages/lexicons/coverage packages/lexicons",
+      "command": "bun run --filter @unset-sh/lexicons check && bun run --filter @unset-sh/lexicons pack:check && bun test --coverage --coverage-dir packages/lexicons/coverage packages/lexicons",
       "timeoutMinutes": 10,
       "coverageFloor": 90
     },
@@ -102,7 +102,7 @@
       "coverageFloor": 95
     },
     "plugin-contract": {
-      "command": "bun run --filter @unset-sh/plugin-contract check",
+      "command": "bun run --filter @unset-sh/plugin-contract check && bun run --filter @unset-sh/plugin-contract pack:check",
       "timeoutMinutes": 10,
       "coverageFloor": 80
     },
@@ -117,7 +117,7 @@
       "coverageFloor": 95
     },
     "plugin-sdk": {
-      "command": "bun run --filter @unset-sh/plugin-sdk check",
+      "command": "bun run --filter @unset-sh/plugin-sdk check && bun run --filter @unset-sh/plugin-sdk pack:check",
       "timeoutMinutes": 10,
       "coverageFloor": 75
     },

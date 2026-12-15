@@ -6,19 +6,19 @@ import type { Agent } from "@atproto/api";
 import { blobCid, fromJson, recordCid, sh } from "@unset-sh/lexicons";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import { isRecordFile, parseImageRecord } from "../../../domains/image/image.ts";
-import { IMAGE_COLLECTION } from "../../../domains/profile/page-commit.ts";
-import { type CardLoad, type CardRepo, type ListedRecord, MAX_LISTED } from "../../../domains/profile/card-repo.ts";
-import type { DocumentWrite } from "../../../domains/profile/page-commit.ts";
+import { IMAGE_COLLECTION } from "../../../domains/page/page-commit.ts";
+import { type CardLoad, type CardRepo, type ListedRecord, MAX_LISTED } from "../../../domains/page/card-repo.ts";
+import type { DocumentWrite } from "../../../domains/page/page-commit.ts";
 import {
   CARD_COLLECTION,
   type CardRef,
   type PublicCard,
   publicPage,
   type PublicRecordRead,
-} from "../../../domains/profile/public-page.ts";
-import type { PrivateImagesPort } from "../../../modules/images/contracts.ts";
+} from "../../../domains/page/public-page.ts";
+import type { PrivateImagesPort } from "../../../modules/image/contracts.ts";
 import type { StoreFailure } from "../../../domains/profile/store.ts";
-import { MAIN_PAGE, PAGE_COLLECTION } from "../../../domains/profile/visibility.ts";
+import { MAIN_PAGE, PAGE_COLLECTION } from "../../../domains/page/visibility.ts";
 import {
   ANSWER,
   BLOCK,

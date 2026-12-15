@@ -36,7 +36,7 @@ export const load: PageServerLoad = async ({ url, locals, cookies, request, setH
   };
 };
 
-export const actions: Actions = {
+export const actions = {
   default: async ({ request, locals, cookies }) => {
     if (locals.member === undefined) redirect(303, "/login");
     const form = await request.formData();
@@ -62,4 +62,4 @@ export const actions: Actions = {
     if (target === null) return fail(503, { error: messageOf("agents.unavailable") });
     return { allowed: answer === "allow", target, host: returnPlace(target) };
   },
-};
+} satisfies Actions;

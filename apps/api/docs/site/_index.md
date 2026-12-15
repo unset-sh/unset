@@ -24,11 +24,11 @@ read-only.
 
 ## How it is shaped
 
-`src/main.ts` builds each dependency once and passes it in. Domain code depends on ports it defines. Postgres,
+`src/main.ts` builds each dependency once, through the area wiring in `src/wiring/`, and passes it in. Domain code depends on ports it defines. Postgres,
 OpenFGA, Better Auth and AT Protocol stay in `src/adapters/`.
 
 HTTP is Elysia, one feature to a folder under `src/modules/`: the controller, its schemas, and the port it calls.
-`src/server/internal-api.ts` mounts those groups. A refusal is a problem document on every route, including a body
+`src/server/http/internal-api.ts` mounts those groups. A refusal is a problem document on every route, including a body
 that fails its schema and a path that matches nothing.
 
 Product queries use Bun's SQL client, with the connection given in code. Better Auth's tables use a separate
@@ -89,7 +89,7 @@ Web lets `unknown` through: the gate is an anti-abuse and contact measure, not a
 
 The API deletes expired OAuth state at startup and hourly in UTC through
 [Bun's native in-process cron](https://bun.com/docs/runtime/cron) (Bun 1.4.5). The
-[cleanup lifecycle](https://github.com/unset-sh/unset/blob/staging/apps/api/src/server/cleanup.ts)
+[cleanup lifecycle](https://github.com/unset-sh/unset/blob/staging/apps/api/src/server/jobs/cleanup.ts)
 uses the existing database pool and role. It runs without delaying HTTP readiness, contains failures, and cancels
 active work on shutdown. Each query has a five-second cancellation deadline; shutdown waits up to five seconds
 for cleanup to settle. That drain limit does not guarantee the entire process has exited.

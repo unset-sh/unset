@@ -1,10 +1,10 @@
-// The plugin runner's calls to Core, on their own listener (server/serve.ts `servePluginCalls`): one route, no session.
+// The plugin runner's calls to Core, on their own listener (server/http/serve.ts `servePluginCalls`): one route, no session.
 // A call is admitted by its run token alone, presented as a bearer credential; the token names the plugin, the member
 // and the operations granted when the run began (domains/plugins). Each call has a deadline, and a cap on calls in
 // flight holds back a runner that floods the listener; each run's token also has a call budget.
 import { Elysia, t } from "elysia";
 import type { OperationResult, Plugins } from "../../domains/plugins/index.ts";
-import { closed } from "../../server/schema.ts";
+import { closed } from "../../server/http/schema.ts";
 
 /** How long Core takes over one call before it answers `unavailable`. */
 export const CALL_TIMEOUT_MS = 5_000;

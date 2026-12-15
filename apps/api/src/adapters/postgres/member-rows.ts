@@ -8,7 +8,7 @@
 import type { ErasedMember, MemberRows } from "../../domains/account/erasure.ts";
 import type { Pool } from "./pool.ts";
 
-/** The reasons whose topic names another member, by verified handle or DID (main.ts graph `tell`). */
+/** The reasons whose topic names another member, by verified handle or DID (wiring/graph.ts `tell`). */
 const GRAPH_REASONS = [
   "follow_request",
   "friend_request",

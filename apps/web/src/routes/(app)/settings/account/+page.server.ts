@@ -65,7 +65,7 @@ export const load: PageServerLoad = async ({ locals, cookies, url }) => {
 
 const requestRefused = (code: ErrorCode) => fail(ERROR_CODES[code].status, { requestError: messageOf(code) });
 
-export const actions: Actions = {
+export const actions = {
   // The passkey step deleting needs first (lib/server/passkey-check.ts).
   passkeyOptions,
   passkeyCheck,
@@ -111,4 +111,4 @@ export const actions: Actions = {
     dropCookie(cookies, "target");
     redirect(303, DELETED_PATH);
   },
-};
+} satisfies Actions;

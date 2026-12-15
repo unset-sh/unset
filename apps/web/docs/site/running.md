@@ -185,13 +185,13 @@ Older records without search fields use Web, the instance language, Anytime and 
 
 Images use a grid with a desktop side preview or a mobile dialog. Videos and News use text results with the supplied duration or publication date. When media is enabled, the first three Web results can show thumbnails and Videos can show thumbnails throughout the page. Browser image requests use the authenticated same-origin `/search/media` relay to SearXNG’s native signed image endpoint; original image destinations remain explicit links. Remote favicons are not loaded.
 
-Media defaults to disabled through `SEARXNG_IMAGE_PROXY=false`. The page then shows an image-preview notice and keeps source and original-image links usable. Before enabling media, the deployment must enforce public-only outbound connections for SearXNG, including DNS resolutions and redirect targets. The current Docker network does not provide that restriction. The [SearXNG service guide](../../../../deploy/services/searxng/README.md) explains the native plugin, response limits and verification steps. Unsupported category URLs show an unavailable state with a Web alternative.
+Media is on (`SEARXNG_IMAGE_PROXY=true`): pictures come through SearXNG's native image proxy, relayed on this origin. That is safe only because SearXNG's outbound traffic goes through Smokescreen, which refuses private and reserved addresses, redirect targets included ([Smokescreen](../../../../deploy/services/smokescreen/README.md)). With `SEARXNG_IMAGE_PROXY=false` the page shows an image-preview notice and keeps source and original-image links usable. The [SearXNG service guide](../../../../deploy/services/searxng/README.md) explains the native plugin, response limits and verification steps. Unsupported category URLs show an unavailable state with a Web alternative.
 
 Right-clicking (or the Menu key, or Shift + F10) anywhere in the shell opens one site menu: on a link, **Open in new tab** and
 **Copy link address**; on selected text, **Copy**; on a card's frame or words, the card's actions, with the editor's cut, copy, paste
 and block types inside the words; elsewhere, **Back**, **Reload** and **Copy link to this page**. Shift + right-click always opens the
 browser's own menu, and so does a right-click in a text field and a touch long-press. A page adds actions to an element with
-`contextActions` in `src/lib/shell/context-menu.ts`; the shell's menu (`components/shell/context-menu.svelte`) collects them.
+`contextActions` in `src/lib/shell/context-menu.ts`; the shell's menu (`shell/context-menu.svelte`) collects them.
 
 Settings live under `/settings`, which opens on its first page. A list of the settings pages sits beside the page,
 or above it as a row of tabs on a phone, which scrolls sideways when it is wider than the screen. **Profile** edits the display name and description. **Privacy** chooses

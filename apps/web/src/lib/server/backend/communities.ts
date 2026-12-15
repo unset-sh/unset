@@ -90,10 +90,10 @@ const MEMBER = {
   ErrorCode
 >;
 
-const MEMBERS_TAB = {
+const ROLE_TAB = {
   ...MEMBER,
   scope_missing: "community.tab_sign_in_again",
-} as const satisfies Record<CodesOf<Api["communities"][":actor"]["tabs"]["members"]["get"]>, ErrorCode>;
+} as const satisfies Record<CodesOf<Api["communities"][":actor"]["tabs"][":tab"]["get"]>, ErrorCode>;
 
 const ANSWER = {
   ...MEMBER,
@@ -294,8 +294,8 @@ export function createCommunities(client: BackendClient): CommunityPort {
         const result =
           tab.tab === "public"
             ? await tabs.public.get({ fetch: { signal: deadline } })
-            : await tabs.members.get(as(tab.token, deadline));
-        if (result.error) return mapped(result.error, tab.tab === "public" ? PUBLIC_TAB : MEMBERS_TAB);
+            : await tabs({ tab: tab.tab }).get(as(tab.token, deadline));
+        if (result.error) return mapped(result.error, tab.tab === "public" ? PUBLIC_TAB : ROLE_TAB);
         if (!result.data.cards.every((card) => card.kind !== "text" || card.text.trim() !== ""))
           throw new AppError("service.unavailable");
         return { ok: true, cards: result.data.cards };

@@ -2,16 +2,17 @@
 // themselves: unset vouches for them to the host and keeps its grant on the new group.
 import { Elysia, t } from "elysia";
 import type { StoreFailure } from "../../domains/profile/store.ts";
-import { type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "../../domains/profile/own-documents.ts";
+import { type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "../../domains/page/own-documents.ts";
 import { OPEN_SCREEN, type TextScreen, type Where } from "../../domains/text-safety/screen.ts";
-import { presentCards } from "../../domains/profile/public-page.ts";
-import { IMAGE_COLLECTION } from "../../domains/profile/page-commit.ts";
+import { presentCards } from "../../domains/page/public-page.ts";
+import { IMAGE_COLLECTION } from "../../domains/page/page-commit.ts";
 import { parseImageRecord } from "../../domains/image/image.ts";
-import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/document-schema.ts";
-import { type Did, isReservedName, parseDid } from "../../domains/identity/index.ts";
-import { authz, type AuthzDeps } from "../../server/authz.ts";
-import { ALWAYS, Problem, problem } from "../../server/problem.ts";
-import { activityPage, type ActivityEntry } from "../../domains/communities/activity.ts";
+import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/http/document-schema.ts";
+import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { authz, type AuthzDeps } from "../../server/http/route-guards.ts";
+import { ALWAYS, Problem, problem } from "../../server/http/problem.ts";
+import { activityEntries, activityPage } from "../../domains/communities/activity.ts";
+import { checkFounding } from "../../domains/communities/founding.ts";
 import { checkAnswers, joinFormRecord, joinMessage } from "../../domains/communities/join-form.ts";
 import type { TrustPort } from "../trust/contracts.ts";
 import type { CommunityNotices } from "../../domains/communities/notices.ts";
@@ -40,8 +41,6 @@ import {
   CommunityPersonParams,
   CommunityRefused,
   CommunitySettingsBody,
-  DESCRIPTION_GRAPHEMES,
-  DISPLAY_NAME_GRAPHEMES,
   FoundBody,
   JoinBody,
   JoinFormBody,
@@ -49,7 +48,6 @@ import {
   FoundedBody,
   HandleDomainBody,
   FoundRefused,
-  graphemes,
   MembersBody,
   MyCommunitiesBody,
   MyCommunitiesRefused,
@@ -59,6 +57,7 @@ import {
   ActivityBody,
   ActivityQuery,
   TabBody,
+  RoleTabParams,
   TabParams,
   TabPicturesBody,
 } from "./model.ts";
@@ -113,10 +112,11 @@ const memberRefusals = {
 };
 
 /** A standing as the route answers it. */
-function standingBody(did: Did, { requests, ...standing }: Standing) {
+function standingBody(did: Did, { requests, tabs, ...standing }: Standing) {
   return {
     did,
     ...standing,
+    tabs: [...tabs],
     ...(requests === undefined ? {} : { requests: requests.map((each) => ({ ...each })) }),
   };
 }
@@ -261,25 +261,20 @@ export function communityRoutes({
       },
       async ({ session, body, status }) => {
         if (found === undefined) return status(503, problem(503, "communities_unavailable"));
-        const displayName = body.displayName.trim();
-        const description = body.description?.trim();
-        if (
-          displayName === "" ||
-          graphemes(displayName) > DISPLAY_NAME_GRAPHEMES ||
-          (description !== undefined && graphemes(description) > DESCRIPTION_GRAPHEMES)
-        )
-          return status(400, problem(400, "invalid_request"));
+        const names = checkFounding(body, official?.(session.did) === true);
+        if (!names.ok)
+          return names.refusal === "handle_taken"
+            ? status(409, problem(409, "handle_taken"))
+            : status(400, problem(400, names.refusal));
         if (official?.(session.did) !== true) {
-          if (isReservedName(body.name)) return status(409, problem(409, "handle_taken"));
-          if (isReservedName(displayName)) return status(400, problem(400, "name_reserved"));
           const allowed = await trust.allow(session.did, "found");
           if (allowed === "limited") return status(403, problem(403, "new_member_limit"));
           if (allowed === "unavailable") return status(503, problem(503, "trust_unavailable"));
         }
         const made = await found(session.did, {
           name: body.name,
-          displayName,
-          ...(description ? { description } : {}),
+          displayName: names.displayName,
+          ...(names.description === undefined ? {} : { description: names.description }),
           joinPolicy: body.joinPolicy ?? "open",
         });
         if (made.ok) return status(201, { did: made.did, handle: made.handle });
@@ -565,12 +560,12 @@ export function communityRoutes({
         const joined = await group.membership.join(session.did, group.did, message);
         if (!joined.ok) return refuseMember(status, joined.failure);
         if (joined.value === "pending")
-          // The join stands whether or not admins hear of it; main.ts logs a failed notice.
+          // The join stands whether or not admins hear of it; wiring/communities.ts logs a failed notice.
           // ast-grep-ignore: no-silent-catch
           void notices?.requested(group.did, group.handle, session.did).catch(() => undefined);
         const after = await group.membership.standing(session.did, group.did);
         if (after.ok) return standingBody(group.did, after.value);
-        return { did: group.did, status: joined.value, admits: false };
+        return { did: group.did, status: joined.value, admits: false, tabs: ["public" as const] };
       },
     )
     .delete(
@@ -595,7 +590,7 @@ export function communityRoutes({
             : refuseMember(status, group.failure);
         const left = await group.membership.leave(session.did, group.did);
         if (!left.ok) return refuseMember(status, left.failure);
-        // The member has left whether or not their notices are cleared; main.ts logs a failure.
+        // The member has left whether or not their notices are cleared; wiring/communities.ts logs a failure.
         // ast-grep-ignore: no-silent-catch
         void notices?.left(group.did, session.did).catch(() => undefined);
         return status(204, undefined);
@@ -626,7 +621,7 @@ export function communityRoutes({
             : refuseMember(status, group.failure);
         const admitted = await group.membership.answer(session.did, group.did, requester, true);
         if (!admitted.ok) return refuseMember(status, admitted.failure);
-        // The member is in whether or not they hear of it; main.ts logs a failed notice.
+        // The member is in whether or not they hear of it; wiring/communities.ts logs a failed notice.
         // ast-grep-ignore: no-silent-catch
         void notices?.admitted(group.did, group.handle, requester).catch(() => undefined);
         return status(204, undefined);
@@ -688,30 +683,11 @@ export function communityRoutes({
           group.membership.standing(session.did, group.did),
         ]);
         if (!joined.ok) return refuseMember(status, joined.failure);
-        const handles = new Map(
-          (listed.ok ? listed.value : []).flatMap((member) =>
-            member.handle === undefined ? [] : [[member.did, member.handle] as const],
-          ),
+        const entries = activityEntries(
+          joined.value,
+          listed.ok ? listed.value : [],
+          standing.ok ? (standing.value.requests ?? []) : [],
         );
-        const entries: ActivityEntry[] = [
-          ...joined.value.map(({ did, createdAt }) => {
-            const handle = handles.get(did);
-            return { kind: "joined" as const, did, at: createdAt, ...(handle === undefined ? {} : { handle }) };
-          }),
-          ...(standing.ok ? (standing.value.requests ?? []) : []).flatMap(({ did, handle, createdAt, message }) => {
-            const at = Date.parse(createdAt);
-            if (Number.isNaN(at)) return [];
-            return [
-              {
-                kind: "asked" as const,
-                did,
-                at: new Date(at).toISOString(),
-                ...(handle === undefined ? {} : { handle }),
-                ...(message === undefined ? {} : { message }),
-              },
-            ];
-          }),
-        ];
         const page = activityPage(entries, query.cursor);
         return {
           data: page.entries.map((entry) => ({ ...entry })),
@@ -786,17 +762,18 @@ export function communityRoutes({
       },
     )
     .get(
-      "/communities/:actor/tabs/members",
+      "/communities/:actor/tabs/:tab",
       {
         caller: true,
-        params: CommunityParams,
+        params: RoleTabParams,
         response: { ...memberRefusals, 200: TabBody },
         detail: {
-          summary: "A community's Members tab",
+          summary: "A community's Members or Admins tab",
           description:
-            "The cards on the Members tab of the community `actor` names, in page order, read as the caller " +
+            "The cards on the tab `tab` of the community `actor` names, in page order, read as the caller " +
             "(org.atgrp.internal.listSpaceRecords, signed by their PDS): `forbidden` unless the group host lets them " +
-            "read its members space; `scope_missing` when their sign-in predates unset asking to read its pictures " +
+            "read that space, which Members lets members and every role above them read, and Admins only admins; " +
+            "`scope_missing` when their sign-in predates unset asking to read its pictures " +
             "(org.atgrp.internal.getSpaceBlob), so they sign in again rather than see it without them. None until it is filled.",
           tags: ["communities"],
         },
@@ -807,10 +784,7 @@ export function communityRoutes({
           return !group.ok && group.failure !== "unavailable"
             ? refuseMember(status, group.failure)
             : status(503, problem(503, "communities_unavailable"));
-        const read = await tabs(group.did, {
-          tab: "members",
-          member: session.did,
-        });
+        const read = await tabs(group.did, { tab: params.tab, member: session.did });
         if (read.ok) return { cards: presentCards(read.value) };
         return refuseMember(status, read.failure);
       },
@@ -826,7 +800,7 @@ export function communityRoutes({
           description:
             "The cards of the community tab `tab`, as `GET /me/page/documents` gives the caller's own, for a caller " +
             "the group host lets write there as the group (org.atgrp.internal.getGroupAuth); `forbidden` otherwise, and " +
-            "`scope_missing` on Members as GET /communities/:actor/tabs/members says. None for a tab never saved.",
+            "`scope_missing` on a role tab as GET /communities/:actor/tabs/:tab says. None for a tab never saved.",
           tags: ["communities"],
         },
       },

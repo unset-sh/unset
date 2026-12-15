@@ -1,7 +1,7 @@
 <script lang="ts">
   // Setup › Confirmations › Email: "Where should codes go?", then "Check your inbox" for the code unset sent, with
   // "Send another code" and the refusal under the field. Both steps are plain forms; with script they stay on the page.
-  import SetupPage from "#lib/components/setup/setup-page.svelte";
+  import SetupPage from "#lib/setup/setup-page.svelte";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
@@ -18,9 +18,7 @@
   /** Back from the code: the address field again, even when the address came from a form with no script. */
   let editing = $state(false);
   let busy = $state(false);
-  const address = $derived(
-    editing ? null : (sentTo ?? (form && "emailSent" in form ? (form.emailSent as string) : null)),
-  );
+  const address = $derived(editing ? null : (sentTo ?? (form && "emailSent" in form ? form.emailSent : null)));
   const error = $derived(form && "methodError" in form ? form.methodError : null);
 
   const sending: SubmitFunction = () => {

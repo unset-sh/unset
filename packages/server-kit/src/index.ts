@@ -8,6 +8,8 @@ export {
   defineConfig,
   defineEntrypointConfig,
   int,
+  isDev,
+  isDevOrTest,
   list,
   oneOf,
   optionalSecretFile,

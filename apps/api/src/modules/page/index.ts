@@ -1,11 +1,11 @@
 // The caller's main page: who sees their profile. Each route asks the authorizer before it acts; choosing who sees the profile is changing it, so the routes ask about the profile.
 import { Elysia, t } from "elysia";
-import { authz } from "../../server/authz.ts";
+import { authz } from "../../server/http/route-guards.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
-import type { CardRepo } from "../../domains/profile/card-repo.ts";
-import { pictureFiles, rehomeCards, setCardVisibility } from "../../domains/profile/card-visibility.ts";
-import type { LibraryImagesPort, PrivateImagesPort } from "../images/contracts.ts";
+import type { CardRepo } from "../../domains/page/card-repo.ts";
+import { pictureFiles, rehomeCards, setCardVisibility } from "../../domains/page/card-visibility.ts";
+import type { LibraryImagesPort, PrivateImagesPort } from "../image/contracts.ts";
 import type { ProfilesPort } from "../profile/contracts.ts";
 import { addPicture, deletePicture, listPictures } from "../../domains/profile/pictures.ts";
 import {
@@ -13,8 +13,8 @@ import {
   inReadingOrder,
   readOwnedDocuments,
   saveOwnedPages,
-} from "../../domains/profile/own-documents.ts";
-import { ALWAYS, problem } from "../../server/problem.ts";
+} from "../../domains/page/own-documents.ts";
+import { ALWAYS, problem } from "../../server/http/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
@@ -36,7 +36,7 @@ import {
   WriteConflict,
   WriteFailed,
 } from "./model.ts";
-import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/document-schema.ts";
+import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/http/document-schema.ts";
 import type { PagesPort } from "./contracts.ts";
 import { OPEN_SCREEN, type TextScreen, type Where } from "../../domains/text-safety/screen.ts";
 

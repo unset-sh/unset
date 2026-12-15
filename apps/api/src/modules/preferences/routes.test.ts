@@ -1,7 +1,7 @@
 // GET and PATCH /me/preferences: the caller's own, from their private space; a partial edit keeps the rest.
 import { describe, expect, test } from "bun:test";
-import { internalApi } from "../../server/internal-api.ts";
-import { testDeps, WEB_ORIGIN } from "../../server/test-deps.ts";
+import { internalApi } from "../../server/http/internal-api.ts";
+import { testDeps, WEB_ORIGIN } from "../../server/http/test-deps.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { createPreferences, readPreferences } from "../../domains/profile/preferences.ts";
 

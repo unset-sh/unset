@@ -42,12 +42,13 @@ function postedForm(data: FormData): JoinForm {
     });
   const questions = data
     .getAll("question")
-    .map((each) => String(each).trim())
+    .filter((each) => typeof each === "string")
+    .map((each) => each.trim())
     .filter((each) => each !== "");
   return { rules, questions };
 }
 
-export const actions: Actions = {
+export const actions = {
   joinForm: async ({ params, request, locals, cookies }) => {
     const member = locals.member;
     if (member === undefined) redirect(303, withErrorParam("/login", "login.session_ended"));
@@ -76,4 +77,4 @@ export const actions: Actions = {
     }
     return { saved: joinPolicy };
   },
-};
+} satisfies Actions;

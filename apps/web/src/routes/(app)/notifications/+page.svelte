@@ -4,8 +4,8 @@
   when the oldest was sent (`u`), so a reload or a dismissal keeps listing them.
 -->
 <script lang="ts">
-  import OfficialBadge from "#lib/components/profile/official-badge.svelte";
-  import NewMemberTag from "#lib/components/profile/new-member-tag.svelte";
+  import OfficialBadge from "#lib/profile/official-badge.svelte";
+  import NewMemberTag from "#lib/profile/new-member-tag.svelte";
   import { untrack } from "svelte";
   import { enhance } from "$app/forms";
   import { resolve } from "$app/paths";
@@ -102,7 +102,7 @@
 
   /** An answer is on its way: the buttons say so to a screen reader. */
   let answering = $state(false);
-  let dismissAll = $state<ConfirmAction>();
+  let dismissAll = $state<ReturnType<typeof ConfirmAction>>();
   let moreButton = $state<HTMLElement | null>(null);
   /** How many entries are ticked, once the member has ticked any; null until then, so the button works with no script. */
   let selected = $state<number | null>(null);

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
-import { showsImage, type PublicCard } from "../../domains/profile/public-page.ts";
-import type { Visibility } from "../../domains/profile/visibility.ts";
+import { showsImage, type PublicCard } from "../../domains/page/public-page.ts";
+import type { Visibility } from "../../domains/page/visibility.ts";
 import { createVisibleCards, type VisibleCardsDeps } from "./visible-cards.ts";
 
 const OWNER = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;

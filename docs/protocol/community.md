@@ -35,11 +35,13 @@ public), `org.atgrp.about` and `org.atgrp.config` (`meta`), `org.atgrp.role`, `o
 `org.atgrp.rule` and `org.atgrp.labeler` (`members`), `org.atgrp.confirmation` (the member's own repo in `members`),
 and `org.atgrp.invite` (the group's repo in the invitee's `org.atgrp.inbox`).
 
-unset's own, only for pages: a community has two pages, its Public and Members tabs, each the group's own
+unset's own, only for pages: a community has three pages, its Public, Members and Admins tabs, each the group's own
 `sh.unset.actor.page/self` and `sh.unset.card` records (card URIs `at://<group>/sh.unset.card/<rkey>`) in a space of
-type `sh.unset.community` under the group: skey `public`, whose `org.atgrp.policy` is `publicRead`, and skey
-`members`, which members read. Each is made with `createSpace` on its first save, under a policy that gives the editing
-roles their write permissions there. Only records the group itself wrote there count.
+type `sh.unset.community` under the group: skey `public`, whose `org.atgrp.policy` is `publicRead`; skey `members`;
+and skey `admins`. Tabs nest by role: one ordered list of roles, lowest first (`member`, `admin`, in
+`apps/api/src/domains/communities/tabs.ts`), names the lowest role that reads each tab, and every role above it reads
+it too, so a new role such as a moderator is one entry there. Each space is made with `createSpace` on its first save,
+under a policy built from that list that also gives the editing role (`admin`) its write permissions there. Only records the group itself wrote there count.
 
 ## Joining, leaving and moderating
 
@@ -77,9 +79,10 @@ repo and a public `meta`.
 A picture on a tab is served from unset's own origin, through the image route (`/images/<group DID>/<rkey>/<cid>` on
 web, `GET /users/:actor/images/...` on the API), for a DID that is not a member's. The API finds the group's image record
 in the tab's space by its URI and has the host serve its file (`org.atgrp.internal.getSpaceBlob`,
-`adapters/atproto/group-host/tab-images.ts`): Public as unset, for anyone; Members with service auth the viewer's PDS
-signs, so the host decides, and web keeps that answer in the viewer's private cache only. A member who signed in before
-this asked for `getSpaceBlob` is answered `scope_missing` for the Members tab and its editor, and the page asks them to
+`adapters/atproto/group-host/tab-images.ts`), trying each tab widest first: Public as unset, for anyone; Members, then
+Admins, with service auth the viewer's PDS signs, so the host decides, and web keeps that answer in the viewer's private
+cache only. A card on one tab may show a picture kept on a wider one, which every reader of that tab can also read. A
+member who signed in before this asked for `getSpaceBlob` is answered `scope_missing` for the Members and Admins tabs and their editors, and the page asks them to
 sign in again, rather than showing the tab with its pictures missing.
 
 ## Saving at the same time
@@ -139,16 +142,17 @@ with `listSpaceRecords`, so only those the host lets read it see it), and, to wh
 Nothing is stored for it: the group host's own records are the history. Turned-down requests and people who left are
 not shown, because the host keeps no record of them; keeping one needs an admin-only space and a lexicon of our own.
 
-A community's page shows its Public tab to anyone and its Members tab (`?tab=members`) to members. unset reads both
-from the host's space index (`org.atgrp.internal.listSpaceRecords`): Public as itself, which a `publicRead` policy lets
-any signed-in caller do, and Members as the member, with service auth their PDS signs. A tab whose space was never
+A community's page shows its Public tab to anyone, its Members tab (`?tab=members`) to members and its Admins tab
+(`?tab=admins`) to admins: `GET /me/communities/<actor>` answers `tabs`, the tabs the caller's roles read. unset reads
+them from the host's space index (`org.atgrp.internal.listSpaceRecords`): Public as itself, which a `publicRead` policy
+lets any signed-in caller do, and the others as the member, with service auth their PDS signs, so the host decides. A tab whose space was never
 made is empty.
 
 Admins save a tab through `PATCH /communities/<actor>/tabs/<tab>/documents`, which takes what a member's own page
 save takes. unset asks `org.atgrp.internal.getGroupAuth` with the admin's service auth and a DPoP proof from a key made
 for that one token, and writes as the group with the 15-minute token the host answers, scoped to what the admin's roles
 may write there. The first save makes the space, under a policy that gives `admin` the page and card writes there, and
-for Members gives `member` read; a fresh token then holds those writes. A member the host gives no write there is
+gives read to each role that reads the tab; a fresh token then holds those writes. A member the host gives no write there is
 `forbidden`. Reads for the editor come from the space index, as the admin.
 
 A picture on a tab starts as the admin's own upload (`POST /me/images`: stripped on the device, re-encoded to WebP by the

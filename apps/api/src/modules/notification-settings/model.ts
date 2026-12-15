@@ -1,7 +1,7 @@
 // The notification settings routes' request and response schemas (packages/lexicons/lexicons/sh/unset/notification/settings.json).
 import { t } from "elysia";
-import { Problem } from "../../server/problem.ts";
-import { closed } from "../../server/schema.ts";
+import { Problem } from "../../server/http/problem.ts";
+import { closed } from "../../server/http/schema.ts";
 
 const SOURCE = "^(security|people|communities|community:did:plc:[a-z2-7]{24}|plugin:[a-z][a-z0-9-]{1,39})$";
 

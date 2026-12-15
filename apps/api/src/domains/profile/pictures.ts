@@ -5,10 +5,10 @@ import { markdownImageDestinations } from "../image/document.ts";
 import { blobCid } from "@unset-sh/lexicons";
 import { newImageRecord, parseImageRecord } from "../image/image.ts";
 import type { Did } from "../identity/index.ts";
-import type { CardRepo, ListedRecord } from "./card-repo.ts";
-import type { DraftPictures } from "./own-documents.ts";
-import { type DocumentWrite, IMAGE_COLLECTION } from "./page-commit.ts";
-import { CARD_COLLECTION } from "./public-page.ts";
+import type { CardRepo, ListedRecord } from "../page/card-repo.ts";
+import type { DraftPictures } from "../page/own-documents.ts";
+import { type DocumentWrite, IMAGE_COLLECTION } from "../page/page-commit.ts";
+import { CARD_COLLECTION } from "../page/public-page.ts";
 import type { StoreFailure } from "./store.ts";
 
 export type Store = "public" | "private";

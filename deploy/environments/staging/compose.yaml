@@ -163,7 +163,7 @@ services:
       INTERNAL_HOSTS: staging.unset.ac
       # The packages offered, each by its index's SHA-256, which its publisher below prints
       # (`bun deploy/services/plugin-store/publish.ts apps/plugin-hello --print` gives the same from a checkout).
-      PLUGIN_PACKAGES: &plugin-packages 92300344116dda75cd4bced7edb40f5c17d305b5ff13c6ea8bf966057bd487e6
+      PLUGIN_PACKAGES: &plugin-packages 4a22fcc67caa7f351966ed7090bae0abe3c85951ddc6253cc92df5101a09d960
       # The known-abuse screen (domains/image/safety.ts): staging's list holds only its test picture's hash. Evidence is
       # sealed to a placeholder key no one holds the private half of, so staging packages can never be opened.
       PICTURE_HASH_LIST: /config/picture-hash-list.txt
@@ -371,7 +371,7 @@ services:
   # checks every file against PLUGIN_PACKAGES. A new version is a new digest here and a new id there, with no Core
   # release.
   plugin-hello:
-    image: ghcr.io/unset-sh/staging/plugin-hello@sha256:c90e8d0f0f263e03e97e9a82af6c27b048c0e0dbdf759d6b11cc30eb6284277a
+    image: ghcr.io/unset-sh/staging/plugin-hello@sha256:f50d35d605c5621d66a61b33c3a6a82e8b5adc139d5b63c853255a32ff3197ca
     platform: linux/amd64
     entrypoint: ["/usr/local/bin/bun", "/etc/plugin-store/publish.ts", "/plugin"]
     read_only: true
@@ -664,6 +664,14 @@ services:
     mem_limit: 512m
     cpus: 0.5
     pids_limit: 256
+    logging: *logging
+
+  # SearXNG's only way out (deploy/services/smokescreen).
+  smokescreen:
+    extends:
+      file: ../../services/smokescreen/compose.yaml
+      service: smokescreen
+    restart: unless-stopped
     logging: *logging
 
   traefik:
@@ -1119,6 +1127,17 @@ networks:
   # The API and SearXNG only (deploy/services/searxng).
   search:
     internal: true
+  # SearXNG and Smokescreen only, with no route out. Docker's default address pools are used up on the VM, so this
+  # network and Smokescreen's way out name their own, beside chat's.
+  searxng-proxy:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.250.38.112/28
+  smokescreen-egress:
+    ipam:
+      config:
+        - subnet: 10.250.38.128/28
   egress: {}
   # Tap alone, for plc.directory: its admin API has no password, so nothing else may share its network.
   tap-egress: {}

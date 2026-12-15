@@ -1,8 +1,8 @@
 // The profile routes' request and response schemas.
 import { t } from "elysia";
-import { FieldProblem, Problem } from "../../server/problem.ts";
-import { cardSchema } from "../../server/card-schema.ts";
-import { closed, Layout, Style } from "../../server/schema.ts";
+import { FieldProblem, Problem } from "../../server/http/problem.ts";
+import { cardSchema } from "../../server/http/card-schema.ts";
+import { closed, Layout, Style } from "../../server/http/schema.ts";
 
 /** The path's actor: a DID (at most 2048 characters) or a handle (at most 253). */
 export const ActorParam = closed({

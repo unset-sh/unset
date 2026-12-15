@@ -1,11 +1,11 @@
-// A community's Public and Members tabs: the group's own page and cards (sh.unset.actor.page/self, sh.unset.card) in
-// one of its spaces of type sh.unset.community, skey "public" or "members". Read from the host's space index
-// (org.atgrp.internal.listSpaceRecords), which asks the space's policy on every call:
-// Public is publicRead, so unset reads it as itself; Members is read with service auth the member's PDS signs, so the
-// host alone decides who is in. A space nobody has written to yet is not there, and reads as an empty tab.
+// A community's card tabs: the group's own page and cards (sh.unset.actor.page/self, sh.unset.card) in one of its
+// spaces of type sh.unset.community, keyed by the tab's name (domains/communities/tabs.ts). Read from the host's space
+// index (org.atgrp.internal.listSpaceRecords), which asks the space's policy on every call: Public is publicRead, so
+// unset reads it as itself; every other tab is read with service auth the member's PDS signs, so the host alone
+// decides who is in. A space nobody has written to yet is not there, and reads as an empty tab.
 import type { Did } from "../../../domains/identity/index.ts";
-import { CARD_COLLECTION, publicPage, type PublicRecordRead } from "../../../domains/profile/public-page.ts";
-import { PAGE_COLLECTION } from "../../../domains/profile/visibility.ts";
+import { CARD_COLLECTION, publicPage, type PublicRecordRead } from "../../../domains/page/public-page.ts";
+import { PAGE_COLLECTION } from "../../../domains/page/visibility.ts";
 import type {
   CommunityTab,
   CommunityTabsPort,
@@ -127,7 +127,7 @@ export function createCommunityTabs(options: CommunityTabsOptions): NonNullable<
   return async (group, tab) => {
     const [auth, stale] = await Promise.all([
       bearer(tab),
-      tab.tab === "members" ? picturesNeedSignIn(options.pdsCall, options.did, tab.member) : false,
+      tab.tab !== "public" ? picturesNeedSignIn(options.pdsCall, options.did, tab.member) : false,
     ]);
     if (stale) return { ok: false, failure: "scope_missing" };
     if (!auth.ok) return auth;
@@ -146,7 +146,7 @@ export function createCommunityTabs(options: CommunityTabsOptions): NonNullable<
 
 /**
  * Whether `member` signed in before unset asked to read tab pictures (GET_SPACE_BLOB): their PDS signs nothing for it,
- * so the tab is answered `scope_missing` rather than drawn without its pictures.
+ * so a tab only roles read is answered `scope_missing` rather than drawn without its pictures.
  */
 export async function picturesNeedSignIn(pdsCall: PdsCall, host: string, member: Did): Promise<boolean> {
   const auth = await memberServiceAuth(pdsCall, host, member, GET_SPACE_BLOB);

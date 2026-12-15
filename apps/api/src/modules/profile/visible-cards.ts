@@ -4,8 +4,8 @@ import { type Authorizer, ownProfile, principalOf } from "../../domains/authz/in
 import type { Did } from "../../domains/identity/index.ts";
 import { isAudience } from "../../domains/profile/audience.ts";
 import { audienceIncludes } from "@unset-sh/authz/visibility";
-import { uniqueCards, type PublicCard } from "../../domains/profile/public-page.ts";
-import { cardVisibility } from "../../domains/profile/visibility.ts";
+import { uniqueCards, type PublicCard } from "../../domains/page/public-page.ts";
+import { cardVisibility } from "../../domains/page/visibility.ts";
 import type { GraphPort } from "../graph/contracts.ts";
 import type { AudiencePagesPort, OwnerPage, PrivatePagesPort, SeenCards } from "./contracts.ts";
 

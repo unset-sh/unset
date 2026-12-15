@@ -1,4 +1,4 @@
-// Better Auth's versioned secrets (`secrets`, better-auth 1.7.25 context/secret-utils): read once at boot from the
+// Better Auth's versioned secrets (`secrets`, better-auth 1.7.30 context/secret-utils): read once at boot from the
 // secret file BETTER_AUTH_SECRETS_FILE, `<version>:<secret>` entries separated by commas, the current one first.
 import { inspect } from "node:util";
 import type { Field } from "@unset-sh/server-kit";

@@ -8,7 +8,7 @@
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
-  import ReportFields from "#lib/components/report/report-fields.svelte";
+  import ReportFields from "#lib/report/report-fields.svelte";
   import Wordmark from "#lib/components/wordmark.svelte";
   import { CYBERTIP } from "#lib/profile/report.ts";
   import type { PageProps } from "./$types";

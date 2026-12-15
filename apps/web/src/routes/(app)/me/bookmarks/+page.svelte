@@ -13,7 +13,7 @@
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import IconButton from "#lib/components/icon-button.svelte";
   import { focus, keepFocus } from "#lib/components/keep-focus.ts";
-  import OfficialBadge from "#lib/components/profile/official-badge.svelte";
+  import OfficialBadge from "#lib/profile/official-badge.svelte";
   import { profileName, profilePath } from "#lib/profile/path.ts";
   import type { PageProps } from "./$types";
 

@@ -168,19 +168,19 @@ Messages posted to the parent window are ignored.
 Every `invoke` is a full backend run (see limits). The page has no shared styling and needs JavaScript.
 
 Content another site serves (a player, a live widget, a map layer, a picture Unset does not proxy) never loads in a
-plugin's page. Core shows it only through its own gate (`apps/web/src/lib/components/outside-content/`), which follows
+plugin's page. Core shows it only through its own gate (`apps/web/src/lib/outside-content/`), which follows
 the member's "Content from other sites" choice: always, click to load (the default), or never. Until the member loads
 it, nothing is requested from that site.
 
 ## Build, test and package
 
-- **Check.** `bun packages/plugin-contract/validate.ts <folder>` reads the folder as Core will and says why it would
+- **Check.** `unset-plugin validate <folder>` (from `@unset-sh/plugin-sdk`) reads the folder as Core will and says why it would
   refuse it.
 - **Test.** `fakeCore({ manifest })` from `@unset-sh/plugin-sdk/testing` answers every operation as Core does for one
   member, from memory: it checks inputs against their lexicons, refuses undeclared and ungranted operations, keeps
   storage and options, and records `calls` and `notices`. Pass `granted`, `profile`, `stored` or `settings` to set the
   scene. `apps/plugin-hello/backend.test.ts` is an example.
-- **Run in the real isolate.** `bun apps/plugin-runner/src/dev.ts <folder> '{"action":"get"}'` runs the backend once in
+- **Run in the real isolate.** `unset-plugin-dev <folder> '{"action":"get"}'` (from `@unset-sh/plugin-runner`) runs the backend once in
   workerd against the fake Core and prints each call and its answer, your `console.log` output, the error and stack of
   a failed run, the outcome, and what was stored or sent. It needs nothing else running.
 - **Package id.** `bun deploy/services/plugin-store/publish.ts <folder> --print` prints the id without uploading.
@@ -195,13 +195,45 @@ it, nothing is requested from that site.
   under the install lock. Installations from before the author was kept keep running; recording an author for one also
   needs a fresh confirmation.
 
+## Where the plugin code lives
+
+| Folder                                                        | Role                                                                                 |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `packages/plugin-contract`                                    | Manifest rules, operations, limits and consent lines                                 |
+| `packages/plugin-sdk`                                         | The types a plugin backend is written against                                        |
+| `packages/lexicons/lexicons/sh/unset/plugin`                  | The `sh.unset.plugin.*` operation and event lexicons                                 |
+| `packages/authz/model/plugins.fga`                            | Generated OpenFGA grants, one per operation                                          |
+| `apps/plugin-runner`                                          | The process that runs each backend call in a workerd isolate                         |
+| `apps/plugin-hello`                                           | The sample plugin                                                                    |
+| `apps/api/src/domains/plugins`                                | Run tokens, call checks, install and remove ordering, events                         |
+| `apps/api/src/modules/plugins`                                | A member's plugin routes: offered, install, remove, UI page, run                     |
+| `apps/api/src/modules/plugin-calls`                           | The listener for the runner's calls back to Core                                     |
+| `apps/api/src/modules/plugin-worker`                          | Routes the plugin worker uses to raise events and run plugins                        |
+| `apps/api/src/plugin-worker.ts`                               | The plugin worker process entry                                                      |
+| `apps/api/src/adapters/plugin-sandbox`                        | The API's connection to the runner                                                   |
+| `apps/api/src/adapters/plugin-store`                          | Reads package files by hash from the store and holds the catalog (`PLUGIN_PACKAGES`) |
+| `apps/api/src/adapters/plugin-data`                           | Plugins' stored values in the `plugin-data` bucket                                   |
+| `apps/api/src/adapters/plugin-worker`                         | The worker's signed session with the API                                             |
+| `apps/api/src/adapters/postgres/plugin-installations.ts`      | Members' installations and grants                                                    |
+| `apps/web/src/routes/(app)/plugins`                           | The page that shows an installed plugin's UI                                         |
+| `apps/web/src/routes/(app)/settings/plugins`                  | Settings > Plugins: install, grants, options                                         |
+| `deploy/services/plugin-store`, `deploy/services/plugin-data` | The storage accounts, policies and `publish.ts` for packages and data                |
+
+## Publishing model
+
+Only the operator publishes plugins. The operator's hash allowlist, `PLUGIN_PACKAGES`, read by
+`apps/api/src/adapters/plugin-store/catalog.ts`, is the model until outside authors exist. There is no submission or
+review flow, and manifest signing waits for outside authors.
+
 ## Known limits
 
-- **No outside authors yet.** `@unset-sh/plugin-sdk` and `plugin-contract` are private packages, so a plugin has to live
-  in this monorepo (`bun install` needs `$GITHUB_PACKAGES_TOKEN` for the `@unset-sh` scope). The contract and the SDK are
-  both MIT.
+- **No outside authors yet.** `@unset-sh/plugin-sdk`, `plugin-contract` and `lexicons` are prepared for npm (public, no
+  token to install) but not published; Alex publishes them by hand. In each package, in the order lexicons,
+  plugin-contract, plugin-sdk, run `bun run build`, then `cd dist && bun publish`. The build writes `dist/package.json`
+  (from `publishConfig`), because Bun 1.4.5's `bun publish` does not apply `publishConfig` exports and the monorepo keeps
+  importing sources. Until then a plugin has to live in this monorepo. The contract and the SDK are both MIT.
 - **Errors reach only the dev runner.** On a real instance any throw, bad module, `node:` import or non-JSON result is
-  `{ ok: false, error: "failed" }`, and `console.log` goes nowhere; run it through `dev.ts` to see why. A function
+  `{ ok: false, error: "failed" }`, and `console.log` goes nowhere; run it through `unset-plugin-dev` to see why. A function
   returning `undefined` gives `{ ok: true, value: null }`. A package refusal on an instance is a server log line the
   author never sees.
 - **Run limits** (`LIMITS` in `packages/plugin-contract/operations.ts`, and `apps/plugin-runner/src/workerd.ts` for the answer size): 10 s per run, 50 Core

@@ -5,7 +5,7 @@ import { itemId } from "#lib/components/cards/item-editor.ts";
 import { cardName } from "#lib/components/cards/registry.ts";
 import type { EditorView } from "./view.ts";
 import type { BoardDrag } from "./board-drag.svelte.ts";
-import { type BoardState, cellId } from "./editor-board.svelte.ts";
+import { type BoardState, cellId } from "./board-state.svelte.ts";
 import type { EditorDialogs } from "./editor-dialogs.svelte.ts";
 import type { Draft } from "./drafts.ts";
 import { keepsSelection } from "./selection.ts";

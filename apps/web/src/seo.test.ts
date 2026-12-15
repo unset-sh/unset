@@ -135,7 +135,7 @@ async function start(listing: "off" | "on"): Promise<Site> {
 /** Read the emitted head without depending on attribute order or a browser having hydrated it. */
 function tags(html: string, name: "meta" | "link"): Record<string, string>[] {
   return [...html.matchAll(new RegExp(`<${name}\\b[^>]*>`, "g"))].map(([tag]) =>
-    Object.fromEntries([...tag.matchAll(/([\w:-]+)="([^"]*)"/g)].map(([, key, value]) => [key, value])),
+    Object.fromEntries([...tag.matchAll(/([\w:-]+)="([^"]*)"/g)].map(([, key, value]) => [key ?? "", value ?? ""])),
   );
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "../../../domains/identity/index.ts";
-import { IMAGE_COLLECTION } from "../../../domains/profile/page-commit.ts";
-import { CARD_COLLECTION } from "../../../domains/profile/public-page.ts";
+import { IMAGE_COLLECTION } from "../../../domains/page/page-commit.ts";
+import { CARD_COLLECTION } from "../../../domains/page/public-page.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import type { ActAsGroup } from "./as-group.ts";
 import { createTabStore, tabPolicy } from "./tab-store.ts";
@@ -158,6 +158,32 @@ describe("a community tab as its admins edit it", () => {
 
   test("a tab's policy lets admins write its pictures' records", () => {
     expect(JSON.stringify(tabPolicy(GROUP, "members"))).toContain(`collection=${IMAGE_COLLECTION}`);
+  });
+
+  test("each tab is read by its role and every role above it, and only admins write it as the group", () => {
+    const edits = (tab: string, extra = "") =>
+      `space:sh.unset.community?authority=${GROUP}&skey=${tab}&collection=sh.unset.actor.page` +
+      `&collection=${CARD_COLLECTION}&collection=${IMAGE_COLLECTION}${extra}&action=create&action=update&action=delete`;
+    expect(tabPolicy(GROUP, "public")).toEqual({
+      $type: "org.atgrp.policy",
+      publicRead: true,
+      grants: [
+        { role: "admin", read: true, permissions: [edits("public", "&collection=sh.unset.community.joinForm")] },
+      ],
+    });
+    expect(tabPolicy(GROUP, "members")).toEqual({
+      $type: "org.atgrp.policy",
+      publicRead: false,
+      grants: [
+        { role: "member", read: true },
+        { role: "admin", read: true, permissions: [edits("members")] },
+      ],
+    });
+    expect(tabPolicy(GROUP, "admins")).toEqual({
+      $type: "org.atgrp.policy",
+      publicRead: false,
+      grants: [{ role: "admin", read: true, permissions: [edits("admins")] }],
+    });
   });
 
   test("a picture is uploaded as the group, with the token for the tab", async () => {

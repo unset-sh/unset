@@ -7,7 +7,7 @@ import { offerPageAction } from "#lib/shell/commands.ts";
 import { goPending, singleKeysOn } from "#lib/shell/shortcuts.ts";
 import type { EditorView } from "./view.ts";
 import type { BoardDrag } from "./board-drag.svelte.ts";
-import { type BoardState, cellId, type Kind } from "./editor-board.svelte.ts";
+import { type BoardState, cellId, type Kind } from "./board-state.svelte.ts";
 import type { EditorDialogs } from "./editor-dialogs.svelte.ts";
 import type { Draft } from "./drafts.ts";
 import type { ItemForms } from "./item-forms.svelte.ts";

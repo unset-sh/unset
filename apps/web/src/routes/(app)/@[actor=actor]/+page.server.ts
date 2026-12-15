@@ -160,7 +160,7 @@ async function answering<T>(kind: string, run: () => Promise<T>) {
   }
 }
 
-export const actions: Actions = {
+export const actions = {
   follow: (event) => answering("follow", () => relate(event, "follow")),
   friend: (event) => answering("friend", () => relate(event, "friend")),
   block: (event) => answering("block", () => protect(event, "block")),
@@ -168,4 +168,4 @@ export const actions: Actions = {
   report: (event) => answering("report", () => report(event)),
   bookmark: (event) => answering("bookmark", () => bookmarkAction(event)),
   outside: outsideAction,
-};
+} satisfies Actions;

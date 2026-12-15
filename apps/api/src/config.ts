@@ -12,6 +12,7 @@ import {
   defineEntrypointConfig,
   type Field,
   int,
+  isDevOrTest,
   list,
   optionalSecretFile,
   optionalStr,
@@ -37,7 +38,7 @@ const plcUrl: Field<string> = {
 
 const HOSTNAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 const internalHostsHold = (config: Readonly<Record<string, unknown>>): boolean =>
-  config.UNSET_ENV === "dev" || config.UNSET_ENV === "test" || (config.INTERNAL_HOSTS as readonly string[]).length <= 1;
+  isDevOrTest(config) || (config.INTERNAL_HOSTS as readonly string[]).length <= 1;
 
 /** A From address: `name@host`, or `Name <name@host>`, with no line break. */
 const MAIL_FROM = /^(?:[^<>\r\n]{1,64} <[^\s@<>]+@[^\s@<>]+>|[^\s@<>]+@[^\s@<>]+)$/;
@@ -59,11 +60,7 @@ const oauthHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   const origin = String(config.WEB_ORIGIN);
   if (origin.startsWith("https:") && URL.canParse(origin))
     return new URL(origin).port === "" && config.ATPROTO_OAUTH_KEYSET !== undefined;
-  return (
-    (config.UNSET_ENV === "dev" || config.UNSET_ENV === "test") &&
-    LOOPBACK_ORIGIN.test(origin) &&
-    config.ATPROTO_OAUTH_KEYSET === undefined
-  );
+  return isDevOrTest(config) && LOOPBACK_ORIGIN.test(origin) && config.ATPROTO_OAUTH_KEYSET === undefined;
 };
 
 /**
@@ -75,7 +72,7 @@ const oauthHolds = (config: Readonly<Record<string, unknown>>): boolean => {
 const TLS_KEYS = ["INTERNAL_TLS_CERT", "INTERNAL_TLS_KEY", "INTERNAL_TLS_CLIENT_CA"] as const;
 const tlsHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   const set = TLS_KEYS.filter((key) => config[key] !== undefined).length;
-  return set === TLS_KEYS.length || (set === 0 && (config.UNSET_ENV === "dev" || config.UNSET_ENV === "test"));
+  return set === TLS_KEYS.length || (set === 0 && isDevOrTest(config));
 };
 const tlsFields = {
   INTERNAL_TLS_CERT: withRule(optionalSecretFile({ minBytes: 64 }), tlsHolds),
@@ -89,7 +86,7 @@ const tlsFields = {
  * https with its CA outside dev and test, and the API shows INTERNAL_TLS_CERT and _KEY as its client certificate.
  */
 const uploadsHold = (config: Readonly<Record<string, unknown>>): boolean => {
-  const dev = config.UNSET_ENV === "dev" || config.UNSET_ENV === "test";
+  const dev = isDevOrTest(config);
   const worker = config.IMAGE_WORKER_URL;
   const valkey = config.VALKEY_URL;
   if (worker === undefined && valkey === undefined) {
@@ -131,7 +128,7 @@ const uploadFields = {
   VALKEY_QUEUE_PASSWORD: withRule(optionalSecretFile({ minBytes: 32 }), (config) =>
     config.VALKEY_QUEUE_URL === undefined
       ? config.VALKEY_QUEUE_PASSWORD === undefined
-      : config.UNSET_ENV === "dev" || config.UNSET_ENV === "test" || config.VALKEY_QUEUE_PASSWORD !== undefined,
+      : isDevOrTest(config) || config.VALKEY_QUEUE_PASSWORD !== undefined,
   ),
 };
 
@@ -337,7 +334,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
    * session (modules/plugin-worker). Unset, or without Valkey or plugins, the worker's routes answer `plugin_worker_off`.
    */
   PLUGIN_WORKER_PUBLIC_KEY: rawPublicKey,
-  /** The plugin runner's calls to Core (server/serve.ts `servePluginCalls`), when plugins are configured. */
+  /** The plugin runner's calls to Core (server/http/serve.ts `servePluginCalls`), when plugins are configured. */
   PLUGIN_CALLS_PORT: int({ min: 1024, max: 65535, default: 8082 }),
   /**
    * The key the picture proxy checks links with (src/picture-proxy.ts, the same file). Unset, search results carry no
@@ -374,7 +371,7 @@ const pictureCacheHolds = (config: Readonly<Record<string, unknown>>): boolean =
 };
 /** The proxy's client certificate to the worker: both files or neither, and both outside dev and test. */
 const proxyTlsHolds = (config: Readonly<Record<string, unknown>>): boolean => {
-  const dev = config.UNSET_ENV === "dev" || config.UNSET_ENV === "test";
+  const dev = isDevOrTest(config);
   const set = [config.INTERNAL_TLS_CERT, config.INTERNAL_TLS_KEY, config.IMAGE_WORKER_CA];
   const all = set.every((value) => value !== undefined);
   return all ? String(config.IMAGE_WORKER_URL).startsWith("https:") : dev && set.every((v) => v === undefined);
@@ -409,9 +406,7 @@ const WORKER_TLS = ["API_TLS_CERT", "API_TLS_KEY", "API_CA"] as const;
 const workerTlsHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   const set = WORKER_TLS.filter((key) => config[key] !== undefined).length;
   const https = String(config.API_INTERNAL_URL).startsWith("https:");
-  return (
-    (set === WORKER_TLS.length && https) || (set === 0 && (config.UNSET_ENV === "dev" || config.UNSET_ENV === "test"))
-  );
+  return (set === WORKER_TLS.length && https) || (set === 0 && isDevOrTest(config));
 };
 const workerTlsFile = () => withRule(optionalSecretFile({ minBytes: 64 }), workerTlsHolds);
 
@@ -434,7 +429,7 @@ export const pluginWorkerConfig = defineEntrypointConfig("plugin-worker", {
   VALKEY_USER: valkeyUser(),
   VALKEY_PASSWORD: withRule(
     optionalSecretFile({ minBytes: 32 }),
-    (config) => config.UNSET_ENV === "dev" || config.UNSET_ENV === "test" || config.VALKEY_PASSWORD !== undefined,
+    (config) => isDevOrTest(config) || config.VALKEY_PASSWORD !== undefined,
   ),
   VALKEY_TLS_CA: withRule(
     optionalSecretFile({ minBytes: 64 }),

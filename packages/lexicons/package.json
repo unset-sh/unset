@@ -1,6 +1,6 @@
 {
   "name": "@unset-sh/lexicons",
-  "private": true,
+  "version": "0.1.0",
   "type": "module",
   "exports": {
     ".": {
@@ -13,8 +13,11 @@
     }
   },
   "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && bun ../../scripts/stage-package.ts",
+    "pack:check": "bun run build && cd dist && bun pm pack --dry-run",
     "check": "tsc -p . && bun scripts/generate.ts --check",
-    "generate": "bun scripts/generate.ts"
+    "generate": "bun scripts/generate.ts",
+    "publish-network": "bun scripts/publish-network.ts"
   },
   "dependencies": {
     "@atproto/lex-cbor": "0.1.11",
@@ -28,5 +31,24 @@
     "@types/bun": "catalog:",
     "typescript": "catalog:"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/unset-sh/unset.git",
+    "directory": "packages/lexicons"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org",
+    "exports": {
+      ".": {
+        "types": "./index.d.ts",
+        "default": "./index.js"
+      },
+      "./crop": {
+        "types": "./crop.d.ts",
+        "default": "./crop.js"
+      }
+    }
+  }
 }

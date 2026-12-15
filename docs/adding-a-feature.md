@@ -14,10 +14,10 @@ Where the folders sit and why is in [README.md](README.md#the-apps-and-their-bou
    outside system (PDS, Postgres) is a port the domain names and an adapter in `apps/api/src/adapters/` implements.
 4. **Route.** `apps/api/src/modules/<area>/`: `contracts.ts` (the port the routes call), `index.ts` (the routes) and a
    `routes.test.ts`. Every route declares exactly one of `public: true`, `caller: true` or
-   `authz: { resource, action }` (`apps/api/src/server/authz.ts`); `apps/api/src/server/internal-api.test.ts` fails a route that declares
+   `authz: { resource, action }` (`apps/api/src/server/http/route-guards.ts`); `apps/api/src/server/http/internal-api.test.ts` fails a route that declares
    none. A new relation or permission also changes the OpenFGA model and `packages/authz/tests.fga.yaml`.
-5. **Wire it.** `apps/api/src/main.ts` builds the domain and passes it to the module. Add the fake to
-   `apps/api/src/server/test-deps.ts` so the contract tests still build.
+5. **Wire it.** The area's file in `apps/api/src/wiring/` builds the domain and passes it to the module. Add the fake to
+   `apps/api/src/server/http/test-deps.ts` so the contract tests still build.
 6. **The Eden type follows.** `apps/api/internal/app.d.ts`, which web imports, is generated from the routes by
    `bun run app-types` in `apps/api`. The API and web type checks and web's tests run it first; nothing is committed.
 7. **Error codes.** A new failure the page may show needs an entry in `apps/web/src/lib/errors/catalog.ts` and its
@@ -32,3 +32,11 @@ Where the folders sit and why is in [README.md](README.md#the-apps-and-their-bou
     posting to an action, not a fetch.
 11. **Check.** `bun run check` in each package you touched (`packages/lexicons`, `apps/api`, `apps/web`), then
     `bun run check` at the root with `docker compose up -d` running.
+
+## Code two workspaces need
+
+Code two workspaces need lives once, in a package under `packages/` that each depends on with `workspace:*`. Never copy
+a file between apps: move it to an existing package that owns that concern, or add one. A new package needs its CI job
+(`.github/ci-workspaces.json`), a `COPY` line in each Dockerfile that builds a workspace using it, an entry in
+`knip.jsonc`, its own `AGENTS.md` and a row in [docs/README.md](README.md), as `packages/server-kit` has for the
+config loader and logger.

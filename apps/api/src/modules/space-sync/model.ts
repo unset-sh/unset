@@ -1,6 +1,6 @@
 import { t } from "elysia";
-import { Problem } from "../../server/problem.ts";
-import { closed } from "../../server/schema.ts";
+import { Problem } from "../../server/http/problem.ts";
+import { closed } from "../../server/http/schema.ts";
 
 const Space = t.String({ minLength: 1, maxLength: 2048 });
 const Token = t.String({ maxLength: 512 });

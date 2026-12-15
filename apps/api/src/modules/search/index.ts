@@ -1,8 +1,8 @@
 // Web search and people search for a signed-in member. A session is all either needs; no resource is asked of the
 // authorizer. A query is never logged.
 import { Elysia } from "elysia";
-import { authz, type AuthzDeps } from "../../server/authz.ts";
-import { ALWAYS, problem } from "../../server/problem.ts";
+import { authz, type AuthzDeps } from "../../server/http/route-guards.ts";
+import { ALWAYS, problem } from "../../server/http/problem.ts";
 import {
   PeopleQuery,
   PeopleResults,

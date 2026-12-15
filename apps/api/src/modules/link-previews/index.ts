@@ -2,8 +2,8 @@
 // page by the server, so the member's browser never reaches the other site. A session is all it needs; no resource is
 // asked of the authorizer. The address is never logged.
 import { Elysia } from "elysia";
-import { authz, type AuthzDeps } from "../../server/authz.ts";
-import { ALWAYS, problem } from "../../server/problem.ts";
+import { authz, type AuthzDeps } from "../../server/http/route-guards.ts";
+import { ALWAYS, problem } from "../../server/http/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import {
   ARTICLE_DESCRIPTION_GRAPHEMES,

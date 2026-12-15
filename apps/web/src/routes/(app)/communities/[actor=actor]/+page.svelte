@@ -5,18 +5,18 @@
   import type { PublicCard } from "#lib/card-board/cards.ts";
   import { arrange, type Shown } from "#lib/card-board/layout.ts";
   import CardBoard from "#lib/components/cards/card-board.svelte";
-  import PageEditor from "#lib/components/page-editor/page-editor.svelte";
+  import PageEditor from "#lib/page-editor/page-editor.svelte";
   import { communityTarget } from "#lib/page-editor/target.ts";
   import ProfileCard from "#lib/components/cards/profile-card.svelte";
   import { NEW_TAB_NOTE } from "#lib/components/cards/bodies.ts";
   import { cardName } from "#lib/components/cards/registry.ts";
   import { pending } from "#lib/components/pending.ts";
-  import ProfileHeader from "#lib/components/profile/profile-header.svelte";
-  import ShareButton from "#lib/components/profile/share-button.svelte";
+  import ProfileHeader from "#lib/profile/profile-header.svelte";
+  import ShareButton from "#lib/profile/share-button.svelte";
   import IconButton from "#lib/components/icon-button.svelte";
   import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import SignInAgain from "#lib/components/sign-in-again/sign-in-again.svelte";
-  import BookmarkButton from "#lib/components/bookmarks/bookmark-button.svelte";
+  import BookmarkButton from "#lib/bookmarks/bookmark-button.svelte";
   import { pageSubject } from "#lib/bookmarks/subject.ts";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
@@ -40,11 +40,14 @@
   const tabs = $derived([
     { tab: "public", label: "Public", href: page.url.pathname },
     { tab: "members", label: "Members", href: `${page.url.pathname}?tab=members` },
+    ...(standing?.tabs.includes("admins") === true
+      ? [{ tab: "admins", label: "Admins", href: `${page.url.pathname}?tab=admins` } as const]
+      : []),
     ...(standing?.status === "member" || data.tab === "activity"
       ? [{ tab: "activity", label: "Activity", href: `${page.url.pathname}?tab=activity` } as const]
       : []),
   ]);
-  const cardTab = $derived(data.tab === "members" ? "members" : "public");
+  const cardTab = $derived(data.tab === "activity" ? "public" : data.tab);
   const when = (at: string) =>
     new Date(at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
   const here = $derived(tabs.find((each) => each.tab === data.tab)?.href ?? page.url.pathname);
@@ -204,14 +207,18 @@
       >
         {#snippet header()}
           <p class="text-sm text-muted-foreground">
-            {data.tab === "public" ? "Anyone can see these cards." : "Only members can see these cards."}
+            {data.tab === "public"
+              ? "Anyone can see these cards."
+              : data.tab === "admins"
+                ? "Only admins can see these cards."
+                : "Only members can see these cards."}
           </p>
         {/snippet}
         {#snippet publicLink()}
           <a
             href="{resolve('/(app)/communities/[actor=actor]', {
               actor: data.community.handle,
-            })}{data.tab === 'members' ? '?tab=members' : ''}">{page.url.host}{here}</a
+            })}{data.tab === 'public' ? '' : `?tab=${data.tab}`}">{page.url.host}{here}</a
           >
         {/snippet}
       </PageEditor>
@@ -229,7 +236,11 @@
       <p class="text-muted-foreground">Only members of {name} can see this page.</p>
     {:else if data.cards.length === 0}
       <p class="text-muted-foreground">
-        {data.tab === "public" ? "Nothing here yet." : "Nothing for members here yet."}
+        {data.tab === "public"
+          ? "Nothing here yet."
+          : data.tab === "admins"
+            ? "Nothing for admins here yet."
+            : "Nothing for members here yet."}
       </p>
     {:else}
       <CardBoard {placed} {rulesOf} keyOf={(_: unknown, index: number) => index}>

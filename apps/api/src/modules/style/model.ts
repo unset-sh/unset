@@ -1,7 +1,7 @@
 // The style routes' request and response schemas (packages/lexicons/lexicons/sh/unset/actor/style.json).
 import { t } from "elysia";
-import { Problem } from "../../server/problem.ts";
-import { closed, styleFields } from "../../server/schema.ts";
+import { Problem } from "../../server/http/problem.ts";
+import { closed, styleFields } from "../../server/http/schema.ts";
 
 /** The fields an edit changes, at least one. */
 export const StyleEditBody = closed(
