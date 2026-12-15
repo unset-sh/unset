@@ -82,7 +82,8 @@ green (T28). To break a rule, name it and the reason in the PR, as the rules' la
 - Staging and production changes need Alex's review. Ask first for protected-branch merges, production deploys,
   data or secrets, destructive infrastructure or database actions, irreversible migrations and weaker controls.
 - Target WCAG 2.2 AA. SOC 2 is an independent attestation, not a claim an agent can make.
-- Report checks as passed, failed or not run. Reports and surveys go to `.agents/artifacts/` (gitignored).
+- Update human docs when behaviour changes. Report checks as passed, failed or not run. Reports and surveys go to
+  `.agents/artifacts/` (gitignored), never into app docs.
 
 ## Git and pull requests
 

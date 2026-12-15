@@ -64,3 +64,19 @@ security review, dependency or secret scanning, and human documentation: it name
 each. Context7 stays off until installed guidance leaves a version question unanswered, and then receives only
 the library name and a short question. Read the linked `SKILL.md` directly when a client omits it from its native list. Tool launchers, MCP
 profiles and Context7 rules are in [tools/README.md](tools/README.md) and the routing file.
+
+## Reviews, landing and scope
+
+- `code-reviewer` owns reviews and their rules: the Pragmatic Programmer check
+  ([pinned guide](https://github.com/iamarunr/pragmatic-programmer-skill/blob/a80e0b454088f59ecf53dfea81b6a35ab43abdf3/SKILL.md)),
+  the framework-first check, dead code and the finding format ([definition](specialists/claude/code-reviewer.md)).
+- `git-engineer` writes the pull request sections and `pr-shepherd` fixes them. `pr-shepherd` enqueues a PR once Alex
+  or the coordinator marks it ready. Automated review does not authorize merging, approving or enabling auto-merge.
+- Local inspection does not prove CI, browser, deployment or specialist dispatch success. Verify affected generated
+  contracts and provenance, and review the final diff.
+- Guidance installation does not authorize application dependencies, a release candidate or another runtime.
+- Brand keeps its own formatting and checks. Package publication keeps its existing release owner until an approved
+  migration moves it here.
+- A general background worker and mobile apps are planned; create a folder with its first real responsibility. PDS
+  image customization, shared automation and organisation policy have other owners: get scope before editing or
+  publishing there. `Undefined6799/unset` stays read-only.
