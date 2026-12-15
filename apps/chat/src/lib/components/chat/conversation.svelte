@@ -248,9 +248,10 @@
 
   async function sendFiles(files: FileList | null | undefined) {
     if (files == null || files.length === 0) return;
+    const picked = Array.from(files);
     atBottom = true;
     problem = null;
-    for (const file of files) {
+    for (const file of picked) {
       const outcome = await conversations.sendFile(id, file);
       if (outcome !== "started") problem = `${file.name}: ${FILE_PROBLEMS[outcome]}`;
     }
