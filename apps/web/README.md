@@ -36,10 +36,10 @@ Source layout and rules:
 
 - Use `#lib/...` imports with extensions, never `$lib`. Route types use `./$types`. Do not add `svelte.config.js`.
 - Browser-safe code stays in `src/lib/`; server-only work in `src/lib/server/`.
-- A feature's framework-free logic and its tests live in `src/lib/<feature>/` (`card-board/`, `image-library/`,
-  `shell/`). Its Svelte components live in `src/lib/components/<feature>/`, with helpers only those components use
-  beside them. The pinned shadcn-svelte copies and the icon live in [packages/ui](../../packages/ui/AGENTS.md)
-  (`@unset-sh/ui/components/...`); app components that compose them sit in `src/lib/components/`.
+- A feature's logic, tests and Svelte components live together in `src/lib/<feature>/` (`card-board/`,
+  `image-library/`, `shell/`). The pinned shadcn-svelte copies and the icon live in
+  [packages/ui](../../packages/ui/AGENTS.md) (`@unset-sh/ui/components/...`); app components that compose them and
+  belong to no one feature sit in `src/lib/components/`.
 - The copies in `packages/ui/src/lib/components/ui/` are recorded in its `source.json` with import rewrites from
   `packages/ui/components.json`. Brand is to be reworked around the official shadcn-svelte workflow; update component
   sources, provenance and checks together as that migration reaches web. The existing copy pipeline is current
