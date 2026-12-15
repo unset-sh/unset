@@ -2,6 +2,8 @@
 // or reports it invalid; it never sees, keeps or prints any other key.
 import { Secret } from "./secret.ts";
 
+export type Reason = "missing" | "invalid" | "unreadable" | "forbidden_in_env" | "same_origin";
+
 export type Kind = "str" | "int" | "bool" | "oneOf" | "url" | "origin" | "list" | "secret" | "secretFile";
 
 /**
@@ -23,8 +25,12 @@ export type Fields = Record<string, Field<unknown>>;
 
 /** Kinds whose value must come from the secret source rules and never from a default. */
 export const SECRET_KINDS: ReadonlySet<Kind> = new Set(["secret", "secretFile"]);
-/** A rule across keys, run after every key parsed; `key` is the one reported `invalid` when `holds` is false. */
-export type Rule<F extends Fields> = { readonly key: keyof F & string; readonly holds: (config: Config<F>) => boolean };
+/** A rule across keys, run after every key parsed; `key` is reported with `reason`, else `invalid`, when `holds` is false. */
+export type Rule<F extends Fields> = {
+  readonly key: keyof F & string;
+  readonly holds: (config: Config<F>) => boolean;
+  readonly reason?: Reason;
+};
 export type Schema<F extends Fields> = { readonly fields: F; readonly rules: readonly Rule<F>[] };
 /** The loaded, frozen configuration a schema describes. */
 export type Config<F extends Fields> = { readonly [K in keyof F]: F[K] extends Field<infer T> ? T : never };

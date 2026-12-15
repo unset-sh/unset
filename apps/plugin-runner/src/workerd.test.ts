@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createWorkerdRunner } from "./workerd.ts";
+import { createWorkerdRunner, MAX_CALL } from "./workerd.ts";
 
 const source = (path: string) => Bun.file(join(import.meta.dirname, path)).text();
 let runner: Awaited<ReturnType<typeof createWorkerdRunner>>;
@@ -20,6 +20,8 @@ beforeAll(async () => {
   for (const fixture of ["escape", "forge", "hog", "state"])
     backends[fixture] = await source(`fixtures/${fixture}/backend.js`);
   backends.nothing = "export default () => {};";
+  backends.call = 'export default ({ size }, core) => core.call("sh.unset.plugin.profile.read", "x".repeat(size));';
+  backends.answer = 'export default ({ size }) => "x".repeat(size);';
 });
 afterAll(async () => {
   await runner?.close();
@@ -105,6 +107,21 @@ describe("a plugin in a workerd isolate", () => {
     expect(await run("nothing").outcome).toEqual({ ok: true, value: null });
   });
 
+  test("refuses a call over MAX_CALL with 413 before Core sees it, and passes one at the cap", async () => {
+    const overhead = JSON.stringify({ operation: "sh.unset.plugin.profile.read", input: "" }).length;
+    const atCap = run("call", { size: MAX_CALL - overhead });
+    expect(await atCap.outcome).toMatchObject({ ok: true, value: { ok: true } });
+    expect(atCap.calls).toHaveLength(1);
+    const over = run("call", { size: MAX_CALL - overhead + 1 });
+    expect(await over.outcome).toEqual({ ok: true, value: { ok: false, error: "unavailable" } });
+    expect(over.calls).toHaveLength(0);
+  });
+
+  test("answers protocol when the isolate's answer is over MAX_ANSWER", async () => {
+    expect(await run("answer", { size: 1 << 20 }).outcome).toEqual({ ok: false, error: "protocol" });
+    expect(await run("answer", { size: 16 }).outcome).toEqual({ ok: true, value: "x".repeat(16) });
+  });
+
   test("is stopped at its deadline, and a spinning plugin holds up no other plugin", async () => {
     const started = performance.now();
     const spinning = run("hog", { mode: "cpu" }, 1_500).outcome;
@@ -112,6 +129,16 @@ describe("a plugin in a workerd isolate", () => {
     expect(await run("hello").outcome).toMatchObject({ ok: true, value: { greeting: "Hello, Alex!" } });
     expect(performance.now() - started).toBeLessThan(1_000);
     expect(await spinning).toEqual({ ok: false, error: "timeout" });
+  });
+
+  test("a timeout kills only its own plugin: its other runs end crashed, another plugin's run finishes", async () => {
+    const timedOut = run("hog", { mode: "cpu" }, 1_000).outcome;
+    const sibling = run("hog", { mode: "cpu" }, 30_000).outcome;
+    await Bun.sleep(200);
+    const other = run("hello").outcome;
+    expect(await timedOut).toEqual({ ok: false, error: "timeout" });
+    expect(await sibling).toEqual({ ok: false, error: "crashed" });
+    expect(await other).toMatchObject({ ok: true, value: { greeting: "Hello, Alex!" } });
   });
 
   test("is stopped on cancel", async () => {

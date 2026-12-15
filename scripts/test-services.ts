@@ -1,4 +1,4 @@
-export type Service = "postgres" | "valkey" | "openfga" | "synapse";
+export type Service = "postgres" | "valkey" | "openfga" | "synapse" | "docker";
 
 export type ServiceInfo = {
   readonly files: readonly string[];
@@ -11,6 +11,7 @@ export const SERVICES: Record<Service, ServiceInfo> = {
     env: ["PGHOST", "PGUSER"],
     start: "docker compose up -d postgres",
     files: [
+      "apps/api/src/main.test.ts",
       "apps/api/src/adapters/auth/*.integration.test.ts",
       "apps/api/src/adapters/postgres/*.integration.test.ts",
       "apps/api/src/adapters/postgres/migrate.test.ts",
@@ -18,7 +19,7 @@ export const SERVICES: Record<Service, ServiceInfo> = {
       "apps/api/src/adapters/postgres/schema.test.ts",
       "apps/api/src/server/chat-contact.integration.test.ts",
       "apps/api/src/server/sign-in.integration.test.ts",
-      "apps/chat-door/test/store.integration.test.ts",
+      "apps/chat-door/test/*.integration.test.ts",
       "apps/chat/test/passkey-unlock.test.ts",
       "apps/indexer/src/store.integration.test.ts",
     ],
@@ -26,12 +27,17 @@ export const SERVICES: Record<Service, ServiceInfo> = {
   valkey: {
     env: ["VALKEY_URL", "VALKEY_PASSWORD"],
     start: "docker compose up -d valkey",
-    files: ["apps/api/src/adapters/valkey/*.test.ts", "apps/web/src/lib/server/valkey/buckets.test.ts"],
+    files: [
+      "apps/api/src/main.test.ts",
+      "apps/api/src/adapters/valkey/*.test.ts",
+      "apps/web/src/lib/server/valkey/buckets.test.ts",
+    ],
   },
   openfga: {
     env: [],
     start: "docker compose up -d openfga",
     files: [
+      "apps/api/src/main.test.ts",
       "apps/api/src/adapters/openfga/authz.integration.test.ts",
       "apps/api/src/adapters/plugin-runner/runner.integration.test.ts",
       "packages/authz/src/openfga/model.test.ts",
@@ -43,6 +49,11 @@ export const SERVICES: Record<Service, ServiceInfo> = {
     start:
       "docker compose -p unset-fulltest --profile chat up -d --build --wait synapse rustfs && docker compose -f apps/chat-server-policy/test/compose.yaml up -d --wait",
     files: ["apps/chat-server-policy/test/*.test.ts", "apps/chat/test/*.test.ts"],
+  },
+  docker: {
+    env: ["HEALTH_STACK"],
+    start: "HEALTH_STACK=1 (the test starts deploy/test/health/compose.yaml itself; it needs only Docker)",
+    files: ["deploy/test/health/health.test.ts"],
   },
 };
 

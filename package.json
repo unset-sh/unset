@@ -27,13 +27,16 @@
   "scripts": {
     "test": "bun scripts/test-all.ts",
     "audit": "bun scripts/audit-advisories.ts",
-    "check": "bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun run unused && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun scripts/env-tables.ts --check && bun packages/plugin-contract/generate.ts --check && bun run --filter @unset-sh/ui build && bun run --filter '*' check && bun run test --strict && bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts && python3 .agents/tools/export-clients.py --check && python3 deploy/environments/staging/generate-coolify.py --check",
+    "check": "bun fmt --check && bun run generate && bun --bun eslint . --max-warnings 0 && bun packages/brand/scripts/build.mjs --check && bun run --filter @unset-sh/brand build && bun run boundaries && bun run unused && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun scripts/lexicon-compat.ts && bun scripts/env-tables.ts --check && bun packages/plugin-contract/generate.ts --check && bun run --filter '*' check && bun run test --strict && python3 deploy/environments/staging/generate-coolify.py --check",
+    "check:agents": "bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts && python3 .agents/tools/export-clients.py --check && bun test --path-ignore-patterns '**/node_modules/**' ./scripts/agents",
     "check:pds": "bun test ./deploy/environments/chatbrowser/space-copy.check.ts ./apps/api/src/adapters/atproto/spaces.check.ts",
     "format": "bun fmt",
-    "boundaries": "bun --bun depcruise packages --config .dependency-cruiser.cjs",
-    "lint": "bun --bun eslint . --max-warnings 0",
+    "boundaries": "bun --bun depcruise packages scripts apps/chat-server-policy/test --config .dependency-cruiser.cjs",
+    "generate": "bun run --filter @unset-sh/rendering build && bun run --filter @unset-sh/ui build && bun run --cwd apps/api app-types && cd apps/web && bunx svelte-kit sync",
+    "lint": "bun run generate && bun --bun eslint . --max-warnings 0",
     "unused": "bun --bun knip",
-    "mutation": "stryker run scripts/scan/stryker.config.json"
+    "mutation": "stryker run scripts/scan/stryker.config.json",
+    "mutation:api": "stryker run scripts/scan/stryker.api.config.json"
   },
   "overrides": {
     "cross-spawn": "7.1.2",
@@ -43,6 +46,7 @@
     "@eslint/js": "10.0.1",
     "@stryker-mutator/core": "10.1.1",
     "@types/bun": "catalog:",
+    "@unset-sh/server-kit": "workspace:*",
     "dependency-cruiser": "18.7.2",
     "eslint": "10.15.0",
     "eslint-plugin-svelte": "3.24.1",

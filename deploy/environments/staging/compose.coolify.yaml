@@ -74,6 +74,17 @@ networks:
     name: unset-staging_pds-api
   pds-egress:
     name: unset-staging_pds-egress
+  personas:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.250.38.96/28
+    name: unset-staging_personas
+  personas-egress:
+    ipam:
+      config:
+        - subnet: 10.250.38.80/28
+    name: unset-staging_personas-egress
   picture-cache:
     internal: true
     name: unset-staging_picture-cache
@@ -200,6 +211,18 @@ secrets:
   pds_plc_rotation_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/pds-plc-rotation-key
     name: unset-staging_pds_plc_rotation_key
+  personas_amara_mcp_token:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/personas-amara-mcp-token
+    name: unset-staging_personas_amara_mcp_token
+  personas_jordan_mcp_token:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/personas-jordan-mcp-token
+    name: unset-staging_personas_jordan_mcp_token
+  personas_kenji_mcp_token:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/personas-kenji-mcp-token
+    name: unset-staging_personas_kenji_mcp_token
+  personas_maya_mcp_token:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/personas-maya-mcp-token
+    name: unset-staging_personas_maya_mcp_token
   pg_backend_auth_password:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/pg-backend-auth-password
     name: unset-staging_pg_backend_auth_password
@@ -386,7 +409,7 @@ services:
       PLC_URL: http://plc:2582
       PLUGIN_DATA_ACCESS_KEY_FILE: /run/secrets/plugin_data_api_access_key
       PLUGIN_DATA_SECRET_KEY_FILE: /run/secrets/plugin_data_api_secret_key
-      PLUGIN_PACKAGES: 538b1f88c522fd24395459e6e18e89bc8591a20c1f42d7b24f19e0a34ccb56cf
+      PLUGIN_PACKAGES: 92300344116dda75cd4bced7edb40f5c17d305b5ff13c6ea8bf966057bd487e6
       PLUGIN_RUNNER_URL: http://plugin-runner:8080
       PLUGIN_STORE_ACCESS_KEY_FILE: /run/secrets/plugin_packages_reader_access_key
       PLUGIN_STORE_SECRET_KEY_FILE: /run/secrets/plugin_packages_reader_secret_key
@@ -411,10 +434,7 @@ services:
     image: ghcr.io/unset-sh/staging/api@sha256:${API_IMAGE_DIGEST:?Set the reviewed
       API image digest (64 hex characters)}
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 1g
     networks:
       app: null
@@ -527,10 +547,7 @@ services:
     image: ghcr.io/unset-sh/staging/chat-door@sha256:${CHAT_DOOR_IMAGE_DIGEST:?Set
       CHAT_DOOR_IMAGE_DIGEST (64 hex characters)}
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 512m
     networks:
       app: null
@@ -618,7 +635,7 @@ services:
       PLC_URL: http://plc:2582
       PLUGIN_DATA_ACCESS_KEY_FILE: /run/secrets/plugin_data_api_access_key
       PLUGIN_DATA_SECRET_KEY_FILE: /run/secrets/plugin_data_api_secret_key
-      PLUGIN_PACKAGES: 538b1f88c522fd24395459e6e18e89bc8591a20c1f42d7b24f19e0a34ccb56cf
+      PLUGIN_PACKAGES: 92300344116dda75cd4bced7edb40f5c17d305b5ff13c6ea8bf966057bd487e6
       PLUGIN_RUNNER_URL: http://plugin-runner:8080
       PLUGIN_STORE_ACCESS_KEY_FILE: /run/secrets/plugin_packages_reader_access_key
       PLUGIN_STORE_SECRET_KEY_FILE: /run/secrets/plugin_packages_reader_secret_key
@@ -643,14 +660,12 @@ services:
     image: ghcr.io/unset-sh/staging/api@sha256:${API_IMAGE_DIGEST:?Set the reviewed
       API image digest (64 hex characters)}
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 512m
     networks:
       data: null
       egress: null
+      moderation: null
       pds-api: null
       plc-clients: null
     pids_limit: 256
@@ -724,7 +739,7 @@ services:
         required: true
     environment:
       DATA_DIR: /data
-      FOUNDER_ISSUERS: ${GROUP_HOST_FOUNDER_ISSUERS:-}
+      FOUNDER_ISSUERS: did:web:staging.unset.sh
       HANDLE_DOMAIN: .c.staging.unset.name
       HOST_ADMINS: did:web:staging.unset.sh
       INVITE_REQUIRED: "true"
@@ -736,10 +751,7 @@ services:
       RUST_LOG: info
     image: ghcr.io/bluesky-social/group-host@sha256:9d16c0e1245e305000f61be137b8e4901bf24ce0079f7ecf930491494f2b5e5b
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 2g
     networks:
       groups: null
@@ -773,10 +785,7 @@ services:
       PORT: "2601"
     image: ghcr.io/bluesky-social/group-host@sha256:9d16c0e1245e305000f61be137b8e4901bf24ce0079f7ecf930491494f2b5e5b
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 512m
     networks:
       groups: null
@@ -796,15 +805,14 @@ services:
       INTERNAL_TLS_CERT_FILE: /run/secrets/image_worker_tls_cert
       INTERNAL_TLS_CLIENT_CA_FILE: /run/secrets/api_server_ca
       INTERNAL_TLS_KEY_FILE: /run/secrets/image_worker_tls_key
+      LISTEN_PORT: "8090"
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       UNSET_ENV: prod
+      UNSET_SERVICE: image-worker
     image: ghcr.io/unset-sh/staging/image-worker@sha256:${IMAGE_WORKER_IMAGE_DIGEST:?Set
       the reviewed image worker digest (64 hex characters)}
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 1g
     networks:
       images: null
@@ -852,10 +860,7 @@ services:
     image: ghcr.io/unset-sh/staging/api@sha256:${API_IMAGE_DIGEST:?Set the reviewed
       API image digest (64 hex characters)}
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 256m
     networks:
       data: null
@@ -927,7 +932,8 @@ services:
       - --http-tls-cert=/run/secrets/openfga_tls_cert
       - --http-tls-key=/run/secrets/openfga_tls_key
       - --grpc-addr=127.0.0.1:8081
-      - --metrics-enabled=false
+      - --metrics-enabled=true
+      - --metrics-addr=0.0.0.0:2112
     cpus: 0.5
     depends_on:
       openfga-migrate:
@@ -948,10 +954,7 @@ services:
       timeout: 5s
     image: openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 512m
     networks:
       data: null
@@ -1109,10 +1112,7 @@ services:
       timeout: 5s
     image: ghcr.io/bluesky-social/ozone@sha256:4d88c2f12c0e48125411d1647c30a19a4211f89ee0e44f102cabb990829b3fc4
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 1g
     networks:
       moderation: null
@@ -1153,10 +1153,7 @@ services:
       timeout: 5s
     image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 512m
     networks:
       ozone: null
@@ -1206,10 +1203,7 @@ services:
       timeout: 5s
     image: ghcr.io/bluesky-social/pds@sha256:56a265473c54e76aa69902f73a6ec6eb44d90b49a40526a725bcf69ec3e22f93
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 1g
     networks:
       pds: null
@@ -1234,6 +1228,354 @@ services:
         target: /home/node
         type: volume
         volume: {}
+  personas-amara:
+    cap_drop:
+      - ALL
+    cpus: 0.5
+    environment:
+      - HOME=/tmp
+      - LISTEN_PORT=8080
+      - UNSET_SERVICE=personas
+      - PERSONAS_MCP_TOKEN_FILE=/run/secrets/personas_mcp_token
+      - PERSONAS_PERSONA=amara
+      - UNSET_COMMIT=${UNSET_COMMIT:?Set UNSET_COMMIT}
+      - UNSET_ENV=prod
+    image: ghcr.io/unset-sh/staging/personas@sha256:${PERSONAS_IMAGE_DIGEST:?Set the
+      reviewed personas image digest (64 hex characters)}
+    logging:
+      driver: journald
+    mem_limit: 1g
+    memswap_limit: 1g
+    networks:
+      personas: null
+      personas-egress: null
+    pids_limit: 512
+    platform: linux/amd64
+    read_only: true
+    restart: unless-stopped
+    secrets:
+      - source: personas_amara_mcp_token
+        target: personas_mcp_token
+    security_opt:
+      - no-new-privileges:true
+    shm_size: 256m
+    tmpfs:
+      - /tmp:size=512m
+    user: 65532:65532
+    volumes:
+      - source: personas-amara-state
+        target: /var/lib/personas
+        type: volume
+        volume: {}
+  personas-amara-enroll:
+    cap_drop:
+      - ALL
+    command:
+      - src/main.ts
+      - enroll
+    cpus: 0.5
+    environment:
+      - HOME=/tmp
+      - LISTEN_PORT=8080
+      - UNSET_SERVICE=personas
+      - PERSONAS_MCP_TOKEN_FILE=/run/secrets/personas_mcp_token
+      - PERSONAS_PERSONA=amara
+      - UNSET_COMMIT=${UNSET_COMMIT:?Set UNSET_COMMIT}
+      - UNSET_ENV=prod
+      - PDS_ADMIN_PASSWORD_FILE=/run/secrets/pds_admin_password
+    healthcheck:
+      disable: true
+    image: ghcr.io/unset-sh/staging/personas@sha256:${PERSONAS_IMAGE_DIGEST:?Set the
+      reviewed personas image digest (64 hex characters)}
+    logging:
+      driver: journald
+    mem_limit: 1g
+    memswap_limit: 1g
+    networks:
+      pds: null
+    pids_limit: 512
+    platform: linux/amd64
+    profiles:
+      - personas-enroll
+    read_only: true
+    restart: "no"
+    secrets:
+      - source: personas_amara_mcp_token
+        target: personas_mcp_token
+      - source: pds_admin_password
+        target: /run/secrets/pds_admin_password
+    security_opt:
+      - no-new-privileges:true
+    shm_size: 256m
+    tmpfs:
+      - /tmp:size=512m
+    user: 65532:65532
+    volumes:
+      - source: personas-amara-state
+        target: /var/lib/personas
+        type: volume
+        volume: {}
+  personas-jordan:
+    cap_drop:
+      - ALL
+    cpus: 0.5
+    environment:
+      - HOME=/tmp
+      - LISTEN_PORT=8080
+      - UNSET_SERVICE=personas
+      - PERSONAS_MCP_TOKEN_FILE=/run/secrets/personas_mcp_token
+      - PERSONAS_PERSONA=jordan
+      - UNSET_COMMIT=${UNSET_COMMIT:?Set UNSET_COMMIT}
+      - UNSET_ENV=prod
+    image: ghcr.io/unset-sh/staging/personas@sha256:${PERSONAS_IMAGE_DIGEST:?Set the
+      reviewed personas image digest (64 hex characters)}
+    logging:
+      driver: journald
+    mem_limit: 1g
+    memswap_limit: 1g
+    networks:
+      personas: null
+      personas-egress: null
+    pids_limit: 512
+    platform: linux/amd64
+    read_only: true
+    restart: unless-stopped
+    secrets:
+      - source: personas_jordan_mcp_token
+        target: personas_mcp_token
+    security_opt:
+      - no-new-privileges:true
+    shm_size: 256m
+    tmpfs:
+      - /tmp:size=512m
+    user: 65532:65532
+    volumes:
+      - source: personas-jordan-state
+        target: /var/lib/personas
+        type: volume
+        volume: {}
+  personas-jordan-enroll:
+    cap_drop:
+      - ALL
+    command:
+      - src/main.ts
+      - enroll
+    cpus: 0.5
+    environment:
+      - HOME=/tmp
+      - LISTEN_PORT=8080
+      - UNSET_SERVICE=personas
+      - PERSONAS_MCP_TOKEN_FILE=/run/secrets/personas_mcp_token
+      - PERSONAS_PERSONA=jordan
+      - UNSET_COMMIT=${UNSET_COMMIT:?Set UNSET_COMMIT}
+      - UNSET_ENV=prod
+      - PDS_ADMIN_PASSWORD_FILE=/run/secrets/pds_admin_password
+    healthcheck:
+      disable: true
+    image: ghcr.io/unset-sh/staging/personas@sha256:${PERSONAS_IMAGE_DIGEST:?Set the
+      reviewed personas image digest (64 hex characters)}
+    logging:
+      driver: journald
+    mem_limit: 1g
+    memswap_limit: 1g
+    networks:
+      pds: null
+    pids_limit: 512
+    platform: linux/amd64
+    profiles:
+      - personas-enroll
+    read_only: true
+    restart: "no"
+    secrets:
+      - source: personas_jordan_mcp_token
+        target: personas_mcp_token
+      - source: pds_admin_password
+        target: /run/secrets/pds_admin_password
+    security_opt:
+      - no-new-privileges:true
+    shm_size: 256m
+    tmpfs:
+      - /tmp:size=512m
+    user: 65532:65532
+    volumes:
+      - source: personas-jordan-state
+        target: /var/lib/personas
+        type: volume
+        volume: {}
+  personas-kenji:
+    cap_drop:
+      - ALL
+    cpus: 0.5
+    environment:
+      - HOME=/tmp
+      - LISTEN_PORT=8080
+      - UNSET_SERVICE=personas
+      - PERSONAS_MCP_TOKEN_FILE=/run/secrets/personas_mcp_token
+      - PERSONAS_PERSONA=kenji
+      - UNSET_COMMIT=${UNSET_COMMIT:?Set UNSET_COMMIT}
+      - UNSET_ENV=prod
+    image: ghcr.io/unset-sh/staging/personas@sha256:${PERSONAS_IMAGE_DIGEST:?Set the
+      reviewed personas image digest (64 hex characters)}
+    logging:
+      driver: journald
+    mem_limit: 1g
+    memswap_limit: 1g
+    networks:
+      personas: null
+      personas-egress: null
+    pids_limit: 512
+    platform: linux/amd64
+    read_only: true
+    restart: unless-stopped
+    secrets:
+      - source: personas_kenji_mcp_token
+        target: personas_mcp_token
+    security_opt:
+      - no-new-privileges:true
+    shm_size: 256m
+    tmpfs:
+      - /tmp:size=512m
+    user: 65532:65532
+    volumes:
+      - source: personas-kenji-state
+        target: /var/lib/personas
+        type: volume
+        volume: {}
+  personas-kenji-enroll:
+    cap_drop:
+      - ALL
+    command:
+      - src/main.ts
+      - enroll
+    cpus: 0.5
+    environment:
+      - HOME=/tmp
+      - LISTEN_PORT=8080
+      - UNSET_SERVICE=personas
+      - PERSONAS_MCP_TOKEN_FILE=/run/secrets/personas_mcp_token
+      - PERSONAS_PERSONA=kenji
+      - UNSET_COMMIT=${UNSET_COMMIT:?Set UNSET_COMMIT}
+      - UNSET_ENV=prod
+      - PDS_ADMIN_PASSWORD_FILE=/run/secrets/pds_admin_password
+    healthcheck:
+      disable: true
+    image: ghcr.io/unset-sh/staging/personas@sha256:${PERSONAS_IMAGE_DIGEST:?Set the
+      reviewed personas image digest (64 hex characters)}
+    logging:
+      driver: journald
+    mem_limit: 1g
+    memswap_limit: 1g
+    networks:
+      pds: null
+    pids_limit: 512
+    platform: linux/amd64
+    profiles:
+      - personas-enroll
+    read_only: true
+    restart: "no"
+    secrets:
+      - source: personas_kenji_mcp_token
+        target: personas_mcp_token
+      - source: pds_admin_password
+        target: /run/secrets/pds_admin_password
+    security_opt:
+      - no-new-privileges:true
+    shm_size: 256m
+    tmpfs:
+      - /tmp:size=512m
+    user: 65532:65532
+    volumes:
+      - source: personas-kenji-state
+        target: /var/lib/personas
+        type: volume
+        volume: {}
+  personas-maya:
+    cap_drop:
+      - ALL
+    cpus: 0.5
+    environment:
+      - HOME=/tmp
+      - LISTEN_PORT=8080
+      - UNSET_SERVICE=personas
+      - PERSONAS_MCP_TOKEN_FILE=/run/secrets/personas_mcp_token
+      - PERSONAS_PERSONA=maya
+      - UNSET_COMMIT=${UNSET_COMMIT:?Set UNSET_COMMIT}
+      - UNSET_ENV=prod
+    image: ghcr.io/unset-sh/staging/personas@sha256:${PERSONAS_IMAGE_DIGEST:?Set the
+      reviewed personas image digest (64 hex characters)}
+    logging:
+      driver: journald
+    mem_limit: 1g
+    memswap_limit: 1g
+    networks:
+      personas: null
+      personas-egress: null
+    pids_limit: 512
+    platform: linux/amd64
+    read_only: true
+    restart: unless-stopped
+    secrets:
+      - source: personas_maya_mcp_token
+        target: personas_mcp_token
+    security_opt:
+      - no-new-privileges:true
+    shm_size: 256m
+    tmpfs:
+      - /tmp:size=512m
+    user: 65532:65532
+    volumes:
+      - source: personas-maya-state
+        target: /var/lib/personas
+        type: volume
+        volume: {}
+  personas-maya-enroll:
+    cap_drop:
+      - ALL
+    command:
+      - src/main.ts
+      - enroll
+    cpus: 0.5
+    environment:
+      - HOME=/tmp
+      - LISTEN_PORT=8080
+      - UNSET_SERVICE=personas
+      - PERSONAS_MCP_TOKEN_FILE=/run/secrets/personas_mcp_token
+      - PERSONAS_PERSONA=maya
+      - UNSET_COMMIT=${UNSET_COMMIT:?Set UNSET_COMMIT}
+      - UNSET_ENV=prod
+      - PDS_ADMIN_PASSWORD_FILE=/run/secrets/pds_admin_password
+    healthcheck:
+      disable: true
+    image: ghcr.io/unset-sh/staging/personas@sha256:${PERSONAS_IMAGE_DIGEST:?Set the
+      reviewed personas image digest (64 hex characters)}
+    logging:
+      driver: journald
+    mem_limit: 1g
+    memswap_limit: 1g
+    networks:
+      pds: null
+    pids_limit: 512
+    platform: linux/amd64
+    profiles:
+      - personas-enroll
+    read_only: true
+    restart: "no"
+    secrets:
+      - source: personas_maya_mcp_token
+        target: personas_mcp_token
+      - source: pds_admin_password
+        target: /run/secrets/pds_admin_password
+    security_opt:
+      - no-new-privileges:true
+    shm_size: 256m
+    tmpfs:
+      - /tmp:size=512m
+    user: 65532:65532
+    volumes:
+      - source: personas-maya-state
+        target: /var/lib/personas
+        type: volume
+        volume: {}
   picture-cache-account:
     cap_drop:
       - ALL
@@ -1247,10 +1589,7 @@ services:
       - /etc/picture-proxy/cache-account.sh
     image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 128m
     networks:
       picture-cache: null
@@ -1312,10 +1651,7 @@ services:
     image: ghcr.io/unset-sh/staging/api@sha256:${API_IMAGE_DIGEST:?Set the reviewed
       API image digest (64 hex characters)}
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 512m
     networks:
       egress: null
@@ -1368,10 +1704,7 @@ services:
       timeout: 5s
     image: oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 128m
     networks:
       groups: null
@@ -1416,10 +1749,7 @@ services:
       timeout: 5s
     image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 512m
     networks:
       plc-db: null
@@ -1465,10 +1795,7 @@ services:
       timeout: 5s
     image: ghcr.io/unset-sh/staging/plc@sha256:75ae531fbbe6992fe974bc0f6bcade7a07f81490db8ace043b8c294f1ceb5e3a
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 512m
     networks:
       plc: null
@@ -1500,12 +1827,9 @@ services:
       PLUGIN_STORE_ACCESS_KEY_FILE: /run/secrets/plugin_packages_publisher_access_key
       PLUGIN_STORE_SECRET_KEY_FILE: /run/secrets/plugin_packages_publisher_secret_key
       PLUGIN_STORE_URL: http://rustfs:9000
-    image: ghcr.io/unset-sh/staging/plugin-hello@sha256:f4e04c6ab316df1602821356159da2026bd0ecdf86049fc5038f7c4aaaab0f48
+    image: ghcr.io/unset-sh/staging/plugin-hello@sha256:c90e8d0f0f263e03e97e9a82af6c27b048c0e0dbdf759d6b11cc30eb6284277a
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 128m
     networks:
       plugin-store: null
@@ -1537,12 +1861,10 @@ services:
       LISTEN_PORT: "8080"
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       UNSET_ENV: prod
+      UNSET_SERVICE: plugin-runner
     image: ghcr.io/unset-sh/staging/plugin-runner@sha256:55accf981cbddc20809a6dec54d2f73f62152eb9f91087180a4a051f5bc488d9
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 512m
     networks:
       plugins: null
@@ -1570,10 +1892,7 @@ services:
       - /etc/plugin-store/account.sh
     image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 128m
     networks:
       plugin-store: null
@@ -1652,10 +1971,7 @@ services:
     image: ghcr.io/unset-sh/staging/api@sha256:${API_IMAGE_DIGEST:?Set the reviewed
       API image digest (64 hex characters)}
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 256m
     networks:
       app: null
@@ -1710,10 +2026,7 @@ services:
       timeout: 5s
     image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 2g
     networks:
       data: null
@@ -1776,10 +2089,7 @@ services:
       timeout: 5s
     image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 1g
     networks:
       media-delete: null
@@ -1843,10 +2153,7 @@ services:
       timeout: 5s
     image: searxng/searxng:2026.12.1-21ec6283b@sha256:d33fb80abb0cfc1fcb131d2d6eb85f9de0db11c6b0c37b173f2131611cc5566e
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 512m
     networks:
       egress: null
@@ -1905,10 +2212,7 @@ services:
     image: ghcr.io/unset-sh/staging/chat-server-policy@sha256:${SYNAPSE_IMAGE_DIGEST:?Set
       SYNAPSE_IMAGE_DIGEST (64 hex characters)}
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 3g
     networks:
       chat: null
@@ -1971,10 +2275,7 @@ services:
       timeout: 5s
     image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 1g
     networks:
       synapse-db: null
@@ -2003,10 +2304,7 @@ services:
       - /etc/synapse/media-account.sh
     image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 128m
     networks:
       synapse-media: null
@@ -2068,10 +2366,7 @@ services:
       TAP_RELAY_URL: http://pds:2583
     image: ghcr.io/bluesky-social/indigo/tap@sha256:5e20bfe416d29fcd215ed8bf99f10b2ab825a6de4e5599846dd33967ade2abeb
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 256m
     networks:
       index: null
@@ -2104,10 +2399,7 @@ services:
       - /data
     image: ghcr.io/bluesky-social/indigo/tap@sha256:5e20bfe416d29fcd215ed8bf99f10b2ab825a6de4e5599846dd33967ade2abeb
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     network_mode: none
     read_only: true
     restart: "no"
@@ -2158,10 +2450,7 @@ services:
       DESEC_TOKEN_FILE: /run/secrets/desec_token
     image: traefik@sha256:8301d6f60957a422f98918aacf2b01482abde3e74ead3719aabdb7c64045fe28
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 256m
     networks:
       chat: {}
@@ -2172,6 +2461,7 @@ services:
       pds-api:
         aliases:
           - staging.unset.ac
+      personas: {}
       pictures: {}
       web-edge:
         ipv4_address: 10.250.38.50
@@ -2226,10 +2516,7 @@ services:
       timeout: 5s
     image: valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 256m
     networks:
       data: null
@@ -2270,10 +2557,7 @@ services:
       timeout: 5s
     image: valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 256m
     networks:
       data: null
@@ -2322,10 +2606,7 @@ services:
     image: ghcr.io/unset-sh/staging/web@sha256:${WEB_IMAGE_DIGEST:?Set the reviewed
       web image digest (64 hex characters)}
     logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
+      driver: journald
     mem_limit: 768m
     networks:
       app: null
@@ -2355,6 +2636,14 @@ volumes:
     name: unset-staging_ozone-data
   pds-data:
     name: unset-staging_pds-data
+  personas-amara-state:
+    name: unset-staging_personas-amara-state
+  personas-jordan-state:
+    name: unset-staging_personas-jordan-state
+  personas-kenji-state:
+    name: unset-staging_personas-kenji-state
+  personas-maya-state:
+    name: unset-staging_personas-maya-state
   plc-data:
     name: unset-staging_plc-data
   postgres-data:
@@ -2368,10 +2657,11 @@ volumes:
   valkey-queue-data:
     name: unset-staging_valkey-queue-data
 x-logging:
-  driver: local
-  options:
-    max-file: "5"
-    max-size: 50m
+  driver: journald
+x-personas-env:
+  PERSONAS_MCP_TOKEN_FILE: /run/secrets/personas_mcp_token
+  UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
+  UNSET_ENV: prod
 x-postgres:
   PG_DATABASE: unset
   PG_HOST: postgres
