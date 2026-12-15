@@ -58,9 +58,11 @@ const TAB_EDIT = {
   host_unreachable: "community.unreachable",
   communities_unavailable: "community.unreachable",
 } as const satisfies Record<
-  | CodesOf<Api["communities"][":actor"]["tabs"][":tab"]["documents"]["get"]>
-  | CodesOf<Api["communities"][":actor"]["tabs"][":tab"]["documents"]["patch"]>
-  | CodesOf<Api["communities"][":actor"]["tabs"][":tab"]["pictures"]["get"]>,
+  CodesOf<
+    | Api["communities"][":actor"]["tabs"][":tab"]["documents"]["get"]
+    | Api["communities"][":actor"]["tabs"][":tab"]["documents"]["patch"]
+    | Api["communities"][":actor"]["tabs"][":tab"]["pictures"]["get"]
+  >,
   ErrorCode
 >;
 
@@ -78,11 +80,13 @@ const MEMBER = {
   host_unreachable: "community.unreachable",
   communities_unavailable: "community.unreachable",
 } as const satisfies Record<
-  | CodesOf<Api["me"]["communities"]["get"]>
-  | CodesOf<Api["me"]["communities"][":actor"]["get"]>
-  | CodesOf<Api["me"]["communities"][":actor"]["put"]>
-  | CodesOf<Api["me"]["communities"][":actor"]["delete"]>
-  | CodesOf<Api["communities"][":actor"]["members"]["get"]>,
+  CodesOf<
+    | Api["me"]["communities"]["get"]
+    | Api["me"]["communities"][":actor"]["get"]
+    | Api["me"]["communities"][":actor"]["put"]
+    | Api["me"]["communities"][":actor"]["delete"]
+    | Api["communities"][":actor"]["members"]["get"]
+  >,
   ErrorCode
 >;
 
@@ -95,8 +99,9 @@ const ANSWER = {
   ...MEMBER,
   forbidden: "community.request_gone",
 } as const satisfies Record<
-  | CodesOf<Api["communities"][":actor"]["members"][":did"]["put"]>
-  | CodesOf<Api["communities"][":actor"]["requests"][":did"]["delete"]>,
+  CodesOf<
+    Api["communities"][":actor"]["members"][":did"]["put"] | Api["communities"][":actor"]["requests"][":did"]["delete"]
+  >,
   ErrorCode
 >;
 
@@ -112,7 +117,7 @@ const AVATAR = {
   drafts_unavailable: "picture.unavailable",
   image_limit: "community.picture_limit",
 } as const satisfies Record<
-  CodesOf<Api["communities"][":actor"]["avatar"]["put"]> | CodesOf<Api["communities"][":actor"]["avatar"]["delete"]>,
+  CodesOf<Api["communities"][":actor"]["avatar"]["put"] | Api["communities"][":actor"]["avatar"]["delete"]>,
   ErrorCode
 >;
 

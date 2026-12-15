@@ -17,13 +17,13 @@ type ProfileMethods =
   | "setSearchChoices"
   | "listedMembers";
 
-type ProfileCodes = CodesOf<Api["me"]["profile"]["get"]> | CodesOf<Api["me"]["profile"]["patch"]>;
+type ProfileCodes = CodesOf<Api["me"]["profile"]["get"] | Api["me"]["profile"]["patch"]>;
 type PublicProfileCodes = CodesOf<Api["users"][":actor"]["profile"]["get"]>;
-type SearchChoiceCodes = CodesOf<Api["me"]["discoverability"]["get"]> | CodesOf<Api["me"]["discoverability"]["put"]>;
+type SearchChoiceCodes = CodesOf<Api["me"]["discoverability"]["get"] | Api["me"]["discoverability"]["put"]>;
 type ListingCodes = CodesOf<Api["discoverable-profiles"]["get"]>;
-type PageCodes = CodesOf<Api["me"]["page"]["get"]> | CodesOf<Api["me"]["page"]["patch"]>;
-type PreferencesCodes = CodesOf<Api["me"]["preferences"]["get"]> | CodesOf<Api["me"]["preferences"]["patch"]>;
-type StyleCodes = CodesOf<Api["me"]["style"]["get"]> | CodesOf<Api["me"]["style"]["patch"]>;
+type PageCodes = CodesOf<Api["me"]["page"]["get"] | Api["me"]["page"]["patch"]>;
+type PreferencesCodes = CodesOf<Api["me"]["preferences"]["get"] | Api["me"]["preferences"]["patch"]>;
+type StyleCodes = CodesOf<Api["me"]["style"]["get"] | Api["me"]["style"]["patch"]>;
 
 const PROFILE = {
   session_ended: "login.session_ended",

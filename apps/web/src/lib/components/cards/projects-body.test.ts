@@ -42,7 +42,7 @@ const editor: ItemEditor<ProjectsContent> = {
 
 /** Each project's markup, without the hydration markers. */
 const items = (props: Record<string, unknown>) =>
-  render(ProjectsBody, { props: { card: content, label: "Projects", owner: DID, ...props } as never })
+  render(ProjectsBody, { props: { card: content, label: "Projects", owner: DID, ...props } })
     .body.replaceAll(/<!--[\s\S]*?-->/g, "")
     .split("<li data-project")
     .slice(1);

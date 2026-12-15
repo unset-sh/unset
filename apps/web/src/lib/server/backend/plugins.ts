@@ -5,14 +5,15 @@ import type { Api, BackendClient } from "./client.ts";
 import { call, type CodesOf, mapped } from "./responses.ts";
 
 type Route = Api["me"]["plugins"];
-type Codes =
-  | CodesOf<Route["get"]>
-  | CodesOf<Route[":name"]["put"]>
-  | CodesOf<Route[":name"]["delete"]>
-  | CodesOf<Route[":name"]["ui"]["get"]>
-  | CodesOf<Route[":name"]["invoke"]["post"]>
-  | CodesOf<Route[":name"]["settings"]["get"]>
-  | CodesOf<Route[":name"]["settings"]["put"]>;
+type Codes = CodesOf<
+  | Route["get"]
+  | Route[":name"]["put"]
+  | Route[":name"]["delete"]
+  | Route[":name"]["ui"]["get"]
+  | Route[":name"]["invoke"]["post"]
+  | Route[":name"]["settings"]["get"]
+  | Route[":name"]["settings"]["put"]
+>;
 
 const PLUGINS = {
   no_session: "login.session_ended",

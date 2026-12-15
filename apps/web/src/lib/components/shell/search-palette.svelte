@@ -80,7 +80,7 @@
     const query = words;
     if (query.length < PEOPLE_MIN_CHARS) return;
     const controller = new AbortController();
-    const timer = setTimeout(async () => {
+    const lookUp = async () => {
       try {
         // A gate's redirect is not followed: the palette says so and the member stays where they are.
         const response = await fetch(`/search/people?${new URLSearchParams({ q: query })}`, {
@@ -105,7 +105,8 @@
       } catch {
         if (!controller.signal.aborted) found = { words: query, error: messageForString("people.unavailable") };
       }
-    }, PEOPLE_PAUSE_MS);
+    };
+    const timer = setTimeout(() => void lookUp(), PEOPLE_PAUSE_MS);
     return () => {
       clearTimeout(timer);
       controller.abort();

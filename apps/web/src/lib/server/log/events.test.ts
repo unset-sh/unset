@@ -9,7 +9,7 @@ const here = import.meta.dirname;
 const logger = readFileSync(join(here, "logger.ts"), "utf8");
 const list = logger.slice(logger.indexOf("const EVENTS = ["), logger.indexOf("] as const;"));
 const events = [...list.matchAll(/^\s+"([a-z0-9_.]+)",$/gm)].map((m) => m[1] as string);
-const sources = (readdirSync(join(here, "../../../.."), { recursive: true, encoding: "utf8" }) as string[])
+const sources = readdirSync(join(here, "../../../.."), { recursive: true, encoding: "utf8" })
   .filter(
     (path) =>
       /\.(ts|svelte)$/.test(path) &&
