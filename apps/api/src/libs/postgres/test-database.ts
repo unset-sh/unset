@@ -49,7 +49,7 @@ export type TestPostgres = {
    * roles are cluster-global, so it is set once per run and every pool of the run shares it.
    */
   readonly connectAs: (database: string, role: RuntimeRole, max?: number) => Promise<Pool>;
-  /** The connection settings `connectAs` uses, for a client that is not Bun.sql (Better Auth's pg pool). */
+  /** The connection settings `connectAs` uses, for a pool built with its own options (Better Auth's). */
   readonly connectionAs: (database: string, role: RuntimeRole) => Promise<Connection>;
   readonly empty: (database: string) => Promise<void>;
   readonly stop: () => Promise<void>;

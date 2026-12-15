@@ -13,6 +13,8 @@ export type PoolOptions = {
   readonly max: number;
   /** Seconds; Bun.sql reads 0 as "wait forever", so the config refuses it. */
   readonly connectTimeoutS: number;
+  /** Runtime parameters set at connect, such as `search_path`. */
+  readonly settings?: Readonly<Record<string, string>>;
 };
 
 export function createPool(options: PoolOptions): Pool {
@@ -23,7 +25,7 @@ export function createPool(options: PoolOptions): Pool {
     connectionTimeout: options.connectTimeoutS,
     idleTimeout: 30,
     maxLifetime: 0,
-    connection: { application_name: options.service },
+    connection: { ...options.settings, application_name: options.service },
   });
 }
 

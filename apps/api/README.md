@@ -29,7 +29,7 @@ same wiring.
 | AT Protocol, Postgres, OpenFGA and other server adapters        | Technology details behind domain-owned ports             |
 | Process entry, database migrations and the server image         | Explicit composition, separate roles and credentials     |
 
-Product queries use Bun's `SQL` client. Better Auth's tables use a separate `pg` pool through Drizzle, as the role
+Product queries use Bun's `SQL` client. Better Auth's tables use their own Bun `SQL` pool through Drizzle, as the role
 `backend_auth`. Who may do what goes through `@unset-sh/authz` (`may()`). Protocol records are validated with
 `@unset-sh/lexicons`.
 
