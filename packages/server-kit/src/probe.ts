@@ -16,8 +16,15 @@ export function probeAnswer(
   return async (request) => {
     if (request.method !== "GET" || new URL(request.url).pathname !== "/health")
       return new Response(null, { status: 404 });
-    const ok = await ready().catch(() => false);
-    const days = certificate === undefined ? {} : { certDaysLeft: certificateDaysLeft(certificate) };
+    let ok = await ready().catch(() => false);
+    let days = {};
+    if (certificate !== undefined) {
+      try {
+        days = { certDaysLeft: certificateDaysLeft(certificate) };
+      } catch {
+        ok = false;
+      }
+    }
     return Response.json({ status: ok ? "ok" : "unavailable", ...days }, { status: ok ? 200 : 503 });
   };
 }

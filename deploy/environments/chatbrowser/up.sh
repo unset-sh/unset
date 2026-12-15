@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Brings the chat browser test's stack up (compose.yaml): secrets, the four images from this checkout, the OpenFGA
+# Brings the chat browser test's stack up (compose.yaml): secrets, the five images from this checkout, the OpenFGA
 # store and model and the PDS's lexicon account on first start. Prints no secret. Stop with `docker compose -p chatbrowser down` (keeps volumes).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -11,6 +11,7 @@ UNSET_COMMIT=$(git rev-parse HEAD)
 docker build -q -f "$root/apps/api/Dockerfile" -t unset-chatbrowser-api:dev "$root" >/dev/null
 docker build -q -f "$root/apps/web/Dockerfile" -t unset-chatbrowser-web:dev "$root" >/dev/null
 docker build -q -f "$root/apps/chat-door/Dockerfile" -t unset-chatbrowser-door:dev "$root" >/dev/null
+docker build -q -f "$root/apps/image-worker/Dockerfile" -t unset-chatbrowser-image-worker:dev "$root" >/dev/null
 docker build -q -t unset-chatbrowser-synapse:dev "$root/apps/chat-server-policy" >/dev/null
 
 touch secrets/openfga.env secrets/lexicon.env

@@ -110,7 +110,7 @@ export type Grant = {
 /** The sign-in lock's scopes (sign-in-lock.ts), whose `tokenSets` and `requestLock` the client was built with. */
 export type SignInScopes = {
   readonly during: <T>(fn: () => Promise<T>) => Promise<T>;
-  readonly exclusive: <T>(did: string, fn: () => Promise<T>) => Promise<T>;
+  readonly exclusive: <T>(did: string, fn: (lost: AbortSignal) => Promise<T>) => Promise<T>;
 };
 
 export type GrantOptions = {

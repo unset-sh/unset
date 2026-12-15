@@ -85,7 +85,7 @@ const installing = apps.filter((app) =>
 );
 
 test("finds the images with a frozen install", () => {
-  expect(installing).toEqual(["api", "chat-door", "image-worker", "plugin-runner", "web"]);
+  expect(installing).toEqual(["api", "chat-door", "image-worker", "personas", "plugin-runner", "web"]);
 });
 
 describe.each(installing)("apps/%s/Dockerfile's frozen install", (app) => {

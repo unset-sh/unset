@@ -15,6 +15,12 @@ x-postgres: &postgres
 x-logging: &logging
   driver: journald
 
+# What every tester shares; each service adds its persona (deploy/services/personas/compose.yaml has the rest).
+x-personas-env: &personas-env
+  UNSET_ENV: prod
+  UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
+  PERSONAS_MCP_TOKEN_FILE: /run/secrets/personas_mcp_token
+
 services:
   postgres:
     extends:
@@ -678,6 +684,7 @@ services:
       chat: {}
       pds: {}
       groups: {}
+      personas: {}
       pds-api:
         aliases: [staging.unset.ac]
     # Lets the unprivileged user listen on 443 for `pdsinternal`; Docker's own default, stated.
@@ -686,6 +693,126 @@ services:
     depends_on:
       web:
         condition: service_healthy
+
+  # The simulated testers (apps/personas, docs in apps/personas/docs/personas.md): one container per persona, each with
+  # its own volume, MCP token file and public name tester-<id>.staging.unset.ac (traefik/personas.yaml). They reach
+  # staging's public sites over `personas-egress` and Traefik reaches them over `personas`; none reaches Postgres, the
+  # API or the PDS's internal address, and none holds the PDS admin password (the `personas-enroll` one-shots do, on the `pds` network alone).
+  personas-maya:
+    extends:
+      file: ../../services/personas/compose.yaml
+      service: personas
+    environment:
+      <<: *personas-env
+      PERSONAS_PERSONA: maya
+    secrets:
+      - source: personas_maya_mcp_token
+        target: personas_mcp_token
+    volumes: [personas-maya-state:/var/lib/personas]
+    networks: [personas, personas-egress]
+    logging: *logging
+
+  personas-kenji:
+    extends:
+      file: ../../services/personas/compose.yaml
+      service: personas
+    environment:
+      <<: *personas-env
+      PERSONAS_PERSONA: kenji
+    secrets:
+      - source: personas_kenji_mcp_token
+        target: personas_mcp_token
+    volumes: [personas-kenji-state:/var/lib/personas]
+    networks: [personas, personas-egress]
+    logging: *logging
+
+  personas-amara:
+    extends:
+      file: ../../services/personas/compose.yaml
+      service: personas
+    environment:
+      <<: *personas-env
+      PERSONAS_PERSONA: amara
+    secrets:
+      - source: personas_amara_mcp_token
+        target: personas_mcp_token
+    volumes: [personas-amara-state:/var/lib/personas]
+    networks: [personas, personas-egress]
+    logging: *logging
+
+  personas-jordan:
+    extends:
+      file: ../../services/personas/compose.yaml
+      service: personas
+    environment:
+      <<: *personas-env
+      PERSONAS_PERSONA: jordan
+    secrets:
+      - source: personas_jordan_mcp_token
+        target: personas_mcp_token
+    volumes: [personas-jordan-state:/var/lib/personas]
+    networks: [personas, personas-egress]
+    logging: *logging
+
+  # Operator-run, once for each persona: creates the persona's account on staging's PDS and keeps its password in the
+  # persona's volume. The only place the PDS admin password reaches the testers, and it never starts with `up`:
+  #   dc --profile personas-enroll run --rm personas-maya-enroll
+  # Stop the tester first or run it before its first start, so two containers never write one volume.
+  personas-maya-enroll:
+    extends:
+      service: personas-maya
+    profiles: [personas-enroll]
+    restart: "no"
+    command: ["src/main.ts", "enroll"]
+    environment:
+      PDS_ADMIN_PASSWORD_FILE: /run/secrets/pds_admin_password
+    secrets: [pds_admin_password]
+    networks: !override [pds]
+    # An enroll run answers no requests, so the serving health check does not apply.
+    healthcheck:
+      disable: true
+
+  personas-kenji-enroll:
+    extends:
+      service: personas-kenji
+    profiles: [personas-enroll]
+    restart: "no"
+    command: ["src/main.ts", "enroll"]
+    environment:
+      PDS_ADMIN_PASSWORD_FILE: /run/secrets/pds_admin_password
+    secrets: [pds_admin_password]
+    networks: !override [pds]
+    # An enroll run answers no requests, so the serving health check does not apply.
+    healthcheck:
+      disable: true
+
+  personas-amara-enroll:
+    extends:
+      service: personas-amara
+    profiles: [personas-enroll]
+    restart: "no"
+    command: ["src/main.ts", "enroll"]
+    environment:
+      PDS_ADMIN_PASSWORD_FILE: /run/secrets/pds_admin_password
+    secrets: [pds_admin_password]
+    networks: !override [pds]
+    # An enroll run answers no requests, so the serving health check does not apply.
+    healthcheck:
+      disable: true
+
+  personas-jordan-enroll:
+    extends:
+      service: personas-jordan
+    profiles: [personas-enroll]
+    restart: "no"
+    command: ["src/main.ts", "enroll"]
+    environment:
+      PDS_ADMIN_PASSWORD_FILE: /run/secrets/pds_admin_password
+    secrets: [pds_admin_password]
+    networks: !override [pds]
+    # An enroll run answers no requests, so the serving health check does not apply.
+    healthcheck:
+      disable: true
 
   # Atmosphere Groups' group host and its console, one image (docs/protocol/community.md). 0.13.0 by digest:
   # 0.14.0 is inside the 72-hour release-age rule until 2026-12-08.
@@ -965,11 +1092,11 @@ networks:
     internal: true
     ipam:
       config:
-        - subnet: 10.250.38.64/28
+        - subnet: 10.250.38.112/28
   smokescreen-egress:
     ipam:
       config:
-        - subnet: 10.250.38.80/28
+        - subnet: 10.250.38.128/28
   egress: {}
   # Tap alone, for plc.directory: its admin API has no password, so nothing else may share its network.
   tap-egress: {}
@@ -1027,6 +1154,18 @@ networks:
   # Traefik and the group host's two containers only.
   groups:
     internal: true
+  # Traefik and the testers only: how a tester's /mcp is reached. Docker's address pools are used up on the VM, so it names
+  # its own, beside web-edge's.
+  personas:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.250.38.96/28
+  # The testers' own way out, to staging's public sites only by their browsers' allow-list (apps/personas/src/guard.ts).
+  personas-egress:
+    ipam:
+      config:
+        - subnet: 10.250.38.80/28
   # The PLC directory and its fall-through only.
   plc:
     internal: true
@@ -1049,6 +1188,10 @@ volumes:
   group-host-data:
   plc-data:
   valkey-queue-data:
+  personas-maya-state:
+  personas-kenji-state:
+  personas-amara-state:
+  personas-jordan-state:
 
 configs:
   synapse_environment:
@@ -1106,6 +1249,14 @@ secrets:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/web.key
   api_server_ca:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/server-ca.crt
+  personas_maya_mcp_token:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/personas-maya-mcp-token
+  personas_kenji_mcp_token:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/personas-kenji-mcp-token
+  personas_amara_mcp_token:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/personas-amara-mcp-token
+  personas_jordan_mcp_token:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/personas-jordan-mcp-token
   desec_token:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/desec-token
   valkey_config:

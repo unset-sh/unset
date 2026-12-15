@@ -46,7 +46,7 @@ export function joinFormRecord(
   if (rules.some((rule) => ruleOf(rule) === undefined)) return { ok: false };
   if (questions.some((each) => !fits(each, LIMITS.question))) return { ok: false };
   const record = { $type: JOIN_FORM_COLLECTION, rules, questions };
-  return lexicon.$safeParse(record as never).success ? { ok: true, record } : { ok: false };
+  return lexicon.$safeParse(record).success ? { ok: true, record } : { ok: false };
 }
 
 /** The answers to send, trimmed: one for each question, none empty or over the limit. */

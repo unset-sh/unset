@@ -128,7 +128,7 @@ export function createHandleVerifier(options: HandleVerifierOptions) {
      * Never throws: an unexpected error is reported through onUnexpected and reads as `unavailable`, as does a caller's
      * aborted `signal`.
      */
-    async verifyHandle(did: Did, opts: Partial<Consistency> = {}): Promise<HandleVerdict> {
+    verifyHandle: async (did: Did, opts: Partial<Consistency> = {}): Promise<HandleVerdict> => {
       const consistency = opts.consistency ?? "cached";
       if (opts.signal?.aborted) return UNAVAILABLE.verdict;
       const hit = consistency === "cached" ? cached(did) : null;
@@ -140,12 +140,12 @@ export function createHandleVerifier(options: HandleVerifierOptions) {
      * The handle a live cached verdict verified, or null; never a check, so a page that only names the member never
      * waits on the network.
      */
-    verifiedHandle(did: Did): Handle | null {
+    verifiedHandle: (did: Did): Handle | null => {
       const hit = cached(did);
       return hit?.status === "verified" ? hit.handle : null;
     },
     /** Drops the cached verdict and any check in flight, so the next call resolves again. */
-    invalidateHandle(did: Did): void {
+    invalidateHandle: (did: Did): void => {
       cache.delete(did);
       inFlight.drop(did);
     },
