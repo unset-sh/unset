@@ -20,7 +20,8 @@ type Profile = sh.unset.actor.profile.Main;
 
 - `lexicons/sh/unset/<name>.json`: the schemas, laid out by NSID, with `lexicons.json` in this package beside
   them (the `@atproto/lex` per-package layout). The package, its generated code and the `sh.unset`
-  documents are MIT (`LICENSE`; `lexicons/LICENSE` covers the documents where they are copied on their own).
+  documents are MIT (`LICENSE`; `lexicons/LICENSE` covers the documents where they are copied on their own), except
+  the upstream `com.atproto` document below, which keeps its own licence.
 - `src/generated/`: types and validators written by `@atproto/lex-builder`, the generator behind `lex build`
   (<https://www.npmjs.com/package/@atproto/lex>). They import only `@atproto/lex-schema` at run time.
 - `types/`: declarations for `src/`, which other workspaces type-check against (see `scripts/generate.ts` for why).
