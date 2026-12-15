@@ -74,6 +74,8 @@ export const usedTotpKey = (userId: string) => `totp-used:${userId}`;
 /** An assertion made for one chat "Start setup again" hop, whose one-time value it holds, and how long it counts. */
 export const chatResetKey = (sessionId: string) => `chat-reset-step-up:${sessionId}`;
 export const CHAT_RESET_S = 60;
+export const JWKS_ROTATION_S = 90 * 24 * 60 * 60;
+export const JWKS_GRACE_S = 30 * 24 * 60 * 60;
 /** The plugin's assertion route, which would sign in; here it only confirms the member already signed in. */
 const VERIFY_AUTHENTICATION = "/passkey/verify-authentication";
 
@@ -107,7 +109,7 @@ export type AuthOptions = {
    */
   readonly erase: (userId: string) => Promise<void>;
   /** Forgets that the DID's account was erased, at each sign-in (app.erased_member); a failure fails the sign-in. */
-  readonly returned: (did: Did) => Promise<void>;
+  readonly returned: (did: Did, signedUp: boolean) => Promise<void>;
   /**
    * Draws a new member's pending chat account after Better Auth inserts their atproto account; absent where chat is not
    * configured, so no chat row exists there (domains/chat/account.ts createChatAccountMaker `draw`).
@@ -214,7 +216,7 @@ export function createAuth(options: AuthOptions) {
       // Agents: an OAuth 2.1 server for MCP clients, with access tokens bound to the MCP resource. Clients identify by
       // a Client ID Metadata Document fetched only from public addresses; dynamic registration is off. Only the paths
       // modules/agents lists are reachable, through web.
-      jwt({ disableSettingJwtHeader: true }),
+      jwt({ disableSettingJwtHeader: true, jwks: { rotationInterval: JWKS_ROTATION_S, gracePeriod: JWKS_GRACE_S } }),
       mcp({
         resource: agentResource(options.webOrigin),
         loginPage: AGENT_CONNECT_PAGE,

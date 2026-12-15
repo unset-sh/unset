@@ -57,8 +57,10 @@ describe(".github/ci-workspaces.json", () => {
       for (const pattern of SERVICES[name].files) {
         const owner = workspaces.find((workspace) => pattern.startsWith(`${workspace.dir}/`));
         if (owner === undefined) throw new Error(`${pattern} is in no workspace`);
-        const services: string[] = config.workspaces[owner.id]?.services ?? [];
-        if (!services.includes(name)) throw new Error(`${owner.id} needs ${name} for ${pattern}`);
+        const job = config.workspaces[owner.id];
+        const rows = [job, ...Object.values(job?.alongside ?? {})];
+        if (!rows.some((row) => row?.services?.includes(name)))
+          throw new Error(`${owner.id} needs ${name} for ${pattern}`);
       }
     }
   });
@@ -79,11 +81,16 @@ describe(".github/ci-workspaces.json", () => {
     expect(config.workspaces.web?.set).toEqual({ REQUIRE_IPV6: "1" });
   });
 
-  test("runs chat's Synapse tests after its own tests and floor", () => {
-    const chat = config.workspaces.chat;
-    if (chat === undefined) throw new Error("no chat entry");
-    const command = jobCommand("chat", chat);
-    expect(command.indexOf("coverage-floor.ts chat")).toBeLessThan(command.indexOf("synapse rustfs"));
+  test("runs chat's Synapse tests in their own row beside chat's, with Postgres and 40 minutes", () => {
+    const [chat, synapse, ...rest] = matrixRows(config, ["chat"]);
+    expect(rest).toEqual([]);
+    expect(chat?.command).not.toContain("synapse");
+    expect(chat?.["timeout-minutes"]).toBe(10);
+    expect(synapse?.id).toBe("chat-synapse");
+    expect(synapse?.command).toContain("bun test ./apps/chat-server-policy/test ./apps/chat/test");
+    expect(synapse?.command).not.toContain("coverage-floor");
+    expect(synapse?.["timeout-minutes"]).toBe(40);
+    expect(synapse?.["postgres-image"]).toBe(config.services.postgres.image);
   });
 
   test("exports a variable an entry sets before everything else, quoted for the shell", () => {
@@ -103,6 +110,9 @@ describe(".github/ci-workspaces.json", () => {
     const docs = readFileSync(join(repo, "docs/testing.md"), "utf8");
     for (const [id, job] of entries) {
       expect(docs).toContain(docsLine(id, job));
+      for (const [extra, alongside] of Object.entries(job.alongside ?? {})) {
+        expect(docs).toContain(`- \`${extra}\` (beside \`${id}\`): services ${listed(alongside.services)}`);
+      }
     }
   });
 });

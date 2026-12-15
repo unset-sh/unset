@@ -78,6 +78,7 @@ jobs:
     with:
       install: true
       # Advisory check reads bun.lock via `bun audit` and scripts/audit-advisories.baseline.json.
+      # lexicon-compat.ts fails a lexicon change the atproto evolution rules forbid (scripts/lexicon-compat.baseline.json).
       # A new advisory fails. A triaged advisory that the registry no longer reports does not.
       # `bun test ./scripts` runs only the root scripts/ tests (release-age, advisories, agent assets, affected workspaces);
       # deploy/test/health/staging-ports.test.ts checks staging's compose keeps worker health checks and metrics ports internal;
@@ -85,7 +86,7 @@ jobs:
       # a bare root `bun test` would need Postgres, OpenFGA, Valkey and Synapse, which this job lacks (docs/testing.md).
       # generate-coolify.py --check runs on every change: staging's compose extends deploy/services/, so a change there
       # can leave the Coolify copy stale too. It only renders (`docker compose config`); no daemon is needed.
-      command: bun fmt --check && bun --bun eslint . --max-warnings 0 && bun packages/brand/scripts/build.mjs --check && bun run --filter @unset-sh/brand build && bun run boundaries && bun run unused && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun test ./scripts ./deploy/test/health/staging-ports.test.ts && bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts && python3 .agents/tools/export-clients.py --check && python3 deploy/environments/staging/generate-coolify.py --check
+      command: bun fmt --check && bun --bun eslint . --max-warnings 0 && bun packages/brand/scripts/build.mjs --check && bun run --filter @unset-sh/brand build && bun run boundaries && bun run unused && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun scripts/lexicon-compat.ts && bun test ./scripts ./deploy/test/health/staging-ports.test.ts && bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts && python3 .agents/tools/export-clients.py --check && python3 deploy/environments/staging/generate-coolify.py --check
 
   scan:
     runs-on: ubuntu-24.04

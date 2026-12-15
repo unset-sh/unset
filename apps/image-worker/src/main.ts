@@ -1,14 +1,9 @@
 // The image worker process: no database role, store key or session, only its own TLS identity.
-import { defineLogger, onProcessEvents } from "@unset-sh/server-kit";
-import { listenFrom } from "./listen.ts";
+import { bootOrExit, defineLogger, onProcessEvents } from "@unset-sh/server-kit";
+import { configSchema, listenOf } from "./listen.ts";
 import { createWorker } from "./worker.ts";
 
-const listen = listenFrom(process.env);
-if (!listen.ok) {
-  process.stderr.write(`image-worker: ${listen.reason}\n`);
-  process.exit(1);
-}
-const { hostname, port, probePort, tls, commit, env } = listen;
+const { hostname, port, probePort, tls, commit, env } = listenOf(bootOrExit(configSchema));
 const log = defineLogger(["convert.done"], (error) => (error instanceof Error ? error.name : "unknown"))({
   service: "image-worker",
   commit,

@@ -50,6 +50,8 @@ export function createEvidenceKeeper(deps: {
   const now = deps.now ?? (() => new Date());
   const newId = deps.newId ?? randomUUID;
   return async (upload) => {
+    // The port logs its own failure; the package is kept without the handle.
+    // ast-grep-ignore: no-silent-catch
     const handle = await deps.handleOf?.(upload.did).catch(() => undefined);
     const items = itemsOf(upload, handle);
     const id = newId();

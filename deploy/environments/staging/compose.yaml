@@ -157,7 +157,7 @@ services:
       INTERNAL_HOSTS: staging.unset.ac
       # The packages offered, each by its index's SHA-256, which its publisher below prints
       # (`bun deploy/services/plugin-store/publish.ts apps/plugin-hello --print` gives the same from a checkout).
-      PLUGIN_PACKAGES: &plugin-packages 538b1f88c522fd24395459e6e18e89bc8591a20c1f42d7b24f19e0a34ccb56cf
+      PLUGIN_PACKAGES: &plugin-packages 92300344116dda75cd4bced7edb40f5c17d305b5ff13c6ea8bf966057bd487e6
       # The known-abuse screen (domains/image/safety.ts): staging's list holds only its test picture's hash. Evidence is
       # sealed to a placeholder key no one holds the private half of, so staging packages can never be opened.
       PICTURE_HASH_LIST: /config/picture-hash-list.txt
@@ -762,8 +762,9 @@ services:
       # members' DIDs from the public directory.
       PLC_URL: http://plc:2582
       INVITE_REQUIRED: "true"
-      # unset's service DID, set in Coolify once the community work says how unset signs admissions.
-      FOUNDER_ISSUERS: ${GROUP_HOST_FOUNDER_ISSUERS:-}
+      # unset's service DID, which signs founders' admissions with SERVICE_SIGNING_KEY_FILE
+      # (apps/api adapters/atproto/service-identity.ts).
+      FOUNDER_ISSUERS: did:web:staging.unset.sh
       # unset's service DID as the host's operator, so it can end the founder status each admission gives
       # (org.atgrp.internal.removeFounder, apps/api adapters/atproto/group-host/provision.ts). Operators are founders too.
       HOST_ADMINS: did:web:staging.unset.sh
