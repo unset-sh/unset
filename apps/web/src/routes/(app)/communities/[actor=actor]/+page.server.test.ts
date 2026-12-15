@@ -2,11 +2,7 @@ import { isHttpError, isRedirect } from "@sveltejs/kit";
 import { beforeEach, expect, test, vi } from "vitest";
 import { actions, load } from "./+page.server.ts";
 
-type Action = NonNullable<(typeof actions)[string]>;
-const join = actions.join as Action;
-const leave = actions.leave as Action;
-const bookmark = actions.bookmark as Action;
-const save = actions.save as Action;
+const { join, leave, bookmark, save } = actions;
 
 const accounts = vi.hoisted(() => ({
   community: vi.fn(),
@@ -100,7 +96,7 @@ test("the Members tab is read as a member, and not read at all for anyone else",
 test("a tab the host can't read shows a problem, not an error page", async () => {
   accounts.communityTab.mockResolvedValue({ ok: false, code: "community.unreachable" });
   expect(await visit("riders.c.unset.test")).toMatchObject({ cards: null, signInAgain: false });
-  expect(await visit("riders.c.unset.test")).toMatchObject({ tabProblem: expect.any(String) });
+  expect(await visit("riders.c.unset.test")).toMatchObject({ tabProblem: expect.any(String) as unknown });
 });
 
 test("a member signed in before unset read Members pictures is asked to sign in again", async () => {
@@ -167,7 +163,7 @@ test("someone not in it is not shown the members, and an old sign-in is told to 
   });
   expect(await visit("riders.c.unset.test", MEMBER)).toMatchObject({
     standing: null,
-    problem: expect.stringContaining("Sign in again"),
+    problem: expect.stringContaining("Sign in again") as unknown,
   });
 });
 
@@ -186,7 +182,7 @@ test("joining and leaving go to the API as the member, and a refusal shows on th
   });
   expect(await leave(event("riders.c.unset.test", MEMBER))).toMatchObject({
     status: 409,
-    data: { error: expect.stringContaining("only admin") },
+    data: { error: expect.stringContaining("only admin") as unknown },
   });
 });
 
@@ -221,7 +217,7 @@ test("a member sees whether they bookmarked it, and its bookmark form saves or r
   accounts.addBookmark.mockResolvedValue({ ok: false, code: "bookmarks.full" });
   expect(await bookmark(post({ subject: page }))).toMatchObject({
     status: 409,
-    data: { kind: "bookmark", error: expect.stringContaining("as many bookmarks") },
+    data: { kind: "bookmark", error: expect.stringContaining("as many bookmarks") as unknown },
   });
   expect(await bookmark(post({ subject: "nope" }))).toMatchObject({ status: 400 });
 });
@@ -236,12 +232,12 @@ test("a member's own choice of content from other sites reaches the page, and no
 
 test("Load answers with the item's address, and only an https address", async () => {
   const load = (body: Record<string, string>) =>
-    actions.outside?.({
+    actions.outside({
       request: new Request("https://unset.test/communities/riders?/outside", {
         method: "POST",
         body: new URLSearchParams(body),
       }),
-    } as unknown as Parameters<NonNullable<typeof actions.outside>>[0]);
+    });
   expect(await load({ address: "https://youtu.be/dQw4w9WgXcQ" })).toEqual({
     kind: "outside",
     outside: "https://youtu.be/dQw4w9WgXcQ",
@@ -300,7 +296,7 @@ test("a member editing a tab reads its cards with their keys", async () => {
   accounts.communityTabCards.mockResolvedValue({ ok: false, code: "community.not_an_editor" });
   expect(await visit("riders.c.unset.test", MEMBER, "?edit")).toMatchObject({
     editing: null,
-    editProblem: expect.stringContaining("admins"),
+    editProblem: expect.stringContaining("admins") as unknown,
   });
 });
 
@@ -341,12 +337,11 @@ test("an admin saves the editor's cards to the tab the address names, as the API
 });
 
 test("an admin lets someone in or turns them down; a refusal from the API is shown", async () => {
-  const admit = actions.admit as Action;
-  const decline = actions.decline as Action;
+  const { admit, decline } = actions;
   accounts.answerJoinRequest.mockResolvedValue({ ok: true });
   expect(await admit(posted({ did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" }))).toEqual({ answered: "admitted" });
   expect(await decline(posted({ did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" }))).toEqual({ answered: "declined" });
-  expect(accounts.answerJoinRequest.mock.calls.map((call) => call.slice(0, 4))).toEqual([
+  expect(accounts.answerJoinRequest.mock.calls.map((call): unknown[] => call.slice(0, 4))).toEqual([
     ["t", "riders.c.unset.test", "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", true],
     ["t", "riders.c.unset.test", "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", false],
   ]);
@@ -360,7 +355,7 @@ test("a non-admin's save, and a non-member's on the Members tab, are refused by 
   accounts.saveCommunityTab.mockResolvedValue({ ok: false, code: "community.not_an_editor" });
   expect(await save(saving("?edit"))).toMatchObject({
     status: 403,
-    data: { error: expect.stringContaining("admins"), save: null },
+    data: { error: expect.stringContaining("admins") as unknown, save: null },
   });
   expect(await save(saving("?tab=members&edit"))).toMatchObject({ status: 403 });
 });
@@ -385,7 +380,7 @@ test("an unreachable host is said as such, and a form that is not the editor's i
   accounts.saveCommunityTab.mockResolvedValue({ ok: false, code: "community.unreachable" });
   expect(await save(saving("?edit"))).toMatchObject({ status: 503, data: { save: null } });
   accounts.saveCommunityTab.mockResolvedValue({ ok: true, save: { ...SAVED, stopped: "pds_unreachable" } });
-  expect(await save(saving("?edit"))).toMatchObject({ error: expect.any(String) });
+  expect(await save(saving("?edit"))).toMatchObject({ error: expect.any(String) as unknown });
   accounts.saveCommunityTab.mockClear();
   const bad = {
     ...(saving("?edit") as object),

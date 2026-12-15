@@ -7,7 +7,7 @@ import { passkeyCheck, passkeyOptions } from "#lib/server/passkey-check.ts";
 import { dropCookie } from "#lib/server/sign-in/cookies.ts";
 import type { Actions } from "./$types";
 
-export const actions: Actions = {
+export const actions = {
   // The passkey step deleting needs first (lib/server/passkey-check.ts).
   passkeyOptions,
   passkeyCheck,
@@ -25,4 +25,4 @@ export const actions: Actions = {
       stepUp: deleted.code === "security.passkey_required",
     });
   },
-};
+} satisfies Actions;

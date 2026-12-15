@@ -13,7 +13,7 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
   error(ERROR_CODES[code].status, code);
 };
 
-export const actions: Actions = {
+export const actions = {
   /** Unblocks or unmutes one account; the page reads the lists again. */
   lift: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);
@@ -31,4 +31,4 @@ export const actions: Actions = {
     const who = typeof name === "string" && name !== "" ? name.slice(0, 200) : "That account";
     return { lifted: `${who} is ${which === "block" ? "unblocked" : "unmuted"}.` };
   },
-};
+} satisfies Actions;

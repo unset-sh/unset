@@ -7,7 +7,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { once } from "node:events";
 import { AGENT_MAX_BODY, AGENT_PATHS, type AgentLane } from "./src/lib/server/agents/paths.ts";
 import { BODY_CAP } from "./src/lib/server/http/body-cap.ts";
-import { bootOrExit, exitOnConfigError, onProcessEvents } from "@unset-sh/server-kit";
+import { bootOrExit, exitOnConfigError, hstsHeader, onProcessEvents } from "@unset-sh/server-kit";
 import { schema } from "./src/lib/server/config/web.ts";
 import { STATIC_CSP } from "./src/lib/server/http/csp.ts";
 import {
@@ -69,7 +69,7 @@ await valkey?.ready();
 const note: ProcessNote = {
   config,
   requests: new AsyncLocalStorage<RequestNote>(),
-  shutdown: { draining: [], close: valkey ? [async () => valkey.close()] : [] },
+  shutdown: { draining: [], close: valkey ? [() => Promise.resolve(valkey.close())] : [] },
   ...(valkey ? { sharedBuckets: valkey } : {}),
 };
 (globalThis as Record<symbol, unknown>)[NOTE_KEY] = note;
@@ -109,6 +109,7 @@ note.stylesheet = await buildStylesheet();
 const BASE_HEADERS = {
   "content-security-policy": STATIC_CSP,
   ...SECURITY_HEADERS,
+  "strict-transport-security": hstsHeader(config),
   "x-robots-tag": "noindex",
 };
 
@@ -155,7 +156,7 @@ function hideFramework(res: ServerResponse): void {
  */
 function keepStoredCsp(res: ServerResponse, request: RequestNote): void {
   const writeHead = res.writeHead.bind(res) as (...args: unknown[]) => ServerResponse;
-  res.writeHead = ((status: number, ...rest: unknown[]) => {
+  res.writeHead = (status: number, ...rest: unknown[]) => {
     if (status >= 300 && status !== 304) res.setHeader("x-robots-tag", "noindex");
     if (status === 304) {
       res.removeHeader("content-security-policy");
@@ -165,7 +166,7 @@ function keepStoredCsp(res: ServerResponse, request: RequestNote): void {
       }
     }
     return writeHead(status, ...rest);
-  }) as ServerResponse["writeHead"];
+  };
 }
 
 /**
@@ -255,7 +256,7 @@ function serve(req: IncomingMessage, res: ServerResponse): void {
   const lane = note.agentLane;
   if (lane !== undefined && AGENT_PATHS.has(pathOf(req))) {
     request.route = pathOf(req);
-    note.requests.run(request, () =>
+    void note.requests.run(request, () =>
       agentCall(req, res, lane).catch((error: unknown) => {
         log.logError(error);
         if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
