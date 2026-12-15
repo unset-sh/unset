@@ -12,6 +12,7 @@ import {
   createAccounts,
   createAuth,
   createAuthDatabase,
+  createDeletionRequests,
   createPasskeys,
   createSessions,
 } from "../adapters/auth/index.ts";
@@ -110,6 +111,7 @@ const facts = {
 const forgotten: Did[] = [];
 /** Whose PDS records `DELETE /me/account?records=delete` cleared: a stand-in, as no PDS runs here. */
 const recordsCleared: Did[] = [];
+const announced: string[] = [];
 const deactivated: Localpart[] = [];
 let chatDown = false;
 /** Whether this stack has chat: only then does a sign-up draw a chat row (main.ts `drawChatAccount`). */
@@ -251,7 +253,7 @@ beforeAll(async () => {
     },
     log,
   });
-  const passkeys = createPasskeys(auth);
+  const passkeys = createPasskeys(auth, (_userId, work) => work());
   // The door's side is its own test (apps/chat-door); here it answers yes, or nothing while `doorDown`.
   sessionEnds = createSessionEnds(createChatSessionEndStore(backend), async (ref) => {
     if (doorDown) return false;
@@ -269,6 +271,10 @@ beforeAll(async () => {
       sessions: { ...sessions, ...endingChatDevices(sessions, sessionEnds) },
       passkeys,
       accounts: createAccounts(auth, log),
+      deletionRequests: createDeletionRequests(auth, {
+        announce: async (userId) => void announced.push(userId),
+        sendMail: undefined,
+      }),
       clearRecords: async (did) => {
         recordsCleared.push(did);
         return "ok";
@@ -1140,6 +1146,29 @@ describe("deleting the account", () => {
     expect(await whoami(token)).toBe(DID_C);
     expect(await oauthSessionExists(backend, DID_C)).toBe(true);
     await signOutEverywhere(DID_C);
+  });
+
+  test("a member who cannot use their way to confirm deletes after the wait, with a fresh sign-in", async () => {
+    announced.length = 0;
+    const token = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await withMethod(userId);
+    const asked = await call("POST", "/me/account/deletion-request", { headers: bearer(token) });
+    expect(asked.status).toBe(201);
+    expect(announced).toEqual([userId]);
+    expect(await remove(token)).toEqual([403, "deletion_waiting"]);
+    await admin(`UPDATE auth.verification SET value = to_char((now() - interval '73 hours') AT TIME ZONE 'UTC',
+      'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') WHERE identifier = 'account-delete-request:${userId}'`);
+    await aged(token, "11 minutes");
+    expect(await remove(token)).toEqual([403, "sign_in_again"]);
+    const fresh = await signIn(DID_C);
+    expect(await remove(fresh)).toEqual([204]);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("0");
+    expect(await admin(`SELECT count(*) FROM auth.verification WHERE identifier LIKE 'account-delete-request:%'`)).toBe(
+      "0",
+    );
+    forgotten.length = 0;
+    ended.length = 0;
   });
 
   test("a confirmation kept for another member does not count", async () => {

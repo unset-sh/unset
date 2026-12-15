@@ -150,34 +150,36 @@ export function createLocalRuns(now: () => number = Date.now): {
   const running = new Map<Did, number>();
   return {
     tokens: {
-      async issue(grant) {
+      issue(grant) {
         const token = newRunToken();
         grants.set(token, { ...grant, calls: 0 });
-        return token;
+        return Promise.resolve(token);
       },
-      async spend(token) {
+      spend(token) {
         const grant = grants.get(token);
-        if (grant === undefined) return null;
+        if (grant === undefined) return Promise.resolve(null);
         grant.calls += 1;
-        if (grant.expires > now() && grant.calls <= MAX_CALLS) return grant;
+        if (grant.expires > now() && grant.calls <= MAX_CALLS) return Promise.resolve(grant);
         grants.delete(token);
-        return null;
+        return Promise.resolve(null);
       },
-      async revoke(token) {
+      revoke(token) {
         grants.delete(token);
+        return Promise.resolve();
       },
     },
     slots: {
-      async take(member) {
+      take(member) {
         const mine = running.get(member) ?? 0;
-        if (mine >= MAX_RUNS_PER_MEMBER) return false;
+        if (mine >= MAX_RUNS_PER_MEMBER) return Promise.resolve(false);
         running.set(member, mine + 1);
-        return true;
+        return Promise.resolve(true);
       },
-      async give(member) {
+      give(member) {
         const left = (running.get(member) ?? 1) - 1;
         if (left <= 0) running.delete(member);
         else running.set(member, left);
+        return Promise.resolve();
       },
     },
   };

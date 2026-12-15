@@ -5,7 +5,7 @@
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { APIError } from "better-auth/api";
-import { and, desc, eq, max } from "drizzle-orm";
+import { and, desc, eq, isNotNull, max, sql } from "drizzle-orm";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import {
   AGENT_SCOPES,
@@ -92,7 +92,7 @@ export function createAgents({ auth, database, webOrigin, tools, budget, log }: 
       .select({ scopes: schema.oauthConsent.scopes, createdAt: schema.oauthConsent.createdAt })
       .from(schema.oauthConsent)
       .where(and(eq(schema.oauthConsent.userId, userId), eq(schema.oauthConsent.clientId, clientId)))
-      .orderBy(desc(schema.oauthConsent.updatedAt), desc(schema.oauthConsent.createdAt))
+      .orderBy(desc(sql`coalesce(${schema.oauthConsent.updatedAt}, ${schema.oauthConsent.createdAt})`))
       .limit(1);
     if (newest === undefined || newest.createdAt === null) return false;
     return issuedAt >= Math.floor(newest.createdAt.getTime() / 1000) && scopes.every((s) => newest.scopes.includes(s));
@@ -168,8 +168,8 @@ export function createAgents({ auth, database, webOrigin, tools, budget, log }: 
     async (request, claims) => {
       const clientId = typeof claims["azp"] === "string" ? claims["azp"] : "";
       const scopes = typeof claims["scope"] === "string" ? claims["scope"].split(" ") : [];
-      const issuedAt = typeof claims.iat === "number" ? claims.iat : 0;
-      const found = await allowed(claims.sub, clientId, scopes, issuedAt).catch((error: unknown) => {
+      if (typeof claims.iat !== "number") return refusal(401, "The token has no issue time.");
+      const found = await allowed(claims.sub, clientId, scopes, claims.iat).catch((error: unknown) => {
         log.logError(error);
         return refusal(503, "The agent's access cannot be checked right now.");
       });
@@ -249,8 +249,8 @@ export function createAgents({ auth, database, webOrigin, tools, budget, log }: 
           })
           .from(schema.oauthConsent)
           .innerJoin(schema.oauthClient, eq(schema.oauthClient.clientId, schema.oauthConsent.clientId))
-          .where(eq(schema.oauthConsent.userId, userId))
-          .orderBy(desc(schema.oauthConsent.updatedAt), desc(schema.oauthConsent.createdAt)),
+          .where(and(eq(schema.oauthConsent.userId, userId), isNotNull(schema.oauthConsent.createdAt)))
+          .orderBy(desc(sql`coalesce(${schema.oauthConsent.updatedAt}, ${schema.oauthConsent.createdAt})`)),
         lastTokens(userId),
       ]);
       const newest = new Map<string, (typeof consents)[number]>();

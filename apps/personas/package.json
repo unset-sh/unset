@@ -9,7 +9,7 @@
     "start": "bun src/main.ts",
     "install-browser": "playwright install --with-deps chromium",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "bun test",
+    "test": "bun test --coverage --coverage-reporter=text --coverage-reporter=lcov",
     "check": "bun run typecheck && bun run boundaries && bun run test",
     "boundaries": "bun --bun depcruise --config .dependency-cruiser.cjs src"
   },

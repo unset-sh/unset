@@ -297,6 +297,10 @@ describe("the MCP server refuses", () => {
     const fresh = { ...kept, iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 600 };
     expect((await rpc(await signJwt(fresh), "tools/list")).status).toBe(200);
     expect((await rpc(await signJwt({ ...fresh, iat: fresh.iat - 3600 }), "tools/list")).status).toBe(401);
+    const { iat: _, ...undated } = fresh;
+    const noIat = await signJwt(undated);
+    expect(JSON.parse(Buffer.from(noIat.split(".")[1] ?? "", "base64url").toString()).iat).toBeUndefined();
+    expect((await rpc(noIat, "tools/list")).status).toBe(401);
     expect((await rpc(await signJwt({ ...fresh, aud: "https://elsewhere.test/mcp" }), "tools/list")).status).toBe(401);
     expect((await rpc(await signJwt({ ...fresh, iss: "https://elsewhere.test" }), "tools/list")).status).toBe(401);
   });
@@ -409,6 +413,15 @@ describe("an agent connection", () => {
 });
 
 describe("the consent behind a connection, as stored", () => {
+  test("a consent with no creation time is neither listed nor accepted", async () => {
+    const owner = await member("did:plc:oooooooooooooooooooooooo" as Did, "o");
+    const mine = await newClient("Undated", owner);
+    const token = await connect(owner, "profile.read", mine);
+    await admin(`UPDATE auth."oauthConsent" SET "createdAt" = NULL WHERE "clientId" = '${mine}'`);
+    expect(await agents.list(new Headers({ authorization: `Bearer ${owner}` }))).toEqual({ ok: true, agents: [] });
+    expect((await rpc(token, "tools/list")).status).toBe(401);
+  });
+
   test("the newest of two consent rows for one client decides, and the list shows it once", async () => {
     const owner = await member("did:plc:mmmmmmmmmmmmmmmmmmmmmmmm" as Did, "m");
     const mine = await newClient("Twice", owner);

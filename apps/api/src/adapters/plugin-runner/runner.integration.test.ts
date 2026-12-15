@@ -31,7 +31,7 @@ const noBookmarks = {
 };
 
 const url = process.env.FGA_URL ?? "http://127.0.0.1:8080";
-const key = process.env.FGA_KEY ?? "local-only-key";
+const key = process.env.FGA_KEY ?? "local-only-openfga-key";
 const RUNNER = join(import.meta.dirname, "../../../../plugin-runner/src/main.ts");
 const WRITE_MODEL = join(import.meta.dirname, "../../../../../packages/authz/src/openfga/write-model.ts");
 const FIXTURES = join(import.meta.dirname, "plugin-fixtures");
@@ -145,6 +145,9 @@ beforeAll(async () => {
     env: {
       PATH: process.env.PATH ?? "",
       TMPDIR: runnerTmp,
+      UNSET_ENV: "test",
+      UNSET_SERVICE: "plugin-runner",
+      UNSET_COMMIT: "a".repeat(40),
       LISTEN_PORT: String(port),
       CORE_URL: `http://127.0.0.1:${pluginCalls.server?.port}`,
     },
