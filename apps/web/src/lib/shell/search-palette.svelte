@@ -2,7 +2,7 @@
   Search, in two forms that share one palette: `bar` is the top bar's field, whose matches open under it; `dialog` is the
   palette Ctrl+K / Cmd+K and the phone's search button open. Bits UI's Command supplies filtering, ranking and keyboard
   selection; item values are the displayed labels. Every entry opens a page, posts a form to its route, or runs an action
-  the open page offers (commands.ts `offerPageAction`). For a member, "Find people named …" opens /explore, and after a
+  the open page offers (commands.ts `getPageActions`). For a member, "Find people named …" opens /explore, and after a
   pause people come from /search/people; "Search the web for …" sends words out only when picked. A live answer never
   navigates: a redirect or refusal shows as a line in the palette.
 -->
@@ -28,7 +28,7 @@
     filterFor,
     GROUPS,
     type PageAction,
-    pageActions,
+    getPageActions,
     parseSearch,
     PEOPLE_MIN_CHARS,
     PEOPLE_PAUSE_MS,
@@ -54,7 +54,8 @@
     shortcut = "Ctrl",
   }: { open?: boolean; signedIn: boolean; variant?: "dialog" | "bar"; shortcut?: string } = $props();
 
-  const commands = $derived([...commandsFor(signedIn), ...pageActions()]);
+  const pageActions = getPageActions();
+  const commands = $derived([...commandsFor(signedIn), ...pageActions.list()]);
   const actions = $derived(commands.filter((command): command is Action => "action" in command));
   const groups = $derived(
     GROUPS.map((group) => ({ ...group, items: commands.filter((command) => command.group === group.id) })).filter(

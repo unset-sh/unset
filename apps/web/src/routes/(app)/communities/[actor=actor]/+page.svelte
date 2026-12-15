@@ -55,15 +55,13 @@
   const withQuery = (key: string) => `${here}${here.includes("?") ? "&" : "?"}${key}`;
   const editHref = $derived(withQuery("edit"));
   /** The tab's cards as this editing visit last read them: a reload that fails while it goes on keeps the drafts. */
-  let lastRead = $state<{ where: string; cards: NonNullable<typeof data.editing> } | null>(null);
+  let lastRead: { where: string; cards: NonNullable<typeof data.editing> } | null = null;
   const where = $derived(`${data.community.did} ${data.tab}`);
-  $effect.pre(() => {
+  const editing = $derived.by(() => {
     if (data.editing !== null) lastRead = { where, cards: data.editing };
     else if (!page.url.searchParams.has("edit")) lastRead = null;
+    return data.editing ?? (lastRead?.where === where ? lastRead.cards : null);
   });
-  const editing = $derived(
-    data.editing ?? (page.url.searchParams.has("edit") && lastRead?.where === where ? lastRead.cards : null),
-  );
   /** The page's own address, without the tab, an edit or a form action a visit happened to carry. */
   const link = $derived(`${page.url.origin}${page.url.pathname}`);
   /** Admins edit; the group host decides for certain when they save. */
