@@ -16,6 +16,17 @@ SURFACES satisfies readonly KnownValues<sh.unset.card.Main["surface"]>[];
 export const FRAMED_SURFACES = ["outlined", "plain"] as const satisfies readonly Surface[];
 export type FramedSurface = (typeof FRAMED_SURFACES)[number];
 
+/** The self-labels a card may carry, as other atproto apps name them (com.atproto.label.defs#selfLabel). */
+export const SELF_LABELS = ["nudity", "sexual", "porn", "graphic-media"] as const;
+export type SelfLabel = (typeof SELF_LABELS)[number];
+SELF_LABELS satisfies readonly KnownValues<NonNullable<sh.unset.card.Main["labels"]>[number]>[];
+
+/** The known values among stored labels, each once in SELF_LABELS order, or undefined for none. */
+export function selfLabels(stored: readonly string[] | undefined): SelfLabel[] | undefined {
+  const known = SELF_LABELS.filter((label) => stored?.includes(label));
+  return known.length === 0 ? undefined : known;
+}
+
 export const PICTURES_SHOW = ["one", "carousel", "mosaic"] as const satisfies readonly KnownValues<
   sh.unset.card.pictures.Main["show"]
 >[];
@@ -68,6 +79,7 @@ export type CardBody =
       readonly surface: FramedSurface;
       readonly images: ImageUse[];
       readonly show?: (typeof PICTURES_SHOW)[number];
+      readonly labels?: SelfLabel[];
     }
   | {
       readonly kind: "links";
@@ -96,6 +108,7 @@ export type CardBody =
       readonly title?: string;
       readonly show?: (typeof PROJECTS_SHOW)[number];
       readonly items: ProjectItem[];
+      readonly labels?: SelfLabel[];
     }
   | { readonly kind: "skills"; readonly surface?: Surface; readonly items: string[] }
   | {
@@ -106,6 +119,7 @@ export type CardBody =
       readonly description?: string;
       readonly cover?: ImageUse;
       readonly publishedAt?: string;
+      readonly labels?: SelfLabel[];
     }
   | { readonly kind: "embed"; readonly surface: FramedSurface; readonly uri: string; readonly title?: string };
 
@@ -164,7 +178,11 @@ const projectItem = (item: sh.unset.card.projects.Item): ProjectItem => {
 
 const present = <T>(items: readonly (T | undefined)[]): T[] => items.filter((item) => item !== undefined);
 
-type CardRecord = { readonly content: sh.unset.card.Main["content"]; readonly surface?: string | undefined };
+type CardRecord = {
+  readonly content: sh.unset.card.Main["content"];
+  readonly surface?: string | undefined;
+  readonly labels?: readonly string[] | undefined;
+};
 
 /** The body a reader shows for a validated card, or undefined for an unknown kind or a card with nothing to show. */
 export function cardBody(record: CardRecord): CardBody | undefined {
@@ -197,6 +215,8 @@ function bodyOf(record: CardRecord, keepEmpty: boolean): CardBody | "hidden" | "
   const empty = (none: boolean) => none && !keepEmpty;
   // Absent, unknown and filled all draw as filled, which pictures and code show outlined.
   const framed: FramedSurface = surface === "plain" ? "plain" : "outlined";
+  const labels = selfLabels(record.labels);
+  const marked = labels === undefined ? {} : { labels };
   if (sh.unset.md.defs.document.$isTypeOf(content)) {
     const parsed = parseDocument(content);
     if (!parsed.ok || empty(parsed.document.text.trim() === "")) return "hidden";
@@ -207,7 +227,13 @@ function bodyOf(record: CardRecord, keepEmpty: boolean): CardBody | "hidden" | "
     const images = imageUses(content.images);
     if (images === undefined || empty(images.length === 0)) return "hidden";
     const show = known(PICTURES_SHOW, content.show);
-    return { kind: "pictures", surface: framed, images: [...images], ...(show === undefined ? {} : { show }) };
+    return {
+      kind: "pictures",
+      surface: framed,
+      images: [...images],
+      ...(show === undefined ? {} : { show }),
+      ...marked,
+    };
   }
   if (sh.unset.card.links.$isTypeOf(content)) {
     const items = present(content.items.map(linkItem));
@@ -251,6 +277,7 @@ function bodyOf(record: CardRecord, keepEmpty: boolean): CardBody | "hidden" | "
       ...(content.title === undefined ? {} : { title: content.title }),
       ...(show === undefined ? {} : { show }),
       items: content.items.map(projectItem),
+      ...marked,
     };
   }
   if (sh.unset.card.skills.$isTypeOf(content)) {
@@ -269,6 +296,7 @@ function bodyOf(record: CardRecord, keepEmpty: boolean): CardBody | "hidden" | "
       ...(content.description === undefined ? {} : { description: content.description }),
       ...(cover === undefined ? {} : { cover }),
       ...(content.publishedAt === undefined ? {} : { publishedAt: content.publishedAt }),
+      ...marked,
     };
   }
   if (sh.unset.card.embed.$isTypeOf(content)) {

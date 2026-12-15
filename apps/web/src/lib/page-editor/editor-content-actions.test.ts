@@ -261,3 +261,31 @@ describe("contentActions", () => {
     expect(ops.addPicture).not.toHaveBeenCalled();
   });
 });
+
+describe("a card's sensitive pictures", () => {
+  test("pictures, projects and articles offer labels; marking one keeps the content and says what changed", () => {
+    const ops = operations();
+    const content = { ...pictures(1), show: "mosaic" as const };
+    const actions = contentActions(content, ops);
+    expect(actions.labels?.chosen).toEqual([]);
+    actions.labels?.onlabels(["graphic-media", "nudity"]);
+    expect(ops.changeContent.mock.calls).toEqual([
+      [{ ...content, labels: ["nudity", "graphic-media"] }, { message: "Marked pictures as nudity" }],
+    ]);
+
+    const marked = contentActions({ ...content, labels: ["nudity"] }, ops);
+    marked.labels?.onlabels([]);
+    expect(ops.changeContent.mock.calls[1]).toEqual([content, { message: "Unmarked pictures as nudity" }]);
+
+    expect(contentActions({ kind: "projects", items: [] }, ops).labels).toBeDefined();
+    expect(contentActions({ kind: "article", uri: "https://a.example/", title: "A" }, ops).labels).toBeDefined();
+    expect(contentActions({ kind: "links", items: [] }, ops).labels).toBeUndefined();
+    expect(contentActions({ kind: "code", text: "" }, ops).labels).toBeUndefined();
+  });
+
+  test("changing how pictures show keeps their labels", () => {
+    const ops = operations();
+    contentActions({ ...pictures(1), labels: ["porn"] }, ops).items?.show?.[0]?.onSelect();
+    expect(ops.changeContent.mock.calls[0]?.[0]).toEqual({ ...pictures(1), show: "one", labels: ["porn"] });
+  });
+});

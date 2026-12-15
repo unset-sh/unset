@@ -6,6 +6,7 @@ import {
   LINKS_SHOW,
   PICTURES_SHOW,
   PROJECTS_SHOW,
+  SELF_LABELS,
   SURFACES,
 } from "../../domains/page/card-kinds.ts";
 import { closed } from "./schema.ts";
@@ -39,6 +40,8 @@ export const ImageWrite = t.Union([
 /** The image use schemas a card body takes: ImageUse to read, ImageWrite in a content write. */
 type ImageSchema = typeof ImageUse | typeof ImageWrite;
 const Images = t.Array(ImageUse, { maxItems: 100 });
+/** The card's self-labels (sh.unset.card `labels`): what its pictures show that a viewer may want blurred or hidden. */
+const Labels = t.Optional(t.Array(t.UnionEnum(SELF_LABELS), { maxItems: SELF_LABELS.length, uniqueItems: true }));
 const Surface = t.Optional(t.UnionEnum(SURFACES));
 /** Pictures, code and embeds are never filled: a filled, absent or unknown surface arrives as outlined. */
 const FramedSurface = t.UnionEnum(FRAMED_SURFACES);
@@ -89,6 +92,7 @@ export const contactFields = {
 export const picturesFields = <U extends ImageSchema = typeof ImageUse>(least: number, use: U = ImageUse as U) => ({
   images: t.Array(use, { minItems: least, maxItems: 100 }),
   show: t.Optional(t.UnionEnum(PICTURES_SHOW)),
+  labels: Labels,
 });
 /** A code card's body (sh.unset.card.code) without its surface, as `linksFields` is. */
 export const codeFields = (least: number) => ({
@@ -110,6 +114,7 @@ export const projectsFields = <U extends ImageSchema = typeof ImageUse>(least: n
     }),
     { minItems: least, maxItems: 15 },
   ),
+  labels: Labels,
 });
 /** A skills card's body (sh.unset.card.skills) without its surface, as `linksFields` is. */
 export const skillsFields = (least: number) => ({
@@ -122,6 +127,7 @@ export const articleFields = <U extends ImageSchema = typeof ImageUse>(use: U = 
   description: t.Optional(t.String({ maxLength: 3000 })),
   cover: t.Optional(use),
   publishedAt: t.Optional(t.String({ minLength: 1, maxLength: 64 })),
+  labels: Labels,
 });
 
 /** An embed card's body (sh.unset.card.embed) without its surface. */

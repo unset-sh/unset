@@ -233,7 +233,8 @@ export function pageRoutes({
             "its kind does not offer (filled on pictures or code), or a kind this version does not know, is " +
             "`surface_invalid`. `content`, with a rkey and CID, writes the content of a card of any kind but " +
             "markdown in the shape the read gives it (`kind` and its body, without `surface`), and places the card " +
-            "as `place` does. The body replaces every field the read shows, each item, button and image whole; a " +
+            "as `place` does. A pictures, projects or article body's `labels` are the card record's self-labels " +
+            "(sh.unset.card `labels`); absent removes them. The body replaces every field the read shows, each item, button and image whole; a " +
             "link, or a project item's address, that is not http or https, which the read leaves out, is dropped. " +
             "The record's other fields, the " +
             "content's other keys and contact buttons of a kind this version does not know are kept, the buttons " +

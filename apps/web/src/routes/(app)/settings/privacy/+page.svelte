@@ -16,6 +16,7 @@
   import { Label } from "@unset-sh/ui/components/ui/label/index.js";
   import * as NativeRadioGroup from "@unset-sh/ui/components/native-radio-group/index.js";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
+  import { LABELS } from "#lib/image-library/sensitive.ts";
   import { SEARCH_TEXT_LIMITS } from "#lib/profile/search-choices.ts";
   import type { Attachment } from "svelte/attachments";
   import type { PageProps } from "./$types";
@@ -37,12 +38,6 @@
     { value: "click", label: "Click to load", description: "Each time, you choose to show it." },
     { value: "always", label: "Always", description: "It shows at once." },
     { value: "never", label: "Never", description: "It never shows." },
-  ] as const;
-  const PICTURE_LABELS = [
-    { name: "nudity", label: "Nudity" },
-    { name: "sexual", label: "Sexual content" },
-    { name: "porn", label: "Porn" },
-    { name: "graphicMedia", label: "Graphic violence or gore" },
   ] as const;
   const PICTURE_CHOICES = [
     { value: "blur", label: "Blur" },
@@ -294,13 +289,13 @@
         <p role="status" class="text-muted-foreground text-sm">{data.listsError}</p>
       {:else}
         <form {@attach pending} method="POST" action="?/pictures#result" id="pictures-form" class="grid gap-6">
-          {#each PICTURE_LABELS as kind (kind.name)}
-            <input type="hidden" name="{kind.name}Was" value={data.sensitivePictures[kind.name]} />
+          {#each LABELS as kind (kind.key)}
+            <input type="hidden" name="{kind.key}Was" value={data.sensitivePictures[kind.key]} />
             <fieldset class="m-0 grid gap-3 border-0 p-0">
-              <legend class="mb-3 text-sm font-medium">{kind.label}</legend>
+              <legend class="mb-3 text-sm font-medium">{kind.name}</legend>
               <NativeRadioGroup.Root
-                name={kind.name}
-                value={data.sensitivePictures[kind.name]}
+                name={kind.key}
+                value={data.sensitivePictures[kind.key]}
                 class="flex flex-wrap gap-x-6 gap-y-3"
               >
                 {#each PICTURE_CHOICES as choice (choice.value)}

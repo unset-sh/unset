@@ -1,6 +1,6 @@
 <!--
   The rows of a context menu or dropdown menu from groups of actions (#lib/shell/context-menu.ts), separated by lines. A
-  group with `checked` is a radio group; `columns` lays it out as brand's menu grid; `submenu` makes one row that opens its
+  group with `checked` is a radio group, one with `on` a set of checkbox rows; `columns` lays it out as brand's menu grid; `submenu` makes one row that opens its
   rows. A row's `shortcut` is hidden from assistive technology, as the keys work on the card, not in the menu.
 -->
 <script lang="ts">
@@ -53,6 +53,19 @@
   </Menu.RadioGroup>
 {/snippet}
 
+{#snippet checkboxes(group: ContextGroup)}
+  {#each group.actions as action (action.label)}
+    <Menu.CheckboxItem
+      checked={action.on ?? false}
+      aria-label={action.ariaLabel}
+      disabled={action.disabled ?? false}
+      onSelect={() => run(action)}
+    >
+      {action.label}
+    </Menu.CheckboxItem>
+  {/each}
+{/snippet}
+
 {#snippet items(group: ContextGroup)}
   {#each group.actions as action (action.label)}
     <Menu.Item
@@ -77,6 +90,11 @@
     </Menu.Group>
   {:else if group.actions.some((action) => action.checked !== undefined)}
     {@render radios(group, index, inSub)}
+  {:else if group.actions.some((action) => action.on !== undefined)}
+    <Menu.Group aria-label={inSub ? group.heading : undefined}>
+      {#if !inSub && group.heading}<Menu.GroupHeading>{group.heading}</Menu.GroupHeading>{/if}
+      {@render checkboxes(group)}
+    </Menu.Group>
   {:else if inSub}
     {@render items(group)}
   {:else}

@@ -1,3 +1,4 @@
+import type { PictureChoice, SensitivePictures } from "#lib/image-library/sensitive.ts";
 import type { SearchCategory, SearchFilters, SearchCapabilities } from "#lib/search.ts";
 // What web needs from the member's account: signing in and out, who a session belongs to, and the profile. Routes see
 // this contract only; backend/accounts.ts is its one adapter, over backend's internal API. Every refusal is a catalog code a
@@ -145,13 +146,7 @@ export type Preferences = {
   readonly sensitivePictures: SensitivePictures;
 };
 
-export type PictureChoice = "show" | "blur" | "hide";
-export type SensitivePictures = {
-  readonly nudity: PictureChoice;
-  readonly sexual: PictureChoice;
-  readonly porn: PictureChoice;
-  readonly graphicMedia: PictureChoice;
-};
+export type { PictureChoice, SensitivePictures };
 /** A preferences edit: for pictures, only the labels it names change. */
 export type PreferencesEdit = Partial<Omit<Preferences, "sensitivePictures">> & {
   readonly sensitivePictures?: Partial<SensitivePictures>;

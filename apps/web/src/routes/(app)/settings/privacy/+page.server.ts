@@ -3,6 +3,7 @@
 // and the Search and AI choices in its database. The opt-ins are read apart, so their failure leaves the audience usable.
 import { type Cookies, type RequestEvent, fail } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
+import { LABELS } from "#lib/image-library/sensitive.ts";
 import { parseSearchForm } from "#lib/profile/search-choices.ts";
 import type {
   PictureChoice,
@@ -25,12 +26,6 @@ const FRIEND_REQUESTS: ReadonlySet<string> = new Set(["anyone", "followers", "no
 const EXTERNAL_CONTENT: ReadonlySet<string> = new Set(["never", "click", "always"]);
 
 const PICTURE_CHOICES: ReadonlySet<string> = new Set<PictureChoice>(["show", "blur", "hide"]);
-const PICTURE_LABELS = [
-  "nudity",
-  "sexual",
-  "porn",
-  "graphicMedia",
-] as const satisfies readonly (keyof SensitivePictures)[];
 
 const NAMED_PEOPLE = 50;
 
@@ -164,7 +159,7 @@ export const actions = {
   /** Whether a picture carrying each label shows, is blurred behind a button, or is left out. */
   pictures: async ({ request, locals, cookies }) => {
     const form = await request.formData();
-    const chosen = PICTURE_LABELS.map((label) => [label, single(form, label) ?? ""] as const);
+    const chosen = LABELS.map(({ key }) => [key, single(form, key) ?? ""] as const);
     if (chosen.some(([, choice]) => !PICTURE_CHOICES.has(choice)))
       return fail(400, { picturesError: messageOf("profile.invalid") });
     const changed = edited(form, Object.fromEntries(chosen)) as Partial<SensitivePictures>;

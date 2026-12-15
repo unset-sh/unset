@@ -71,6 +71,7 @@ test("a visitor sees the community at its handle, its Public tab and nothing of 
     signInAgain: false,
     bookmark: null,
     externalContent: "click",
+    sensitivePictures: { nudity: "blur", sexual: "blur", porn: "blur", graphicMedia: "blur" },
   });
   expect(accounts.communityStanding).not.toHaveBeenCalled();
   expect(accounts.preferences).not.toHaveBeenCalled();
