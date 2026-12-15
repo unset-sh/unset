@@ -117,22 +117,26 @@ takes a confirmation from 1 to 3 when the member has one. Today any confirmation
 1. The member signs in at their PDS and opens "I lost my passkey".
 2. The page offers what they have left, in the order above. A confirmation from 1 to 3 lets that session add a new
    passkey at once, and changes nothing else until the member chooses.
-3. With none of 1 to 3, the page offers the email code. The session must be signed in within
-   `FIRST_PASSKEY_SIGN_IN_S` (ten minutes, `better-auth.ts:42`), and the authorization asks for `account:email`. The
-   API stores a new code for that session, calls `getSession` once, and sends the code only if `emailConfirmed` is
-   `true`.
+3. With none of 1 to 3, the page offers a code to the proven security email if the member has one, sent as today
+   (`sendCode`) with no PDS read and no PDS condition. Only with none of 1 to 4 does it offer the PDS address: the
+   session must be signed in within `FIRST_PASSKEY_SIGN_IN_S` (ten minutes, `better-auth.ts:42`), and the
+   authorization asks for `account:email`. The API stores a new code for that session, calls `getSession` once, and
+   sends the code only if `emailConfirmed` is `true`.
 4. A right code starts the 72-hour wait. During it, any of the member's sessions, or a link in the security-email
    notice, can cancel. When it ends, the session that asked adds one new passkey. If that session lapsed, a new session
    signed in at the PDS must first prove the mailbox again with a fresh code to the same address; the wait does not
-   restart, but a PDS sign-in alone never inherits it. That is the only thing an email-only recovery does: nothing is
-   removed or reissued, and no session is ended. The member then removes an unwanted passkey (FA-003), makes a recovery key, or signs out other browsers and
-   agents themselves, confirming with the new passkey.
+   restart, but a PDS sign-in alone never inherits it. For the security email the address is the stored one; for the
+   PDS address it is checked against the recovery's own keyed hash (below), and a changed address starts over. A
+   finished wait lapses if no passkey is added within 7 days, as P11's `DELETE_WINDOW_S` does. That is the only thing an
+   email-only recovery does: nothing is removed or reissued, and no session is ended. The member then removes an
+   unwanted passkey (FA-003), makes a recovery key, or signs out other browsers and agents themselves, confirming with
+   the new passkey.
 5. Notices go out when a code is sent, when the wait starts, and when the passkey is added. A pending P11 deletion
    request ends when a recovery succeeds, with its own notice.
 
 ## The three cases
 
-These are the email-code answers; the factors in 1 to 3 do not depend on the PDS.
+These are the PDS-address answers; the factors in 1 to 4 do not depend on the PDS.
 
 | PDS answer                                                           | Code | What the member is told                                                                       |
 | -------------------------------------------------------------------- | ---- | --------------------------------------------------------------------------------------------- |
@@ -151,15 +155,16 @@ makes one exception and no other:
 
 **The PDS address is read once, by `sendRecoveryCode` in `apps/api/src/adapters/atproto/pds/recovery-mail.ts`, handed
 straight to the mailer for that one send, and never stored, logged, put in an error or sent to web. The only value
-derived from it is its keyed hash, kept one day for the daily send cap.**
+derived from it is its keyed hash: kept one day for the daily send cap, and kept on a recovery in progress until it is
+redeemed, cancelled or lapses, so a replacement session can only prove the same mailbox.**
 
 - `sendRecoveryCode` takes the member's DID and the mail's text, calls `getSession` once through `pdsCall` with its
   own deadline, as `createEmailCheck` does, and returns only `sent`, `not_sent`, `unknown_scope`, `unconfirmed` or
   `unavailable`. The address lives in one local constant for the length of that call.
-- It is not stored anywhere: not in the user row, not in a verification row. The send cap's key is its keyed hash,
-  never the address. The current
-  `EmailCode` value holds the address it was sent to (`confirmations.ts:46-51`, written at `:246-252`), so recovery
-  codes use their own value type without an address, and `sendEmailCode` is not reused as it is.
+- It is not stored anywhere: not in the user row, not in a verification row. The send cap's key and the recovery's
+  binding are its keyed hash, never the address. The current `EmailCode` value holds the address it was sent to
+  (`confirmations.ts:46-51`, written at `:246-252`), so recovery codes use their own value type without an address,
+  and `sendEmailCode` is not reused as it is.
 - The mailer's own failure is reported as `not_sent`, never as the transport's error text, which can quote the
   recipient.
 - Tests prove it: after a sent, a refused and a failed send, no column of any table in the test database and no line
@@ -174,10 +179,10 @@ derived from it is its keyed hash, kept one day for the daily send cap.**
 - Email codes are an HMAC-SHA256 over session, purpose and code, under a key derived with HKDF from Better Auth's
   current secret, as they are on staging since #921 and #932 (`codeHasher` in `confirmations.ts`). A rotation leaves
   live codes unprovable, which costs a ten-minute code nothing.
-- The recovery key's verifier and the send cap's address hash use a pepper, as the OWASP Password Storage Cheat Sheet
-  recommends: a dedicated server-side secret kept apart from the other app secrets and from the database, versioned so
-  it can be rotated. Each verifier records its pepper version; older versions are kept until every verifier made with
-  them has been replaced.
+- The recovery key's verifier and the address hashes (send cap and recovery binding) use a pepper, as the OWASP
+  Password Storage Cheat Sheet recommends: a dedicated server-side secret kept apart from the other app secrets and
+  from the database, versioned so it can be rotated. Each verifier records its pepper version; older versions are kept
+  until every verifier made with them has been replaced.
 - The member-wide lockouts apply to codes and the recovery key alike: `codeFailuresKey` and `codeDayKey`
   (`better-auth.ts:69-71`, used against `LOCK_AFTER`, `LOCK_S` and `WRONG_CODES_A_DAY` at `confirmations.ts:28-32`).
   When the lockout's store cannot answer, recovery refuses: no code is checked and no key is tried.
