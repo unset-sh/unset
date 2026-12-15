@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { entryFrom, parseHandback, summarise, type Entry } from "./handbacks.ts";
+import { entryFrom, parseHandback, summarise, type Entry } from "../handbacks.ts";
 
 describe("parseHandback", () => {
   test("keeps the whole hyphenated role when the reply names two", () => {

@@ -1,5 +1,14 @@
 import { type BlobRef } from "@atproto/lex-data";
 export * as sh from "./generated/sh.ts";
+/** A generated record lexicon, as `recordSchema` finds it by its collection NSID. */
+export type RecordLexicon = {
+    readonly $nsid: string;
+    $safeParse(value: unknown): {
+        readonly success: boolean;
+    };
+};
+/** The generated lexicon of the record collection `nsid`, or undefined when no sh.unset.* record has that NSID. */
+export declare function recordSchema(nsid: string): RecordLexicon | undefined;
 /**
  * A record as an XRPC response carries it (JSON), in the data model the generated validators read: a blob's
  * `{ $type: "blob", ref: { $link } }` becomes a blob reference. Validate the
