@@ -257,7 +257,7 @@ export function createPrivateImages(pdsCall: PdsCall) {
           if (record === null || record.cid !== cid) return null;
           const parsed = parseImageRecord(record.value);
           if (!parsed.ok) return null;
-          const path = `/xrpc/com.atproto.space.getBlob?${new URLSearchParams({ space, repo: did, cid: blobCid(parsed.record.image) })}`;
+          const path = `/xrpc/com.atproto.space.getBlob?${new URLSearchParams({ space, repo: did, cid: blobCid(parsed.record.image) }).toString()}`;
           const response = await agent.fetchHandler(path, { method: "GET" });
           if (!response.ok) return null;
           const bytes = new Uint8Array(await response.arrayBuffer());
@@ -337,6 +337,31 @@ export function createPrivateRecord(pdsCall: PdsCall, collection: string, rkey: 
  * with their own grant: the space host enforces the list (com.atproto.memberspace.*), so a reader is admitted by the
  * protocol, not by this app. Members read only; the space is made on the first change.
  */
+type Member = { did?: unknown; read?: unknown; write?: unknown };
+
+async function listMembers(
+  agent: Agent,
+  did: Did,
+  type: Exclude<SpaceType, typeof PRIVATE_SPACE>,
+  keep: (member: Member) => boolean,
+): Promise<string[]> {
+  const space = await findSpace(agent, did, type);
+  if (space === undefined) return [];
+  const found: string[] = [];
+  let cursor: string | undefined;
+  // shortcut: at most 10 pages of 100; page past that when a list grows longer.
+  for (let page = 0; page < 10; page += 1) {
+    const listed = await xrpc(agent, "com.atproto.memberspace.listMembers", {
+      query: { space, limit: 100, ...(cursor === undefined ? {} : { cursor }) },
+    });
+    const members = Array.isArray(listed.members) ? (listed.members as Member[]) : [];
+    for (const member of members) if (typeof member.did === "string" && keep(member)) found.push(member.did);
+    cursor = typeof listed.cursor === "string" ? listed.cursor : undefined;
+    if (cursor === undefined) break;
+  }
+  return found;
+}
+
 export function createMemberLists(pdsCall: PdsCall) {
   const call = <T>(did: Did, op: (agent: Agent) => Promise<T>, idempotent: boolean) =>
     pdsCall(context(), did, op, { idempotent }).then((result) =>
@@ -382,7 +407,7 @@ export function createMemberLists(pdsCall: PdsCall) {
         },
         true,
       ),
-    /** Blocked accounts: listed in the inbox with neither read nor write (lexicons/sh/unset/space/inbox.json). */
+    /** Blocked accounts: listed in the inbox with neither read nor write (packages/lexicons/lexicons/sh/unset/space/inbox.json). */
     bar: (did: Did, members: readonly string[]) =>
       call(
         did,
@@ -405,29 +430,13 @@ export function createMemberLists(pdsCall: PdsCall) {
         },
         true,
       ),
-    list: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE>) =>
+    list: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE | typeof INBOX>) =>
+      call(did, (agent) => listMembers(agent, did, type, (member) => member.read === true), true),
+    /** The accounts `bar` listed in the inbox. */
+    barred: (did: Did) =>
       call(
         did,
-        async (agent) => {
-          const space = await findSpace(agent, did, type);
-          if (space === undefined) return [];
-          const found: string[] = [];
-          let cursor: string | undefined;
-          // shortcut: at most 10 pages of 100; page past that when a list grows longer.
-          for (let page = 0; page < 10; page += 1) {
-            const listed = await xrpc(agent, "com.atproto.memberspace.listMembers", {
-              query: { space, limit: 100, ...(cursor === undefined ? {} : { cursor }) },
-            });
-            const members = Array.isArray(listed.members)
-              ? (listed.members as { did?: unknown; read?: unknown }[])
-              : [];
-            for (const member of members)
-              if (typeof member.did === "string" && member.read === true) found.push(member.did);
-            cursor = typeof listed.cursor === "string" ? listed.cursor : undefined;
-            if (cursor === undefined) break;
-          }
-          return found;
-        },
+        (agent) => listMembers(agent, did, INBOX, (member) => member.read === false && member.write === false),
         true,
       ),
   };
@@ -582,7 +591,7 @@ export function createPrivateRecords(pdsCall: PdsCall) {
   };
 }
 
-/** Every sh.unset record type (lexicons/sh/unset, type "record"), listed so a bundled build cannot lose one. */
+/** Every sh.unset record type (packages/lexicons/lexicons/sh/unset, type "record"), listed so a bundled build cannot lose one. */
 export const UNSET_RECORD_COLLECTIONS: readonly string[] = [
   sh.unset.actor.page.$type,
   sh.unset.actor.preferences.$type,

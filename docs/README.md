@@ -23,6 +23,7 @@ Eight of the nine app folders are Bun workspaces. `chat-server-policy`, with no 
 | [chat-server-policy](../apps/chat-server-policy) | Synapse image and `unset_chat_policy` Python module. Enforces ticket sign-in, encrypted two-person rooms, request limits and chat media policy.                                                                                                                                   |
 | [image-worker](../apps/image-worker)             | Converts profile-library uploads into bounded, metadata-free WebP images. `src/main.ts` accepts API requests over mutual TLS. Each decoder job runs separately from API credentials and database access.                                                                          |
 | [plugin-runner](../apps/plugin-runner)           | Runs each plugin backend call the API asks for in its own workerd isolate. See [plugins.md](plugins.md).                                                                                                                                                                          |
+| [personas](../apps/personas)                     | Simulated members on staging only: one container per persona serves `/mcp` and `/health` for its Grok Bot and drives its own Chromium through unset's pages. Deployed as four `personas-<id>` services (`deploy/services/personas`).                                              |
 | [indexer](../apps/indexer)                       | `src/main.ts` consumes Tap events and writes the public-record AppView projection in Postgres. The API reads that projection; the indexer serves no requests. The member’s Personal Data Server (PDS) remains authoritative.                                                      |
 
 The following runtime view labels requests, asset delivery and event delivery. The browser contacts both web and the separate chat origin. Infrastructure services are dependencies, not additional `apps/` folders.
@@ -50,7 +51,7 @@ flowchart LR
 
 The main app’s operations use the web-to-API boundary. Chat has its own origin, browser devices and sessions. The API signs chat tickets and coordinates account operations; the chat page runs end-to-end encryption in the browser. Its Matrix client accepts messages and shares keys only with cross-signed devices.
 
-**API** (`apps/api`) is Elysia 2.0.0-rc.6. `src/main.ts` builds each dependency once and hands it to the routes. Sign-in is a Better Auth session plus an AT Protocol OAuth grant. Better Auth stores that session in Postgres through Drizzle on its own `pg` pool. Product queries use Drizzle on Bun's SQL client. Who may do what goes through `may()` in `packages/authz`. Record shapes are the schemas in `packages/lex`, and `lex` generates the types.
+**API** (`apps/api`) is Elysia 2.0.0-rc.6. `src/main.ts` builds each dependency once and hands it to the routes. Sign-in is a Better Auth session plus an AT Protocol OAuth grant. Better Auth stores that session in Postgres through Drizzle on its own `pg` pool. Product queries use Drizzle on Bun's SQL client. Who may do what goes through `may()` in `packages/authz`. Record shapes are the schemas in `packages/lexicons`, and `lex` generates the types.
 
 ## Where shared code belongs
 
@@ -60,7 +61,7 @@ The [workspace manifests](../package.json) and [stack guide](stack.md) record de
 | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `packages/authz`                                  | OpenFGA model and the `may()` authorization boundary                                                     |
 | `packages/db`                                     | Shared Drizzle schemas and database helpers; API owns migrations                                         |
-| `packages/lex`                                    | `sh.unset.*` lexicons and generated validation/types, published to the workspace as `@unset-sh/lexicons` |
+| `packages/lexicons`                               | `sh.unset.*` lexicons and generated validation/types, published to the workspace as `@unset-sh/lexicons` |
 | `packages/chat-envelope`, `packages/seal`         | Signed service envelopes; stored secrets bound to their row and column                                   |
 | `packages/brand`, `packages/ui`                   | Visual assets and tokens; shared shadcn-svelte components                                                |
 | `packages/avatar`, `packages/rendering`           | Deterministic avatars; images and embeds rendered from supplied data                                     |
@@ -90,7 +91,7 @@ A new feature adds the same folders, named for the concept:
 4. The route in `apps/api/src/modules/<feature>/`.
 5. The rule in `apps/api/src/domains/<feature>/`.
 6. A new outside system only if one is needed, as `apps/api/src/adapters/<system>/`.
-7. A new record shape in `lexicons/sh/unset/<name>.json`, then `bun run generate` in that package.
+7. A new record shape in `packages/lexicons/lexicons/sh/unset/<name>.json`, then `bun run generate` in that package.
 
 `src/main.ts` is where the server constructs the domain and passes it into the module. A feature folder does not construct its own database or its own PDS client.
 

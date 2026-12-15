@@ -1,4 +1,5 @@
-// Typed configuration read once at boot (`bootOrExit`), the shared Postgres keys, the structured logger and the health probe.
+// Typed configuration read once at boot (`bootOrExit`), the shared Postgres keys, the structured logger, the health probe
+// and the capped body reader.
 export type { Declaration, LoadOptions, Problem, Reason } from "./load.ts";
 export { bootOrExit, ConfigError, declarations, describeConfig, exitOnConfigError, loadConfig } from "./load.ts";
 export type { Config, Field, Fields, Kind, Rule, Schema } from "./schema.ts";
@@ -47,3 +48,4 @@ export {
   probeAnswer,
   watchCertificate,
 } from "./probe.ts";
+export { BodyTooLargeError, type Message, readCapped, untilAbort } from "./read-capped.ts";

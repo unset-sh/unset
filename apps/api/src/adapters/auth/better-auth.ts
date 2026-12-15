@@ -76,6 +76,8 @@ export const chatResetKey = (sessionId: string) => `chat-reset-step-up:${session
 export const CHAT_RESET_S = 60;
 export const JWKS_ROTATION_S = 90 * 24 * 60 * 60;
 export const JWKS_GRACE_S = 30 * 24 * 60 * 60;
+/** A member's request to delete their account without a confirmation, holding when it was made (deletion-requests.ts). */
+export const deletionRequestKey = (userId: string) => `account-delete-request:${userId}`;
 /** The plugin's assertion route, which would sign in; here it only confirms the member already signed in. */
 const VERIFY_AUTHENTICATION = "/passkey/verify-authentication";
 
@@ -194,7 +196,7 @@ export function createAuth(options: AuthOptions) {
         },
       },
       session: {
-        create: { before: async (_session, ctx) => (ctx?.path === VERIFY_AUTHENTICATION ? false : undefined) },
+        create: { before: (_session, ctx) => Promise.resolve(ctx?.path === VERIFY_AUTHENTICATION ? false : undefined) },
       },
     },
     telemetry: { enabled: false },

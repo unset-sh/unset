@@ -34,7 +34,7 @@ export type KeyCopyStatus = {
 };
 
 /**
- * The member's encrypted copy of their chat keys (lexicons/sh/unset/chat/keyBackup.json) in their personal space, with
+ * The member's encrypted copy of their chat keys (packages/lexicons/lexicons/sh/unset/chat/keyBackup.json) in their personal space, with
  * their own grant: one record that names the file, replaced by each new copy. The file is ciphertext the chat page made
  * (apps/chat matrix/recovery.ts spaceCopy); nothing here can read it. `status` says whether the grant reaches the
  * space (a PDS without spaces, or a grant without them, does not), whether it may upload the file, and when the copy
@@ -105,7 +105,7 @@ export function createChatKeyCopies(pdsCall: PdsCall) {
           const parsed = parsedCopy(record.value);
           if (parsed === null) return null;
           const cid = blobCid(parsed.backup);
-          const path = `/xrpc/com.atproto.space.getBlob?${new URLSearchParams({ space, repo: did, cid })}`;
+          const path = `/xrpc/com.atproto.space.getBlob?${new URLSearchParams({ space, repo: did, cid }).toString()}`;
           const response = await agent.fetchHandler(path, { method: "GET", headers: { [KEY_COPY_READ]: "1" } });
           if (!response.ok) throw new Error("key copy file unreadable");
           const bytes = new Uint8Array(await response.arrayBuffer());

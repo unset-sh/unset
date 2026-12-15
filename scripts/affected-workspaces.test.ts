@@ -130,13 +130,13 @@ describe("this repository", () => {
       ["avatar", []],
       ["brand", []],
       ["card-grid", []],
-      ["chat", ["@unset-sh/brand", "@unset-sh/picture-metadata", "@unset-sh/ui"]],
+      ["chat", ["@unset-sh/brand", "@unset-sh/chat-door", "@unset-sh/picture-metadata", "@unset-sh/ui"]],
       ["chat-door", ["@unset-sh/chat-envelope", "@unset-sh/seal", "@unset-sh/server-kit"]],
       ["chat-envelope", []],
       ["db", []],
       ["image-worker", ["@unset-sh/picture-metadata", "@unset-sh/server-kit"]],
       ["indexer", ["@unset-sh/lexicons", "@unset-sh/server-kit"]],
-      ["lex", []],
+      ["lexicons", []],
       ["personas", ["@unset-sh/server-kit"]],
       ["picture-metadata", []],
       ["plugin-contract", ["@unset-sh/lexicons"]],
@@ -157,6 +157,7 @@ describe("this repository", () => {
           "@unset-sh/card-grid",
           "@unset-sh/lexicons",
           "@unset-sh/picture-metadata",
+          "@unset-sh/plugin-contract",
           "@unset-sh/server-kit",
           "@unset-sh/ui",
         ],
@@ -203,22 +204,22 @@ describe("this repository", () => {
       "card-grid",
       "web",
     ]);
-    expect(sorted(affectedIds(["packages/lex/src/index.ts"], workspaces))).toEqual([
+    expect(sorted(affectedIds(["packages/lexicons/src/index.ts"], workspaces))).toEqual([
       "api",
       "authz",
       "indexer",
-      "lex",
+      "lexicons",
       "plugin-contract",
       "plugin-hello",
       "plugin-runner",
       "plugin-sdk",
       "web",
     ]);
-    expect(sorted(affectedIds(["lexicons/sh/unset/card.json"], workspaces))).toEqual([
+    expect(sorted(affectedIds(["packages/lexicons/lexicons/sh/unset/card.json"], workspaces))).toEqual([
       "api",
       "authz",
       "indexer",
-      "lex",
+      "lexicons",
       "plugin-contract",
       "plugin-hello",
       "plugin-runner",
@@ -236,11 +237,13 @@ describe("this repository", () => {
     ]);
     expect(sorted(affectedIds(["apps/web/src/app.css"], workspaces))).toEqual(["web"]);
     expect(sorted(affectedIds(["README.md", "scripts/affected-workspaces.ts"], workspaces))).toEqual([]);
-    expect(sorted(affectedIds(["packages/rendering/src/render.ts", "packages/lex/src/index.ts"], workspaces))).toEqual([
+    expect(
+      sorted(affectedIds(["packages/rendering/src/render.ts", "packages/lexicons/src/index.ts"], workspaces)),
+    ).toEqual([
       "api",
       "authz",
       "indexer",
-      "lex",
+      "lexicons",
       "plugin-contract",
       "plugin-hello",
       "plugin-runner",
@@ -251,8 +254,8 @@ describe("this repository", () => {
   });
 
   test("a path another workspace reads by file path rechecks that workspace too", () => {
-    const migration = "apps/api/src/adapters/postgres/migrations/0001/migration.sql";
-    expect(sorted(affectedIds([migration], workspaces))).toEqual(["api", "chat", "chat-door", "indexer", "web"]);
+    const migration = "packages/db/migrations/0001/migration.sql";
+    expect(sorted(affectedIds([migration], workspaces))).toEqual(["api", "chat", "chat-door", "db", "indexer", "web"]);
     expect(sorted(affectedIds(["apps/plugin-runner/src/main.ts"], workspaces))).toEqual([
       "api",
       "plugin-runner",
@@ -433,6 +436,23 @@ function jobBlock(yml: string, id: string): string {
   return next < 0 ? rest : rest.slice(0, next + 1);
 }
 
+describe("agents.yml", () => {
+  test("runs the agent checks apart from ci.yml, only when agent files change, and never in the merge queue", () => {
+    const text = readFileSync(join(repo, ".github/workflows/agents.yml"), "utf8");
+    const workflow = Bun.YAML.parse(text) as {
+      on: Record<string, { paths: string[] }>;
+      permissions: object;
+      jobs: Record<string, { name: string; with: { command: string } }>;
+    };
+    expect(Object.keys(workflow.on).sort()).toEqual(["pull_request", "push"]);
+    expect(workflow.on.push?.paths).toEqual(workflow.on.pull_request?.paths);
+    expect(workflow.on.pull_request?.paths).toContain("scripts/agents/**");
+    expect(workflow.permissions).toEqual({});
+    expect(workflow.jobs.agents?.name).toBe("agents (advisory, not a required check)");
+    expect(workflow.jobs.agents?.with.command).toBe("bun run check:agents");
+  });
+});
+
 describe("ci.yml", () => {
   const yml = readFileSync(join(repo, ".github/workflows/ci.yml"), "utf8");
 
@@ -444,9 +464,10 @@ describe("ci.yml", () => {
     expect(jobBlock(yml, "ci")).toContain("bun scripts/affected-workspaces.ts --gate");
     expect(jobBlock(yml, "root")).toContain("bun fmt --check");
     expect(jobBlock(yml, "root")).toContain("bun scripts/audit-advisories.ts");
-    expect(jobBlock(yml, "root")).toContain("sync.mjs --check");
-    expect(jobBlock(yml, "root")).toContain("bun scripts/verify-agent-assets.ts");
-    expect(jobBlock(yml, "root")).toContain("export-clients.py --check");
+    for (const agentStep of ["sync.mjs --check", "verify-agent-assets.ts", "export-clients.py --check"]) {
+      expect(jobBlock(yml, "root")).not.toContain(agentStep);
+    }
+    expect(yml).not.toContain("check:agents");
     expect(jobBlock(yml, "scan")).toContain("sh scripts/scan/scan.sh");
     const workspaces = jobBlock(yml, "workspaces");
     expect(workspaces).toContain("if: needs.changes.outputs.any == 'true'");

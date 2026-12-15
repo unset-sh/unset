@@ -5,11 +5,12 @@
 // kept and the read fails as unavailable, because a corrected key ring would open it. Database errors are thrown; the
 // library surfaces them as a failed sign-in.
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { AppError } from "../../shared/errors/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { SealError, type Sealer } from "@unset-sh/seal";
 import { compile, createDb, type Db, oauthSession, oauthState } from "@unset-sh/db";
 import type { Pool } from "./pool.ts";
+import { StoreError } from "../../shared/store-error.ts";
+import { untilAbort } from "./until-abort.ts";
 import { sealedContext } from "./sealed-columns.ts";
 
 /**
@@ -23,38 +24,13 @@ export type SealedStore<V> = {
 };
 type Options = { readonly pool: Pool; readonly sealer: Sealer; readonly log: Logger };
 
-/**
- * The query's result, run only while `signal` (the caller's deadline) has not fired. A query is lazy until awaited, so
- * one past its deadline never takes a connection; one running when it fires is cancelled on the server. Either way
- * the caller gets http.deadline.
- */
-async function untilAbort<T>(query: PromiseLike<T> & { cancel(): unknown }, signal?: AbortSignal): Promise<T> {
-  if (signal === undefined) return await query;
-  if (signal.aborted) {
-    query.cancel();
-    throw new AppError("http.deadline");
-  }
-  // Bun's cancel() returns the rejecting query; an abort listener must not return that thenable to EventTarget.
-  const onAbort = () => {
-    query.cancel();
-  };
-  signal.addEventListener("abort", onAbort, { once: true });
-  try {
-    return await query;
-  } catch (error) {
-    throw signal.aborted ? new AppError("http.deadline", { cause: error }) : error;
-  } finally {
-    signal.removeEventListener("abort", onAbort);
-  }
-}
-
 /** How long an authorization may take, from the redirect to the callback. */
 const STATE_TTL_S = 600;
 
 /**
  * The value, or undefined when its seal is damaged or belongs to another row (`seal.format`, `seal.auth_failed`,
  * `seal.too_large`): the caller deletes that row. An unknown key id is a key ring that lacks a key, not a bad row, so
- * it throws `service.unavailable` and the row survives. Any other error is thrown as it is.
+ * it throws `store.unavailable` and the row survives. Any other error is thrown as it is.
  */
 function opened<V>(log: Logger, kind: "state" | "session", open: () => unknown): V | undefined {
   try {
@@ -63,7 +39,7 @@ function opened<V>(log: Logger, kind: "state" | "session", open: () => unknown):
     if (!(error instanceof SealError)) throw error;
     if (error.code === "seal.unknown_kid") {
       log.warn("oauth.unseal_key_missing", { kind });
-      throw new AppError("service.unavailable", { cause: error });
+      throw new StoreError("store.unavailable", { cause: error });
     }
     log.warn("oauth.unseal_failed", { kind });
     return undefined;

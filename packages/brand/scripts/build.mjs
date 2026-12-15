@@ -1,6 +1,6 @@
-import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { dirname, resolve, relative } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createResolver, checkContrast } from './lib/contract.mjs';
 
@@ -87,16 +87,9 @@ export async function generate() {
 export async function build({ check = false } = {}) {
   const outputs = await generate();
   if (check) {
-    for (const [path, expected] of outputs) {
-      let actual;
-      try { actual = await read(path); } catch { throw new Error(`Missing generated file: ${path}; run bun run build`); }
-      if (actual !== expected) throw new Error(`Generated drift: ${path}; run bun run build`);
-    }
-    const entries = await readdir(resolve(root, 'dist'), { recursive: true, withFileTypes: true });
-    for (const entry of entries.filter(entry => entry.isFile())) {
-      const path = relative(root, resolve(entry.parentPath, entry.name));
-      if (!outputs.has(path)) throw new Error(`Unexpected generated file: ${path}`);
-    }
+    // dist/ is built, never committed; source.json records each of its files by hash, so it is the one to compare.
+    const actual = await read('source.json').catch(() => undefined);
+    if (actual !== outputs.get('source.json')) throw new Error('Generated drift: source.json; run bun run build');
   } else {
     for (const [path, content] of outputs) {
       await mkdir(dirname(resolve(root, path)), { recursive: true });

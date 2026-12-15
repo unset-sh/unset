@@ -97,7 +97,7 @@ with [writing-for-agents](.agents/skills/writing-for-agents/SKILL.md).
 | [packages/card-grid](packages/card-grid/AGENTS.md)               | Card board columns and per-kind card size limits                      |
 | [packages/chat-envelope](packages/chat-envelope/AGENTS.md)       | Signed, single-use envelopes between the chat services                |
 | [packages/db](packages/db/AGENTS.md)                             | Shared Drizzle schema and database helpers                            |
-| [packages/lex](packages/lex/AGENTS.md)                           | `sh.unset.*` schemas and generated AT Protocol code                   |
+| [packages/lexicons](packages/lexicons/AGENTS.md)                 | `sh.unset.*` schemas and generated AT Protocol code                   |
 | [packages/picture-metadata](packages/picture-metadata/AGENTS.md) | Stripping a picture's metadata on the device before upload            |
 | [packages/plugin-contract](packages/plugin-contract/AGENTS.md)   | Core operations a plugin may call, and the manifest Core reads        |
 | [packages/plugin-sdk](packages/plugin-sdk/AGENTS.md)             | What a plugin's backend is given, and how a run ends                  |
@@ -148,7 +148,7 @@ profiles and Context7 rules are in [.agents/tools/README.md](.agents/tools/READM
   knip and the scope table above), as `packages/server-kit` does for the config loader and logger.
 - API domains own product rules; modules validate requests and call ports; adapters own framework,
   database and vendor integrations; the composition root wires known dependencies. Add abstractions for
-  present responsibilities. Keep vendor types/errors inside their owning adapter and maintain the
+  present responsibilities. Only adapters import outside libraries (the HTTP framework in its controllers excepted); keep vendor types/errors inside their owning adapter and maintain the
   dependency-cruiser boundary when adding one. This layering holds at the API and vendor boundaries; inside a
   module, plain functions and the platform's own types are enough.
 - Web routes decode requests and present results. Only the web backend adapter calls API, consuming its
@@ -204,12 +204,12 @@ hour cutoff (`uv --exclude-newer`, or `bun install --minimum-release-age=259200`
 ## Complete and verify the change
 
 Use each affected folder's completion checks. Root `bun run check` covers format, lint, boundaries, unused files, exports and dependencies (Knip, `knip.jsonc`; `bun run unused`),
-dependency advisories, workspace checks, tests, organisation-kit integrity, recorded agent-asset hashes and MCP client export drift. Format with
+dependency advisories, workspace checks and tests. `bun run check:agents` covers organisation-kit integrity, recorded agent-asset
+hashes, MCP client export drift and the tests in `scripts/agents/`; CI runs it in its own advisory workflow, `.github/workflows/agents.yml`, when agent files change. Format with
 `bun run format`; a script named `fmt` would shadow Bun's command. Brand retains its own formatting/check
 ownership.
 
-Use disposable integration services from root `compose.yaml`; `deploy/environments/local` is a different
-stack. Verify targets and volume ownership, isolate fixtures and never delete volumes to fix tests.
+Use disposable integration services from root `compose.yaml`. Verify targets and volume ownership, isolate fixtures and never delete volumes to fix tests.
 Unavailable services must fail or be reported, not silently skip.
 
 Verify affected generated contracts/provenance, review the final diff and update human documentation when

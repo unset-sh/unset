@@ -57,6 +57,16 @@ module.exports = {
       },
     })),
     {
+      name: "api-type-only",
+      severity: "error",
+      comment: "Web takes only the API's published App type for Eden; no API code runs in web (decision 0002).",
+      from: { path: "^(src|scripts)/" },
+      to: {
+        path: "(^|/)node_modules/@unset-sh/api/|(^|/)\\.\\./api/",
+        dependencyTypesNot: ["type-only"],
+      },
+    },
+    {
       name: "bun-home",
       severity: "error",
       comment: `Bun's own modules are imported only from ${BUN_HOME}.`,
@@ -69,8 +79,9 @@ module.exports = {
     doNotFollow: { path: "node_modules" },
     tsPreCompilationDeps: true,
     tsConfig: { fileName: "tsconfig.json" },
-    // Imports these rules must refuse; scripts/boundaries.test.ts cruises them on their own.
-    exclude: { path: "(\\.svelte-kit|/build/|^build/|^scripts/boundary-fixtures/)" },
+    // Imports these rules must refuse (scripts/boundaries.test.ts cruises them on their own), and the lexicons'
+    // generated declarations, whose `.ts` specifiers dependency-cruiser cannot resolve.
+    exclude: { path: "(\\.svelte-kit|/build/|^build/|^scripts/boundary-fixtures/|/packages/lexicons/types/)" },
     enhancedResolveOptions: { exportsFields: ["exports"], conditionNames: ["import", "types", "default"] },
   },
 };

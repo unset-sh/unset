@@ -1,5 +1,6 @@
 import { createPublicKey, verify, type JsonWebKeyInput } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { symmetricDecrypt } from "better-auth/crypto";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { Secret } from "@unset-sh/server-kit";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { createLogger } from "../../shared/log/index.ts";
@@ -28,6 +29,10 @@ beforeAll(async () => {
     connectTimeoutS: 5,
     log,
   });
+});
+
+beforeEach(async () => {
+  await postgres.empty(name);
 });
 
 afterAll(async () => {
@@ -124,5 +129,23 @@ describe("JWKS rotation", () => {
     const kids = (await served(instance)).keys.map((key) => key.kid);
     expect(kids).toContain(kidOf(fresh));
     expect(kids).not.toContain(kidOf(old));
+  });
+
+  test("the stored private key is encrypted under the Better Auth secret, not plain text", async () => {
+    await sign(auth());
+    const stored = await postgres.sql(name, `SELECT "privateKey" FROM auth.jwks ORDER BY "createdAt" LIMIT 1`);
+    const parsed = (() => {
+      try {
+        return JSON.parse(stored) as unknown;
+      } catch {
+        return undefined;
+      }
+    })();
+    const plain = JSON.parse(await symmetricDecrypt({ key: "s".repeat(48), data: String(parsed) })) as { d: string };
+
+    expect(typeof parsed).toBe("string");
+    expect(typeof plain.d).toBe("string");
+    expect(stored.includes(plain.d)).toBe(false);
+    expect(stored.includes('"d"')).toBe(false);
   });
 });

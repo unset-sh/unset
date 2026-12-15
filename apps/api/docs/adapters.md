@@ -9,6 +9,13 @@ params:
 The adapters in `src/adapters/` wrap every SDK and outside service. Each file keeps a short header saying what it is
 for; this page holds the longer explanations behind four of them, and the rule every queue between services follows.
 
+Only adapters import outside libraries. Routes (`src/modules/`), product rules (`src/domains/`) and the HTTP shell
+(`src/server/`) reach a library through a port an adapter implements, so the library can be swapped in one place. The
+HTTP framework is the one exception: Elysia and its plugins stay in the controllers, schemas and server files the
+`sdk-home:elysia` rule names. Test tools such as fast-check stay in tests. `bun run boundaries` enforces both with the
+`outside-libraries-in-adapters` rule. A port lives with the code that calls it, in a module's `contracts.ts`: the
+mail adapter, for one, implements `SendMail` from `modules/confirmation/contracts.ts`.
+
 ## Egress guard (`adapters/egress`)
 
 Every outbound request that a caller can influence names a policy. The guard resolves the host once, vets every
@@ -37,7 +44,8 @@ So a sign-in (`during`) and a last-browser sign-out (`exclusive`) each hold the 
 library takes around every token read, from first use until the scope ends. Inside a scope, the library's lock calls
 for that account reuse what the scope holds, so one scope uses one lock and one lock-pool client however often the
 library asks (a second client from the same bounded pool could wait on itself). A delete inside a sign-in waits for the
-scope to end and is dropped when a store follows it, so the old set is replaced in place.
+scope to end and is dropped when a store follows it, so the old set is replaced in place. An `exclusive` scope deletes at
+once, and its lock stays held until its work ends rather than lapsing with the lock's usual idle timeout.
 
 ## Founding a community (`adapters/atproto/group-host/provision.ts`)
 

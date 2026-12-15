@@ -42,7 +42,7 @@ type Setup = {
 };
 
 function app(setup: Setup = {}) {
-  const rows = setup.rows ?? new Map();
+  const rows = setup.rows ?? new Map<Did, Discoverability>();
   const discoverability = createDiscoverability({
     store: memoryStore(rows),
     pageVisibility: async (did) => {

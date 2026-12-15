@@ -150,34 +150,36 @@ export function createLocalRuns(now: () => number = Date.now): {
   const running = new Map<Did, number>();
   return {
     tokens: {
-      async issue(grant) {
+      issue(grant) {
         const token = newRunToken();
         grants.set(token, { ...grant, calls: 0 });
-        return token;
+        return Promise.resolve(token);
       },
-      async spend(token) {
+      spend(token) {
         const grant = grants.get(token);
-        if (grant === undefined) return null;
+        if (grant === undefined) return Promise.resolve(null);
         grant.calls += 1;
-        if (grant.expires > now() && grant.calls <= MAX_CALLS) return grant;
+        if (grant.expires > now() && grant.calls <= MAX_CALLS) return Promise.resolve(grant);
         grants.delete(token);
-        return null;
+        return Promise.resolve(null);
       },
-      async revoke(token) {
+      revoke(token) {
         grants.delete(token);
+        return Promise.resolve();
       },
     },
     slots: {
-      async take(member) {
+      take(member) {
         const mine = running.get(member) ?? 0;
-        if (mine >= MAX_RUNS_PER_MEMBER) return false;
+        if (mine >= MAX_RUNS_PER_MEMBER) return Promise.resolve(false);
         running.set(member, mine + 1);
-        return true;
+        return Promise.resolve(true);
       },
-      async give(member) {
+      give(member) {
         const left = (running.get(member) ?? 1) - 1;
         if (left <= 0) running.delete(member);
         else running.set(member, left);
+        return Promise.resolve();
       },
     },
   };
@@ -467,11 +469,15 @@ export type PluginPorts = {
   readonly data?: PluginData;
   /** Keeps one member's values of one plugin to one writer at a time; this process's own queue when absent. */
   readonly serialize?: Serialize;
+  /** Keeps one member's installs and removals of one plugin to one at a time; a removal takes `serialize` inside it. */
+  readonly serializeInstall?: Serialize;
   /** Shared with the plugin worker when Valkey is configured; this process's own otherwise. */
   readonly runs?: { readonly tokens: RunTokens; readonly slots: RunSlots };
   readonly now?: () => number;
   /** Where a failure answered as `unavailable` is logged, by its kind only. */
   readonly log?: { readonly logError: (error: unknown) => void };
+  /** Told when a failed install could not put the earlier record back. */
+  readonly onRollbackFailed?: () => void;
 };
 
 export type { OperationResult, RunOutcome };
@@ -488,7 +494,10 @@ export const MAX_RUNS_PER_MEMBER = LIMITS.runsAtOnce;
 export function createPlugins(ports: PluginPorts) {
   const now = ports.now ?? Date.now;
   const { tokens, slots } = ports.runs ?? createLocalRuns(now);
-  const data = ports.data === undefined ? undefined : serialized(ports.data, ports.serialize ?? localQueue());
+  const serialize = ports.serialize ?? localQueue();
+  const data = ports.data === undefined ? undefined : serialized(ports.data, serialize);
+  const serializeInstall = ports.serializeInstall ?? localQueue();
+  const oneChange = <T>(did: Did, name: string, work: () => Promise<T>) => serializeInstall(`${did}/${name}`, work);
   const answer = broker(tokens, ports.authorizer, ports.store, ports.core, data, ports.blockedBy, ports.log);
   const entry = async (name: string) => (await ports.catalog.list()).find((e) => e.manifest.name === name);
   const installed = async (did: Did, name: string) => {
@@ -540,7 +549,9 @@ export function createPlugins(ports: PluginPorts) {
 
     /**
      * Installs or changes the plugin with exactly these grants. The record is written first, so a failed projection
-     * write never grants more than chosen.
+     * write never grants more than chosen; the earlier record is then put back, so the sign-in sync never projects
+     * an install the member was told had failed. Installs and removals of one plugin for one member run one at a time,
+     * so a rollback never undoes another tab's change.
      */
     async install(
       did: Did,
@@ -552,13 +563,22 @@ export function createPlugins(ports: PluginPorts) {
       if (!operations.every((op) => found.manifest.operations.includes(op)))
         return { ok: false, reason: "not_requested" };
       const state = { enabled: true, operations: [...new Set(operations)] };
-      await ports.store.save(did, name, state);
-      try {
-        await ports.projection.project(did, name, state);
-      } catch {
-        return { ok: false, reason: "unavailable" };
-      }
-      return { ok: true };
+      return oneChange(did, name, async () => {
+        const previous = await ports.store.get(did, name);
+        await ports.store.save(did, name, state);
+        try {
+          await ports.projection.project(did, name, state);
+          return { ok: true } as const;
+        } catch {
+          try {
+            await (previous === null ? ports.store.remove(did, name) : ports.store.save(did, name, previous));
+            await ports.projection.project(did, name, previous);
+          } catch {
+            ports.onRollbackFailed?.();
+          }
+          return { ok: false, reason: "unavailable" } as const;
+        }
+      });
     },
 
     /**
@@ -567,25 +587,27 @@ export function createPlugins(ports: PluginPorts) {
      * again finishes the job.
      */
     async remove(did: Did, name: string): Promise<"removed" | "authorization_unavailable" | "data_unavailable"> {
-      try {
-        await ports.projection.project(did, name, null);
-      } catch {
-        return "authorization_unavailable";
-      }
-      if (data !== undefined) {
+      return oneChange(did, name, async () => {
         try {
-          await data.clear(did, name);
+          await ports.projection.project(did, name, null);
+        } catch {
+          return "authorization_unavailable";
+        }
+        if (data !== undefined) {
+          try {
+            await data.clear(did, name);
+          } catch {
+            return "data_unavailable";
+          }
+        }
+        try {
+          await ports.core.clearBookmarkPlaces(did, name);
         } catch {
           return "data_unavailable";
         }
-      }
-      try {
-        await ports.core.clearBookmarkPlaces(did, name);
-      } catch {
-        return "data_unavailable";
-      }
-      await ports.store.remove(did, name);
-      return "removed";
+        await ports.store.remove(did, name);
+        return "removed";
+      });
     },
 
     /**

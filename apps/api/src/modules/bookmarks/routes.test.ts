@@ -174,16 +174,16 @@ describe("bookmark routes", () => {
     const listed = (await (await api.handle(call("GET", "/me/bookmarks"))).json()) as { data: unknown[] };
     expect(listed.data).toEqual([
       {
-        key: expect.any(String),
+        key: expect.any(String) as string,
         kind: "place",
-        createdAt: expect.any(String),
+        createdAt: expect.any(String) as string,
         place: { plugin: { name: "gone", title: "gone" }, href: "list?id=7" },
         via: { name: "gone", title: "gone" },
       },
       {
-        key: expect.any(String),
+        key: expect.any(String) as string,
         kind: "record",
-        createdAt: expect.any(String),
+        createdAt: expect.any(String) as string,
         subject: post,
         did: BEA,
         rkey: "3l",
