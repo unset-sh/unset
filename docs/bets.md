@@ -22,7 +22,7 @@ Five foundational choices would be costly to reverse. For each one, this page re
 - **Decision:** direct messages run on our own Synapse (`apps/chat-server-policy`) behind the chat door on a separate origin. Keys are held on the device, and one passkey unlocks chat (decision 19).
 - **Assumes:** non-technical members can get through key setup and recovery, and one Synapse with its policy module is enough for the first communities.
 - **Would break it:** members losing their history because they lose keys, a first direct message failing for a new recipient, or a Synapse or Matrix SDK upgrade breaking the policy module.
-- **How we notice:** support reports, the chat browser test (`apps/web/e2e/chat.spec.ts`), and the policy module's tests on each Synapse bump.
+- **How we notice:** support reports, the chat browser test (`apps/web/e2e/chat.e2e.ts`), and the policy module's tests on each Synapse bump.
 - **Way back:** chat is isolated on its own origin, database schema and services, so it can be changed or removed without touching profiles. The encrypted key copy lives in the member's private space, not with us.
 
 ## 3. Release-candidate framework versions

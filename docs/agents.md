@@ -67,6 +67,8 @@ Signing out does not disconnect agents: an agent's access is meant to outlive a 
 
 ## Known limits
 
+- Agent sessions become their own kind, apart from browser sessions; the rules any mechanism meets are in
+  [decision 0003](decisions/0003-agent-sessions-are-their-own-kind.md).
 - An access token lasts an hour (the oauth-provider default). A disconnect stops it at once.
 - The `agents` rate limit in web counts per address. Hosted MCP clients that share an address share its bucket.
 - The lane answers no CORS preflight, so an agent that runs in a browser cannot connect yet.

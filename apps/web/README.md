@@ -32,6 +32,24 @@ Shared modules are imported as `#lib`. Tailwind 4 comes from `@unset-sh/brand`'s
 The production entry is `server.ts`: adapter-node's handler, with this process owning listen, headers and the
 request log. Settings and the request path are in [docs/site/running.md](docs/site/running.md).
 
+Source layout and rules:
+
+- Use `#lib/...` imports with extensions, never `$lib`. Route types use `./$types`. Do not add `svelte.config.js`.
+- Browser-safe code stays in `src/lib/`; server-only work in `src/lib/server/`.
+- A feature's framework-free logic and its tests live in `src/lib/<feature>/` (`card-board/`, `image-library/`,
+  `shell/`). Its Svelte components live in `src/lib/components/<feature>/`, with helpers only those components use
+  beside them. The pinned shadcn-svelte copies and the icon live in [packages/ui](../../packages/ui/AGENTS.md)
+  (`@unset-sh/ui/components/...`); app components that compose them sit in `src/lib/components/`.
+- The copies in `packages/ui/src/lib/components/ui/` are recorded in its `source.json` with import rewrites from
+  `packages/ui/components.json`. Brand is to be reworked around the official shadcn-svelte workflow; update component
+  sources, provenance and checks together as that migration reaches web. The existing copy pipeline is current
+  implementation context, not a permanent block on the selected workflow.
+- A load that failed never draws as empty: its loader returns `null`, not `[]`, and the page shows
+  `lib/components/load-problem/load-problem.svelte` (what couldn't load, nothing was changed, Try again).
+- Preserve the checked `/sharing/unset.png` copy of the default sharing card. Avoid token forks, runtime asset CDNs and
+  another behaviour library.
+- Which skills and tools fit each kind of web change: [docs/skills-and-tools.md](docs/skills-and-tools.md).
+
 ## Working here
 
 From the repository root, `bun install`. Then, in this folder:
@@ -42,6 +60,10 @@ bun run test    # Vitest under Bun (the root's bun test skips apps/web)
 bun run dev     # Vite's dev server
 bun run start   # bun server.ts, after bun run build
 ```
+
+`bun run e2e` runs Playwright (`e2e/`) against `deploy/environments/chatbrowser` after its `up.sh`; see
+[Testing](../../docs/testing.md#web-end-to-end-projects). Gate tests need the build. Valkey tests need their disposable
+service and fail rather than skip without it.
 
 `typescript` in this package stays on 6.0.3 because SvelteKit loads that compiler API. The checker is TypeScript 7.
 

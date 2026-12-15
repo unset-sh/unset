@@ -4,7 +4,8 @@ Apply the [root instructions](../../AGENTS.md). This package owns the contract b
 the types a backend is given (`index.ts`), and `testing.ts`, the fake Core plugin tests and the runner's
 `src/dev.ts` use, which answers as the API's plugins domain does. The API's
 plugins domain and the plugin runner take `OperationResult` and `RunOutcome` from here, so the shapes live once. It is
-MIT, like the contract, so plugin authors may license their plugins as they choose.
+MIT, like the contract, so plugin authors may license their plugins as they choose. `cli.ts` is its `unset-plugin` bin
+(`validate <folder>`, which runs the contract's `checkPlugin`).
 
 ## Local rules
 

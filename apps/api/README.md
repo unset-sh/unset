@@ -50,6 +50,24 @@ while the JSON endpoint does not. One documented correction remains in `src/serv
 version labels object responses as JSON, so we relabel problem schemas as `application/problem+json` to match
 the API. Route coverage, response schemas and content types are checked against the live JSON endpoint.
 
+Module layout and boundaries:
+
+- `src/modules/<feature>/` holds `index.ts` (controller), `model.ts` (HTTP validation schemas), `service.ts`
+  (framework-free operations, when needed) and `contracts.ts` (literal values, limits and what other modules may use).
+  Chat and notifications have `service.ts` implementations; notifications keeps its contracts beside its operations.
+- Product rules live in `src/domains/`. SDKs live in `src/adapters/`, the only folder that imports outside libraries
+  (Elysia in controllers and server files excepted). `src/main.ts` wires dependencies.
+- One module reaches another only through that module's `contracts.ts` (`bun run boundaries` refuses anything else).
+  HTTP schemas two modules share live in `src/server/`. An adapter reaches a module only through its `contracts.ts`,
+  and `src/server/` reaches adapters only from the shared runtime pieces the boundaries rule `server-imports` names.
+- A domain does no I/O: `ast-grep` (`scripts/scan`) refuses `fetch` and Bun's file, process, network and database calls
+  there. Pure built-ins (`Bun.sleep`, `CryptoHasher`, `markdown`) stay allowed.
+- Each group `.use()`s the `authz` plugin (`src/server/authz.ts`), and every route declares one of its macros:
+  `public: true`, `caller: true` (a session) or `authz: { resource, action }` (a session the authorizer allows). The
+  handler then receives `session`. The plugin worker's routes use `workerAuthz`'s `worker: true` (its session token, no
+  member).
+- Which skills and tools fit each kind of API change: [docs/skills-and-tools.md](docs/skills-and-tools.md).
+
 ## Working here
 
 From the repository root, `bun install`. Then, in this folder:

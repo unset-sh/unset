@@ -98,3 +98,93 @@ API's over mutual TLS outside dev and test, each call capped at 5 s. No token, l
 
 Per-browser limits count in memory. Web's limiter (`apps/web` http/limits) keeps its shared buckets in Valkey, which the
 door does not have.
+
+## Ticket, gates and envelopes (moved from AGENTS.md)
+
+A ticket is the API's (kid `api`, audience `chat-door`). The door checks it, compares its `state` with the one-time
+value cookie, and records its jti before anything acts. It then forwards that same ticket to Synapse's `/login`
+(`org.unset.door`, `session: "login"`, which keeps a door envelope out of every UIA) inside its own envelope (kid `door`,
+audience `chat-server`, exactly `ticket`), with the device id it chose. Synapse checks both, burns the ticket again and
+takes the member from it. The door also signs the `contact`, `name` and `end_device` asks for the API, naming the row's
+member and the ticket's `sessionRef`, which the API checks is one of that member's live unset.sh sessions for the
+lookups.
+
+A ticket's `gate` says what the API checked. `passkey` is the unset.sh step-up. `door` is only the session, for a member
+with an unset.cc chat passkey: the redeem then needs an assertion of one of their passkeys (`src/domain/passkey.ts`,
+challenge bound to the ticket's jti, `@simplewebauthn/server`) before the jti is burnt, and releases that passkey's
+wrapped recovery key, which only its PRF output in the page opens.
+
+Passkey routes:
+
+- A sign-in draws the 15-minute challenge `POST /passkeys` adds one with. `/passkeys/forget` needs it live too and does
+  not take it. The API hears `passkeys yes` after one is kept and `no` before a forget.
+- The member's unset.sh passkey unlocks too (rp `web`). The page asks for it through Related Origin Requests with their
+  PRF salt (`door.prf_salt`), which `/sign-in/passkeys` gives only to the hop's browser and `/passkeys/salt` gives within
+  the challenge. `/passkeys/link` keeps its wrapped key. The API's `verify_passkey` ask checks each of its assertions
+  against Better Auth's passkey.
+- A new recovery key retires the member's passkeys (`door.retired_passkey`) instead of deleting them. `/passkeys/retired`
+  draws its own five-minute challenge for them, and `/passkeys/retired/open` gives a verified one's old wrapped keys back.
+
+## Setup and reset envelopes
+
+- Setup's claim lasts two minutes, renewed every 30 s by the open page, given back by its `pagehide` keepalive fetch,
+  and taken over by `takeOver: true`. `/setup/release` with `saved: true` follows a written vault, so the API then hears
+  `setup key_saved`. `/setup/interrupted` tells it `needs_attention`. The API adds a chat passkey to a saved key to answer
+  `ready`. The door keeps no setup state beyond the claim.
+- A redeem's `reset` is a second ticket of the same hop and member, gated `reset` (an unset.sh assertion made for this
+  hop), burnt like a sign-in's. It comes back as `resetEnvelope` for "Start setup again"'s cross-signing reset
+  (`resetAuth`, Synapse's `org.unset.reset`), only in a tab and only while the account's key backup and default secret
+  storage key both answer 404 to the token the redeem just minted.
+- A hop's `force-reset` ("Lost your passkey and recovery key?") asks unset.sh for the API's erase-key ticket instead. The
+  redeem's `forceReset` brings it back and the door answers `forceResetEnvelope`, its envelope around it, only for the
+  member a step-up ticket (gate `passkey`) just signed in, never in the box. The door holds no erase key: Synapse's
+  `org.unset.force_reset` checks both.
+- `POST /vault/archive` has Synapse's module append the member's current vault to their archive (the door's
+  `archive_vault` envelope).
+
+## Devices and pages
+
+- A device id is drawn here (16 of `A-Z0-9`) and never given to another row. A browser's next sign-in for the same member
+  reuses it, so its keys and store survive a session's end (`session_lifetime`, 24 hours).
+- The page is served at `/`, at `/dm/<did>` (a Message link) and at `/setup` (onboarding's setup tab), with `WEB_ORIGIN`
+  written into its `unset-web-origin` meta at start, the one origin the box talks to.
+- `/block` and `/report` ask the API to block or report a chat partner as the row's member (`block` and `report`
+  envelopes naming the partner's localpart; a report's reason and the text the page decrypted ride beside it).
+- `/space-copy/status`, `/space-copy` and `/space-copy/read` carry the member's encrypted key copy between the page and
+  the API's `space_copy` envelopes (`op`: status, save, read), which keep it in the member's own atproto space. The file
+  is ciphertext only the recovery key opens, at most 5 MiB in base64url. `/space-copy` names its device in the query
+  (`?deviceId=`), so its origin, cookie, device row, member limits and declared length are all checked in `onRequest`,
+  before its body is read. A refused one is never read. Every other POST body is held to 8 KiB before it is read, and a
+  chunked one is refused (411).
+
+## Request limits per route
+
+Every POST that acts for a browser is limited per browser in memory, before its device is looked up:
+
+| Routes                                                                         | Limit                                         |
+| ------------------------------------------------------------------------------ | --------------------------------------------- |
+| `/chat-id` and `/chat-name`                                                    | 120 a minute together                         |
+| `/block` and `/report`                                                         | 10 together, then 20 per member over browsers |
+| `/sign-in/redeem`                                                              | 10                                            |
+| The device's own calls (log out, setup, vault archive, pushkey, `/space-copy`) | 30 together                                   |
+| `/space-copy`                                                                  | also 3 a minute and 10 an hour per member     |
+| `/space-copy/read`                                                             | 10 an hour per member                         |
+
+Past a limit the answer is 429 `rate_limited`.
+
+## Count-listener routes
+
+On the count listener only, at `COUNT_HOST`, which Synapse's pusher whitelist names (10.250.38.19 on network `chat`):
+`POST /_matrix/push/v1/notify`, and the API's `POST /count`, `POST /sessions/end`, `POST /accounts/erase`,
+`POST /accounts/passkeys`, `POST /accounts/passkeys/forget` and `POST /accounts/passkeys/forget-retired`.
+
+| Route                               | Envelope (kid `api`, audience `chat-door`) | Exact fields             | Burns jti | Effect                                                                                            |
+| ----------------------------------- | ------------------------------------------ | ------------------------ | --------- | ------------------------------------------------------------------------------------------------- |
+| `/count`                            | `count`                                    | `cmd`, `did`             | no        | Read-only; see `src/count.ts`                                                                     |
+| `/sessions/end`                     | `end_sessions`                             | `cmd`, `sessionRef`      | yes       | Ends every row that unset.sh session signed in as, as Log out does                                |
+| `/accounts/erase`                   | `erase`                                    | `cmd`, `localpart`       | yes       | Deletes every browser row, lock key, setup claim, pushkey and passkey                             |
+| `/accounts/passkeys`                | `passkeys`                                 | `cmd`, `localpart`       | no        | Lists the member's chat passkeys for Security settings                                            |
+| `/accounts/passkeys/forget`         | `forget_passkey`                           | `cmd`, `localpart`, `id` | yes       | Deletes that passkey and wrapped key if the member's (404 otherwise); answers how many are `left` |
+| `/accounts/passkeys/forget-retired` | `forget_retired`                           | `cmd`, `localpart`       | yes       | Deletes the member's retired passkeys with their message history                                  |
+
+The API checks the unset.sh step-up before the passkey calls.
