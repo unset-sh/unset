@@ -1,5 +1,5 @@
 <script lang="ts">
-  import OfficialBadge from "#lib/components/profile/official-badge.svelte";
+  import OfficialBadge from "#lib/profile/official-badge.svelte";
   import { settingsTitle } from "#lib/shell/settings.ts";
   // Settings › Blocked and muted: the accounts the member blocked or muted, each with a plain form to lift it, so it
   // works with no script. Only the member sees these lists.

@@ -3,8 +3,8 @@
 // outcome into an HTTP answer.
 import type { Did } from "../../domains/identity/index.ts";
 
-export type { Visibility } from "../../domains/profile/visibility.ts";
-import type { Visibility } from "../../domains/profile/visibility.ts";
+export type { Visibility } from "../../domains/page/visibility.ts";
+import type { Visibility } from "../../domains/page/visibility.ts";
 type ReadFailure = "session_ended" | "scope_missing" | "pds_unreachable" | "failed";
 type WriteFailure = ReadFailure | "conflict" | "authorization_unavailable";
 

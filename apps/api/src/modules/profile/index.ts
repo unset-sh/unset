@@ -1,12 +1,12 @@
 import { audienceIncludes } from "@unset-sh/authz/visibility";
-import { presentCards, uniqueCards } from "../../domains/profile/public-page.ts";
+import { presentCards, uniqueCards } from "../../domains/page/public-page.ts";
 // The caller's own profile: read it, and edit its display name and description. Each route asks the authorizer before it acts.
 // Anyone's public profile record, which needs no session and no decision.
 import { Elysia } from "elysia";
 import { authz } from "../../server/authz.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
-import { cardVisibility } from "../../domains/profile/visibility.ts";
+import { cardVisibility } from "../../domains/page/visibility.ts";
 import { DISCOVERABILITY_OFF, searchPresence } from "../../domains/profile/discoverability.ts";
 import type { DiscoverabilityPort } from "../discoverability/contracts.ts";
 import { createVisibleCards } from "./visible-cards.ts";

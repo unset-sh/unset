@@ -7,9 +7,9 @@ import { expect, test } from "vitest";
 
 const ROOT = join(import.meta.dirname, "../../../..");
 const OPENER_STAYS = new Set([
-  "src/lib/components/shell/shortcuts-dialog.svelte",
-  "src/lib/components/image-library/library-picker.svelte",
-  "src/lib/components/image-library/picture-viewer.svelte",
+  "src/lib/shell/shortcuts-dialog.svelte",
+  "src/lib/image-library/library-picker.svelte",
+  "src/lib/image-library/picture-viewer.svelte",
 ]);
 
 const svelteFiles = (dir: string): string[] =>

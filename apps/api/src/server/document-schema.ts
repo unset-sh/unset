@@ -1,9 +1,9 @@
 // The owner's cards as an editor reads and saves them: the caller's own page (modules/page) and a community tab
 // (modules/communities) take the same shapes.
 import { t } from "elysia";
-import { SURFACES } from "../domains/profile/card-kinds.ts";
+import { SURFACES } from "../domains/page/card-kinds.ts";
 import { CONTENT_FIELD } from "../domains/profile/save-content.ts";
-import { VISIBILITIES } from "../domains/profile/visibility.ts";
+import { VISIBILITIES } from "../domains/page/visibility.ts";
 import { closed, Layout } from "./schema.ts";
 import {
   articleFields,

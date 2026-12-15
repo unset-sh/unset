@@ -8,6 +8,7 @@ import {
   type Field,
   hstsFields,
   int,
+  isDevOrTest,
   oneOf,
   optionalSecretFile,
   optionalUrl,
@@ -40,7 +41,7 @@ const TLS_KEYS = ["BACKEND_TLS_CERT", "BACKEND_TLS_KEY", "BACKEND_TLS_CA"] as co
 const backendHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   const set = TLS_KEYS.filter((key) => config[key] !== undefined).length;
   if (String(config.BACKEND_URL).startsWith("https:")) return set === TLS_KEYS.length;
-  return set === 0 && (config.UNSET_ENV === "dev" || config.UNSET_ENV === "test");
+  return set === 0 && isDevOrTest(config);
 };
 const backendConfig = {
   BACKEND_URL: withRule(origin({ protocols: ["http:", "https:"] }), backendHolds),
@@ -63,7 +64,7 @@ const valkeyHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   if (url === undefined)
     return VALKEY_SECRETS.every((key) => config[key] === undefined) && config.VALKEY_TLS_CA === undefined;
   const tls = typeof url === "string" && url.startsWith("rediss:");
-  const relaxed = config.UNSET_ENV === "dev" || config.UNSET_ENV === "test";
+  const relaxed = isDevOrTest(config);
   return VALKEY_SECRETS.every((key) => config[key] !== undefined) && (tls || relaxed) && (tls || !config.VALKEY_TLS_CA);
 };
 const sharedLimitConfig = {
@@ -83,7 +84,7 @@ const sharedLimitConfig = {
  */
 const chatOrigin: Field<string | undefined> = { ...origin({ protocols: ["https:", "http:"] }), optional: true };
 const chatSecure = (config: Readonly<Record<string, unknown>>): boolean =>
-  String(config.CHAT_ORIGIN).startsWith("https:") || config.UNSET_ENV === "dev" || config.UNSET_ENV === "test";
+  String(config.CHAT_ORIGIN).startsWith("https:") || isDevOrTest(config);
 const chatConfig = {
   CHAT_ORIGIN: withRule(chatOrigin, (config) => config.CHAT_ORIGIN === undefined || chatSecure(config)),
 };

@@ -1,6 +1,6 @@
 // The page routes' request and response schemas.
 import { t } from "elysia";
-import { VISIBILITIES } from "../../domains/profile/visibility.ts";
+import { VISIBILITIES } from "../../domains/page/visibility.ts";
 import { Problem } from "../../server/problem.ts";
 import { closed } from "../../server/schema.ts";
 import { CardLevel, Cid, Rkey } from "../../server/document-schema.ts";

@@ -37,6 +37,7 @@ function world(
     app?: "proven" | "started";
     signedInS?: number;
     passkeys?: number;
+    refuseRows?: true;
     secret?: string;
     sessionId?: string;
     kept?: Map<string, { value: string; expiresAt: Date }>;
@@ -69,8 +70,9 @@ function world(
       },
       internalAdapter: {
         findVerificationValue: (key: string) => kept.get(key) ?? null,
+        // As a database hook that refuses the row: Better Auth answers null and writes nothing.
         createVerificationValue: (row: { identifier: string; value: string; expiresAt: Date }) =>
-          void kept.set(row.identifier, row),
+          options.refuseRows ? null : (kept.set(row.identifier, row), row),
         reserveVerificationValue: (row: { identifier: string; value: string; expiresAt: Date }) => {
           if (kept.has(row.identifier)) return false; // as the table: an expired row still holds its id
           kept.set(row.identifier, row);
@@ -145,6 +147,13 @@ describe("confirming by email", () => {
     expect(await confirmations.confirm(h, { method: "email", code: lastCode() })).toBe("method_missing");
     expect(await confirmations.verifyEmail(h, lastCode())).toBe("ok");
     expect(user["securityEmail"]).toBe("new@example.com");
+  });
+
+  test("a confirmation whose row is refused fails instead of answering ok", async () => {
+    const { confirmations, lastCode, state } = world({ email: "me@example.com", refuseRows: true });
+    expect(await confirmations.sendCode(h)).toBe("sent");
+    await expect(confirmations.confirm(h, { method: "email", code: lastCode() })).rejects.toThrow("verification row");
+    expect(await state()).toBe("passkey_required");
   });
 
   test("a code sent as the first way to confirm expires once another way exists", async () => {

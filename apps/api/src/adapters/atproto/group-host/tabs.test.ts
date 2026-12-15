@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "../../../domains/identity/index.ts";
-import { CARD_COLLECTION } from "../../../domains/profile/public-page.ts";
-import { PAGE_COLLECTION } from "../../../domains/profile/visibility.ts";
+import { CARD_COLLECTION } from "../../../domains/page/public-page.ts";
+import { PAGE_COLLECTION } from "../../../domains/page/visibility.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 import { createCommunityTabs, GET_SPACE_BLOB, LIST_RECORDS, tabSpace } from "./tabs.ts";

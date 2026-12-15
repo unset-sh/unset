@@ -1,4 +1,4 @@
-// GET and POST /me/pictures/library: the card editor's "From your pictures" (lib/components/image-library/
+// GET and POST /me/pictures/library: the card editor's "From your pictures" (lib/image-library/
 // library-picker.svelte). GET lists the member's pictures as JSON, each by one of its records, which the chooser draws
 // through /images; POST makes a draft of one (the record's `rkey` and `cid`), answered as POST /me/images answers an
 // upload, so the editor adds it the same way (lib/image-library/upload.ts reusePicture). The browser never calls backend.

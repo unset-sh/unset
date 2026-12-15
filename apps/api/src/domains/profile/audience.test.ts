@@ -1,8 +1,8 @@
 // Audience replicas contain cumulative cards, and removal finishes before any broader copy is written.
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../identity/index.ts";
-import type { CardRepo } from "./card-repo.ts";
-import type { DocumentWrite } from "./page-commit.ts";
+import type { CardRepo } from "../page/card-repo.ts";
+import type { DocumentWrite } from "../page/page-commit.ts";
 import { publishAudience, withdrawAudience } from "./audience.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;

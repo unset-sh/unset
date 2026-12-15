@@ -3,8 +3,8 @@ import { Elysia, t } from "elysia";
 import { authz } from "../../server/authz.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
-import type { CardRepo } from "../../domains/profile/card-repo.ts";
-import { pictureFiles, rehomeCards, setCardVisibility } from "../../domains/profile/card-visibility.ts";
+import type { CardRepo } from "../../domains/page/card-repo.ts";
+import { pictureFiles, rehomeCards, setCardVisibility } from "../../domains/page/card-visibility.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "../images/contracts.ts";
 import type { ProfilesPort } from "../profile/contracts.ts";
 import { addPicture, deletePicture, listPictures } from "../../domains/profile/pictures.ts";
@@ -13,7 +13,7 @@ import {
   inReadingOrder,
   readOwnedDocuments,
   saveOwnedPages,
-} from "../../domains/profile/own-documents.ts";
+} from "../../domains/page/own-documents.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/contracts.ts";

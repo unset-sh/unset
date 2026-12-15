@@ -136,8 +136,8 @@
         "apps/api/src/domains/profile/profile.ts",
         "apps/api/src/domains/profile/profile.test.ts",
         "apps/api/src/domains/profile/member-text.ts",
-        "apps/api/src/domains/profile/visibility.ts",
-        "apps/api/src/domains/profile/visibility.test.ts",
+        "apps/api/src/domains/page/visibility.ts",
+        "apps/api/src/domains/page/visibility.test.ts",
         "apps/api/src/domains/profile/store.ts"
       ]
     },
@@ -539,9 +539,9 @@
         "apps/web/src/routes/(app)/+layout.svelte",
         "apps/web/src/routes/(app)/+layout.ts",
         "apps/web/src/routes/(app)/home/+page.svelte",
-        "apps/web/src/lib/components/shell/top-bar.svelte",
-        "apps/web/src/lib/components/shell/search-palette.svelte",
-        "apps/web/src/lib/components/shell/tab-row.svelte",
+        "apps/web/src/lib/shell/top-bar.svelte",
+        "apps/web/src/lib/shell/search-palette.svelte",
+        "apps/web/src/lib/shell/tab-row.svelte",
         "apps/web/src/lib/shell/nav.ts",
         "apps/web/src/lib/shell/nav.test.ts",
         "apps/web/src/lib/shell/commands.ts",

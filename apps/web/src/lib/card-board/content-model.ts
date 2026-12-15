@@ -220,7 +220,7 @@ export function itemField(field: string | undefined): { index: number; key: stri
   return { index: Number(found[1]), key: found[2] };
 }
 
-/** An address a reader opens as a link: http or https only (apps/api src/domains/profile/card-kinds.ts webAddress). */
+/** An address a reader opens as a link: http or https only (apps/api src/domains/page/card-kinds.ts webAddress). */
 export function isWebAddress(uri: string): boolean {
   const protocol = URL.parse(uri)?.protocol;
   return protocol === "http:" || protocol === "https:";

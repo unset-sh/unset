@@ -17,8 +17,8 @@
   import { afterNavigate, invalidate } from "$app/navigation";
   import { page } from "$app/state";
   import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
-  import DeletionBanner from "#lib/components/shell/deletion-banner.svelte";
-  import ShellFrame from "#lib/components/shell/shell-frame.svelte";
+  import DeletionBanner from "#lib/shell/deletion-banner.svelte";
+  import ShellFrame from "#lib/shell/shell-frame.svelte";
   import type { LayoutProps } from "./$types";
 
   let { data, children }: LayoutProps = $props();

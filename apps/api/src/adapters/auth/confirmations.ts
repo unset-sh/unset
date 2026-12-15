@@ -18,6 +18,7 @@ import {
   confirmedBy,
   emailCodeKey,
   FIRST_PASSKEY_SIGN_IN_S,
+  keepVerification,
   STEP_UP_S,
   stepUpKey,
   usedTotpKey,
@@ -158,13 +159,13 @@ export async function keepConfirmation(
   chatReset?: string,
   method: "passkey" | "code" = "code",
 ): Promise<void> {
-  await context.internalAdapter.createVerificationValue({
+  await keepVerification(context.internalAdapter, {
     identifier: stepUpKey(found.session.id),
     value: confirmedBy(found.user.id, method),
     expiresAt: new Date(Date.now() + STEP_UP_S * 1000),
   });
   if (chatReset !== undefined) {
-    await context.internalAdapter.createVerificationValue({
+    await keepVerification(context.internalAdapter, {
       identifier: chatResetKey(found.session.id),
       value: chatReset,
       expiresAt: new Date(Date.now() + CHAT_RESET_S * 1000),
@@ -295,7 +296,7 @@ export function createConfirmations(
     if (value.purpose !== purpose || value.tries >= EMAIL_CODE_TRIES) return "code_expired" as const;
     if ((await codes()).same(value.hash, { sessionId: found.session.id, purpose }, code))
       return { email: value.email, first: value.first === true };
-    await adapter.createVerificationValue({
+    await keepVerification(adapter, {
       identifier: emailCodeKey(found.session.id),
       value: JSON.stringify({ ...value, tries: value.tries + 1 }),
       expiresAt: new Date(kept.expiresAt),

@@ -9,7 +9,17 @@ Web is the only caller, on the private network. What each operation does is in
 ## Responsibility
 
 The server is the product's operations, shared by web and future clients. Private implementations stay behind
-ports. `src/main.ts` is the composition root: it builds each dependency once and hands it to the server.
+ports. `src/main.ts` is the composition root: it calls each area's wiring in `src/wiring/` in dependency order, and
+hands what they built to the server. The graph worker (`src/graph-worker.ts`) builds its graph and page moves from the
+same wiring.
+
+| Layer           | Folders | Holds                                                                       |
+| --------------- | ------- | --------------------------------------------------------------------------- |
+| `src/domains/`  | 16      | Product rules, no I/O                                                       |
+| `src/modules/`  | 27      | HTTP routes (`index.ts`), their schemas (`model.ts`) and contracts          |
+| `src/adapters/` | 23      | Vendor SDKs, Postgres, Valkey, the PDS and other outside systems            |
+| `src/server/`   |         | The HTTP shell and the background jobs' loops                               |
+| `src/wiring/`   |         | One `wire<Area>` per area: stores, images, uploads, pages, graph, chat, ... |
 
 | Belongs here                                                    | Boundary                                                 |
 | --------------------------------------------------------------- | -------------------------------------------------------- |
@@ -39,6 +49,24 @@ Scalar's browser bundle is pinned to 1.82.0 and loaded from its CDN; the interac
 while the JSON endpoint does not. One documented correction remains in `src/server/openapi.ts`: this plugin
 version labels object responses as JSON, so we relabel problem schemas as `application/problem+json` to match
 the API. Route coverage, response schemas and content types are checked against the live JSON endpoint.
+
+Module layout and boundaries:
+
+- `src/modules/<feature>/` holds `index.ts` (controller), `model.ts` (HTTP validation schemas), `service.ts`
+  (framework-free operations, when needed) and `contracts.ts` (literal values, limits and what other modules may use).
+  Chat and notifications have `service.ts` implementations; notifications keeps its contracts beside its operations.
+- Product rules live in `src/domains/`. SDKs live in `src/adapters/`, the only folder that imports outside libraries
+  (Elysia in controllers and server files excepted). `src/main.ts` wires dependencies.
+- One module reaches another only through that module's `contracts.ts` (`bun run boundaries` refuses anything else).
+  HTTP schemas two modules share live in `src/server/`. An adapter reaches a module only through its `contracts.ts`,
+  and `src/server/` reaches adapters only from the shared runtime pieces the boundaries rule `server-imports` names.
+- A domain does no I/O: `ast-grep` (`scripts/scan`) refuses `fetch` and Bun's file, process, network and database calls
+  there. Pure built-ins (`Bun.sleep`, `CryptoHasher`, `markdown`) stay allowed.
+- Each group `.use()`s the `authz` plugin (`src/server/authz.ts`), and every route declares one of its macros:
+  `public: true`, `caller: true` (a session) or `authz: { resource, action }` (a session the authorizer allows). The
+  handler then receives `session`. The plugin worker's routes use `workerAuthz`'s `worker: true` (its session token, no
+  member).
+- Which skills and tools fit each kind of API change: [docs/skills-and-tools.md](docs/skills-and-tools.md).
 
 ## Working here
 
