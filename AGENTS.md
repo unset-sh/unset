@@ -46,9 +46,8 @@ the PR.
 
 ## How to work
 
-- Pragmatic Programmer: one place for each fact, orthogonal parts, reversible decisions, no broken windows, thin
-  slices, explicit contracts, crash early. Framework first: use what the framework does, name in the PR what you
-  checked, and delete what your change leaves unused. Kebab-case paths except framework and upstream names.
+- Pragmatic Programmer: one place for each fact, orthogonal parts, no broken windows, explicit contracts, crash early.
+  Framework first: use what the framework does, name in the PR what you checked, and delete what you leave unused.
 - Cite the official docs or source for the installed version in the PR or reply; say when behaviour is unverified.
   Comments are few, short and describe the code; they never instruct the reader. Explanations go in `docs/`.
 - No bypass, forged identity or "lock down later" path; never weaken a check to pass. Stop and ask before a design
@@ -57,19 +56,18 @@ the PR.
 
 ## Testing
 
-[docs/rules/testing.md](docs/rules/testing.md) holds rules T1 to T35; cite them by number. Tests come first for new
-logic, and a bug fix comes with a test that fails before it (T12). Auth changes test denied, unavailable and
-wrong-user paths. Tests run in random order and bring their own data (T14 to T18). Use disposable services from root
-`compose.yaml` and never delete a volume to fix a test; a missing service fails, never silently skips. Never retry,
-skip or accept a snapshot to turn red into green (T28).
+[docs/rules/testing.md](docs/rules/testing.md) holds rules T1 to T35; cite them by number. Tests come first, and a bug
+fix comes with a test that fails before it (T12). Auth changes test denied, unavailable and wrong-user paths. Tests run
+in random order on their own data (T14 to T18), against services from root `compose.yaml`; never delete a volume, skip
+a missing service, retry or accept a snapshot to turn red into green (T28).
 
 ## Architecture every change preserves
 
-- Shared code lives once in `packages/`. API domains own product rules, modules validate and call ports, adapters
-  own framework, database and vendor code (only they import outside libraries), and the composition root wires them.
-- Web routes decode requests and present results; only the web backend adapter calls the API, through its type-only
-  contract. Browser-safe and server-only code stay apart.
-- Authentication establishes identity; OpenFGA through `may()` authorizes. A hidden button is not permission.
+- Shared code lives once in `packages/` ([how](docs/adding-a-feature.md#code-two-workspaces-need)). API domains own
+  product rules, modules validate and call ports, adapters alone import outside libraries, a composition root wires.
+- Web routes decode and present; only the web backend adapter calls the API. Server-only code never reaches browsers.
+- Authentication establishes identity; OpenFGA through `may()` authorizes; fail closed on auth errors. A hidden
+  button is not permission.
 - Name each fact's source of truth, writers and privacy class. PDS records are authoritative; AppView and OpenFGA
   hold projections. A database transaction does not make cross-system writes atomic.
 - AT Protocol uses Lexicon and XRPC. Chat runs on Matrix behind the chat door on its own origin, with separate
@@ -79,21 +77,23 @@ skip or accept a snapshot to turn red into green (T28).
 
 ## Runtime, privacy and operations
 
-- Pinned Bun, one lockfile, exact versions, no lifecycle scripts; packages wait 72 hours ([docs/stack.md](docs/stack.md)).
-  Keep the TypeScript 6 / 7 split. Drizzle `1.0.0-rc.6` and Elysia `2.0.0-rc.6` are Alex's choice; any other
-  release candidate needs his approval.
+- Pinned Bun, exact versions, packages wait 72 hours ([docs/stack.md](docs/stack.md)). Keep the TypeScript 6 / 7 split.
+  Drizzle `1.0.0-rc.6` and Elysia `2.0.0-rc.6` are Alex's choice; any other release candidate needs his approval.
 - Keep private messages, personal data and needless identifiers out of logs, errors, screenshots, bundles, commits
   and prompts. Use synthetic fixtures. Source uploads need an explicit data-access decision.
-- Alex provisions production credentials, keys and write tokens. Until the first production deployment agents may
-  create, rotate and use staging secrets, kept in Coolify and noted by location only. Production is off-limits.
+- Alex provisions production credentials, keys and write tokens. Until the first production deployment, agents
+  create, read, store, rotate and use staging secrets without asking, keep them in Coolify's secret settings and note
+  where, never the values. Where a built-in rule blocks a step, use an API token, CLI or server-side config. Every
+  secret is rotated at the first production deployment; production is off-limits.
 - Ask Alex first for protected-branch merges, production deploys, destructive infrastructure or database actions,
   irreversible migrations and weaker controls. Target WCAG 2.2 AA. SOC 2 is not a claim an agent can make.
-- Update human docs when behaviour changes. Report checks as passed, failed or not run; reports go to `.agents/artifacts/`.
+- Update human docs when behaviour changes, and keep working notes out of them. Report checks as passed, failed or
+  not run; reports go to `.agents/artifacts/`.
 
 ## Git and pull requests
 
-- Work on `claude/<task>`, `cursor/<task>` or `codex/<task>` from fresh `staging`, one worktree per task. Never rewrite
-  someone else's branch. PRs land through the `staging` merge queue only, one purpose each.
+- Work on `claude/<task>`, `cursor/<task>` or `codex/<task>` from fresh `staging`, never a shared branch or detached
+  HEAD. Never rewrite someone else's branch. PRs land through the `staging` merge queue only, one purpose each.
 - Subjects: capitalised imperative, at most 72 characters, no period or prefix; the body says what and why. Commit as
   `Alex <188017560+Undefined6799@users.noreply.github.com>` with no co-author, session trailer or AI attribution.
 - A PR has one `kind:*` label and the sections of `.github/pull_request_template.md`. Outside code is not accepted.
