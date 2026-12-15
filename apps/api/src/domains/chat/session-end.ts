@@ -32,6 +32,8 @@ export type SessionEndQueue = {
 
 /** Sessions sent per sweep; the rest wait for the next run, so one run stays within its deadline. */
 const PER_SWEEP = 200;
+/** Sessions one sign-out everywhere else tells the door about at once; the rest stay queued for the sweep. */
+const AT_ONCE = 10;
 
 export function createSessionEnds(queue: SessionEndQueue, end: EndDoorSessions) {
   const send = async (sessionId: string): Promise<boolean> => {
@@ -88,7 +90,7 @@ export function endingChatDevices(
     },
     async endOthers(headers) {
       const outcome = await sessions.endOthers(headers);
-      if (outcome !== "no_session") for (const id of outcome.ended) await ends.now(id);
+      if (outcome !== "no_session") await Promise.all(outcome.ended.slice(0, AT_ONCE).map((id) => ends.now(id)));
       return outcome;
     },
   };

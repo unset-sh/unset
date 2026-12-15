@@ -55,4 +55,30 @@ describe("ending an unset.sh session's chat devices", () => {
     expect(await ending.endOthers(new Headers())).toBe("no_session");
     expect(sent).toEqual([ID, "other", "laptop", "tablet"]);
   });
+
+  test("ending other sessions asks the door for up to ten at once and leaves the rest queued for the sweep", async () => {
+    const ended = Array.from({ length: 12 }, (_, i) => `browser-${i}`);
+    const started: string[] = [];
+    const { promise: answer, resolve: open } = Promise.withResolvers<void>();
+    const ending = endingChatDevices(
+      {
+        viewer: async () => null,
+        signOut: async () => "ok",
+        end: async () => "ok",
+        endOthers: async () => ({ ended }),
+      },
+      {
+        now: async (id) => {
+          started.push(id);
+          await answer;
+        },
+        sweep: async () => 0,
+      },
+    );
+    const outcome = ending.endOthers(new Headers());
+    await Bun.sleep(0);
+    expect(started).toEqual(ended.slice(0, 10));
+    open();
+    expect(await outcome).toEqual({ ended });
+  });
 });
