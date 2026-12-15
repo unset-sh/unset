@@ -29,7 +29,7 @@ Source citations must use a supplied path and a valid supplied line range, with 
 Wait for the final product commit that includes the approved application and instruction updates. Use its full SHA, not a branch name or an uncommitted working tree. Run the repository-owned exporter locally, with a new private output directory outside the checkout:
 
 ```sh
-python3 deploy/services/deepwiki/openai/snapshot.py \
+python3 .agents/tools/deepwiki/service/openai/snapshot.py \
   /absolute/path/to/product FULL_COMMITTED_SHA /private/new-snapshot-directory
 ```
 

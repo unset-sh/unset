@@ -1,12 +1,14 @@
 {
   "name": "@unset-sh/plugin-sdk",
-  "private": true,
+  "version": "0.1.0",
   "type": "module",
   "exports": {
     ".": "./index.ts",
     "./testing": "./testing.ts"
   },
   "scripts": {
+    "build": "bun run --filter @unset-sh/plugin-contract build && rm -rf dist && tsc -p tsconfig.build.json && bun ../../scripts/stage-package.ts",
+    "pack:check": "bun run build && cd dist && bun pm pack --dry-run",
     "check": "tsc -p . && bun test --randomize --coverage --coverage-reporter=text --coverage-reporter=lcov"
   },
   "devDependencies": {
@@ -16,5 +18,24 @@
   "license": "MIT",
   "dependencies": {
     "@unset-sh/plugin-contract": "workspace:*"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/unset-sh/unset.git",
+    "directory": "packages/plugin-sdk"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org",
+    "exports": {
+      ".": {
+        "types": "./index.d.ts",
+        "default": "./index.js"
+      },
+      "./testing": {
+        "types": "./testing.d.ts",
+        "default": "./testing.js"
+      }
+    }
   }
 }

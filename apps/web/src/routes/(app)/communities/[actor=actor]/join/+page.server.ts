@@ -27,11 +27,11 @@ export const load: PageServerLoad = async ({ params, locals, cookies }) => {
   return { community: read.community, form: form.form };
 };
 
-export const actions: Actions = {
+export const actions = {
   default: async ({ params, request, locals, cookies }) => {
     const member = locals.member;
     if (member === undefined) redirect(303, withErrorParam("/login", "login.session_ended"));
-    const answers = (await request.formData()).getAll("answer").map((each) => String(each));
+    const answers = (await request.formData()).getAll("answer").filter((each) => typeof each === "string");
     const asked = await services().accounts.askToJoinCommunity(member.token, params.actor, answers, locals.deadline);
     if (!asked.ok) {
       const code = refusalCode(asked, cookies);
@@ -39,4 +39,4 @@ export const actions: Actions = {
     }
     redirect(303, back(params.actor));
   },
-};
+} satisfies Actions;

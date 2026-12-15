@@ -1,0 +1,8 @@
+id: one-env-switch
+valid:
+  - "const dev = isDevOrTest(config);"
+  - "const log = createLogger({ env: config.UNSET_ENV });"
+invalid:
+  - 'const dev = config.UNSET_ENV === "dev";'
+  - 'const live = cfg.UNSET_ENV !== "test";'
+  - 'const prod = "prod" === config.UNSET_ENV;'

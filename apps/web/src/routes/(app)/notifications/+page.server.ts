@@ -42,7 +42,7 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
   };
 };
 
-export const actions: Actions = {
+export const actions = {
   /** Approves or denies one follow or friend request; the row then shows the outcome. */
   answer: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);
@@ -95,4 +95,4 @@ export const actions: Actions = {
     if (!dismissed.ok) return fail(ERROR_CODES[dismissed.code].status, { error: shown(dismissed, cookies) });
     redirect(303, returnTo(url));
   },
-};
+} satisfies Actions;

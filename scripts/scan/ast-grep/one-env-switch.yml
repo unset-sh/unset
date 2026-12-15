@@ -1,0 +1,20 @@
+id: one-env-switch
+language: typescript
+severity: error
+message: Ask whether this is dev or test through isDev or isDevOrTest from @unset-sh/server-kit.
+note: The server kit is the one place that reads UNSET_ENV's value, so every service answers the question the same way.
+files:
+  - apps/**/*.ts
+  - packages/**/*.ts
+ignores:
+  - packages/server-kit/src/**
+  # Staging's current chat stays untouched; chat-door moves to the helpers on the chat branch.
+  - apps/chat-door/**
+  - "**/*.test.ts"
+  - "**/node_modules/**"
+rule:
+  any:
+    - pattern: $CONFIG.UNSET_ENV === $VALUE
+    - pattern: $CONFIG.UNSET_ENV !== $VALUE
+    - pattern: $VALUE === $CONFIG.UNSET_ENV
+    - pattern: $VALUE !== $CONFIG.UNSET_ENV

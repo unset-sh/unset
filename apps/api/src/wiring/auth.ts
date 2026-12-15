@@ -1,5 +1,6 @@
 // Accounts and sign-in: Better Auth over its own database role, the member's AT Protocol grant, passkeys and
 // confirmations, account deletion and export, agents, and what a sign-in sets going for the member.
+import { isDevOrTest } from "@unset-sh/server-kit";
 import { createGroupGrantRevocation } from "../adapters/atproto/group-host/revoke.ts";
 import { createGrant } from "../adapters/atproto/oauth/grant.ts";
 import { createEmailCheck } from "../adapters/atproto/pds/email-check.ts";
@@ -133,7 +134,7 @@ export function wireAuth(
   const mailServer =
     config.MAIL_SMTP_URL === undefined
       ? undefined
-      : parseSmtpUrl(config.MAIL_SMTP_URL.reveal().trim(), config.UNSET_ENV === "dev" || config.UNSET_ENV === "test");
+      : parseSmtpUrl(config.MAIL_SMTP_URL.reveal().trim(), isDevOrTest(config));
   if (config.MAIL_SMTP_URL !== undefined && mailServer === null)
     throw new Error("MAIL_SMTP_URL is not a valid SMTP URL");
   const sendMail =
