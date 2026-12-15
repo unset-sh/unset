@@ -2,6 +2,9 @@
   "name": "@unset-sh/plugin-sdk",
   "version": "0.1.0",
   "type": "module",
+  "bin": {
+    "unset-plugin": "./cli.ts"
+  },
   "exports": {
     ".": "./index.ts",
     "./testing": "./testing.ts"
