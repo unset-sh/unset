@@ -61,26 +61,28 @@ function call(
   });
 }
 
+async function webEnv(): Promise<Record<string, string>> {
+  return {
+    PATH: process.env.PATH ?? "",
+    UNSET_ENV: "test",
+    UNSET_SERVICE: "web",
+    UNSET_COMMIT: "c".repeat(40),
+    LISTEN_PORT: String(await freePort()),
+    ORIGIN: ORIGIN,
+    HTTP_ALLOWED_HOSTS: HOST,
+    TRUSTED_PROXY_MODE: "header",
+    TRUSTED_PROXY_HEADER: "x-forwarded-for",
+    TRUSTED_PROXY_CIDRS: "127.0.0.1/32,::1/128",
+    // Nothing listens there: no gate test reaches backend.
+    BACKEND_URL: "http://127.0.0.1:9",
+  };
+}
+
 async function startWeb() {
-  const listen = await freePort();
+  const env = await webEnv();
+  const listen = Number(env.LISTEN_PORT);
   const log = { text: "" };
-  const child = spawn("bun", ["server.ts"], {
-    cwd: WEB,
-    env: {
-      PATH: process.env.PATH ?? "",
-      UNSET_ENV: "test",
-      UNSET_SERVICE: "web",
-      UNSET_COMMIT: "c".repeat(40),
-      LISTEN_PORT: String(listen),
-      ORIGIN: ORIGIN,
-      HTTP_ALLOWED_HOSTS: HOST,
-      TRUSTED_PROXY_MODE: "header",
-      TRUSTED_PROXY_HEADER: "x-forwarded-for",
-      TRUSTED_PROXY_CIDRS: "127.0.0.1/32,::1/128",
-      // Nothing listens there: no gate test reaches backend.
-      BACKEND_URL: "http://127.0.0.1:9",
-    },
-  });
+  const child = spawn("bun", ["server.ts"], { cwd: WEB, env });
   child.stdout?.on("data", (chunk: Buffer) => {
     log.text += chunk.toString("utf8");
   });
@@ -680,6 +682,17 @@ describe("policies and logs", () => {
       .find((record) => record.event === "http.request" && record.reqId === id);
     expect(line).toMatchObject({ route: "/unrouted", method: "POST", status: 403 });
   });
+
+  test("without_origin_the_process_exits_78_before_it_listens", async () => {
+    const { ORIGIN: _, ...env } = await webEnv();
+    const child = spawn("bun", ["server.ts"], { cwd: WEB, env });
+    let output = "";
+    child.stdout?.on("data", (chunk: Buffer) => (output += chunk.toString("utf8")));
+    child.stderr?.on("data", (chunk: Buffer) => (output += chunk.toString("utf8")));
+    const code = await new Promise<number | null>((done) => child.once("exit", done));
+    expect(code).toBe(78);
+    expect(output).toContain('"key":"ORIGIN","reason":"missing"');
+  }, 30_000);
 
   test("the_process_drains_and_exits_0", async () => {
     const own = await startWeb();
