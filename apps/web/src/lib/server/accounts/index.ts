@@ -291,7 +291,7 @@ export type ConnectedAgent = {
   readonly clientId: string;
   readonly name?: string;
   readonly scopes: readonly string[];
-  readonly connectedAt: string;
+  readonly connectedAt?: string;
   /** When it last got a token; absent before its first. */
   readonly lastUsedAt?: string;
 };
@@ -938,6 +938,15 @@ export type Accounts = {
    */
   /** With `records`, every record unset wrote on the member's PDS goes first; if that fails, nothing is deleted. */
   deleteAccount(token: string, deadline: AbortSignal, records: boolean): Promise<{ ok: true } | Refusal>;
+  /** The pending deletion request, how long a new one waits and stays usable, and what deletion removes and keeps. */
+  deletionState(token: string, deadline: AbortSignal): Promise<{ ok: true; state: DeletionState } | Refusal>;
+  /**
+   * Asks to delete the account without a confirmation, for a member who cannot use theirs. Refused with
+   * `account.request_sign_in_again` past ten minutes from sign-in, and `account.not_needed` when they can delete now.
+   */
+  requestDeletion(token: string, deadline: AbortSignal): Promise<{ ok: true; request: DeletionRequest } | Refusal>;
+  /** Cancels the pending deletion request; `account.no_request` when none is pending. */
+  cancelDeletion(token: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /**
    * Everything unset.sh keeps about the member, as one JSON object to download as it is. Refused with
    * `export.sign_in_again` when the sign-in is more than a day old.
@@ -1055,4 +1064,19 @@ export type CommunityMember = {
   readonly did: string;
   readonly handle?: string;
   readonly roles: readonly string[];
+};
+
+/** A request to delete the account without a confirmation: made, usable from, and lapsing at (ISO times). */
+export type DeletionRequest = {
+  readonly requestedAt: string;
+  readonly deletableFrom: string;
+  readonly expiresAt: string;
+};
+
+export type DeletionState = {
+  readonly request: DeletionRequest | null;
+  readonly waitS: number;
+  readonly windowS: number;
+  readonly deleted: readonly string[];
+  readonly kept: readonly string[];
 };

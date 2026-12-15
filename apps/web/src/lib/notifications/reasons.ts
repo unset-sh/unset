@@ -126,6 +126,14 @@ export const REASON_SCREENS = {
     icon: "tabler:user-check",
     href: "/(app)/communities",
   },
+  account_deletion_requested: {
+    title: "Someone asked to delete your account",
+    hint: "Not you? Cancel it in Account settings.",
+    body: "A browser signed in to your account asked to delete your unset account without confirming it's you. It can be deleted after 72 hours. If it wasn't you, cancel the request in Account settings, then sign that browser out in Security.",
+    action: "Review the request",
+    icon: "warning",
+    href: "/(app)/settings/account",
+  },
 } as const satisfies Record<string, ReasonScreen>;
 
 export type NotificationReason = keyof typeof REASON_SCREENS;

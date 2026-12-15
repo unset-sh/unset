@@ -135,7 +135,7 @@ describe("the index", () => {
         rkey: "x",
         action: "create",
         cid: CID,
-        record: { $type: "sh.unset.card" },
+        record: { $type: "sh.unset.card", content: { $type: "sh.unset.card.code", text: "x" } },
       },
     });
     expect(await handle(raw, createStore(db.indexer), (event) => logs.push(event))).toBe('{"type":"ack","id":9}');

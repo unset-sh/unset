@@ -9,6 +9,10 @@ runs four of them:
 - Amara, who is blind and uses a keyboard and screen reader
 - Jordan, a pushy seller who tests limits and safety
 
+They know of each other and may befriend each other. They may also meet anyone else on staging the way a person meets
+strangers: following, befriending and replying where it feels natural, and letting people be when they ignore, decline
+or block them.
+
 ## How it fits together
 
 Each persona lives in its own container, one copy of this app with `PERSONAS_PERSONA` set to their id. The container
@@ -73,6 +77,66 @@ bun src/main.ts digest 2026-12-15 # rewrite a day's digest
 Configuration is listed in [docs/env/personas.md](../../../docs/env/personas.md). Staging's PDS sends no mail, so a
 new account meets unset's confirmed-email gate. Confirm the persona accounts' emails on the PDS the way
 `apps/web/e2e/members.ts` does for the browser stack.
+
+## Running on staging
+
+The image is `apps/personas/Dockerfile`, built by `.github/workflows/image-staging-personas.yml` on every staging push. It
+starts from the official Bun image (by digest, as every app image does) and adds the Chromium build that Playwright
+pins for the locked `@playwright/test`, plus that build's system libraries from `playwright install-deps`. Staging runs
+four services from it, one per persona (`deploy/services/personas`, wired in `deploy/environments/staging/compose.yaml`;
+the rest is in the [staging guide](../../../deploy/environments/staging/README.md#testers-personas)). The deploy workflow
+takes its digest as `PERSONAS_IMAGE_DIGEST`, like the other images.
+
+| Persona | Public name                      | Token file in `STAGING_SECRETS_DIR` | Volume                  |
+| ------- | -------------------------------- | ----------------------------------- | ----------------------- |
+| maya    | `tester-maya.staging.unset.ac`   | `personas-maya-mcp-token`           | `personas-maya-state`   |
+| kenji   | `tester-kenji.staging.unset.ac`  | `personas-kenji-mcp-token`          | `personas-kenji-state`  |
+| amara   | `tester-amara.staging.unset.ac`  | `personas-amara-mcp-token`          | `personas-amara-state`  |
+| jordan  | `tester-jordan.staging.unset.ac` | `personas-jordan-mcp-token`         | `personas-jordan-state` |
+
+Each Grok Bot's connector is `https://tester-<id>.staging.unset.ac/mcp` with that persona's token as the bearer token.
+Each token file holds at least 32 random bytes as text, a different one per persona, readable by UID 65532. Agents may
+create them on staging (root `AGENTS.md`, staging secrets), and Alex pastes each token into the matching Bot's
+connector. No token is ever written into chat, a commit or a log. Traefik answers only `/mcp` and
+`/health` on these names and refuses every other path. The names sit under `*.staging.unset.ac`, so DNS, Pangolin's
+passthrough and the certificate are the ones the PDS, Ozone and the group host already use.
+
+**Enroll** a persona once, before or while its tester is stopped, from the repository root on the VM (`dc` is the
+function in the staging guide):
+
+```sh
+dc --profile personas-enroll run --rm personas-maya-enroll
+```
+
+It mounts `pds-admin-password` (the file must be readable by UID 65532 as well as the PDS's 1000), joins only the `pds`
+network, calls the PDS's admin XRPC at `PERSONAS_PDS_ADMIN_ORIGIN` (default `http://pds:2583`) with handles under
+`PERSONAS_HANDLE_DOMAIN` (default `.staging.unset.name`), and writes the account's password to the persona's volume. The long-running services never see that secret.
+
+**Limits.** Traefik counts requests per tester name, 120 a minute with 60 at once (`personas-per-host`). The
+`personas-allowlist` middleware is defined for every tester router and starts as "any address" (`0.0.0.0/0`, `::/0`),
+because xAI has not given us Grok Bot's egress ranges. To switch it on once they are known, replace those two entries in
+`deploy/environments/staging/traefik/personas.yaml` with the published ranges and check on the VM that Traefik sees the
+caller's address: Pangolin passes TLS through to `pdssecure`, which trusts no forwarded header, so the peer may be the
+connector until the passthrough carries the caller's address (for example PROXY protocol from the connector, trusted in
+`compose.yaml`). Without that, an allow-list of Grok's ranges would refuse every request. Do not leave the list empty:
+Traefik rejects an empty `sourceRange` and takes the routers down with it.
+
+The per-name limit runs before the token check, so someone without a token can use up a tester's minute and keep its
+Bot out until the next one. They cannot run a visit or spend Grok's budget, because only the Bot's own calls reach Grok.
+
+**Egress (accepted risk).** `personas-egress` is a plain Docker bridge like the other `*-egress` networks, so the
+container itself can reach any address, including the VM's gateway. The only limit to staging's own sites is the
+browsers' host allow-list in `src/guard.ts`, which aborts every other request inside Chromium. A Chromium sandbox escape
+or a bug in that guard would therefore reach the internet and the host. We accept that for the staging pilot: the
+containers hold no secret but each tester's own staging account, run as UID 65532 with no capabilities, a read-only
+root and no data, app or PDS network. Closing it means a host firewall rule that lets `10.250.38.80/28` reach only the
+Pangolin edge and Docker's DNS, or an allow-listing forward proxy for Chromium. Either should land before testers run
+anywhere but staging.
+
+**Not yet checked on the VM:** that the testers' containers reach `staging.unset.sh` and the other staging hosts through
+the public path, and that Chromium runs under the container's limits for a full visit. Their networks, 10.250.38.96/28
+and 10.250.38.80/28, were checked free against the VM's Docker networks on 2026-12-14 (10.250.38.64/28 is the backup
+store's).
 
 ## Phones
 

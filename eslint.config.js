@@ -39,6 +39,15 @@ export default defineConfig(
       "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/no-non-null-assertion": "error",
       "no-console": "error",
+      "@typescript-eslint/prefer-promise-reject-errors": ["error", { allowThrowingUnknown: true }],
+      "@typescript-eslint/no-floating-promises": [
+        "error",
+        {
+          allowForKnownSafeCalls: [
+            { from: "package", name: ["describe", "it", "suite", "test"], package: "node:test" },
+          ],
+        },
+      ],
       // Biome's noUnusedVariables skips names that start with an underscore; so does this.
       "@typescript-eslint/no-unused-vars": [
         "error",
@@ -53,6 +62,10 @@ export default defineConfig(
     },
   },
   {
+    files: ["**/*.test.ts", "**/test/**/*.ts", "**/e2e/**/*.ts"],
+    rules: { "@typescript-eslint/require-await": "off", "@typescript-eslint/await-thenable": "off" },
+  },
+  {
     files: ["**/*.svelte", "**/*.svelte.ts", "**/*.svelte.js"],
     languageOptions: { parserOptions: { projectService: true, parser: ts.parser } },
     // Svelte 5 declares props with `let { data } = $props()`; Biome's Svelte override turned useConst off too.
@@ -62,7 +75,8 @@ export default defineConfig(
     // Moved in with Biome, which has no type-aware rules. typescript-eslint's type-checked rules find 384 issues
     // here (2026-11-25), mostly require-await and no-floating-promises in tests; each folder turns them on in its
     // own pull request with its fixes. Everything Biome enforced is enforced above.
-    files: ["apps/api/**", "apps/web/**", "packages/rendering/**"],
+    files: ["apps/api/**", "apps/web/**"],
+    ignores: ["apps/api/src/domains/**", "apps/api/src/modules/**"],
     extends: [ts.configs.disableTypeChecked],
   },
   {

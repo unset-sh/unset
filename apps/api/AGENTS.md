@@ -36,8 +36,8 @@ operation's design even when its model lives in another package.
   notifications keeps its contracts beside its operations. Product rules belong in `src/domains/`; SDKs in
   `src/adapters/`, the only folder that imports outside libraries (Elysia in its controllers and server files excepted). `src/main.ts` wires dependencies. One module reaches another only through that module's
   `contracts.ts` (`bun run boundaries` refuses anything else); HTTP schemas two modules share live in `src/server/`.
-- An adapter reaches a module only through its `contracts.ts`, and `src/server/` reaches adapters only from the four
-  runtimes the boundaries rule `server-imports` names. A domain does no I/O: `ast-grep` (`scripts/scan`) refuses
+- An adapter reaches a module only through its `contracts.ts`, and `src/server/` reaches adapters only from the shared
+  runtime pieces the boundaries rule `server-imports` names. A domain does no I/O: `ast-grep` (`scripts/scan`) refuses
   `fetch` and Bun's file, process, network and database calls there; pure built-ins (`Bun.sleep`, `CryptoHasher`,
   `markdown`) stay allowed.
 - Each route group accepts its ports and returns one specific `new Elysia({ name })` chain. Avoid generic

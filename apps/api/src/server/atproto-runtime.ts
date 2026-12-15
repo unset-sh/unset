@@ -18,7 +18,13 @@ import type { Logger } from "../shared/log/index.ts";
 import { timedStep } from "../shared/log/steps.ts";
 
 /** The API and graph worker share token restoration, sealing, refresh locks and network policy. */
-export async function createAtprotoRuntime(config: BackendConfig, pool: Pool, lockPool: Pool, log: Logger) {
+export async function createAtprotoRuntime(
+  config: BackendConfig,
+  pool: Pool,
+  lockPool: Pool,
+  log: Logger,
+  groupLockPool: Pool = lockPool,
+) {
   const sealer = createSealer(config.SEAL_KEYRING);
   const guard = createNetGuard({
     internalHosts: config.INTERNAL_HOSTS,
@@ -44,9 +50,11 @@ export async function createAtprotoRuntime(config: BackendConfig, pool: Pool, lo
   // The library reaches the token sets and its lock through the sign-in lock, so a sign-in replaces an account's token
   // set in place and a last sign-out cannot race it (sign-in-lock.ts).
   const requestLock = createRequestLock({ pool: lockPool, log });
+  const exclusiveLock = createRequestLock({ pool: lockPool, log }, { keepAlive: true });
   const signInLock = createSignInLock({
     store: { ...sessionStore, get: (did, read) => timedStep("token-read", () => sessionStore.get(did, read)) },
     lock: (name, fn) => timedStep("oauth-lock", () => requestLock(name, fn)),
+    exclusiveLock: (name, fn, onLost) => timedStep("oauth-lock", () => exclusiveLock(name, fn, onLost)),
   });
   const oauthFetch = libraryFetch(guard, plcUrl);
   const {
@@ -59,6 +67,7 @@ export async function createAtprotoRuntime(config: BackendConfig, pool: Pool, lo
     stateStore,
     sessionStore: signInLock.tokenSets,
     requestLock: signInLock.requestLock,
+    groupLock: createRequestLock({ pool: groupLockPool, log }),
     fetch: (input, init) => timedStep("pds-fetch", () => oauthFetch(input, init)),
     network,
     resolveDid,
