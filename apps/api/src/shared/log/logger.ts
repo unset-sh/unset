@@ -1,6 +1,6 @@
 // This app's log events, on the shared structured logger (@unset-sh/server-kit).
 import { defineLogger, type LogFields as Fields, type Logger as AnyLogger } from "@unset-sh/server-kit";
-import { AppError, type ErrorCode } from "../errors/index.ts";
+import { StoreError, type StoreErrorCode } from "../../adapters/postgres/store-error.ts";
 
 /** This app's events; the shared logger adds its own and logs anything else as `log.unknown_event`. */
 const EVENTS = [
@@ -14,9 +14,8 @@ const EVENTS = [
   "page.retry_unqueued",
   // The graph worker's move of a page's cards threw or lost the page lock (server/page-sync.ts syncPage). No DID.
   "page.rehome_failed",
-  // The HTTP server kit: one line per response, a fired deadline, a failed listen, and the shutdown drain.
+  // The HTTP server kit: one line per response, a failed listen, and the shutdown drain.
   "http.request",
-  "http.deadline",
   "http.listen_failed",
   "http.drain",
   "tls.cert_expiring",
@@ -195,8 +194,11 @@ const EVENTS = [
   "evidence.review_stale",
 ] as const;
 
+/** The code a logged error carries: a store failure's own, or `internal.error` for anything else. */
+type ErrorCode = StoreErrorCode | "internal.error";
+
 export const createLogger = defineLogger(EVENTS, (error): ErrorCode =>
-  error instanceof AppError ? error.code : "internal.error",
+  error instanceof StoreError ? error.code : "internal.error",
 );
 export type Logger = ReturnType<typeof createLogger>;
 export type LogEvent = Logger extends AnyLogger<infer E, ErrorCode> ? E : never;
