@@ -2,17 +2,17 @@
 // (https://elysiajs.com/patterns/unit-test). A fake that is never given fails the test the moment it is used.
 import { type Clients, type Libs, libsOf } from "../index.ts";
 
-/** A stand-in that throws on any use, so a test names only the clients it reaches. */
+/** A stand-in that throws when called, so a test names only the clients it reaches; reading a member gives another. */
 const absent = <T>(name: string): T =>
-  new Proxy(
-    {},
-    {
-      get(_target, key) {
-        if (typeof key === "symbol" || key === "then" || key === "constructor" || key === "toJSON") return undefined;
-        throw new Error(`test used ${name}.${String(key)}, which it did not provide`);
-      },
+  new Proxy(() => undefined, {
+    get(_target, key) {
+      if (typeof key === "symbol" || key === "then" || key === "constructor" || key === "toJSON") return undefined;
+      return absent<unknown>(`${name}.${key}`);
     },
-  ) as T;
+    apply() {
+      throw new Error(`test used ${name}, which it did not provide`);
+    },
+  }) as T;
 
 /** Every client /health asks, each answering `ready` (a fixed answer or a function). */
 export function readiness(ready: boolean | (() => Promise<boolean>)): Fakes {
@@ -27,7 +27,9 @@ export function readiness(ready: boolean | (() => Promise<boolean>)): Fakes {
 }
 
 /** A client with only the members a test reaches, nested objects included. */
-type Fake<T> = { readonly [K in keyof T]?: T[K] extends (...args: never[]) => unknown ? T[K] : Fake<T[K]> };
+type Fake<T> = {
+  readonly [K in keyof T]?: T[K] extends (...args: never[]) => unknown ? T[K] : Fake<T[K]>;
+};
 
 /** Fakes for some clients: each holds only what the test reaches. */
 export type Fakes = { readonly [K in keyof Clients]?: Fake<Clients[K]> };
@@ -38,7 +40,11 @@ export function testLibs(fakes: Fakes = {}): Libs {
     db: absent("db"),
     authDatabase: absent("authDatabase"),
     openfga: absent("openfga"),
-    openfgaSeed: { url: "http://openfga.test", storeId: "test", modelId: "test" },
+    openfgaSeed: {
+      url: "http://openfga.test",
+      storeId: "test",
+      modelId: "test",
+    },
     valkey: absent("valkey"),
     ...fakes,
   };
