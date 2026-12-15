@@ -1,11 +1,13 @@
 // The image worker process: no database role, store key or session, only its own TLS identity.
-import { bootOrExit, defineLogger, onProcessEvents } from "@unset-sh/server-kit";
+import { bootOrExit, defineLogger, onProcessEvents, probeAnswer, watchCertificate } from "@unset-sh/server-kit";
 import { configSchema, listenOf } from "./listen.ts";
 import { createWorker } from "./worker.ts";
 
 const config = bootOrExit(configSchema);
 const { hostname, port, probePort, tls } = listenOf(config);
-const log = defineLogger(["convert.done"], (error) => (error instanceof Error ? error.name : "unknown"))({
+const log = defineLogger(["convert.done", "tls.cert_expiring"], (error) =>
+  error instanceof Error ? error.name : "unknown",
+)({
   service: "image-worker",
   commit: config.UNSET_COMMIT,
   env: config.UNSET_ENV,
@@ -16,7 +18,10 @@ const server = Bun.serve({ hostname, port, ...(tls === undefined ? {} : { tls })
 const probe = Bun.serve({
   hostname: "127.0.0.1",
   port: probePort,
-  routes: { "/health": new Response("ok") },
-  fetch: () => new Response(null, { status: 404 }),
+  fetch: probeAnswer(() => Promise.resolve(true), tls?.cert),
 });
-onProcessEvents(log, () => Promise.all([server.stop(), probe.stop()]));
+const unwatch = tls && watchCertificate(tls.cert, (count) => log.warn("tls.cert_expiring", { count }));
+onProcessEvents(log, () => {
+  if (unwatch) unwatch();
+  return Promise.all([server.stop(), probe.stop()]);
+});

@@ -39,7 +39,7 @@ describe("shared dependency-cruiser rules", () => {
     expect(found.get("src/package-source.ts")).toEqual(["packages-by-name"]);
   });
 
-  test("the root cruise refuses the same, and a package or script reaching across by path", async () => {
+  test("the root cruise refuses the same, a package or script reaching across by path, and an unlisted package edge", async () => {
     const { tsConfig: _, exclude: __, ...options } = root.options;
     const found = await violations(fixtures, ["apps", "packages", "scripts"], options, root.forbidden);
     expect(found.get("apps/one/src/value-first.ts")).toContain("no-circular");
@@ -47,7 +47,7 @@ describe("shared dependency-cruiser rules", () => {
     expect(found.get("apps/one/src/type-second.ts")).toBeUndefined();
     expect(found.get("apps/one/src/cross-app.ts")).toEqual(["no-other-app"]);
     expect(found.get("apps/one/src/package-source.ts")).toEqual(["packages-by-name"]);
-    expect(found.get("packages/other/src/reach.ts")).toEqual(["packages-by-name"]);
+    expect(found.get("packages/other/src/reach.ts")?.sort()).toEqual(["package-edges", "packages-by-name"]);
     expect(found.get("scripts/reach.ts")?.sort()).toEqual(["no-other-app", "packages-by-name"]);
     expect(found.get("packages/demo/src/index.ts")).toBeUndefined();
     expect(found.get("apps/two/src/index.ts")).toBeUndefined();
