@@ -9,7 +9,7 @@ import { Glob } from "bun";
 
 type Manifest = Record<string, unknown> & { publishConfig?: Record<string, unknown> };
 
-const OMITTED = ["private", "scripts", "devDependencies", "files", "publishConfig", "exports"];
+const OMITTED = ["private", "scripts", "devDependencies", "files", "publishConfig", "exports", "bin"];
 
 type Versions = ReadonlyMap<string, string>;
 
@@ -28,9 +28,9 @@ function pinned(dependencies: unknown, versions: Versions): unknown {
 export function stagedManifest(manifest: Manifest, versions: Versions = new Map()): Manifest {
   const { publishConfig, ...rest } = manifest;
   if (publishConfig?.exports === undefined) throw new Error("package.json has no publishConfig.exports");
-  const { exports, ...registry } = publishConfig;
+  const { exports, bin, ...registry } = publishConfig;
   const kept = Object.fromEntries(Object.entries(rest).filter(([key]) => !OMITTED.includes(key)));
-  const staged = { ...kept, exports, publishConfig: registry };
+  const staged = { ...kept, ...(bin === undefined ? {} : { bin }), exports, publishConfig: registry };
   return "dependencies" in staged ? { ...staged, dependencies: pinned(staged.dependencies, versions) } : staged;
 }
 
