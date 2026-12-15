@@ -51,7 +51,7 @@ export function createTabImages(options: TabImagesOptions): TabImages {
   };
 
   const call = (send: Fetch, lxm: string, query: Record<string, string>, token: string) =>
-    send(new URL(`/xrpc/${lxm}?${new URLSearchParams(query)}`, options.url), {
+    send(new URL(`/xrpc/${lxm}?${new URLSearchParams(query).toString()}`, options.url), {
       headers: { authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
     });

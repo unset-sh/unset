@@ -13,7 +13,7 @@ export function createWorkerTokenStore(options: ValkeyOptions): WorkerTokenStore
       await client.send("SET", [`plugin-worker-token:${hash}`, scope, "PX", String(ttlMs)]);
     },
     async scopeOf(hash) {
-      const scope = await client.send("GET", [`plugin-worker-token:${hash}`]);
+      const scope: unknown = await client.send("GET", [`plugin-worker-token:${hash}`]);
       return typeof scope === "string" ? scope : null;
     },
   };

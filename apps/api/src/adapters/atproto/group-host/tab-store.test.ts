@@ -43,7 +43,7 @@ function host(answer: (token: number, nsid: string, body: unknown) => Response =
     const token = ++tokens;
     const fetchHandler = async (path: string, init: RequestInit) => {
       const nsid = path.replace("/xrpc/", "");
-      const body = init.body instanceof Uint8Array ? init.body : JSON.parse(String(init.body));
+      const body = init.body instanceof Uint8Array ? init.body : (JSON.parse(init.body as string) as unknown);
       calls.push([token, nsid, body]);
       return answer(token, nsid, body);
     };

@@ -54,7 +54,7 @@ export function createAppviewIndex(pool: Pool) {
       const escaped = words?.replace(/[\\%_]/g, "\\$&") ?? null;
       const contains = escaped === null ? null : `%${escaped}%`;
       const prefix = escaped === null ? null : `${escaped}%`;
-      return (await pool`
+      return await pool<PersonCandidate[]>`
         SELECT p.did, a.handle, p.value FROM appview.record p
         LEFT JOIN appview.account a ON a.did = p.did
         LEFT JOIN appview.record g ON g.did = p.did AND g.collection = 'sh.unset.actor.page' AND g.rkey = 'self'
@@ -70,7 +70,7 @@ export function createAppviewIndex(pool: Pool) {
             THEN CASE WHEN (p.value->>'createdAt')::timestamptz <= ${now}::timestamptz
               THEN (p.value->>'createdAt')::timestamptz END END DESC NULLS LAST,
           p.indexed_at DESC, p.did
-        LIMIT ${limit} OFFSET ${offset}`) as PersonCandidate[];
+        LIMIT ${limit} OFFSET ${offset}`;
     },
   };
 }

@@ -67,7 +67,7 @@ export async function readTab(
     for (let pages = 0; pages < MOST_PAGES; pages++) {
       const query = new URLSearchParams({ group, space, collection, limit: String(PAGE) });
       if (cursor !== undefined) query.set("cursor", cursor);
-      const response = await hostFetch(new URL(`/xrpc/${LIST_RECORDS}?${query}`, url), {
+      const response = await hostFetch(new URL(`/xrpc/${LIST_RECORDS}?${query.toString()}`, url), {
         headers: { authorization: `Bearer ${bearer}` },
         signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
       });
@@ -133,9 +133,11 @@ export function createCommunityTabs(options: CommunityTabsOptions): NonNullable<
     if (!auth.ok) return auth;
     const listed = await readTab(hostFetch, options.url, group, tab.tab, auth.value);
     if (!listed.ok) return listed;
-    const read = async (collection: string, rkey: string): Promise<PublicRecordRead> => {
+    const read = (collection: string, rkey: string): Promise<PublicRecordRead> => {
       const record = listed.records.get(`${collection}/${rkey}`);
-      return record === undefined ? { ok: false, reason: "not_found" } : { ok: true, value: record.value };
+      return Promise.resolve(
+        record === undefined ? { ok: false, reason: "not_found" } : { ok: true, value: record.value },
+      );
     };
     const page = await publicPage(group, read);
     return page.ok ? { ok: true, value: page.cards } : { ok: false, failure: "failed" };

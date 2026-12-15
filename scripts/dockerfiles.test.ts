@@ -86,7 +86,7 @@ const installing = apps.filter((app) =>
 );
 
 test("finds the images with a frozen install", () => {
-  expect(installing).toEqual(["api", "chat-door", "image-worker", "personas", "plugin-runner", "web"]);
+  expect(installing).toEqual(["api", "chat-door", "image-worker", "indexer", "personas", "plugin-runner", "web"]);
   expect(manifests).toContain("apps/api/package.json");
   expect(manifests).toContain("packages/server-kit/package.json");
   expect(manifests.length).toBeGreaterThan(installing.length);

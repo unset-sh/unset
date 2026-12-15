@@ -27,9 +27,11 @@ Every suite runs its tests in random order: `randomize = true` in `bunfig.toml` 
 `--randomize` flag in each workspace's own `bun test` scripts (Bun reads `bunfig.toml` only from the folder it runs
 in), and `sequence.shuffle` in web's Vitest config. `scripts/test-order.test.ts` fails if one of them goes. A test sets
 up everything it needs and never relies on one before it: Postgres tests empty their database before each test
-(`empty` in `apps/api/src/adapters/postgres/test-database.ts`), and a fake's state goes back to its start in
+(`empty` in `apps/api/src/adapters/postgres/test-database.ts`, which truncates every table outside the `drizzle`
+schema, so rows a migration seeds go too; no migration seeds any today), and a fake's state goes back to its start in
 `beforeEach`. Chat's end-to-end suites against Synapse follow two members through steps that build on each other, so
-each such run is one test: `story` in `apps/chat/test/story.ts` runs its steps in the order written. A failure prints the order's seed: `bun test --randomize --seed=<seed> <file>` or, for web,
+each such run is one test: `story` in `apps/chat/test/story.ts` runs its steps in the order written. A failure prints
+the order's seed: `bun test --randomize --seed=<seed> <file>` or, for web,
 `vitest run --sequence.shuffle --sequence.seed=<seed> <file>` replays it.
 
 ## Coverage
@@ -40,6 +42,17 @@ packages/<name>`, and web's Vitest writes it through `@vitest/coverage-v8`. `bun
 then totals the lines of that workspace's own files and fails below its `coverageFloor` in
 `.github/ci-workspaces.json`. Floors are the measured
 coverage rounded down to 5%; raise one when the tests do. Generated lexicon code and test files are not counted.
+
+## Full-stack run
+
+`.github/workflows/full-stack.yml` runs what the root suites cannot: web's Playwright projects (`chat`, `no-js`,
+`iphone`, `pixel`) and the two real-PDS checks, against `deploy/environments/chatbrowser` built from the pushed commit,
+and, in a second job, the Synapse suites (`./apps/chat-server-policy/test` and `./apps/chat/test`), so they run even
+when nothing in chat changed.
+It runs on every push to `staging`, nightly at 04:41 UTC and by hand (`workflow_dispatch`), never on pull requests
+(decision 8). A failed run keeps the Playwright results and the stack's logs as the `full-stack-results` artifact for
+7 days. How to run the same steps locally: [deploy/README.md](../deploy/README.md#run-the-real-pds-check) and
+[apps/web/AGENTS.md](../apps/web/AGENTS.md).
 
 ## Which tests need which service
 

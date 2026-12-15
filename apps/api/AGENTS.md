@@ -34,7 +34,8 @@ operation's design even when its model lives in another package.
   `service.ts` framework-free operations when needed. Separate module contracts live in `contracts.ts`,
   including associated literal values and limits. Chat and notifications have `service.ts` implementations;
   notifications keeps its contracts beside its operations. Product rules belong in `src/domains/`; SDKs in
-  `src/adapters/`. `src/wiring/` wires dependencies, one `wire<Area>` per area, and `src/main.ts` calls them in order. One module reaches another only through that module's
+  `src/adapters/`, the only folder that imports outside libraries (Elysia in its controllers and server files excepted).
+  `src/wiring/` wires dependencies, one `wire<Area>` per area, and `src/main.ts` calls them in order. One module reaches another only through that module's
   `contracts.ts` (`bun run boundaries` refuses anything else); HTTP schemas two modules share live in `src/server/`.
 - An adapter reaches a module only through its `contracts.ts`, and `src/server/` reaches adapters only from the shared
   runtime pieces the boundaries rule `server-imports` names. A domain does no I/O: `ast-grep` (`scripts/scan`) refuses
@@ -95,7 +96,7 @@ operation's design even when its model lives in another package.
 
 - Use existing Drizzle schema/query/migration workflows. Product access uses Bun SQL; Better Auth uses its
   separate `pg` pool through Drizzle. Preserve explicit connection settings and separate roles.
-- ORM and Kit stay on the root's pinned release candidate. Migrations use named folders;
+- ORM and Kit stay on the root's pinned release candidate. Migrations use named folders in `packages/db/migrations`;
   keep converted SQL bytes and `legacy-journal.json` identities unchanged. The application runner owns old-ledger
   upgrades, checksum/order checks and database-ahead handling. Do not repeat history conversion or regenerate
   applied migrations. Better Auth uses its official `relations-v2` adapter and schema generator.
