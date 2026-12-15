@@ -90,7 +90,6 @@ ENV LISTEN_HOST=0.0.0.0
 WORKDIR /app
 # package.json for its `imports` map (#kit/handler, #kit/manifest), which server.ts resolves to build/.
 COPY bunfig.toml ./
-COPY tsconfig.base.json /app/
 COPY apps/web/package.json apps/web/tsconfig.json apps/web/server.ts ./
 COPY --from=build /app/apps/web/build /app/build
 # The sources server.ts imports at run time; Dockerfile.dockerignore keeps the tests out.
