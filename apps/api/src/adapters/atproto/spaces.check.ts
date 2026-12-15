@@ -7,74 +7,13 @@
 //     SPACES_ADMIN_PASSWORD=... bun test ./apps/api/src/adapters/atproto/spaces.check.ts
 // It fails, not skips, without the PDS.
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { Agent } from "@atproto/api";
 import { createForeignSpaceWrites, createMemberLists, createPrivateRecords } from "./pds/space-repo.ts";
-import type { PdsCall } from "./pds/repo-record.ts";
+import { newAccount as newTestAccount, pdsCall, PLC } from "./accounts.check.ts";
 import { createSpaceReader } from "./space-reader.ts";
 import type { Did } from "../../domains/identity/index.ts";
 
-const PDS = process.env.SPACES_PDS ?? "https://pds.local.unset.sh";
-const PLC = new URL(process.env.SPACES_PLC ?? "https://plc.local.unset.sh");
-const HANDLE_DOMAIN = process.env.SPACES_HANDLE_DOMAIN ?? ".pds.local.unset.sh";
-const ADMIN_PASSWORD =
-  process.env.SPACES_ADMIN_PASSWORD ?? readFileSync("/run/secrets/pds_admin_password", "utf8").trim();
-const admin = `Basic ${btoa(`admin:${ADMIN_PASSWORD}`)}`;
 const NOTE = "sh.unset.test.note";
-
-async function post(method: string, body: unknown, authorization: string): Promise<Record<string, unknown>> {
-  const response = await fetch(`${PDS}/xrpc/${method}`, {
-    method: "POST",
-    headers: { ...(authorization === "" ? {} : { authorization }), "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) throw new Error(`${method} answered ${response.status}`);
-  return (await response.json()) as Record<string, unknown>;
-}
-
-const agents = new Map<string, Agent>();
-
-/** A new account on the PDS, signed in with its password: a full-access session standing in for an OAuth grant. */
-async function newAccount(): Promise<Did> {
-  const { code } = await post("com.atproto.server.createInviteCode", { useCount: 1 }, admin);
-  const name = `sp-${crypto.randomUUID().slice(0, 8)}`;
-  const made = await post(
-    "com.atproto.server.createAccount",
-    {
-      handle: `${name}${HANDLE_DOMAIN}`,
-      email: `${name}@example.invalid`,
-      password: crypto.randomUUID(),
-      inviteCode: code,
-    },
-    "",
-  );
-  const did = String(made.did) as Did;
-  const bearer = `Bearer ${String(made.accessJwt)}`;
-  agents.set(
-    did,
-    new Agent({
-      did,
-      fetchHandler: (path: string, init: RequestInit) =>
-        fetch(`${PDS}${path}`, {
-          ...init,
-          headers: { ...Object.fromEntries(new Headers(init.headers)), authorization: bearer },
-        }),
-    }),
-  );
-  return did;
-}
-
-const pdsCall = (async (_ctx, did, op) => {
-  const agent = agents.get(did);
-  if (agent === undefined) throw new Error("no such test account");
-  try {
-    return { kind: "ok", value: await op(agent) };
-  } catch (error) {
-    const status = (error as { status?: number }).status ?? 400;
-    const name = (error as { error?: string }).error ?? "rejected";
-    return { kind: "rejected", xrpcError: name, status };
-  }
-}) as PdsCall;
+const newAccount = async (): Promise<Did> => (await newTestAccount()).did;
 
 const own = createPrivateRecords(pdsCall);
 const lists = createMemberLists(pdsCall);

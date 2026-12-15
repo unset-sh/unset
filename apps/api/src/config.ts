@@ -14,6 +14,7 @@ import {
   int,
   list,
   optionalSecretFile,
+  optionalStr,
   optionalUrl,
   origin,
   secretFile,
@@ -122,9 +123,9 @@ const uploadFields = {
   VALKEY_QUEUE_URL: withRule(
     optionalUrl({ protocols: ["redis:", "rediss:"] }),
     (config) =>
-      config.VALKEY_QUEUE_URL === undefined ||
+      typeof config.VALKEY_QUEUE_URL !== "string" ||
       (typeof config.VALKEY_URL === "string" &&
-        new URL(config.VALKEY_URL).protocol === new URL(String(config.VALKEY_QUEUE_URL)).protocol),
+        new URL(config.VALKEY_URL).protocol === new URL(config.VALKEY_QUEUE_URL).protocol),
   ),
   VALKEY_QUEUE_USER: valkeyUser(),
   VALKEY_QUEUE_PASSWORD: withRule(optionalSecretFile({ minBytes: 32 }), (config) =>
@@ -164,7 +165,7 @@ const pluginDataHolds = (config: Readonly<Record<string, unknown>>): boolean =>
   (config.PLUGIN_DATA_ACCESS_KEY === undefined) === (config.PLUGIN_DATA_SECRET_KEY === undefined) &&
   (config.PLUGIN_DATA_ACCESS_KEY === undefined || config.PLUGIN_STORE_URL !== undefined);
 /** A raw Ed25519 public key, base64url: 32 bytes are 43 characters. */
-const rawPublicKey: Field<string | undefined> = { ...str({ pattern: /[A-Za-z0-9_-]{43}/ }), optional: true };
+const rawPublicKey = optionalStr({ pattern: /[A-Za-z0-9_-]{43}/ });
 /** Our Ozone and its moderation DID, which the picture check trusts labels from: both or neither. */
 const ozoneHolds = (config: Readonly<Record<string, unknown>>): boolean =>
   (config.OZONE_URL === undefined) === (config.OZONE_DID === undefined);
@@ -178,7 +179,7 @@ const ozoneFields = {
    * Loopback and `.test` origins need no flag. Refused beside an Ozone, which always checks.
    */
   PICTURE_CHECK: withRule(
-    { ...str({ pattern: /skip/ }), optional: true } as Field<string | undefined>,
+    optionalStr({ pattern: /skip/ }),
     (config) => config.PICTURE_CHECK === undefined || config.OZONE_URL === undefined,
   ),
 };
@@ -192,7 +193,7 @@ const textSafetyFields = {
    * The known-abuse address and term list file the operator places (domains/text-safety/lists.ts). Unset, no address
    * is refused and no term flagged; a file that does not load refuses the start.
    */
-  TEXT_SAFETY_LISTS: { ...str({ pattern: /\/[^\0]{1,4095}/ }), optional: true } as Field<string | undefined>,
+  TEXT_SAFETY_LISTS: optionalStr({ pattern: /\/[^\0]{1,4095}/ }),
   /** The self-hosted text classifier (Text Embeddings Inference) inside the stack. Unset, text is not classified. */
   TEXT_CLASSIFIER_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), classifierHolds),
   /** The score, in percent, at which a label sends the text to review. */
@@ -211,10 +212,7 @@ const screenFields = {
    * The PDQ hash list every new picture is matched against (domains/image/safety.ts): one hash per line, optionally
    * followed by the list's name. Read at start; a damaged file stops the API. Unset, only test origins take uploads.
    */
-  PICTURE_HASH_LIST: withRule(
-    { ...str({ pattern: /\/[A-Za-z0-9._/-]+/ }), optional: true } as Field<string | undefined>,
-    screenHolds,
-  ),
+  PICTURE_HASH_LIST: withRule(optionalStr({ pattern: /\/[A-Za-z0-9._/-]+/ }), screenHolds),
   /**
    * The raw X25519 public key, base64url, that evidence packages are sealed to (domains/image/evidence.ts). Its private
    * half is kept offline by Alex and never by any service.
@@ -318,7 +316,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
    * test the URL may be a catcher with no login or TLS, such as Mailpit (`smtp://mailpit:1025`).
    */
   MAIL_SMTP_URL: withRule(optionalSecretFile({ minBytes: 8 }), mailHolds),
-  MAIL_FROM: withRule({ ...str({ pattern: MAIL_FROM }), optional: true } as Field<string | undefined>, mailHolds),
+  MAIL_FROM: withRule(optionalStr({ pattern: MAIL_FROM }), mailHolds),
   /**
    * The plugin runner (apps/plugin-runner), the package store (RustFS bucket plugin-packages) with the API's read-only
    * key, and the packages Core offers, each by the SHA-256 of its index. All four or none; unset, no plugin is offered.
@@ -358,10 +356,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
    * The moderation service members' reports go to (Ozone's DID, the local OZONE_SERVER_DID). Unset, reporting answers
    * `reports_unavailable`.
    */
-  MODERATION_SERVICE_DID: {
-    ...str({ pattern: /^did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]+)$/ }),
-    optional: true,
-  } as Field<string | undefined>,
+  MODERATION_SERVICE_DID: optionalStr({ pattern: /^did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]+)$/ }),
   /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `probeAnswer`). */
   PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
 });

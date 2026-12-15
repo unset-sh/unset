@@ -18,7 +18,7 @@ function capture() {
     service: "backend",
     commit: "a".repeat(40),
     env: "test",
-    write: (line) => records.push(JSON.parse(line)),
+    write: (line) => records.push(JSON.parse(line) as Record<string, unknown>),
   });
   return { log, records };
 }
@@ -92,14 +92,14 @@ describe("OAuth state housekeeping", () => {
           event: "oauth.state_sweep_done",
           phase: "startup",
           count: 3,
-          ms: expect.any(Number),
-        }),
+          ms: expect.any(Number) as number,
+        }) as Record<string, unknown>,
         expect.objectContaining({
           event: "oauth.state_sweep_done",
           phase: "scheduled",
           count: 2,
-          ms: expect.any(Number),
-        }),
+          ms: expect.any(Number) as number,
+        }) as Record<string, unknown>,
       ]);
       await cleanup.stop();
       expect(scheduled.stopped()).toBe(true);
@@ -212,7 +212,10 @@ describe("OAuth state housekeeping", () => {
     try {
       await cleanup.stop();
       expect(records).toContainEqual(
-        expect.objectContaining({ event: "oauth.state_sweep_failed", reason: "drain_timeout" }),
+        expect.objectContaining({ event: "oauth.state_sweep_failed", reason: "drain_timeout" }) as Record<
+          string,
+          unknown
+        >,
       );
       stuck.reject(new Error("late-sealed-error"));
       await Bun.sleep(0);

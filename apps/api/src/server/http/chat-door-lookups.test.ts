@@ -200,7 +200,7 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
         sessionRef: REF,
         did: OTHER,
       });
-      expect(JSON.parse((await post("contacts", token)).body).friend).toBe(friends);
+      expect((JSON.parse((await post("contacts", token)).body) as { friend: unknown }).friend).toBe(friends);
       expect(vouched).toEqual(friends ? [`${"v".repeat(24)} ${LOCAL}`] : []);
     }
   });
@@ -227,7 +227,7 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
         did: OTHER,
       }),
     );
-    expect([refused.status, JSON.parse(refused.body).code]).toEqual([403, "new_member_limit"]);
+    expect([refused.status, (JSON.parse(refused.body) as { code: unknown }).code]).toEqual([403, "new_member_limit"]);
     expect(stranger.vouched).toEqual([]);
     const unknown = await setup(false, true, true, {
       followedBack: "unreadable",
@@ -241,7 +241,10 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
         did: OTHER,
       }),
     );
-    expect([unavailable.status, JSON.parse(unavailable.body).code]).toEqual([503, "trust_unavailable"]);
+    expect([unavailable.status, (JSON.parse(unavailable.body) as { code: unknown }).code]).toEqual([
+      503,
+      "trust_unavailable",
+    ]);
   });
 
   test("a partner who is a new member is named as one", async () => {
@@ -326,7 +329,7 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
     ] as const) {
       const answer = await post(path, token);
       expect(answer.status).toBe(401);
-      expect(JSON.parse(answer.body).code).toBe("door_refused");
+      expect((JSON.parse(answer.body) as { code: unknown }).code).toBe("door_refused");
     }
     expect(asked).toEqual([]);
   });
@@ -393,7 +396,7 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
     ]) {
       const answer = await post("contacts", token);
       expect(answer.status).toBe(401);
-      expect(JSON.parse(answer.body).code).toBe("door_refused");
+      expect((JSON.parse(answer.body) as { code: unknown }).code).toBe("door_refused");
     }
   });
 
@@ -483,7 +486,7 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
       deviceId: "ABCDEFGHIJ012345",
     });
     const answer = await down.post("devices/end", token);
-    expect([answer.status, JSON.parse(answer.body).code]).toEqual([503, "chat_unavailable"]);
+    expect([answer.status, (JSON.parse(answer.body) as { code: unknown }).code]).toEqual([503, "chat_unavailable"]);
   });
 
   test("chat not configured is chat_unavailable", async () => {
