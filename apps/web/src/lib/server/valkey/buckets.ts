@@ -1,7 +1,7 @@
 // The shared rate-limit buckets (http/limits/shared-limit.ts) in Valkey over Bun's Redis client. compose.ts imports
-// this only outside `vite dev`, since `bun` does not exist in Vite. One Lua script takes from every bucket or none on Valkey's own clock; a
-// bucket is a hash {t: tokens, l: last refill in ms} that expires once full and idle 60 s. Keys go to one node: run one
-// Valkey, not a cluster, until the keys gain a hash tag.
+// this only outside `vite dev`, since `bun` does not exist in Vite. One Lua script takes from every bucket or none on
+// Valkey's own clock; a bucket is a hash {t: tokens, l: last refill in ms} that expires once full and idle 60 s. Keys go
+// to one node: run one Valkey, not a cluster, until the keys gain a hash tag.
 import { RedisClient } from "bun";
 import type { SharedBucket, SharedBuckets } from "../http/limits/shared-limit.ts";
 
