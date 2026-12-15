@@ -463,8 +463,7 @@ describe("ci.yml", () => {
     expect(yml).not.toContain("pull_request_target");
     expect(jobBlock(yml, "ci")).toContain("\n    name: ci\n");
     expect(jobBlock(yml, "ci")).toContain("bun scripts/affected-workspaces.ts --gate");
-    expect(jobBlock(yml, "root")).toContain("bun fmt --check");
-    expect(jobBlock(yml, "root")).toContain("bun scripts/audit-advisories.ts");
+    expect(jobBlock(yml, "root")).toContain("command: bun run check:repo\n");
     for (const agentStep of ["sync.mjs --check", "verify-agent-assets.ts", "export-clients.py --check"]) {
       expect(jobBlock(yml, "root")).not.toContain(agentStep);
     }

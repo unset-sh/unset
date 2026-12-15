@@ -99,7 +99,7 @@ export type PackageStore = {
   file(hash: string): Promise<string | null>;
 };
 
-/** Where plugins run (adapters/plugin-runner): never in the API's own process or with its credentials. */
+/** Where plugins run (adapters/plugin-sandbox): never in the API's own process or with its credentials. */
 export type PluginRunner = {
   /** How long a run may take; the runner stops it then. */
   readonly timeoutMs: number;

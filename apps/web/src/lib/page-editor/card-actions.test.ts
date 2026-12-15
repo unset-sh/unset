@@ -319,3 +319,26 @@ describe("menuGroups", () => {
     expect(labels(menuGroups(card({ words: null })))).toEqual(labels(cardGroups(card({ words: null }))));
   });
 });
+
+describe("a card's sensitive pictures", () => {
+  test("a card with labels offers each as a checkbox row in a submenu, and toggling one changes only it", () => {
+    const chosen: (readonly string[])[] = [];
+    const group = cardGroups(
+      card({ rules: CARD_TYPES.pictures, labels: { chosen: ["porn"], onlabels: (next) => chosen.push(next) } }),
+    ).find((each) => each.heading === "Sensitive pictures");
+    expect(group?.submenu).toBe(true);
+    expect(group?.actions.map(({ label, on }) => [label, on])).toEqual([
+      ["Nudity", false],
+      ["Sexual content", false],
+      ["Porn", true],
+      ["Graphic violence or gore", false],
+    ]);
+    void group?.actions[0]?.onSelect();
+    void group?.actions[2]?.onSelect();
+    expect(chosen).toEqual([["porn", "nudity"], []]);
+  });
+
+  test("a card without pictures has no such row", () => {
+    expect(cardGroups(card()).some((each) => each.heading === "Sensitive pictures")).toBe(false);
+  });
+});

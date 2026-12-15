@@ -1,7 +1,9 @@
+import type { PictureChoice, SensitivePictures } from "#lib/image-library/sensitive.ts";
 import type { SearchCategory, SearchFilters, SearchCapabilities } from "#lib/search.ts";
 // What web needs from the member's account: signing in and out, who a session belongs to, and the profile. Routes see
 // this contract only; backend/accounts.ts is its one adapter, over backend's internal API. Every refusal is a catalog code a
 // page may show, so no backend word reaches a route.
+import type { CommunityTab, RoleTab } from "../../community-tabs.ts";
 import type { ReportReason } from "../../profile/report.ts";
 import type { ErrorCode } from "../../errors/index.ts";
 import type { Surface } from "@unset-sh/card-grid";
@@ -141,7 +143,14 @@ export type Preferences = {
   readonly followerCount: "public" | "followers" | "friends" | "chosen" | "only-me";
   readonly publicFollows: boolean;
   readonly publicFriends: boolean;
-  /** When another site's player in an embed card loads: at once, on a click, or never. */
+  /** What happens to a picture carrying each self-label: shown, blurred behind a button, or left out. */
+  readonly sensitivePictures: SensitivePictures;
+};
+
+export type { PictureChoice, SensitivePictures };
+/** A preferences edit: for pictures, only the labels it names change. */
+export type PreferencesEdit = Partial<Omit<Preferences, "sensitivePictures">> & {
+  readonly sensitivePictures?: Partial<SensitivePictures>;
 };
 
 export type Passkey = {
@@ -585,7 +594,7 @@ export type Accounts = {
   /** Sets the preferences given and keeps the rest; answers them all as stored. */
   setPreferences(
     token: string,
-    edit: Partial<Preferences>,
+    edit: PreferencesEdit,
     deadline: AbortSignal,
   ): Promise<{ ok: true; preferences: Preferences } | Refusal>;
   /** The look the member chose for their pages; no choice reads as `default`. */
@@ -732,28 +741,28 @@ export type Accounts = {
   communityTabCards(
     token: string,
     actor: string,
-    tab: "public" | "members",
+    tab: CommunityTab,
     deadline: AbortSignal,
   ): Promise<{ ok: true; cards: readonly OwnedCard[] } | Refusal>;
   /** A community tab's pictures, newest first, and the community's DID, for a member who may edit the tab as the group. */
   communityTabPictures(
     token: string,
     actor: string,
-    tab: "public" | "members",
+    tab: CommunityTab,
     deadline: AbortSignal,
   ): Promise<{ ok: true; did: string; pictures: readonly TabPicture[] } | Refusal>;
   /** Saves a community tab as `saveDocuments` saves the member's own page, written as the group. */
   saveCommunityTab(
     token: string,
     actor: string,
-    tab: "public" | "members",
+    tab: CommunityTab,
     documents: readonly DocumentDraft[],
     deadline: AbortSignal,
   ): Promise<{ ok: true; save: DocumentSave } | Refusal>;
-  /** The cards on a community's Public tab, for anyone; or on its Members tab, read as the member `token` names. */
+  /** The cards on a community's Public tab, for anyone; or on a role tab, read as the member `token` names. */
   communityTab(
     actor: string,
-    tab: { readonly tab: "public" } | { readonly tab: "members"; readonly token: string },
+    tab: { readonly tab: "public" } | { readonly tab: RoleTab; readonly token: string },
     deadline: AbortSignal,
   ): Promise<{ ok: true; cards: readonly PublicCard[] } | Refusal>;
   /** Reports an account (DID) or one record (at:// URI) to unset's moderators, as the member. */
@@ -1023,6 +1032,8 @@ export type JoinPolicy = "open" | "approval" | "invite";
 
 export type CommunityStanding = {
   readonly status: "member" | "pending" | "none";
+  /** The card tabs the member's roles read, widest first. */
+  readonly tabs: readonly CommunityTab[];
   readonly joinPolicy?: JoinPolicy;
   readonly memberCount?: number;
   readonly admits: boolean;

@@ -89,6 +89,7 @@
             ]
           },
           "path": {
+            "description": "A repository record's path is relative to the repository root; any other source's to this package.",
             "type": "string",
             "pattern": "^(?!/)(?!.*\\.\\.)[^\\\\]+$"
           },

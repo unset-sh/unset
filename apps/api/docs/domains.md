@@ -60,6 +60,9 @@ app's nested metadata survives an edit; an entry the save removes or re-addresse
   limit.
 - No image is added by a content write: an image use must name a library image (uri and CID) already on the card, or a
   draft the same save publishes. Pictures are reordered, removed or given another alt text or crop.
+- A pictures, projects or article card's `labels` (nudity, sexual, porn, graphic-media) are the record's self-labels,
+  for the whole card as a Bluesky post's are: the write sets them, and a body without them removes them. Readers get
+  only the values they know; web blurs or hides the card's pictures by each viewer's choice (Settings › Privacy).
 - A picture is listed once. A pictures card stored with the same picture twice refuses every change that keeps both
   (`image_repeat`) until the duplicate is removed.
 - Content the editor sends back as it read it writes nothing.

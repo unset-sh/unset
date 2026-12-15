@@ -1,10 +1,12 @@
 // A picture on a community tab, for the image route: the group's sh.unset.embed.image record in the tab's space, read
 // from the host's space index (org.atgrp.internal.listSpaceRecords, by its URI), then the file it names through
-// org.atgrp.internal.getSpaceBlob, which the host serves only to a caller the space's policy lets read. Public is
-// publicRead, so unset reads it as itself; Members is read with service auth the viewer's PDS signs, so the host alone
-// decides who sees it. Only the very WebP the record names is answered, without its metadata, as public-image.ts does.
+// org.atgrp.internal.getSpaceBlob, which the host serves only to a caller the space's policy lets read. Each tab is
+// tried widest first: Public is publicRead, so unset reads it as itself; the others are read with service auth the
+// viewer's PDS signs, so the host alone decides who sees it. Only the very WebP the record names is answered, without
+// its metadata, as public-image.ts does.
 import { blobCid } from "@unset-sh/lexicons";
 import { stripMetadata } from "@unset-sh/picture-metadata";
+import { ROLE_TABS } from "../../../domains/communities/tabs.ts";
 import type { Did } from "../../../domains/identity/index.ts";
 import { isRecordFile, parseImageRecord } from "../../../domains/image/image.ts";
 import { IMAGE_COLLECTION } from "../../../domains/page/page-commit.ts";
@@ -35,7 +37,7 @@ export type TabImagesOptions = {
   readonly fileFetch: Fetch;
 };
 
-/** The file of `group`'s image record `rkey` at version `cid` on its Public tab, or on Members for a `viewer` the host lets in. */
+/** The file of `group`'s image record `rkey` at version `cid` on Public, or on a tab the host lets `viewer` read. */
 export type TabImages = (group: Did, rkey: string, cid: string, viewer: Did | undefined) => Promise<Read>;
 
 export function createTabImages(options: TabImagesOptions): TabImages {
@@ -101,10 +103,12 @@ export function createTabImages(options: TabImagesOptions): TabImages {
       const shown = await fromTab(group, "public", rkey, cid, asUnset);
       if (shown !== "absent") return shown;
       if (viewer === undefined) return { ok: false, reason: "not_found" };
-      const members = await fromTab(group, "members", rkey, cid, (lxm) =>
-        memberServiceAuth(options.pdsCall, options.did, viewer, lxm),
-      );
-      return members === "absent" ? { ok: false, reason: "not_found" } : members;
+      const asViewer: Bearer = (lxm) => memberServiceAuth(options.pdsCall, options.did, viewer, lxm);
+      for (const tab of ROLE_TABS) {
+        const found = await fromTab(group, tab, rkey, cid, asViewer);
+        if (found !== "absent") return found;
+      }
+      return { ok: false, reason: "not_found" };
     } catch {
       return { ok: false, reason: "unavailable" };
     }

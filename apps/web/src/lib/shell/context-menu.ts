@@ -19,6 +19,8 @@ export type ContextAction = {
   destructive?: boolean;
   /** Set on a choice among several (a radio row): whether this one is the current choice. */
   checked?: boolean;
+  /** Set on a row that turns on and off by itself (a checkbox row): whether it is on. */
+  on?: boolean;
   /** A rejection is announced as "The browser did not allow that." rather than lost. */
   onSelect: () => void | Promise<void>;
 };

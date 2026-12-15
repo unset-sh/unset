@@ -1,12 +1,12 @@
-# Traefik v3.7.20, the edge in front of web. It ends HTTPS and adds the visitor's
+# Traefik v3.7.21, the edge in front of web. It ends HTTPS and adds the visitor's
 # address to X-Forwarded-For, which web's trusted-proxy setting reads (apps/web/docs/site/running.md). It never
 # reaches the API: web and the API talk directly, over mutual TLS.
-# Image by digest (docker.io/library/traefik:v3.7.20, pushed 2026-11-24, read 2026-11-27). This repository has no
+# Image by digest (docker.io/library/traefik:v3.7.21, pushed 2026-12-07, read 2026-12-15). This repository has no
 # release-age wait. 3.7 still gets security fixes
 # (https://doc.traefik.io/traefik/deprecation/releases/).
 services:
   traefik:
-    image: traefik@sha256:8301d6f60957a422f98918aacf2b01482abde3e74ead3719aabdb7c64045fe28
+    image: traefik@sha256:8771d62653c04d3de87c50268eae1a37506c4b3e70fa7a16cd2bfb5e45c38ee3
     command: ["traefik", "--configFile=/etc/traefik/traefik.yaml"]
     # Nothing it does needs root, a capability or a writable file.
     user: "65534:65534"

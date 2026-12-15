@@ -1,4 +1,4 @@
-import path from "node:path";
+import { fileURLToPath } from "node:url";
 import js from "@eslint/js";
 import { defineConfig, includeIgnoreFile } from "eslint/config";
 import globals from "globals";
@@ -9,7 +9,18 @@ import ts from "typescript-eslint";
 process.env.SVELTE_ESLINT_PARSER_EXPERIMENTAL_TS_SYS_HOOK = "1";
 const { default: svelte } = await import("eslint-plugin-svelte");
 
-const gitignorePath = path.resolve(import.meta.dirname, ".gitignore");
+const gitignorePaths = [
+  ".gitignore",
+  "apps/api/.gitignore",
+  "apps/chat/.gitignore",
+  "apps/chat-server-policy/.gitignore",
+  "apps/web/.gitignore",
+  "deploy/environments/staging/.gitignore",
+  "packages/brand/.gitignore",
+  "packages/lexicons/.gitignore",
+  "packages/rendering/.gitignore",
+  "packages/ui/.gitignore",
+].map((file) => fileURLToPath(new URL(file, import.meta.url)));
 // From `sv add eslint` (sv 1.7.1) and eslint-plugin-svelte 3.24.1's README ("TypeScript project"), at the root so one
 // config covers every app and package. Web is on SvelteKit 3, which has no svelte.config.js to pass as `svelteConfig`.
 
@@ -27,7 +38,7 @@ const hexColour = {
 };
 
 export default defineConfig(
-  includeIgnoreFile(gitignorePath),
+  includeIgnoreFile(gitignorePaths, { gitignoreResolution: true }),
   js.configs.recommended,
   ts.configs.recommendedTypeChecked,
   svelte.configs.recommended,
@@ -83,7 +94,7 @@ export default defineConfig(
   {
     // Test plugins: plain JavaScript the plugin runner runs in its own tests and the API's runner integration test, some
     // hostile on purpose, outside every TypeScript project.
-    files: ["apps/plugin-runner/src/fixtures/**", "apps/api/src/adapters/plugin-runner/plugin-fixtures/**"],
+    files: ["apps/plugin-runner/src/fixtures/**"],
     extends: [ts.configs.disableTypeChecked],
   },
   {
@@ -155,13 +166,6 @@ export default defineConfig(
       ".agents/data/**",
       "**/*.config.*",
       "**/.dependency-cruiser*.cjs",
-      // rendering's build output, named in its own .gitignore, which the root's includeIgnoreFile does not read.
-      "packages/rendering/dist/**",
-      "packages/rendering/packed/**",
-      "packages/rendering/gallery/out/**",
-      // packages/ui's svelte-package output and svelte-check's, named in its own .gitignore.
-      "packages/ui/dist/**",
-      "packages/ui/.svelte-check/**",
       // Brand keeps its own checks and generated files (bunfig.toml's [fmt] says the same).
       "packages/brand/**",
       // Generated: written by `bun run app-types` and ignored by git.
@@ -179,9 +183,6 @@ export default defineConfig(
       "packages/ui/src/lib/components/native-radio-group/native-radio-group*.svelte",
       "packages/ui/src/lib/components/native-radio-group/context.ts",
       "packages/ui/src/lib/utils.ts",
-      // The chat page's build and svelte-check's output, named in apps/chat/.gitignore.
-      "apps/chat/dist/**",
-      "apps/chat/.svelte-check/**",
     ],
   },
 );

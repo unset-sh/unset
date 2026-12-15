@@ -241,6 +241,15 @@ Keep the live contract tests. Web imports only `@unset-sh/api/app`, the package'
 server code. OpenAPI and Scalar work protects the internal listener and authentication data: preserve the pinned Scalar
 bundle, review hosted, CDN and proxy access separately, and do not add a second hand-maintained specification.
 
+The document's error responses are relabelled after the plugin builds them. `@elysia/openapi` 2.0.0-rc.1 labels
+every object response `application/json`, and its generated responses override `detail.responses`, so a route can't
+say that its error body is `application/problem+json`. `apiDocumentation()` (`src/server/http/openapi.ts`) hooks
+`onAfterHandle` on `/openapi/json` and moves each response whose schema has `type` and `code` to that media type. It
+changes the documentation only; the route schemas and the HTTP responses stay authoritative. Remove it once
+the plugin lets a route set a response's content type
+([elysiajs/elysia-openapi#55](https://github.com/elysiajs/elysia-openapi/issues/55)), and check the issue at each
+plugin upgrade.
+
 Elysia v2 is approved. Use the exact Elysia, Eden and OpenAPI versions in the manifests. Route options precede the
 handler in three-argument calls. Verify hook scope, class-based error mapping and schema composition against the
 installed release. Each route group accepts its ports and returns one specific `new Elysia({ name })` chain, because

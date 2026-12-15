@@ -7,6 +7,7 @@ import type { Actions, PageServerLoad } from "./$types";
 import { ownsPage } from "./actor.ts";
 import { savePage, type SaveCodes } from "#lib/server/page-save.ts";
 import { memberOf } from "#lib/server/route.ts";
+import { viewerChoicesOf } from "#lib/server/outside-content.ts";
 
 const PROFILE_CODES: SaveCodes = {
   invalid: "profile.invalid",
@@ -23,11 +24,12 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
   const member = memberOf(locals);
   const asPublic = url.searchParams.get("view") === "public";
   // None of these needs another's answer; only the owner check and the redirect need the profile.
-  const [read, page, own, look] = await Promise.all([
+  const [read, page, own, look, { sensitivePictures }] = await Promise.all([
     services().accounts.profile(member.token, locals.deadline),
     services().accounts.visibility(member.token, locals.deadline),
     services().accounts.ownCards(member.token, locals.deadline),
     services().accounts.style(member.token, locals.deadline),
+    viewerChoicesOf(member, locals.deadline),
   ]);
   const style = look.ok ? look.style : null;
   if (!read.ok)
@@ -41,6 +43,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
       restricted: false,
       pageLevel: "public" as const,
       style,
+      sensitivePictures,
     };
   if (!ownsPage(actor, read.profile)) error(404, "http.not_found");
   // The address names the handle when it has one; the session's DID is what ownsPage checked it against.
@@ -67,6 +70,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
         restricted: false,
         pageLevel,
         style,
+        sensitivePictures,
       };
     }
     return {
@@ -79,6 +83,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
       restricted: shown.restricted === true,
       pageLevel,
       style: shown.style,
+      sensitivePictures,
     };
   }
   return {
@@ -91,6 +96,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
     restricted: false,
     pageLevel,
     style,
+    sensitivePictures,
   };
 };
 

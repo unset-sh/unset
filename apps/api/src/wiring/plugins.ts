@@ -4,7 +4,7 @@
 import { type Did, parseDid } from "../domains/identity/index.ts";
 import { guardedFetch, internalPolicy } from "../adapters/egress/index.ts";
 import { createPluginData, pluginDataPolicy } from "../adapters/plugin-data/index.ts";
-import { createPluginRunner } from "../adapters/plugin-runner/index.ts";
+import { createPluginRunner } from "../adapters/plugin-sandbox/index.ts";
 import { createWorkerEnvelopeReader, workerKeys } from "../adapters/plugin-worker/envelope.ts";
 import { createPluginCatalog } from "../adapters/plugin-store/catalog.ts";
 import { createPackageStore, MAX_FILE as MAX_PACKAGE_FILE } from "../adapters/plugin-store/index.ts";

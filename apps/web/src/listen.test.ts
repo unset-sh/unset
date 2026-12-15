@@ -59,7 +59,7 @@ async function listensOn({ host, accepts, refuses }: Listen) {
       if (tries > 100 || web.exitCode !== null) throw new Error(`web did not start:\n${output}`);
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    if (refuses) await expect(health(refuses, port)).rejects.toMatchObject({ code: "ECONNREFUSED" });
+    if (refuses) await expect(health(refuses, port)).rejects.toMatchObject({ cause: { code: "ECONNREFUSED" } });
   } finally {
     const stopped = new Promise<void>((resolve) => web.once("exit", () => resolve()));
     if (web.exitCode === null) {

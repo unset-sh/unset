@@ -4,16 +4,21 @@ import {
   type EmbedContent,
   CONTACT_LIMITS,
   type ItemContent,
+  type PicturesContent,
+  type ProjectsContent,
   LINKS_LIMITS,
   PICTURES_LIMITS,
   PROJECTS_LIMITS,
   SKILLS_LIMITS,
+  withLabels,
   withPicturesShow,
   withProjectsShow,
   withShow,
 } from "#lib/card-board/content.ts";
+import { LABELS } from "#lib/image-library/sensitive.ts";
 import {
   type CardActions,
+  type LabelsActions,
   type ItemsActions,
   LINKS_SHOW_OPTIONS,
   PICTURES_SHOW_OPTIONS,
@@ -36,12 +41,39 @@ type ContentOperations = {
 export function contentActions(
   content: ItemContent | null,
   operations: ContentOperations,
-): Pick<CardActions, "items" | "edit"> {
+): Pick<CardActions, "items" | "edit" | "labels"> {
   if (content === null) return {};
   if (content.kind === "code") return { edit: { label: "Edit code…", onedit: () => operations.editCode() } };
-  if (content.kind === "article") return { edit: { label: "Edit article…", onedit: () => operations.openForm(0) } };
+  if (content.kind === "article") {
+    return {
+      edit: { label: "Edit article…", onedit: () => operations.openForm(0) },
+      labels: labelsActions(content, operations),
+    };
+  }
   if (content.kind === "embed") return { edit: { label: "Edit embed…", onedit: () => operations.openForm(0) } };
-  return { items: itemsActions(content, operations) };
+  const items = itemsActions(content, operations);
+  return content.kind === "pictures" || content.kind === "projects"
+    ? { items, labels: labelsActions(content, operations) }
+    : { items };
+}
+
+/** The card's self-labels as checkbox rows; turning one on or off changes the content and says which. */
+function labelsActions(
+  content: PicturesContent | ProjectsContent | ArticleContent,
+  { changeContent }: ContentOperations,
+): LabelsActions {
+  const chosen = content.labels ?? [];
+  return {
+    chosen,
+    onlabels: (labels) => {
+      const turned = LABELS.find(({ label }) => labels.includes(label) !== chosen.includes(label));
+      const message =
+        turned === undefined
+          ? "Sensitive pictures unchanged"
+          : `${labels.includes(turned.label) ? "Marked" : "Unmarked"} pictures as ${turned.name.toLowerCase()}`;
+      changeContent(withLabels(content, labels), { message });
+    },
+  };
 }
 
 /** A card's menu rows for its items: add one, and how a links, projects or pictures card shows them. A card at its limit keeps the row, disabled. */

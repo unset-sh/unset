@@ -10,9 +10,9 @@ const FORM = "application/x-www-form-urlencoded";
 
 export const POST: RequestHandler = async ({ request }) => {
   const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
-  if (type !== FORM) error(415, { message: "http.unsupported_media_type" });
+  if (type !== FORM) error(415, "http.unsupported_media_type");
   const report = reportFrom(await request.text(), KNOWN_ROUTES);
-  if (report === undefined) error(400, { message: "http.bad_request" });
+  if (report === undefined) error(400, "http.bad_request");
   services().log.warn("client.error", report);
   return new Response(null, { status: 204 });
 };

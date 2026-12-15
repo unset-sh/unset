@@ -24,7 +24,7 @@
     const text = current === "" ? `${name} is in your bookmarks.` : `${name} is out of your bookmarks.`;
     const restore = holdFocus(formElement);
     return async ({ result, update }) => {
-      await update({ invalidateAll: false, reset: false });
+      await update({ refreshAll: false, reset: false });
       await restore();
       busy = false;
       if (result.type === "success") {

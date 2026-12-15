@@ -16,6 +16,7 @@
   import { Label } from "@unset-sh/ui/components/ui/label/index.js";
   import * as NativeRadioGroup from "@unset-sh/ui/components/native-radio-group/index.js";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
+  import { LABELS } from "#lib/image-library/sensitive.ts";
   import { SEARCH_TEXT_LIMITS } from "#lib/profile/search-choices.ts";
   import type { Attachment } from "svelte/attachments";
   import type { PageProps } from "./$types";
@@ -37,6 +38,11 @@
     { value: "click", label: "Click to load", description: "Each time, you choose to show it." },
     { value: "always", label: "Always", description: "It shows at once." },
     { value: "never", label: "Never", description: "It never shows." },
+  ] as const;
+  const PICTURE_CHOICES = [
+    { value: "blur", label: "Blur" },
+    { value: "show", label: "Show" },
+    { value: "hide", label: "Hide" },
   ] as const;
   const row =
     "flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border px-4 py-3 has-checked:border-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring";
@@ -268,6 +274,57 @@
     </Card.Content>
     {#if data.externalContent !== null}
       <Card.Footer><Button type="submit" form="external-form">Save content from other sites</Button></Card.Footer>
+    {/if}
+  </Card.Root>
+
+  <Card.Root class="w-full" role="region" aria-labelledby="pictures-title">
+    <Card.Header>
+      <Card.Title><h2 id="pictures-title">Sensitive pictures</h2></Card.Title>
+      <Card.Description
+        >Pictures marked as one of these are blurred until you choose to see them. Choose what you see for each.</Card.Description
+      >
+    </Card.Header>
+    <Card.Content>
+      {#if data.sensitivePictures === null}
+        <p role="status" class="text-muted-foreground text-sm">{data.listsError}</p>
+      {:else}
+        <form {@attach pending} method="POST" action="?/pictures#result" id="pictures-form" class="grid gap-6">
+          {#each LABELS as kind (kind.key)}
+            <input type="hidden" name="{kind.key}Was" value={data.sensitivePictures[kind.key]} />
+            <fieldset class="m-0 grid gap-3 border-0 p-0">
+              <legend class="mb-3 text-sm font-medium">{kind.name}</legend>
+              <NativeRadioGroup.Root
+                name={kind.key}
+                value={data.sensitivePictures[kind.key]}
+                class="flex flex-wrap gap-x-6 gap-y-3"
+              >
+                {#each PICTURE_CHOICES as choice (choice.value)}
+                  <label class="flex min-h-6 items-center gap-2">
+                    <NativeRadioGroup.Item value={choice.value} />
+                    <span>{choice.label}</span>
+                  </label>
+                {/each}
+              </NativeRadioGroup.Root>
+            </fieldset>
+          {/each}
+          {#if form && "picturesError" in form && form.picturesError}
+            <Alert.Root id="result" variant="destructive" role="alert" tabindex={-1} {@attach focus}
+              ><Alert.Description>{form.picturesError}</Alert.Description></Alert.Root
+            >
+          {/if}
+          {#if form && "picturesSaved" in form && form.picturesSaved}<p
+              id="result"
+              role="status"
+              tabindex="-1"
+              {@attach focus}
+            >
+              Saved.
+            </p>{/if}
+        </form>
+      {/if}
+    </Card.Content>
+    {#if data.sensitivePictures !== null}
+      <Card.Footer><Button type="submit" form="pictures-form">Save sensitive pictures</Button></Card.Footer>
     {/if}
   </Card.Root>
 

@@ -168,16 +168,16 @@ const brandInputs = (() => {
   const brand = join(ROOT, "packages", "brand");
   const json = <T>(path: string) => JSON.parse(readFileSync(join(brand, path), "utf8")) as T;
   const assets = json<{ files: { path: string }[] }>("provenance/assets.json").files;
-  const sources = json<{ sources: { path?: string }[] }>("src/contract.json").sources;
+  const sources = json<{ sources: { kind: string; path?: string }[] }>("src/contract.json").sources;
   const paths = [
     "src",
     "scripts/build.mjs",
     "scripts/lib",
     "provenance/assets.json",
     ...assets.map(({ path }) => path.split("/")[0] as string),
-    ...sources.flatMap(({ path }) => (path === undefined || /^(fonts|logo|icons)\//.test(path) ? [] : [path])),
-  ];
-  return [...new Set(paths)].map((path) => `packages/brand/${path}`);
+  ].map((path) => `packages/brand/${path}`);
+  const records = sources.flatMap(({ kind, path }) => (kind === "repository-record" && path ? [path] : []));
+  return [...new Set([...paths, ...records])];
 })();
 
 const brandBuilders = apps

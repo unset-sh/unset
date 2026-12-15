@@ -2,7 +2,6 @@
 // library-picker.svelte). GET lists the member's pictures as JSON, each by one of its records, which the chooser draws
 // through /images; POST makes a draft of one (the record's `rkey` and `cid`), answered as POST /me/images answers an
 // upload, so the editor adds it the same way (lib/image-library/upload.ts reusePicture). The browser never calls backend.
-import { json } from "@sveltejs/kit";
 import { AppError } from "#lib/errors/index.ts";
 import { uploadOrigin } from "#lib/server/upload-origin.ts";
 import { services } from "#lib/server/compose.ts";
@@ -28,7 +27,7 @@ export const GET: RequestHandler = async ({ locals }) => {
       { file, width, height, rkey: record.rkey, cid: record.cid, private: records.every((r) => r.store === "private") },
     ];
   });
-  return json({ did: member.did, pictures }, { headers: { "cache-control": "private, no-store" } });
+  return Response.json({ did: member.did, pictures }, { headers: { "cache-control": "private, no-store" } });
 };
 
 export const POST: RequestHandler = async ({ request, locals }) => {
@@ -41,5 +40,5 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   const drafted = await services()
     .accounts.libraryDraft(member.token, { rkey, cid }, uploadOrigin(request, locals.clientIp), locals.deadline)
     .catch(unavailable);
-  return drafted.ok ? json(drafted.draft, { status: 201 }) : refused(drafted.code);
+  return drafted.ok ? Response.json(drafted.draft, { status: 201 }) : refused(drafted.code);
 };

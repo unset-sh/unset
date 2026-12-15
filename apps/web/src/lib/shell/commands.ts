@@ -2,6 +2,7 @@
 // selection; every entry runs directly.
 // Hiding an action is presentation only: the destination route still checks its own policy.
 import { computeCommandScore } from "bits-ui";
+import { createContext } from "svelte";
 import { SvelteSet } from "svelte/reactivity";
 import type { IconName } from "@unset-sh/ui/components/icon/index.js";
 import { THEMES, type Theme } from "#lib/theme.ts";
@@ -21,19 +22,32 @@ export type Action = Base &
 export type PageAction = Base & Readonly<{ group: "goto" | "do"; run: () => void }>;
 export type Command = GoTo | Action | PageAction;
 
-/** The actions the open pages offer, in the browser only: a page offers them from an effect, which the server never runs. */
-const onPage = new SvelteSet<PageAction>();
+/** The actions the open pages offer the palette. A page offers them from an effect, which the server never runs. */
+export type PageActions = Readonly<{
+  /** Offers `action` in the palette until the returned function takes it back; call it from the page's `$effect`. */
+  offer: (action: PageAction) => () => void;
+  /** What the open pages offer, after the palette's own commands. */
+  list: () => readonly PageAction[];
+}>;
 
-/** Offers `action` in the palette until the returned function takes it back; call it from the page's `$effect`. */
-export function offerPageAction(action: PageAction): () => void {
-  onPage.add(action);
-  return () => void onPage.delete(action);
+export function createPageActions(): PageActions {
+  const offered = new SvelteSet<PageAction>();
+  return {
+    offer: (action) => {
+      offered.add(action);
+      return () => void offered.delete(action);
+    },
+    list: () => [...offered],
+  };
 }
 
-/** What the open pages offer, after the palette's own commands. */
-export function pageActions(): readonly PageAction[] {
-  return [...onPage];
-}
+const [readPageActions, writePageActions, hasPageActions] = createContext<PageActions>();
+
+/** Gives the layout's tree its own page actions, so no two visitors share them. */
+export const setPageActions = (): PageActions => writePageActions(createPageActions());
+
+/** The page actions of this component's tree; a tree without a layout that set them has no palette to offer to. */
+export const getPageActions = (): PageActions => (hasPageActions() ? readPageActions() : createPageActions());
 
 /** What the palette offers this caller. No member form or settings link is offered to a visitor. */
 export function commandsFor(signedIn: boolean): readonly Command[] {

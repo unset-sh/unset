@@ -8,6 +8,7 @@ import { recordCid } from "@unset-sh/lexicons";
 import type { CardRepo, ListedRecord } from "../../../domains/page/card-repo.ts";
 import type { Did } from "../../../domains/identity/index.ts";
 import { JOIN_FORM_COLLECTION } from "../../../domains/communities/join-form.ts";
+import { EDITOR_ROLE, readersOf } from "../../../domains/communities/tabs.ts";
 import { IMAGE_COLLECTION } from "../../../domains/page/page-commit.ts";
 import { CARD_COLLECTION } from "../../../domains/page/public-page.ts";
 import type { StoreFailure } from "../../../domains/profile/store.ts";
@@ -26,26 +27,31 @@ import { LIST_RECORDS, picturesNeedSignIn, readTab, TAB_SPACE_TYPE, tabSpace } f
 type Tab = CommunityTab["tab"];
 
 /**
- * Who reads a tab and who writes it as the group: anyone or members, and admins, for the page, its cards and their
- * pictures, and on Public the join form. The
- * permission names the group itself; the host checks the admin holds what it gives (group_spaces.rs `escalates`).
+ * Who reads a tab and who writes it as the group: anyone on Public, else the tab's role and every role above it
+ * (domains/communities/tabs.ts). The editor role writes the page, its cards and their pictures, and on Public the
+ * join form. The permission names the group itself; the host checks the editor holds what it gives
+ * (group_spaces.rs `escalates`).
  */
-export const tabPolicy = (group: Did, tab: Tab) => ({
-  $type: "org.atgrp.policy",
-  publicRead: tab === "public",
-  grants: [
-    ...(tab === "members" ? [{ role: "member", read: true }] : []),
-    {
-      role: "admin",
-      read: true,
-      permissions: [
-        `space:${TAB_SPACE_TYPE}?authority=${group}&skey=${tab}&collection=${PAGE_COLLECTION}` +
-          `&collection=${CARD_COLLECTION}&collection=${IMAGE_COLLECTION}${tab === "public" ? `&collection=${JOIN_FORM_COLLECTION}` : ""}` +
-          "&action=create&action=update&action=delete",
-      ],
-    },
-  ],
-});
+export const tabPolicy = (group: Did, tab: Tab) => {
+  const collections = [
+    PAGE_COLLECTION,
+    CARD_COLLECTION,
+    IMAGE_COLLECTION,
+    ...(tab === "public" ? [JOIN_FORM_COLLECTION] : []),
+  ];
+  const edits =
+    `space:${TAB_SPACE_TYPE}?authority=${group}&skey=${tab}` +
+    collections.map((collection) => `&collection=${collection}`).join("") +
+    "&action=create&action=update&action=delete";
+  const readers = tab === "public" ? [EDITOR_ROLE] : readersOf(tab);
+  return {
+    $type: "org.atgrp.policy",
+    publicRead: tab === "public",
+    grants: readers.map((role) =>
+      role === EDITOR_ROLE ? { role, read: true, permissions: [edits] } : { role, read: true },
+    ),
+  };
+};
 
 export type TabStoreOptions = {
   readonly url: URL;
@@ -90,7 +96,7 @@ export function createTabStore(options: TabStoreOptions): TabStore {
     const [read, token, stale] = await Promise.all([
       reading,
       options.asGroup(member, group, space),
-      tab === "members" ? picturesNeedSignIn(options.pdsCall, options.did, member) : false,
+      tab !== "public" ? picturesNeedSignIn(options.pdsCall, options.did, member) : false,
     ]);
     if (stale) return { ok: false, failure: "scope_missing" };
     if (!read.ok) return read;
