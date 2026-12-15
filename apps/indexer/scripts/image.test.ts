@@ -28,7 +28,7 @@ describe("the Dockerfile", () => {
       "RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/indexer",
     );
     expect(dockerfile).toContain("WORKDIR /app/apps/indexer");
-    expect(instructions.at(-2)).toBe('ENTRYPOINT ["bun"]');
+    expect(instructions.at(-2)).toBe('ENTRYPOINT ["bun", "--no-env-file"]');
     expect(instructions.at(-1)).toBe('CMD ["src/main.ts"]');
   });
 });
