@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { declarations, type Declaration, type Fields, type Schema } from "../packages/server-kit/src/index.ts";
+import { declarations, type Declaration, type Fields, type Schema } from "@unset-sh/server-kit";
 import { backendConfig, pluginWorkerConfig } from "../apps/api/src/config.ts";
 import { configSchema as chatDoorConfig } from "../apps/chat-door/src/config.ts";
 import { configSchema as imageWorkerConfig } from "../apps/image-worker/src/listen.ts";

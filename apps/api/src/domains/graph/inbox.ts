@@ -82,9 +82,8 @@ export function createInbox(
     if (kind === "friend-accepted" || kind === "friend-ended" || kind === DECLINED) {
       return applyFriend(me, from, kind, at, requestId, peerRequestId);
     }
-    const collection = kind === "follow-ended" ? ANSWER : FOLLOW;
-    const key = kind === "follow-ended" ? `follow:${from}` : from;
-    const held = await own.get(me, collection, key);
+    if (kind === "follow-ended") return followEnded(me, from, at);
+    const held = await own.get(me, FOLLOW, from);
     if (!held.ok) return fail(held.failure);
     const created = field(held.value?.value, "createdAt");
     if (held.value === null || typeof created !== "string" || created > at) return { ok: true, value: false };
@@ -101,11 +100,21 @@ export function createInbox(
       const removed = await own.remove(me, FOLLOW, from);
       return removed.ok ? { ok: true, value: true } : fail(removed.failure);
     }
-    if (kind === "follow-ended") {
-      const dropped = await members.remove(me, "sh.unset.space.followers", [from]);
-      return dropped.ok ? { ok: true, value: true } : fail(dropped.failure);
-    }
     return { ok: true, value: false };
+  }
+
+  /**
+   * Takes `from` off the member's followers once their follow ended at `at`, which `end` does at once unless the
+   * member's grant was gone. Follows need no answer, so the follower's own record says whether the notice is history:
+   * a follow made again since keeps them listed, and one that cannot be read changes nothing.
+   */
+  async function followEnded(me: Did, from: Did, at: string): Promise<Outcome<boolean>> {
+    const theirs = await own.get(from, FOLLOW, me);
+    if (!theirs.ok) return { ok: true, value: false };
+    const since = field(theirs.value?.value, "createdAt");
+    if (theirs.value !== null && (typeof since !== "string" || since > at)) return { ok: true, value: false };
+    const dropped = await members.remove(me, "sh.unset.space.followers", [from]);
+    return dropped.ok ? { ok: true, value: true } : fail(dropped.failure);
   }
 
   /** The member's inbox space, made if it is not there yet. */
@@ -228,6 +237,29 @@ export function createInbox(
     return { ok: true, value: { requests, notices } };
   }
 
+  /**
+   * Takes anyone the member blocked off their followers, friends and people chosen, and bars them from the inbox, where
+   * a block stopped before it got that far. Answers whether anything was still listed.
+   */
+  async function repairLists(me: Did): Promise<Outcome<boolean>> {
+    const shut = await hidden(me);
+    if (!shut.ok) return shut;
+    if (shut.value.blocked.size === 0) return { ok: true, value: false };
+    const stray = new Set<string>();
+    for (const type of ["sh.unset.space.followers", "sh.unset.space.friends", "sh.unset.space.chosen"] as const) {
+      const listed = await members.list(me, type);
+      if (!listed.ok) return fail(listed.failure);
+      const blocked = listed.value.filter((did) => shut.value.blocked.has(did));
+      if (blocked.length === 0) continue;
+      const removed = await members.remove(me, type, blocked);
+      if (!removed.ok) return fail(removed.failure);
+      blocked.forEach((did) => stray.add(did));
+    }
+    if (stray.size === 0) return { ok: true, value: false };
+    const barred = await members.bar(me, [...stray]);
+    return barred.ok ? { ok: true, value: true } : fail(barred.failure);
+  }
+
   /** The member's inbox, read now (a caller that already holds the lock). */
   async function inbox(me: Did): Promise<Outcome<{ requests: Request[]; notices: Notice[] }>> {
     const space = await ensureInbox(me);
@@ -237,9 +269,10 @@ export function createInbox(
   }
 
   /**
-   * Retry portable deliveries and consume inbox updates; used by the standalone worker too. Its value says what the
-   * visit saw when nothing moved: unanswered requests, notices and requests still waiting on the other side. Null when
-   * a delivery went out, so the next visit should come soon.
+   * Retry portable deliveries, consume inbox updates and take blocked accounts off the member's lists; used by the
+   * standalone worker too. Its value says what the visit saw when nothing moved: unanswered requests, notices and
+   * requests still waiting on the other side. Null when a delivery went out or a list was repaired, so the next visit
+   * should come soon.
    */
   async function reconcile(me: Did): Promise<Outcome<string | null>> {
     const deliveries = await own.list(me, DELIVERY);
@@ -269,8 +302,10 @@ export function createInbox(
     }
     const settled = await inbox(me);
     if (!settled.ok) return settled;
+    const repaired = await repairLists(me);
+    if (!repaired.ok) return repaired;
     if (pending) return fail("pds_unreachable");
-    if (deliveries.value.length > 0) return { ok: true, value: null };
+    if (deliveries.value.length > 0 || repaired.value) return { ok: true, value: null };
     const seen = [...settled.value.requests, ...settled.value.notices].map(
       (item) => `${item.did}:${item.kind}:${item.createdAt}`,
     );

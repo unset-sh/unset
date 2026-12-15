@@ -393,6 +393,73 @@ describe("requests", () => {
   });
 });
 
+describe("browser error reports", () => {
+  const send = (body: string, headers: Record<string, string> = {}) =>
+    call("/client-errors", {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        "content-type": "application/x-www-form-urlencoded",
+        "content-length": String(Buffer.byteLength(body)),
+        ...headers,
+      },
+      body,
+    });
+
+  test("a_report_is_logged_by_route_kind_and_status_and_answered_204", async () => {
+    const answer = await send("route=%2F(app)%2Fsettings%2Fprofile&kind=TypeError&status=500");
+    expect(answer.status).toBe(204);
+    expect(answer.body).toBe("");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const line = output
+      .trim()
+      .split("\n")
+      .map((text) => JSON.parse(text) as Record<string, unknown>)
+      .find((record) => record.event === "client.error");
+    expect(line).toMatchObject({ level: "warn", route: "/(app)/settings/profile", kind: "TypeError", status: 500 });
+  });
+
+  test("a_report_that_is_not_exactly_the_three_fields_is_refused_and_not_logged", async () => {
+    const before = output.split('"event":"client.error"').length;
+    for (const body of [
+      "route=%2Fno-such-route&kind=TypeError&status=0",
+      "route=%2Fwww.example.com%2Fsecret&kind=TypeError&status=0",
+      "route=%2Funmatched&kind=Type+Error&status=0",
+      "route=%2Funmatched&kind=TypeError&status=700",
+      "route=%2Funmatched&kind=TypeError&status=0&message=alice",
+      "route=%2Funmatched&route=%2Funmatched&kind=TypeError",
+      "route=%2Funmatched&kind=TypeError",
+    ])
+      expect((await send(body)).status).toBe(400);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(output.split('"event":"client.error"').length).toBe(before);
+    expect(output).not.toContain("alice");
+    expect(output).not.toContain("www.example.com");
+  });
+
+  test("a_report_over_512_bytes_json_or_from_another_origin_is_refused", async () => {
+    const big = `route=%2Funmatched&kind=TypeError&status=0&pad=${"x".repeat(512)}`;
+    expect((await send(big, { connection: "close" })).status).toBe(413);
+    const json = JSON.stringify({ route: "/unmatched", kind: "TypeError", status: 0 });
+    expect((await send(json, { "content-type": "application/json" })).status).toBe(415);
+    const multipart = await send("--b\r\n\r\n--b--\r\n", { "content-type": "multipart/form-data; boundary=b" });
+    expect(multipart.status).toBe(415);
+    expect((await send("route=%2Funmatched&kind=TypeError&status=0", { origin: "https://evil.example" })).status).toBe(
+      403,
+    );
+  });
+
+  test("one_address_is_limited_to_10_reports", async () => {
+    const statuses: number[] = [];
+    for (let index = 0; index < 11; index++)
+      statuses.push(
+        (await send("route=%2Funmatched&kind=TypeError&status=0", { "x-forwarded-for": "203.0.113.9" })).status,
+      );
+    expect(statuses.slice(0, 10).every((status) => status === 204)).toBe(true);
+    expect(statuses[10]).toBe(429);
+  });
+});
+
 describe("picture uploads", () => {
   // A declared body that is never sent: each request closes its connection, so none is reused for the next test.
   const form = (length: number) => ({

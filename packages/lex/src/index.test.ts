@@ -1,6 +1,8 @@
 // What the server relies on: the generated sh.unset.actor.profile validator, fed a record as the PDS returns it (JSON).
 import { describe, expect, test } from "bun:test";
-import { blobCid, bytesMatchCid, fromJson, recordCid, sh } from "./index.ts";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import { blobCid, bytesMatchCid, fromJson, recordCid, recordSchema, sh } from "./index.ts";
 
 const profile = sh.unset.actor.profile;
 const CID = "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy";
@@ -109,4 +111,24 @@ describe("sh.unset.chat.keyBackup", () => {
     expect(backup.$safeParse(record(file("image/webp", 10))).success).toBe(false);
     expect(backup.$safeParse(record(file("application/json", 10), 2)).success).toBe(false);
   });
+});
+
+test("recordSchema finds every sh.unset record lexicon by its NSID, and nothing that is not a record", async () => {
+  const lexicons = join(import.meta.dirname, "../../../lexicons/sh/unset");
+  const documents = readdirSync(lexicons, { recursive: true, encoding: "utf8" }).filter((path) =>
+    path.endsWith(".json"),
+  );
+  const records: string[] = [];
+  for (const path of documents) {
+    const document = (await Bun.file(join(lexicons, path)).json()) as {
+      id: string;
+      defs?: { main?: { type?: string } };
+    };
+    if (document.defs?.main?.type === "record") records.push(document.id);
+  }
+  expect(records.length).toBeGreaterThan(10);
+  for (const nsid of records) expect(recordSchema(nsid)?.$nsid).toBe(nsid);
+  expect(recordSchema("sh.unset.actor")).toBeUndefined();
+  expect(recordSchema("sh.unset.actor.page#cardRef")).toBeUndefined();
+  expect(recordSchema("sh.unset.unknown")).toBeUndefined();
 });

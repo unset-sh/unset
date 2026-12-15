@@ -37,14 +37,7 @@ const sharedRules = require("../../.dependency-cruiser.shared.cjs");
 
 module.exports = {
   forbidden: [
-    ...sharedRules({
-      packagePaths: [
-        {
-          path: "^src/adapters/postgres/schema-catalog\\.integration\\.test\\.ts$",
-          reason: "Compares the database to packages/db's schema, which the package does not export yet.",
-        },
-      ],
-    }),
+    ...sharedRules(),
     // Bun's isolated install resolves a package to the workspace root's node_modules/.bun/<name>@<version>/node_modules/
     // <name>/, so each rule matches the package's own folder wherever it sits, not only a local node_modules. The rules
     // govern this app's own files; a workspace package the server imports keeps its own (root .dependency-cruiser.cjs).

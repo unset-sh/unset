@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
-import { type PictureFiles, rehomeCards, setCardVisibility } from "./card-visibility.ts";
+import { type PictureFiles, pictureFiles, rehomeCards, setCardVisibility } from "./card-visibility.ts";
 import { readOwnedDocuments } from "./own-documents.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
@@ -190,6 +190,38 @@ describe("after the page's own level changes", () => {
     const w = world();
     expect(await rehomeCards(w.stores, DID, NOW, NO_FILES, readOwnedDocuments)).toBe(0);
     expect(w.closed.size).toBe(0);
+  });
+});
+
+describe("a page sync after a level change", () => {
+  const FILES: PictureFiles = { read: async (store) => (store === "public" ? FILE_BYTES : undefined) };
+
+  test("moves a card left public, counts one whose picture cannot be read, and moves it on a later try", async () => {
+    const w = world("owner-only");
+    const PICTURES = "3jzfcijpj2z2b";
+    const page = w.open.get("page/self") as { cards: unknown[] };
+    w.open.set("page/self", {
+      ...page,
+      cards: [...page.cards, { uri: `at://${DID}/sh.unset.card/${PICTURES}`, layout: { x: 2, y: 0, w: 2, h: 1 } }],
+    });
+    w.open.set(`card/${PICTURES}`, PICTURE_CARD("pic", "repo-image/pic"));
+    w.open.set("image/pic", IMAGE);
+    expect(await rehomeCards(w.stores, DID, NOW, NO_FILES, readOwnedDocuments)).toBe(1);
+    expect(w.closed.get(`card/${RKEY}`)).toEqual(CARD);
+    expect(w.open.has(`card/${PICTURES}`)).toBe(true);
+    expect(await rehomeCards(w.stores, DID, NOW, FILES, readOwnedDocuments)).toBe(0);
+    expect(w.open.has(`card/${PICTURES}`)).toBe(false);
+    expect(w.closed.get(`card/${PICTURES}`)).toEqual(PICTURE_CARD("space-new", "space-image-cid"));
+  });
+
+  test("reads each picture from its own store's reader, and an unreadable one as missing", async () => {
+    const files = pictureFiles({
+      public: async (_did, rkey) => (rkey === "open" ? { ok: true, bytes: FILE_BYTES } : { ok: false }),
+      private: async () => ({ ok: false }),
+    });
+    expect(await files.read("public", DID, "open", "cid")).toBe(FILE_BYTES);
+    expect(await files.read("public", DID, "gone", "cid")).toBeUndefined();
+    expect(await files.read("private", DID, "open", "cid")).toBeUndefined();
   });
 });
 

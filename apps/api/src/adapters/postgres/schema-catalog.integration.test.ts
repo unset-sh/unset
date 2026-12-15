@@ -6,7 +6,7 @@
 // indexes (name, uniqueness, column list), foreign keys (name, columns, target, delete action) and check names. The
 // text of a check is not compared: Postgres rewrites it (`IN (...)` becomes `= ANY (ARRAY[...])`), so only its name is.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import * as appSchema from "../../../../../packages/db/src/schema.ts";
+import * as appSchema from "@unset-sh/db/schema";
 import { is } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import * as authSchema from "../auth/schema.ts";

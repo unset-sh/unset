@@ -10,11 +10,16 @@ const EVENTS = [
   "page.sync_done",
   "page.sync_failed",
   "page.sync_dropped",
+  // Queuing a page whose cards a level change left in the wrong place for the graph worker failed (main.ts). No DID.
+  "page.retry_unqueued",
+  // The graph worker's move of a page's cards threw or lost the page lock (server/page-sync.ts syncPage). No DID.
+  "page.rehome_failed",
   // The HTTP server kit: one line per response, a fired deadline, a failed listen, and the shutdown drain.
   "http.request",
   "http.deadline",
   "http.listen_failed",
   "http.drain",
+  "tls.cert_expiring",
   // A response that failed its own schema. The route template and the word `response` only.
   "http.response_schema",
   // The migration runner: the database is ahead of this code (a rollback deploy), a migration failed (its
@@ -24,6 +29,14 @@ const EVENTS = [
   "migrate.done",
   // The runtime roles' passwords set from their secret files after the migrations (the count of roles, never a name).
   "migrate.passwords_set",
+  // `seal:rewrap`: per column, values moved to the active key and values that did not open (both by key id, the
+  // `kind`), values a concurrent write replaced, values still on an old key, and a skipped `form` column.
+  "seal.rewrap_moved",
+  "seal.rewrap_failed",
+  "seal.rewrap_raced",
+  "seal.rewrap_left",
+  "seal.rewrap_skipped",
+  "seal.rewrap_done",
   // The advisory lock: work still running past its hold time, and a session lost while holding a lock (both
   // with the namespace as kind, never the key, which is usually a DID).
   "lock.hold_exceeded",

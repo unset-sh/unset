@@ -28,6 +28,11 @@ export function createPageChanges(pool: Pool, { leaseMs = PAGE_CHANGE_LEASE_MS }
         SET due_at = now() + ${delayMs} * interval '1 millisecond', attempts = attempts + 1
         WHERE did = ${change.did} AND due_at = ${change.lease}::timestamptz`;
     },
+    async enqueue(did: Did): Promise<void> {
+      await pool`
+        INSERT INTO appview.page_change (did) VALUES (${did})
+        ON CONFLICT (did) DO UPDATE SET due_at = now()`;
+    },
     async sweep(): Promise<void> {
       await pool`
         INSERT INTO appview.page_change (did)

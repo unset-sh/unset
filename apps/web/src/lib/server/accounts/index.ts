@@ -288,7 +288,7 @@ export type ConnectedAgent = {
   readonly clientId: string;
   readonly name?: string;
   readonly scopes: readonly string[];
-  readonly connectedAt: string;
+  readonly connectedAt?: string;
   /** When it last got a token; absent before its first. */
   readonly lastUsedAt?: string;
 };

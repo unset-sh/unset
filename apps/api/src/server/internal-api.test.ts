@@ -12,6 +12,7 @@ import { internalApi } from "./internal-api.ts";
 import { MAX_REQUEST_BODY_BYTES, createServer } from "./serve.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps.ts";
 import type { OAuthClientMetadata } from "../modules/session/contracts.ts";
+import type { PasskeysPort } from "../modules/passkey/contracts.ts";
 
 /** A browser nonce: 32 bytes, base64url. */
 const NONCE = `${"A".repeat(42)}Q`;
@@ -1919,6 +1920,29 @@ describe("who sees the caller's profile", () => {
     ]);
   });
 
+  test("a level that left a card where it was answers how many and queues the page for the graph worker", async () => {
+    const queued: Did[] = [];
+    const settled = (unread: boolean) =>
+      internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: allowed,
+          // An unreadable page moves nothing and counts one card left (card-visibility.ts rehomeCards).
+          cards: {
+            loadPage: async () => (unread ? { ok: false, failure: "pds_unreachable" } : { ok: true, value: null }),
+          },
+          pages: { set: async (_did, visibility) => ({ ok: true, visibility }) },
+          pageChanges: { enqueue: async (did) => void queued.push(did) },
+        }),
+      );
+    const left = await patch(settled(true), { visibility: "owner-only" });
+    expect(await left.json()).toEqual({ visibility: "owner-only", unmoved: 1 });
+    expect(queued).toEqual([ME]);
+    const moved = await patch(settled(false), { visibility: "owner-only" });
+    expect(await moved.json()).toEqual({ visibility: "owner-only" });
+    expect(queued).toEqual([ME]);
+  });
+
   test("a level the lexicon does not know, or none, never reaches the operation", async () => {
     const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed }));
     for (const body of [{}, { visibility: "acquaintances" }, { visibility: null }]) {
@@ -2950,6 +2974,65 @@ describe("the caller's signed-in browsers", () => {
   test("without a session, every route is 401 before the authorizer is asked", async () => {
     const app = internalApi(testDeps({ sessions: { current: async () => null } }));
     for (const route of routes) expect((await send(app, route)).status).toBe(401);
+  });
+});
+
+describe("downloading the caller's data", () => {
+  const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  const app = (passkeys: Partial<Pick<PasskeysPort, "gate" | "takeStepUp">>, gathered: { count: number }) =>
+    internalApi(
+      testDeps({
+        sessions: { current: async () => ({ did: ME, expiresAt: new Date() }) },
+        authorizer: { may: async () => "allow" },
+        passkeys: { gate: async () => null, takeStepUp: async () => null, ...passkeys },
+        exportOf: async () => {
+          gathered.count += 1;
+          return "no_session";
+        },
+      }),
+    );
+  const download = (api: ReturnType<typeof app>) => api.handle(new Request("http://backend/me/export"));
+
+  test("a confirmation comes first, and a refusal gathers nothing", async () => {
+    for (const [gate, status, code] of [
+      ["passkey_required", 403, "passkey_required"],
+      ["sign_in_again", 403, "sign_in_again"],
+      ["no_session", 401, "no_session"],
+    ] as const) {
+      const gathered = { count: 0 };
+      const response = await download(app({ gate: async () => gate }, gathered));
+      expect([response.status, gathered.count]).toEqual([status, 0]);
+      expect(((await problemOf(response)) as { code: string }).code).toBe(code);
+    }
+  });
+
+  test("the confirmation is used up before anything is gathered, and one already used is refused", async () => {
+    const gathered = { count: 0 };
+    let taken = 0;
+    const api = app({ takeStepUp: async () => (++taken === 1 ? null : "passkey_required") }, gathered);
+    expect((await download(api)).status).toBe(401);
+    const again = await download(api);
+    expect([again.status, gathered.count, taken]).toEqual([403, 1, 2]);
+    expect(((await problemOf(again)) as { code: string }).code).toBe("passkey_required");
+  });
+
+  test("a confirmation store that does not answer fails closed and gathers nothing", async () => {
+    for (const passkeys of [
+      {
+        gate: async () => {
+          throw new Error("down");
+        },
+      },
+      {
+        takeStepUp: async () => {
+          throw new Error("down");
+        },
+      },
+    ]) {
+      const gathered = { count: 0 };
+      const response = await download(app(passkeys, gathered));
+      expect([response.status, gathered.count]).toEqual([500, 0]);
+    }
   });
 });
 
