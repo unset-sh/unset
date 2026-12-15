@@ -35,7 +35,9 @@ export default defineConfig({
         ...(edgePin === null ? [] : [`--ignore-certificate-errors-spki-list=${edgePin}`]),
         // Turns Chrome's storage partitioning back on, which Playwright switches off (microsoft/playwright#32230) and
         // the chat key store and tab lock rely on. Chromium takes the last --disable-features, so this is
-        // playwright-core 1.64.1's list without ThirdPartyStoragePartitioning. Goes once Playwright documents a setting.
+        // playwright-core 1.64.1's list without ThirdPartyStoragePartitioning.
+        // shortcut: copied list, recheck it when @playwright/test changes version; it goes once Playwright documents a
+        // setting for storage partitioning.
         "--disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,BlockOriginHeaderModificationOnRedirect,AvoidCorsURLLoaderRestartOnRedirect,Translate,AutoDeElevate,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled",
       ],
     },
