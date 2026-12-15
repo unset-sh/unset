@@ -32,11 +32,11 @@
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "5.3.0",
     "@fontsource-variable/space-grotesk": "5.3.0",
-    "@takumi-rs/core": "2.22.1",
+    "@takumi-rs/core": "catalog:",
     "@unset-sh/brand": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "26.6.5",
-    "typescript": "7.0.2"
+    "typescript": "catalog:ts7"
   }
 }
