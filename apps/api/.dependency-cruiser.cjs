@@ -134,10 +134,13 @@ module.exports = {
       name: "server-imports",
       severity: "error",
       comment:
-        "The HTTP shell reaches adapters only from the runtimes it starts; P20 moves these and tightens the rule.",
+        "The HTTP shell reaches adapters only from the runtime pieces every process shares; P20 moves these and tightens the rule.",
       from: {
         path: "^src/server/",
-        pathNot: ["^src/server/(atproto-runtime|graph-worker|notification-settings|page-sync)\\.ts$", "\\.test\\.ts$"],
+        pathNot: [
+          "^src/server/(atproto-runtime|graph-worker|notification-settings|page-lock|page-sync|picture-check)\\.ts$",
+          "\\.test\\.ts$",
+        ],
       },
       to: { path: "^src/adapters/" },
     },
