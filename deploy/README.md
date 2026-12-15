@@ -91,6 +91,10 @@ image, including with `--shell=bun`.
 The check fails if its required environment is unavailable. It does not provision that environment or skip its
 assertions. Record its result separately from the root checks.
 
+`.github/workflows/full-stack.yml` puts up this environment with `up.sh`, runs web's Playwright suites (`bun run e2e`)
+and both commands above on every push to `staging` and nightly at 04:41 UTC, and keeps the results for 7 days when it
+fails. It does not run on pull requests (decision 8).
+
 ## Production gate
 
 Every production deploy starts with
