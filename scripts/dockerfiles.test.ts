@@ -232,7 +232,7 @@ test("finds the service images", () => {
 test.each([
   ...apps.filter((app) => !(app in onChatBranch)).map((app) => [app, `apps/${app}/Dockerfile`]),
   ...pluginImages.map((plugin) => [plugin, `packages/plugins/${plugin}/Dockerfile`]),
-  ...serviceImages.map((service) => [service, serviceDockerfiles[service]]),
+  ...Object.entries(serviceDockerfiles).sort(([a], [b]) => a.localeCompare(b)),
 ])("%s's image keeps the hygiene rules (%s)", (name, path) => {
   expect(imageProblems(name, readFileSync(join(ROOT, path), "utf8"))).toEqual([]);
 });
