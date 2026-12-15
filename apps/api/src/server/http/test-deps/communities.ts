@@ -22,5 +22,5 @@ export const communityDefaults = {
     read: unused("joinForms.read"),
     write: unused("joinForms.write"),
   },
-  members: { has: unused("members.has"), known: async () => true },
+  members: { has: unused("members.has"), known: () => Promise.resolve(true) },
 } satisfies Partial<InternalApiDeps>;

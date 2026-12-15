@@ -66,7 +66,9 @@ async function bodyLength(request: Request, cap: number): Promise<number | undef
     if (reader === undefined) return undefined;
     let total = 0;
     while (true) {
-      const { done, value } = await reader.read();
+      const { done, value } = await (reader.read() as Promise<
+        ReadableStreamDefaultReadValueResult<Uint8Array> | ReadableStreamDefaultReadDoneResult
+      >);
       if (done) return total;
       total += value.byteLength;
       if (total > cap) {

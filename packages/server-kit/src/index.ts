@@ -11,6 +11,7 @@ export {
   list,
   oneOf,
   optionalSecretFile,
+  optionalStr,
   optionalUrl,
   origin,
   secret,

@@ -128,13 +128,13 @@ export type SettingsStore = {
 export type Cached = { readonly kind: "read"; readonly settings: Settings } | { readonly kind: "unreadable" };
 
 export type SettingsCache = {
-  get(did: Did): Promise<Cached | null>;
+  readonly get: (did: Did) => Promise<Cached | null>;
   /** Replaces the copy: a save's, made under the member's lock. */
-  put(did: Did, value: Cached): Promise<void>;
+  readonly put: (did: Did, value: Cached) => Promise<void>;
   /** Stores the copy unless one is there, so a read made outside the lock never replaces a save's. */
-  fill(did: Did, value: Cached): Promise<void>;
+  readonly fill: (did: Did, value: Cached) => Promise<void>;
   /** Drops the copy, and keeps a read already in flight from filling it again with what it read. */
-  drop(did: Did): Promise<void>;
+  readonly drop: (did: Did) => Promise<void>;
 };
 
 type Failure = "session_ended" | "scope_missing" | "pds_unreachable" | "failed";
@@ -208,7 +208,7 @@ export function createNotificationSettings({ store, cache, serialize, watch, now
      * What to do with a notification for `did`: from the cache, filled from their space once on a miss. Settings that
      * cannot be read, or a cache that cannot answer, mean shown and counted.
      */
-    async choose(did: Did, notification: Pick<Notification, "reason" | "plugin" | "community">): Promise<Choice> {
+    choose: async (did: Did, notification: Pick<Notification, "reason" | "plugin" | "community">): Promise<Choice> => {
       const source = sourceOf(notification);
       if (source === LOCKED) return DEFAULT_CHOICE;
       let cached: Cached | null;

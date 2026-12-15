@@ -4,9 +4,12 @@
 import { describe, expect, test } from "bun:test";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
-import { cruise, type ICruiseResult } from "dependency-cruiser";
+import { cruise, type ICruiseOptions, type ICruiseResult, type IFlattenedRuleSet } from "dependency-cruiser";
 
-const config = createRequire(import.meta.url)("../.dependency-cruiser.cjs");
+const config = createRequire(import.meta.url)("../.dependency-cruiser.cjs") as {
+  options: ICruiseOptions;
+  forbidden: NonNullable<IFlattenedRuleSet["forbidden"]>;
+};
 const fixtures = resolve(import.meta.dir, "boundary-fixtures");
 
 async function violations(): Promise<Map<string, string[]>> {

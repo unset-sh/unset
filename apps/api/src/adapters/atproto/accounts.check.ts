@@ -1,0 +1,64 @@
+// Accounts on a real PDS for the .check.ts files (spaces.check.ts, pds-contract.check.ts), each signed in with its
+// password: a full-access session standing in for an OAuth grant. The PDS and PLC default to the chatbrowser stack's.
+import { readFileSync } from "node:fs";
+import { Agent } from "@atproto/api";
+import type { PdsCall } from "./pds/repo-record.ts";
+import type { Did } from "../../domains/identity/index.ts";
+
+export const PDS = process.env.SPACES_PDS ?? "https://pds.local.unset.sh";
+export const PLC = new URL(process.env.SPACES_PLC ?? "https://plc.local.unset.sh");
+const HANDLE_DOMAIN = process.env.SPACES_HANDLE_DOMAIN ?? ".pds.local.unset.sh";
+const ADMIN_PASSWORD =
+  process.env.SPACES_ADMIN_PASSWORD ?? readFileSync("/run/secrets/pds_admin_password", "utf8").trim();
+const admin = `Basic ${btoa(`admin:${ADMIN_PASSWORD}`)}`;
+
+async function post(method: string, body: unknown, authorization: string): Promise<Record<string, unknown>> {
+  const response = await fetch(`${PDS}/xrpc/${method}`, {
+    method: "POST",
+    headers: { ...(authorization === "" ? {} : { authorization }), "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(`${method} answered ${response.status}`);
+  return (await response.json()) as Record<string, unknown>;
+}
+
+export type TestAccount = { readonly did: Did; readonly handle: string; readonly bearer: string };
+
+const agents = new Map<string, Agent>();
+
+export async function newAccount(): Promise<TestAccount> {
+  const { code } = await post("com.atproto.server.createInviteCode", { useCount: 1 }, admin);
+  const name = `sp-${crypto.randomUUID().slice(0, 8)}`;
+  const handle = `${name}${HANDLE_DOMAIN}`;
+  const made = await post(
+    "com.atproto.server.createAccount",
+    { handle, email: `${name}@example.invalid`, password: crypto.randomUUID(), inviteCode: code },
+    "",
+  );
+  const did = String(made.did) as Did;
+  const bearer = `Bearer ${String(made.accessJwt)}`;
+  agents.set(
+    did,
+    new Agent({
+      did,
+      fetchHandler: (path: string, init: RequestInit) =>
+        fetch(`${PDS}${path}`, {
+          ...init,
+          headers: { ...Object.fromEntries(new Headers(init.headers)), authorization: bearer },
+        }),
+    }),
+  );
+  return { did, handle, bearer };
+}
+
+export const pdsCall = (async (_ctx, did, op) => {
+  const agent = agents.get(did);
+  if (agent === undefined) throw new Error("no such test account");
+  try {
+    return { kind: "ok", value: await op(agent) };
+  } catch (error) {
+    const status = (error as { status?: number }).status ?? 400;
+    const name = (error as { error?: string }).error ?? "rejected";
+    return { kind: "rejected", xrpcError: name, status };
+  }
+}) as PdsCall;

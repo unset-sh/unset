@@ -5,10 +5,10 @@ import { unused } from "./unused.ts";
 export const socialDefaults = {
   // Every caller is an established member unless a test says otherwise.
   trust: {
-    allow: async () => "ok",
-    refund: async () => undefined,
-    mayMessage: async () => "ok",
-    newcomer: async () => false,
+    allow: () => Promise.resolve("ok"),
+    refund: () => Promise.resolve(),
+    mayMessage: () => Promise.resolve("ok"),
+    newcomer: () => Promise.resolve(false),
   },
   trustStatus: {
     review: unused("trustStatus.review"),
@@ -16,7 +16,7 @@ export const socialDefaults = {
   },
   graph: {
     // No follow or friendship unless a test says so.
-    side: async () => ({ ok: true, value: "none" }),
+    side: () => Promise.resolve({ ok: true, value: "none" }),
     sync: unused("graph.sync"),
     ask: unused("graph.ask"),
     end: unused("graph.end"),

@@ -31,12 +31,12 @@ async function listedCards(repo: CardRepo, did: Did, collection: string) {
 
 export const pageDefaults = {
   // No audience space admits a viewer unless a test says so.
-  audiencePages: { read: async () => ({ ok: false, reason: "forbidden" }) },
+  audiencePages: { read: () => Promise.resolve({ ok: false, reason: "forbidden" }) },
   pageChanges: { enqueue: unused("pageChanges.enqueue") },
   // Pages are not for an audience unless a test says so: nothing to publish.
   audiences: {
-    publish: async () => true,
-    withdraw: async () => true,
+    publish: () => Promise.resolve(true),
+    withdraw: () => Promise.resolve(true),
     run: async (_did, operation) => operation(),
   },
 } satisfies Partial<InternalApiDeps>;
@@ -66,7 +66,7 @@ export function pageDeps(overrides: PageOverrides) {
   // No personal space unless a test gives one: no private cards.
   const privateCards: CardRepo = {
     latestCommit: unused("privateCards.latestCommit"),
-    loadPage: async () => ({ ok: true, value: null }),
+    loadPage: () => Promise.resolve({ ok: true, value: null }),
     loadCard: unused("privateCards.loadCard"),
     listRecords: (did, collection) => listedCards(privateCards, did, collection),
     allocateRkey: unused("privateCards.allocateRkey"),

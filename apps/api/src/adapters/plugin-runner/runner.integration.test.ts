@@ -17,6 +17,7 @@ import {
 } from "../../domains/plugins/index.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { createLogger } from "../../shared/log/index.ts";
+import { lexiconCheckedCall } from "../../shared/xrpc-output.ts";
 import { createOpenFgaAuthz } from "../openfga/index.ts";
 import { createPluginCatalog } from "../plugin-store/catalog.ts";
 import { servePluginCalls } from "../../server/http/serve.ts";
@@ -136,7 +137,11 @@ beforeAll(async () => {
   await access.facts.recordProfileVisibility(CAROL, "owner-only");
 
   pluginCalls = servePluginCalls(
-    { call: (token, operation, input) => current?.call(token, operation, input) ?? Promise.resolve(denied) },
+    {
+      call: lexiconCheckedCall(
+        (token, operation, input) => current?.call(token, operation, input) ?? Promise.resolve(denied),
+      ),
+    },
     0,
     log,
   );

@@ -342,7 +342,7 @@ describe("route access", () => {
       expect({
         route,
         status: response.status,
-        body: JSON.parse(text),
+        body: JSON.parse(text) as unknown,
       }).toEqual({
         route,
         status: 503,
@@ -415,7 +415,7 @@ describe("route access", () => {
             ? "?" +
                 new URLSearchParams({
                   path: "/image?url=https://example.com/a&h=" + "a".repeat(64),
-                })
+                }).toString()
             : "",
         )
         .concat(route === "GET /discoverable-profiles" ? "?for=ai-search" : "")

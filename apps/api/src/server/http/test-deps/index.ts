@@ -23,7 +23,7 @@ type PortOverrides = AccountOverrides &
 
 export function testDeps(overrides: Partial<Omit<InternalApiDeps, keyof PortOverrides>> & PortOverrides = {}) {
   return {
-    ready: async () => true,
+    ready: () => Promise.resolve(true),
     oauthClientMetadata: unused("oauthClientMetadata"),
     serviceDidDocument: () => undefined,
     signInServer: unused("signInServer"),
