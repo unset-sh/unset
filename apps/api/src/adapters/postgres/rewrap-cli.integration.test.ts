@@ -1,7 +1,7 @@
 // `seal:rewrap` against real Postgres as `backend`: values sealed under one key move to the newly active key and open
 // with it alone, a value under a key the keyring lacks is counted and left, and the door's columns are not touched.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createSealer, type Keyring, parseKeyring, rewrapColumn } from "@unset-sh/seal";
+import { createSealer, type Keyring, parseKeyring, type RewrapStore, rewrapColumn } from "@unset-sh/seal";
 import type { LogEvent, LogFields, Logger } from "../../shared/log/index.ts";
 import { createOAuthStateStore } from "./oauth-stores.ts";
 import type { Pool } from "./pool.ts";
@@ -89,6 +89,51 @@ describe("seal:rewrap", () => {
     expect(
       await admin(`SELECT count(*) FROM app.oauth_state WHERE key = 'orphan' AND sealed::text LIKE 's1.c.%'`),
     ).toBe("1");
+  });
+
+  test("a value whose wrapped key is damaged is counted as failed and left unchanged, so the run exits non-zero", async () => {
+    await admin(`DELETE FROM app.oauth_state`);
+    await store(onlyA).set("damaged", { n: 1 });
+    await store(onlyA).set("intact", { n: 2 });
+    const before = await admin(`SELECT sealed::text FROM app.oauth_state WHERE key = 'damaged'`);
+    const parts = before.split(".");
+    parts[2] = Buffer.alloc(12, 7).toString("base64url");
+    const damaged = parts.join(".");
+    await admin(`UPDATE app.oauth_state SET sealed = '${damaged}' WHERE key = 'damaged'`);
+    const { lines, log } = recorder();
+
+    const left = await rewrapSealedColumns({ pool: backend, keyring: aThenB, log });
+
+    expect(left).toBe(1);
+    expect(lines).toContainEqual({
+      event: "seal.rewrap_failed",
+      fields: { column: "app.oauth_state.sealed", kid: "a", count: 1 },
+    });
+    expect(await admin(`SELECT sealed::text FROM app.oauth_state WHERE key = 'damaged'`)).toBe(damaged);
+    expect(await store(onlyB).get("intact")).toEqual({ n: 2 });
+  });
+
+  test("a row replaced between the read and the write is not overwritten and is counted as raced", async () => {
+    await admin(`DELETE FROM app.oauth_state`);
+    await store(onlyA).set("contested", { n: 1 });
+    await store(onlyB).set("replacement", { n: 2 });
+    const replacement = await admin(`SELECT sealed::text FROM app.oauth_state WHERE key = 'replacement'`);
+    await admin(`DELETE FROM app.oauth_state WHERE key = 'replacement'`);
+    const real = columnStore(backend, "app.oauth_state.sealed", "key");
+    const racing: RewrapStore = {
+      ...real,
+      swap: async (row, next) => {
+        await admin(`UPDATE app.oauth_state SET sealed = '${replacement}' WHERE key = 'contested'`);
+        return real.swap(row, next);
+      },
+    };
+
+    const counts = await rewrapColumn(racing, createSealer(aThenB), "b");
+
+    expect(counts.raced).toBe(1);
+    expect(counts.rewrapped.size).toBe(0);
+    expect(counts.left).toBe(0);
+    expect(await admin(`SELECT sealed::text FROM app.oauth_state WHERE key = 'contested'`)).toBe(replacement);
   });
 
   test("skips the door's columns and a column with a form", async () => {
