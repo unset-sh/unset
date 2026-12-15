@@ -7,7 +7,7 @@ import { expect, test } from "bun:test";
 import { jsonToLex, lexicons } from "@atproto/api";
 import { createOzoneCheck } from "../ozone/index.ts";
 import { createAccountReports } from "./pds/report.ts";
-import { newAccount, pdsCall, PDS, PLC } from "./pds-check-accounts.ts";
+import { newAccount, pdsCall, PDS, PLC } from "./accounts.check.ts";
 import { parseDidDoc } from "../../domains/identity/did-doc.ts";
 import { parseDid } from "../../domains/identity/syntax.ts";
 import { createLogger } from "../../shared/log/index.ts";

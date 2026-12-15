@@ -8,7 +8,7 @@
 // It fails, not skips, without the PDS.
 import { expect, test } from "bun:test";
 import { createForeignSpaceWrites, createMemberLists, createPrivateRecords } from "./pds/space-repo.ts";
-import { newAccount as newTestAccount, pdsCall, PLC } from "./pds-check-accounts.ts";
+import { newAccount as newTestAccount, pdsCall, PLC } from "./accounts.check.ts";
 import { createSpaceReader } from "./space-reader.ts";
 import type { Did } from "../../domains/identity/index.ts";
 
