@@ -13,7 +13,7 @@
     "seal:rewrap": "bun src/rewrap.ts",
     "typecheck": "tsc -p tsconfig.json",
     "boundaries": "bun --bun depcruise --config .dependency-cruiser.cjs src test",
-    "test": "bun test --coverage --coverage-reporter=text --coverage-reporter=lcov src test",
+    "test": "bun test --randomize --coverage --coverage-reporter=text --coverage-reporter=lcov src test",
     "check": "bun run typecheck && bun run boundaries && bun run test"
   },
   "dependencies": {

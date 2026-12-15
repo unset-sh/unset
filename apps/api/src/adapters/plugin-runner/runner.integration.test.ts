@@ -3,7 +3,7 @@
 // model (FGA_URL, FGA_KEY). The installation record and the package store are Maps here; adapters/postgres and
 // adapters/plugin-store test the real ones, and apps/plugin-runner tests each isolate's limits. Fails, never skips,
 // without OpenFGA.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -65,11 +65,12 @@ const store: InstallationStore = {
   remove: async (did, plugin) => void records.delete(`${did}/${plugin}`),
   granting: async () => [],
 };
-let core: CoreOperations = {
+const plainCore: CoreOperations = {
   readProfile: async (_member, profile) => ({ did: profile }),
   notify: async () => "sent",
   ...noBookmarks,
 };
+let core = plainCore;
 
 const sha = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
 
@@ -170,6 +171,12 @@ afterAll(async () => {
     .trim();
   await rm(runnerTmp, { recursive: true, force: true });
   expect(left).toBe("");
+});
+
+beforeEach(async () => {
+  records.clear();
+  core = plainCore;
+  for (const did of [ALICE, BOB, CAROL]) await access.plugins.project(did, "driver", null);
 });
 
 describe("the plugin boundary", () => {

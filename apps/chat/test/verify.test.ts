@@ -2,7 +2,7 @@
 // both confirm the same emoji and see the other verified, with every verification event Megolm-encrypted. Then bob
 // resets his identity (`org.unset.force_reset`): alice's sending is held until she withdraws the verification. Needs
 // SYNAPSE_URL; fails, not skips, without it. Not part of `bun run check`.
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect } from "bun:test";
 import {
   doorArchive,
   forceResetEnvelope,
@@ -14,6 +14,7 @@ import type { ChatState } from "../src/core/chat.ts";
 import type { ConversationId, Conversations, ConversationView, Verification } from "../src/core/conversations.ts";
 import { type Chat, chatClient, openChat } from "../src/matrix/client.ts";
 import { refusedCalls, watchMatrix } from "./matrix-calls.ts";
+import { story } from "./story.ts";
 
 const SYNAPSE = process.env.SYNAPSE_URL ?? "";
 if (SYNAPSE === "") throw new Error("SYNAPSE_URL is required: see deploy/services/synapse/README.md");
@@ -178,49 +179,60 @@ beforeAll(async () => {
   await viewUntil(aliceChat, room, "alice's composer is on", (v) => v.composer === "on");
 }, 180_000);
 
-test("alice and bob compare the same emoji and numbers, confirm, and each sees the other verified", async () => {
-  expect((await viewUntil(aliceChat, room, "alice sees bob unverified", () => true)).conversation.verified).toBe(false);
-  expect(await aliceChat.verify(room)).toBe(true);
-  void (await verificationAt(bobChat, room, "incoming", "bob")).accept();
-  const [mine, theirs] = await Promise.all([
-    verificationAt(aliceChat, room, "compare", "alice"),
-    verificationAt(bobChat, room, "compare", "bob"),
-  ]);
-  expect(mine.emoji).toHaveLength(7);
-  expect(mine.emoji).toEqual(theirs.emoji);
-  expect(mine.decimal).toEqual(theirs.decimal);
-  void mine.match();
-  await verificationAt(aliceChat, room, "confirmed", "alice");
-  void theirs.match();
-  await Promise.all([verificationAt(aliceChat, room, "done", "alice"), verificationAt(bobChat, room, "done", "bob")]);
-  await viewUntil(aliceChat, room, "alice sees bob verified", (v) => v.conversation.verified && v.composer === "on");
-  await viewUntil(bobChat, room, "bob sees alice verified", (v) => v.conversation.verified);
-  expect(await listed(aliceChat, room)).toBe(true);
-  expect(plainVerification).toEqual([]);
-}, 180_000);
+story("alice and bob verify each other, then bob resets his identity", (test) => {
+  test("alice and bob compare the same emoji and numbers, confirm, and each sees the other verified", async () => {
+    expect((await viewUntil(aliceChat, room, "alice sees bob unverified", () => true)).conversation.verified).toBe(
+      false,
+    );
+    expect(await aliceChat.verify(room)).toBe(true);
+    void (await verificationAt(bobChat, room, "incoming", "bob")).accept();
+    const [mine, theirs] = await Promise.all([
+      verificationAt(aliceChat, room, "compare", "alice"),
+      verificationAt(bobChat, room, "compare", "bob"),
+    ]);
+    expect(mine.emoji).toHaveLength(7);
+    expect(mine.emoji).toEqual(theirs.emoji);
+    expect(mine.decimal).toEqual(theirs.decimal);
+    void mine.match();
+    await verificationAt(aliceChat, room, "confirmed", "alice");
+    void theirs.match();
+    await Promise.all([verificationAt(aliceChat, room, "done", "alice"), verificationAt(bobChat, room, "done", "bob")]);
+    await viewUntil(aliceChat, room, "alice sees bob verified", (v) => v.conversation.verified && v.composer === "on");
+    await viewUntil(bobChat, room, "bob sees alice verified", (v) => v.conversation.verified);
+    expect(await listed(aliceChat, room)).toBe(true);
+    expect(plainVerification).toEqual([]);
+  }, 180_000);
 
-test("bob resets his identity: alice gets the strong warning and her send is held until she withdraws the verification", async () => {
-  const lost = await browser(bob, await forceResetEnvelope(bob.localpart));
-  (await lost.reached("lost_confirm")).reset();
-  await setUp(lost);
+  test("bob resets his identity: alice gets the strong warning and her send is held until she withdraws the verification", async () => {
+    const lost = await browser(bob, await forceResetEnvelope(bob.localpart));
+    (await lost.reached("lost_confirm")).reset();
+    await setUp(lost);
 
-  const warned = await viewUntil(aliceChat, room, "alice is warned", (v) => v.composer === "verified_changed", 60_000);
-  expect(warned.conversation.verified).toBe(false);
-  expect(await aliceChat.send(room, "to the new identity")).toBe(false);
-  expect(await aliceChat.acceptKey(room)).toBe(false);
-  expect(await aliceChat.verify(room)).toBe(false);
+    const warned = await viewUntil(
+      aliceChat,
+      room,
+      "alice is warned",
+      (v) => v.composer === "verified_changed",
+      60_000,
+    );
+    expect(warned.conversation.verified).toBe(false);
+    expect(await aliceChat.send(room, "to the new identity")).toBe(false);
+    expect(await aliceChat.acceptKey(room)).toBe(false);
+    expect(await aliceChat.verify(room)).toBe(false);
 
-  expect(await aliceChat.withdrawVerification(room)).toBe(true);
-  // Withdrawing is the member's explicit acceptance of the new, unverified identity (matrix-sdk-crypto 0.19.1
-  // withdraw_verification also pins it): the composer is on, and bob can be verified again.
-  await viewUntil(
-    aliceChat,
-    room,
-    "alice's composer is on again",
-    (v) => v.composer === "on" && !v.conversation.verified,
-  );
-  expect(await aliceChat.send(room, "after withdrawing")).toBe(true);
-}, 300_000);
+    expect(await aliceChat.withdrawVerification(room)).toBe(true);
+    // Withdrawing is the member's explicit acceptance of the new, unverified identity (matrix-sdk-crypto 0.19.1
+    // withdraw_verification also pins it): the composer is on, and bob can be verified again.
+    await viewUntil(
+      aliceChat,
+      room,
+      "alice's composer is on again",
+      (v) => v.composer === "on" && !v.conversation.verified,
+    );
+    expect(await aliceChat.send(room, "after withdrawing")).toBe(true);
+  }, 300_000);
 
-// Every call the page made here is one the edge lets through (deploy/services/synapse/client-allowlist.json).
+  // Every call the page made here is one the edge lets through (deploy/services/synapse/client-allowlist.json).
+});
+
 afterAll(() => expect(refusedCalls()).toEqual([]));

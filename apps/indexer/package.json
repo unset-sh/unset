@@ -8,7 +8,7 @@
   "scripts": {
     "start": "bun src/main.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "bun test --coverage --coverage-reporter=text --coverage-reporter=lcov src",
+    "test": "bun test --randomize --coverage --coverage-reporter=text --coverage-reporter=lcov src",
     "check": "bun run typecheck && bun run boundaries && bun run test",
     "boundaries": "bun --bun depcruise --config .dependency-cruiser.cjs src test"
   },
