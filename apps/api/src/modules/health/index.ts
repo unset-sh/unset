@@ -1,7 +1,7 @@
 // Readiness: whether the server can serve requests now.
 import { Elysia } from "elysia";
-import { authz, type AuthzDeps } from "../../server/authz.ts";
-import { ALWAYS, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
+import { authz, type AuthzDeps } from "../../server/http/authz.ts";
+import { ALWAYS, UNTRUSTED_ORIGIN } from "../../server/http/problem.ts";
 import { HealthOk, HealthUnavailable } from "./model.ts";
 
 export type HealthDeps = AuthzDeps & {

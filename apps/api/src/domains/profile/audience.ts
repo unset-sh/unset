@@ -2,10 +2,10 @@
 // Membership stays independent, and each PDS space still authorizes reads with the viewer's own grant.
 import { audienceIncludes } from "@unset-sh/authz/visibility";
 import type { Did } from "../identity/index.ts";
-import type { CardRepo } from "./card-repo.ts";
-import type { DocumentWrite } from "./page-commit.ts";
-import { CARD_COLLECTION, cardRef, parsedPage } from "./public-page.ts";
-import { cardVisibility, MAIN_PAGE, PAGE_COLLECTION, type Visibility } from "./visibility.ts";
+import type { CardRepo } from "../page/card-repo.ts";
+import type { DocumentWrite } from "../page/page-commit.ts";
+import { CARD_COLLECTION, cardRef, parsedPage } from "../page/public-page.ts";
+import { cardVisibility, MAIN_PAGE, PAGE_COLLECTION, type Visibility } from "../page/visibility.ts";
 
 export const AUDIENCE_SPACES = {
   followers: "sh.unset.space.followers",

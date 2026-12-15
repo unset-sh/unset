@@ -24,7 +24,7 @@
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { httpHref } from "#lib/components/markdown-body/display-markdown.ts";
   import { contextActions } from "#lib/shell/context-menu.ts";
-  import { itemGroups } from "#lib/components/page-editor/card-actions.ts";
+  import { itemGroups } from "#lib/page-editor/card-actions.ts";
   import { contactButton, mailtoHref, NEW_TAB_NOTE } from "./bodies.ts";
   import ButtonForm from "./button-form.svelte";
   import { type ItemEditor, itemId } from "./item-editor.ts";

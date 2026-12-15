@@ -3,8 +3,8 @@
 // allow read them; each route asks the authorizer about the caller's profile first.
 import { Elysia } from "elysia";
 import type { Authorizer } from "../../domains/authz/index.ts";
-import { authz } from "../../server/authz.ts";
-import { ALWAYS, problem } from "../../server/problem.ts";
+import { authz } from "../../server/http/authz.ts";
+import { ALWAYS, problem } from "../../server/http/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import { BadBody, PreferencesBody, PreferencesEditBody, PreferencesFailed, PreferencesRefused } from "./model.ts";

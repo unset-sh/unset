@@ -11,7 +11,8 @@ export const LIMITS = { rules: 10, title: 64, text: 500, questions: 5, question:
 export type JoinRule = { readonly title: string; readonly text?: string };
 export type JoinForm = { readonly rules: readonly JoinRule[]; readonly questions: readonly string[] };
 
-const graphemes = (text: string): number => [...new Intl.Segmenter().segment(text)].length;
+/** What the group host counts: user-perceived characters. */
+export const graphemes = (text: string): number => [...new Intl.Segmenter().segment(text)].length;
 const fits = (text: string, most: number) => text !== "" && graphemes(text) <= most;
 
 function ruleOf(value: unknown): JoinRule | undefined {

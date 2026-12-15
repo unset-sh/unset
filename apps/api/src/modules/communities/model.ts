@@ -1,8 +1,8 @@
 // The community routes' request and response schemas.
 import { t } from "elysia";
-import { Problem } from "../../server/problem.ts";
-import { cardSchema } from "../../server/card-schema.ts";
-import { closed, Layout } from "../../server/schema.ts";
+import { Problem } from "../../server/http/problem.ts";
+import { cardSchema } from "../../server/http/card-schema.ts";
+import { closed, Layout } from "../../server/http/schema.ts";
 import { LISTED_ANSWER } from "./contracts.ts";
 
 const JoinPolicyField = t.UnionEnum(["open", "approval", "invite"]);
@@ -14,17 +14,13 @@ export const FoundBody = closed({
     maxLength: 63,
     pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
   }),
-  /** org.atgrp.internal.provisionGroup takes at most 64 graphemes and 640 bytes; the route counts the graphemes. */
+  /** org.atgrp.internal.provisionGroup takes at most 64 graphemes and 640 bytes; domains/communities/founding.ts counts the graphemes. */
   displayName: t.String({ minLength: 1, maxLength: 640 }),
   /** At most 300 graphemes and 3000 bytes. */
   description: t.Optional(t.String({ maxLength: 3000 })),
   /** How people join: at once, by asking an admin, or by invitation only. Open when left out. */
   joinPolicy: t.Optional(JoinPolicyField),
 });
-/** What provisionGroup counts: user-perceived characters. */
-export const graphemes = (text: string): number => [...new Intl.Segmenter().segment(text)].length;
-export const DISPLAY_NAME_GRAPHEMES = 64;
-export const DESCRIPTION_GRAPHEMES = 300;
 
 export const HandleDomainBody = closed({ domain: t.String() });
 

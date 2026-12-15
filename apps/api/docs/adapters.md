@@ -93,8 +93,8 @@ or event bus. Each follows the same rule, and a new queue follows it too:
   again during the run is not lost. The plugin stream's pending entries play the same part: an unfinished delivery is
   claimed again once idle.
 - A `page_change` run syncs the page's level with the authorizer, then moves each card its level puts in the other
-  store under the page's own lock (`server/page-lock.ts`), reading public pictures through the same Ozone check as
-  the API (`server/picture-check.ts`) (`server/page-sync.ts` `syncPage`); a card that stays where it was keeps the change
+  store under the page's own lease (`domains/page/page-lease.ts`), reading public pictures through the same Ozone check as
+  the API (`wiring/picture-check.ts`) (`server/jobs/page-sync.ts` `syncPage`); a card that stays where it was keeps the change
   queued and backing off. `PATCH /me/page` and sign-in queue the page themselves when a card stayed, so a move the PDS
   refused is tried again even when the indexer saw no change.
 - Every drop is logged with an event code and counts, never a member id: `page.sync_dropped`, `plugin.event_dropped`,
@@ -104,3 +104,16 @@ or event bus. Each follows the same rule, and a new queue follows it too:
   at 80%, at most once a minute per process.
 - A daily sweep queues every signed-in member again for `page_change` and `graph_due`, so anything lost outside these
   rules is repaired within a day.
+
+## Chat media bucket (`adapters/media-bucket`)
+
+The API stores no files. It deletes chat's attachments from Synapse's bucket with a delete-only key
+(`adapters/media-bucket`, `domains/chat/media.ts`). A feature that stores files adds its own object-store port and S3
+adapter, with tests against RustFS (`deploy/services/rustfs`) or the provider chosen by then.
+
+## Startup and hourly housekeeping (`server/jobs/cleanup.ts`)
+
+Expired OAuth state, the notification sweep, the expired-session sweep, evidence retention, the erasure retry and the
+abandoned sign-up sweep run at API startup and hourly. They are the accepted narrow housekeeping exceptions to the
+worker boundary, and reads enforce each expiry without them. Other independent background work keeps the worker
+boundary, idempotency and partial-failure recovery.

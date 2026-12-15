@@ -1,7 +1,7 @@
 // The picture upload route's request and response schemas.
 import { t } from "elysia";
-import { Problem } from "../../server/problem.ts";
-import { closed } from "../../server/schema.ts";
+import { Problem } from "../../server/http/problem.ts";
+import { closed } from "../../server/http/schema.ts";
 
 /** The most bytes one upload may send: a camera photo (apps/image-worker/src/convert.ts `MAX_UPLOAD_BYTES`). */
 export const MAX_UPLOAD_BYTES = 30_000_000;

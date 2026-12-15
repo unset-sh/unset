@@ -20,7 +20,7 @@
   import * as Empty from "@unset-sh/ui/components/ui/empty/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { contextActions } from "#lib/shell/context-menu.ts";
-  import { itemGroups } from "#lib/components/page-editor/card-actions.ts";
+  import { itemGroups } from "#lib/page-editor/card-actions.ts";
   import { skillsShown } from "./bodies.ts";
   import { type ItemEditor, itemId } from "./item-editor.ts";
   import ItemPopover from "./item-popover.svelte";

@@ -5,8 +5,8 @@
 import { Elysia } from "elysia";
 import { REASON_TYPE } from "../../domains/moderation/report.ts";
 import { ownerOf, reportTarget } from "../../domains/moderation/subject.ts";
-import { authz, type AuthzDeps } from "../../server/authz.ts";
-import { ALWAYS, problem } from "../../server/problem.ts";
+import { authz, type AuthzDeps } from "../../server/http/authz.ts";
+import { ALWAYS, problem } from "../../server/http/problem.ts";
 import { ReportBody, ReportedBody, ReportRefused, VisitorReportBody, VisitorReportRefused } from "./model.ts";
 import type { RecordVersion, ReportPort, ServiceReportPort } from "./contracts.ts";
 

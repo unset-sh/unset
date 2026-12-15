@@ -9,7 +9,18 @@ Web is the only caller, on the private network. What each operation does is in
 ## Responsibility
 
 The server is the product's operations, shared by web and future clients. Private implementations stay behind
-ports. `src/main.ts` is the composition root: it builds each dependency once and hands it to the server.
+ports. `src/main.ts` is the composition root: it calls each area's wiring in `src/wiring/` in dependency order, and
+hands what they built to the server. The graph worker (`src/graph-worker.ts`) builds its graph and page moves from the
+same wiring.
+
+| Layer              | Folders | Holds                                                                        |
+| ------------------ | ------- | ---------------------------------------------------------------------------- |
+| `src/domains/`     | 16      | Product rules, no I/O                                                        |
+| `src/modules/`     | 27      | HTTP routes (`index.ts`), their schemas (`model.ts`) and contracts           |
+| `src/adapters/`    | 23      | Vendor SDKs, Postgres, Valkey, the PDS and other outside systems             |
+| `src/server/http/` |         | The HTTP shell: the Elysia app, its listeners, schemas and problem documents |
+| `src/server/jobs/` |         | The background jobs' loops: graph, page sync, plugin worker and cleanup      |
+| `src/wiring/`      |         | One `wire<Area>` per area: stores, images, uploads, pages, graph, chat, ...  |
 
 | Belongs here                                                    | Boundary                                                 |
 | --------------------------------------------------------------- | -------------------------------------------------------- |
@@ -23,7 +34,7 @@ Product queries use Bun's `SQL` client. Better Auth's tables use a separate `pg`
 `@unset-sh/lexicons`.
 
 HTTP routes live in `src/modules/<feature>/`: `index.ts` is the Elysia controller, `model.ts` its schemas,
-`service.ts` the port it calls. `src/server/internal-api.ts` mounts them. The route schemas are the contract;
+`service.ts` the port it calls. `src/server/http/internal-api.ts` mounts them. The route schemas are the contract;
 the official OpenAPI plugin serves them at `/openapi/json`, with an interactive reference at `/openapi`.
 Web imports the generated, uncommitted `internal/app.d.ts` as `@unset-sh/api/app`, types only. Naming, status codes and the
 Better Auth wrappers are in [docs/api-conventions.md](docs/api-conventions.md).
@@ -36,9 +47,27 @@ API version; no OpenAPI file is committed. Export `/openapi/json` when a consume
 The integration uses [Elysia's official plugin](https://next.elysiajs.com/patterns/openapi),
 `@elysia/openapi` 2.0.0-rc.1, with Elysia 2.0.0-rc.6.
 Scalar's browser bundle is pinned to 1.82.0 and loaded from its CDN; the interactive page needs access to that CDN,
-while the JSON endpoint does not. One documented correction remains in `src/server/openapi.ts`: this plugin
+while the JSON endpoint does not. One documented correction remains in `src/server/http/openapi.ts`: this plugin
 version labels object responses as JSON, so we relabel problem schemas as `application/problem+json` to match
 the API. Route coverage, response schemas and content types are checked against the live JSON endpoint.
+
+Module layout and boundaries:
+
+- `src/modules/<feature>/` holds `index.ts` (controller), `model.ts` (HTTP validation schemas), `service.ts`
+  (framework-free operations, when needed) and `contracts.ts` (literal values, limits and what other modules may use).
+  Chat and notifications have `service.ts` implementations; notifications keeps its contracts beside its operations.
+- Product rules live in `src/domains/`. SDKs live in `src/adapters/`, the only folder that imports outside libraries
+  (Elysia in controllers and server files excepted). `src/main.ts` wires dependencies.
+- One module reaches another only through that module's `contracts.ts` (`bun run boundaries` refuses anything else).
+  HTTP schemas two modules share live in `src/server/`. An adapter reaches a module only through its `contracts.ts`,
+  and `src/server/` reaches adapters only from the shared runtime pieces the boundaries rule `server-imports` names.
+- A domain does no I/O: `ast-grep` (`scripts/scan`) refuses `fetch` and Bun's file, process, network and database calls
+  there. Pure built-ins (`Bun.sleep`, `CryptoHasher`, `markdown`) stay allowed.
+- Each group `.use()`s the `authz` plugin (`src/server/http/authz.ts`), and every route declares one of its macros:
+  `public: true`, `caller: true` (a session) or `authz: { resource, action }` (a session the authorizer allows). The
+  handler then receives `session`. The plugin worker's routes use `workerAuthz`'s `worker: true` (its session token, no
+  member).
+- Which skills and tools fit each kind of API change: [docs/skills-and-tools.md](docs/skills-and-tools.md).
 
 ## Working here
 
@@ -58,7 +87,7 @@ The picture draft tests (`src/adapters/valkey/`) need the same compose file's Va
 `VALKEY_URL=redis://127.0.0.1:6379` and `VALKEY_PASSWORD=local-only-valkey-password-for-tests`.
 
 `POST /me/images` takes a picture of up to 30 MB, the one route allowed past the 32 KiB body cap
-(`src/server/serve.ts`). It sends the picture to `apps/image-worker` and keeps the WebP as a draft in Valkey for a
+(`src/server/http/serve.ts`). It sends the picture to `apps/image-worker` and keeps the WebP as a draft in Valkey for a
 day. A save that names a draft in a card's content (`{draft, alt, crop?}`) sends its file to the member's PDS and
 creates its library image (sh.unset.embed.image) in the same commit as the card. Uploads stay off unless `IMAGE_WORKER_URL` and `VALKEY_URL` are both set, and only local and test origins take
 them until pictures are checked. Outside `dev` the worker is reached over mutual TLS (`IMAGE_WORKER_CA` with the

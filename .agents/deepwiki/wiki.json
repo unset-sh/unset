@@ -86,9 +86,9 @@
       "files": [
         "apps/api/src/main.ts",
         "apps/api/src/main.test.ts",
-        "apps/api/src/server/internal-api.ts",
-        "apps/api/src/server/serve.ts",
-        "apps/api/src/server/serve.test.ts",
+        "apps/api/src/server/http/internal-api.ts",
+        "apps/api/src/server/http/serve.ts",
+        "apps/api/src/server/http/serve.test.ts",
         "apps/api/src/modules/health/index.ts",
         "apps/api/src/modules/health/model.ts",
         "apps/api/src/modules/profile/service.ts",
@@ -107,11 +107,11 @@
         "apps/api/docs/api-conventions.md",
         "apps/api/package.json",
         "bunfig.toml",
-        "apps/api/src/server/openapi.ts",
-        "apps/api/src/server/openapi.test.ts",
-        "apps/api/src/server/problem.ts",
-        "apps/api/src/server/schema.ts",
-        "apps/api/src/server/internal-api.ts",
+        "apps/api/src/server/http/openapi.ts",
+        "apps/api/src/server/http/openapi.test.ts",
+        "apps/api/src/server/http/problem.ts",
+        "apps/api/src/server/http/schema.ts",
+        "apps/api/src/server/http/internal-api.ts",
         "apps/api/src/modules/profile/index.ts",
         "apps/api/src/modules/profile/model.ts",
         "apps/api/scripts/app-type.ts",
@@ -136,8 +136,8 @@
         "apps/api/src/domains/profile/profile.ts",
         "apps/api/src/domains/profile/profile.test.ts",
         "apps/api/src/domains/profile/member-text.ts",
-        "apps/api/src/domains/profile/visibility.ts",
-        "apps/api/src/domains/profile/visibility.test.ts",
+        "apps/api/src/domains/page/visibility.ts",
+        "apps/api/src/domains/page/visibility.test.ts",
         "apps/api/src/domains/profile/store.ts"
       ]
     },
@@ -297,7 +297,7 @@
         "packages/authz/src/openfga/openfga.test.ts",
         "apps/api/src/adapters/openfga/index.ts",
         "apps/api/src/adapters/openfga/errors.test.ts",
-        "apps/api/src/server/internal-api.ts",
+        "apps/api/src/server/http/internal-api.ts",
         "apps/api/src/modules/profile/index.ts",
         "apps/api/src/modules/page/index.ts",
         "apps/api/src/domains/profile/operations.ts"
@@ -405,7 +405,7 @@
         "packages/server-kit/src/scrub.ts",
         "packages/server-kit/src/scrub.test.ts",
         "packages/server-kit/src/logger.hardening.test.ts",
-        "apps/api/src/server/problem.ts"
+        "apps/api/src/server/http/problem.ts"
       ]
     },
     {
@@ -539,9 +539,9 @@
         "apps/web/src/routes/(app)/+layout.svelte",
         "apps/web/src/routes/(app)/+layout.ts",
         "apps/web/src/routes/(app)/home/+page.svelte",
-        "apps/web/src/lib/components/shell/top-bar.svelte",
-        "apps/web/src/lib/components/shell/search-palette.svelte",
-        "apps/web/src/lib/components/shell/tab-row.svelte",
+        "apps/web/src/lib/shell/top-bar.svelte",
+        "apps/web/src/lib/shell/search-palette.svelte",
+        "apps/web/src/lib/shell/tab-row.svelte",
         "apps/web/src/lib/shell/nav.ts",
         "apps/web/src/lib/shell/nav.test.ts",
         "apps/web/src/lib/shell/commands.ts",

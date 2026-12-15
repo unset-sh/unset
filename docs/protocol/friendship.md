@@ -93,7 +93,7 @@ The reusable [JSON fixtures](../../apps/api/src/domains/graph/fixtures/friendshi
 Run the focused tests with the repository's pinned Bun:
 
 ```sh
-bun test apps/api/src/domains/graph/graph.test.ts apps/api/src/server/graph-worker.test.ts
+bun test apps/api/src/domains/graph/graph.test.ts apps/api/src/server/jobs/graph-worker.test.ts
 bun test apps/api/src/adapters/atproto/space-reader.test.ts apps/api/src/adapters/atproto/pds/space-repo.test.ts apps/api/src/adapters/atproto/oauth/scopes.test.ts
 bun run --cwd packages/lexicons check
 ```

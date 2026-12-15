@@ -12,7 +12,7 @@ import {
 } from "#lib/image-library/upload.ts";
 import type { ItemEditor } from "#lib/components/cards/item-editor.ts";
 import { cardName } from "#lib/components/cards/registry.ts";
-import { type BoardState, cellId } from "./editor-board.svelte.ts";
+import { type BoardState, cellId } from "./board-state.svelte.ts";
 import { type Draft, draftsAfterDelete, unfinished } from "./drafts.ts";
 
 export class ItemForms {

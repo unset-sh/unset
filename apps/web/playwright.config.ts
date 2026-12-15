@@ -19,6 +19,8 @@ const edgePin = existsSync(edgeCrt) ? pinOf(readFileSync(edgeCrt)) : null;
 
 export default defineConfig({
   testDir: "e2e",
+  testMatch: "**/*.e2e.ts",
+  forbidOnly: process.env.CI !== undefined,
   globalSetup: ["./e2e/members.ts", "./e2e/phone/edge-proxy.ts"],
   workers: 1,
   timeout: 120_000,
@@ -26,6 +28,7 @@ export default defineConfig({
   use: {
     browserName: "chromium",
     screenshot: "only-on-failure",
+    trace: "retain-on-failure",
     viewport: { width: 1280, height: 900 },
     launchOptions: {
       args: [

@@ -3,21 +3,21 @@
   "version": "2.2.0",
   "private": true,
   "description": "The Hello plugin: a small plugin that shows how plugins work.",
-  "license": "AGPL-3.0-only",
+  "license": "MIT",
   "type": "module",
   "scripts": {
-    "validate": "bun ../../packages/plugin-contract/validate.ts .",
-    "dev": "bun ../plugin-runner/src/dev.ts .",
+    "validate": "unset-plugin validate .",
+    "dev": "unset-plugin-dev .",
     "test": "bun test --randomize",
-    "check": "tsc -p . && bun run boundaries && bun run validate && bun test --randomize --coverage --coverage-reporter=text --coverage-reporter=lcov",
-    "boundaries": "bun --bun depcruise --config .dependency-cruiser.cjs backend.js backend.test.ts"
+    "check": "tsc -p . && bun run validate && bun test --randomize --coverage --coverage-reporter=text --coverage-reporter=lcov"
+  },
+  "dependencies": {
+    "@unset-sh/plugin-sdk": "workspace:*"
   },
   "devDependencies": {
-    "@swc/core": "catalog:",
     "@types/bun": "catalog:",
     "@unset-sh/plugin-contract": "workspace:*",
-    "@unset-sh/plugin-sdk": "workspace:*",
-    "dependency-cruiser": "catalog:",
+    "@unset-sh/plugin-runner": "workspace:*",
     "typescript": "catalog:ts7"
   }
 }

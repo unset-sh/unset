@@ -81,10 +81,15 @@ Lexicon and XRPC (`/xrpc/<nsid>`) rather than these REST conventions.
 
 A refusal answers an RFC 9457 problem document (`content-type: application/problem+json`,
 <https://www.rfc-editor.org/rfc/rfc9457>), the same shape on every route, from one shared schema and one error
-mapper in `src/server/`:
+mapper in `src/server/http/`:
 
 ```json
-{ "type": "about:blank", "title": "Unauthorized", "status": 401, "code": "no_session" }
+{
+  "type": "about:blank",
+  "title": "Unauthorized",
+  "status": 401,
+  "code": "no_session"
+}
 ```
 
 - `type` is `about:blank` and `title` is the status's standard phrase (RFC 9457 §4.2.1), so neither says
@@ -228,6 +233,18 @@ working: add the new field or route in backend, move web to it, then remove the 
 (expand, then contract). Live OpenAPI documentation follows the running routes; no YAML snapshot is committed.
 `internal/app.d.ts` is generated from the route schemas (`bun run app-types`) before the type checks and tests that
 import it, and is not committed. CI tests the generated OpenAPI document's route coverage, schemas and response content types.
+
+Alex approved runtime OpenAPI documentation on 2026-11-27, superseding the YAML requirement in the pinned
+org-0015/org-0017 records
+([org-0024](https://github.com/unset-sh/agent-kit/blob/main/skills/org-decisions/records/org-0024-runtime-openapi-documentation.md)).
+Keep the live contract tests. Web imports only `@unset-sh/api/app`, the package's sole type-only export, and never loads
+server code. OpenAPI and Scalar work protects the internal listener and authentication data: preserve the pinned Scalar
+bundle, review hosted, CDN and proxy access separately, and do not add a second hand-maintained specification.
+
+Elysia v2 is approved. Use the exact Elysia, Eden and OpenAPI versions in the manifests. Route options precede the
+handler in three-argument calls. Verify hook scope, class-based error mapping and schema composition against the
+installed release. Each route group accepts its ports and returns one specific `new Elysia({ name })` chain, because
+generic factories widen Eden types. `src/server/http/internal-api.ts` mounts the groups.
 
 Logs never carry a DID, handle, email, address or token, so a route's log line names its outcome only.
 

@@ -10,9 +10,9 @@ const EVENTS = [
   "page.sync_done",
   "page.sync_failed",
   "page.sync_dropped",
-  // Queuing a page whose cards a level change left in the wrong place for the graph worker failed (main.ts). No DID.
+  // Queuing a page whose cards a level change left in the wrong place for the graph worker failed (wiring/pages.ts). No DID.
   "page.retry_unqueued",
-  // The graph worker's move of a page's cards threw or lost the page lock (server/page-sync.ts syncPage). No DID.
+  // The graph worker's move of a page's cards threw or lost the page lock (server/jobs/page-sync.ts syncPage). No DID.
   "page.rehome_failed",
   // The HTTP server kit: one line per response, a failed listen, and the shutdown drain.
   "http.request",
@@ -102,11 +102,11 @@ const EVENTS = [
   "authz.fact_changed",
   // Recording an owner fact failed. `kind` is the error class. No DID, URL or store id.
   "openfga.fact_failed",
-  // One call from the plugin runner (server/serve.ts servePluginCalls): status and ms only. No token, operation or DID.
+  // One call from the plugin runner (server/http/serve.ts servePluginCalls): status and ms only. No token, operation or DID.
   "plugin.call",
   // A plugin package's manifest that Core refused (domains/plugins parseManifest): which field, as reason. No name.
   "plugin.package_refused",
-  // The plugin worker (server/plugin-worker.ts): events queued (count), a run that failed (the run's error as reason),
+  // The plugin worker (server/jobs/plugin-worker.ts): events queued (count), a run that failed (the run's error as reason),
   // one given up after its tries, an entry that did not parse, a delivery the queue no longer holds, the stream nearing
   // its cap (its length as count), and a loop turn that failed (attempt). No member, plugin or token.
   "plugin.events_queued",
@@ -119,7 +119,7 @@ const EVENTS = [
   // The plugin worker's session envelope refused by the API (adapters/plugin-worker): the status only; check the
   // worker's clock and that PLUGIN_WORKER_PUBLIC_KEY is its key's public half.
   "plugin.worker_session_refused",
-  // The API's plugin worker routes (modules/plugin-worker, server/authz.ts workerAuthz): which step failed as reason
+  // The API's plugin worker routes (modules/plugin-worker, server/http/authz.ts workerAuthz): which step failed as reason
   // (queue, run, schedule or store). No member, plugin, event id or token.
   "plugin.worker_run_failed",
   "plugin.worker_check_failed",
@@ -142,13 +142,13 @@ const EVENTS = [
   // run or one removal that failed (the step as reason). No DID or user id.
   "account.signup_abandoned",
   "account.signup_sweep_failed",
-  // A chat key reset's or history deletion's email notice was not sent (main.ts chat `tell`); the inbox has it. The
+  // A chat key reset's or history deletion's email notice was not sent (wiring/chat.ts `tell`); the inbox has it. The
   // notice as reason only.
   "chat.notice_mail_failed",
   // Deleting an account could not delete the encrypted chat key copy in the member's own space (domains/chat/
   // lifecycle.ts); the erase goes on. No field.
   "chat.space_copy_delete_failed",
-  // Chat is configured without the media bucket's delete-only key (main.ts): deleting a message with a file, a history
+  // Chat is configured without the media bucket's delete-only key (wiring/chat-accounts.ts): deleting a message with a file, a history
   // deletion and erasing a member with chat answer unavailable until it is. No field.
   "chat.media_unconfigured",
   // Better Auth (src/adapters/auth/): a message from the library at warn or above (its level as kind, never the

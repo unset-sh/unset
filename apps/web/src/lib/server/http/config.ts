@@ -1,6 +1,6 @@
 // The server kit's config fragment. The web schema spreads `httpKitConfig`, so a kit key never
 // arrives without its cross-field rule.
-import { int, list, oneOf, origin, str, withRule } from "@unset-sh/server-kit";
+import { int, isDev, list, oneOf, origin, str, withRule } from "@unset-sh/server-kit";
 import { parseCidr } from "./trusted-proxy.ts";
 
 const LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
@@ -9,7 +9,7 @@ const HOST_ENTRY = new RegExp(`\\.?${LABEL}(?:\\.${LABEL})*`);
 
 /** True when `value` is `https:`, or plain http where UNSET_ENV is dev (fail closed when UNSET_ENV is absent). */
 const secureOrDev = (value: unknown, config: Readonly<Record<string, unknown>>) =>
-  String(value).startsWith("https:") || config.UNSET_ENV === "dev";
+  String(value).startsWith("https:") || isDev(config);
 
 /**
  * Where a request to 127.0.0.1 goes when this site is served on http://localhost, else undefined. A passkey's relying

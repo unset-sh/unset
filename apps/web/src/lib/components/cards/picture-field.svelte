@@ -20,8 +20,8 @@
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
-  import CropField from "../image-library/crop-field.svelte";
-  import LibraryPicker from "../image-library/library-picker.svelte";
+  import CropField from "../../image-library/crop-field.svelte";
+  import LibraryPicker from "../../image-library/library-picker.svelte";
   import PicturePlaceholder from "./picture-placeholder.svelte";
   import PictureProblem from "./picture-problem.svelte";
 

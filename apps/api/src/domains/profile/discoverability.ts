@@ -3,7 +3,7 @@
 // is public (visibility.ts), and are app data (packages/db `discoverability`), not a PDS record.
 import type { Did, HandleVerdict } from "../identity/index.ts";
 import { isPlainName, isPlainText } from "./member-text.ts";
-import type { Visibility } from "./visibility.ts";
+import type { Visibility } from "../page/visibility.ts";
 
 export type Discoverability = {
   readonly searchEngines: boolean;
