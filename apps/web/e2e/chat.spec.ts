@@ -472,10 +472,10 @@ async function noViolations(page: Page, name: string) {
       .analyze();
     const found = violations
       .flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target.join(" >> ")} ${n.failureSummary}`))
-      // shortcut: the shell's account button (.rounded-full) shows the generated avatar's glyphs, random per DID, and
+      // shortcut: the shell's account button shows the generated avatar's glyphs, random per DID, and
       // axe reads some of them as visible text that its name ("Account menu") lacks. Drop this once packages/avatar
       // (generated-avatar.svelte) draws its glyphs so axe no longer counts them as text.
-      .filter((f) => !f.startsWith("label-content-name-mismatch: .rounded-full "));
+      .filter((f) => !f.startsWith('label-content-name-mismatch: button[aria-labelledby="account-menu-name"] '));
     expect.soft(found, `${name}, ${theme}`).toEqual([]);
   }
 }
