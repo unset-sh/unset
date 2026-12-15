@@ -17,14 +17,14 @@ describe("a space's address", () => {
   test("a malformed address is not_found before anything is asked of a PDS", async () => {
     let asked = 0;
     const reader = createSpaceReader({
-      pdsCall: (async () => {
+      pdsCall: async () => {
         asked += 1;
-        return { kind: "ok", value: null };
-      }) as never,
-      fetch: (async () => {
+        return { kind: "ok", value: null as never };
+      },
+      fetch: async () => {
         asked += 1;
         return new Response("{}");
-      }) as never,
+      },
       plcUrl: new URL("https://plc.example"),
     });
     expect(await reader.read(DID as Did, "at://nope", DID as Did, "sh.unset.card", "self")).toEqual({
@@ -41,9 +41,7 @@ describe("friendship inbox discovery", () => {
   function discovery(value: unknown = declaration, status = 200) {
     const asked: string[] = [];
     const reader = createSpaceReader({
-      pdsCall: (async () => {
-        throw new Error("Discovery must not use anyone's OAuth grant");
-      }) as never,
+      pdsCall: () => Promise.reject(new Error("Discovery must not use anyone's OAuth grant")),
       fetch: async (input) => {
         const url = new URL(input instanceof Request ? input.url : String(input));
         asked.push(url.pathname);
@@ -229,7 +227,7 @@ describe("registering for an inbox's updates", () => {
             service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
           });
         if (url.pathname.endsWith("authorizeSpaceSync")) {
-          const { notify } = JSON.parse(String(init?.body)) as { notify?: unknown };
+          const { notify } = JSON.parse(init?.body as string) as { notify?: unknown };
           sent.push(notify);
           return answer(notify);
         }

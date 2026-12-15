@@ -7,10 +7,13 @@ import {
   defineConfig,
   defineEntrypointConfig,
   int,
+  isDev,
+  isDevOrTest,
   list,
   loadConfig,
   oneOf,
   optionalSecretFile,
+  optionalStr,
   origin,
   Secret,
   secret,
@@ -106,6 +109,13 @@ describe("field kinds", () => {
     expect(() => list(secretFile({ minBytes: 1 }))).toThrow();
   });
 
+  test("optional_str_unset_loads_undefined_and_set_is_checked", () => {
+    const schema = defineConfig({ S: optionalStr({ pattern: /[a-z]+/ }) });
+    expect(loadConfig(schema, {}, quiet).S).toBeUndefined();
+    expect(loadConfig(schema, { S: "abc" }, quiet).S).toBe("abc");
+    expect(problems(() => loadConfig(schema, { S: "ABC" }, quiet))).toEqual([{ key: "S", reason: "invalid" }]);
+  });
+
   test("list_items_are_not_empty_or_padded", () => {
     const schema = defineConfig({ L: list(str()), U: list(url({ protocols: ["https:"] }), { default: [] }) });
     for (const L of ["a,,b", "a,", " a", "a, b"]) {
@@ -184,5 +194,17 @@ describe("declarations", () => {
       ["C_SECRET", "C_SECRET_FILE", true, undefined],
       ["D_SECRET", "D_SECRET_FILE", false, undefined],
     ]);
+  });
+});
+
+describe("environment checks", () => {
+  test.each([
+    ["dev", true, true],
+    ["test", false, true],
+    ["prod", false, false],
+    [undefined, false, false],
+  ])("UNSET_ENV %p is dev: %p, dev or test: %p", (env, dev, devOrTest) => {
+    expect(isDev({ UNSET_ENV: env })).toBe(dev);
+    expect(isDevOrTest({ UNSET_ENV: env })).toBe(devOrTest);
   });
 });

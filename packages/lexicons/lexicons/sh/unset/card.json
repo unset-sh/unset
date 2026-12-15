@@ -1,0 +1,53 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.card",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "One card, listed by any page: an account's profile page (sh.unset.actor.page) or a community's tab page, which is an sh.unset.actor.page in one of the group's spaces. It is not tied to the profile. It is shown only on a page whose cards list names it, in that order, and a card with nothing to show (an empty list, for example) is hidden. Readers apply the listing page's visibility to it.",
+      "record": {
+        "type": "object",
+        "required": ["content"],
+        "properties": {
+          "content": {
+            "type": "union",
+            "refs": [
+              "sh.unset.md.defs#document",
+              "sh.unset.card.pictures",
+              "sh.unset.card.links",
+              "sh.unset.card.contact",
+              "sh.unset.card.code",
+              "sh.unset.card.projects",
+              "sh.unset.card.skills",
+              "sh.unset.card.article",
+              "sh.unset.card.embed"
+            ],
+            "description": "What the card holds: a markdown document, pictures, links, contact buttons, a code snippet, projects, skills, an article, or another site's player. Readers hide a card whose kind they do not know."
+          },
+          "surface": {
+            "type": "string",
+            "maxLength": 32,
+            "knownValues": ["filled", "outlined", "plain"],
+            "description": "How the card's outer surface is drawn, on every page that shows it. Absent or unknown means filled. Pictures, code and embeds have no filled surface: readers draw filled as outlined."
+          },
+          "labels": {
+            "type": "array",
+            "maxLength": 4,
+            "items": {
+              "type": "string",
+              "maxLength": 128,
+              "knownValues": ["nudity", "sexual", "porn", "graphic-media"]
+            },
+            "description": "What the card's pictures show that a viewer may want blurred or hidden, for the whole card as a post's self-labels are: the values other atproto apps know (com.atproto.label.defs#selfLabel). Absent or empty means none. Readers ignore values they do not know."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When the card was first created."
+          }
+        }
+      }
+    }
+  }
+}

@@ -11,7 +11,7 @@ export type SealedForm = "sealStream" | "sealToStream" | "sealTo";
 export type SealedRow = { readonly rowKey: string; readonly form?: SealedForm };
 export type SealedRegistry = Readonly<Record<string, SealedRow>>;
 /** A registered column, `<schema>.<table>.<column>`: the keys of sealed-columns.json, typed with no generator. */
-export type SealedColumnId = keyof typeof registry & string;
+export type SealedColumnId = keyof typeof registry;
 
 const IDENTIFIER = "[a-z_][a-z0-9_]{0,62}";
 const COLUMN = new RegExp(`^${IDENTIFIER}\\.${IDENTIFIER}\\.${IDENTIFIER}$`);
@@ -24,7 +24,7 @@ function rowProblem(key: string, row: unknown): string | undefined {
   if (typeof row !== "object" || row === null) return `${key} has no row`;
   const { rowKey, form, ...rest } = row as Record<string, unknown>;
   if (typeof rowKey !== "string" || !ROW_KEY.test(rowKey)) return `${key} needs a rowKey column name`;
-  if (form !== undefined && !FORMS.includes(String(form))) return `${key} has an unknown form`;
+  if (form !== undefined && (typeof form !== "string" || !FORMS.includes(form))) return `${key} has an unknown form`;
   if (Object.keys(rest).length > 0) return `${key} has a field other than rowKey and form`;
   return undefined;
 }

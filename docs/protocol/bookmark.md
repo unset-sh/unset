@@ -13,7 +13,7 @@ page is saved.
 
 ## The record
 
-Each bookmark is one `sh.unset.bookmark` record (`lexicons/sh/unset/bookmark.json`) in the member's personal space,
+Each bookmark is one `sh.unset.bookmark` record (`packages/lexicons/lexicons/sh/unset/bookmark.json`) in the member's personal space,
 `sh.unset.space.private`. The space is the only copy: Unset keeps no bookmark rows in Postgres.
 
 A record holds exactly one of:

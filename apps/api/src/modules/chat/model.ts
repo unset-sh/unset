@@ -2,9 +2,9 @@
 import { t } from "elysia";
 import { LOCALPART } from "../../domains/chat/account.ts";
 import { DOOR_STATE } from "../../domains/chat/ticket.ts";
-import { Problem } from "../../server/problem.ts";
+import { Problem } from "../../server/http/problem.ts";
 import { REASONS } from "../../domains/moderation/report.ts";
-import { closed } from "../../server/schema.ts";
+import { closed } from "../../server/http/schema.ts";
 
 /**
  * `stepUp`: the member chose their recovery key, so the unset.sh passkey step-up gates even with a chat passkey.
@@ -131,7 +131,7 @@ export const DoorSafetyRefused = {
   503: Problem(503, ["chat_unavailable", "pds_unreachable", "reports_unavailable"]),
 };
 
-/** A key copy's file is at most 5 MiB (lexicons/sh/unset/chat/keyBackup.json), carried as base64url. */
+/** A key copy's file is at most 5 MiB (packages/lexicons/lexicons/sh/unset/chat/keyBackup.json), carried as base64url. */
 export const SPACE_COPY_FILE_LENGTH = Math.ceil((5 * 1024 * 1024 * 4) / 3);
 const SpaceCopyFile = t.String({
   pattern: "^[A-Za-z0-9_-]+$",

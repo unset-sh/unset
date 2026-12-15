@@ -2,7 +2,7 @@
   // Setup › Privacy: who sees the member's page by default. Each choice is a whole row to tap. Saving goes on to the
   // next step left; cards that could not be moved keep the member here with Settings › Privacy's own notice.
   import AudienceFields from "#lib/components/privacy/audience-fields.svelte";
-  import SetupPage from "#lib/components/setup/setup-page.svelte";
+  import SetupPage from "#lib/setup/setup-page.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { resolve } from "$app/paths";

@@ -1,6 +1,6 @@
 // This app's log events, on the shared structured logger (@unset-sh/server-kit).
 import { defineLogger, type LogFields as Fields, type Logger as AnyLogger } from "@unset-sh/server-kit";
-import { AppError, type ErrorCode } from "../errors/index.ts";
+import { StoreError, type StoreErrorCode } from "../store-error.ts";
 
 /** This app's events; the shared logger adds its own and logs anything else as `log.unknown_event`. */
 const EVENTS = [
@@ -10,11 +10,15 @@ const EVENTS = [
   "page.sync_done",
   "page.sync_failed",
   "page.sync_dropped",
-  // The HTTP server kit: one line per response, a fired deadline, a failed listen, and the shutdown drain.
+  // Queuing a page whose cards a level change left in the wrong place for the graph worker failed (wiring/pages.ts). No DID.
+  "page.retry_unqueued",
+  // The graph worker's move of a page's cards threw or lost the page lock (server/jobs/page-sync.ts syncPage). No DID.
+  "page.rehome_failed",
+  // The HTTP server kit: one line per response, a failed listen, and the shutdown drain.
   "http.request",
-  "http.deadline",
   "http.listen_failed",
   "http.drain",
+  "tls.cert_expiring",
   // A response that failed its own schema. The route template and the word `response` only.
   "http.response_schema",
   // The migration runner: the database is ahead of this code (a rollback deploy), a migration failed (its
@@ -24,6 +28,14 @@ const EVENTS = [
   "migrate.done",
   // The runtime roles' passwords set from their secret files after the migrations (the count of roles, never a name).
   "migrate.passwords_set",
+  // `seal:rewrap`: per column, values moved to the active key and values that did not open (both by key id, the
+  // `kind`), values a concurrent write replaced, values still on an old key, and a skipped `form` column.
+  "seal.rewrap_moved",
+  "seal.rewrap_failed",
+  "seal.rewrap_raced",
+  "seal.rewrap_left",
+  "seal.rewrap_skipped",
+  "seal.rewrap_done",
   // The advisory lock: work still running past its hold time, and a session lost while holding a lock (both
   // with the namespace as kind, never the key, which is usually a DID).
   "lock.hold_exceeded",
@@ -90,11 +102,11 @@ const EVENTS = [
   "authz.fact_changed",
   // Recording an owner fact failed. `kind` is the error class. No DID, URL or store id.
   "openfga.fact_failed",
-  // One call from the plugin runner (server/serve.ts servePluginCalls): status and ms only. No token, operation or DID.
+  // One call from the plugin runner (server/http/serve.ts servePluginCalls): status and ms only. No token, operation or DID.
   "plugin.call",
   // A plugin package's manifest that Core refused (domains/plugins parseManifest): which field, as reason. No name.
   "plugin.package_refused",
-  // The plugin worker (server/plugin-worker.ts): events queued (count), a run that failed (the run's error as reason),
+  // The plugin worker (server/jobs/plugin-worker.ts): events queued (count), a run that failed (the run's error as reason),
   // one given up after its tries, an entry that did not parse, a delivery the queue no longer holds, the stream nearing
   // its cap (its length as count), and a loop turn that failed (attempt). No member, plugin or token.
   "plugin.events_queued",
@@ -107,12 +119,15 @@ const EVENTS = [
   // The plugin worker's session envelope refused by the API (adapters/plugin-worker): the status only; check the
   // worker's clock and that PLUGIN_WORKER_PUBLIC_KEY is its key's public half.
   "plugin.worker_session_refused",
-  // The API's plugin worker routes (modules/plugin-worker, server/authz.ts workerAuthz): which step failed as reason
+  // The API's plugin worker routes (modules/plugin-worker, server/http/route-guards.ts workerAuthz): which step failed as reason
   // (queue, run, schedule or store). No member, plugin, event id or token.
   "plugin.worker_run_failed",
   "plugin.worker_check_failed",
   // The API could not queue an event about a member for their plugins (domains/plugins/events.ts raiseFor). No member.
   "plugin.event_raise_failed",
+  // A failed install whose earlier record or its tuples could not be put back (domains/plugins install). No member or
+  // plugin.
+  "plugin.install_rollback_failed",
   // Deleting an account stopped part-way (domains/account/erasure.ts): the step that did not finish as reason (chat,
   // rows, grant or facts) only. No DID, user id or localpart.
   "account.erase_incomplete",
@@ -127,13 +142,13 @@ const EVENTS = [
   // run or one removal that failed (the step as reason). No DID or user id.
   "account.signup_abandoned",
   "account.signup_sweep_failed",
-  // A chat key reset's or history deletion's email notice was not sent (main.ts chat `tell`); the inbox has it. The
+  // A chat key reset's or history deletion's email notice was not sent (wiring/chat.ts `tell`); the inbox has it. The
   // notice as reason only.
   "chat.notice_mail_failed",
   // Deleting an account could not delete the encrypted chat key copy in the member's own space (domains/chat/
   // lifecycle.ts); the erase goes on. No field.
   "chat.space_copy_delete_failed",
-  // Chat is configured without the media bucket's delete-only key (main.ts): deleting a message with a file, a history
+  // Chat is configured without the media bucket's delete-only key (wiring/chat-accounts.ts): deleting a message with a file, a history
   // deletion and erasing a member with chat answer unavailable until it is. No field.
   "chat.media_unconfigured",
   // Better Auth (src/adapters/auth/): a message from the library at warn or above (its level as kind, never the
@@ -182,8 +197,11 @@ const EVENTS = [
   "evidence.review_stale",
 ] as const;
 
+/** The code a logged error carries: a store failure's own, or `internal.error` for anything else. */
+type ErrorCode = StoreErrorCode | "internal.error";
+
 export const createLogger = defineLogger(EVENTS, (error): ErrorCode =>
-  error instanceof AppError ? error.code : "internal.error",
+  error instanceof StoreError ? error.code : "internal.error",
 );
 export type Logger = ReturnType<typeof createLogger>;
 export type LogEvent = Logger extends AnyLogger<infer E, ErrorCode> ? E : never;

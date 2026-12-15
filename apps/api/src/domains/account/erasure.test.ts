@@ -76,6 +76,11 @@ describe("eraseMember", () => {
     expect(calls).toEqual([]);
   });
 
+  test("an erasure already on record is not begun again, so the retry keeps its kind and start", async () => {
+    const { given } = ports(null, { fail: "start" });
+    expect(await stepOf(eraseMember(given, { ...MEMBER, queued: true }, deadline()))).toBe("done");
+  });
+
   test("the cached DID document and handle are dropped once every step is done, and not before", async () => {
     const { given, calls } = ports(null);
     const forgotten: Did[] = [];

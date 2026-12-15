@@ -1,5 +1,6 @@
 import { graphemeCount } from "#lib/profile-limits.ts";
 import type { CardOf, Crop, ImageUse, LinkIconName, OwnedBody, ProjectItem } from "./cards.ts";
+import { orderedLabels, type SelfLabel } from "#lib/image-library/sensitive.ts";
 
 /** A picture added since the page opened, before a save publishes it: the id of the draft POST /me/images answered (kept a day), its description and crop. A gone draft is refused with `image_draft_missing`. */
 export type DraftImage = { readonly draft: string; readonly alt: string; readonly crop?: Crop };
@@ -190,6 +191,7 @@ export const withProjectsShow = (content: ProjectsContent, show: (typeof PROJECT
   ...(content.title === undefined ? {} : { title: content.title }),
   show,
   items: content.items,
+  ...(content.labels === undefined ? {} : { labels: content.labels }),
 });
 
 /** A pictures card's content shown as `show`, with its keys in the read's order. */
@@ -197,7 +199,18 @@ export const withPicturesShow = (content: PicturesContent, show: (typeof PICTURE
   kind: "pictures",
   images: content.images,
   show,
+  ...(content.labels === undefined ? {} : { labels: content.labels }),
 });
+
+/** A card with pictures marked with these self-labels, kept last and in SELF_LABELS order as the read has them; none leaves the field out. */
+export const withLabels = <C extends PicturesContent | ProjectsContent | ArticleContent>(
+  content: C,
+  labels: readonly SelfLabel[],
+): C => {
+  const { labels: _was, ...rest } = content;
+  const ordered = orderedLabels(labels);
+  return (ordered === undefined ? rest : { ...rest, labels: ordered }) as C;
+};
 
 /** `list` with the entry at `from` moved to `to`, or null when either is outside it or they are the same. */
 export function movedItem<T>(list: readonly T[], from: number, to: number): T[] | null {
@@ -220,7 +233,7 @@ export function itemField(field: string | undefined): { index: number; key: stri
   return { index: Number(found[1]), key: found[2] };
 }
 
-/** An address a reader opens as a link: http or https only (apps/api src/domains/profile/card-kinds.ts webAddress). */
+/** An address a reader opens as a link: http or https only (apps/api src/domains/page/card-kinds.ts webAddress). */
 export function isWebAddress(uri: string): boolean {
   const protocol = URL.parse(uri)?.protocol;
   return protocol === "http:" || protocol === "https:";

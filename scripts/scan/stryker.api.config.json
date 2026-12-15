@@ -1,0 +1,39 @@
+{
+  "$schema": "../../node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "command",
+  "commandRunner": {
+    "command": "bun test apps/api/src/adapters/openfga apps/api/src/server/http/route-guards.test.ts apps/api/src/server/http/internal-api.test.ts apps/api/src/config.test.ts"
+  },
+  "mutate": ["apps/api/src/adapters/openfga/index.ts", "apps/api/src/server/http/route-guards.ts"],
+  "incremental": true,
+  "incrementalFile": "reports/stryker-api-incremental.json",
+  "coverageAnalysis": "off",
+  "timeoutMS": 60000,
+  "concurrency": 4,
+  "thresholds": {
+    "high": 80,
+    "low": 60,
+    "break": null
+  },
+  "reporters": ["clear-text", "progress", "html", "json"],
+  "htmlReporter": {
+    "fileName": "reports/mutation-api/mutation.html"
+  },
+  "jsonReporter": {
+    "fileName": "reports/mutation-api/mutation.json"
+  },
+  "ignorePatterns": [
+    "/*",
+    "!/package.json",
+    "!/bunfig.toml",
+    "!/tsconfig*.json",
+    "!/lexicons",
+    "!/packages",
+    "/packages/*/coverage",
+    "!/apps",
+    "/apps/*",
+    "!/apps/api",
+    "/apps/api/coverage"
+  ],
+  "tempDirName": ".stryker-tmp"
+}

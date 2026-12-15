@@ -6,11 +6,11 @@ import { createDidResolver } from "@atproto-labs/did-resolver";
 import { DidError, extractPdsUrl } from "@atproto/did";
 import { blobCid, bytesMatchCid } from "@unset-sh/lexicons";
 import { stripMetadata } from "@unset-sh/picture-metadata";
-import { IMAGE_COLLECTION } from "../../domains/profile/page-commit.ts";
+import { IMAGE_COLLECTION } from "../../domains/page/page-commit.ts";
 import { isRecordFile, isWebpFile, parseImageRecord } from "../../domains/image/image.ts";
 import type { ImageConverter } from "../../domains/image/upload.ts";
 import { chosenAvatar, MAX_AVATAR_BYTES, PROFILE_COLLECTION } from "../../domains/profile/profile.ts";
-import { MAIN_PAGE } from "../../domains/profile/visibility.ts";
+import { MAIN_PAGE } from "../../domains/page/visibility.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
 import { type PublicReadFailure, publicAgent, publicReadFailure, readPublicRecord } from "./pds/public-record.ts";
@@ -35,7 +35,7 @@ export function createPublicImages(options: PublicImageOptions) {
 
   return {
     /** The file of `did`'s image record `rkey` at version `cid`. A newer version of the record is not_found. */
-    async read(did: string, rkey: string, cid: string): Promise<PublicImageResult> {
+    read: async (did: string, rkey: string, cid: string): Promise<PublicImageResult> => {
       let service: URL;
       try {
         service = extractPdsUrl(await dids.resolve(did as Parameters<typeof dids.resolve>[0]));
@@ -69,7 +69,7 @@ export function createPublicImages(options: PublicImageOptions) {
      * given: within the lexicon's `avatar.maxSize`, the very file its CID names, served as WebP (a PNG or JPEG is
      * re-encoded by the image worker). A generated avatar, or another picture than `expected`, is not_found.
      */
-    async readAvatar(did: string, expected: string | undefined): Promise<PublicImageResult> {
+    readAvatar: async (did: string, expected: string | undefined): Promise<PublicImageResult> => {
       let service: URL;
       try {
         service = extractPdsUrl(await dids.resolve(did as Parameters<typeof dids.resolve>[0]));

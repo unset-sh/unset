@@ -1,6 +1,6 @@
 // GET /communities/<actor>: a community on unset's group host. Anyone sees what the host shows a stranger and its Public
-// tab's cards; a member also sees where they stand with it, and, once in, who else is and the Members tab
-// (?tab=members) and its Activity (?tab=activity). Its forms join it, or leave it or withdraw the ask; an admin's answer the requests waiting
+// tab's cards; a member also sees where they stand with it, and, once in, who else is and the role tabs they read
+// (?tab=members, ?tab=admins) and its Activity (?tab=activity). Its forms join it, or leave it or withdraw the ask; an admin's answer the requests waiting
 // and save a tab from the shared page editor (?edit).
 import { error, fail, redirect } from "@sveltejs/kit";
 import { resolve } from "$app/paths";
@@ -10,7 +10,8 @@ import { savePage, type SaveCodes } from "#lib/server/page-save.ts";
 import { refusalCode } from "#lib/server/route.ts";
 import { bookmarkAction, bookmarkOf } from "#lib/server/bookmarks.ts";
 import { pageSubject } from "#lib/bookmarks/subject.ts";
-import { outsideAction, outsideChoiceOf } from "#lib/server/outside-content.ts";
+import { outsideAction, viewerChoicesOf } from "#lib/server/outside-content.ts";
+import { tabOf as cardTabOf, type CommunityTab } from "#lib/community-tabs.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ params, url, locals, setHeaders, cookies }) => {
@@ -22,23 +23,24 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
   // During SSR, resolve() answers a path relative to the request ("../communities/x"), so compare the absolute one.
   const path = new URL(resolve("/(app)/communities/[actor=actor]", { actor: read.community.handle }), url).pathname;
   if (url.pathname !== path) redirect(301, `${path}${url.search}`);
-  const tab = tabOf(url);
   const accounts = services().accounts;
   const did = read.community.did;
   const member = locals.member;
-  const [standing, bookmark, externalContent] = await Promise.all([
+  const [standing, bookmark, choices] = await Promise.all([
     member === undefined ? null : accounts.communityStanding(member.token, did, "read", locals.deadline),
     bookmarkOf(member, pageSubject(did), locals.deadline),
-    outsideChoiceOf(member, locals.deadline),
+    viewerChoicesOf(member, locals.deadline),
   ]);
   const isMember = standing?.ok === true && standing.standing.status === "member";
+  const shown: readonly CommunityTab[] = ["members", ...(standing?.ok === true ? standing.standing.tabs : [])];
+  const tab = tabOf(url, shown);
   const editing = url.searchParams.has("edit") && member !== undefined && isMember && tab !== "activity";
   const cursor = url.searchParams.get("cursor") ?? undefined;
   const [cards, members, owned, activity] = await Promise.all([
     tab === "public"
       ? accounts.communityTab(did, { tab: "public" }, locals.deadline)
-      : tab === "members" && member !== undefined && isMember
-        ? accounts.communityTab(did, { tab: "members", token: member.token }, locals.deadline)
+      : tab !== "activity" && member !== undefined && isMember
+        ? accounts.communityTab(did, { tab, token: member.token }, locals.deadline)
         : null,
     member !== undefined && isMember ? accounts.communityMembers(member.token, did, locals.deadline) : null,
     editing ? accounts.communityTabCards(member.token, did, tab, locals.deadline) : null,
@@ -50,7 +52,7 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
     community: read.community,
     self: member?.did ?? null,
     tab,
-    /** Null on the Members tab for anyone not in the community, who is told so, or when the tab failed to load. */
+    /** Null on a role tab for anyone not in the community, who is told so, or when the tab failed to load. */
     cards: cards?.ok === true ? cards.cards : null,
     tabProblem: cards !== null && !cards.ok ? messageOf(refusalCode(cards, cookies)) : null,
     standing: standing?.ok ? standing.standing : null,
@@ -66,16 +68,17 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
     signInAgain: [cards, owned].some((read) => read?.ok === false && read.code === "community.tab_sign_in_again"),
     bookmark,
     /** When another site's content in the tab's cards loads for this viewer (Core's outside content gate). */
-    externalContent,
+    externalContent: choices.externalContent,
+    /** How a labelled card's pictures show for this viewer: shown, blurred or hidden. */
+    sensitivePictures: choices.sensitivePictures,
   };
 };
 
-type Tab = "public" | "members" | "activity";
-type CardTab = Exclude<Tab, "activity">;
+type Tab = CommunityTab | "activity";
 
-const tabOf = (url: URL): Tab => {
+const tabOf = (url: URL, shown: readonly CommunityTab[]): Tab => {
   const asked = url.searchParams.get("tab");
-  return asked === "members" || asked === "activity" ? asked : "public";
+  return asked === "activity" ? asked : cardTabOf(asked, shown);
 };
 
 /** Joins the community, leaves it, or withdraws the ask; the page then shows where the member stands. */
@@ -98,7 +101,8 @@ async function change({ params, locals, cookies }: Parameters<Actions[string]>[0
 async function answer({ params, locals, cookies, request }: Parameters<Actions[string]>[0], admit: boolean) {
   const member = locals.member;
   if (member === undefined) redirect(303, withErrorParam("/login", "login.session_ended"));
-  const requester = String((await request.formData()).get("did") ?? "");
+  const did = (await request.formData()).get("did");
+  const requester = typeof did === "string" ? did : "";
   if (!requester.startsWith("did:")) return fail(400, { error: messageOf("community.request_gone") });
   const done = await services().accounts.answerJoinRequest(
     member.token,
@@ -124,13 +128,13 @@ const TAB_CODES: SaveCodes = {
 async function saveTab({ params, locals, request, url }: Parameters<Actions[string]>[0]) {
   const member = locals.member;
   if (member === undefined) redirect(303, withErrorParam("/login", "login.session_ended"));
-  const tab: CardTab = url.searchParams.get("tab") === "members" ? "members" : "public";
+  const tab = cardTabOf(url.searchParams.get("tab"));
   return savePage(request, TAB_CODES, (documents) =>
     services().accounts.saveCommunityTab(member.token, params.actor, tab, documents, locals.deadline),
   );
 }
 
-export const actions: Actions = {
+export const actions = {
   join: (event) => change(event, "join"),
   leave: (event) => change(event, "leave"),
   withdraw: (event) => change(event, "withdraw"),
@@ -139,4 +143,4 @@ export const actions: Actions = {
   bookmark: bookmarkAction,
   outside: outsideAction,
   save: saveTab,
-};
+} satisfies Actions;

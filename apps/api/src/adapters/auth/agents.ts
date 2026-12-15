@@ -1,16 +1,18 @@
 // Agents over Better Auth's MCP plugin and the MCP server SDK. The authorization server's public paths reach
 // `auth.handler` only through modules/agents, which names each one; an MCP request runs once `requireMcpAuth` has
 // checked its token's signature, issuer, audience and expiry, and the member's consent still covers its scopes, so a
-// disconnect stops tokens already issued at once.
+// disconnect stops tokens already issued at once. Each agent connection then spends one call of its hourly budget.
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { APIError } from "better-auth/api";
-import { and, arrayContains, desc, eq, max } from "drizzle-orm";
+import { and, desc, eq, isNotNull, max, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import {
   AGENT_SCOPES,
   CONSENT_SCOPES,
   type AgentRequest,
+  type AgentBudget,
   type AgentScope,
   type ConnectedAgent,
   type ConsentScope,
@@ -29,6 +31,8 @@ export type AgentsOptions = {
   /** Web's origin: where agents reach these paths, so the plugin sees the URL they signed (DPoP `htu`). */
   readonly webOrigin: string;
   readonly tools: readonly AgentTool[];
+  /** Each agent connection's hourly MCP calls; a store that cannot answer refuses the call. */
+  readonly budget: AgentBudget;
   readonly log: Logger;
 };
 
@@ -37,25 +41,26 @@ const isConsentScope = (scope: string): scope is ConsentScope => (CONSENT_SCOPES
 
 type Transaction = Parameters<Parameters<AuthDatabase["db"]["transaction"]>[0]>[0];
 
-/** Deletes a member's consent and tokens for one client; answers how many consents and refresh tokens went. */
-async function removeAccess(tx: Transaction, userId: string, clientId: string): Promise<number> {
-  await tx
-    .delete(schema.oauthAccessToken)
-    .where(and(eq(schema.oauthAccessToken.userId, userId), eq(schema.oauthAccessToken.clientId, clientId)));
+/** Deletes a member's consent and tokens for one client, or for every client; answers how many consents and refresh tokens went. */
+async function removeAccess(tx: Transaction, userId: string, clientId?: string): Promise<number> {
+  const theirs = (user: AnyPgColumn, client: AnyPgColumn) =>
+    clientId === undefined ? eq(user, userId) : and(eq(user, userId), eq(client, clientId));
+  const { oauthAccessToken: access, oauthRefreshToken: refreshTokens, oauthConsent: consent } = schema;
+  await tx.delete(access).where(theirs(access.userId, access.clientId));
   const refresh = await tx
-    .delete(schema.oauthRefreshToken)
-    .where(and(eq(schema.oauthRefreshToken.userId, userId), eq(schema.oauthRefreshToken.clientId, clientId)))
-    .returning({ id: schema.oauthRefreshToken.id });
+    .delete(refreshTokens)
+    .where(theirs(refreshTokens.userId, refreshTokens.clientId))
+    .returning({ id: refreshTokens.id });
   const consents = await tx
-    .delete(schema.oauthConsent)
-    .where(and(eq(schema.oauthConsent.userId, userId), eq(schema.oauthConsent.clientId, clientId)))
-    .returning({ id: schema.oauthConsent.id });
+    .delete(consent)
+    .where(theirs(consent.userId, consent.clientId))
+    .returning({ id: consent.id });
   return refresh.length + consents.length;
 }
 
 /** A JSON-RPC error the MCP client can show, with no request id since none was read. */
-const refusal = (status: number, message: string): Response =>
-  Response.json({ jsonrpc: "2.0", error: { code: -32001, message }, id: null }, { status });
+const refusal = (status: number, message: string, headers: Record<string, string> = {}): Response =>
+  Response.json({ jsonrpc: "2.0", error: { code: -32001, message }, id: null }, { status, headers });
 
 /** The same request as web received it, at web's origin. */
 const atWebOrigin = (request: Request, webOrigin: string): Request => {
@@ -63,7 +68,11 @@ const atWebOrigin = (request: Request, webOrigin: string): Request => {
   return new Request(new URL(url.pathname + url.search, webOrigin).href, request);
 };
 
-export function createAgents({ auth, database, webOrigin, tools, log }: AgentsOptions): AgentsPort {
+export async function disconnectAllAgents(database: AuthDatabase, userId: string): Promise<void> {
+  await database.db.transaction((tx) => removeAccess(tx, userId));
+}
+
+export function createAgents({ auth, database, webOrigin, tools, budget, log }: AgentsOptions): AgentsPort {
   const { db } = database;
 
   /** The member behind a token's subject, or null once their account is gone. */
@@ -75,20 +84,32 @@ export function createAgents({ auth, database, webOrigin, tools, log }: AgentsOp
     return parseDid(linked?.did ?? "");
   }
 
-  /** Whether the member's consent for this client still covers every scope the token carries. */
-  async function consented(userId: string, clientId: string, scopes: readonly string[]): Promise<boolean> {
-    const [found] = await db
-      .select({ id: schema.oauthConsent.id })
+  /**
+   * Whether the member's newest consent for this client still covers every scope the token carries and was given before
+   * the token was issued, so a token from before a disconnect stays refused after the member connects the agent again.
+   */
+  async function consented(
+    userId: string,
+    clientId: string,
+    scopes: readonly string[],
+    issuedAt: number,
+  ): Promise<boolean> {
+    const [newest] = await db
+      .select({ scopes: schema.oauthConsent.scopes, createdAt: schema.oauthConsent.createdAt })
       .from(schema.oauthConsent)
-      .where(
-        and(
-          eq(schema.oauthConsent.userId, userId),
-          eq(schema.oauthConsent.clientId, clientId),
-          arrayContains(schema.oauthConsent.scopes, [...scopes]),
-        ),
-      )
+      .where(and(eq(schema.oauthConsent.userId, userId), eq(schema.oauthConsent.clientId, clientId)))
+      .orderBy(desc(sql`coalesce(${schema.oauthConsent.updatedAt}, ${schema.oauthConsent.createdAt})`))
       .limit(1);
-    return found !== undefined;
+    if (newest === undefined || newest.createdAt === null) return false;
+    return issuedAt >= Math.floor(newest.createdAt.getTime() / 1000) && scopes.every((s) => newest.scopes.includes(s));
+  }
+
+  /** The token's member and user id when they may use it now, or the refusal to answer with. */
+  async function allowed(sub: unknown, clientId: string, scopes: readonly string[], issuedAt: number) {
+    const member = typeof sub === "string" ? await memberOf(sub) : null;
+    if (typeof sub !== "string" || member === null) return refusal(401, "The member is gone.");
+    if (!(await consented(sub, clientId, scopes, issuedAt))) return refusal(401, "The member disconnected this agent.");
+    return { member, userId: sub };
   }
 
   function serverFor(member: Did, granted: ReadonlySet<string>): McpServer {
@@ -97,10 +118,18 @@ export function createAgents({ auth, database, webOrigin, tools, log }: AgentsOp
       if (!granted.has(tool.scope)) continue;
       server.registerTool(
         tool.name,
-        { title: tool.title, description: tool.description, annotations: { readOnlyHint: true } },
+        {
+          title: tool.title,
+          description: tool.description,
+          annotations: { readOnlyHint: true },
+        },
         async () => {
           const answer = await tool.run(member);
-          if (!answer.ok) return { isError: true, content: [{ type: "text", text: answer.message }] };
+          if (!answer.ok)
+            return {
+              isError: true,
+              content: [{ type: "text", text: answer.message }],
+            };
           return {
             content: [{ type: "text", text: JSON.stringify(answer.value) }],
             structuredContent: { ...answer.value },
@@ -113,7 +142,8 @@ export function createAgents({ auth, database, webOrigin, tools, log }: AgentsOp
 
   const mcpHandler = createMcpHandler(
     ({ authInfo }) => {
-      const member = parseDid(String(authInfo?.extra?.["member"] ?? ""));
+      const claimed = authInfo?.extra?.["member"];
+      const member = typeof claimed === "string" ? parseDid(claimed) : null;
       if (member === null) throw new Error("mcp: no verified member");
       return serverFor(member, new Set(authInfo?.scopes ?? []));
     },
@@ -151,12 +181,25 @@ export function createAgents({ auth, database, webOrigin, tools, log }: AgentsOp
   const verified = requireMcpAuth(
     auth,
     async (request, claims) => {
-      const userId = typeof claims.sub === "string" ? claims.sub : null;
-      const member = userId === null ? null : await memberOf(userId);
-      if (userId === null || member === null) return refusal(401, "The member is gone.");
       const clientId = typeof claims["azp"] === "string" ? claims["azp"] : "";
       const scopes = typeof claims["scope"] === "string" ? claims["scope"].split(" ") : [];
-      if (!(await consented(userId, clientId, scopes))) return refusal(401, "The member disconnected this agent.");
+      if (typeof claims.iat !== "number") return refusal(401, "The token has no issue time.");
+      const found = await allowed(claims.sub, clientId, scopes, claims.iat).catch((error: unknown) => {
+        log.logError(error);
+        return refusal(503, "The agent's access cannot be checked right now.");
+      });
+      if (found instanceof Response) return found;
+      const { member, userId } = found;
+      const spent = await budget(userId, clientId).catch((error: unknown) => {
+        log.logError(error);
+        return null;
+      });
+      if (spent === null) return refusal(503, "The agent's call budget cannot be checked right now.");
+      if (!spent.ok) {
+        return refusal(429, "This agent has used its calls for this hour.", {
+          "retry-after": String(spent.retryAfterS),
+        });
+      }
       return mcpHandler.fetch(request, {
         authInfo: {
           token: "",
@@ -186,7 +229,10 @@ export function createAgents({ auth, database, webOrigin, tools, log }: AgentsOp
       if (clientId === null || returnTo === null || !scopes.some(isAgentScope))
         return { ok: false, reason: "invalid_request" };
       try {
-        const client = await auth.api.getOAuthClientPublic({ headers, query: { client_id: clientId } });
+        const client = await auth.api.getOAuthClientPublic({
+          headers,
+          query: { client_id: clientId },
+        });
         const request: AgentRequest = {
           client: {
             id: clientId,
@@ -202,7 +248,10 @@ export function createAgents({ auth, database, webOrigin, tools, log }: AgentsOp
     },
     async consent(headers, oauthQuery, accept) {
       try {
-        const answer = await auth.api.oauth2Consent({ headers, body: { accept, oauth_query: oauthQuery } });
+        const answer = await auth.api.oauth2Consent({
+          headers,
+          body: { accept, oauth_query: oauthQuery },
+        });
         return { ok: true, url: answer.url };
       } catch (error) {
         return invalid(error);
@@ -221,17 +270,19 @@ export function createAgents({ auth, database, webOrigin, tools, log }: AgentsOp
           })
           .from(schema.oauthConsent)
           .innerJoin(schema.oauthClient, eq(schema.oauthClient.clientId, schema.oauthConsent.clientId))
-          .where(eq(schema.oauthConsent.userId, userId))
-          .orderBy(desc(schema.oauthConsent.createdAt)),
+          .where(and(eq(schema.oauthConsent.userId, userId), isNotNull(schema.oauthConsent.createdAt)))
+          .orderBy(desc(sql`coalesce(${schema.oauthConsent.updatedAt}, ${schema.oauthConsent.createdAt})`)),
         lastTokens(userId),
       ]);
-      const agents = consents.map(({ clientId, name, scopes, createdAt }): ConnectedAgent => {
+      const newest = new Map<string, (typeof consents)[number]>();
+      for (const consent of consents) if (!newest.has(consent.clientId)) newest.set(consent.clientId, consent);
+      const agents = [...newest.values()].map(({ clientId, name, scopes, createdAt }): ConnectedAgent => {
         const lastUsedAt = used.get(clientId);
         return {
           clientId,
           ...(name === null ? {} : { name }),
           scopes: scopes.filter(isConsentScope),
-          connectedAt: (createdAt ?? new Date(0)).toISOString(),
+          ...(createdAt === null ? {} : { connectedAt: createdAt.toISOString() }),
           ...(lastUsedAt === undefined ? {} : { lastUsedAt: lastUsedAt.toISOString() }),
         };
       });

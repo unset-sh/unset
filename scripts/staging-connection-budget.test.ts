@@ -3,7 +3,7 @@
 // opens a new pool, or a new service on this Postgres, adds its line to POOLS.
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { declarations, type Fields, type Schema } from "../packages/server-kit/src/index.ts";
+import { declarations, type Fields, type Schema } from "@unset-sh/server-kit";
 import { backendConfig } from "../apps/api/src/config.ts";
 import { configSchema as chatDoorConfig } from "../apps/chat-door/src/config.ts";
 import { configSchema as indexerConfig } from "../apps/indexer/src/config.ts";
@@ -24,14 +24,13 @@ function setting(service: string, schema: Schema<Fields>, key: string): number {
   return value;
 }
 
-/** Most connections each service on the app Postgres can hold (apps/api main.ts: main, lock, graph-lock of 2,
- * bookmark-lock of 2 and auth pools; graph-worker.ts the same without bookmark-lock; one pool elsewhere). */
+/** Most connections each service on the app Postgres can hold (apps/api wiring/stores.ts: main, lock, auth and six lock pools
+ * of 2 (graph, bookmark, group, erasure, plugin-install, deletion); graph-worker.ts the same without bookmark-lock; one pool elsewhere). */
 const POOLS: Record<string, () => number> = {
   api: () =>
     setting("api", backendConfig, "PG_POOL_MAX") +
     setting("api", backendConfig, "LOCK_POOL_MAX") +
-    2 +
-    2 +
+    6 * 2 +
     setting("api", backendConfig, "PG_AUTH_POOL_MAX"),
   "graph-worker": () =>
     setting("graph-worker", backendConfig, "PG_POOL_MAX") +

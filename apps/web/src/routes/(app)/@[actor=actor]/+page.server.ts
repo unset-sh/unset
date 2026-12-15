@@ -12,7 +12,8 @@ import { publicPageSeo } from "#lib/server/seo.ts";
 import { bookmarkAction, bookmarkOf, cardBookmarksOf } from "#lib/server/bookmarks.ts";
 import { pageSubject } from "#lib/bookmarks/subject.ts";
 import { OUTSIDE_DEFAULT } from "#lib/outside-content/choice.ts";
-import { outsideAction, outsideChoiceOf } from "#lib/server/outside-content.ts";
+import { SENSITIVE_DEFAULT } from "#lib/image-library/sensitive.ts";
+import { outsideAction, viewerChoicesOf } from "#lib/server/outside-content.ts";
 import type { Actions, PageServerLoad } from "./$types";
 import { profileName, profilePath } from "#lib/profile/path.ts";
 import { isReportReason } from "#lib/profile/report.ts";
@@ -43,15 +44,17 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
   // The viewer's follow and friendship with this member, for the header's actions; none signed out or on their own.
   const member = locals.member;
   const others = member?.did !== read.profile.did;
-  const [relations, externalContent, bookmark, cardBookmarks] = await Promise.all([
+  const [relations, choices, bookmark, cardBookmarks] = await Promise.all([
     member === undefined || member.did === read.profile.did
       ? null
       : // No answer leaves the actions out, never the page.
         services()
           .accounts.relationship(member.token, read.profile.did, locals.deadline)
           .catch(() => null),
-    // When another site's player in an embed card loads for this viewer (Core's outside content gate).
-    read.cards.some((card) => card.kind === "embed") ? outsideChoiceOf(member, locals.deadline) : OUTSIDE_DEFAULT,
+    // When another site's player in an embed card loads, and how a labelled card's pictures show, for this viewer.
+    read.cards.some((card) => card.kind === "embed" || ("labels" in card && card.labels !== undefined))
+      ? viewerChoicesOf(member, locals.deadline)
+      : { externalContent: OUTSIDE_DEFAULT, sensitivePictures: SENSITIVE_DEFAULT },
     others ? bookmarkOf(member, pageSubject(read.profile.did), locals.deadline) : null,
     others && read.cards.some((card) => card.rkey !== undefined)
       ? cardBookmarksOf(member, read.profile.did, locals.deadline)
@@ -71,7 +74,8 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
     bookmark,
     /** The viewer's bookmarks of this page's public cards, card key to bookmark key; null shows no card buttons. */
     cardBookmarks,
-    externalContent,
+    externalContent: choices.externalContent,
+    sensitivePictures: choices.sensitivePictures,
     relations: relations?.ok
       ? { follow: relations.follow, friend: relations.friend, blocked: relations.blocked, muted: relations.muted }
       : null,
@@ -160,7 +164,7 @@ async function answering<T>(kind: string, run: () => Promise<T>) {
   }
 }
 
-export const actions: Actions = {
+export const actions = {
   follow: (event) => answering("follow", () => relate(event, "follow")),
   friend: (event) => answering("friend", () => relate(event, "friend")),
   block: (event) => answering("block", () => protect(event, "block")),
@@ -168,4 +172,4 @@ export const actions: Actions = {
   report: (event) => answering("report", () => report(event)),
   bookmark: (event) => answering("bookmark", () => bookmarkAction(event)),
   outside: outsideAction,
-};
+} satisfies Actions;

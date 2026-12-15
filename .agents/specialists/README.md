@@ -85,7 +85,7 @@ Claude grants for these six security reviewers are Read, Grep and Glob. The code
 grant the read-only `mcp__serena-research__*` tools. The API reviewer also grants
 `Bash(python3 .agents/tools/fga/read-only.py:*)`: [that wrapper](../tools/fga/read-only.py) runs only
 `fga model validate`, `transform` and `test` on files inside the repository, with no server, store, token or
-config file (tests: `bun test scripts/agent-tool-wrappers.test.ts`). The code reviewer also grants `Bash(semgrep:*)` and, through the launcher, `Bash(python3 .agents/tools/run.py semgrep-cli:*)` and
+config file (tests: `bun test scripts/agents/agent-tool-wrappers.test.ts`). The code reviewer also grants `Bash(semgrep:*)` and, through the launcher, `Bash(python3 .agents/tools/run.py semgrep-cli:*)` and
 `Bash(python3 .agents/tools/run.py ast-grep:*)`, plus the `security` profile's `mcp__semgrep__*` and `mcp__ast-grep-mcp__*` tools when that
 profile is active. The dependency auditor also grants `Bash(trivy fs:*)` and `Bash(python3 .agents/tools/run.py trivy:*)`. The launcher passes extra
 arguments only as each CLI's `allow` policy permits (see the tools README). Unscoped Bash

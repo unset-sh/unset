@@ -44,15 +44,13 @@ function setup(pool: Pool = backend) {
 const admin = (text: string) => postgres.sql(database, text);
 
 describe("oauth stores", () => {
-  test("a new grant takes the account off the erased list, and a refresh of a grant does not", async () => {
+  test("storing a grant leaves the erased list alone: only a finished sign-in takes an account off it", async () => {
     const { session } = setup();
     const DID_C = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee";
     await admin(`INSERT INTO app.erased_member (did) VALUES ('${DID_C}')`);
     await session.set(DID_C, { authMethod: { method: "private_key_jwt", kid: "A" }, tokenSet: { a: "new" } });
-    expect(await admin(`SELECT count(*) FROM app.erased_member WHERE did = '${DID_C}'`)).toBe("0");
-    await admin(`INSERT INTO app.erased_member (did) VALUES ('${DID_C}')`);
-    await session.set(DID_C, { authMethod: { method: "private_key_jwt", kid: "A" }, tokenSet: { a: "refreshed" } });
     expect(await admin(`SELECT count(*) FROM app.erased_member WHERE did = '${DID_C}'`)).toBe("1");
+    await admin(`DELETE FROM app.erased_member WHERE did = '${DID_C}'`);
   });
 
   test("stores_sealed_at_rest", async () => {
@@ -119,7 +117,7 @@ describe("oauth stores", () => {
     const { state } = setup();
     await state.set("sweep-aborted", { verifier: "old" });
     await admin("UPDATE app.oauth_state SET expires_at = now() - interval '1 second' WHERE key = 'sweep-aborted'");
-    await expect(state.sweep({ signal: AbortSignal.abort() })).rejects.toMatchObject({ code: "http.deadline" });
+    await expect(state.sweep({ signal: AbortSignal.abort() })).rejects.toMatchObject({ code: "store.deadline" });
     expect(await admin("SELECT key FROM app.oauth_state WHERE key = 'sweep-aborted'")).toBe("sweep-aborted");
     await state.del("sweep-aborted");
   });
@@ -134,10 +132,10 @@ describe("oauth stores", () => {
     // Release even on the old implementation, which ignores the signal, so a failed test cannot strand a lock.
     const unlocked = Bun.sleep(250).then(() => locker.unsafe("ROLLBACK"));
     try {
-      await expect(state.sweep({ signal: AbortSignal.timeout(50) })).rejects.toMatchObject({ code: "http.deadline" });
+      await expect(state.sweep({ signal: AbortSignal.timeout(50) })).rejects.toMatchObject({ code: "store.deadline" });
     } finally {
       await unlocked;
-      locker.release();
+      await locker.release();
     }
     expect(await admin("SELECT key FROM app.oauth_state WHERE key = 'sweep-blocked'")).toBe("sweep-blocked");
     await state.del("sweep-blocked");

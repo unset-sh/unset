@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import { hasName, profileName } from "#lib/profile/path.ts";
-  import OfficialBadge from "#lib/components/profile/official-badge.svelte";
+  import OfficialBadge from "#lib/profile/official-badge.svelte";
   import { pending } from "#lib/components/pending.ts";
   import IconButton from "#lib/components/icon-button.svelte";
   import LoadProblem from "#lib/components/load-problem/load-problem.svelte";

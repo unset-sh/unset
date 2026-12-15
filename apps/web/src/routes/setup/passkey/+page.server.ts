@@ -15,7 +15,4 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
 };
 
 // Settings › Security's own start and add, run for this route; they read only the request, locals and cookies.
-const start = security.start as unknown as Actions[string];
-const add = security.add as unknown as Actions[string];
-
-export const actions: Actions = { start, add };
+export const actions = { start: security.start, add: security.add } satisfies Actions;

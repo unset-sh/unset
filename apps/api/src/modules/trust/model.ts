@@ -1,6 +1,6 @@
 // The trust route's response schema.
 import { t } from "elysia";
-import { closed } from "../../server/schema.ts";
+import { closed } from "../../server/http/schema.ts";
 
 const Allowance = closed({
   used: t.Integer({ minimum: 0 }),

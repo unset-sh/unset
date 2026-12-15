@@ -2,7 +2,7 @@
   // Setup › Confirmations: add an unset passkey, used to confirm sensitive actions. The browser's own prompt runs it
   // (the same steps as Settings › Security); cancelling there keeps the member on this page with a note and focus on
   // it. "Use another method" offers an authenticator app or an email code instead (/setup/confirm).
-  import SetupPage from "#lib/components/setup/setup-page.svelte";
+  import SetupPage from "#lib/setup/setup-page.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { enhance } from "$app/forms";
@@ -31,7 +31,7 @@
     prompt = null;
     busy = true;
     return async ({ result, update }) => {
-      const options = result.type === "success" ? result.data?.["options"] : undefined;
+      const options: unknown = result.type === "success" ? result.data?.["options"] : undefined;
       if (options === undefined) {
         busy = false;
         return update();

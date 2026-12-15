@@ -10,7 +10,7 @@ import type { Actions, PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = ({ cookies }) => ({ access: accessOf(cookies.get("__Host-access")) });
 
-export const actions: Actions = {
+export const actions = {
   default: async ({ request, cookies }) => {
     const form = await request.formData();
     const textSize = single(form, "textSize");
@@ -27,4 +27,4 @@ export const actions: Actions = {
     else putCookie(cookies, "access", words.join("."));
     return { saved: access };
   },
-};
+} satisfies Actions;

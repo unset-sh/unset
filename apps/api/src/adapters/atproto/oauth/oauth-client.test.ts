@@ -4,8 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { JoseKey } from "@atproto/jwk-jose";
 import { createDidResolver, type IdentityNetwork } from "../../../domains/identity/index.ts";
 import type { LogEvent, LogFields, Logger } from "../../../shared/log/index.ts";
-import { ConfigError, Secret } from "@unset-sh/server-kit";
-import { AtprotoResponseTooLargeError } from "../bounded-fetch.ts";
+import { BodyTooLargeError, ConfigError, Secret } from "@unset-sh/server-kit";
 import {
   clientMetadata,
   createOAuthClient,
@@ -152,7 +151,7 @@ describe("client", () => {
     const key = await runtime.createKey(["ES256"]);
     expect(key.algorithms).toContain("ES256");
     // A DPoP key survives the store's JWK round trip.
-    const back = await JoseKey.fromJWK(JSON.parse(JSON.stringify(key.privateJwk)));
+    const back = await JoseKey.fromJWK(JSON.parse(JSON.stringify(key.privateJwk)) as Record<string, unknown>);
     expect(back.publicJwk).toEqual(key.publicJwk);
   });
 
@@ -233,7 +232,7 @@ describe("client", () => {
     const original = JSON.parse;
     JSON.parse = ((text: string, reviver?: (key: string, value: unknown) => unknown) => {
       if (text.length > 1024 * 1024) parsed += 1;
-      return original(text, reviver);
+      return original(text, reviver) as unknown;
     }) as typeof JSON.parse;
     let thrown: unknown;
     try {
@@ -249,9 +248,31 @@ describe("client", () => {
       chain.push(current);
       current = current.cause;
     }
-    expect(chain.some((error) => error instanceof AtprotoResponseTooLargeError)).toBe(true);
+    expect(chain.some((error) => error instanceof BodyTooLargeError)).toBe(true);
     expect(fetches).toBeGreaterThan(0);
     expect(parsed).toBe(0);
+  });
+
+  test("community grants take their own lock, apart from the members' sign-in lock", async () => {
+    const taken: string[] = [];
+    const lock =
+      (kind: string) =>
+      async <T>(name: string, fn: () => T | PromiseLike<T>) => {
+        taken.push(`${kind} ${name}`);
+        return fn();
+      };
+    const { client, clientFor } = await createOAuthClient({
+      ...baseOptions(),
+      requestLock: lock("member"),
+      groupLock: lock("group"),
+    });
+    const GROUP = "did:plc:gggggggggggggggggggggggg";
+    await clientFor(memory<SavedSession>()).revoke(GROUP);
+    await client.revoke("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa");
+    expect(taken).toEqual([
+      `group @atproto-oauth-client-${GROUP}`,
+      "member @atproto-oauth-client-did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+    ]);
   });
 
   test("client_logs_deleted_sessions_by_reason_only", async () => {

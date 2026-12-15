@@ -1,4 +1,5 @@
 import type { ContactButton, LinkItem } from "./cards.ts";
+import { SELF_LABELS } from "#lib/image-library/sensitive.ts";
 import {
   type ImageWrite,
   type ProjectWrite,
@@ -127,8 +128,15 @@ function projectOfJson(value: unknown): ProjectWrite | null {
   return image === undefined || imageUseOf(image) !== null ? (value as ProjectWrite) : null;
 }
 
+/** A card's self-labels as the API's schema takes them: known ones, each once. */
+const labelsHold = (labels: unknown): boolean =>
+  labels === undefined ||
+  (Array.isArray(labels) &&
+    new Set(labels).size === labels.length &&
+    labels.every((label) => (SELF_LABELS as readonly unknown[]).includes(label)));
+
 function projectsOfJson(value: Json): ProjectsContent | null {
-  if (!onlyKeys(value, ["kind", "title", "show", "items"])) return null;
+  if (!onlyKeys(value, ["kind", "title", "show", "items", "labels"]) || !labelsHold(value.labels)) return null;
   const { title, show, items } = value;
   if (!optionalString(title, PROJECTS_LIMITS.title.bytes) || !known(PROJECTS_SHOWS, show)) return null;
   if (!Array.isArray(items) || items.length > PROJECTS_LIMITS.items) return null;
@@ -144,7 +152,8 @@ function codeOfJson(value: Json): CodeContent | null {
 }
 
 function articleOfJson(value: Json): ArticleContent | null {
-  if (!onlyKeys(value, ["kind", "uri", "title", "description", "cover", "publishedAt"])) return null;
+  if (!onlyKeys(value, ["kind", "uri", "title", "description", "cover", "publishedAt", "labels"])) return null;
+  if (!labelsHold(value.labels)) return null;
   const { uri, title, description, cover, publishedAt } = value;
   if (typeof uri !== "string" || !optionalString(uri, ARTICLE_LIMITS.uri.bytes, 1) || !isWebAddress(uri)) return null;
   if (typeof title !== "string" || !optionalString(title, ARTICLE_LIMITS.title.bytes)) return null;
@@ -162,7 +171,7 @@ function embedOfJson(value: Json): EmbedContent | null {
 
 /** A pictures card's content. A repeated picture, and one not already on the card, are left to the API, which names them (`image_repeat`, `image_new`). */
 function picturesOfJson(value: Json): PicturesContent | null {
-  if (!onlyKeys(value, ["kind", "images", "show"])) return null;
+  if (!onlyKeys(value, ["kind", "images", "show", "labels"]) || !labelsHold(value.labels)) return null;
   const { images, show } = value;
   if (!known(PICTURES_SHOWS, show)) return null;
   if (!Array.isArray(images) || images.length > PICTURES_LIMITS.images) return null;

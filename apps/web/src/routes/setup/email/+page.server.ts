@@ -20,7 +20,7 @@ export const load: PageServerLoad = async ({ locals }) => {
   return { server };
 };
 
-export const actions: Actions = {
+export const actions = {
   default: async ({ locals, cookies }) => {
     const member = memberOf(locals);
     const checked = await services()
@@ -38,4 +38,4 @@ export const actions: Actions = {
     // The check itself worked when the server answered "not confirmed": the page says so. No answer is a 503.
     return after.notice === "unavailable" ? fail(503, { notice: after.notice }) : { notice: after.notice };
   },
-};
+} satisfies Actions;

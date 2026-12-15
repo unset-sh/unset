@@ -1,8 +1,10 @@
 <script lang="ts">
-  // Your pictures, newest first with the avatar first. A picture is private until a card uses it. Adding needs script
-  // (the file goes to POST /me/images first); a tile opens its picture via ?open=<file>. Delete always asks first.
+  // Your pictures, newest first with the avatar first. A picture is private until a card uses it. Adding sends the file to
+  // POST /me/images first; with script off a plain form posts there and comes back with ?added or ?error. A tile opens
+  // its picture via ?open=<file>. Delete always asks first.
   import { tick } from "svelte";
   import { enhance } from "$app/forms";
+  import { messageOf, readErrorParam } from "#lib/errors/index.ts";
   import { PICTURE_TYPES, uploadPicture } from "#lib/image-library/upload.ts";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
@@ -15,7 +17,7 @@
   import IconButton from "#lib/components/icon-button.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
-  import PictureViewer from "#lib/components/image-library/picture-viewer.svelte";
+  import PictureViewer from "#lib/image-library/picture-viewer.svelte";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
@@ -55,7 +57,11 @@
   const open = $derived(page.url.searchParams.get("open") ?? asking ?? null);
   const selected = $derived(data.pictures?.find((picture) => picture.file === open));
   const confirming = $derived(selected !== undefined && asking === selected.file);
-  const error = $derived(form !== null && "error" in form ? form.error : null);
+  const plainError = $derived(readErrorParam(page.url.search));
+  const error = $derived(
+    form !== null && "error" in form ? form.error : plainError === null ? null : messageOf(plainError),
+  );
+  const addedNow = $derived((form !== null && "added" in form) || page.url.searchParams.has("added"));
   /** How many picture tiles are drawn; "Show more" asks for the next page (?shown=), which works with no script. */
   const limit = $derived(
     Math.min(Math.max(Number(page.url.searchParams.get("shown")) || PAGE_SIZE, PAGE_SIZE), MAX_SHOWN),
@@ -137,6 +143,7 @@
       <Button
         type="button"
         size="sm"
+        class="noscript:hidden"
         aria-disabled={adding !== null}
         onclick={() => adding === null && chooser?.click()}
         ><Icon name="upload" size={16} />{adding === null ? "Add a picture" : `Adding ${adding}…`}</Button
@@ -155,12 +162,28 @@
         <input type="hidden" name="draft" value={draft} />
       </form>
       <p class="text-sm text-muted-foreground" role="status">
-        {addFailure ?? (form !== null && "added" in form ? "Added to your pictures, privately." : "")}
+        {addFailure ?? (addedNow ? "Added to your pictures, privately." : "")}
       </p>
       <noscript>
+        <form
+          method="POST"
+          action="{resolve('/(app)/me/images')}?then=pictures"
+          enctype="multipart/form-data"
+          class="flex flex-wrap items-center gap-2"
+        >
+          <input
+            type="file"
+            name="picture"
+            accept={PICTURE_TYPES}
+            required
+            aria-label="Picture to add"
+            class="text-sm"
+          />
+          <Button type="submit" size="sm"><Icon name="upload" size={16} />Add a picture</Button>
+        </form>
         <p class="text-sm text-muted-foreground">
-          Adding a picture needs JavaScript turned on, because each picture is cleaned of its location and camera
-          details in your browser before it is sent. You can still look at, download and delete your pictures.
+          With JavaScript off, a picture reaches unset with its location and camera details, and unset removes them
+          before keeping it. With JavaScript on, your browser removes them before the picture is sent.
         </p>
       </noscript>
     </div>

@@ -1,0 +1,120 @@
+name: full-stack
+
+# The browser suites (chat, no-js with axe, iphone, pixel) and the real-PDS checks against the whole chatbrowser stack
+# (deploy/environments/chatbrowser), built from this commit, and the Synapse black-box suites, which ci.yml runs only
+# when a change selects chat. Alex chose to run it on every push to staging and nightly, never on
+# a pull request or in the merge queue. It uses no secret: up.sh makes throwaway local ones on the runner, which are
+# never uploaded.
+
+on:
+  push:
+    branches: [staging]
+  schedule:
+    - cron: "41 4 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  full-stack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      UNSET_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true # never restore a runner from a cache another run wrote
+          token: "" # an exact version needs no API call, so the action gets no token
+      - name: Bun is the exact version .bun-version names
+        env:
+          BUN_VERSION_FILE: .bun-version
+        run: test "$(bun --version)" = "$(cat "$BUN_VERSION_FILE")"
+      - run: bun install --frozen-lockfile
+      - name: Install Chromium and WebKit for Playwright
+        working-directory: apps/web
+        run: bunx playwright install --with-deps chromium webkit
+      - name: Build and start the chatbrowser stack
+        run: deploy/environments/chatbrowser/up.sh
+      - name: Browser suites (chat, no-js, iphone, pixel)
+        working-directory: apps/web
+        run: bun run e2e
+      - name: Real-PDS checks (space copy, spaces, PDS contract)
+        if: ${{ !cancelled() }}
+        working-directory: deploy/environments/chatbrowser
+        run: |
+          docker compose -p chatbrowser run --rm -T --entrypoint bun \
+            -v "$PWD/space-copy.check.ts:/app/deploy/environments/chatbrowser/space-copy.check.ts:ro" \
+            -w /app pds-setup test ./deploy/environments/chatbrowser/space-copy.check.ts
+          docker compose -p chatbrowser run --rm -T --entrypoint bun \
+            -w /app pds-setup test ./apps/api/src/adapters/atproto/spaces.check.ts \
+              ./apps/api/src/adapters/atproto/pds-contract.check.ts
+      - name: Service logs on failure
+        if: failure()
+        working-directory: deploy/environments/chatbrowser
+        run: docker compose -p chatbrowser logs --no-color --tail 400 > "$RUNNER_TEMP/chatbrowser.log" 2>&1 || true
+      # Playwright's results, screenshots and traces only; deploy/environments/*/secrets is never uploaded.
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: full-stack-results
+          path: |
+            .agents/artifacts/private-chat/browser/results
+            .agents/artifacts/phone/results
+            .agents/artifacts/no-js/results
+            ${{ runner.temp }}/chatbrowser.log
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Stop the stack and remove its volumes
+        if: always()
+        working-directory: deploy/environments/chatbrowser
+        run: docker compose -p chatbrowser down -v
+
+  chat-synapse:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true # never restore a runner from a cache another run wrote
+          token: "" # an exact version needs no API call, so the action gets no token
+      - name: Bun is the exact version .bun-version names
+        env:
+          BUN_VERSION_FILE: .bun-version
+        run: test "$(bun --version)" = "$(cat "$BUN_VERSION_FILE")"
+      - run: bun install --frozen-lockfile
+      - name: Start Postgres, Synapse and RustFS
+        run: |
+          docker compose -p unset-fulltest up -d --wait postgres
+          docker compose -p unset-fulltest --profile chat up -d --build --wait synapse rustfs
+          docker compose -f apps/chat-server-policy/test/compose.yaml up -d --wait
+      - name: Synapse suites (chat-server-policy, chat)
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: local-only
+          SYNAPSE_URL: http://127.0.0.1:8008
+          SYNAPSE_EXPIRY_URL: http://127.0.0.1:8009
+          RUSTFS_URL: http://127.0.0.1:9100
+        run: bun test ./apps/chat-server-policy/test ./apps/chat/test
+      - name: Stop Synapse and remove its volumes
+        if: always()
+        run: |
+          docker compose -f apps/chat-server-policy/test/compose.yaml down -v
+          docker compose -p unset-fulltest --profile chat down -v

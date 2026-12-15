@@ -15,6 +15,12 @@ x-postgres: &postgres
 x-logging: &logging
   driver: journald
 
+# What every tester shares; each service adds its persona (deploy/services/personas/compose.yaml has the rest).
+x-personas-env: &personas-env
+  UNSET_ENV: prod
+  UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
+  PERSONAS_MCP_TOKEN_FILE: /run/secrets/personas_mcp_token
+
 services:
   postgres:
     extends:
@@ -157,7 +163,7 @@ services:
       INTERNAL_HOSTS: staging.unset.ac
       # The packages offered, each by its index's SHA-256, which its publisher below prints
       # (`bun deploy/services/plugin-store/publish.ts apps/plugin-hello --print` gives the same from a checkout).
-      PLUGIN_PACKAGES: &plugin-packages 92300344116dda75cd4bced7edb40f5c17d305b5ff13c6ea8bf966057bd487e6
+      PLUGIN_PACKAGES: &plugin-packages 4a22fcc67caa7f351966ed7090bae0abe3c85951ddc6253cc92df5101a09d960
       # The known-abuse screen (domains/image/safety.ts): staging's list holds only its test picture's hash. Evidence is
       # sealed to a placeholder key no one holds the private half of, so staging packages can never be opened.
       PICTURE_HASH_LIST: /config/picture-hash-list.txt
@@ -202,27 +208,23 @@ services:
       openfga:
         condition: service_healthy
 
-  # Same image, configuration and roles as the API; it only reaches Postgres and members' PDSes.
+  # Same image, configuration and roles as the API; it reaches Postgres, the cache Valkey, members' PDSes and Ozone,
+  # whose labels decide whether a moved card's picture may be read.
   graph-worker:
     extends:
       service: api
     command: ["src/graph-worker.ts"]
-    networks: !override [data, egress, plc-clients, pds-api]
+    networks: !override [data, egress, plc-clients, pds-api, moderation]
     mem_limit: 512m
     cpus: 0.5
     depends_on:
       migrate:
         condition: service_completed_successfully
 
-  # The API's image (apps/api src/plugin-worker.ts) with its own configuration: takes the events plugins run for off the
-  # queue Valkey and has the API raise and run them. It holds no secret shared with the API (decision 9): its own
-  # Ed25519 signing key, whose public half the API holds, opens a 10-minute session token, and its own client
-  # certificate reaches the API's internal listener. It reaches the queue Valkey on `data` and the API on `app`.
   plugin-worker:
     extends:
-      file: ../../services/api/compose.yaml
-      service: api
-    command: ["src/plugin-worker.ts"]
+      file: ../../services/plugin-worker/compose.yaml
+      service: plugin-worker
     environment:
       UNSET_ENV: prod
       UNSET_SERVICE: plugin-worker
@@ -244,9 +246,7 @@ services:
       - valkey_queue_worker_password
     networks: [app, data]
     logging: *logging
-    mem_limit: 256m
     cpus: 0.5
-    pids_limit: 64
     depends_on:
       api:
         condition: service_healthy
@@ -314,32 +314,23 @@ services:
     pids_limit: 64
     logging: *logging
 
-  # Runs plugin calls for the API (apps/plugin-runner), each in a new workerd isolate with no network and no bindings,
-  # one workerd process per plugin, from the module the API sends. It has no Docker socket, holds no secret, and only
-  # the API reaches it, on `plugins`.
-  # shortcut: on the shared staging VM every plugin's process shares this container's limits; production gives each
-  # plugin its own pod and limits (apps/plugin-runner/docs/isolation.md).
   plugin-runner:
+    extends:
+      file: ../../services/plugin-runner/compose.yaml
+      service: plugin-runner
     # image-staging-plugin-runner.yml at 1bc43de3 (attested digest from its run log, 2026-12-07).
     image: ghcr.io/unset-sh/staging/plugin-runner@sha256:55accf981cbddc20809a6dec54d2f73f62152eb9f91087180a4a051f5bc488d9
-    platform: linux/amd64
-    read_only: true
-    tmpfs: [/tmp]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    restart: unless-stopped
     environment:
       UNSET_ENV: prod
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
+      UNSET_SERVICE: plugin-runner
       LISTEN_PORT: "8080"
       # Core's plugin-call listener (apps/api PLUGIN_CALLS_PORT), over TLS with the API's server certificate.
       CORE_URL: https://api:8082
       CORE_CA_FILE: /run/secrets/api_server_ca
     secrets: [api_server_ca]
     networks: [plugins]
-    mem_limit: 512m
     cpus: 0.5
-    pids_limit: 256
     logging: *logging
 
   # The plugins' RustFS keys (deploy/services/plugin-store/account.sh): the API's read-only one to packages, the
@@ -380,7 +371,7 @@ services:
   # checks every file against PLUGIN_PACKAGES. A new version is a new digest here and a new id there, with no Core
   # release.
   plugin-hello:
-    image: ghcr.io/unset-sh/staging/plugin-hello@sha256:f4e04c6ab316df1602821356159da2026bd0ecdf86049fc5038f7c4aaaab0f48
+    image: ghcr.io/unset-sh/staging/plugin-hello@sha256:f50d35d605c5621d66a61b33c3a6a82e8b5adc139d5b63c853255a32ff3197ca
     platform: linux/amd64
     entrypoint: ["/usr/local/bin/bun", "/etc/plugin-store/publish.ts", "/plugin"]
     read_only: true
@@ -609,6 +600,8 @@ services:
     environment:
       UNSET_ENV: prod
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
+      UNSET_SERVICE: image-worker
+      LISTEN_PORT: "8090"
       INTERNAL_TLS_CERT_FILE: /run/secrets/image_worker_tls_cert
       INTERNAL_TLS_KEY_FILE: /run/secrets/image_worker_tls_key
       INTERNAL_TLS_CLIENT_CA_FILE: /run/secrets/api_server_ca
@@ -619,8 +612,8 @@ services:
   # Unset's own moderation service (deploy/services/ozone): the moderators' queue for members' reports, and the labels
   # the picture check reads. Its identity is did:web:ozone.staging.unset.ac, whose DID document (labeler key and
   # endpoint) Ozone serves itself, so it needs no PLC account. Members' PDSes reach it at that public name through
-  # Traefik's pdssecure listener (traefik/pds.yaml); the API reads labels on `moderation`. Moderators sign in to its
-  # web UI with their own staging account, if its DID is in OZONE_ADMIN_DIDS.
+  # Traefik's pdssecure listener (traefik/pds.yaml); the API and graph worker read labels on `moderation`. Moderators
+  # sign in to its web UI with their own staging account, if its DID is in OZONE_ADMIN_DIDS.
   # shortcut: no Bluesky app view here, so the PDS stands in for it and Ozone's record and profile views fail, as in
   # the local stack.
   ozone:
@@ -673,6 +666,14 @@ services:
     pids_limit: 256
     logging: *logging
 
+  # SearXNG's only way out (deploy/services/smokescreen).
+  smokescreen:
+    extends:
+      file: ../../services/smokescreen/compose.yaml
+      service: smokescreen
+    restart: unless-stopped
+    logging: *logging
+
   traefik:
     extends:
       file: ../../services/traefik/compose.yaml
@@ -714,7 +715,7 @@ services:
     environment:
       DESEC_TOKEN_FILE: /run/secrets/desec_token
       # lego's deSEC check gives up after 120 s by default (DESEC_PROPAGATION_TIMEOUT, providers/dns/desec/desec.go,
-      # lego v5.7.0, which Traefik v3.7.20 pins). On the first coolify-01 boot (2026-12-01) ns2.desec.org still
+      # lego v5.7.0, which Traefik v3.7.21 pins). On the first coolify-01 boot (2026-12-01) ns2.desec.org still
       # answered NXDOMAIN for the challenge record at that point, twice, so issuance failed. Wait up to 10 minutes.
       DESEC_PROPAGATION_TIMEOUT: "600"
     secrets: [desec_token]
@@ -736,6 +737,7 @@ services:
       pds: {}
       pictures: {}
       groups: {}
+      personas: {}
       pds-api:
         aliases: [staging.unset.ac]
     # Lets the unprivileged user listen on 443 for `pdsinternal`; Docker's own default, stated.
@@ -745,14 +747,133 @@ services:
       web:
         condition: service_healthy
 
+  # The simulated testers (apps/personas, docs in apps/personas/docs/personas.md): one container per persona, each with
+  # its own volume, MCP token file and public name tester-<id>.staging.unset.ac (traefik/personas.yaml). They reach
+  # staging's public sites over `personas-egress` and Traefik reaches them over `personas`; none reaches Postgres, the
+  # API or the PDS's internal address, and none holds the PDS admin password (the `personas-enroll` one-shots do, on the `pds` network alone).
+  personas-maya:
+    extends:
+      file: ../../services/personas/compose.yaml
+      service: personas
+    environment:
+      <<: *personas-env
+      PERSONAS_PERSONA: maya
+    secrets:
+      - source: personas_maya_mcp_token
+        target: personas_mcp_token
+    volumes: [personas-maya-state:/var/lib/personas]
+    networks: [personas, personas-egress]
+    logging: *logging
+
+  personas-kenji:
+    extends:
+      file: ../../services/personas/compose.yaml
+      service: personas
+    environment:
+      <<: *personas-env
+      PERSONAS_PERSONA: kenji
+    secrets:
+      - source: personas_kenji_mcp_token
+        target: personas_mcp_token
+    volumes: [personas-kenji-state:/var/lib/personas]
+    networks: [personas, personas-egress]
+    logging: *logging
+
+  personas-amara:
+    extends:
+      file: ../../services/personas/compose.yaml
+      service: personas
+    environment:
+      <<: *personas-env
+      PERSONAS_PERSONA: amara
+    secrets:
+      - source: personas_amara_mcp_token
+        target: personas_mcp_token
+    volumes: [personas-amara-state:/var/lib/personas]
+    networks: [personas, personas-egress]
+    logging: *logging
+
+  personas-jordan:
+    extends:
+      file: ../../services/personas/compose.yaml
+      service: personas
+    environment:
+      <<: *personas-env
+      PERSONAS_PERSONA: jordan
+    secrets:
+      - source: personas_jordan_mcp_token
+        target: personas_mcp_token
+    volumes: [personas-jordan-state:/var/lib/personas]
+    networks: [personas, personas-egress]
+    logging: *logging
+
+  # Operator-run, once for each persona: creates the persona's account on staging's PDS and keeps its password in the
+  # persona's volume. The only place the PDS admin password reaches the testers, and it never starts with `up`:
+  #   dc --profile personas-enroll run --rm personas-maya-enroll
+  # Stop the tester first or run it before its first start, so two containers never write one volume.
+  personas-maya-enroll:
+    extends:
+      service: personas-maya
+    profiles: [personas-enroll]
+    restart: "no"
+    command: ["src/main.ts", "enroll"]
+    environment:
+      PDS_ADMIN_PASSWORD_FILE: /run/secrets/pds_admin_password
+    secrets: [pds_admin_password]
+    networks: !override [pds]
+    # An enroll run answers no requests, so the serving health check does not apply.
+    healthcheck:
+      disable: true
+
+  personas-kenji-enroll:
+    extends:
+      service: personas-kenji
+    profiles: [personas-enroll]
+    restart: "no"
+    command: ["src/main.ts", "enroll"]
+    environment:
+      PDS_ADMIN_PASSWORD_FILE: /run/secrets/pds_admin_password
+    secrets: [pds_admin_password]
+    networks: !override [pds]
+    # An enroll run answers no requests, so the serving health check does not apply.
+    healthcheck:
+      disable: true
+
+  personas-amara-enroll:
+    extends:
+      service: personas-amara
+    profiles: [personas-enroll]
+    restart: "no"
+    command: ["src/main.ts", "enroll"]
+    environment:
+      PDS_ADMIN_PASSWORD_FILE: /run/secrets/pds_admin_password
+    secrets: [pds_admin_password]
+    networks: !override [pds]
+    # An enroll run answers no requests, so the serving health check does not apply.
+    healthcheck:
+      disable: true
+
+  personas-jordan-enroll:
+    extends:
+      service: personas-jordan
+    profiles: [personas-enroll]
+    restart: "no"
+    command: ["src/main.ts", "enroll"]
+    environment:
+      PDS_ADMIN_PASSWORD_FILE: /run/secrets/pds_admin_password
+    secrets: [pds_admin_password]
+    networks: !override [pds]
+    # An enroll run answers no requests, so the serving health check does not apply.
+    healthcheck:
+      disable: true
+
   # Atmosphere Groups' group host and its console, one image (docs/protocol/community.md). 0.13.0 by digest:
   # 0.14.0 is inside the 72-hour release-age rule until 2026-12-08.
   group-host:
+    extends:
+      file: ../../services/group-host/compose.yaml
+      service: group-host
     image: ghcr.io/bluesky-social/group-host@sha256:9d16c0e1245e305000f61be137b8e4901bf24ce0079f7ecf930491494f2b5e5b
-    command: ["group-host"]
-    restart: unless-stopped
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
     environment:
       PORT: "2600"
       PUBLIC_URL: https://groups.staging.unset.ac
@@ -762,24 +883,21 @@ services:
       # members' DIDs from the public directory.
       PLC_URL: http://plc:2582
       INVITE_REQUIRED: "true"
-      # unset's service DID, set in Coolify once the community work says how unset signs admissions.
-      FOUNDER_ISSUERS: ${GROUP_HOST_FOUNDER_ISSUERS:-}
+      # unset's service DID, which signs founders' admissions with SERVICE_SIGNING_KEY_FILE
+      # (apps/api adapters/atproto/service-identity.ts).
+      FOUNDER_ISSUERS: did:web:staging.unset.sh
       # unset's service DID as the host's operator, so it can end the founder status each admission gives
       # (org.atgrp.internal.removeFounder, apps/api adapters/atproto/group-host/provision.ts). Operators are founders too.
       HOST_ADMINS: did:web:staging.unset.sh
       PROVISIONING_CLIENTS: https://staging.unset.sh/oauth-client-metadata.json
       PDS_CRAWLERS: ""
       RUST_LOG: info
-    # The groups' database, blobs and keys (host-secrets.json): back this volume up. The image's /data is owned by
-    # uid 1000 (node), which a new named volume inherits.
+    # The groups' database, blobs and keys (host-secrets.json): back this volume up.
     volumes: [group-host-data:/data]
     networks: [groups, groups-egress]
     depends_on:
       plc: { condition: service_healthy }
-    stop_grace_period: 30s
-    mem_limit: 2g
     cpus: 1.0
-    pids_limit: 256
     logging: *logging
 
   group-host-console:
@@ -949,13 +1067,10 @@ services:
     logging: *logging
 
   tap:
+    extends:
+      file: ../../services/tap/compose.yaml
+      service: tap
     image: *tap-image
-    restart: unless-stopped
-    user: "65532:65532"
-    read_only: true
-    tmpfs: [/tmp]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
     environment:
       TAP_DATABASE_URL: sqlite:///data/tap.db
       TAP_RELAY_URL: http://pds:2583
@@ -970,17 +1085,13 @@ services:
         condition: service_completed_successfully
       pds:
         condition: service_healthy
-    mem_limit: 256m
     cpus: 0.5
-    pids_limit: 256
     logging: *logging
 
   indexer:
     extends:
-      file: ../../services/api/compose.yaml
-      service: api
-    working_dir: /app/apps/indexer
-    command: ["src/main.ts"]
+      file: ../../services/indexer/compose.yaml
+      service: indexer
     environment:
       <<: *postgres
       UNSET_ENV: prod
@@ -1016,6 +1127,17 @@ networks:
   # The API and SearXNG only (deploy/services/searxng).
   search:
     internal: true
+  # SearXNG and Smokescreen only, with no route out. Docker's default address pools are used up on the VM, so this
+  # network and Smokescreen's way out name their own, beside chat's.
+  searxng-proxy:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.250.38.112/28
+  smokescreen-egress:
+    ipam:
+      config:
+        - subnet: 10.250.38.128/28
   egress: {}
   # Tap alone, for plc.directory: its admin API has no password, so nothing else may share its network.
   tap-egress: {}
@@ -1051,7 +1173,7 @@ networks:
   # Ozone and its database only.
   ozone:
     internal: true
-  # The API and Ozone only: the picture check's label reads.
+  # The API, the graph worker and Ozone only: the picture check's label reads.
   moderation:
     internal: true
   # Ozone's own way out, to plc.directory for reporters' DIDs.
@@ -1079,6 +1201,18 @@ networks:
   # Traefik and the group host's two containers only.
   groups:
     internal: true
+  # Traefik and the testers only: how a tester's /mcp is reached. Docker's address pools are used up on the VM, so it names
+  # its own, beside web-edge's.
+  personas:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.250.38.96/28
+  # The testers' own way out, to staging's public sites only by their browsers' allow-list (apps/personas/src/guard.ts).
+  personas-egress:
+    ipam:
+      config:
+        - subnet: 10.250.38.80/28
   # The PLC directory and its fall-through only.
   plc:
     internal: true
@@ -1101,6 +1235,10 @@ volumes:
   group-host-data:
   plc-data:
   valkey-queue-data:
+  personas-maya-state:
+  personas-kenji-state:
+  personas-amara-state:
+  personas-jordan-state:
 
 configs:
   synapse_environment:
@@ -1158,6 +1296,14 @@ secrets:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/web.key
   api_server_ca:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/server-ca.crt
+  personas_maya_mcp_token:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/personas-maya-mcp-token
+  personas_kenji_mcp_token:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/personas-kenji-mcp-token
+  personas_amara_mcp_token:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/personas-amara-mcp-token
+  personas_jordan_mcp_token:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/personas-jordan-mcp-token
   desec_token:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/desec-token
   valkey_config:

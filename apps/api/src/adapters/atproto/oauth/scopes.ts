@@ -20,7 +20,7 @@ export const PAGE_NSIDS = [PROFILE_NSID, "sh.unset.actor.page", "sh.unset.card"]
 /** The generated avatar's pictures, uploaded as PNG blobs. Asked for, not part of REQUIRED_GRANT. */
 export const AVATAR_BLOB_SCOPE = "blob:image/png";
 
-/** Card pictures (domains/profile/own-documents.ts): a draft's WebP file and the library image record that holds it. Optional. */
+/** Card pictures (domains/page/own-documents.ts): a draft's WebP file and the library image record that holds it. Optional. */
 export const PICTURE_SCOPES = ["blob:image/webp", "repo:sh.unset.embed.image"] as const;
 
 /** The member's encrypted chat key copy (pds/space-repo.ts createChatKeyCopies): a JSON ciphertext blob named by a record in their private space. Optional. */

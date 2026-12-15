@@ -19,7 +19,7 @@ const scopes: SignInScopes = {
   during: (fn) => fn(),
   exclusive: (did, fn) => {
     held.push(did);
-    return fn();
+    return fn(new AbortController().signal);
   },
 };
 
@@ -237,7 +237,7 @@ describe("grant", () => {
       during: (fn) => fn(),
       exclusive: async (_did, fn) => {
         steps.push("lock");
-        const result = await fn();
+        const result = await fn(new AbortController().signal);
         steps.push("unlock");
         return result;
       },

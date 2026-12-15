@@ -26,7 +26,7 @@ function pds() {
   const fetchHandler = async (path: string, init: RequestInit) => {
     const url = new URL(path, "https://pds.example");
     const nsid = url.pathname.slice("/xrpc/".length);
-    const body = init.body === undefined ? {} : (JSON.parse(String(init.body)) as Record<string, unknown>);
+    const body = init.body === undefined ? {} : (JSON.parse(init.body as string) as Record<string, unknown>);
     switch (nsid) {
       case "com.atproto.space.listSpaces":
         // An OAuth grant for one space type lists only that type's spaces of its own authority.
@@ -143,7 +143,7 @@ describe("a library image in a member's private space", () => {
     })) as never;
 
     const result = await createPrivateImages(pdsCall).read(DID, "3jzfcijpj2z2i", "bafyreicid");
-    expect(result).toEqual({ ok: true, bytes: expect.any(Uint8Array), pixels: { width: 1, height: 1 } });
+    expect(result).toEqual({ ok: true, bytes: expect.any(Uint8Array) as Uint8Array, pixels: { width: 1, height: 1 } });
     const served = new TextDecoder().decode(result.ok ? result.bytes : undefined);
     expect(served).toStartWith("RIFF");
     expect(served).toContain("pixels");
@@ -211,7 +211,7 @@ describe("a member's chat key copy in their private space", () => {
           return json({ space: SPACE });
         case "com.atproto.space.putRecord":
           if (state.refusePut) return json({ error: "InvalidRequest", message: "refused" }, 400);
-          state.record = (JSON.parse(String(init.body)) as { record: Record<string, unknown> }).record;
+          state.record = (JSON.parse(init.body as string) as { record: Record<string, unknown> }).record;
           return json({ uri: `${SPACE}/x`, cid: "bafyreicid" });
         case "com.atproto.space.getRecord":
           return state.record === null
@@ -403,7 +403,7 @@ describe("erasing a member's records", () => {
           return json({ records: query("cursor") === "" ? keys.map((rkey) => ({ rkey })) : [], cursor: "end" });
         }
         case "com.atproto.space.deleteRecord": {
-          const body = JSON.parse(String(init.body)) as Record<string, string>;
+          const body = JSON.parse(init.body as string) as Record<string, string>;
           deleted.push(`${body.space} ${body.collection}/${body.rkey}`);
           return json({});
         }
@@ -435,7 +435,7 @@ describe("erasing a member's records", () => {
 });
 
 test("the erasure reaches every sh.unset record type the lexicons define", async () => {
-  const lexicons = new URL("../../../../../../lexicons/", import.meta.url).pathname;
+  const lexicons = new URL("../../../../../../packages/lexicons/lexicons/", import.meta.url).pathname;
   const records: string[] = [];
   for await (const file of new Bun.Glob("sh/unset/**/*.json").scan(lexicons)) {
     const lexicon = (await Bun.file(lexicons + file).json()) as { id: string; defs: { main?: { type?: string } } };
@@ -513,4 +513,35 @@ describe("friendship protocol provisioning", () => {
     expect((await bad.own.list(DID, "sh.unset.graph.delivery")).ok).toBe(false);
     expect(bad.queries).toEqual(["", "next"]);
   });
+});
+
+test("the inbox's barred accounts are those listed with neither read nor write, and lists keep only readers", async () => {
+  const BOB = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+  const CAT = "did:plc:cccccccccccccccccccccccc";
+  const space = (type: string) => `at:space/${DID}/${type}/self`;
+  const fetchHandler = async (path: string) => {
+    const url = new URL(path, "https://pds.example");
+    const query = (name: string) => url.searchParams.get(name) ?? "";
+    switch (url.pathname.slice("/xrpc/".length)) {
+      case "com.atproto.space.listSpaces":
+        return Response.json({ spaces: [{ space: space(query("spaceType")) }] });
+      case "com.atproto.memberspace.listMembers":
+        return Response.json({
+          members: [
+            { did: BOB, read: false, write: false },
+            { did: CAT, read: true, write: false },
+          ],
+        });
+      default:
+        return Response.json({ error: "MethodNotImplemented" }, { status: 501 });
+    }
+  };
+  const agent = { fetchHandler } as unknown as Agent;
+  const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: Agent) => Promise<unknown>) => ({
+    kind: "ok",
+    value: await op(agent),
+  })) as never;
+  const members = createMemberLists(pdsCall);
+  expect(await members.barred(DID)).toEqual({ ok: true, value: [BOB] });
+  expect(await members.list(DID, "sh.unset.space.followers")).toEqual({ ok: true, value: [CAT] });
 });

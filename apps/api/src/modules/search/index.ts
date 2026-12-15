@@ -1,8 +1,8 @@
 // Web search and people search for a signed-in member. A session is all either needs; no resource is asked of the
 // authorizer. A query is never logged.
 import { Elysia } from "elysia";
-import { authz, type AuthzDeps } from "../../server/authz.ts";
-import { ALWAYS, problem } from "../../server/problem.ts";
+import { authz, type AuthzDeps } from "../../server/http/route-guards.ts";
+import { ALWAYS, problem } from "../../server/http/problem.ts";
 import {
   PeopleQuery,
   PeopleResults,
@@ -53,7 +53,9 @@ export function searchRoutes({
     return read?.ok !== true || read.value.blocked;
   };
   const unblocked = async <P extends { readonly did: string }>(people: readonly P[], viewer: Did) => {
-    const blocked = await Promise.all(people.map((person) => person.did !== viewer && blockedBy(person.did, viewer)));
+    const blocked = await Promise.all(
+      people.map(async (person) => person.did !== viewer && (await blockedBy(person.did, viewer))),
+    );
     return people.filter((_, at) => !blocked[at]);
   };
   const proxied = (source: string | undefined, size: "thumb" | "full") =>

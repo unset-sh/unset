@@ -23,30 +23,43 @@ type SecurityMethods =
   | "checkCode"
   | "devices"
   | "endDevice"
+  | "endOtherDevices"
   | "deleteAccount"
+  | "deletionState"
+  | "requestDeletion"
+  | "cancelDeletion"
   | "exportData";
 
-type PasskeyCodes =
-  | CodesOf<Api["me"]["passkeys"]["get"]>
-  | CodesOf<Api["me"]["passkeys"]["post"]>
-  | CodesOf<Api["me"]["passkey-registrations"]["post"]>
-  | CodesOf<Api["me"]["passkeys"][":id"]["patch"]>
-  | CodesOf<Api["me"]["passkeys"][":id"]["delete"]>
-  | CodesOf<Api["me"]["passkey-assertions"]["options"]["post"]>
-  | CodesOf<Api["me"]["passkey-assertions"]["post"]>;
-type ConfirmCodes =
-  | CodesOf<Api["me"]["confirmation-methods"]["get"]>
-  | CodesOf<Api["me"]["authenticator-registrations"]["post"]>
-  | CodesOf<Api["me"]["authenticator"]["put"]>
-  | CodesOf<Api["me"]["authenticator"]["delete"]>
-  | CodesOf<Api["me"]["backup-codes"]["post"]>
-  | CodesOf<Api["me"]["security-email-registrations"]["post"]>
-  | CodesOf<Api["me"]["security-email"]["put"]>
-  | CodesOf<Api["me"]["security-email"]["delete"]>
-  | CodesOf<Api["me"]["confirmation-codes"]["post"]>
-  | CodesOf<Api["me"]["confirmations"]["post"]>;
-type DeviceCodes = CodesOf<Api["me"]["sessions"]["get"]> | CodesOf<Api["me"]["sessions"][":id"]["delete"]>;
+type PasskeyCodes = CodesOf<
+  | Api["me"]["passkeys"]["get"]
+  | Api["me"]["passkeys"]["post"]
+  | Api["me"]["passkey-registrations"]["post"]
+  | Api["me"]["passkeys"][":id"]["patch"]
+  | Api["me"]["passkeys"][":id"]["delete"]
+  | Api["me"]["passkey-assertions"]["options"]["post"]
+  | Api["me"]["passkey-assertions"]["post"]
+>;
+type ConfirmCodes = CodesOf<
+  | Api["me"]["confirmation-methods"]["get"]
+  | Api["me"]["authenticator-registrations"]["post"]
+  | Api["me"]["authenticator"]["put"]
+  | Api["me"]["authenticator"]["delete"]
+  | Api["me"]["backup-codes"]["post"]
+  | Api["me"]["security-email-registrations"]["post"]
+  | Api["me"]["security-email"]["put"]
+  | Api["me"]["security-email"]["delete"]
+  | Api["me"]["confirmation-codes"]["post"]
+  | Api["me"]["confirmations"]["post"]
+>;
+type DeviceCodes = CodesOf<
+  Api["me"]["sessions"]["get"] | Api["me"]["sessions"][":id"]["delete"] | Api["me"]["sessions"]["delete"]
+>;
 type AccountDeleteCodes = CodesOf<Api["me"]["account"]["delete"]>;
+type DeletionRequestCodes = CodesOf<
+  | Api["me"]["account"]["deletion-request"]["get"]
+  | Api["me"]["account"]["deletion-request"]["post"]
+  | Api["me"]["account"]["deletion-request"]["delete"]
+>;
 type ExportCodes = CodesOf<Api["me"]["export"]["get"]>;
 
 const PASSKEY = {
@@ -87,6 +100,7 @@ const DEVICE = {
   authorization_unavailable: "devices.unavailable",
   sign_in_again: "devices.sign_in_again",
   current_session: "devices.current",
+  passkey_required: "security.passkey_required",
   not_found: "devices.not_found",
   invalid_request: "devices.not_found",
   failed: "devices.unavailable",
@@ -96,6 +110,7 @@ const ACCOUNT_DELETE = {
   forbidden: "account.forbidden",
   sign_in_again: "account.sign_in_again",
   passkey_required: "security.passkey_required",
+  deletion_waiting: "account.deletion_waiting",
   authorization_unavailable: "account.unavailable",
   // A step of the erasure did not finish; trying again is safe.
   failed: "account.delete_failed",
@@ -103,11 +118,22 @@ const ACCOUNT_DELETE = {
   // Web sends only the one `records` value the route takes, so it never gets this.
   invalid_request: "account.unavailable",
 } as const satisfies Record<AccountDeleteCodes, ErrorCode>;
+const DELETION_REQUEST = {
+  no_session: "login.session_ended",
+  forbidden: "account.forbidden",
+  sign_in_again: "account.request_sign_in_again",
+  not_needed: "account.not_needed",
+  not_found: "account.no_request",
+  authorization_unavailable: "account.unavailable",
+  invalid_request: "account.unavailable",
+  failed: "account.unavailable",
+} as const satisfies Record<DeletionRequestCodes, ErrorCode>;
 
 const EXPORT = {
   no_session: "login.session_ended",
   forbidden: "export.forbidden",
   sign_in_again: "export.sign_in_again",
+  passkey_required: "export.passkey_required",
   authorization_unavailable: "export.unavailable",
   invalid_request: "export.unavailable",
   failed: "export.unavailable",
@@ -256,6 +282,13 @@ export function createSecurity(client: BackendClient): Pick<Accounts, SecurityMe
         return { ok: true };
       }),
 
+    endOtherDevices: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.sessions.delete(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, DEVICE);
+        return { ok: true };
+      }),
+
     exportData: (token, deadline) =>
       call(async () => {
         const result = await api.me.export.get(as(token, deadline));
@@ -270,6 +303,27 @@ export function createSecurity(client: BackendClient): Pick<Accounts, SecurityMe
           query: records ? { records: "delete" } : {},
         });
         if (result.error) return mapped(result.error, ACCOUNT_DELETE);
+        return { ok: true };
+      }),
+
+    deletionState: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.account["deletion-request"].get(as(token, deadline));
+        if (result.error) return mapped(result.error, DELETION_REQUEST);
+        return { ok: true, state: result.data };
+      }),
+
+    requestDeletion: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.account["deletion-request"].post(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, DELETION_REQUEST);
+        return { ok: true, request: result.data };
+      }),
+
+    cancelDeletion: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.account["deletion-request"].delete(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, DELETION_REQUEST);
         return { ok: true };
       }),
   };

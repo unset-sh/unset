@@ -3,7 +3,6 @@
 // an entry marked older-sessions-only stays out of reach of any browser signed in after it was sent.
 // This app's sessions live in `auth`, which the backend role cannot read, so the session id
 // and its start time arrive as parameters from the auth adapter.
-import { AppError } from "../../shared/errors/index.ts";
 import {
   type Entry,
   KEEP_DAYS,
@@ -15,6 +14,7 @@ import {
 } from "../../domains/notifications/notifications.ts";
 import type { NotificationStore, NotificationViewer } from "../../domains/notifications/store.ts";
 import type { Pool } from "./pool.ts";
+import { untilAbort } from "./until-abort.ts";
 
 type Row = {
   id: string;
@@ -46,25 +46,6 @@ const rowsOf = (rows: readonly Row[]): Entry[] =>
     const entry = entryOf(row);
     return entry === null ? [] : [entry];
   });
-
-async function untilAbort<T>(query: PromiseLike<T> & { cancel(): unknown }, signal?: AbortSignal): Promise<T> {
-  if (signal === undefined) return await query;
-  if (signal.aborted) {
-    query.cancel();
-    throw new AppError("http.deadline");
-  }
-  const onAbort = () => {
-    query.cancel();
-  };
-  signal.addEventListener("abort", onAbort, { once: true });
-  try {
-    return await query;
-  } catch (error) {
-    throw signal.aborted ? new AppError("http.deadline", { cause: error }) : error;
-  } finally {
-    signal.removeEventListener("abort", onAbort);
-  }
-}
 
 export function createNotificationStore(pool: Pool) {
   return {
@@ -117,7 +98,7 @@ export function createNotificationStore(pool: Pool) {
              AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
              AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
                   OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
-             -- The keep window holds even while the sweep is paused (server/cleanup.ts).
+             -- The keep window holds even while the sweep is paused (server/jobs/cleanup.ts).
              AND n.created_at > now() - make_interval(days => ${KEEP_DAYS}::int)
         ),
         -- Counted over everything the browser may see, before paging: an entry kept off the badge can be newer.

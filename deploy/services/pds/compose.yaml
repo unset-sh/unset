@@ -114,7 +114,7 @@ services:
   # Same Traefik image as deploy/services/traefik, on 443 inside the stack so the API's egress rules (https, port 443)
   # hold unchanged.
   pds-tls:
-    image: traefik@sha256:8301d6f60957a422f98918aacf2b01482abde3e74ead3719aabdb7c64045fe28
+    image: traefik@sha256:8771d62653c04d3de87c50268eae1a37506c4b3e70fa7a16cd2bfb5e45c38ee3
     command: ["traefik", "--configFile=/etc/traefik/traefik.yaml"]
     user: "65534:65534"
     read_only: true

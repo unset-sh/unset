@@ -9,6 +9,13 @@ params:
 The adapters in `src/adapters/` wrap every SDK and outside service. Each file keeps a short header saying what it is
 for; this page holds the longer explanations behind four of them, and the rule every queue between services follows.
 
+Only adapters import outside libraries. Routes (`src/modules/`), product rules (`src/domains/`) and the HTTP shell
+(`src/server/`) reach a library through a port an adapter implements, so the library can be swapped in one place. The
+HTTP framework is the one exception: Elysia and its plugins stay in the controllers, schemas and server files the
+`sdk-home:elysia` rule names. Test tools such as fast-check stay in tests. `bun run boundaries` enforces both with the
+`outside-libraries-in-adapters` rule. A port lives with the code that calls it, in a module's `contracts.ts`: the
+mail adapter, for one, implements `SendMail` from `modules/confirmation/contracts.ts`.
+
 ## Egress guard (`adapters/egress`)
 
 Every outbound request that a caller can influence names a policy. The guard resolves the host once, vets every
@@ -37,7 +44,8 @@ So a sign-in (`during`) and a last-browser sign-out (`exclusive`) each hold the 
 library takes around every token read, from first use until the scope ends. Inside a scope, the library's lock calls
 for that account reuse what the scope holds, so one scope uses one lock and one lock-pool client however often the
 library asks (a second client from the same bounded pool could wait on itself). A delete inside a sign-in waits for the
-scope to end and is dropped when a store follows it, so the old set is replaced in place.
+scope to end and is dropped when a store follows it, so the old set is replaced in place. An `exclusive` scope deletes at
+once, and its lock stays held until its work ends rather than lapsing with the lock's usual idle timeout.
 
 ## Founding a community (`adapters/atproto/group-host/provision.ts`)
 
@@ -73,9 +81,9 @@ for each device. Each token lives only for the call that uses it.
 
 ## Work queues and events between services
 
-Work passes between services through three queues: `appview.page_change` (indexer to graph worker), `app.graph_due`
-(API to graph worker) and the `plugin-events` Valkey stream (API to plugin worker). There is no outbox or event bus.
-Each follows the same rule, and a new queue follows it too:
+Work passes between services through three queues: `appview.page_change` (indexer and API to graph worker),
+`app.graph_due` (API to graph worker) and the `plugin-events` Valkey stream (API to plugin worker). There is no outbox
+or event bus. Each follows the same rule, and a new queue follows it too:
 
 - Delivery is at least once. A consumer can see the same work twice, after a crash, a deploy or a slow run.
 - Each consumer is idempotent by its key: the DID for `page_change` and `graph_due`, the dedupe key for plugin events
@@ -84,6 +92,11 @@ Each follows the same rule, and a new queue follows it too:
   the lease and deletes only while that lease still holds, so a crash leaves the row to come back, and a change queued
   again during the run is not lost. The plugin stream's pending entries play the same part: an unfinished delivery is
   claimed again once idle.
+- A `page_change` run syncs the page's level with the authorizer, then moves each card its level puts in the other
+  store under the page's own lease (`domains/page/page-lease.ts`), reading public pictures through the same Ozone check as
+  the API (`wiring/picture-check.ts`) (`server/jobs/page-sync.ts` `syncPage`); a card that stays where it was keeps the change
+  queued and backing off. `PATCH /me/page` and sign-in queue the page themselves when a card stayed, so a move the PDS
+  refused is tried again even when the indexer saw no change.
 - Every drop is logged with an event code and counts, never a member id: `page.sync_dropped`, `plugin.event_dropped`,
   `plugin.event_unreadable` and `plugin.event_gone`. A raise that fails is logged as `plugin.event_raise_failed`; the
   member's own action has already succeeded.
@@ -91,3 +104,16 @@ Each follows the same rule, and a new queue follows it too:
   at 80%, at most once a minute per process.
 - A daily sweep queues every signed-in member again for `page_change` and `graph_due`, so anything lost outside these
   rules is repaired within a day.
+
+## Chat media bucket (`adapters/media-bucket`)
+
+The API stores no files. It deletes chat's attachments from Synapse's bucket with a delete-only key
+(`adapters/media-bucket`, `domains/chat/media.ts`). A feature that stores files adds its own object-store port and S3
+adapter, with tests against RustFS (`deploy/services/rustfs`) or the provider chosen by then.
+
+## Startup and hourly housekeeping (`server/jobs/cleanup.ts`)
+
+Expired OAuth state, the notification sweep, the expired-session sweep, evidence retention, the erasure retry and the
+abandoned sign-up sweep run at API startup and hourly. They are the accepted narrow housekeeping exceptions to the
+worker boundary, and reads enforce each expiry without them. Other independent background work keeps the worker
+boundary, idempotency and partial-failure recovery.

@@ -3,7 +3,7 @@
 // vault, replaces the identity and sets up a fresh key, keeping the old backup. In a fresh browser each old recovery
 // key alone opens its own era, and once both are in the current backup holds every era. The API's history deletion
 // then leaves the old eras unreadable. Needs SYNAPSE_URL; fails, not skips, without it. Not part of `bun run check`.
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect } from "bun:test";
 import { createChatServer, createTicketSigner } from "../../api/src/adapters/chat-server/index.ts";
 import type { Localpart } from "../../api/src/domains/chat/account.ts";
 import {
@@ -18,6 +18,7 @@ import type { ChatState } from "../src/domain/chat.ts";
 import type { ConversationId, Conversations, ConversationView } from "../src/domain/conversations.ts";
 import { type Chat, chatClient, openChat } from "../src/matrix/client.ts";
 import { refusedCalls, watchMatrix } from "./matrix-calls.ts";
+import { story } from "./story.ts";
 
 const SYNAPSE = process.env.SYNAPSE_URL ?? "";
 if (SYNAPSE === "") throw new Error("SYNAPSE_URL is required: see deploy/services/synapse/README.md");
@@ -221,98 +222,107 @@ async function loseEverything() {
   return conversations;
 }
 
-test("a member with a vault loses everything twice; every old era stays on the server", async () => {
-  const [a, b] = [await browser(alice), await browser(bob)];
-  const [{ key, conversations: aliceChat }, { conversations }] = await Promise.all([setUp(a), setUp(b)]);
-  keys.push(key);
-  bobChat = conversations;
-  current = a;
-  const id = await aliceChat.start(bob.userId);
-  if (id === null) throw new Error("start returned null");
-  room = id;
-  let seen: true | undefined;
-  // The list is read asynchronously (each partner's verification status), so the watch stays until it has come.
-  const stop = bobChat.watchList((list) => (seen ||= list.some((c) => c.id === room) || undefined));
-  await until("bob sees the request", () => seen).finally(stop);
-  expect(await bobChat.accept(room)).toBe(true);
-  await viewUntil(aliceChat, room, "alice's composer is on", (v) => v.composer === "on");
-  await writeEra(1, aliceChat);
+story("a member with a vault loses everything twice and gets every era back", (test) => {
+  test("a member with a vault loses everything twice; every old era stays on the server", async () => {
+    const [a, b] = [await browser(alice), await browser(bob)];
+    const [{ key, conversations: aliceChat }, { conversations }] = await Promise.all([setUp(a), setUp(b)]);
+    keys.push(key);
+    bobChat = conversations;
+    current = a;
+    const id = await aliceChat.start(bob.userId);
+    if (id === null) throw new Error("start returned null");
+    room = id;
+    let seen: true | undefined;
+    // The list is read asynchronously (each partner's verification status), so the watch stays until it has come.
+    const stop = bobChat.watchList((list) => (seen ||= list.some((c) => c.id === room) || undefined));
+    await until("bob sees the request", () => seen).finally(stop);
+    expect(await bobChat.accept(room)).toBe(true);
+    await viewUntil(aliceChat, room, "alice's composer is on", (v) => v.composer === "on");
+    await writeEra(1, aliceChat);
 
-  // A slow click: the ticket ran out while the member read the screen. The reset fails and changes nothing.
-  const vaultKey = `/user/${encodeURIComponent(alice.userId)}/account_data/m.secret_storage.default_key`;
-  const master = async () =>
-    (await post(current.token, "/keys/query", { device_keys: { [alice.userId]: [] } })).body.master_keys;
-  const [keyBefore, masterBefore] = [await api(current.token, vaultKey), await master()];
-  const short = { exp: Math.floor(Date.now() / 1000) + 2 };
-  const slow = await browser(alice, await forceResetEnvelope(alice.localpart, short));
-  const slowClick = await slow.reached("lost_confirm");
-  await Bun.sleep(3_000);
-  slowClick.reset();
-  expect(await until("the slow reset fails", () => slow.failed())).toBe("setup_failed");
-  expect(await api(current.token, vaultKey)).toEqual(keyBefore);
-  expect(await master()).toEqual(masterBefore);
-  slow.chat.stop();
+    // A slow click: the ticket ran out while the member read the screen. The reset fails and changes nothing.
+    const vaultKey = `/user/${encodeURIComponent(alice.userId)}/account_data/m.secret_storage.default_key`;
+    const master = async () =>
+      (await post(current.token, "/keys/query", { device_keys: { [alice.userId]: [] } })).body.master_keys;
+    const [keyBefore, masterBefore] = [await api(current.token, vaultKey), await master()];
+    const short = { exp: Math.floor(Date.now() / 1000) + 2 };
+    const slow = await browser(alice, await forceResetEnvelope(alice.localpart, short));
+    const slowClick = await slow.reached("lost_confirm");
+    await Bun.sleep(3_000);
+    slowClick.reset();
+    expect(await until("the slow reset fails", () => slow.failed())).toBe("setup_failed");
+    expect(await api(current.token, vaultKey)).toEqual(keyBefore);
+    expect(await master()).toEqual(masterBefore);
+    slow.chat.stop();
 
-  await writeEra(2, await loseEverything());
-  await writeEra(3, await loseEverything());
+    await writeEra(2, await loseEverything());
+    await writeEra(3, await loseEverything());
 
-  expect(new Set(keys).size).toBe(3);
-  expect(new Set(versions).size).toBe(3);
-  // The current backup is the newest; every older one still answers, its keys included.
-  expect((await api(current.token, "/room_keys/version")).body.version).toBe(versions[2]);
-  for (const version of versions.slice(0, 2)) {
-    expect((await api(current.token, `/room_keys/version/${version}`)).status).toBe(200);
-    const kept = await api(current.token, `/room_keys/keys?version=${version}`);
-    expect(Object.keys((kept.body.rooms as object | undefined) ?? {})).toContain(room);
-  }
-}, 600_000);
+    expect(new Set(keys).size).toBe(3);
+    expect(new Set(versions).size).toBe(3);
+    // The current backup is the newest; every older one still answers, its keys included.
+    expect((await api(current.token, "/room_keys/version")).body.version).toBe(versions[2]);
+    for (const version of versions.slice(0, 2)) {
+      expect((await api(current.token, `/room_keys/version/${version}`)).status).toBe(200);
+      const kept = await api(current.token, `/room_keys/keys?version=${version}`);
+      expect(Object.keys((kept.body.rooms as object | undefined) ?? {})).toContain(room);
+    }
+  }, 600_000);
 
-test("in a fresh browser each old key alone opens its own era, and then the current key reads all three", async () => {
-  const fresh = await browser(alice);
-  const locked = await fresh.reached("locked");
-  expect(await locked.unlock(keys[0] ?? "")).toBe("wrong_key");
-  expect(await locked.unlock(keys[2] ?? "")).toBe("unlocked");
-  const ready = await fresh.reached("ready");
-  await viewUntil(ready.conversations, room, "era 3 with the current key", hasAll(ERA(3)));
+  test("in a fresh browser each old key alone opens its own era, and then the current key reads all three", async () => {
+    const fresh = await browser(alice);
+    const locked = await fresh.reached("locked");
+    expect(await locked.unlock(keys[0] ?? "")).toBe("wrong_key");
+    expect(await locked.unlock(keys[2] ?? "")).toBe("unlocked");
+    const ready = await fresh.reached("ready");
+    await viewUntil(ready.conversations, room, "era 3 with the current key", hasAll(ERA(3)));
 
-  expect(await ready.oldKey("EsTc LW2K PGiF wKEo")).toBe("wrong_key");
-  expect(await ready.oldKey(keys[2] ?? "")).toBe("wrong_key");
-  expect(await ready.oldKey(keys[0] ?? "")).toBe("unlocked");
-  const one = await viewUntil(ready.conversations, room, "era 1 with the era-1 key", hasAll(ERA(1)), 60_000);
-  for (const text of ERA(2)) expect(texts(one)).not.toContain(text);
-  expect(await ready.oldKey(keys[1] ?? "")).toBe("unlocked");
-  await viewUntil(ready.conversations, room, "era 2 with the era-2 key", hasAll(ERA(2)), 60_000);
+    expect(await ready.oldKey("EsTc LW2K PGiF wKEo")).toBe("wrong_key");
+    expect(await ready.oldKey(keys[2] ?? "")).toBe("wrong_key");
+    expect(await ready.oldKey(keys[0] ?? "")).toBe("unlocked");
+    const one = await viewUntil(ready.conversations, room, "era 1 with the era-1 key", hasAll(ERA(1)), 60_000);
+    for (const text of ERA(2)) expect(texts(one)).not.toContain(text);
+    expect(await ready.oldKey(keys[1] ?? "")).toBe("unlocked");
+    await viewUntil(ready.conversations, room, "era 2 with the era-2 key", hasAll(ERA(2)), 60_000);
 
-  // The imported keys went into the current backup: a later browser with only today's key reads every era.
-  current = fresh;
-  await backedUp(fresh, room, [...ERA(1), ...ERA(2), ...ERA(3)]);
-  const later = await browser(alice);
-  expect(await (await later.reached("locked")).unlock(keys[2] ?? "")).toBe("unlocked");
-  const all = (await later.reached("ready")).conversations;
-  await viewUntil(all, room, "every era with the current key alone", hasAll([...ERA(1), ...ERA(2), ...ERA(3)]), 60_000);
-}, 600_000);
+    // The imported keys went into the current backup: a later browser with only today's key reads every era.
+    current = fresh;
+    await backedUp(fresh, room, [...ERA(1), ...ERA(2), ...ERA(3)]);
+    const later = await browser(alice);
+    expect(await (await later.reached("locked")).unlock(keys[2] ?? "")).toBe("unlocked");
+    const all = (await later.reached("ready")).conversations;
+    await viewUntil(
+      all,
+      room,
+      "every era with the current key alone",
+      hasAll([...ERA(1), ...ERA(2), ...ERA(3)]),
+      60_000,
+    );
+  }, 600_000);
 
-test("deleting the history removes every old backup, even with the archive emptied; the current one stays", async () => {
-  const server = createChatServer({ origin: SYNAPSE, fetch, sign: createTicketSigner(API_KEY) });
-  // A stolen token emptied the archive straight at Synapse (the edge refuses it): the versions still go, by number.
-  const archive = `${SYNAPSE}/_matrix/client/v3/user/${encodeURIComponent(alice.userId)}/account_data/sh.unset.chat.archived_vaults`;
-  const emptied = await fetch(archive, {
-    method: "PUT",
-    headers: { authorization: `Bearer ${current.token}`, "content-type": "application/json" },
-    body: JSON.stringify({ vaults: [] }),
-  });
-  expect(emptied.status).toBe(200);
-  expect(await server.deleteHistory(alice.localpart as Localpart)).toBe(true);
-  for (const version of versions.slice(0, 2))
-    expect((await api(current.token, `/room_keys/version/${version}`)).status).toBe(404);
-  expect((await api(current.token, "/room_keys/version")).body.version).toBe(versions[2]);
-  const fresh = await browser(alice);
-  expect(await (await fresh.reached("locked")).unlock(keys[2] ?? "")).toBe("unlocked");
-  const ready = await fresh.reached("ready");
-  expect(await ready.oldKey(keys[0] ?? "")).toBe("wrong_key");
-  // Run again with nothing left, it is still done.
-  expect(await server.deleteHistory(alice.localpart as Localpart)).toBe(true);
-}, 300_000);
+  test("deleting the history removes every old backup, even with the archive emptied; the current one stays", async () => {
+    const server = createChatServer({ origin: SYNAPSE, fetch, sign: createTicketSigner(API_KEY) });
+    // A stolen token emptied the archive straight at Synapse (the edge refuses it): the versions still go, by number.
+    const archive = `${SYNAPSE}/_matrix/client/v3/user/${encodeURIComponent(alice.userId)}/account_data/sh.unset.chat.archived_vaults`;
+    const emptied = await fetch(archive, {
+      method: "PUT",
+      headers: { authorization: `Bearer ${current.token}`, "content-type": "application/json" },
+      body: JSON.stringify({ vaults: [] }),
+    });
+    expect(emptied.status).toBe(200);
+    expect(await server.deleteHistory(alice.localpart as Localpart)).toBe(true);
+    for (const version of versions.slice(0, 2))
+      expect((await api(current.token, `/room_keys/version/${version}`)).status).toBe(404);
+    expect((await api(current.token, "/room_keys/version")).body.version).toBe(versions[2]);
+    const fresh = await browser(alice);
+    expect(await (await fresh.reached("locked")).unlock(keys[2] ?? "")).toBe("unlocked");
+    const ready = await fresh.reached("ready");
+    expect(await ready.oldKey(keys[0] ?? "")).toBe("wrong_key");
+    // Run again with nothing left, it is still done.
+    expect(await server.deleteHistory(alice.localpart as Localpart)).toBe(true);
+  }, 300_000);
 
-// Every call the page made here is one the edge lets through (deploy/services/synapse/client-allowlist.json).
+  // Every call the page made here is one the edge lets through (deploy/services/synapse/client-allowlist.json).
+});
+
 afterAll(() => expect(refusedCalls()).toEqual([]));

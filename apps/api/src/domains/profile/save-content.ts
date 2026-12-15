@@ -3,9 +3,9 @@
 import { isDeepStrictEqual } from "node:util";
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { ImageUse } from "../image/document.ts";
-import { type CardBody, ownerCardBody, type UnknownCard, webAddress } from "./card-kinds.ts";
+import { type CardBody, ownerCardBody, selfLabels, type UnknownCard, webAddress } from "../page/card-kinds.ts";
 import { withoutInvisibleDeep } from "./member-text.ts";
-import { CARD_COLLECTION, parsedCard } from "./public-page.ts";
+import { CARD_COLLECTION, parsedCard } from "../page/public-page.ts";
 
 const card = sh.unset.card;
 const links = sh.unset.card.links;
@@ -253,7 +253,7 @@ function merged(written: Record<string, unknown>, stored: Record<string, unknown
 function keptList(written: unknown, stored: unknown, owned: readonly string[]): unknown {
   if (!Array.isArray(written)) return written;
   const pool = Array.isArray(stored) ? stored.map(objectOf) : [];
-  return written.map((entry) => {
+  return written.map((entry: unknown) => {
     const object = objectOf(entry);
     if (object === undefined || identity(object) === undefined) return entry;
     const at = pool.findIndex((candidate) => candidate !== undefined && identity(candidate) === identity(object));
@@ -345,8 +345,13 @@ export function saveContent(
   const early = readerRefusal(content, new Set([...imagesOf(read), ...published]));
   if (early !== undefined) return early;
   const kept = Object.fromEntries(Object.entries(storedContent).filter(([key]) => !OWNED[content.kind].includes(key)));
-  const next = { ...record, content: { ...kept, $type, ...withNestedExtras(fields, storedContent) } };
-  const invalid = lexiconRefusal({ content: next.content });
+  const { labels: _stored, ...unlabelled } = record;
+  const next = {
+    ...(LABELLED.has(content.kind) ? unlabelled : record),
+    ...labelsOf(content),
+    content: { ...kept, $type, ...withNestedExtras(fields, storedContent) },
+  };
+  const invalid = lexiconRefusal({ content: next.content, ...labelsOf(content) });
   return invalid ?? { ok: true, record: next, changed: true };
 }
 
@@ -367,9 +372,19 @@ export function createContent(
     $type: CARD_COLLECTION,
     content: { $type, ...fields },
     ...(surface === undefined ? {} : { surface }),
+    ...labelsOf(content),
     createdAt: now,
   };
   return lexiconRefusal(record) ?? { ok: true, record };
+}
+
+/** The kinds whose body carries the card's labels: a save writes them, and none removes the stored ones. */
+const LABELLED: ReadonlySet<CardContent["kind"]> = new Set(["pictures", "projects", "article"]);
+
+/** The record's `labels` field for the content's labels, or nothing when it has none. */
+function labelsOf(content: CardContent): { labels?: string[] } {
+  const labels = "labels" in content ? selfLabels(content.labels) : undefined;
+  return labels === undefined ? {} : { labels };
 }
 
 /** The lexicon's first issue with the whole record, as a refusal naming its field, or undefined when it is valid. */

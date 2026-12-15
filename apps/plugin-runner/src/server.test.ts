@@ -15,7 +15,9 @@ const stand: WorkerdRunner = {
   run: (request: WorkerdRunRequest) =>
     request.backend === "hold"
       ? new Promise<RunOutcome>((resolve) => held.push(() => resolve({ ok: true, value: null })))
-      : Promise.resolve({ ok: true, value: "done" }),
+      : request.backend === "reject"
+        ? Promise.reject(new Error("runner broke"))
+        : Promise.resolve({ ok: true, value: "done" }),
   close: () => Promise.resolve(),
   processes: () => 0,
 };
@@ -72,4 +74,28 @@ test("past MAX_RUNS across plugins a run answers unavailable, and a slot frees w
   expect(await outcomeOf(A, "quick")).toEqual({ ok: true, value: "done" });
   for (const release of held.splice(0)) release();
   await Promise.all(holding.map(({ outcome }) => outcome));
+});
+
+test("a run that rejects is reported as failed, closes its socket and frees its slot", async () => {
+  const reasons: string[] = [];
+  const own = Bun.serve({
+    port: 0,
+    ...runnerServer(
+      stand,
+      () => Promise.resolve(null),
+      ({ reason }) => reasons.push(reason),
+    ),
+  });
+  try {
+    for (let index = 0; index <= MAX_PER_PLUGIN; index += 1) {
+      const ws = new WebSocket(`ws://127.0.0.1:${own.port}/run`);
+      const closed = new Promise<void>((resolve) => (ws.onclose = () => resolve()));
+      ws.onopen = () =>
+        ws.send(JSON.stringify({ type: "run", plugin: A, module: "reject", token: TOKEN, input: null }));
+      await closed;
+    }
+    expect(reasons).toEqual(Array.from({ length: MAX_PER_PLUGIN + 1 }, () => "failed"));
+  } finally {
+    await own.stop(true);
+  }
 });

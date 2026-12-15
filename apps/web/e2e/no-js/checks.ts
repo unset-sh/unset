@@ -45,7 +45,7 @@ async function formsPostToActions(shown: Page, actions: readonly string[], name:
 async function noViolations(shown: Page, name: string) {
   for (const colorScheme of ["light", "dark"] as const) {
     await shown.emulateMedia({ colorScheme });
-    // Colours ease between themes; axe reads contrast only once every transition has ended (as e2e/chat.spec.ts).
+    // Colours ease between themes; axe reads contrast only once every transition has ended (as e2e/chat.e2e.ts).
     await shown.evaluate(async () => {
       await Promise.allSettled(document.getAnimations().map((a) => a.finished));
     });
@@ -55,7 +55,7 @@ async function noViolations(shown: Page, name: string) {
     const nodes = violations.flatMap((v) => v.nodes.map((n) => ({ rule: v.id, target: n.target.join(" >> "), n })));
     // shortcut: the generated avatar's glyphs (an aria-hidden <svg> of <text>) count as visible text to axe, so every
     // control that shows one and is named by the member's name reads as a mismatch, as in the chat test's
-    // `.rounded-full` exception (e2e/chat.spec.ts). Drop this once generated-avatar.svelte draws its glyphs as paths.
+    // `.rounded-full` exception (e2e/chat.e2e.ts). Drop this once generated-avatar.svelte draws its glyphs as paths.
     const glyphs = await shown.evaluate(
       (targets) => targets.map((t) => document.querySelector(t)?.querySelector("[data-generated-avatar]") != null),
       nodes.map(({ n }) => String(n.target[0])),

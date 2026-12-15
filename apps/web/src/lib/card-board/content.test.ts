@@ -77,7 +77,7 @@ describe("contentOf and sameContent", () => {
 
 describe("withShow", () => {
   test("puts show where the owner's read has it, so the read after a save compares equal", () => {
-    // The read: kind, title, show, items (apps/api src/domains/profile/card-kinds.ts).
+    // The read: kind, title, show, items (apps/api src/domains/page/card-kinds.ts).
     const read: LinksContent = { kind: "links", title: "Elsewhere", show: "icons", items: links.items };
     expect(JSON.stringify(withShow(links, "icons"))).toBe(JSON.stringify(read));
     expect(sameContent(withShow(links, "icons"), read)).toBe(true);
@@ -185,6 +185,14 @@ describe("parseContent", () => {
     for (const uri of ["ftp://a.example/", "mailto:a@example.com", "javascript:alert(1)", "not a url"]) {
       expect(parseContent(JSON.stringify({ kind: "links", items: [{ uri }] })), uri).toBeNull();
     }
+  });
+
+  test("reads a card's self-labels on the kinds with pictures, and refuses unknown or repeated ones", () => {
+    const labelled = { kind: "pictures", images: [], labels: ["nudity", "porn"] };
+    expect(parseContent(JSON.stringify(labelled))).toEqual(labelled);
+    expect(parseContent(JSON.stringify({ ...labelled, labels: ["spoiler"] }))).toBeNull();
+    expect(parseContent(JSON.stringify({ ...labelled, labels: ["porn", "porn"] }))).toBeNull();
+    expect(parseContent(JSON.stringify({ ...links, labels: ["porn"] }))).toBeNull();
   });
 
   test("leaves the lexicon's grapheme limits to the API, card by card", () => {
@@ -514,6 +522,12 @@ describe("an article card's content", () => {
       title: "Use at most 200 characters.",
       description: "Use at most 300 characters.",
     });
+  });
+
+  test("the article the form makes keeps the card's labels, last", () => {
+    const labelled = { ...article, labels: ["nudity", "porn"] } satisfies ArticleContent;
+    expect(articleOf(articleFields(labelled), labelled, labelled.cover)).toEqual(labelled);
+    expect(Object.keys(articleOf(articleFields(labelled), labelled, labelled.cover)).at(-1)).toBe("labels");
   });
 
   test("the article the form makes keeps its cover, and its stored time while its day stays", () => {

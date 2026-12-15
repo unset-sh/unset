@@ -6,7 +6,7 @@ read tool, so the permission boundaries can be tested before more tools arrive.
 
 ## How an agent connects
 
-Better Auth's MCP plugin (`@better-auth/mcp` 1.7.25, built on `@better-auth/oauth-provider`) is the authorization
+Better Auth's MCP plugin (`@better-auth/mcp` 1.7.30, built on `@better-auth/oauth-provider`) is the authorization
 server, configured in `apps/api/src/adapters/auth/better-auth.ts`.
 
 1. The agent calls `/mcp` without a token. The answer is 401 with a `WWW-Authenticate` header that points at
@@ -17,7 +17,8 @@ server, configured in `apps/api/src/adapters/auth/better-auth.ts`.
 3. The agent sends the member's browser to `/api/auth/oauth2/authorize`. Web's `/connect` page signs the member in if
    needed, shows the agent and what it asks for, and records the answer.
 4. The agent exchanges the code (with PKCE) at `/api/auth/oauth2/token` for an access token bound to the `/mcp`
-   resource. The token is a JWT signed with the jwt plugin's key, kept in `auth.jwks`.
+   resource. The token is a JWT signed with the jwt plugin's key, kept in `auth.jwks`. A key signs for 90 days; the
+   next token then gets a new one, and the old key stays in the JWKS for 30 more days so the tokens it signed still verify.
 
 The API itself is never public. Web forwards these paths to it, and the API answers only the ones named in
 `apps/api/src/modules/agents/index.ts`; every other Better Auth path stays reachable through `auth.api` alone.
@@ -52,12 +53,22 @@ when it connected and when it last got a token. Access tokens are JWTs and are n
 newest stored token: a refresh token, or an opaque access token. Disconnect (`DELETE /me/agents/:clientId`) deletes
 the member's consent and every refresh and access token of that agent in one transaction. The agent's next MCP call
 is refused, even with an access token that has not expired, and it has to ask the member again to reconnect.
-Disconnecting needs no passkey step, since it only removes access. Another member's agent answers `not_found`.
+Disconnecting needs no passkey step, since it only removes access. Another member's agent answers `not_found`. A call
+already running when the member disconnects still finishes, and a token refresh that races the delete can leave a
+token behind; the consent check refuses it on its first call, since its consent is gone.
+
+Each agent connection (a member and an agent) may make 300 MCP calls an hour (`AGENT_CALLS_PER_HOUR` in
+`apps/api/src/modules/agents/contracts.ts`), counted in a fixed one-hour window on the queue Valkey under
+`agent-budget:<member>:<sha256 of the client id>`, or in the API process when no queue Valkey is configured (then each API process counts on its own, so it is not a deployment-wide limit). The call
+after the last one answers 429 with `Retry-After` and a JSON-RPC error. If the count cannot be read, the call is
+refused with 503 and the failure is logged: agent access is optional, a limit that silently stops counting is not.
 
 Signing out does not disconnect agents: an agent's access is meant to outlive a browser session (`offline_access`).
 
 ## Known limits
 
+- Agent sessions become their own kind, apart from browser sessions; the rules any mechanism meets are in
+  [decision 0003](decisions/0003-agent-sessions-are-their-own-kind.md).
 - An access token lasts an hour (the oauth-provider default). A disconnect stops it at once.
-- The `agents` rate limit counts per address. Hosted MCP clients that share an address share its bucket.
+- The `agents` rate limit in web counts per address. Hosted MCP clients that share an address share its bucket.
 - The lane answers no CORS preflight, so an agent that runs in a browser cannot connect yet.

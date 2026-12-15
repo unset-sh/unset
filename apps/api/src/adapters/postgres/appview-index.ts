@@ -3,7 +3,7 @@
 // a "not found" and the caller asks the member's PDS.
 import { SHARED_VISIBILITIES } from "@unset-sh/authz/visibility";
 import type { PersonCandidate } from "../../domains/profile/people.ts";
-import type { PublicRecordRead } from "../../domains/profile/public-page.ts";
+import type { PublicRecordRead } from "../../domains/page/public-page.ts";
 import type { Pool } from "./pool.ts";
 
 /** A Lexicon `datetime` (RFC 3339 with a zone); Postgres still checks the date exists before it is read as one. */
@@ -54,7 +54,7 @@ export function createAppviewIndex(pool: Pool) {
       const escaped = words?.replace(/[\\%_]/g, "\\$&") ?? null;
       const contains = escaped === null ? null : `%${escaped}%`;
       const prefix = escaped === null ? null : `${escaped}%`;
-      return (await pool`
+      return await pool<PersonCandidate[]>`
         SELECT p.did, a.handle, p.value FROM appview.record p
         LEFT JOIN appview.account a ON a.did = p.did
         LEFT JOIN appview.record g ON g.did = p.did AND g.collection = 'sh.unset.actor.page' AND g.rkey = 'self'
@@ -70,7 +70,7 @@ export function createAppviewIndex(pool: Pool) {
             THEN CASE WHEN (p.value->>'createdAt')::timestamptz <= ${now}::timestamptz
               THEN (p.value->>'createdAt')::timestamptz END END DESC NULLS LAST,
           p.indexed_at DESC, p.did
-        LIMIT ${limit} OFFSET ${offset}`) as PersonCandidate[];
+        LIMIT ${limit} OFFSET ${offset}`;
     },
   };
 }

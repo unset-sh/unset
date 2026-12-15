@@ -1,6 +1,7 @@
 // Whether a member's email is confirmed, as their own PDS says (com.atproto.server.getSession `emailConfirmed`). Only
 // the answer is cached, on Better Auth's `user.emailVerified` and `user.emailCheckedAt`; the gate it feeds is
-// anti-abuse, not access control. Pure apart from its ports.
+// anti-abuse, not access control. Pure apart from its ports. The address itself is read only for lost-passkey recovery
+// (docs/decisions/0004-recovery-proves-identity-inside-unset.md).
 import type { Did } from "./syntax.ts";
 
 /** How long a cached answer is used before the PDS is asked again. */

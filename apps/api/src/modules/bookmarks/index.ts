@@ -6,8 +6,8 @@ import type { Authorizer } from "../../domains/authz/index.ts";
 import { type Bookmark, type Failure, parseSubject } from "../../domains/bookmarks/bookmarks.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import type { Plugins } from "../../domains/plugins/index.ts";
-import { authz } from "../../server/authz.ts";
-import { ALWAYS, problem } from "../../server/problem.ts";
+import { authz } from "../../server/http/route-guards.ts";
+import { ALWAYS, problem } from "../../server/http/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { CommunityDirectoryPort } from "../communities/contracts.ts";
 import type { PublicProfilesPort } from "../profile/contracts.ts";
@@ -97,7 +97,9 @@ export function bookmarkRoutes({
     const usesPlugins = entries.some((entry) => entry.via !== undefined || entry.place !== undefined);
     const [owners, titles] = await Promise.all([
       Promise.all(dids.map(async (did) => [did, await ownerOf(did)] as const)).then((pairs) => new Map(pairs)),
-      usesPlugins && plugins !== undefined ? plugins.titles().catch(() => new Map<string, string>()) : new Map(),
+      usesPlugins && plugins !== undefined
+        ? plugins.titles().catch(() => new Map<string, string>())
+        : new Map<string, string>(),
     ]);
     const plugin = (name: string): Plugin => ({ name, title: titles.get(name) ?? name });
     return entries.map((entry): Presented => {

@@ -68,6 +68,21 @@ describe("page changes", () => {
     expect(await leased.take(10)).toMatchObject([{ did: DID, attempts: 1 }]);
   });
 
+  test("enqueue makes a page due now, once, keeping its attempts, and survives a run already holding it", async () => {
+    await leased.enqueue(DID);
+    await leased.enqueue(DID);
+    expect(await queued()).toBe(`${DID}:0`);
+    const change = await takeOne(leased);
+    await leased.later(change, 60_000);
+    expect(await leased.take(10)).toEqual([]);
+    await leased.enqueue(DID);
+    const again = await takeOne(leased);
+    expect(again).toMatchObject({ did: DID, attempts: 1 });
+    await leased.enqueue(DID);
+    await leased.done(again);
+    expect(await queued()).toBe(`${DID}:1`);
+  });
+
   test("sweep queues every signed-in member once", async () => {
     for (const did of [DID, OTHER])
       await postgres.sql(

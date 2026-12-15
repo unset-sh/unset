@@ -400,7 +400,7 @@ const SPACE_COPY = "sh.unset.chat.keyBackup";
 export const SPACE_COPY_MAX_BYTES = 5 * 1024 * 1024;
 
 /**
- * The member's copy of their room keys for their own space (lexicons/sh/unset/chat/keyBackup.json), in the SDK's
+ * The member's copy of their room keys for their own space (packages/lexicons/lexicons/sh/unset/chat/keyBackup.json), in the SDK's
  * secret storage format, readable with the recovery key alone. `keyCount` is how many keys it holds. Null when this
  * browser holds no backup key, the current backup does not take it, or the file would pass the limit.
  * shortcut: a history past 5 MiB of keys is not copied; split it over records once a member's copy reports more than

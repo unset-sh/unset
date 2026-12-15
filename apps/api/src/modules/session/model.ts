@@ -1,8 +1,8 @@
 // The session routes' request and response schemas.
 import { t } from "elysia";
 import { MAX_ACCOUNT_NAME } from "../../domains/identity/index.ts";
-import { Problem } from "../../server/problem.ts";
-import { closed } from "../../server/schema.ts";
+import { Problem } from "../../server/http/problem.ts";
+import { closed } from "../../server/http/schema.ts";
 import type { CompleteFailure, StartFailure } from "./contracts.ts";
 
 /**
@@ -175,6 +175,12 @@ export const DevicesRefused = {
   401: Problem(401, ["no_session"]),
   403: Problem(403, ["untrusted_origin", "forbidden", "sign_in_again"]),
   503: Problem(503, ["authorization_unavailable"]),
+} as const;
+/** Ending every other session: the device refusals, and no confirmation in the last five minutes. */
+export const OthersRefused = {
+  401: DevicesRefused[401],
+  403: Problem(403, ["untrusted_origin", "forbidden", "sign_in_again", "passkey_required"]),
+  503: DevicesRefused[503],
 } as const;
 /** This browser's own session: sign out instead. */
 export const CurrentSession = Problem(409, ["current_session"]);

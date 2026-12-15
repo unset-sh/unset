@@ -1,7 +1,7 @@
 // The "Search and AI" choices (discoverability-store.ts, migration 20261202204000_discoverability) against real
 // Postgres, connected as `backend`: no row is all off, all off deletes the row, the listing reads only who opted in,
 // and the table's own checks hold the limits the domain checks first.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
 import { DISCOVERABILITY_OFF } from "../../domains/profile/discoverability.ts";
 import { createDiscoverabilityStore } from "./discoverability-store.ts";
@@ -18,12 +18,13 @@ beforeAll(async () => {
   backend = await postgres.connectAs(database, "backend", 8);
 });
 afterAll(() => postgres.stop());
+beforeEach(() => postgres.empty(database));
 
 let next = 0;
 const newDid = () =>
   `did:plc:${String(next++)
-    .padStart(24, "a")
-    .replace(/[^a-z2-7]/g, "b")}` as Did;
+    .replace(/\d/g, (digit) => String.fromCharCode(97 + Number(digit)))
+    .padStart(24, "z")}` as Did;
 const rows = async (did: Did) =>
   postgres.sql(database, `SELECT count(*) FROM app.discoverability WHERE did = '${did}'`);
 

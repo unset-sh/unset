@@ -12,7 +12,7 @@ const event = (fields: Record<string, string>) =>
       body: new URLSearchParams(fields),
     }),
   }) as Parameters<NonNullable<typeof actions.connections>>[0];
-const edits = () => setPreferences.mock.calls.map((call) => call[1]);
+const edits = () => setPreferences.mock.calls.map((call): unknown => call[1]);
 
 describe("a tab opened before another save", () => {
   beforeEach(() => {
@@ -55,5 +55,16 @@ describe("a tab opened before another save", () => {
     await actions.external?.(event({ externalContent: "never", externalContentWas: "never" }));
     expect(await actions.external?.(event({ externalContent: "sometimes" }))).toMatchObject({ status: 400 });
     expect(edits()).toEqual([{ externalContent: "always" }]);
+  });
+
+  test("sensitive pictures send only the labels this tab changed, and never an unknown choice", async () => {
+    const was = { nudityWas: "blur", sexualWas: "blur", pornWas: "blur", graphicMediaWas: "blur" };
+    const shown = { nudity: "blur", sexual: "blur", porn: "blur", graphicMedia: "blur" };
+    expect(await actions.pictures?.(event({ ...was, ...shown, nudity: "show", porn: "hide" }))).toEqual({
+      picturesSaved: true,
+    });
+    expect(await actions.pictures?.(event({ ...was, ...shown }))).toEqual({ picturesSaved: true });
+    expect(await actions.pictures?.(event({ ...was, ...shown, sexual: "peek" }))).toMatchObject({ status: 400 });
+    expect(edits()).toEqual([{ sensitivePictures: { nudity: "show", porn: "hide" } }]);
   });
 });

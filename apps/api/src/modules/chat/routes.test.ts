@@ -5,8 +5,8 @@ import { signEnvelope, verifyEnvelope } from "@unset-sh/chat-envelope";
 import type { ChatAccount, ChatAccountStore, Localpart } from "../../domains/chat/account.ts";
 import type { MediaDeletion } from "../../domains/chat/media.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { internalApi } from "../../server/internal-api.ts";
-import { testDeps } from "../../server/test-deps.ts";
+import { internalApi } from "../../server/http/internal-api.ts";
+import { testDeps } from "../../server/http/test-deps.ts";
 import { createChat } from "./service.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
@@ -318,7 +318,9 @@ describe("GET /me/chat/setup", () => {
       ["needs_attention", "needs_attention"],
     ] as const) {
       const asked: string[] = [];
-      const answer = await ask(app({ read: async (did) => (asked.push(did), row), report: expect.unreachable }));
+      const answer = await ask(
+        app({ read: async (did) => (asked.push(did), row), report: () => expect.unreachable() }),
+      );
       expect(answer).toEqual({ status: 200, body: { state } });
       expect(asked).toEqual([ME]);
     }
@@ -399,7 +401,7 @@ describe("the caller's chat passkeys, GET /me/chat/passkeys and DELETE /me/chat/
   test("a delete needs a fresh step-up: 403 passkey_required, and nothing goes", async () => {
     const { call, kept } = world("stale");
     const answer = await call("DELETE", `/me/chat/passkeys/${MINE}`);
-    expect([answer.status, JSON.parse(answer.text).code]).toEqual([403, "passkey_required"]);
+    expect([answer.status, (JSON.parse(answer.text) as { code: string }).code]).toEqual([403, "passkey_required"]);
     expect(kept.has(MINE)).toBe(true);
   });
 

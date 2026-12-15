@@ -1,12 +1,19 @@
-// The composition root refuses to start while Better Auth's telemetry variables are set, whatever else is configured
-// (better-auth.ts TELEMETRY_VARIABLES), with the configuration exit code and the variable's name only.
-import { describe, expect, test } from "bun:test";
+// The composition root: it refuses to start while Better Auth's telemetry variables are set, whatever else is
+// configured (better-auth.ts TELEMETRY_VARIABLES), and with its required configuration on real Postgres, OpenFGA and
+// Valkey it starts, answers its probe and exits cleanly on SIGTERM. Fails, never skips, without those services.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { TELEMETRY_VARIABLES } from "./adapters/auth/index.ts";
+import { startTestPostgres, type TestPostgres } from "./adapters/postgres/test-database.ts";
+
+const apiDir = `${import.meta.dir}/..`;
 
 describe("boot", () => {
   test.each(TELEMETRY_VARIABLES)("refuses_to_start_with_%s_set", async (name) => {
     const child = Bun.spawn(["bun", "src/main.ts"], {
-      cwd: `${import.meta.dir}/..`,
+      cwd: apiDir,
       env: { PATH: process.env.PATH ?? "", [name]: "1" },
       stdout: "pipe",
       stderr: "pipe",
@@ -15,4 +22,128 @@ describe("boot", () => {
     expect(code).toBe(78);
     expect(stderr).toContain(`"key":"${name}"`);
   });
+});
+
+const fgaUrl = process.env.FGA_URL ?? "http://127.0.0.1:8080";
+const fgaKey = process.env.FGA_KEY ?? "local-only-openfga-key";
+const valkeyUrl = process.env.VALKEY_URL;
+const valkeyPassword = process.env.VALKEY_PASSWORD;
+
+const freePort = (): number => {
+  const socket = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+  const { port } = socket;
+  socket.stop(true);
+  return port;
+};
+
+let postgres: TestPostgres;
+let secrets: string;
+let env: Record<string, string>;
+let probePort: number;
+
+const secretFile = async (name: string, value: string): Promise<string> => {
+  const path = join(secrets, name);
+  await Bun.write(path, value);
+  return path;
+};
+
+const fgaStore = async (): Promise<{ storeId: string; modelId: string }> => {
+  const made = await fetch(`${fgaUrl}/stores`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${fgaKey}`, "content-type": "application/json" },
+    body: JSON.stringify({ name: `boot-${crypto.randomUUID()}` }),
+  });
+  if (!made.ok) throw new Error(`OpenFGA store not created: ${made.status}`);
+  const { id: storeId } = (await made.json()) as { id: string };
+  const writer = Bun.spawn(["bun", "src/openfga/write-model.ts"], {
+    cwd: `${apiDir}/../../packages/authz`,
+    env: { PATH: process.env.PATH ?? "", FGA_URL: fgaUrl, FGA_KEY: fgaKey, FGA_STORE_ID: storeId },
+    stdout: "pipe",
+    stderr: "inherit",
+  });
+  const [code, out] = await Promise.all([writer.exited, new Response(writer.stdout).text()]);
+  if (code !== 0) throw new Error(`OpenFGA model not written: exit ${code}`);
+  return { storeId, modelId: out.trim() };
+};
+
+beforeAll(async () => {
+  if (valkeyUrl === undefined || valkeyPassword === undefined) {
+    throw new Error("The boot test needs VALKEY_URL and VALKEY_PASSWORD for a Valkey.");
+  }
+  postgres = await startTestPostgres();
+  secrets = await mkdtemp(join(tmpdir(), "api-boot-"));
+  const database = await postgres.migratedDatabase();
+  const backend = await postgres.connectionAs(database, "backend");
+  const auth = await postgres.connectionAs(database, "backend_auth");
+  const { storeId, modelId } = await fgaStore();
+  probePort = freePort();
+  env = {
+    PATH: process.env.PATH ?? "",
+    UNSET_ENV: "test",
+    UNSET_SERVICE: "backend",
+    UNSET_COMMIT: "1".repeat(40),
+    LISTEN_PORT: String(freePort()),
+    PROBE_PORT: String(probePort),
+    PLUGIN_CALLS_PORT: String(freePort()),
+    WEB_ORIGIN: "http://127.0.0.1:5173",
+    PG_HOST: backend.hostname,
+    PG_PORT: String(backend.port),
+    PG_DATABASE: database,
+    PG_USER: backend.username,
+    PG_PASSWORD_FILE: await secretFile("pg-password", backend.password),
+    PG_AUTH_USER: auth.username,
+    PG_AUTH_PASSWORD_FILE: await secretFile("pg-auth-password", auth.password),
+    PG_POOL_MAX: "2",
+    PG_SSLMODE: "disable",
+    OPENFGA_URL: fgaUrl,
+    OPENFGA_STORE_ID: storeId,
+    OPENFGA_MODEL_ID: modelId,
+    OPENFGA_KEY_FILE: await secretFile("openfga-key", fgaKey),
+    BETTER_AUTH_SECRETS_FILE: await secretFile("better-auth-secrets", `1:${"s".repeat(48)}`),
+    SEAL_KEYRING_FILE: await secretFile(
+      "seal-keyring",
+      JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }),
+    ),
+    VALKEY_URL: valkeyUrl,
+    VALKEY_PASSWORD_FILE: await secretFile("valkey-password", valkeyPassword),
+    VALKEY_QUEUE_URL: valkeyUrl,
+    VALKEY_QUEUE_PASSWORD_FILE: await secretFile("valkey-queue-password", valkeyPassword),
+    IMAGE_WORKER_URL: "http://127.0.0.1:9",
+  };
+});
+
+afterAll(async () => {
+  await postgres?.stop();
+  if (secrets !== undefined) await rm(secrets, { recursive: true, force: true });
+});
+
+const healthWithin = async (child: Bun.Subprocess, ms: number): Promise<number | undefined> => {
+  const deadline = performance.now() + ms;
+  while (performance.now() < deadline && child.exitCode === null) {
+    const status = await fetch(`http://127.0.0.1:${probePort}/health`).then(
+      (r) => r.status,
+      () => undefined,
+    );
+    if (status === 200) return status;
+    await Bun.sleep(250);
+  }
+  return undefined;
+};
+
+describe("boot with its services", () => {
+  test("starts, answers its probe within 30 s, and exits 0 on SIGTERM", async () => {
+    const child = Bun.spawn(["bun", "src/main.ts"], { cwd: apiDir, env, stdout: "pipe", stderr: "pipe" });
+    const output = Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    const health = await healthWithin(child, 30_000);
+    child.kill("SIGTERM");
+    const code = await Promise.race([
+      child.exited,
+      Bun.sleep(15_000).then(() => {
+        if (child.exitCode === null) child.kill("SIGKILL");
+        return child.exited;
+      }),
+    ]);
+    const logs = health === 200 && code === 0 ? "" : (await output).join("\n");
+    expect({ health, code, logs }).toEqual({ health: 200, code: 0, logs: "" });
+  }, 60_000);
 });

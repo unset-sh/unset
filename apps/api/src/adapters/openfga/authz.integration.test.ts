@@ -2,7 +2,7 @@
 // repository root), with packages/authz's model written to a fresh store by its own write-model step. Fails, never
 // skips, without a server. What the old Cerbos test covered: the
 // owner's allow, every other deny, and that a server that cannot answer is `unavailable`, never an allow.
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { ownProfile, principalOf } from "../../domains/authz/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
@@ -11,11 +11,12 @@ import { createLogger } from "../../shared/log/index.ts";
 import { createOpenFgaAuthz } from "./index.ts";
 
 const url = process.env.FGA_URL ?? "http://127.0.0.1:8080";
-const key = process.env.FGA_KEY ?? "local-only-key";
+const key = process.env.FGA_KEY ?? "local-only-openfga-key";
 const WRITE_MODEL = join(import.meta.dirname, "../../../../../packages/authz/src/openfga/write-model.ts");
 
 const OWNER = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const OTHER = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
+const GONE = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
 
 const lines: string[] = [];
 const log = createLogger({
@@ -42,6 +43,10 @@ beforeAll(async () => {
   });
   if (written.exitCode !== 0) throw new Error(`write-model failed: ${written.stderr.toString()}`);
   access = authzOn(url, storeId, written.stdout.toString().trim());
+});
+
+beforeEach(async () => {
+  for (const did of [OWNER, OTHER, GONE]) await access.facts.forgetMember(did);
 });
 
 describe("the OpenFGA access adapter", () => {
@@ -84,7 +89,6 @@ describe("the OpenFGA access adapter", () => {
   });
 
   test("forgetting a member leaves them nothing, and forgetting again is harmless", async () => {
-    const GONE = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
     const [me, other] = [principalOf({ did: GONE }), principalOf({ did: OTHER })];
     const account = { kind: "account", id: GONE } as const;
     await access.facts.recordProfileOwner(GONE);

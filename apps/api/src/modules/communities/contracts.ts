@@ -1,8 +1,9 @@
 // What the community routes call: founding one on the group host for the caller. No Elysia here.
 import type { Did } from "../../domains/identity/index.ts";
-import type { PublicCard } from "../../domains/profile/public-page.ts";
-import type { CardRepo } from "../../domains/profile/card-repo.ts";
+import type { PublicCard } from "../../domains/page/public-page.ts";
+import type { CardRepo } from "../../domains/page/card-repo.ts";
 import type { JoinForm } from "../../domains/communities/join-form.ts";
+import type { RoleTab, TabName } from "../../domains/communities/tabs.ts";
 
 export type { JoinForm };
 
@@ -96,6 +97,8 @@ export type Standing = {
   readonly memberCount?: number;
   /** Whether their roles let them admit people, so see and answer requests. */
   readonly admits: boolean;
+  /** The card tabs their roles read, widest first: Public alone for anyone not in the group. */
+  readonly tabs: readonly TabName[];
   /** The first hundred requests waiting, as the host lists them; only to one who admits. */
   readonly requests?: readonly JoinRequest[];
 };
@@ -147,8 +150,8 @@ export type MembershipPort =
     }
   | undefined;
 
-/** Which of a community's two card tabs to read, and as whom: anyone reads Public, only members read Members. */
-export type CommunityTab = { readonly tab: "public" } | { readonly tab: "members"; readonly member: Did };
+/** Which of a community's card tabs to read, and as whom: anyone reads Public, the others only the roles that read them. */
+export type CommunityTab = { readonly tab: "public" } | { readonly tab: RoleTab; readonly member: Did };
 
 /**
  * The cards on a community's tab, in page order. A tab nobody has filled yet has none. Undefined when no group host

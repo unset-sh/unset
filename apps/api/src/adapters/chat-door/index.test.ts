@@ -31,8 +31,12 @@ describe("the door's count", () => {
       sign,
       now: () => NOW,
       fetch: async (input, init) => {
-        const { envelope } = JSON.parse(String(init?.body)) as { envelope: string };
-        asked.push({ url: String(input), method: String(init?.method), envelope });
+        const { envelope } = JSON.parse(init?.body as string) as { envelope: string };
+        asked.push({
+          url: input instanceof Request ? input.url : input.toString(),
+          method: String(init?.method),
+          envelope,
+        });
         return new Response(JSON.stringify({ unread: 3 }));
       },
     });
@@ -64,7 +68,7 @@ describe("the door's count", () => {
     // A hung door: the answer never comes, and only the request's own signal ends the wait.
     const hung = (_input: string | URL | Request, init?: RequestInit) =>
       new Promise<Response>((_resolve, reject) => {
-        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason as unknown));
       });
     const started = performance.now();
     expect(await createChatCount({ origin: "http://chat-door:8091", fetch: hung, sign })(DID)).toBeNull();
@@ -87,8 +91,12 @@ describe("end_sessions to the door", () => {
       sign: createTicketSigner(keys.privateKey),
       now: () => NOW,
       fetch: async (input, init) => {
-        const { envelope } = JSON.parse(String(init?.body)) as { envelope: string };
-        sent.push({ url: String(input), method: String(init?.method), envelope });
+        const { envelope } = JSON.parse(init?.body as string) as { envelope: string };
+        sent.push({
+          url: input instanceof Request ? input.url : input.toString(),
+          method: String(init?.method),
+          envelope,
+        });
         return new Response(JSON.stringify({ ended: true }));
       },
     });
@@ -126,7 +134,10 @@ describe("erase to the door", () => {
       sign: createTicketSigner(keys.privateKey),
       now: () => NOW,
       fetch: async (input, init) => {
-        sent.push({ url: String(input), envelope: (JSON.parse(String(init?.body)) as { envelope: string }).envelope });
+        sent.push({
+          url: input instanceof Request ? input.url : input.toString(),
+          envelope: (JSON.parse(init?.body as string) as { envelope: string }).envelope,
+        });
         return new Response("{}", { status });
       },
     });
@@ -149,12 +160,12 @@ describe("the door's chat passkeys", () => {
       origin: "http://chat-door:8091",
       sign,
       fetch: async (input, init) => {
-        const { envelope } = JSON.parse(String(init?.body)) as { envelope: string };
+        const { envelope } = JSON.parse(init?.body as string) as { envelope: string };
         sent.push({
-          path: new URL(String(input)).pathname,
+          path: new URL(input instanceof Request ? input.url : input).pathname,
           ...(await verifyEnvelope(new Map([["api", countKeys.publicKey]]), envelope, "chat-door", new Date())),
         });
-        return respond(new URL(String(input)).pathname);
+        return respond(new URL(input instanceof Request ? input.url : input).pathname);
       },
     });
 

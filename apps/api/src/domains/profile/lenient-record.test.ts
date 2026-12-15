@@ -1,7 +1,7 @@
 // Reading leniently: a field that breaks the lexicon reads as absent, never as wider than the member chose.
 import { expect, test } from "bun:test";
-import { CARD_COLLECTION, cardRefs, pageIntact, parsedCard, parsedPage } from "./public-page.ts";
-import { PAGE_COLLECTION } from "./visibility.ts";
+import { CARD_COLLECTION, cardRefs, pageIntact, parsedCard, parsedPage } from "../page/public-page.ts";
+import { PAGE_COLLECTION } from "../page/visibility.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const card = (rkey: string) => `at://${DID}/${CARD_COLLECTION}/${rkey}`;

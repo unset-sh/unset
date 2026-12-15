@@ -12,6 +12,15 @@ source files carry a one-line header and point here for the longer contract.
 
 `own-documents.ts`, `page-commit.ts`, `save-content.ts` and `card-visibility.ts` implement the owner's editor save.
 
+### Visibility levels
+
+Profile visibility (`public`, `signed-in`, `owner-only`) has two levels (Alex, 2026-12-02): the main page's, and each
+card's own (`sh.unset.actor.page#cardRef` `visibility`). The stricter wins. Public cards stay in the member's repo.
+Private ones live in their personal space (`sh.unset.space.private`, `adapters/atproto/pds/space-repo.ts`), read with the
+member's own grant. `GET /users/:actor/profile` stays public to call and decides per caller through `may()`: `read` for
+a page that is not public, `read_signed_in` for a card marked for signed-in members. The name, avatar and description
+stay public on the network.
+
 ### One save is one commit
 
 The signed-in member's cards are listed whatever their visibility. Every kind this version knows (`card-kinds.ts`) can
@@ -51,6 +60,9 @@ app's nested metadata survives an edit; an entry the save removes or re-addresse
   limit.
 - No image is added by a content write: an image use must name a library image (uri and CID) already on the card, or a
   draft the same save publishes. Pictures are reordered, removed or given another alt text or crop.
+- A pictures, projects or article card's `labels` (nudity, sexual, porn, graphic-media) are the record's self-labels,
+  for the whole card as a Bluesky post's are: the write sets them, and a body without them removes them. Readers get
+  only the values they know; web blurs or hides the card's pictures by each viewer's choice (Settings › Privacy).
 - A picture is listed once. A pictures card stored with the same picture twice refuses every change that keeps both
   (`image_repeat`) until the duplicate is removed.
 - Content the editor sends back as it read it writes nothing.
@@ -134,11 +146,18 @@ record holds except types, links to records and blobs, CIDs and dates, and the w
 words, with or without `http(s)://`.
 
 - **Known-abuse addresses** (`lists.ts`): an address that matches the list exactly, whatever its scheme (or none), host
-  case, leading `www.` or fragment, keeps the card from being written. The save refuses it as `content_refused` with no
-  field, so the member is not told why, and unset reports the author's account to its moderators. A list may give an
+  case, trailing dots on the host, leading `www.` or fragment, keeps the card from being written. The save refuses it
+  as `content_refused` with no field, so the member is not told why, and unset reports the author's account to its moderators. A list may give an
   address as the SHA-256 of its key (host, path and query), so the file need not hold the address itself.
-- **Known-abuse terms and the classifier**: once a card is saved, a listed term or a classifier label scored at or
-  above the threshold sends it to review in Ozone as unset itself, through the automatic reports of
+- **Known-abuse terms and the classifier**: a term matches as a whole word after terms and text are folded alike:
+  width (NFKC), invisible characters (default-ignorable code points, read both as nothing and as a word break),
+  accents (U+0300 to U+036F; other scripts' marks stay), Cyrillic and Greek letters that look like Latin ones and Latin
+  letters with a stroke (`confusables.ts`, from Unicode's confusables.txt) and case. Folding is one-way, so a Cyrillic
+  or Greek term made only of look-alikes, such as `сор`, folds to Latin (`cop`) and also matches the Latin word, in
+  either case. Stripping that accent block also folds Cyrillic `й` and `ё` and Vietnamese tone marks.
+  Tracking parameters are not removed from addresses: address matching is exact by design. Once a card is saved, a
+  listed term or a classifier label scored at or above the threshold sends it to review in Ozone as unset itself,
+  through the automatic reports of
   `domains/moderation` (marked automated). A list hit reports as child sexual abuse material, a child-safety label as
   child safety, anything else as other. Nothing is removed automatically; moderators decide. A record in a repo is reported by its strong ref. Ozone cannot name a space record, so one in a space is
   reported by its author's account and where it is, without its words.
@@ -163,8 +182,13 @@ any session.
 The plugin reaches Core only through `call`, which answers an operation only for a live token that names it, after
 three more checks: the installation record (the authority) is enabled and holds the operation; OpenFGA's projection of
 it agrees; and the member may do it on the resource. Installing writes the record first, so until the projection
-agrees every call is refused. Removing revokes the grants, deletes the plugin's stored values, then the record; a step
-that fails leaves the plugin installed so removing again finishes the job.
+agrees every call is refused. When the projection write fails, the earlier record (or none) is put back and its
+tuples written again, so the sign-in sync never makes a failed install live. Installs and removals of one plugin for
+one member run one at a time, so that rollback never undoes another tab's change. That lock comes from its own pool,
+apart from the plugin-data locks a removal takes inside it. If the record cannot be put back
+either, `plugin.install_rollback_failed` is logged and the new record stays: the next sign-in sync makes it live,
+although the member was told it failed. Removing revokes the grants, deletes the plugin's stored values, then the
+record; a step that fails leaves the plugin installed so removing again finishes the job.
 
 ## Chat accounts and the door
 
@@ -238,6 +262,18 @@ stays on their sign-in server. Its records, the private space on their PDS inclu
 asks for `DELETE /me/account?records=delete`: then every record unset.sh wrote on their PDS is deleted first, while the
 grant still allows it, and if that does not finish nothing on unset.sh is deleted.
 
+A member who has a way to confirm must use it to delete. One who can no longer use it asks instead
+(`POST /me/account/deletion-request`, from a session signed in within ten minutes). The request is one verification row,
+`account-delete-request:<userId>`, holding when it was made. It can be used by `DELETE /me/account` from a session
+signed in within ten minutes once `DELETE_WAIT_S` (72 hours) has passed and for `DELETE_WINDOW_S` (seven days) after,
+and stays until the erasure deletes it with the account, so a deletion that fails can be tried again. Asking sends
+`account_deletion_requested` to every session but the asking one, sessions signed in later included, and the asking
+session cannot hide it for 24 hours; with mail configured, it also goes to their security email. When the notice cannot
+be stored the request is removed again and the call fails, so no request waits unannounced. Any session can cancel it; a cancel waits for a deletion already under way (one advisory lock per member, `LockNamespace.deletionRequest`, held with keep-alive on its own `deletion-lock` pool for the whole deletion, records clear and erasure included, and around the cancel; a lock that cannot be taken fails the call), so it never answers ok for a deletion it could not stop, and the security email is told again once the account is gone. Whoever
+holds the member's PDS sign-in can ask too, so the wait, the notice and the cancel are the guard. Changes to the ways to
+confirm run under a per-member advisory lock (`LockNamespace.confirmationMethods`), so a member with none cannot get two
+first methods past the ten-minute sign-in at once.
+
 No step spans the systems, so each step is safe to repeat and an erasure that fails part-way is run again from the
 start. The order keeps that retry open as long as possible: chat, what plugins stored and the application rows first,
 which leave the session and its permission in place; then the AT Protocol grant, whose token set takes every session of
@@ -257,16 +293,25 @@ erasures never crowd out a stopped one. `backend` lists the DIDs and `backend_au
 reads the other's schema. A member who signs up again after a finished erasure has a newer user and is never touched.
 
 Sign-ups abandoned before the terms were accepted (no agreement, created over 30 days ago, no sign-in in that time) are
-queued for the same retry by an hourly sweep (`createSignUpSweep`). Only users created from 2026-12-15 are swept: the
-agreement column came with no backfill, so an older user without one may be a member from before the terms step.
+queued for the same retry by an hourly sweep (`createSignUpSweep`). Each sign-in touches the atproto account's
+`updatedAt`, which outlives the session that sign-out or the session sweep deletes, so it is the last sign-in the sweep
+reads. Only users created from 2026-12-15 are swept: the agreement column came with no backfill, so an older user without
+one may be a member from before the terms step. The sweep queuing a DID already queued changes nothing, so a failing
+erasure keeps its spacing between tries; a member's own deletion restarts it. Agreeing to the terms (`PUT /me/legal`) takes the DID's
+erasure lock, so it never races a retry that rechecks and erases an abandoned sign-up.
 
-Every sign-in deletes the DID's `app.erased_member` and `app.erasure_pending` rows (`atproto-plugin.ts`
-`atprotoCallback`), so people search lists them again; a failure there fails the sign-in. The sign-in and the retry take
-the same per-DID advisory lock, so a sign-in waits for a retry already running and a retry after it finds nothing due. Signing in on a user whose erasure stopped part-way keeps that user and
-cancels the pending erasure: the retry no longer finds it, and the member deletes their account again if they still
-want to. The indexer reads `app.erased_member` too: it stores no record or account row of an erased DID, and drops every record of an
-account whose host reports it deleted. Records an erased member published are not indexed again when they come back
-until they write them again or Tap backfills their repo.
+A sign-in deletes the DID's `app.erased_member` and `app.erasure_pending` rows (`atproto-plugin.ts` `atprotoCallback`)
+only after it has recorded the member's facts, so people search lists them again; a failure there fails the sign-in and
+leaves both rows. A deletion that began under a minute ago may still be running in its request (20 seconds at most), so a
+sign-in on the old user leaves both rows: a member who signs in within that minute of a deletion that then stalls is
+still erased by the retry about 15 minutes later. A sign-up after the old user is gone forgets the erasure at once.
+Storing a grant does not touch either row. A retry holds the account's OAuth sign-in lock, then the per-DID erasure lock;
+a sign-in holds the same sign-in lock from its callback to its session, so the two never interleave. Both locks stay held
+until the retry's work ends, and each erasure step starts only within the erasure's deadline. A lock that goes with its
+connection ends that deadline, so the retry stops before its next step and leaves the user for the next try. The retry rechecks
+under the lock: a user created after the erasure began, or an abandoned sign-up that has since signed in or agreed, means
+the member is back and both rows go; no user at all means the erasure finished and the DID stays in
+`app.erased_member`. A failed try is logged with its step and attempt number.
 
 ## Data export
 

@@ -1,6 +1,6 @@
 // A sign-in or a last-browser sign-out holds its account's OAuth lock from first use to its
 // end, the library's lock calls inside reuse it, and the library's delete of the old set never leaves a gap.
-// The lock and the store are doubles of Postgres here; src/server/sign-in.integration.test.ts covers the real ones.
+// The lock and the store are doubles of Postgres here; src/server/http/sign-in.integration.test.ts covers the real ones.
 import { describe, expect, test } from "bun:test";
 import { createSignInLock, type NamedLock, type TokenSetStore } from "./sign-in-lock.ts";
 
@@ -8,7 +8,7 @@ const DID = `did:plc:${"a".repeat(24)}`;
 const NAME = `@atproto-oauth-client-${DID}`;
 
 /** A store that records every call, and a lock that queues callers and records when it is held. */
-function world(options: { failSet?: boolean } = {}) {
+function world(options: { failSet?: boolean; exclusiveLock?: NamedLock } = {}) {
   const rows = new Map<string, string>([[DID, "old"]]);
   const log: string[] = [];
   const store: TokenSetStore<string> = {
@@ -42,7 +42,8 @@ function world(options: { failSet?: boolean } = {}) {
     );
     return run;
   };
-  return { rows, log, ...createSignInLock({ store, lock }) };
+  const exclusiveLock = options.exclusiveLock;
+  return { rows, log, ...createSignInLock({ store, lock, ...(exclusiveLock === undefined ? {} : { exclusiveLock }) }) };
 }
 
 describe("signInLock", () => {
@@ -135,6 +136,41 @@ describe("signInLock", () => {
     });
     expect(rows.has(DID)).toBe(false);
     expect(log).toEqual(["lock", "get", "del", "unlock"]);
+  });
+
+  test("a_delete_inside_an_exclusive_scope_reaches_the_store_at_once", async () => {
+    const { log, rows, tokenSets, exclusive } = world();
+    await exclusive(DID, async () => {
+      await tokenSets.del(DID);
+      log.push(rows.has(DID) ? "still stored" : "gone");
+    });
+    expect(log).toEqual(["lock", "del", "gone", "unlock"]);
+  });
+
+  test("an_exclusive_scope_holds_the_exclusive_lock", async () => {
+    const used: string[] = [];
+    const exclusiveLock: NamedLock = async (name, fn) => {
+      used.push(name);
+      return await fn();
+    };
+    const { tokenSets, requestLock, exclusive } = world({ exclusiveLock });
+    await exclusive(DID, () => requestLock(NAME, () => tokenSets.get(DID)));
+    expect(used).toEqual([NAME]);
+  });
+
+  test("an_exclusive_scope_hears_when_its_lock_is_lost", async () => {
+    const exclusiveLock: NamedLock = async (_name, fn, onLost) => {
+      const result = fn();
+      onLost?.();
+      return await result;
+    };
+    const { exclusive } = world({ exclusiveLock });
+    let seen = false;
+    await exclusive(DID, async (lost) => {
+      await Promise.resolve();
+      seen = lost.aborted;
+    });
+    expect(seen).toBe(true);
   });
 
   test("a_store_call_that_outlives_its_scope_goes_straight_to_the_store", async () => {

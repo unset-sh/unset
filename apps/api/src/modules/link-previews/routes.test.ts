@@ -1,8 +1,8 @@
 // POST /me/link-previews: a signed-in member's article address, read once by the server for a card.
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
-import { internalApi } from "../../server/internal-api.ts";
-import { testDeps, WEB_ORIGIN } from "../../server/test-deps.ts";
+import { internalApi } from "../../server/http/internal-api.ts";
+import { testDeps, WEB_ORIGIN } from "../../server/http/test-deps.ts";
 import type { LinkPreviewPort } from "./contracts.ts";
 import { cut } from "./index.ts";
 

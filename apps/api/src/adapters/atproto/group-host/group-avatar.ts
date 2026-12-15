@@ -7,7 +7,7 @@ import { stripMetadata } from "@unset-sh/picture-metadata";
 import type { Did } from "../../../domains/identity/index.ts";
 import { isWebpFile } from "../../../domains/image/image.ts";
 import type { ImageConverter } from "../../../domains/image/upload.ts";
-import type { LibraryImagesPort } from "../../../modules/images/contracts.ts";
+import type { LibraryImagesPort } from "../../../modules/image/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
@@ -42,7 +42,7 @@ export function createGroupAvatars(options: GroupAvatarOptions): GroupAvatars {
   const hostFetch = boundAtprotoFetch(options.fetch);
   const call = async (send: Fetch, lxm: string, query: Record<string, string>) => {
     const token = await options.identity.signServiceJwt({ aud: options.did, lxm, ttlS: AUTH_TTL_S });
-    return send(new URL(`/xrpc/${lxm}?${new URLSearchParams(query)}`, options.url), {
+    return send(new URL(`/xrpc/${lxm}?${new URLSearchParams(query).toString()}`, options.url), {
       headers: { authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
     });

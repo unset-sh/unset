@@ -139,13 +139,15 @@ describe("chat origin", () => {
     );
     // prod with this env breaks the backend rule too; only the chat key is asserted here.
     expect(() => loadConfig(schema, { ...env, CHAT_ORIGIN: "http://127.0.0.1:4000" })).toThrow(
-      expect.objectContaining({ problems: expect.arrayContaining([{ key: "CHAT_ORIGIN", reason: "invalid" }]) }),
+      expect.objectContaining({
+        problems: expect.arrayContaining([{ key: "CHAT_ORIGIN", reason: "invalid" }]) as unknown[],
+      }) as Error,
     );
   });
 
   test("never_web's_own_origin", () => {
     expect(() => loadConfig(schema, { ...test_env, CHAT_ORIGIN: "https://unset.test" })).toThrow(
-      expect.objectContaining({ problems: [{ key: "CHAT_ORIGIN", reason: "invalid" }] }),
+      expect.objectContaining({ problems: [{ key: "CHAT_ORIGIN", reason: "same_origin" }] }),
     );
     expect(() => loadConfig(schema, { ...test_env, CHAT_ORIGIN: "https://unset.test:443" })).toThrow(ConfigError);
     expect(loadConfig(schema, { ...test_env, CHAT_ORIGIN: "https://chat.unset.test" }).CHAT_ORIGIN).toBe(

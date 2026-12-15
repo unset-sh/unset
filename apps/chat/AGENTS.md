@@ -26,6 +26,6 @@ Use `svelte-file-editor` for its screens, `web-designer` for their design and ac
 
 ## Completion checks
 
-Build `@unset-sh/ui` first (`bun run --filter @unset-sh/ui build`), then run `bun run check` here (svelte-check,
+Build `@unset-sh/brand` and `@unset-sh/ui` first (`bun run --filter @unset-sh/brand build`, then `bun run --filter @unset-sh/ui build`), then run `bun run check` here (svelte-check,
 boundaries, tests and the build). An axe run of the built page needs a browser and the door; the end-to-end test
 against Synapse checks the flows.
