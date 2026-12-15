@@ -689,9 +689,16 @@ describe("policies and logs", () => {
     let output = "";
     child.stdout?.on("data", (chunk: Buffer) => (output += chunk.toString("utf8")));
     child.stderr?.on("data", (chunk: Buffer) => (output += chunk.toString("utf8")));
-    const code = await new Promise<number | null>((done) => child.once("exit", done));
-    expect(code).toBe(78);
-    expect(output).toContain('"key":"ORIGIN","reason":"missing"');
+    try {
+      const code = await new Promise<number | null>((done) => {
+        child.once("exit", done);
+        setTimeout(() => done(null), 20_000);
+      });
+      expect(code).toBe(78);
+      expect(output).toContain('"key":"ORIGIN","reason":"missing"');
+    } finally {
+      if (child.exitCode === null) child.kill("SIGKILL");
+    }
   }, 30_000);
 
   test("the_process_drains_and_exits_0", async () => {
