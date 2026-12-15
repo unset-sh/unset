@@ -1,7 +1,7 @@
 // Plugins run in the plugin runner, from packages in RustFS read with the API's read-only key; all of it or none. Their
 // stored values sit in the same RustFS behind the API's own key to bucket plugin-data, their events on the queue
 // Valkey, and the runner's calls to Core arrive on their own listener.
-import type { Did } from "../domains/identity/index.ts";
+import { type Did, parseDid } from "../domains/identity/index.ts";
 import { guardedFetch, internalPolicy } from "../adapters/egress/index.ts";
 import { createPluginData, pluginDataPolicy } from "../adapters/plugin-data/index.ts";
 import { createPluginRunner } from "../adapters/plugin-runner/index.ts";
@@ -43,6 +43,7 @@ export async function wirePlugins(
     authorizer,
     pluginProjection,
     publicProfiles,
+    handles,
     tls,
   } = stores;
   const pluginStore =
@@ -99,6 +100,12 @@ export async function wirePlugins(
           // With Valkey, run tokens are shared by every API process whose broker a run's calls may reach.
           ...(queueValkey === undefined ? {} : { runs: createPluginRuns(queueValkey) }),
           onRollbackFailed: () => log.error("plugin.install_rollback_failed"),
+          handleOf: async (author) => {
+            const did = parseDid(author);
+            if (did === null) return null;
+            const verdict = await handles.verifyHandle(did);
+            return verdict.status === "verified" ? verdict.handle : null;
+          },
           core: {
             // The public name, the same any member reads; the broker has already checked the member may read it.
             readProfile: async (_member, did) => {
