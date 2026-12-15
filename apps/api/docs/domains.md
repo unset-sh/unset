@@ -134,11 +134,18 @@ record holds except types, links to records and blobs, CIDs and dates, and the w
 words, with or without `http(s)://`.
 
 - **Known-abuse addresses** (`lists.ts`): an address that matches the list exactly, whatever its scheme (or none), host
-  case, leading `www.` or fragment, keeps the card from being written. The save refuses it as `content_refused` with no
-  field, so the member is not told why, and unset reports the author's account to its moderators. A list may give an
+  case, trailing dots on the host, leading `www.` or fragment, keeps the card from being written. The save refuses it
+  as `content_refused` with no field, so the member is not told why, and unset reports the author's account to its moderators. A list may give an
   address as the SHA-256 of its key (host, path and query), so the file need not hold the address itself.
-- **Known-abuse terms and the classifier**: once a card is saved, a listed term or a classifier label scored at or
-  above the threshold sends it to review in Ozone as unset itself, through the automatic reports of
+- **Known-abuse terms and the classifier**: a term matches as a whole word after terms and text are folded alike:
+  width (NFKC), invisible characters (default-ignorable code points, read both as nothing and as a word break),
+  accents (U+0300 to U+036F; other scripts' marks stay), Cyrillic and Greek letters that look like Latin ones and Latin
+  letters with a stroke (`confusables.ts`, from Unicode's confusables.txt) and case. Folding is one-way, so a Cyrillic
+  or Greek term made only of look-alikes, such as `сор`, folds to Latin (`cop`) and also matches the Latin word, in
+  either case. Stripping that accent block also folds Cyrillic `й` and `ё` and Vietnamese tone marks.
+  Tracking parameters are not removed from addresses: address matching is exact by design. Once a card is saved, a
+  listed term or a classifier label scored at or above the threshold sends it to review in Ozone as unset itself,
+  through the automatic reports of
   `domains/moderation` (marked automated). A list hit reports as child sexual abuse material, a child-safety label as
   child safety, anything else as other. Nothing is removed automatically; moderators decide. A record in a repo is reported by its strong ref. Ozone cannot name a space record, so one in a space is
   reported by its author's account and where it is, without its words.
@@ -256,13 +263,23 @@ its erasure began; a failed try waits an hour, doubling to a day. Once the user 
 erasures never crowd out a stopped one. `backend` lists the DIDs and `backend_auth` finds and deletes the user; neither
 reads the other's schema. A member who signs up again after a finished erasure has a newer user and is never touched.
 
-Every sign-in deletes the DID's `app.erased_member` and `app.erasure_pending` rows (`atproto-plugin.ts`
-`atprotoCallback`), so people search lists them again; a failure there fails the sign-in. The sign-in and the retry take
-the same per-DID advisory lock, so a sign-in waits for a retry already running and a retry after it finds nothing due. Signing in on a user whose erasure stopped part-way keeps that user and
-cancels the pending erasure: the retry no longer finds it, and the member deletes their account again if they still
-want to. The indexer reads `app.erased_member` too: it stores no record or account row of an erased DID, and drops every record of an
-account whose host reports it deleted. Records an erased member published are not indexed again when they come back
-until they write them again or Tap backfills their repo.
+Sign-ups abandoned before the terms were accepted (no agreement, created over 30 days ago, no sign-in in that time) are
+queued for the same retry by an hourly sweep (`createSignUpSweep`). Each sign-in touches the atproto account's
+`updatedAt`, which outlives the session that sign-out or the session sweep deletes, so it is the last sign-in the sweep
+reads. Only users created from 2026-12-15 are swept: the agreement column came with no backfill, so an older user without
+one may be a member from before the terms step. The sweep queuing a DID already queued changes nothing, so a failing
+erasure keeps its spacing between tries; a member's own deletion restarts it.
+
+A sign-in deletes the DID's `app.erased_member` and `app.erasure_pending` rows (`atproto-plugin.ts` `atprotoCallback`)
+only after it has recorded the member's facts, so people search lists them again; a failure there fails the sign-in and
+leaves both rows. A deletion that began under a minute ago may still be running in its request (20 seconds at most), so a
+sign-in on the old user leaves both rows: a member who signs in within that minute of a deletion that then stalls is
+still erased by the retry about 15 minutes later. A sign-up after the old user is gone forgets the erasure at once.
+Storing a grant does not touch either row. A retry holds the account's OAuth sign-in lock, then the per-DID erasure lock;
+a sign-in holds the same sign-in lock from its callback to its session, so the two never interleave. The retry rechecks
+under the lock: a user created after the erasure began, or an abandoned sign-up that has since signed in or agreed, means
+the member is back and both rows go; no user at all means the erasure finished and the DID stays in
+`app.erased_member`. A failed try is logged with its step and attempt number.
 
 ## Data export
 
@@ -278,3 +295,33 @@ many rooms they are in; their messages are encrypted on their devices and are on
 (`domains/account/held.ts`) whose unset rows must quote the privacy notice's "How long we keep it" (`held.test.ts`).
 Secrets stay out: session tokens, the authenticator secret and backup codes, sealed grants and keys, the chat key copy.
 So do sealed picture-safety evidence and the public records in the member's repo, which their PDS's own copy holds.
+
+## Data list
+
+Every store that holds something about a member, and what happens to it. Retention matches the privacy notice's "How
+long we keep it" (`apps/web/src/lib/legal/privacy.md`). The backup column is set by the backups work (P05).
+
+| Store                                                                       | Export (`GET /me/export`)                                        | Erase (account deletion)                                               | Expiry                                                                                                            | Backup        |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------- |
+| `auth.user`, `account`, `passkey`, `twoFactor`                              | Account, agreements, security email, passkeys (secrets left out) | User deleted; foreign keys cascade                                     | Abandoned sign-up (no terms, no sign-in for 30 days, created from 2026-12-15) queued hourly for the erasure retry | Set by P05    |
+| `auth.session`                                                              | Sign-ins and their addresses                                     | Cascaded with the user                                                 | Until sign-out or 7 days without use; address 30 days at most                                                     | Set by P05    |
+| `auth.oauthConsent`, `oauthAccessToken`, `oauthRefreshToken`, `oauthClient` | Agent consents (tokens left out)                                 | Cascaded with the user                                                 | Tokens expire; consents until revoked                                                                             | Set by P05    |
+| `auth.verification`                                                         | Not exported (codes and step-ups)                                | Member's keys deleted (`forgetVerifications`)                          | Email codes 10 minutes; others by their `expiresAt`                                                               | Set by P05    |
+| `app.oauth_session`                                                         | Not exported (sealed grant)                                      | Grant ended                                                            | Ends with the last session                                                                                        | Set by P05    |
+| `app.notification*`                                                         | Notifications                                                    | Deleted, and others' follow and friend notifications naming the member | 30 days                                                                                                           | Set by P05    |
+| `app.discoverability`                                                       | Search and AI choices                                            | Deleted                                                                | Until turned off                                                                                                  | Set by P05    |
+| `app.member_trust`                                                          | New member limits                                                | Deleted                                                                | Until deletion                                                                                                    | Set by P05    |
+| `app.chat_account`                                                          | Chat                                                             | Deleted after the chat server is erased                                | Until deletion                                                                                                    | Set by P05    |
+| `app.group_grant`                                                           | Communities                                                      | Revoked at each host, then deleted                                     | Until deletion                                                                                                    | Set by P05    |
+| `app.plugin_installation` and plugin data                                   | Plugins                                                          | Deleted (`forgetPlugins`)                                              | Until the plugin is removed                                                                                       | Set by P05    |
+| `app.graph_due`, `appview.page_change`                                      | Not exported (work queues)                                       | Deleted                                                                | Cleared when the work runs                                                                                        | Set by P05    |
+| `app.erasure_pending`                                                       | Not exported                                                     | Written: the DID, until the retry confirms the erasure finished        | Deleted when the erasure is done or at the next sign-in                                                           | Set by P05    |
+| `app.erased_member`                                                         | Not exported                                                     | Written: the DID alone                                                 | Deleted at the next sign-in                                                                                       | Set by P05    |
+| `appview.record`, `appview.account`                                         | Not exported (the PDS holds the records)                         | Deleted; the indexer skips the DID                                     | Deleted with the account at its host                                                                              | Set by P05    |
+| `door.*` (chat door)                                                        | Not exported                                                     | `eraseAtDoor`                                                          | Until deletion                                                                                                    | Set by P05    |
+| Synapse and its media in RustFS                                             | Devices and joined rooms; messages listed as held, encrypted     | Key backups deleted, user deactivated with erase, uploads deleted      | Chat sessions 24 hours; history until deleted                                                                     | Set by P05    |
+| OpenFGA facts                                                               | Not exported (derived)                                           | `forgetMember`                                                         | Until deletion                                                                                                    | Set by P05    |
+| Valkey (rate limits, daily counts, picture drafts, plugin queue)            | Not exported                                                     | Expire on their own                                                    | A day, two days or less                                                                                           | Not backed up |
+| Member's PDS (repo and spaces)                                              | Their own space records; the repo is the PDS's own copy          | Not deleted: the member's                                              | Theirs to keep                                                                                                    | Theirs        |
+| `evidence.package`                                                          | Not exported (sealed, by decision)                               | Outside deletion, by decision                                          | 21 days after police notification, or on dismissal; a warning after 7 days unreviewed                             | Set by P05    |
+| Container logs (journald)                                                   | Not exported (no IP or account identifier)                       | Not applicable                                                         | 30 days (`MaxRetentionSec`)                                                                                       | Not backed up |

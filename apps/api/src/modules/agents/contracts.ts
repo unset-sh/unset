@@ -31,6 +31,15 @@ export type AgentRequest = {
   readonly returnTo: string;
 };
 
+/** An agent connection: a client the member allowed, and when it last got a token. */
+export type ConnectedAgent = {
+  readonly clientId: string;
+  readonly name?: string;
+  readonly scopes: readonly ConsentScope[];
+  readonly connectedAt: string;
+  readonly lastUsedAt?: string;
+};
+
 export type AgentsPort = {
   /** Answers one of the authorization server's public paths (modules/agents/index.ts) as web's origin would. */
   oauth(request: Request): Promise<Response>;
@@ -47,4 +56,10 @@ export type AgentsPort = {
     oauthQuery: string,
     accept: boolean,
   ): Promise<{ ok: true; url: string } | { ok: false; reason: "invalid_request" }>;
+  /** The caller's agent connections, newest first. */
+  list(
+    headers: Headers,
+  ): Promise<{ ok: true; agents: readonly ConnectedAgent[] } | { ok: false; reason: "no_session" }>;
+  /** Removes the caller's consent and every token of one client at once; another member's client is `not_found`. */
+  disconnect(headers: Headers, clientId: string): Promise<"ok" | "not_found" | "no_session">;
 };

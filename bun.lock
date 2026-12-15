@@ -121,8 +121,10 @@
         "sharp": "0.35.5",
       },
       "devDependencies": {
+        "@swc/core": "catalog:",
         "@types/bun": "catalog:",
         "@unset-sh/picture-metadata": "workspace:*",
+        "dependency-cruiser": "catalog:",
         "typescript": "catalog:ts7",
       },
     },
@@ -133,7 +135,9 @@
         "@unset-sh/server-kit": "workspace:*",
       },
       "devDependencies": {
+        "@swc/core": "catalog:",
         "@types/bun": "catalog:",
+        "dependency-cruiser": "catalog:",
         "typescript": "catalog:ts7",
       },
     },
@@ -146,7 +150,9 @@
         "@unset-sh/server-kit": "workspace:*",
       },
       "devDependencies": {
+        "@swc/core": "catalog:",
         "@types/bun": "catalog:",
+        "dependency-cruiser": "catalog:",
         "typescript": "catalog:ts7",
       },
     },
@@ -154,9 +160,11 @@
       "name": "@unset-sh/plugin-hello",
       "version": "2.2.0",
       "devDependencies": {
+        "@swc/core": "catalog:",
         "@types/bun": "catalog:",
         "@unset-sh/plugin-contract": "workspace:*",
         "@unset-sh/plugin-sdk": "workspace:*",
+        "dependency-cruiser": "catalog:",
         "typescript": "catalog:ts7",
       },
     },
@@ -170,7 +178,9 @@
         "workerd": "1.20261202.1",
       },
       "devDependencies": {
+        "@swc/core": "catalog:",
         "@types/bun": "catalog:",
+        "dependency-cruiser": "catalog:",
         "typescript": "catalog:ts7",
       },
     },
