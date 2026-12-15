@@ -54,11 +54,14 @@ export async function readCapped(message: Message, maxBytes: number, signal?: Ab
   if (body === null) return new Uint8Array(0);
   const declared = declaredLength(message.headers);
   if (declared !== undefined && declared > maxBytes) {
+    // A body being refused is cancelled; a cancel that fails changes nothing.
+    // ast-grep-ignore: no-silent-catch
     await body.cancel().catch(() => undefined);
     throw new BodyTooLargeError(maxBytes);
   }
   const reader = body.getReader();
   const onAbort = () => {
+    // ast-grep-ignore: no-silent-catch
     reader.cancel().catch(() => undefined);
   };
   signal?.addEventListener("abort", onAbort, { once: true });
@@ -73,6 +76,7 @@ export async function readCapped(message: Message, maxBytes: number, signal?: Ab
       chunks.push(value);
     }
   } catch (error) {
+    // ast-grep-ignore: no-silent-catch
     await reader.cancel().catch(() => undefined);
     throw error;
   } finally {
