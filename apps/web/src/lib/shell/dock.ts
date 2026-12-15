@@ -1,4 +1,4 @@
-// The shell's half of the chat box (the box's half is apps/chat src/core/dock.ts). The chat icon and a profile's Message
+// The shell's half of the chat box (the box's half is apps/chat src/domain/dock.ts). The chat icon and a profile's Message
 // link open the chat page from unset.cc in a frame (`CHAT_ORIGIN/?dock`); without script they are plain links. The shell
 // takes a message only from that frame's window and CHAT_ORIGIN, and posts only to CHAT_ORIGIN. The sign-in ticket never
 // passes through here. The messages are listed in apps/web/docs/site/running.md.

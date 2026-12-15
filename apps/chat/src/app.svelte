@@ -9,11 +9,11 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { type Box, bootDock, bootTab } from "./boot.ts";
-  import type { ChatState, UnlockOutcome } from "./core/chat.ts";
-  import type { AddOutcome } from "./core/passkey-unlock.ts";
-  import { historyFile, unreadChats } from "./core/conversations.ts";
-  import { type DockLayout, webOriginOf } from "./core/dock.ts";
-  import { setupReturn, wantsStep } from "./core/sign-in.ts";
+  import type { ChatState, UnlockOutcome } from "./domain/chat.ts";
+  import type { AddOutcome } from "./domain/passkey-unlock.ts";
+  import { historyFile, unreadChats } from "./domain/conversations.ts";
+  import { type DockLayout, webOriginOf } from "./domain/dock.ts";
+  import { setupReturn, wantsStep } from "./domain/sign-in.ts";
   import Conversations from "#lib/components/chat/conversations.svelte";
   import DockMenu from "#lib/components/chat/dock-menu.svelte";
   import DockWindow from "#lib/components/chat/dock-window.svelte";

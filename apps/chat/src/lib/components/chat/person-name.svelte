@@ -5,7 +5,7 @@
 <script lang="ts">
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
-  import type { Partner } from "../../../core/conversations.ts";
+  import type { Partner } from "../../../domain/conversations.ts";
 
   let { names, chatId }: { names: (chatId: string) => Promise<Partner | null>; chatId: string } = $props();
 </script>

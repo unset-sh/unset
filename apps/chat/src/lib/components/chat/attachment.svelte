@@ -5,7 +5,7 @@
     type Conversations,
     INLINE_TYPES,
     sizeLabel,
-  } from "../../../core/conversations.ts";
+  } from "../../../domain/conversations.ts";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
 

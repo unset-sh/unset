@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import type { CryptoApi } from "matrix-js-sdk/lib/crypto-api/index.js";
 import { ClientEvent, EventStatus, type MatrixClient, MatrixEvent } from "matrix-js-sdk/lib/matrix.js";
-import { type ConversationId, type ConversationView, INTRO_MAX, MESSAGE_MAX } from "../core/conversations.ts";
+import { type ConversationId, type ConversationView, INTRO_MAX, MESSAGE_MAX } from "../domain/conversations.ts";
 import { createConversations, directRooms, toMessages, withDirect } from "./conversations.ts";
 
 const ME = "@aaaaaaaaaaaaaaaaaaaaaaaa:unset.cc";

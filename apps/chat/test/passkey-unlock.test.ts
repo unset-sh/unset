@@ -1,4 +1,4 @@
-// The passkey unlock end to end, headless: the real door (apps/chat-door createDoor on Postgres), the page's core/ and
+// The passkey unlock end to end, headless: the real door (apps/chat-door createDoor on Postgres), the page's domain/ and
 // matrix/ on real Rust crypto, against Synapse from the root compose.yaml's `chat` profile. Stand-ins: a software passkey
 // with a PRF (apps/chat-door test/authenticator.ts) for navigator.credentials, and an API that signs tickets with the
 // local-only key, with gate `door` once the member has a chat passkey.
@@ -16,7 +16,7 @@ import { createDoor, createLogger, STATE_COOKIE } from "../../chat-door/src/rout
 import { createStore } from "../../chat-door/src/store.ts";
 import { createSignIn } from "../../chat-door/src/upstream.ts";
 import { DOOR_KEY, newLocalpart, signInTicket } from "../../chat-server-policy/test/ticket.ts";
-import type { ChatState } from "../src/core/chat.ts";
+import type { ChatState } from "../src/domain/chat.ts";
 import {
   claimSetup,
   type Fetch,
@@ -25,7 +25,7 @@ import {
   redeem,
   releaseSetup,
   signInPasskeys,
-} from "../src/core/door.ts";
+} from "../src/domain/door.ts";
 import {
   type AddOutcome,
   addPasskey,
@@ -36,7 +36,7 @@ import {
   toBase64url,
   unlockWith,
   unwrapKey,
-} from "../src/core/passkey-unlock.ts";
+} from "../src/domain/passkey-unlock.ts";
 import { type Chat, chatClient, openChat } from "../src/matrix/client.ts";
 import { refusedCalls, watchMatrix } from "./matrix-calls.ts";
 

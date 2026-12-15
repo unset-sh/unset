@@ -22,7 +22,7 @@ const PLACEHOLDER =
   '<!doctype html><html lang="en"><meta charset="utf-8"><title>unset.cc chat</title>' +
   "<p>The chat page is not built: run the apps/chat build.</p></html>";
 
-/** Where the page's document takes unset.sh's origin, the one window the chat box talks to (apps/chat core/dock.ts). */
+/** Where the page's document takes unset.sh's origin, the one window the chat box talks to (apps/chat domain/dock.ts). */
 const WEB_ORIGIN_SLOT = "__WEB_ORIGIN__";
 
 /** `dir` as Vite writes it: index.html and a flat assets/ folder. Throws on any other file. */

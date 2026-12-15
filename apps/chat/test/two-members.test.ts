@@ -15,14 +15,14 @@ import {
   resetAuth,
   signIn as ticketSignIn,
 } from "../../chat-server-policy/test/ticket.ts";
-import type { ChatSession, ChatState } from "../src/core/chat.ts";
+import type { ChatSession, ChatState } from "../src/domain/chat.ts";
 import {
   type ChatReport,
   type ConversationId,
   type Conversations,
   type ConversationView,
   INTRO_MAX,
-} from "../src/core/conversations.ts";
+} from "../src/domain/conversations.ts";
 import type { CryptoCallbacks } from "matrix-js-sdk/lib/crypto-api/index.js";
 import { EventStatus, Method } from "matrix-js-sdk/lib/matrix.js";
 import { type Chat, chatClient, openChat } from "../src/matrix/client.ts";

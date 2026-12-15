@@ -15,9 +15,9 @@ import {
 } from "matrix-js-sdk/lib/matrix.js";
 import { RustBackupManager } from "matrix-js-sdk/lib/rust-crypto/backup.js";
 import { VerificationMethod } from "matrix-js-sdk/lib/types.js";
-import type { ChatSession, ChatState, ErrorCode, OldPasskeyOutcome, UnlockOutcome } from "../core/chat.ts";
-import type { Partner, SafetyDoor } from "../core/conversations.ts";
-import type { ClaimOutcome, PushTarget, SpaceCopyStatus } from "../core/door.ts";
+import type { ChatSession, ChatState, ErrorCode, OldPasskeyOutcome, UnlockOutcome } from "../domain/chat.ts";
+import type { Partner, SafetyDoor } from "../domain/conversations.ts";
+import type { ClaimOutcome, PushTarget, SpaceCopyStatus } from "../domain/door.ts";
 import { createConversations } from "./conversations.ts";
 import {
   createKeyHolder,

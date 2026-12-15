@@ -19,9 +19,9 @@
     INTRO_MAX,
     type Partner,
     type Safety,
-  } from "../../../core/conversations.ts";
-  import type { DockLayout, DockWindow as WindowState } from "../../../core/dock.ts";
-  import { isFriend } from "../../../core/door.ts";
+  } from "../../../domain/conversations.ts";
+  import type { DockLayout, DockWindow as WindowState } from "../../../domain/dock.ts";
+  import { isFriend } from "../../../domain/door.ts";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";

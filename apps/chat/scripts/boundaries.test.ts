@@ -21,10 +21,10 @@ test("the fixture breaks each rule and the allowed import breaks none", async ()
   const found = new Map<string, string[]>();
   for (const v of (output as ICruiseResult).summary.violations)
     found.set(v.from, [...(found.get(v.from) ?? []), v.rule.name]);
-  expect(found.get("src/core/helper.ts")?.sort()).toEqual([
-    "core-framework-free",
-    "core-framework-free",
-    "core-framework-free",
+  expect(found.get("src/domain/helper.ts")?.sort()).toEqual([
+    "domain-framework-free",
+    "domain-framework-free",
+    "domain-framework-free",
     "matrix-sdk-only-in-matrix",
   ]);
   expect(found.get("src/matrix/client.ts")).toBeUndefined();

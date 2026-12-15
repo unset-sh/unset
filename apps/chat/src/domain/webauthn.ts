@@ -1,4 +1,4 @@
-// The page's passkeys through the browser's WebAuthn, as core/passkey-unlock.ts asks for them: user verification required,
+// The page's passkeys through the browser's WebAuthn, as domain/passkey-unlock.ts asks for them: user verification required,
 // rpId this origin's host, and the `prf` extension with the fixed salt. The answer sent to the door is built field by
 // field so its extension results stay empty and the PRF output is returned apart. The box needs the shell's `allow`;
 // Safari refuses `create` in a cross-origin frame, so there the box offers a tab instead.

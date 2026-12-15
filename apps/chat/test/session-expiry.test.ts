@@ -5,8 +5,8 @@
 // hands the second openChat the same client with its new token.
 import { afterAll, expect, test } from "bun:test";
 import { newDeviceId, newLocalpart, signIn as ticketSignIn } from "../../chat-server-policy/test/ticket.ts";
-import type { ChatSession, ChatState } from "../src/core/chat.ts";
-import type { ConversationId, Conversations, ConversationView } from "../src/core/conversations.ts";
+import type { ChatSession, ChatState } from "../src/domain/chat.ts";
+import type { ConversationId, Conversations, ConversationView } from "../src/domain/conversations.ts";
 import { type Chat, chatClient, openChat } from "../src/matrix/client.ts";
 import { refusedCalls, watchMatrix } from "./matrix-calls.ts";
 
