@@ -28,8 +28,9 @@ type Tab = CommunityTab["tab"];
 
 /**
  * Who reads a tab and who writes it as the group: anyone on Public, else the tab's role and every role above it
- * (domains/communities/tabs.ts), and the editor role writes the page, its cards and their pictures, and on Public the join
- * form. The permission names the group itself; the host checks the editor holds what it gives (group_spaces.rs `escalates`).
+ * (domains/communities/tabs.ts). The editor role writes the page, its cards and their pictures, and on Public the
+ * join form. The permission names the group itself; the host checks the editor holds what it gives
+ * (group_spaces.rs `escalates`).
  */
 export const tabPolicy = (group: Did, tab: Tab) => {
   const collections = [

@@ -116,6 +116,17 @@ test("an admin reads the Admins tab as a member; a plain member's ?tab=admins fa
   expect(accounts.communityTab).toHaveBeenCalledWith(GROUP.did, { tab: "public" }, expect.anything());
 });
 
+test("?tab=admins falls back to Public when where the member stands could not be read", async () => {
+  accounts.communityStanding.mockResolvedValue({ ok: false, code: "service.unavailable" });
+  expect(await visit("riders.c.unset.test", MEMBER, "?tab=admins")).toMatchObject({ tab: "public" });
+  expect(accounts.communityTab).toHaveBeenCalledWith(GROUP.did, { tab: "public" }, expect.anything());
+  expect(accounts.communityTab).not.toHaveBeenCalledWith(
+    GROUP.did,
+    expect.objectContaining({ tab: "admins" }),
+    expect.anything(),
+  );
+});
+
 test("a tab the host can't read shows a problem, not an error page", async () => {
   accounts.communityTab.mockResolvedValue({ ok: false, code: "community.unreachable" });
   expect(await visit("riders.c.unset.test")).toMatchObject({ cards: null, signInAgain: false });
