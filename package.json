@@ -34,7 +34,8 @@
     "boundaries": "bun --bun depcruise packages scripts apps/chat-server-policy/test --config .dependency-cruiser.cjs",
     "lint": "bun --bun eslint . --max-warnings 0",
     "unused": "bun --bun knip",
-    "mutation": "stryker run scripts/scan/stryker.config.json"
+    "mutation": "stryker run scripts/scan/stryker.config.json",
+    "mutation:api": "stryker run scripts/scan/stryker.api.config.json"
   },
   "overrides": {
     "cross-spawn": "7.1.2",
