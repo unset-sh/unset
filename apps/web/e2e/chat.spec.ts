@@ -259,6 +259,13 @@ async function choosePrivacy(member: Member, level: string) {
   await expect(member.page.getByLabel(level)).toBeChecked();
 }
 
+/** `member` follows `other` from their profile: a new member may start a conversation only with someone who follows them. */
+async function follow(member: Member, other: Member) {
+  await member.page.goto(`${WEB}/@${other.handle}`);
+  await member.page.getByRole("button", { name: /^Follow / }).click();
+  await expect(member.page.getByRole("button", { name: /^Following / })).toBeVisible();
+}
+
 /** Presses Message on the open profile; the box opens that chat's window, signing in first on a fresh page. */
 async function openChatWith(member: Member) {
   const before = await signCount(member);
@@ -274,6 +281,7 @@ test("3. A messages B from B's profile; B accepts; they talk; the badge on unset
   a.context.on("response", (r) => {
     if (r.request().method() === "PUT" && r.url().includes("/room_keys/keys") && r.ok()) backedUp.push(r.url());
   });
+  await follow(b, a);
   // B has never saved a profile or chosen who sees their page: the page and its Message button are there anyway.
   await a.page.goto(`${WEB}/@${b.handle}`);
   await openChatWith(a);
@@ -664,6 +672,7 @@ test("6. Logging out of unset.sh with the box open ends the chat device", async 
 test("9. A member whose page is only theirs, who never opened chat, can be sent a request", async ({ browser }) => {
   await openBrowser(browser, c);
   await signIn(c);
+  await follow(c, b);
   await choosePrivacy(c, "Only me");
   await forgetBrowser(b);
   await signIn(b);
