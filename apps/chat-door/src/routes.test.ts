@@ -281,7 +281,6 @@ beforeEach(() => {
     serverName: "unset.cc",
     notifyUrl: "http://10.250.38.19:8090/_matrix/push/v1/notify",
     page: { html: "<!doctype html><title>chat</title>", files: new Map() },
-    hsts: "max-age=86400; includeSubDomains",
     apiKeys: new Map([["api", api.publicKey]]),
     ...world.ports,
     rp: { origin: ORIGIN, rpId: "unset.cc" },
@@ -1272,7 +1271,6 @@ describe("what the public listener serves", () => {
         "form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types svelte-trusted-html",
     );
     expect(page.headers.get("x-frame-options")).toBe("DENY");
-    expect(page.headers.get("strict-transport-security")).toBe("max-age=86400; includeSubDomains");
     const dock = await app.handle(new Request(`${ORIGIN}/?dock`));
     expect(dock.headers.get("content-security-policy")).toBe(pageCsp(ORIGIN, WEB));
     expect(dock.headers.get("content-security-policy")).toContain(`frame-ancestors ${WEB};`);

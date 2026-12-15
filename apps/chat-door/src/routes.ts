@@ -114,8 +114,6 @@ export type DoorDeps = {
   /** Where the page's pusher sends counts: the internal count listener, the one address Synapse may push to. */
   readonly notifyUrl: string;
   readonly page: ChatPage;
-  /** The Strict-Transport-Security value, from server-kit's hstsHeader. */
-  readonly hsts: string;
   /** The API's ticket key, as kid `api`. */
   readonly apiKeys: KeyMap;
   readonly browsers: Browsers;
@@ -145,6 +143,7 @@ const SECURITY = {
   "cross-origin-opener-policy": "same-origin",
   "cross-origin-resource-policy": "same-origin",
   "referrer-policy": "no-referrer",
+  "strict-transport-security": "max-age=63072000; includeSubDomains",
   "x-content-type-options": "nosniff",
   "x-frame-options": "DENY",
 } as const;
@@ -296,7 +295,7 @@ export function createDoor(deps: DoorDeps) {
   return (
     new Elysia({ name: "chat-door" })
       .onRequest(async ({ request, set, status }) => {
-        Object.assign(set.headers, SECURITY, { "strict-transport-security": deps.hsts });
+        Object.assign(set.headers, SECURITY);
         if (request.method === "GET" || request.method === "HEAD") return;
         // A body is read before any route's checks, so its size is held to the route's before then. Over HTTP/1.1 a
         // body is framed by its length or by chunks, and only a declared length can be held to a cap.

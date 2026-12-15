@@ -324,10 +324,11 @@ image digests Coolify held until then, as the `ref` and seven digest inputs of `
 the previous deploy failed, those may not be what was running. After Coolify finishes, it waits up to three minutes for
 `/health` to answer `ok`, for the web build just deployed, and for `oauth-client-metadata.json` to name itself as
 `client_id` (web reaching the API), and fails if any does not. Then it checks the edge
-([staging-edge-check.sh](../../../.github/scripts/staging-edge-check.sh)): staging.unset.sh and staging.unset.cc send
-exactly `max-age=86400; includeSubDomains`, the PDS a one-day HSTS, none of them `preload`, and robots.txt refuses
-every crawler. Web and the chat door build their header from `HSTS_MAX_AGE_S`, `HSTS_INCLUDE_SUBDOMAINS` and
-`HSTS_PRELOAD` (server-kit's `hstsHeader`); staging keeps the defaults, and Traefik's `pds-headers` and
+([staging-edge-check.sh](../../../.github/scripts/staging-edge-check.sh)): staging.unset.sh sends exactly
+`max-age=86400; includeSubDomains`, the PDS a one-day HSTS, staging.unset.cc any max-age, none of them `preload`, and
+robots.txt refuses every crawler. Web builds its header from `HSTS_MAX_AGE_S`, `HSTS_INCLUDE_SUBDOMAINS` and
+`HSTS_PRELOAD` (server-kit's `hstsHeader`); the chat door moves to them on the `chat` branch, and the check then
+expects the one-day value on staging.unset.cc too. Staging keeps the defaults, and Traefik's `pds-headers` and
 `ozone-headers` match them. Production sets `63072000`, `true`, `true` there and `stsPreload: true` in Traefik, and
 its domains go on the HSTS preload list only at launch, once every name under them serves HTTPS. The plugin runner and group host stay pinned in `compose.yaml`. Native Coolify
 does not require a GitHub deployment API token. This setup targets Coolify 4.7.10; successful configuration

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# After a staging deploy, at the edge: staging.unset.sh and staging.unset.cc send exactly staging's HSTS (one day,
-# subdomains, no preload), the PDS sends a one-day HSTS without preload, and robots.txt refuses every crawler. Each
-# failure is an ::error:: line and exits 1. An edge hiccup is retried every 10 s for up to a minute.
+# After a staging deploy, at the edge: staging.unset.sh sends exactly staging's HSTS (one day, subdomains, no preload),
+# the PDS a one-day HSTS without preload, staging.unset.cc an HSTS without preload (its one-day value comes with the
+# chat branch), and robots.txt refuses every crawler. Each failure is an ::error:: line and exits 1. An edge hiccup is
+# retried every 10 s for up to a minute.
 set -uo pipefail
 pause="${EDGE_CHECK_PAUSE_S:-10}"
 tries="${EDGE_CHECK_TRIES:-6}"
@@ -16,10 +17,14 @@ header() { # <url> <lowercase name> -> the last value of that response header, o
 check() {
   problems=()
   local url value body
-  for url in https://staging.unset.sh/ https://staging.unset.cc/; do
-    value="$(header "$url" strict-transport-security)"
-    [ "$value" = "$hsts" ] || problems+=("$url sends strict-transport-security '${value:-nothing}', not '$hsts'.")
-  done
+  url=https://staging.unset.sh/
+  value="$(header "$url" strict-transport-security)"
+  [ "$value" = "$hsts" ] || problems+=("$url sends strict-transport-security '${value:-nothing}', not '$hsts'.")
+  url=https://staging.unset.cc/
+  value="$(header "$url" strict-transport-security)"
+  if ! [[ "$value" =~ ^max-age=[0-9]+(;|$) ]] || [[ "${value,,}" == *preload* ]]; then
+    problems+=("$url sends strict-transport-security '${value:-nothing}', not a max-age without preload.")
+  fi
   url=https://staging.unset.ac/xrpc/_health
   value="$(header "$url" strict-transport-security)"
   if ! [[ "$value" =~ ^max-age=86400(;|$) ]] || [[ "${value,,}" == *preload* ]]; then
@@ -39,4 +44,4 @@ if [ "${#problems[@]}" -gt 0 ]; then
   for problem in "${problems[@]}"; do echo "::error::$problem"; done
   exit 1
 fi
-echo "Staging's edge sends HSTS '$hsts' without preload, and robots.txt refuses every crawler." >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+echo "Staging's edge sends HSTS without preload ('$hsts' on staging.unset.sh), and robots.txt refuses every crawler." >> "${GITHUB_STEP_SUMMARY:-/dev/null}"

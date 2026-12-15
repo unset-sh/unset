@@ -80,7 +80,6 @@ const door = createDoor({
   serverName: SERVER,
   notifyUrl: "http://10.250.38.19:8090/_matrix/push/v1/notify",
   page: { html: "", files: new Map() },
-  hsts: "max-age=86400; includeSubDomains",
   apiKeys: new Map([
     ["api", await crypto.subtle.importKey("raw", Buffer.from(API_PUBLIC, "base64url"), "Ed25519", false, ["verify"])],
   ]),

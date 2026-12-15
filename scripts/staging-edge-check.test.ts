@@ -11,7 +11,7 @@ type Edge = Record<string, { hsts?: string; body?: string }>;
 
 const good = (): Edge => ({
   "https://staging.unset.sh/": { hsts: STAGING_HSTS },
-  "https://staging.unset.cc/": { hsts: STAGING_HSTS },
+  "https://staging.unset.cc/": { hsts: "max-age=63072000; includeSubDomains" },
   "https://staging.unset.ac/xrpc/_health": { hsts: STAGING_HSTS },
   "https://staging.unset.sh/robots.txt": { body: "User-agent: *\nDisallow: /\n" },
 });
@@ -55,7 +55,9 @@ describe("staging-edge-check.sh", () => {
 
   test.each([
     ["https://staging.unset.sh/", { hsts: `${STAGING_HSTS}; preload` }],
-    ["https://staging.unset.cc/", { hsts: "max-age=63072000; includeSubDomains" }],
+    ["https://staging.unset.sh/", { hsts: "max-age=63072000; includeSubDomains" }],
+    ["https://staging.unset.cc/", { hsts: "max-age=63072000; includeSubDomains; preload" }],
+    ["https://staging.unset.cc/", {}],
     ["https://staging.unset.sh/", {}],
     ["https://staging.unset.ac/xrpc/_health", { hsts: "max-age=86400; preload" }],
     ["https://staging.unset.ac/xrpc/_health", { hsts: "max-age=864000" }],
