@@ -3,6 +3,16 @@
 `bun run test` at the repository root runs every test suite. Plain `bun test` runs only the Bun suites and stops with
 an error for any test whose service is not running. `bun run check` calls `bun run test --strict`.
 
+## Where a test lives
+
+- `*.test.ts` sits beside the code it tests; the API's route tests sit in the route's module, `modules/<area>/index.test.ts`.
+- `*.integration.test.ts` marks a test that needs a service (see the table below).
+- `test/` holds only suites that cross services, such as Chat's against Synapse.
+- `apps/web/e2e` holds the browser tests.
+
+Test support that several files share lives in a folder beside the code: the API's fakes are in
+`apps/api/src/server/http/test-deps/`, and Rendering's test pictures in `packages/rendering/src/test-pictures.ts`.
+
 `bun run test` runs, in order:
 
 1. `bun test` across every workspace and the root `scripts/`.

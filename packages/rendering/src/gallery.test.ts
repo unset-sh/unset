@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import { avatarCases, cases } from "../gallery/cases.ts";
-import { type AvatarResult, type RenderResult, renderAvatar, renderPreview } from "../src/index.ts";
+import { type AvatarResult, type RenderResult, renderAvatar, renderPreview } from "./index.ts";
 
 const expected = new URL("../gallery/expected/", import.meta.url);
 const out = new URL("../gallery/out/", import.meta.url);

@@ -7,7 +7,7 @@ import { MAX_PREFERENCES_BODY_BYTES } from "../../modules/preferences/model.ts";
 import { MAX_UPLOAD_BYTES } from "../../modules/image/model.ts";
 import { API_IDLE_TIMEOUT_S, MAX_REQUEST_BODY_BYTES, apiListen, createServer } from "./serve.ts";
 import { PLUGIN_RUN_TIMEOUT_MS, RUN_GRACE_MS } from "../../domains/plugins/index.ts";
-import { testDeps, WEB_ORIGIN } from "./test-deps.ts";
+import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
 
 function capture() {
   const lines: string[] = [];
@@ -152,7 +152,7 @@ test("an oversized body is a problem document", async () => {
 test("termination drains housekeeping and exits 0", async () => {
   const code = `
     import { serve } from ${JSON.stringify(new URL("./serve.ts", import.meta.url).href)};
-    import { testDeps, WEB_ORIGIN } from ${JSON.stringify(new URL("./test-deps.ts", import.meta.url).href)};
+    import { testDeps, WEB_ORIGIN } from ${JSON.stringify(new URL("./test-deps/index.ts", import.meta.url).href)};
     import { createLogger } from ${JSON.stringify(new URL("../../shared/log/index.ts", import.meta.url).href)};
     const log = createLogger({service:"test",commit:"a".repeat(40),env:"test",write:()=>{}});
     serve(testDeps(), log, {api:0,probe:0}, undefined, async () => {

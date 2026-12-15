@@ -1,7 +1,7 @@
 // GET and PATCH /me/notification-settings: the caller's own senders, built from what can notify them.
 import { describe, expect, test } from "bun:test";
 import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps, WEB_ORIGIN } from "../../server/http/test-deps.ts";
+import { testDeps, WEB_ORIGIN } from "../../server/http/test-deps/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { createNotificationSettings, type SettingsStore } from "../../domains/notifications/settings.ts";
 import { createNotificationSettingsService, type MemberCommunity, type NotifyingPlugin } from "./service.ts";

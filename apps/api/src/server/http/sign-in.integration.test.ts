@@ -41,7 +41,7 @@ import { createSessionEnds, endingChatDevices } from "../../domains/chat/session
 import { sessionRef } from "../../domains/chat/ticket.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { createServer } from "./serve.ts";
-import { testDeps, WEB_ORIGIN } from "./test-deps.ts";
+import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
 
 const DID_A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const DID_B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;

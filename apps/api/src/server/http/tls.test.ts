@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { testPki } from "@unset-sh/server-kit/test-pki";
 import { createLogger } from "../../shared/log/index.ts";
 import { createServer, serverTls } from "./serve.ts";
-import { testDeps } from "./test-deps.ts";
+import { testDeps } from "./test-deps/index.ts";
 
 const { pem, ca, leaf, remove } = testPki("backend-tls-");
 

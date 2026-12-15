@@ -9,7 +9,7 @@ import { createChatAccountMaker, newLocalpart } from "../../domains/chat/account
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { createChat } from "../../modules/chat/service.ts";
 import { internalApi } from "./internal-api.ts";
-import { testDeps } from "./test-deps.ts";
+import { testDeps } from "./test-deps/index.ts";
 
 const did = (letter: string) => parseDid(`did:plc:${letter.repeat(24)}`) as Did;
 const CALLER = did("a");

@@ -50,8 +50,6 @@
       "ignoreDependencies": ["@swc/core"],
       "entry": [
         "src/**/*.test.ts",
-        // Built into the test plugins' images (runner.integration.test.ts) and run there, not imported.
-        "src/adapters/plugin-runner/plugin-fixtures/*/backend.js",
         // Emits internal/app.d.ts: tsconfig.app-types.json names it, bun scripts/app-types.ts compiles it.
         "scripts/app-type.ts",
         // Better Auth's CLI takes it as --config (package.json auth:generate and auth:check).
@@ -72,7 +70,7 @@
     "apps/plugin-runner": {
       // Parsed with swc by .dependency-cruiser.cjs, as in apps/api.
       "ignoreDependencies": ["@swc/core"],
-      // Built into the test plugins' images (src/sandbox.test.ts) and run there, not imported; the workerd
+      // Built into the test plugins' images (src/sandbox.test.ts, and apps/api's runner.integration.test.ts for driver) and run there, not imported; the workerd
       // modules are read as text by src/workerd.ts and run inside workerd.
       "entry": ["src/**/*.test.ts", "src/fixtures/*/backend.js", "src/workerd/*.js", "src/dev.ts"],
     },
@@ -131,9 +129,9 @@
     "packages/plugin-contract": { "entry": ["*.test.ts"] },
     "packages/rendering": {
       // src/index.ts is the package entry: its exports map names dist/index.js, built from it.
-      "entry": ["src/index.ts", "src/**/*.test.ts", "tests/**/*.test.ts"],
+      "entry": ["src/index.ts", "src/**/*.test.ts"],
       // The Fontsource packages are read by typeface name in src/fonts.ts, so no import names them. (Brand's
-      // resolved.json is named in tests/avatar.test.ts.)
+      // resolved.json is named in src/avatar.test.ts.)
       "ignoreDependencies": ["@fontsource-variable/jetbrains-mono"],
     },
   },

@@ -11,7 +11,7 @@ import type { Did } from "../../domains/identity/index.ts";
 import { sessionRef } from "../../domains/chat/ticket.ts";
 import { createChat } from "../../modules/chat/service.ts";
 import { internalApi } from "./internal-api.ts";
-import { testDeps } from "./test-deps.ts";
+import { testDeps } from "./test-deps/index.ts";
 
 const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
 const LOCAL = "e".repeat(24) as Localpart;

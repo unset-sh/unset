@@ -7,10 +7,10 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { looks } from "../src/brand.ts";
-import { clean } from "../src/contract/text.ts";
-import { fonts } from "../src/fonts.ts";
-import { renderer } from "../src/render.ts";
+import { looks } from "./brand.ts";
+import { clean } from "./contract/text.ts";
+import { fonts } from "./fonts.ts";
+import { renderer } from "./render.ts";
 
 const takumi = await renderer(fonts);
 const { display, mono } = looks.light.families;
@@ -131,7 +131,7 @@ test("no font is given an accent of its own", async () => {
   for (let mark = 0x300; mark <= 0x36f; mark += 1) {
     const accent = String.fromCodePoint(mark);
     // Takumi draws these two from the spacing macron and diaeresis, and reports nothing. src/render.ts refuses
-    // every loose accent itself, so they never get here; tests/render.test.ts checks that.
+    // every loose accent itself, so they never get here; src/render.test.ts checks that.
     if (mark === 0x304 || mark === 0x308) continue;
     if (/\p{Default_Ignorable_Code_Point}/u.test(accent)) continue;
     for (const family of [display, mono]) {

@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { createBookmarks } from "../../domains/bookmarks/bookmarks.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps, WEB_ORIGIN } from "../../server/http/test-deps.ts";
+import { testDeps, WEB_ORIGIN } from "../../server/http/test-deps/index.ts";
 
 const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const BEA = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
