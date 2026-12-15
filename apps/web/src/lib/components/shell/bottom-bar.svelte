@@ -29,7 +29,9 @@
   } = $props();
 
   const onOwnPage = $derived(
-    ownActor !== null && page.data.profile?.did === ownActor && page.route.id?.endsWith("@[actor=actor]") === true,
+    ownActor !== null &&
+      (page.data.profile as { readonly did?: unknown } | null | undefined)?.did === ownActor &&
+      page.route.id?.endsWith("@[actor=actor]") === true,
   );
   const item =
     "relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-md text-xs text-muted-foreground no-underline hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground";

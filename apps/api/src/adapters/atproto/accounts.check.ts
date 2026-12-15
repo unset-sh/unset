@@ -8,9 +8,19 @@ import type { Did } from "../../domains/identity/index.ts";
 export const PDS = process.env.SPACES_PDS ?? "https://pds.local.unset.sh";
 export const PLC = new URL(process.env.SPACES_PLC ?? "https://plc.local.unset.sh");
 const HANDLE_DOMAIN = process.env.SPACES_HANDLE_DOMAIN ?? ".pds.local.unset.sh";
-const ADMIN_PASSWORD =
-  process.env.SPACES_ADMIN_PASSWORD ?? readFileSync("/run/secrets/pds_admin_password", "utf8").trim();
-const admin = `Basic ${btoa(`admin:${ADMIN_PASSWORD}`)}`;
+const ADMIN_PASSWORD_FILE = "/run/secrets/pds_admin_password";
+
+function admin(): string {
+  let password = process.env.SPACES_ADMIN_PASSWORD;
+  if (password === undefined) {
+    try {
+      password = readFileSync(ADMIN_PASSWORD_FILE, "utf8").trim();
+    } catch (cause) {
+      throw new Error(`Set SPACES_ADMIN_PASSWORD or mount the PDS admin password at ${ADMIN_PASSWORD_FILE}`, { cause });
+    }
+  }
+  return `Basic ${btoa(`admin:${password}`)}`;
+}
 
 async function post(method: string, body: unknown, authorization: string): Promise<Record<string, unknown>> {
   const response = await fetch(`${PDS}/xrpc/${method}`, {
@@ -27,7 +37,7 @@ export type TestAccount = { readonly did: Did; readonly handle: string; readonly
 const agents = new Map<string, Agent>();
 
 export async function newAccount(): Promise<TestAccount> {
-  const { code } = await post("com.atproto.server.createInviteCode", { useCount: 1 }, admin);
+  const { code } = await post("com.atproto.server.createInviteCode", { useCount: 1 }, admin());
   const name = `sp-${crypto.randomUUID().slice(0, 8)}`;
   const handle = `${name}${HANDLE_DOMAIN}`;
   const made = await post(

@@ -261,8 +261,8 @@ describe("who sees a card", () => {
       { label: "Close friends", checked: false, disabled: false },
       { label: "Only me", checked: false, disabled: false },
     ]);
-    group?.actions[5]?.onSelect();
-    group?.actions[3]?.onSelect();
+    void group?.actions[5]?.onSelect();
+    void group?.actions[3]?.onSelect();
     expect(chosen).toEqual(["only-me"]);
     expect(groups.at(-1)?.actions[0]?.label).toBe("Delete card");
   });

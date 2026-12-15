@@ -8,8 +8,7 @@ type ChatMethods =
   "chatTicket" | "chatCount" | "chatSetup" | "chatPasskeys" | "removeChatPasskey" | "deleteChatHistory";
 
 type ChatTicketCodes = CodesOf<Api["me"]["chat"]["tickets"]["post"]>;
-type ChatPasskeyCodes =
-  CodesOf<Api["me"]["chat"]["passkeys"]["get"]> | CodesOf<Api["me"]["chat"]["passkeys"][":id"]["delete"]>;
+type ChatPasskeyCodes = CodesOf<Api["me"]["chat"]["passkeys"]["get"] | Api["me"]["chat"]["passkeys"][":id"]["delete"]>;
 type ChatHistoryCodes = CodesOf<Api["me"]["chat"]["history"]["delete"]>;
 
 const CHAT_TICKET = {

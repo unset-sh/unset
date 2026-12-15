@@ -8,6 +8,7 @@ describe("ClientIp", () => {
   test("not_printable", () => {
     const ip = ClientIp.parse("192.0.2.1");
     expect(String(ip)).toBe("[ip]");
+    // eslint-disable-next-line @typescript-eslint/restrict-template-expressions -- a template is one way an address could leak
     expect(`${ip}`).toBe("[ip]");
     expect(JSON.stringify({ ip })).toBe('{"ip":"[ip]"}');
     expect(inspect(ip)).toBe("[ip]");

@@ -53,7 +53,7 @@
   // Discarding unsaved words asks first; the "Nothing to save" notice has no words to lose and discards at once.
   let confirmingDiscard = $state(false);
   const discardFocus = focusReturn();
-  const flow = new SaveFlow(
+  const flow: SaveFlow = new SaveFlow(
     view,
     board,
     () => confirmingDiscard || add.adding || dialogs.editingMarkdown || dialogs.editingCode,
@@ -137,7 +137,7 @@
   onclickcapture={keys.inertLink}
   onauxclickcapture={keys.inertLink}
   ondragstartcapture={keys.inertLink}
-  onkeydown={(event) => {
+  onkeydown={(event: KeyboardEvent) => {
     flow.saveShortcut(event);
     add.shortcut(event);
     keys.deleteShortcut(event);
