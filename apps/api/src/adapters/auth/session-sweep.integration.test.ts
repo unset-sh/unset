@@ -10,7 +10,8 @@ import type { Pool } from "../postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { createAuthDatabase } from "./database.ts";
 import { createLiveSessions } from "./live-sessions.ts";
-import { createSessionSweep, type LiveGrants } from "./session-sweep.ts";
+import type { LiveGrants } from "./grant-checks.ts";
+import { createSessionSweep } from "./session-sweep.ts";
 
 const lines: string[] = [];
 const log = createLogger({

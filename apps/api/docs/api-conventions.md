@@ -133,7 +133,8 @@ mapper in `src/server/`:
   It also ends when its AT Protocol grant can no longer be refreshed: unset keeps no lifetime of its own beyond the
   PDS's. The hourly session sweep refreshes, through the member's PDS, up to 50 grants a run whose token set was
   last stored more than a day ago and that still carry a live session; a refused refresh deletes the grant, and its
-  sessions go with it.
+  sessions go with it. A PDS that does not answer is asked again after a day, then two, four, up to a week, so
+  unreachable servers never take the places of reachable ones, and a run's refreshes stop after 20 seconds.
   The callback returns `{sessionToken, expiresAt}` using the created session's expiry. `/me/session` returns
   `{did, expiresAt, email}` after reading the current session. Both expiry values are UTC ISO date-times with four-digit
   years in `Date.toISOString()` form. Web uses this expiry for its initial cookie and subsequent renewal, without
