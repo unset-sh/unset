@@ -3,7 +3,7 @@
 import { createPublicImages } from "../libs/atproto/public-image.ts";
 import { createPrivateImages } from "../libs/atproto/pds/space-repo.ts";
 import { atproto, guardedFetch, libraryFetch } from "../libs/egress/index.ts";
-import { createImageConverter } from "../libs/image-worker/index.ts";
+import { createImageWorker } from "../libs/image-worker/create.ts";
 import { createCheckVerdicts } from "../libs/valkey/image-drafts.ts";
 import { MAX_FILE_BYTES } from "../domains/image/image.ts";
 import { checkedRead } from "../domains/image/served.ts";
@@ -16,22 +16,7 @@ import type { Stores } from "./stores.ts";
 
 export function wireImages({ config, log, guard, plcUrl, pdsCall, valkey }: ImageDeps) {
   const pictureCheck = createPictureCheck(config, guard);
-  const imageConverter =
-    config.IMAGE_WORKER_URL === undefined
-      ? undefined
-      : createImageConverter({
-          origin: config.IMAGE_WORKER_URL,
-          timeoutMs: config.IMAGE_WORKER_TIMEOUT_MS,
-          ...(config.IMAGE_WORKER_CA && config.INTERNAL_TLS_CERT && config.INTERNAL_TLS_KEY
-            ? {
-                tls: {
-                  cert: config.INTERNAL_TLS_CERT.reveal(),
-                  key: config.INTERNAL_TLS_KEY.reveal(),
-                  ca: config.IMAGE_WORKER_CA.reveal(),
-                },
-              }
-            : {}),
-        });
+  const imageConverter = createImageWorker(config);
   const publicImages = createPublicImages({
     fetch: libraryFetch(guard, plcUrl),
     // The file's own cap: the lexicon's largest file, over atproto's 1 MiB for everything else.

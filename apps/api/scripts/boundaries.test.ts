@@ -43,6 +43,8 @@ describe("dependency-cruiser rules", () => {
     expect(found.get("src/modules/other/index.ts")).toContain("modules-meet-through-contracts");
     expect(found.get("src/modules/demo/uses-other.ts")).toBeUndefined();
     expect(found.get("src/modules/demo/model.ts")).toBeUndefined();
+    expect(found.get("src/modules/demo/uses-fakes.ts")).toEqual(["fakes-in-tests"]);
+    expect(found.get("src/modules/demo/uses-fakes.test.ts")).toBeUndefined();
     expect(found.get("src/server/jobs/reach-adapter.ts")).toEqual(["server-imports"]);
     expect(found.get("src/server/jobs/page-sync.ts")).toEqual(["server-imports"]);
     expect(found.get("src/libs/demo/module-service.ts")).toEqual(["libs-through-contracts"]);

@@ -46,7 +46,6 @@ describe("every refusal is an RFC 9457 problem document", () => {
     // schema, and raises ParseError. GET /health leaves the body unread.
     const app = internalApi(
       testDeps({
-        ready: async () => true,
         sessions: { signOut: async () => "ok" },
       }),
     );

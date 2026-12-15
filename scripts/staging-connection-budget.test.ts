@@ -24,8 +24,8 @@ function setting<F extends Fields>(service: string, schema: Schema<F>, key: stri
   return value;
 }
 
-/** Most connections each service on the app Postgres can hold (apps/api wiring/stores.ts: main, lock, auth and six lock pools
- * of 2 (graph, bookmark, group, erasure, plugin-install, deletion); graph-worker.ts the same without bookmark-lock; one pool elsewhere). */
+/** Most connections each service on the app Postgres can hold (apps/api libs/postgres/plugin.ts and libs/auth/plugin.ts:
+ * main, lock, auth and six lock pools of 2 (graph, bookmark, group, erasure, plugin-install, deletion); graph-worker.ts the same without bookmark-lock; one pool elsewhere). */
 const POOLS: Record<string, () => number> = {
   api: () =>
     setting("api", backendConfig, "PG_POOL_MAX") +

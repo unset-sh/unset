@@ -20,7 +20,7 @@ import {
 } from "../libs/auth/index.ts";
 import { createAuthExport } from "../libs/auth/member-user.ts";
 import { agentClientMetadata, guardedFetch } from "../libs/egress/index.ts";
-import { createSmtpMailer, parseSmtpUrl } from "../libs/mail/index.ts";
+import { createMail } from "../libs/mail/create.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createMemberExport } from "../libs/postgres/member-export.ts";
@@ -130,21 +130,8 @@ export function wireAuth(
   const methodChanges: MethodChanges = (userId, work) =>
     withAdvisoryLock({ pool: lockPool, log }, LockNamespace.confirmationMethods, userId, work);
   const passkeys = createPasskeys(auth, methodChanges);
-  // Confirmation codes by email, when a mail server is configured; the URL is checked here, so a bad one refuses boot.
-  const mailServer =
-    config.MAIL_SMTP_URL === undefined
-      ? undefined
-      : parseSmtpUrl(config.MAIL_SMTP_URL.reveal().trim(), isDevOrTest(config));
-  if (config.MAIL_SMTP_URL !== undefined && mailServer === null)
-    throw new Error("MAIL_SMTP_URL is not a valid SMTP URL");
-  const sendMail =
-    mailServer == null || config.MAIL_FROM === undefined
-      ? undefined
-      : createSmtpMailer({
-          server: mailServer,
-          from: config.MAIL_FROM,
-          timeoutMs: 5_000,
-        });
+  // Confirmation codes by email, when a mail server is configured; a bad URL refuses boot.
+  const sendMail = createMail(config, isDevOrTest(config));
   const notificationStore = stores.notificationStore;
   const notifications = createNotifications(notificationStore, (headers) => sessions.viewer(headers));
   return {
