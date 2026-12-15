@@ -1,6 +1,10 @@
 // The backend process's composition root: load the configuration (refusing to start on a missing or invalid key),
 // build each area once in dependency order (src/wiring/), and hand what they built to the server.
 import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
+import { createPrivateRecords } from "./libs/atproto/pds/space-repo.ts";
+import { LockNamespace, withAdvisoryLock } from "./libs/postgres/lock.ts";
+import { createNoticeLimit } from "./libs/valkey/plugin-notices.ts";
+import { createBookmarks, PLUGIN_BOOKMARKS_PER_HOUR } from "./modules/bookmarks/service.ts";
 import { authzSeed } from "./libs/openfga/create.ts";
 import { isReady } from "./modules/health/service.ts";
 import { telemetryVariablesSet } from "./libs/auth/index.ts";
@@ -9,7 +13,6 @@ import type { InternalApiDeps } from "./server/http/internal-api.ts";
 import { createServer, serve } from "./server/http/serve.ts";
 import { createLogger } from "./shared/log/index.ts";
 import { wireAuth } from "./wiring/auth.ts";
-import { wireBookmarks } from "./wiring/bookmarks.ts";
 import { wireChat } from "./wiring/chat.ts";
 import { wireChatAccounts } from "./wiring/chat-accounts.ts";
 import { wireCommunities } from "./wiring/communities.ts";
@@ -38,7 +41,17 @@ const chatAccounts = await wireChatAccounts(stores);
 const graph = wireGraph({ ...stores, chatBlocks: chatAccounts.chatBlocks });
 const uploads = await wireUploads(stores, images);
 const communities = wireCommunities(stores, images, graph);
-const bookmarks = wireBookmarks(stores);
+// Bookmarks in the member's private space, each member's changes taking turns across replicas. With Valkey a plugin's
+// bookmarks are counted as saved, so removing them does not reset the hour's count.
+const bookmarks = createBookmarks({
+  own: createPrivateRecords(stores.pdsCall),
+  now: () => new Date().toISOString(),
+  ...(stores.queueValkey === undefined
+    ? {}
+    : { pluginLimit: createNoticeLimit(stores.queueValkey, PLUGIN_BOOKMARKS_PER_HOUR, "plugin-bookmarks") }),
+  serialize: (did, work) =>
+    withAdvisoryLock({ pool: stores.bookmarkLockPool, log }, LockNamespace.bookmarks, did, work, { keepAlive: true }),
+});
 const plugins = await wirePlugins(stores, graph, bookmarks, communities);
 const pages = wirePages(stores, images, uploads, wirePageCards(stores, images), plugins);
 const moderation = await wireModeration(stores, graph, uploads);
