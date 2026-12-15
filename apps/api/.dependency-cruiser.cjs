@@ -148,7 +148,7 @@ module.exports = {
       from: {
         path: "^src/server/",
         pathNot: [
-          "^src/server/(atproto-runtime|graph-worker|notification-settings|page-lock|page-sync|picture-check)\\.ts$",
+          "^src/server/(atproto-runtime|graph-worker|notification-settings|page-sync|picture-check)\\.ts$",
           "\\.test\\.ts$",
         ],
       },

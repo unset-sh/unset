@@ -1,5 +1,5 @@
 // Members' pages: the profile and its avatar, the page's level and the audiences' copies of it, its cards and styles,
-// and whether search and AI may list it. Every write to a page holds that page's lease (domains/profile/page-lease.ts).
+// and whether search and AI may list it. Every write to a page holds that page's lease (domains/page/page-lease.ts).
 import { createProfileStore } from "../adapters/atproto/pds/profile-store.ts";
 import { createPictureUpload, createWebpUpload } from "../adapters/atproto/pds/blob-upload.ts";
 import { createRecordStore } from "../adapters/atproto/pds/record-store.ts";

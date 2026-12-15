@@ -2,16 +2,17 @@
 // themselves: unset vouches for them to the host and keeps its grant on the new group.
 import { Elysia, t } from "elysia";
 import type { StoreFailure } from "../../domains/profile/store.ts";
-import { type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "../../domains/profile/own-documents.ts";
+import { type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "../../domains/page/own-documents.ts";
 import { OPEN_SCREEN, type TextScreen, type Where } from "../../domains/text-safety/screen.ts";
-import { presentCards } from "../../domains/profile/public-page.ts";
-import { IMAGE_COLLECTION } from "../../domains/profile/page-commit.ts";
+import { presentCards } from "../../domains/page/public-page.ts";
+import { IMAGE_COLLECTION } from "../../domains/page/page-commit.ts";
 import { parseImageRecord } from "../../domains/image/image.ts";
 import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/document-schema.ts";
-import { type Did, isReservedName, parseDid } from "../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { authz, type AuthzDeps } from "../../server/authz.ts";
 import { ALWAYS, Problem, problem } from "../../server/problem.ts";
-import { activityPage, type ActivityEntry } from "../../domains/communities/activity.ts";
+import { activityEntries, activityPage } from "../../domains/communities/activity.ts";
+import { checkFounding } from "../../domains/communities/founding.ts";
 import { checkAnswers, joinFormRecord, joinMessage } from "../../domains/communities/join-form.ts";
 import type { TrustPort } from "../trust/contracts.ts";
 import type { CommunityNotices } from "../../domains/communities/notices.ts";
@@ -40,8 +41,6 @@ import {
   CommunityPersonParams,
   CommunityRefused,
   CommunitySettingsBody,
-  DESCRIPTION_GRAPHEMES,
-  DISPLAY_NAME_GRAPHEMES,
   FoundBody,
   JoinBody,
   JoinFormBody,
@@ -49,7 +48,6 @@ import {
   FoundedBody,
   HandleDomainBody,
   FoundRefused,
-  graphemes,
   MembersBody,
   MyCommunitiesBody,
   MyCommunitiesRefused,
@@ -261,25 +259,20 @@ export function communityRoutes({
       },
       async ({ session, body, status }) => {
         if (found === undefined) return status(503, problem(503, "communities_unavailable"));
-        const displayName = body.displayName.trim();
-        const description = body.description?.trim();
-        if (
-          displayName === "" ||
-          graphemes(displayName) > DISPLAY_NAME_GRAPHEMES ||
-          (description !== undefined && graphemes(description) > DESCRIPTION_GRAPHEMES)
-        )
-          return status(400, problem(400, "invalid_request"));
+        const names = checkFounding(body, official?.(session.did) === true);
+        if (!names.ok)
+          return names.refusal === "handle_taken"
+            ? status(409, problem(409, "handle_taken"))
+            : status(400, problem(400, names.refusal));
         if (official?.(session.did) !== true) {
-          if (isReservedName(body.name)) return status(409, problem(409, "handle_taken"));
-          if (isReservedName(displayName)) return status(400, problem(400, "name_reserved"));
           const allowed = await trust.allow(session.did, "found");
           if (allowed === "limited") return status(403, problem(403, "new_member_limit"));
           if (allowed === "unavailable") return status(503, problem(503, "trust_unavailable"));
         }
         const made = await found(session.did, {
           name: body.name,
-          displayName,
-          ...(description ? { description } : {}),
+          displayName: names.displayName,
+          ...(names.description === undefined ? {} : { description: names.description }),
           joinPolicy: body.joinPolicy ?? "open",
         });
         if (made.ok) return status(201, { did: made.did, handle: made.handle });
@@ -688,30 +681,11 @@ export function communityRoutes({
           group.membership.standing(session.did, group.did),
         ]);
         if (!joined.ok) return refuseMember(status, joined.failure);
-        const handles = new Map(
-          (listed.ok ? listed.value : []).flatMap((member) =>
-            member.handle === undefined ? [] : [[member.did, member.handle] as const],
-          ),
+        const entries = activityEntries(
+          joined.value,
+          listed.ok ? listed.value : [],
+          standing.ok ? (standing.value.requests ?? []) : [],
         );
-        const entries: ActivityEntry[] = [
-          ...joined.value.map(({ did, createdAt }) => {
-            const handle = handles.get(did);
-            return { kind: "joined" as const, did, at: createdAt, ...(handle === undefined ? {} : { handle }) };
-          }),
-          ...(standing.ok ? (standing.value.requests ?? []) : []).flatMap(({ did, handle, createdAt, message }) => {
-            const at = Date.parse(createdAt);
-            if (Number.isNaN(at)) return [];
-            return [
-              {
-                kind: "asked" as const,
-                did,
-                at: new Date(at).toISOString(),
-                ...(handle === undefined ? {} : { handle }),
-                ...(message === undefined ? {} : { message }),
-              },
-            ];
-          }),
-        ];
         const page = activityPage(entries, query.cursor);
         return {
           data: page.entries.map((entry) => ({ ...entry })),

@@ -5,7 +5,7 @@ import { Elysia, t } from "elysia";
 import { authz } from "../../server/authz.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { showsImage } from "../../domains/profile/public-page.ts";
+import { showsImage } from "../../domains/page/public-page.ts";
 import type { ImageUploads } from "../../domains/image/upload.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";

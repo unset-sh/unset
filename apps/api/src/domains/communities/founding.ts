@@ -1,0 +1,29 @@
+// What a new community's names may be: counted in graphemes as the group host counts them, and names kept for Unset's
+// own accounts refused to anyone else.
+import { isReservedName } from "../identity/index.ts";
+import { graphemes } from "./join-form.ts";
+
+/** org.atgrp.internal.provisionGroup takes at most this many graphemes for the display name. */
+export const DISPLAY_NAME_GRAPHEMES = 64;
+export const DESCRIPTION_GRAPHEMES = 300;
+
+export type FoundingNames = { readonly name: string; readonly displayName: string; readonly description?: string };
+
+export type FoundingCheck =
+  | { readonly ok: true; readonly displayName: string; readonly description?: string }
+  | { readonly ok: false; readonly refusal: "invalid_request" | "handle_taken" | "name_reserved" };
+
+/** The names trimmed (an empty description left out), or why they are refused. An official account may take a reserved name. */
+export function checkFounding({ name, displayName, description }: FoundingNames, official: boolean): FoundingCheck {
+  const shown = displayName.trim();
+  const about = description?.trim();
+  if (
+    shown === "" ||
+    graphemes(shown) > DISPLAY_NAME_GRAPHEMES ||
+    (about !== undefined && graphemes(about) > DESCRIPTION_GRAPHEMES)
+  )
+    return { ok: false, refusal: "invalid_request" };
+  if (!official && isReservedName(name)) return { ok: false, refusal: "handle_taken" };
+  if (!official && isReservedName(shown)) return { ok: false, refusal: "name_reserved" };
+  return { ok: true, displayName: shown, ...(about ? { description: about } : {}) };
+}

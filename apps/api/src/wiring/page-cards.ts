@@ -7,10 +7,10 @@ import { createSpaceCardRepo } from "../adapters/atproto/pds/space-repo.ts";
 import { LockNamespace, withAdvisoryLock } from "../adapters/postgres/lock.ts";
 import { createPageChanges } from "../adapters/postgres/page-changes.ts";
 import type { Did } from "../domains/identity/index.ts";
-import { pictureFiles, rehomeCards } from "../domains/profile/card-visibility.ts";
+import { pictureFiles, rehomeCards } from "../domains/page/card-visibility.ts";
 import { createProfileVisibility } from "../domains/profile/operations.ts";
-import { readOwnedDocuments } from "../domains/profile/own-documents.ts";
-import { createPageLease } from "../domains/profile/page-lease.ts";
+import { readOwnedDocuments } from "../domains/page/own-documents.ts";
+import { createPageLease } from "../domains/page/page-lease.ts";
 import type { Images } from "./images.ts";
 import type { Stores } from "./stores.ts";
 

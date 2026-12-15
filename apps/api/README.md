@@ -15,7 +15,7 @@ same wiring.
 
 | Layer           | Folders | Holds                                                                       |
 | --------------- | ------- | --------------------------------------------------------------------------- |
-| `src/domains/`  | 15      | Product rules, no I/O                                                       |
+| `src/domains/`  | 16      | Product rules, no I/O                                                       |
 | `src/modules/`  | 27      | HTTP routes (`index.ts`), their schemas (`model.ts`) and contracts          |
 | `src/adapters/` | 23      | Vendor SDKs, Postgres, Valkey, the PDS and other outside systems            |
 | `src/server/`   |         | The HTTP shell and the background jobs' loops                               |

@@ -3,9 +3,9 @@
 import { isDeepStrictEqual } from "node:util";
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { ImageUse } from "../image/document.ts";
-import { type CardBody, ownerCardBody, type UnknownCard, webAddress } from "./card-kinds.ts";
+import { type CardBody, ownerCardBody, type UnknownCard, webAddress } from "../page/card-kinds.ts";
 import { withoutInvisibleDeep } from "./member-text.ts";
-import { CARD_COLLECTION, parsedCard } from "./public-page.ts";
+import { CARD_COLLECTION, parsedCard } from "../page/public-page.ts";
 
 const card = sh.unset.card;
 const links = sh.unset.card.links;

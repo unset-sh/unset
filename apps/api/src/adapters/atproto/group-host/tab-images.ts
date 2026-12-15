@@ -7,7 +7,7 @@ import { blobCid } from "@unset-sh/lexicons";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import type { Did } from "../../../domains/identity/index.ts";
 import { isRecordFile, parseImageRecord } from "../../../domains/image/image.ts";
-import { IMAGE_COLLECTION } from "../../../domains/profile/page-commit.ts";
+import { IMAGE_COLLECTION } from "../../../domains/page/page-commit.ts";
 import type { CommunityTab, MemberResult } from "../../../modules/communities/contracts.ts";
 import type { LibraryImagesPort } from "../../../modules/images/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";

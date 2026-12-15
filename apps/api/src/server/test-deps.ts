@@ -2,8 +2,8 @@
 // it uses.
 import type { ImageUploads } from "../domains/image/upload.ts";
 import type { Authorizer } from "../domains/authz/index.ts";
-import type { CardRepo } from "../domains/profile/card-repo.ts";
-import { CARD_COLLECTION, cardRefs } from "../domains/profile/public-page.ts";
+import type { CardRepo } from "../domains/page/card-repo.ts";
+import { CARD_COLLECTION, cardRefs } from "../domains/page/public-page.ts";
 import type { Did } from "../domains/identity/index.ts";
 import type { AccountsPort } from "../modules/account/contracts.ts";
 import type { ChatPort } from "../modules/chat/contracts.ts";

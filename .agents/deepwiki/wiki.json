@@ -136,8 +136,8 @@
         "apps/api/src/domains/profile/profile.ts",
         "apps/api/src/domains/profile/profile.test.ts",
         "apps/api/src/domains/profile/member-text.ts",
-        "apps/api/src/domains/profile/visibility.ts",
-        "apps/api/src/domains/profile/visibility.test.ts",
+        "apps/api/src/domains/page/visibility.ts",
+        "apps/api/src/domains/page/visibility.test.ts",
         "apps/api/src/domains/profile/store.ts"
       ]
     },

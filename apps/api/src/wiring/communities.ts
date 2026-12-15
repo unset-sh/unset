@@ -20,7 +20,7 @@ import { MAX_FILE_BYTES } from "../domains/image/image.ts";
 import { checkedRead } from "../domains/image/served.ts";
 import { notify } from "../domains/notifications/notifications.ts";
 import { communitySource } from "../domains/notifications/settings.ts";
-import { IMAGE_COLLECTION } from "../domains/profile/page-commit.ts";
+import { IMAGE_COLLECTION } from "../domains/page/page-commit.ts";
 import { warnOnFailure } from "../shared/log/index.ts";
 import type { GraphWiring } from "./graph.ts";
 import type { Images } from "./images.ts";

@@ -7,7 +7,7 @@ import {
   PICTURES_SHOW,
   PROJECTS_SHOW,
   SURFACES,
-} from "../domains/profile/card-kinds.ts";
+} from "../domains/page/card-kinds.ts";
 import { closed } from "./schema.ts";
 
 /**

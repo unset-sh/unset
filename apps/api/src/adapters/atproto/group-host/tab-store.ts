@@ -5,13 +5,13 @@
 // older policy is given the current one (com.atproto.space.updateSpace) and the writes go again. Pictures are uploaded as
 // the group (com.atproto.repo.uploadBlob), and the host keeps a file only while a record holds it.
 import { recordCid } from "@unset-sh/lexicons";
-import type { CardRepo, ListedRecord } from "../../../domains/profile/card-repo.ts";
+import type { CardRepo, ListedRecord } from "../../../domains/page/card-repo.ts";
 import type { Did } from "../../../domains/identity/index.ts";
 import { JOIN_FORM_COLLECTION } from "../../../domains/communities/join-form.ts";
-import { IMAGE_COLLECTION } from "../../../domains/profile/page-commit.ts";
-import { CARD_COLLECTION } from "../../../domains/profile/public-page.ts";
+import { IMAGE_COLLECTION } from "../../../domains/page/page-commit.ts";
+import { CARD_COLLECTION } from "../../../domains/page/public-page.ts";
 import type { StoreFailure } from "../../../domains/profile/store.ts";
-import { MAIN_PAGE, PAGE_COLLECTION } from "../../../domains/profile/visibility.ts";
+import { MAIN_PAGE, PAGE_COLLECTION } from "../../../domains/page/visibility.ts";
 import type { CommunityTab, MemberFailure, MemberResult } from "../../../modules/communities/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
