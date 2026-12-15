@@ -221,7 +221,7 @@ docker create --name unset-local-chat-edge-1 --restart=unless-stopped --user=655
   --network=unset-local_published --publish=127.0.0.1:3010:3010 \
   "$(mount "$PWD/$here/traefik/chat.yaml" /etc/traefik/dynamic/chat.yaml)" \
   "$(mount "$PWD/$here/traefik/chat-matrix.yaml" /etc/traefik/dynamic/chat-matrix.yaml)" \
-  traefik@sha256:8301d6f60957a422f98918aacf2b01482abde3e74ead3719aabdb7c64045fe28 \
+  traefik@sha256:8771d62653c04d3de87c50268eae1a37506c4b3e70fa7a16cd2bfb5e45c38ee3 \
   traefik --entrypoints.web.address=:3010 --providers.file.directory=/etc/traefik/dynamic --log.level=WARN \
   --global.checknewversion=false --global.sendanonymoususage=false > /dev/null
 docker network connect unset-local_chat unset-local-chat-edge-1

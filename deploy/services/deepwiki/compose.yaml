@@ -95,7 +95,7 @@ services:
   # Traefik in front of both DeepWiki ports (traefik.yaml). Same image as deploy/services/traefik.
   proxy:
     <<: *common
-    image: traefik@sha256:8301d6f60957a422f98918aacf2b01482abde3e74ead3719aabdb7c64045fe28
+    image: traefik@sha256:8771d62653c04d3de87c50268eae1a37506c4b3e70fa7a16cd2bfb5e45c38ee3
     user: "65534:65534"
     mem_limit: 256m
     cpus: "0.5"
