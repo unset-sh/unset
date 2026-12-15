@@ -155,9 +155,13 @@ module.exports = {
     {
       name: "plugins-take-built-clients",
       severity: "error",
-      comment: "A lib's plugin decorates a client built elsewhere; it never reads the configuration.",
+      comment:
+        "A lib's plugin decorates a client built elsewhere; it never reads the configuration or builds the client.",
       from: { path: "^src/libs/[^/]+/plugin\\.ts$" },
-      to: { path: "^src/config\\.ts$|^src/libs/[^/]+/config\\.ts$" },
+      to: {
+        path: "^src/config\\.ts$|^src/libs/[^/]+/(config|create)\\.ts$",
+        dependencyTypesNot: ["type-only"],
+      },
     },
     {
       name: "fakes-in-tests",
