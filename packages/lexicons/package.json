@@ -16,7 +16,8 @@
     "build": "rm -rf dist && tsc -p tsconfig.build.json && bun ../../scripts/stage-package.ts",
     "pack:check": "bun run build && cd dist && bun pm pack --dry-run",
     "check": "tsc -p . && bun scripts/generate.ts --check",
-    "generate": "bun scripts/generate.ts"
+    "generate": "bun scripts/generate.ts",
+    "publish-network": "bun scripts/publish-network.ts"
   },
   "dependencies": {
     "@atproto/lex-cbor": "0.1.11",
