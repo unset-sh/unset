@@ -12,7 +12,21 @@ any session signed in within ten minutes (`changeGateOf`, `confirmations.ts:109-
 sign-in can add one, and the owner then cannot remove it without a method of their own. This record decides how both
 end, without an admin override and without unset controlling the member's PDS.
 
-It cites the code at `staging` 6dba34c.
+Terms from outside this repository: "work packages" (P11 and so on) and "decisions" (decision 5) are Alex's
+2026-12-14 cleanup plan and the calls he made on it, kept with the project's planning notes. P11 built the locked-out
+deletion request. FA-002 (a member locked out of every method) and FA-003 (an unwanted first passkey the owner cannot
+remove) are findings from the same review. Code lines cited were checked on `staging` at b174a19.
+
+## Threats
+
+| Attacker                                             | Path                                                          | Safeguard                                                                                  |
+| ---------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Holds the member's PDS account (password or session) | Signs in fresh, gets the code at the PDS address              | Waiting period with cancel (open question 2), notices to other sessions and security email |
+| Runs a PDS that lies about `emailConfirmed`          | Points accounts at any inbox                                  | Daily caps; at worst a code mail to a stranger, which is useless without the PDS session   |
+| Reads the member's mailbox                           | Has the code but no PDS session                               | The code is bound to the session that asked                                                |
+| Social engineering of the member or of unset staff   | Talks the member into reading out a code, or asks for a reset | Mail says never to share the code; no staff or admin reset exists                          |
+| Compromised mail provider                            | Reads or redirects codes in transit                           | Same as mailbox access: no PDS session, no use; provider choice deferred                   |
+| Guesses codes                                        | Tries many codes in one session                               | 5 tries a code, member-wide lockouts, keyed hash at rest                                   |
 
 ## Decision
 
@@ -149,7 +163,8 @@ depends on controlling it."
 - Once accepted, the head comments of `apps/api/src/adapters/atproto/pds/email-check.ts` and
   `apps/api/src/domains/identity/email.ts` link here, since their "never read" no longer holds without an exception.
 - Rolling back: reverting this record changes no data. Reverting the build removes the page and the one function; no
-  stored data holds an address to clean up.
+  stored data holds an address to clean up. A reset that has run is one-way: methods it removed (open question 1) do not
+  come back.
 
 ## Alternatives considered
 
@@ -174,7 +189,7 @@ These are answered before this record is accepted.
    (`DELETE_WAIT_S`), cancellable from any session and by a link in the security-email notice; no wait for a member who
    had no method at all.
 3. **Sessions ended.** Which sessions end after a reset: every other browser session, and every agent (decision
-   0003, open question 3)? Proposal: all of both.
+   0003, proposed in #911 and not yet merged, open question 3)? Proposal: all of both.
 4. **Re-grant.** How does the re-grant ask the PDS to show the email permission again? Proposal: a new authorization
    with `prompt: "consent"` and the full `SCOPE`; test whether the reference PDS shows the optional scope again, and
    what the page says when a PDS does not.
@@ -190,4 +205,5 @@ These are answered before this record is accepted.
 
 A PDS-independent recovery becomes possible, such as a member's own recovery key in a vault space, or atproto offers
 an account-recovery flow apps can use: write the record that adds it, and supersede this one if the order of methods
-changes.
+changes. Also when Alex decides the daily cap's key: if he takes the keyed hash of the address, supersede this record
+so the exception sentence says so.
