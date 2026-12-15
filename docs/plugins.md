@@ -3,7 +3,7 @@
 A plugin is a package of three files: `manifest.json`, one backend module and one HTML page. Members install it from
 Settings > Plugins and agree to each operation it asks for; adding one, or granting it more, first asks them to confirm
 it's them (passkey or code). The worked example below is a "daily quote" plugin; the sample that ships in the repo is
-`apps/plugin-hello`.
+`packages/plugins/hello`.
 
 Read the limits at the end first: plugins are early, and only the operator of an Unset instance can publish one today.
 
@@ -103,7 +103,7 @@ export default backend;
 Storage values are objects, not strings or numbers; a key matches `[A-Za-z0-9._:-]{1,128}` (a bad key fails at run
 time with `invalid`, not at compile time). To send at most once every N hours, keep a `settings` object and a last-sent
 time in storage, read both on each run and write the time back after notifying. The sample that ships in the repo is
-`apps/plugin-hello`: only its bundled `backend.js` is in the folder. It greets the member by name, counts greetings in
+`packages/plugins/hello`: only its bundled `backend.js` is in the folder. It greets the member by name, counts greetings in
 storage, sends a notice or bookmarks its page on request, and stores the time of each hourly run.
 Core runs a plugin at most once an hour, so "every N hours" means keeping your own last-run time.
 
@@ -179,7 +179,7 @@ it, nothing is requested from that site.
 - **Test.** `fakeCore({ manifest })` from `@unset-sh/plugin-sdk/testing` answers every operation as Core does for one
   member, from memory: it checks inputs against their lexicons, refuses undeclared and ungranted operations, keeps
   storage and options, and records `calls` and `notices`. Pass `granted`, `profile`, `stored` or `settings` to set the
-  scene. `apps/plugin-hello/backend.test.ts` is an example.
+  scene. `packages/plugins/hello/backend.test.ts` is an example.
 - **Run in the real isolate.** `unset-plugin-dev <folder> '{"action":"get"}'` (from `@unset-sh/plugin-runner`) runs the backend once in
   workerd against the fake Core and prints each call and its answer, your `console.log` output, the error and stack of
   a failed run, the outcome, and what was stored or sent. It needs nothing else running.
@@ -204,7 +204,7 @@ it, nothing is requested from that site.
 | `packages/lexicons/lexicons/sh/unset/plugin`                  | The `sh.unset.plugin.*` operation and event lexicons                                 |
 | `packages/authz/model/plugins.fga`                            | Generated OpenFGA grants, one per operation                                          |
 | `apps/plugin-runner`                                          | The process that runs each backend call in a workerd isolate                         |
-| `apps/plugin-hello`                                           | The sample plugin                                                                    |
+| `packages/plugins/hello`                                      | The sample plugin                                                                    |
 | `apps/api/src/domains/plugins`                                | Run tokens, call checks, install and remove ordering, events                         |
 | `apps/api/src/modules/plugins`                                | A member's plugin routes: offered, install, remove, UI page, run                     |
 | `apps/api/src/modules/plugin-calls`                           | The listener for the runner's calls back to Core                                     |

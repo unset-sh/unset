@@ -129,7 +129,7 @@ One Bun workspace: apps under `apps/`, the packages they share under `packages/`
 | `apps/api`                                               | Product operations, the internal API (Elysia), domain rules, database migrations and the server image |
 | `apps/chat`, `apps/chat-door`, `apps/chat-server-policy` | Chat page, its sign-in door on unset.cc and the Synapse policy module                                 |
 | `apps/image-worker`, `apps/indexer`                      | Picture conversion, and the AppView index fed by Tap                                                  |
-| `apps/plugin-runner`, `apps/plugin-hello`                | The workerd isolate runner for plugin calls, and the Hello plugin                                     |
+| `apps/plugin-runner`, `packages/plugins/hello`           | The workerd isolate runner for plugin calls, and the Hello plugin                                     |
 | `packages/authz`                                         | Who may do what: the OpenFGA model and the `may()` port the apps ask                                  |
 | `packages/card-grid`                                     | The card board's columns and each kind of card's size limits, which web draws and the API enforces    |
 | `packages/db`                                            | The `app` schema's tables and the Drizzle helpers the apps query Postgres with                        |

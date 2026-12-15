@@ -17,7 +17,7 @@ const backends: Record<string, string> = {};
 beforeAll(async () => {
   tmp = await mkdtemp(join(tmpdir(), "workerd-test-"));
   runner = await createWorkerdRunner({ tmp });
-  backends.hello = await source("../../plugin-hello/backend.js");
+  backends.hello = await source("../../../packages/plugins/hello/backend.js");
   for (const fixture of ["escape", "forge", "hog", "state"])
     backends[fixture] = await source(`fixtures/${fixture}/backend.js`);
   backends.nothing = "export default () => {};";
