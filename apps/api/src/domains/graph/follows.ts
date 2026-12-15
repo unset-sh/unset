@@ -25,37 +25,40 @@ import {
 } from "./types.ts";
 
 export function createFollows({ ports, own, foreign, members, now, tell }: Context) {
-  /**
-   * A follow, made at once on both sides. When `other` blocked the member only the member's side is made, so the
-   * block is never revealed; `unblock` adds them to the followers then.
-   */
   /** Takes back a follow whose listing failed; a failure to take it back is the one answered. */
   async function undo(me: Did, other: Did, failure: Failure): Promise<Outcome<State>> {
     const undone = await own.remove(me, FOLLOW, other);
     return fail(undone.ok ? failure : undone.failure);
   }
 
+  /**
+   * A follow, made at once on both sides. When `other` blocked the member only the member's side is made, so the
+   * block is never revealed; `unblock` adds them to the followers then.
+   */
   async function follow(me: Did, other: Did): Promise<Outcome<State>> {
     if (!(await ports.isMember(other))) return fail("inbox_missing");
     const [blocked, current] = await Promise.all([own.get(other, BLOCK, me), side(me, other, "follow")]);
     if (!blocked.ok) return fail(theirs(blocked.failure));
     if (!current.ok) return current;
-    if (current.value === "accepted") return current;
-    const kept = await own.put(me, FOLLOW, other, {
-      $type: FOLLOW,
-      subject: other,
-      state: "accepted",
-      createdAt: now(),
-    });
-    if (!kept.ok) return fail(kept.failure);
+    const made = current.value !== "accepted";
+    if (made) {
+      const kept = await own.put(me, FOLLOW, other, {
+        $type: FOLLOW,
+        subject: other,
+        state: "accepted",
+        createdAt: now(),
+      });
+      if (!kept.ok) return fail(kept.failure);
+    }
     if (blocked.value === null) {
       const admitted = await members.add(other, "sh.unset.space.followers", [me]);
-      if (!admitted.ok) return undo(me, other, theirs(admitted.failure));
+      if (!admitted.ok) return made ? undo(me, other, theirs(admitted.failure)) : fail(theirs(admitted.failure));
       // A block made while this follow was on its way removed the member before the add landed: read it again.
       const since = await own.get(other, BLOCK, me);
       if (!since.ok || since.value !== null) await members.remove(other, "sh.unset.space.followers", [me]);
-      if (!since.ok) return undo(me, other, theirs(since.failure));
+      if (!since.ok) return made ? undo(me, other, theirs(since.failure)) : fail(theirs(since.failure));
     }
+    if (!made) return current;
     // The follow is made; the notification is best-effort and must not delay the answer.
     // ast-grep-ignore: no-silent-catch
     void tell(other, "new_follower", me).catch(() => undefined);

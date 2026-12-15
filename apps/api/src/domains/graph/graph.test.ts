@@ -579,6 +579,38 @@ describe("blocks and mutes", () => {
     expect(await graph.side(A, B, "follow")).toEqual({ ok: true, value: "accepted" });
   });
 
+  test("an old follow-ended notice never lists a follower who was already taken off, even when a read fails", async () => {
+    const { graph, list, ports } = world();
+    await graph.ask(A, B, "follow");
+    await graph.end(A, B, "follow");
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+    const own = ports.own as { get: GraphPorts["own"]["get"] };
+    const get = own.get;
+    let reads = 0;
+    own.get = (did, collection, rkey) =>
+      did === A && (reads += 1) > 1
+        ? Promise.resolve({ ok: false, failure: "pds_unreachable" })
+        : get(did, collection, rkey);
+    expect((await graph.reconcile(B)).ok).toBe(true);
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+  });
+
+  test("following again lists a follower whose first follow was kept but never listed", async () => {
+    const { graph, list, own, ports } = world();
+    const members = ports.members as { add: GraphPorts["members"]["add"] };
+    const store = ports.own as { remove: GraphPorts["own"]["remove"] };
+    const { add } = members;
+    const { remove } = store;
+    members.add = async () => ({ ok: false, failure: "pds_unreachable" });
+    store.remove = async () => ({ ok: false, failure: "pds_unreachable" });
+    expect((await graph.ask(A, B, "follow")).ok).toBe(false);
+    members.add = add;
+    store.remove = remove;
+    expect(own.has(`${A} sh.unset.graph.follow ${B}`)).toBe(true);
+    expect(await graph.ask(A, B, "follow")).toEqual({ ok: true, value: "accepted" });
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
+  });
+
   test("a follow whose listing failed leaves no follow behind", async () => {
     const { graph, own, gone } = world();
     gone.add(B);

@@ -118,6 +118,9 @@ export function createInbox(
     if (!theirs.ok) return { ok: true, value: theirs.failure === "pds_unreachable" ? "later" : false };
     const since = field(theirs.value?.value, "createdAt");
     if (theirs.value !== null && (typeof since !== "string" || since > at)) return { ok: true, value: false };
+    const listed = await members.list(me, "sh.unset.space.followers");
+    if (!listed.ok) return fail(listed.failure);
+    if (!listed.value.includes(from)) return { ok: true, value: true };
     const dropped = await members.remove(me, "sh.unset.space.followers", [from]);
     if (!dropped.ok) return fail(dropped.failure);
     const again = await own.get(from, FOLLOW, me);
