@@ -41,7 +41,7 @@ COPY packages/rendering/package.json packages/rendering/
 COPY packages/seal/package.json packages/seal/
 COPY packages/server-kit/package.json packages/server-kit/
 COPY packages/ui/package.json packages/ui/
-RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/api --filter @unset-sh/indexer
+RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/api
 
 # @unset-sh/rendering exports its compiled dist/ (its package.json `exports`), which this stage builds from its sources
 # with the package's own pinned TypeScript, a dev dependency the production tree above leaves out. Only dist/ moves on.
@@ -101,8 +101,6 @@ COPY --from=rendering /app/packages/rendering/dist /app/packages/rendering/dist
 COPY --from=rendering /app/packages/brand/dist /app/packages/brand/dist
 COPY packages/brand/fonts /app/packages/brand/fonts
 COPY packages/brand/logo /app/packages/brand/logo
-# The AppView indexer (apps/indexer), run from this image as its own service with `working_dir: /app/apps/indexer`.
-COPY apps/indexer/src /app/apps/indexer/src
 # The base runs as root; no process needs it.
 USER 65532:65532
 EXPOSE 8080

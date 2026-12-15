@@ -59,7 +59,7 @@ staging secrets and certificates by hand, as required by this repository's rules
 
 - Review the environment configuration before merging it. Use the exact app commit that passed Linux CI,
   including HTTPS OAuth support and the session-boundary changes. The staging image workflows run
-  after merge and produce `ghcr.io/unset-sh/staging/{api,web,chat-door,chat-server-policy,image-worker,personas}` by digest.
+  after merge and produce `ghcr.io/unset-sh/staging/{api,web,chat-door,chat-server-policy,image-worker,indexer,personas}` by digest.
 - Complete the registry's first-push repository-link/access/visibility setup described by
   [the pinned image workflow guide](https://github.com/unset-sh/tooling/blob/b779ee50512ff9d93559a664b9d755116171d85c/docs/build-staging-images.md).
   A private package needs a read-only pull credential on the VM, supplied by Alex.
@@ -71,8 +71,8 @@ staging secrets and certificates by hand, as required by this repository's rules
 
 Copy `staging.env.example` to `staging.env` and fill in its non-secret values. The file is ignored by Git.
 `API_IMAGE_DIGEST`, `WEB_IMAGE_DIGEST`, `CHAT_DOOR_IMAGE_DIGEST`, `SYNAPSE_IMAGE_DIGEST`,
-`IMAGE_WORKER_IMAGE_DIGEST` and `PERSONAS_IMAGE_DIGEST` contain only the 64 hex characters after `sha256:`. Record the correct service for
-each output; all six must be built
+`IMAGE_WORKER_IMAGE_DIGEST`, `INDEXER_IMAGE_DIGEST` and `PERSONAS_IMAGE_DIGEST` contain only the 64 hex characters after `sha256:`. Record the correct service for
+each output; all seven must be built
 from the same reviewed source SHA set as `UNSET_COMMIT`. The OpenFGA
 IDs may remain empty while initializing infrastructure; API startup refuses them until populated.
 
@@ -313,14 +313,14 @@ the API's queue user (`~* &* +@all`) already covers the new keys. At the switch,
 report sent just before the deploy can be forwarded twice.
 
 Use the native Coolify **Deploy** action for the complete stack. Before deploying, set its source commit
-(`git_commit_sha`) and `UNSET_COMMIT` to the reviewed full SHA, and set all six image digests built and
+(`git_commit_sha`) and `UNSET_COMMIT` to the reviewed full SHA, and set all seven image digests built and
 attested for that same SHA. Configure these values together; do not mix old chat images with a new API.
 A deployment reuses existing storage and runs the required one-shot migrations/media account setup.
 
-The GitHub `Deploy to Staging` workflow does this: it picks the newest staging commit whose ci and all six
-staging image builds passed, verifies each image's attestation for that commit, writes the commit and the six
+The GitHub `Deploy to Staging` workflow does this: it picks the newest staging commit whose ci and all seven
+staging image builds passed, verifies each image's attestation for that commit, writes the commit and the seven
 digests into Coolify and deploys. Before it changes anything, the job summary records a rollback line: the commit and
-image digests Coolify held until then, as the `ref` and six digest inputs of `Deploy to Staging` that put them back. If
+image digests Coolify held until then, as the `ref` and seven digest inputs of `Deploy to Staging` that put them back. If
 the previous deploy failed, those may not be what was running. After Coolify finishes, it waits up to three minutes for
 `/health` to answer `ok`, for the web build just deployed, and for `oauth-client-metadata.json` to name itself as
 `client_id` (web reaching the API), and fails if any does not. The plugin runner and group host stay pinned in `compose.yaml`. Native Coolify
@@ -367,12 +367,12 @@ permissions; this change does not move or recreate the existing ACME account, ce
 
 Both `migrate` and `openfga-migrate` set `restart: "no"`. They must exit successfully before their dependent
 services start; a successful exited migration container is expected. Provision `pg-indexer-password` before
-deploying: the product migration synchronizes every role in its roster, and the `indexer` service (run from the
-API image, reading Tap) connects as that role.
+deploying: the product migration synchronizes every role in its roster, and the `indexer` service (run from its
+own image, reading Tap) connects as that role.
 
 Complete these prerequisites:
 
-- **Variables in Coolify:** `UNSET_COMMIT`, all six image digests, `CHAT_TICKET_PUBLIC_KEY`,
+- **Variables in Coolify:** `UNSET_COMMIT`, all seven image digests, `CHAT_TICKET_PUBLIC_KEY`,
   `CHAT_DOOR_PUBLIC_KEY`, `PLUGIN_WORKER_PUBLIC_KEY`, `STAGING_SECRETS_DIR`, `ACME_EMAIL`, `ACME_CA_SERVER` (optional),
   `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID`. Compose refuses empty required values.
 - **On VM646:** the secret/config files under `STAGING_SECRETS_DIR`, the existing persistent ACME
@@ -458,7 +458,7 @@ restart. Confirm requests to `/`, `/robots.txt`, `/sitemap.xml` and `/sharing/un
 noindex behaviour. Test API rejection without web's client certificate and rejection of forged forwarded
 client addresses. Restart the VM to confirm restart policies, data and ACME state persist.
 
-Before an update, record source SHA, all six app digests (including `IMAGE_WORKER_IMAGE_DIGEST` and `PERSONAS_IMAGE_DIGEST`) and store/model IDs,
+Before an update, record source SHA, all seven app digests (including `IMAGE_WORKER_IMAGE_DIGEST`, `INDEXER_IMAGE_DIGEST` and `PERSONAS_IMAGE_DIGEST`) and store/model IDs,
 and run the backup by hand (`/opt/unset-backup/backup.sh`, [backup/README.md](backup/README.md)), which also runs
 nightly. It covers the databases and the PDS, group host and RustFS data; the keys in `STAGING_SECRETS_DIR` stay
 under the operator's own protected procedure. Keep schema, model and app versions
