@@ -642,6 +642,7 @@ services:
     networks:
       data: null
       egress: null
+      moderation: null
       pds-api: null
       plc-clients: null
     pids_limit: 256
