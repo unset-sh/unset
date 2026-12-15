@@ -408,6 +408,7 @@ there (`traefik/personas.yaml`); they are on no data, app or PDS network.
   See [the app guide](../../../apps/personas/docs/personas.md#running-on-staging) for the command.
 - **Limits:** 1 GiB, 0.5 CPU and 512 processes each (unmeasured), `/tmp` and `/dev/shm` as tmpfs, a read-only root.
 - **Network ranges:** `personas` is 10.250.38.96/28 and `personas-egress` 10.250.38.80/28, beside the other fixed ranges.
+  `searxng-proxy` is 10.250.38.112/28 and `smokescreen-egress` 10.250.38.128/28.
   10.250.38.64/28 is taken on the VM by the backup store's own network (`unset-backup_backup`).
   They overlap no subnet declared in `compose.yaml` or `compose.coolify.yaml`; verify at deploy that no other Docker
   network on the VM uses them.
