@@ -1,11 +1,4 @@
-/* brand's README order for Tailwind v4 and shadcn-svelte; shadcn.css also sets the dark variant to follow data-theme.
-   No colour or font is written here: every value is brand's. */
-@import "tailwindcss";
-@import "tw-animate-css";
-@import "@unset-sh/brand/tokens.css";
-@import "@unset-sh/brand/shadcn.css";
-@import "@unset-sh/brand/tailwind.css";
-@import "@unset-sh/brand/recipes.css";
+@import "@unset-sh/ui/theme.css";
 /* The shadcn-svelte components in @unset-sh/ui, which Tailwind does not scan on its own, but chat's bubble. */
 @source "../../../packages/ui/src";
 @source not "../../../packages/ui/src/lib/components/ui/bubble";
