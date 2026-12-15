@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { MAX_WEBP_BYTES } from "../../domains/image/upload.ts";
 import { createImageConverter } from "./index.ts";
 
 const webp = new Uint8Array([...new TextEncoder().encode("RIFF"), 4, 0, 0, 0, ...new TextEncoder().encode("WEBP")]);
@@ -56,6 +57,19 @@ describe("image worker client", () => {
         code: "unavailable",
       });
     }
+  });
+
+  test("an_answer_over_the_webp_cap_is_unavailable_and_never_read_whole", async () => {
+    let pulled = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        controller.enqueue(new Uint8Array(64 * 1024));
+      },
+    });
+    const sized = { "image-width": "1", "image-height": "1", ...hashed };
+    expect(await convert(new Response(endless, { headers: sized }))).toEqual({ ok: false, code: "unavailable" });
+    expect(pulled * 64 * 1024).toBeLessThan(MAX_WEBP_BYTES + 2 * 64 * 1024);
   });
 
   test("a_worker_that_cannot_be_reached_is_unavailable", async () => {

@@ -10,8 +10,8 @@ import { alias } from "drizzle-orm/pg-core";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
-import type { GrantCheck } from "../atproto/pds/pds-call.ts";
 import type { AuthDatabase } from "./database.ts";
+import { createGrantChecks, type LiveGrants } from "./grant-checks.ts";
 import { session } from "./schema.ts";
 
 /** How long a session keeps the address it signed in from. */
@@ -19,14 +19,6 @@ const ADDRESS_KEPT = "30 days";
 
 /** Grants ended per run; the rest wait for the next run, so one run stays within its deadline. */
 const GRANTS_PER_RUN = 50;
-
-const GRANT_CHECK_AFTER_S = 24 * 60 * 60;
-const GRANT_CHECKS_PER_RUN = 50;
-
-export type LiveGrants = {
-  readonly notRefreshedSince: (dids: readonly Did[], olderThanS: number, limit: number) => Promise<readonly string[]>;
-  readonly check: (did: Did, signal: AbortSignal) => Promise<GrantCheck>;
-};
 
 export function createSessionSweep(
   database: AuthDatabase,
@@ -36,6 +28,7 @@ export function createSessionSweep(
 ) {
   const { db } = database;
   const live = sql`now()`;
+  const checkGrants = createGrantChecks(grants, log);
   return async (options: { readonly signal?: AbortSignal } = {}): Promise<number> => {
     const signal = options.signal ?? AbortSignal.timeout(60_000);
     const other = alias(session, "other");
@@ -69,20 +62,7 @@ export function createSessionSweep(
     if (!signal.aborted) {
       const liveDids = await db.selectDistinct({ did: session.did }).from(session).where(gt(session.expiresAt, live));
       const members = liveDids.map((row) => parseDid(row.did)).filter((did): did is Did => did !== null);
-      const due = await grants.notRefreshedSince(members, GRANT_CHECK_AFTER_S, GRANT_CHECKS_PER_RUN);
-      for (const row of due) {
-        if (signal.aborted) break;
-        const did = parseDid(row);
-        if (did === null) continue;
-        const outcome = await grants.check(did, signal);
-        if (outcome === "live") continue;
-        if (outcome === "auth_dead") {
-          refused += 1;
-          log.info("session.grant_check", { reason: outcome });
-        } else {
-          log.warn("session.grant_check", { reason: outcome });
-        }
-      }
+      refused = await checkGrants(members, signal);
     }
     const withLive = alias(session, "live");
     const deleted = await db.delete(session).where(

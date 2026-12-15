@@ -1,5 +1,5 @@
 // The worker's one operation, `POST /convert`: the picture's bytes in, the WebP, its pixel size and its PDQ hash out.
-// Each job runs in two child processes with no environment, each killed after JOB_MS: job.ts decodes the upload and
+// Each job runs in two child processes with no environment, killed after JOB_MS and HASH_MS: job.ts decodes the upload and
 // converts it, then hash-job.ts, which can read only WebP, hashes the result. At most MAX_JOBS run at once, and a request
 // past that answers busy at once, so memory stays bounded and the caller decides whether to try again.
 import type { Converted } from "./convert.ts";
@@ -9,8 +9,10 @@ import type { Job } from "./job.ts";
 import type { PdqHash } from "./pdq.ts";
 import { requestIdOf } from "@unset-sh/server-kit";
 
-/** How long one conversion, and then its hash, may take before its process is killed. */
-const JOB_MS = 20_000;
+/** How long one conversion may take before its process is killed. */
+export const JOB_MS = 20_000;
+/** How long its hash may take; with JOB_MS it stays under the API's 30 s IMAGE_WORKER_TIMEOUT_MS. */
+export const HASH_MS = 5_000;
 /** Conversions at once. Each holds at most one decoded picture (70 megapixels, about 280 MB as RGBA). */
 const MAX_JOBS = 2;
 const JOB = new URL("./job.ts", import.meta.url).pathname;
@@ -23,13 +25,17 @@ export type Outcome =
 export type RunJob = (job: Job) => Promise<Outcome>;
 
 /** Runs `path` once in its own process with `message`; its answer, or undefined after a crash, a timeout or no answer. */
-export const runChild = <T>(path: string, message: unknown): Promise<T | undefined> =>
+export const runChild = <T>(
+  path: string,
+  message: unknown,
+  { timeout = JOB_MS, stderr = "ignore" }: { timeout?: number; stderr?: "ignore" | "inherit" } = {},
+): Promise<T | undefined> =>
   new Promise((resolve) => {
     // The first of the answer or the exit settles it; an exit before any answer is no answer.
     const child = Bun.spawn([process.execPath, path], {
       env: {},
-      stdio: ["ignore", "ignore", "ignore"],
-      timeout: JOB_MS,
+      stdio: ["ignore", "ignore", stderr],
+      timeout,
       killSignal: "SIGKILL",
       serialization: "advanced",
       ipc(answer, subprocess) {
@@ -46,7 +52,10 @@ export const runJob: RunJob = async (job) => {
   const converted = await runChild<Converted>(JOB, job);
   if (converted === undefined) return { ok: false, code: "failed" };
   if (!converted.ok) return converted;
-  const hashed = await runChild<Hashed>(HASH_JOB, { webp: converted.webp } satisfies HashJob);
+  const hashed = await runChild<Hashed>(HASH_JOB, { webp: converted.webp } satisfies HashJob, {
+    timeout: HASH_MS,
+    stderr: "inherit",
+  });
   if (hashed === undefined || !hashed.ok) return { ok: false, code: "failed" };
   return { ...converted, pdq: { hash: hashed.hash, quality: hashed.quality } };
 };

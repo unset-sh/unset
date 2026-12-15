@@ -20,8 +20,8 @@ api_call GET "/applications/$APP_UUID"
 previous="$(jq -r '.git_commit_sha // empty | select(test("^[0-9a-f]{40}$"))' <<<"$out")"
 api_call GET "/applications/$APP_UUID/envs"
 [ "${code:0:1}" = 2 ] || fail "Coolify refused to read the env"
-digests="$(jq -r 'if type != "array" then "unreadable" else [.[] | select((.is_preview // false) | not) | select(.key | endswith("_IMAGE_DIGEST"))
-  | "\(.key | sub("_IMAGE_DIGEST$"; "") | ascii_downcase)_digest=sha256:\(.value | ltrimstr("sha256:"))"] | sort | join(" ") end' <<<"$out")"
+digests="$(jq -r 'if type != "array" then "unreadable" else [.[] | select((.is_preview // false) | not) | select(.key | strings | endswith("_IMAGE_DIGEST"))
+  | "\(.key | sub("_IMAGE_DIGEST$"; "") | ascii_downcase)_digest=\((.value | strings | select(test("^(sha256:)?[0-9a-f]{64}$")) | "sha256:" + ltrimstr("sha256:")) // "unknown")"] | sort | join(" ") end' <<<"$out")"
 echo "Rollback to what Coolify held before this deploy: run Deploy to Staging with \`ref=${previous:-unknown} ${digests:-}\`." >> "$GITHUB_STEP_SUMMARY"
 
 body="$(jq -n --arg c "$SHA" '{git_commit_sha:$c}')"

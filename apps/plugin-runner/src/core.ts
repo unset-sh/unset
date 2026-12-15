@@ -1,7 +1,7 @@
 // The runner's calls to Core (apps/api modules/plugin-calls): each a POST over HTTPS to Core's own listener, with the
 // run's token as its bearer credential. The runner trusts only `ca` for Core's certificate, gives each call a deadline,
 // and reads at most MAX_ANSWER bytes back. Plain HTTP only to loopback, for tests and dev.
-import { requestIdHeaders } from "@unset-sh/server-kit";
+import { readCapped, requestIdHeaders } from "@unset-sh/server-kit";
 import type { Call } from "./workerd.ts";
 
 /** How long the runner waits for Core's answer to one call: Core's own deadline plus room for the network. */
@@ -18,6 +18,7 @@ export function createCoreClient(settings: CoreSettings): CoreCall {
   if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback))
     throw new Error("CORE_URL must be https, or http to loopback");
   return async (token, call, signal, reqId) => {
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(CALL_TIMEOUT_MS)]);
     try {
       const answer = await fetch(url, {
         method: "POST",
@@ -27,13 +28,11 @@ export function createCoreClient(settings: CoreSettings): CoreCall {
           ...requestIdHeaders(reqId),
         },
         body: JSON.stringify({ operation: call.operation, input: call.input }),
-        signal: AbortSignal.any([signal, AbortSignal.timeout(CALL_TIMEOUT_MS)]),
+        signal: deadline,
         redirect: "error",
         ...(settings.ca === undefined ? {} : { tls: { ca: settings.ca } }),
       });
-      const text = await answer.text();
-      if (text.length > MAX_ANSWER) return unavailable;
-      return JSON.parse(text) as unknown;
+      return JSON.parse(new TextDecoder().decode(await readCapped(answer, MAX_ANSWER, deadline))) as unknown;
     } catch {
       return unavailable;
     }

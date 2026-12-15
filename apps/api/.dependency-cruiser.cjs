@@ -122,12 +122,43 @@ module.exports = {
       to: { path: "^src/(adapters|modules|server)/|^src/main\\.ts$" },
     },
     {
+      name: "shared-inward-only",
+      severity: "error",
+      comment:
+        "Shared code underlies every layer, so it never reaches a domain, an adapter, the HTTP layer or the composition root.",
+      from: { path: "^src/shared/" },
+      to: { path: "^src/(domains|adapters|modules|server)/|^src/main\\.ts$" },
+    },
+    {
       name: "modules-through-ports",
       severity: "error",
       comment:
         "A feature module reaches adapters only through the ports its service names; the composition root wires them.",
       from: { path: "^src/modules/" },
       to: { path: "^src/adapters/|^src/main\\.ts$" },
+    },
+    {
+      name: "server-imports",
+      severity: "error",
+      comment:
+        "The HTTP shell reaches adapters only from the runtime pieces every process shares; P20 moves these and tightens the rule.",
+      from: {
+        path: "^src/server/",
+        pathNot: [
+          "^src/server/(atproto-runtime|graph-worker|notification-settings|page-lock|page-sync|picture-check)\\.ts$",
+          "\\.test\\.ts$",
+        ],
+      },
+      to: { path: "^src/adapters/" },
+    },
+    {
+      name: "adapters-through-contracts",
+      severity: "error",
+      comment:
+        "An adapter implements a port a module's contracts.ts names, and imports nothing else of the module " +
+        "(dependency inversion: the module owns the contract, the adapter depends on it).",
+      from: { path: "^src/adapters/", pathNot: "\\.test\\.ts$" },
+      to: { path: "^src/modules/", pathNot: "^src/modules/[^/]+/contracts\\.ts$" },
     },
     {
       name: "modules-meet-through-contracts",

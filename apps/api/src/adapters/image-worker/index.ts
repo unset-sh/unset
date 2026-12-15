@@ -5,7 +5,7 @@
 // certificate and trusts only the CA that signed the worker's (Bun's `fetch` `tls` option, as web's mutualTlsFetch).
 // The worker is one fixed, configured origin on a private network, so the public egress guard (adapters/egress) does
 // not apply.
-import { requestIdHeaders } from "@unset-sh/server-kit";
+import { readCapped, requestIdHeaders } from "@unset-sh/server-kit";
 import type { ImageConverter, PictureCode } from "../../domains/image/upload.ts";
 import { MAX_WEBP_BYTES } from "../../domains/image/upload.ts";
 
@@ -35,6 +35,7 @@ export function createImageConverter(options: {
   return async (bytes) => {
     let response: Response;
     let body: Uint8Array;
+    const deadline = AbortSignal.timeout(options.timeoutMs);
     try {
       response = await base(url, {
         method: "POST",
@@ -44,10 +45,10 @@ export function createImageConverter(options: {
           ...requestIdHeaders(),
         },
         redirect: "error",
-        signal: AbortSignal.timeout(options.timeoutMs),
+        signal: deadline,
         ...(options.tls === undefined ? {} : { tls: { ...options.tls } }),
       });
-      body = new Uint8Array(await response.arrayBuffer());
+      body = await readCapped(response, MAX_WEBP_BYTES, deadline);
     } catch {
       return { ok: false, code: "unavailable" };
     }
@@ -79,7 +80,6 @@ export function createImageConverter(options: {
     if (response.status !== 200 || width === undefined || height === undefined || !isWebp || !hashed) {
       return { ok: false, code: "unavailable" };
     }
-    if (body.byteLength > MAX_WEBP_BYTES) return { ok: false, code: "unavailable" };
     return { ok: true, image: { webp: body, width, height }, pdq: { hash, quality: Number(quality) } };
   };
 }

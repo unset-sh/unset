@@ -133,6 +133,7 @@ services:
       CHAT_TICKET_SIGNING_KEY_FILE: /run/secrets/chat_ticket_signing_key
       CHAT_ERASE_SIGNING_KEY_FILE: /run/secrets/chat_erase_signing_key
       CHAT_DOOR_COUNT_URL: http://10.250.38.19:8090
+      CHAT_ORIGIN: https://local.unset.cc
       CHAT_MEDIA_URL: http://rustfs:9000
       CHAT_MEDIA_ACCESS_KEY_FILE: /run/secrets/synapse_media_deleter_access_key
       CHAT_MEDIA_SECRET_KEY_FILE: /run/secrets/synapse_media_deleter_secret_key
@@ -293,7 +294,7 @@ services:
     secrets: [pds_admin_password, pds_ca_cert]
     volumes:
       - ./pds-accounts.ts:/setup/pds-accounts.ts:ro
-      - ../../../lexicons:/lexicons:ro
+      - ../../../packages/lexicons/lexicons:/lexicons:ro
     networks: [pds]
 
 volumes:

@@ -5,7 +5,8 @@ loader (`defineEntrypointConfig`, `bootOrExit`, `Secret`), the Postgres keys eve
 (`postgresFields`, `poolFields`, `connectionOf`), the structured logger (`defineLogger`, `scrub`), and the request id one page view keeps
 across web, the API and the plugin runner (`x-request-id`; `requestIdOf`, `withRequestId`, `requestIdHeaders`): a
 line logged under `withRequestId` carries it as `reqId`, and how a service process ends (`onProcessEvents`: unhandled
-errors logged, then exit 1; SIGTERM and SIGINT run the service's stop within a grace period). Each app
+errors logged, then exit 1; SIGTERM and SIGINT run the service's stop within a grace period), and reading an
+untrusted request or response body up to a byte cap (`readCapped`, `BodyTooLargeError`). Each app
 keeps only its own log events and error codes, in its `log/logger.ts`.
 
 ## Local rules

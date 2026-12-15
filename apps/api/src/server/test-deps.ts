@@ -89,6 +89,7 @@ export function testDeps(
     signOut: unused("sessions.signOut"),
     list: unused("sessions.list"),
     end: unused("sessions.end"),
+    endOthers: unused("sessions.endOthers"),
     ...overrides.sessions,
   };
   const accounts: AccountsPort = {
@@ -259,6 +260,13 @@ export function testDeps(
     },
     clearRecords: unused("clearRecords"),
     exportOf: unused("exportOf"),
+    deletionRequests: {
+      current: unused("deletionRequests.current"),
+      request: unused("deletionRequests.request"),
+      cancel: unused("deletionRequests.cancel"),
+      deleteWith: unused("deletionRequests.deleteWith"),
+      tellDeleted: unused("deletionRequests.tellDeleted"),
+    },
     webOrigin: WEB_ORIGIN,
     graphChanged: unused("graphChanged"),
     settingsChanged: unused("settingsChanged"),

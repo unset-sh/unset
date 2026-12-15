@@ -358,7 +358,7 @@ export function communityRoutes({
       },
       async ({ session, params, body, status }) => {
         if (images === undefined) return status(503, problem(503, "drafts_unavailable"));
-        const draft = await images.draft(session.did as Did, body.draft);
+        const draft = await images.draft(session.did, body.draft);
         if (draft === "unavailable") return status(503, problem(503, "drafts_unavailable"));
         if (draft === undefined) return status(404, problem(404, "image_draft_missing"));
         const group = await groupOf(params.actor);
@@ -923,7 +923,7 @@ export function communityRoutes({
           body.documents,
           new Date().toISOString(),
           // A draft is the admin's own upload, kept under their DID; it is published as the group's.
-          images === undefined ? undefined : { draft: (_group, id) => images.draft(session.did as Did, id) },
+          images === undefined ? undefined : { draft: (_group, id) => images.draft(session.did, id) },
           textScreens({ author: session.did, space: `community ${group.did}, tab ${params.tab}` }),
         );
         return {
