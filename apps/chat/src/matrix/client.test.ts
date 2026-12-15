@@ -5,8 +5,8 @@ import { describe, expect, jest, onTestFinished, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import { encodeRecoveryKey, OnlySignedDevicesIsolationMode } from "matrix-js-sdk/lib/crypto-api/index.js";
 import { ClientEvent, type MatrixClient, MatrixError, SyncState } from "matrix-js-sdk/lib/matrix.js";
-import type { ChatSession, ChatState } from "../core/chat.ts";
-import type { ClaimOutcome, SpaceCopyStatus } from "../core/door.ts";
+import type { ChatSession, ChatState } from "../domain/chat.ts";
+import type { ClaimOutcome, SpaceCopyStatus } from "../domain/door.ts";
 import { type ChatOptions, openChat } from "./client.ts";
 
 const ME = "@aaaaaaaaaaaaaaaaaaaaaaaa:unset.cc";

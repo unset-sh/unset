@@ -13,7 +13,7 @@ export type PasskeyAnswer = {
   readonly prf: Uint8Array | null;
 };
 
-/** navigator.credentials as the page uses it (core/webauthn.ts); null when the person cancelled or it failed. */
+/** navigator.credentials as the page uses it (domain/webauthn.ts); null when the person cancelled or it failed. */
 export type Authenticator = {
   /** `allow`: the base64url ids of the only passkeys to offer; none offers any. */
   get(challenge: Uint8Array, salt: Uint8Array, allow?: readonly string[]): Promise<PasskeyAnswer | null>;
@@ -122,7 +122,7 @@ export type AddOutcome = "added" | "no_prf" | "failed" | "sign_in_again";
 
 /**
  * Adds a chat passkey for `userId` with the challenge this browser's sign-in drew, and the recovery key wrapped for it
- * when it gives a PRF output. `keep` posts it to the door (core/door.ts addPasskey).
+ * when it gives a PRF output. `keep` posts it to the door (domain/door.ts addPasskey).
  */
 export async function addPasskey(
   authenticator: Authenticator,

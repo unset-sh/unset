@@ -3,8 +3,8 @@
 // it, opens a Message link's conversation and the chat on the session held in memory. Renewal is the hop again, a minute
 // before the token ends or when the server stops taking it. The one-tab lock comes first. A ticket whose gate is `door`
 // asks for the chat passkey first; "Use my recovery key instead" hops again for an unset.sh step-up ticket.
-import type { ChatSession, ChatState } from "./core/chat.ts";
-import { type BoxMessage, type DockLayout, shellMessage, type Theme, webOriginOf } from "./core/dock.ts";
+import type { ChatSession, ChatState } from "./domain/chat.ts";
+import { type BoxMessage, type DockLayout, shellMessage, type Theme, webOriginOf } from "./domain/dock.ts";
 import {
   archiveVault,
   blockPartner,
@@ -31,7 +31,7 @@ import {
   linkWebPasskey,
   webPasskeySalt,
   spaceCopyStatus,
-} from "./core/door.ts";
+} from "./domain/door.ts";
 import {
   addPasskey,
   linkPasskey,
@@ -41,10 +41,10 @@ import {
   ticketGate,
   unlockWith,
   unwrapKey,
-} from "./core/passkey-unlock.ts";
-import { browserAuthenticator } from "./core/webauthn.ts";
-import { type HopKind, hopPath, messageTarget, renewDelayMs, takeTicket } from "./core/sign-in.ts";
-import { holdTabLock } from "./core/tab-lock.ts";
+} from "./domain/passkey-unlock.ts";
+import { browserAuthenticator } from "./domain/webauthn.ts";
+import { type HopKind, hopPath, messageTarget, renewDelayMs, takeTicket } from "./domain/sign-in.ts";
+import { holdTabLock } from "./domain/tab-lock.ts";
 import { type Chat, openChat } from "./matrix/client.ts";
 
 const TOO_SOON_MS = 60_000;
@@ -259,7 +259,7 @@ export function bootTab(onState: (state: ChatState) => void): Promise<void> {
 export type Box = {
   readonly layout: (layout: DockLayout) => void;
   readonly close: () => void;
-  /** The chat icon's number while the box is ready (core/conversations.ts unreadChats). */
+  /** The chat icon's number while the box is ready (domain/conversations.ts unreadChats). */
   readonly count: (unread: number) => void;
   /** "Continue setup": the shell opens the setup tab, since the way back is its path, not the box's. */
   readonly setup: () => void;
@@ -267,7 +267,7 @@ export type Box = {
 };
 
 /**
- * The box framed on unset.sh (core/dock.ts has its messages). `onAsk` hears a Message link at once, so the window can
+ * The box framed on unset.sh (domain/dock.ts has its messages). `onAsk` hears a Message link at once, so the window can
  * show the sign-in or locked state; `onOpen` hears its chat id once the box is signed in; `onMenu` the shell's chat
  * icon opening or closing the recent-chat menu.
  */

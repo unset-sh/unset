@@ -11,7 +11,7 @@ import {
   signIn as ticketSignIn,
   signInTicket,
 } from "../../chat-server-policy/test/ticket.ts";
-import type { ChatState } from "../src/core/chat.ts";
+import type { ChatState } from "../src/domain/chat.ts";
 import { type Chat, chatClient, openChat } from "../src/matrix/client.ts";
 import { refusedCalls, watchMatrix } from "./matrix-calls.ts";
 

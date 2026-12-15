@@ -11,7 +11,7 @@ import {
 } from "matrix-js-sdk/lib/crypto-api/index.js";
 import { type MatrixClient, Method } from "matrix-js-sdk/lib/matrix.js";
 import { VerificationMethod } from "matrix-js-sdk/lib/types.js";
-import type { Verification } from "../core/conversations.ts";
+import type { Verification } from "../domain/conversations.ts";
 
 /** The SDK's in-room send of a verification event: `PUT /_matrix/client/v3/rooms/{room}/send/{type}/{txn}`. */
 const ROOM_SEND = /^\/_matrix\/client\/v3\/rooms\/([^/]+)\/send\/([^/]+)\/([^/]+)$/u;

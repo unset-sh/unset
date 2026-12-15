@@ -1,6 +1,6 @@
 # How the chat page handles keys
 
-Design notes for the code in `src/matrix/` (client, recovery, verification, attachments) and `src/core/passkey-unlock.ts`.
+Design notes for the code in `src/matrix/` (client, recovery, verification, attachments) and `src/domain/passkey-unlock.ts`.
 The page runs matrix-js-sdk's Rust crypto in the browser, following Element's order of calls.
 
 ## Client start

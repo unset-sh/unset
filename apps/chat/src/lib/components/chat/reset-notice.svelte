@@ -6,7 +6,7 @@
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
-  import type { Partner } from "../../../core/conversations.ts";
+  import type { Partner } from "../../../domain/conversations.ts";
   import PersonName from "./person-name.svelte";
 
   let {

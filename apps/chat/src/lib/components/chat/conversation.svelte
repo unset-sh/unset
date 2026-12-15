@@ -9,7 +9,7 @@
   A verification under way shows above the composer; the codes are compared outside this chat, whose server could be the
   one lying. Blocking and reporting show above the composer the same way. A report sends only what the member picks.
   Message text is the sender's own: Svelte escapes it, and nothing renders markup. Its http(s) addresses are links that
-  open in a new tab with no referrer (core linkParts).
+  open in a new tab with no referrer (domain linkParts).
   Sending clears the composer at once and the message shows "Sending…", "Sent" or "Not sent." with Try again; the unsent
   text lives in `drafts`, which the list keeps per conversation. Files go through Attach or a drop, encrypted, and a
   picture goes without its metadata (attachment.svelte shows it).
@@ -36,7 +36,7 @@
     type Safety,
     type Partner,
     type SendFileOutcome,
-  } from "../../../core/conversations.ts";
+  } from "../../../domain/conversations.ts";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import * as Bubble from "@unset-sh/ui/components/ui/bubble/index.js";

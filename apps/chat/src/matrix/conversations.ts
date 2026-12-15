@@ -1,4 +1,4 @@
-// The conversations the screens use (core/conversations.ts), run on matrix-js-sdk. Nothing SDK-shaped leaves the
+// The conversations the screens use (domain/conversations.ts), run on matrix-js-sdk. Nothing SDK-shaped leaves the
 // matrix adapter. How rooms, intros, files and key changes map onto Matrix: docs/conversations.md.
 import type { SyncCryptoCallbacks } from "matrix-js-sdk/lib/common-crypto/CryptoBackend.js";
 import { CryptoEvent, type CryptoApi } from "matrix-js-sdk/lib/crypto-api/index.js";
@@ -39,7 +39,7 @@ import {
   type ReportedLine,
   type SafetyDoor,
   shownIntro,
-} from "../core/conversations.ts";
+} from "../domain/conversations.ts";
 import { decryptFile, encryptFile, fileOf, inlineType, prepare, sniffType } from "./attachments.ts";
 import { annotation, deliveryOf, redacted, toMessages } from "./messages.ts";
 import { createVerifications } from "./verification.ts";

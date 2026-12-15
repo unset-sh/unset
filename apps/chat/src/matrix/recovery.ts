@@ -13,7 +13,7 @@ import { type MatrixClient, MatrixError, Method } from "matrix-js-sdk/lib/matrix
 import type { SecretStorageKeyDescriptionAesV1 } from "matrix-js-sdk/lib/secret-storage.js";
 import decryptAESSecretStorageItem from "matrix-js-sdk/lib/utils/decryptAESSecretStorageItem.js";
 import encryptAESSecretStorageItem from "matrix-js-sdk/lib/utils/encryptAESSecretStorageItem.js";
-import type { UnlockOutcome } from "../core/chat.ts";
+import type { UnlockOutcome } from "../domain/chat.ts";
 
 export type KeyFacts = {
   /** The account has a signing identity on the server. */

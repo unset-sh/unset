@@ -6,7 +6,7 @@ import {
   QUICK_REACTIONS,
   type QuickReaction,
   shownName,
-} from "../core/conversations.ts";
+} from "../domain/conversations.ts";
 import { fileOf, inlineType } from "./attachments.ts";
 
 export function deliveryOf(status: EventStatus | null | undefined): Delivery | null {

@@ -3,7 +3,7 @@
 The shell on unset.sh frames this page at `/?dock`. The door lets only `WEB_ORIGIN` frame it and writes that origin into the
 page's `unset-web-origin` meta. The box takes a message only from its parent window and only from `WEB_ORIGIN`, and posts
 only to `WEB_ORIGIN` (HTML "Cross-document messaging": check origin and source). Nothing secret is posted: the ticket
-reaches the box by web's redirect, never through the shell's script. The code is `src/core/dock.ts`.
+reaches the box by web's redirect, never through the shell's script. The code is `src/domain/dock.ts`.
 
 | Direction    | Message                                | Meaning                                                                                                                                                                                                                                                                     |
 | ------------ | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

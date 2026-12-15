@@ -69,7 +69,7 @@ export const PasskeysRecorded = closed({ recorded: t.Literal(true) });
 /** WebAuthn's JSON encoding of bytes: base64url, no padding. */
 const B64 = (maxLength: number) => t.String({ pattern: "^[A-Za-z0-9_-]+$", maxLength });
 /**
- * An assertion as the chat page sends it (apps/chat core/webauthn.ts), its extension results empty: the PRF output
+ * An assertion as the chat page sends it (apps/chat domain/webauthn.ts), its extension results empty: the PRF output
  * stays in the browser.
  */
 export const DoorPasskeyCheck = closed({

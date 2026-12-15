@@ -1,6 +1,6 @@
 <!--
   The box's recent-chat menu: a 320px popover at the top right of the frame, which the shell sizes to the whole viewport
-  below its toolbar while the menu is open (core/dock.ts). A transparent scrim behind it dismisses it, as Escape does.
+  below its toolbar while the menu is open (domain/dock.ts). A transparent scrim behind it dismisses it, as Escape does.
   Focus goes to the first `[data-menu-item]` in `children`, else to Close. On a phone it is inset 8px on both sides.
 -->
 <script lang="ts">

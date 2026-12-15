@@ -4,7 +4,7 @@
   shortcut: initials span, replace with ui Avatar when brand ships it
 -->
 <script lang="ts">
-  import { initials, type Partner } from "../../../core/conversations.ts";
+  import { initials, type Partner } from "../../../domain/conversations.ts";
 
   let { names, chatId }: { names: (chatId: string) => Promise<Partner | null>; chatId: string } = $props();
 </script>

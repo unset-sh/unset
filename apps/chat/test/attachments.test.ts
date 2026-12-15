@@ -17,8 +17,8 @@ import {
   newLocalpart,
   signIn as ticketSignIn,
 } from "../../chat-server-policy/test/ticket.ts";
-import type { ChatState } from "../src/core/chat.ts";
-import type { ConversationId, Conversations, ConversationView } from "../src/core/conversations.ts";
+import type { ChatState } from "../src/domain/chat.ts";
+import type { ConversationId, Conversations, ConversationView } from "../src/domain/conversations.ts";
 import { fileOf } from "../src/matrix/attachments.ts";
 import { type Chat, chatClient, openChat } from "../src/matrix/client.ts";
 import { refusedCalls, watchMatrix } from "./matrix-calls.ts";

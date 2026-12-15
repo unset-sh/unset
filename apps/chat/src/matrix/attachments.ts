@@ -5,7 +5,7 @@ import { Attachment, EncryptedAttachment, initAsync } from "@matrix-org/matrix-s
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import type { EncryptedFile } from "matrix-js-sdk/lib/@types/media.js";
 import { MsgType } from "matrix-js-sdk/lib/matrix.js";
-import { ATTACHMENT_MAX, INLINE_TYPES } from "../core/conversations.ts";
+import { ATTACHMENT_MAX, INLINE_TYPES } from "../domain/conversations.ts";
 
 /** What the event's `file` block holds besides its url. */
 export type FileKeys = Omit<EncryptedFile, "url">;

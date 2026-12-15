@@ -1,6 +1,6 @@
 # How conversations map onto Matrix
 
-`src/matrix/conversations.ts` turns the SDK's rooms and events into the conversations of `src/core/conversations.ts`.
+`src/matrix/conversations.ts` turns the SDK's rooms and events into the conversations of `src/domain/conversations.ts`.
 Nothing SDK-shaped leaves the matrix adapter.
 
 - **Direct rooms.** The account's `m.direct` map, and for a room not in it the `is_direct` invite

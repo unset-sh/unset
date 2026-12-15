@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { MsgType } from "matrix-js-sdk/lib/matrix.js";
-import { ATTACHMENT_MAX } from "../core/conversations.ts";
+import { ATTACHMENT_MAX } from "../domain/conversations.ts";
 import { decryptFile, encryptFile, fileOf, inlineType, prepare, sniffType } from "./attachments.ts";
 
 const text = (value: string) => Uint8Array.from(value, (char) => char.charCodeAt(0));
