@@ -195,6 +195,6 @@ entry fails the scan again.
   one package. The score goes to the job summary and the reports to the `check-output` artifact. `thresholds.break`
   fails the job below 90%, the score of 2026-12-14 (91%) rounded down to 5. Locally: `docker compose up -d openfga`, then `bun run mutation`.
 - `bun run mutation:api`: the same on the API's permission code (`scripts/scan/stryker.api.config.json`): its OpenFGA
-  adapter (`apps/api/src/adapters/openfga/index.ts`) and route authorization (`apps/api/src/server/http/authz.ts`), through
+  adapter (`apps/api/src/adapters/openfga/index.ts`) and route authorization (`apps/api/src/server/http/route-guards.ts`), through
   their own tests and the config tests. Baseline of 2026-12-14: 79.21% (141 of 178 mutants), the adapter 71.13% and
   `authz.ts` 88.89%, in about 5 minutes. `thresholds.break` is unset until the tests raise the score.

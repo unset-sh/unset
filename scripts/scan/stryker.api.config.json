@@ -2,9 +2,9 @@
   "$schema": "../../node_modules/@stryker-mutator/core/schema/stryker-schema.json",
   "testRunner": "command",
   "commandRunner": {
-    "command": "bun test apps/api/src/adapters/openfga apps/api/src/server/http/authz.test.ts apps/api/src/server/http/internal-api.test.ts apps/api/src/config.test.ts"
+    "command": "bun test apps/api/src/adapters/openfga apps/api/src/server/http/route-guards.test.ts apps/api/src/server/http/internal-api.test.ts apps/api/src/config.test.ts"
   },
-  "mutate": ["apps/api/src/adapters/openfga/index.ts", "apps/api/src/server/http/authz.ts"],
+  "mutate": ["apps/api/src/adapters/openfga/index.ts", "apps/api/src/server/http/route-guards.ts"],
   "incremental": true,
   "incrementalFile": "reports/stryker-api-incremental.json",
   "coverageAnalysis": "off",

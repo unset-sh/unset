@@ -1,7 +1,7 @@
 import { Elysia } from "elysia";
 import type { Did } from "../../domains/identity/index.ts";
 import type { SpaceNotify } from "../../domains/graph/space-notify.ts";
-import { authz, type AuthzDeps } from "../../server/http/authz.ts";
+import { authz, type AuthzDeps } from "../../server/http/route-guards.ts";
 import { ALWAYS, problem } from "../../server/http/problem.ts";
 import { ConfirmAnswer, ConfirmBody, NotOurs, Unavailable, UpdateAnswer, UpdateBody } from "./model.ts";
 

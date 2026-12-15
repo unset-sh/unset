@@ -7,7 +7,7 @@ import { createCommunityNotices } from "../../domains/communities/notices.ts";
 import { type NotificationId, PAGE_LIMIT } from "../../domains/notifications/notifications.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { WEBAUTHN_JSON_BYTES } from "../../modules/passkey/model.ts";
-import { routeAuthz } from "./authz.ts";
+import { routeAuthz } from "./route-guards.ts";
 import { internalApi } from "./internal-api.ts";
 import { MAX_REQUEST_BODY_BYTES, createServer } from "./serve.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps.ts";
@@ -3935,7 +3935,7 @@ describe("route access", () => {
     );
   };
 
-  // What each route declared through the authz macros (server/http/authz.ts).
+  // What each route declared through the authz macros (server/http/route-guards.ts).
   const ROUTE_AUTHZ = routeAuthz(internalApi(testDeps()));
 
   test("every route says what it needs", () => {
