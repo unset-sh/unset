@@ -1023,10 +1023,8 @@ services:
 
   indexer:
     extends:
-      file: ../../services/api/compose.yaml
-      service: api
-    working_dir: /app/apps/indexer
-    command: ["src/main.ts"]
+      file: ../../services/indexer/compose.yaml
+      service: indexer
     environment:
       <<: *postgres
       UNSET_ENV: prod

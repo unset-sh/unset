@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import type { OAuthClient } from "@atproto/oauth-client";
 import { type Did, parseDid } from "../../../domains/identity/index.ts";
-import type { PdsCall } from "../pds/repo-record.ts";
 import { createActAsGroup } from "./as-group.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
@@ -13,9 +12,9 @@ test("a member whose grant lacks getGroupAuth stops before the host is asked", a
     url: new URL("https://groups.unset.test"),
     did: "did:web:groups.unset.test",
     client: {} as OAuthClient,
-    pdsCall: (async () => ({ kind: "scope_missing" })) as PdsCall,
+    pdsCall: async () => ({ kind: "scope_missing" }),
     fetch: async (input) => {
-      asked.push(String(input));
+      asked.push(input instanceof Request ? input.url : input.toString());
       return new Response(null, { status: 500 });
     },
   });

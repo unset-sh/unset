@@ -819,8 +819,6 @@ services:
   indexer:
     cap_drop:
       - ALL
-    command:
-      - src/main.ts
     cpus: 0.5
     depends_on:
       migrate:
@@ -841,8 +839,8 @@ services:
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       UNSET_ENV: prod
       UNSET_SERVICE: indexer
-    image: ghcr.io/unset-sh/staging/api@sha256:${API_IMAGE_DIGEST:?Set the reviewed
-      API image digest (64 hex characters)}
+    image: ghcr.io/unset-sh/staging/indexer@sha256:${INDEXER_IMAGE_DIGEST:?Set the
+      reviewed indexer digest (64 hex characters)}
     logging:
       driver: journald
     mem_limit: 256m
@@ -862,7 +860,6 @@ services:
     tmpfs:
       - /tmp
     user: 65532:65532
-    working_dir: /app/apps/indexer
   migrate:
     cap_drop:
       - ALL

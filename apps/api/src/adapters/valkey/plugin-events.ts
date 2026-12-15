@@ -120,7 +120,7 @@ export function createPluginEvents(
   }
   return {
     async publish(event, key, dedupeMs) {
-      const added = await client.send("EVAL", [
+      const added: unknown = await client.send("EVAL", [
         PUBLISH,
         "2",
         stream,
@@ -150,7 +150,7 @@ export function createPluginEvents(
       const entries = (await client.send("XRANGE", [stream, id, id])) as Entry[] | null;
       const event = eventOf(entries?.[0]?.[1] ?? null);
       if (event === null) return "unknown";
-      const pending = await client.send("XPENDING", [stream, GROUP, id, id, "1"]).catch((error: unknown) => {
+      const pending: unknown = await client.send("XPENDING", [stream, GROUP, id, id, "1"]).catch((error: unknown) => {
         if (lostGroup(error)) return [];
         throw error;
       });

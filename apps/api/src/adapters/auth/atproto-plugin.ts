@@ -227,7 +227,8 @@ export function atproto(
         { method: "POST", use: [sessionMiddleware] },
         async (ctx): Promise<SignOutResult> => {
           const { session } = ctx.context.session;
-          const did = parseDid(String((session as { did?: unknown }).did ?? ""));
+          const stored = (session as { did?: unknown }).did;
+          const did = typeof stored === "string" ? parseDid(stored) : null;
           const adapter = ctx.context.internalAdapter;
           if (did !== null) {
             // The account's other live sessions: Better Auth's `listSessions` returns expired rows unless

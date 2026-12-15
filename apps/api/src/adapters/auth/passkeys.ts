@@ -47,8 +47,11 @@ const summary = (p: Stored): PasskeySummary => {
 };
 
 /** Better Auth's refusal by its code, or null for anything else, which is thrown on. */
-const refusal = (error: unknown): string | null =>
-  error instanceof APIError ? String((error.body as { code?: unknown } | undefined)?.code ?? error.status) : null;
+const refusal = (error: unknown): string | null => {
+  if (!(error instanceof APIError)) return null;
+  const code = (error.body as { code?: unknown } | undefined)?.code;
+  return typeof code === "string" ? code : String(error.status);
+};
 
 const isSession = (code: string | null) => code === "UNAUTHORIZED" || code === "SESSION_REQUIRED";
 

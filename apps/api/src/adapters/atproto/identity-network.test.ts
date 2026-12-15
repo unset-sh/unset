@@ -218,7 +218,7 @@ describe("identity network on net-guard", () => {
     const original = JSON.parse;
     JSON.parse = ((text: string, reviver?: (key: string, value: unknown) => unknown) => {
       parsed.push(text.length);
-      return original(text, reviver);
+      return original(text, reviver) as unknown;
     }) as typeof JSON.parse;
     try {
       const huge = new Uint8Array(1024 * 1024 + 1);

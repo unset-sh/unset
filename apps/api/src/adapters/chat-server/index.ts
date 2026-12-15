@@ -76,7 +76,7 @@ const isUpload = (item: unknown): item is { media_id: MediaId; key: string } =>
   typeof item.key === "string" &&
   MEDIA_KEY.test(item.key);
 const DEVICE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-const done = async () => true;
+const done = () => Promise.resolve(true);
 /** A device id of the door's form (16 of A-Z0-9) for the API's own short sign-in. */
 const serverDevice = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => DEVICE_ALPHABET[byte % 36]).join("");
@@ -115,12 +115,17 @@ export function createChatServer(options: {
       ...fields,
     });
   /** A sign-in on `deviceId`: its token, "deactivated" for an account Synapse closed, or null. */
-  async function signIn(localpart: Localpart, deviceId: string): Promise<string | "deactivated" | null> {
+  async function signIn(
+    localpart: Localpart,
+    deviceId: string,
+  ): Promise<{ readonly token: string } | "deactivated" | null> {
     const traded = await call("/_synapse/client/unset/server-login", { ticket: await ticket(options.sign, localpart) });
     if (typeof traded.body.login_token !== "string") return null;
     const answer = await call("/login", { type: "m.login.token", token: traded.body.login_token, device_id: deviceId });
     if (answer.status === 403 && answer.body.errcode === "M_USER_DEACTIVATED") return "deactivated";
-    return answer.status === 200 && typeof answer.body.access_token === "string" ? answer.body.access_token : null;
+    return answer.status === 200 && typeof answer.body.access_token === "string"
+      ? { token: answer.body.access_token }
+      : null;
   }
   /**
    * Runs `job` signed in on `deviceId`, then logs that sign-in out whatever `job` did, so no token outlives it; an account
@@ -132,7 +137,7 @@ export function createChatServer(options: {
     try {
       const signed = await signIn(localpart, deviceId);
       if (signed === "deactivated") return true;
-      token = signed;
+      token = signed?.token ?? null;
       kept = token !== null && (await job(token));
     } catch {
       // A throw is a no; the sign-in is still logged out below.

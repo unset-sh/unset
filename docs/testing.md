@@ -43,6 +43,17 @@ then totals the lines of that workspace's own files and fails below its `coverag
 `.github/ci-workspaces.json`. Floors are the measured
 coverage rounded down to 5%; raise one when the tests do. Generated lexicon code and test files are not counted.
 
+## Full-stack run
+
+`.github/workflows/full-stack.yml` runs what the root suites cannot: web's Playwright projects (`chat`, `no-js`,
+`iphone`, `pixel`) and the two real-PDS checks, against `deploy/environments/chatbrowser` built from the pushed commit,
+and, in a second job, the Synapse suites (`./apps/chat-server-policy/test` and `./apps/chat/test`), so they run even
+when nothing in chat changed.
+It runs on every push to `staging`, nightly at 04:41 UTC and by hand (`workflow_dispatch`), never on pull requests
+(decision 8). A failed run keeps the Playwright results and the stack's logs as the `full-stack-results` artifact for
+7 days. How to run the same steps locally: [deploy/README.md](../deploy/README.md#run-the-real-pds-check) and
+[apps/web/AGENTS.md](../apps/web/AGENTS.md).
+
 ## Which tests need which service
 
 | Service  | Tests                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Turned on by                                                                                                               | Start                                                                                                                                                                                                                                                                                      |

@@ -52,7 +52,7 @@ function membership(
         ok: true,
         value: {
           fetchHandler: async (path: string, init: RequestInit) => {
-            const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
+            const body = typeof init.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
             wrote.push({ space, path, body });
             return asTheGroup(path, body);
           },
