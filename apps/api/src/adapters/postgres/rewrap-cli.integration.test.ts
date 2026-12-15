@@ -1,6 +1,6 @@
 // `seal:rewrap` against real Postgres as `backend`: values sealed under one key move to the newly active key and open
 // with it alone, a value under a key the keyring lacks is counted and left, and the door's columns are not touched.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createSealer, type Keyring, parseKeyring, type RewrapStore, rewrapColumn } from "@unset-sh/seal";
 import type { LogEvent, LogFields, Logger } from "../../shared/log/index.ts";
 import { createOAuthStateStore } from "./oauth-stores.ts";
@@ -17,6 +17,7 @@ beforeAll(async () => {
   database = await postgres.migratedDatabase();
   backend = await postgres.connectAs(database, "backend");
 });
+beforeEach(() => postgres.empty(database));
 afterAll(() => postgres.stop());
 
 const key = (fill: number) => Buffer.alloc(32, fill).toString("base64");
