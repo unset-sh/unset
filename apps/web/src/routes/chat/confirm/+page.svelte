@@ -20,7 +20,7 @@
   let ready = $state(false);
   onMount(() => (ready = true));
   let busy = $state(false);
-  let confirmDialog = $state<ConfirmDialog>();
+  let confirmDialog = $state<ReturnType<typeof ConfirmDialog>>();
   let problem = $state<string | null>(null);
 
   async function confirm() {

@@ -26,7 +26,7 @@ export default async function members(config: FullConfig) {
   const made = await page.evaluate(
     async ({ admin, handles }) => {
       const auth = `Basic ${btoa(`admin:${admin}`)}`;
-      const call = async (method: string, init: RequestInit = {}) => {
+      const call = async (method: string, init: RequestInit = {}): Promise<unknown> => {
         const response = await fetch(`/xrpc/${method}`, init);
         if (!response.ok) throw new Error(`${method} answered ${response.status}`);
         return response.status === 200 && response.headers.get("content-type")?.includes("json") ? response.json() : {};

@@ -16,11 +16,11 @@ export const load: PageServerLoad = ({ locals, cookies }) => {
   return { seo, theme: themeOr(theme), signedIn: locals.member !== undefined };
 };
 
-export const actions: Actions = {
+export const actions = {
   theme: async ({ request, cookies }) => {
     const theme = single(await request.formData(), "theme");
     if (!isTheme(theme)) return fail(400, { error: messageOf("prefs.invalid") });
     putCookie(cookies, "theme", theme);
     return { saved: theme };
   },
-};
+} satisfies Actions;

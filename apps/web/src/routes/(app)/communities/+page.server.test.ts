@@ -33,6 +33,6 @@ test("a list the host could not give says why, with none shown", async () => {
   expect(await visit(ME)).toEqual({
     signedIn: true,
     communities: null,
-    error: expect.stringContaining("can't be reached"),
+    error: expect.stringContaining("can't be reached") as unknown,
   });
 });

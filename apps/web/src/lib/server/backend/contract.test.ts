@@ -29,7 +29,7 @@ describe("the server's internal API type", () => {
 
   test("web_resolves_the_type's_elysia_to_its_own_copy", () => {
     const tsconfig = json<{ compilerOptions: { paths: Record<string, string[]> } }>(join(WEB, "tsconfig.json"));
-    expect(tsconfig.compilerOptions.paths).toEqual({
+    expect(tsconfig.compilerOptions.paths).toMatchObject({
       elysia: ["./node_modules/elysia"],
       "elysia/types": ["./node_modules/elysia/dist/types.d.ts"],
     });

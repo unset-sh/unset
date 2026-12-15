@@ -32,7 +32,7 @@ export const load: PageServerLoad = async ({ locals, cookies, request }) => {
   };
 };
 
-export const actions: Actions = {
+export const actions = {
   hidePasskey: ({ locals, cookies }) => {
     if (locals.member === undefined) return fail(401);
     putCookie(cookies, "quiet", "passkey");
@@ -55,4 +55,4 @@ export const actions: Actions = {
     dropCookie(cookies, "break");
     return { break: "ended" as const };
   },
-};
+} satisfies Actions;
