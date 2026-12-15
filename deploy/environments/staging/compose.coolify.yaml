@@ -2054,7 +2054,7 @@ services:
       - bind:
           create_host_path: true
         read_only: true
-        source: ./deploy/services/searxng/unset_json_images.py
+        source: ./deploy/services/searxng/extension/unset_json_images.py
         target: /usr/local/searxng/searx/plugins/unset_json_images.py
         type: bind
   smokescreen:
