@@ -27,7 +27,7 @@ const UTF8 = new TextDecoder("utf-8", { fatal: true });
 type FileRead = { text: string } | { problem: "unreadable" | "invalid" };
 
 /** Reads a secret file (symlinks followed): a private regular file of UTF-8 text, at most 64 KiB. */
-function readSecretFile(path: string): FileRead {
+export function readSecretFile(path: string): FileRead {
   let fd: number | undefined;
   try {
     // O_NONBLOCK so a FIFO with no writer cannot hang boot; fstat below then refuses anything but a regular file.
@@ -124,6 +124,16 @@ export function loadConfig<F extends Fields>(
     else values[key] = result.value;
   }
   if (problems.length > 0) throw new ConfigError(problems);
+  const config = checkRules(schema, values);
+  const unknown = unknownKeys(schema, env);
+  if (unknown.length > 0) {
+    (options.onUnknownKeys ?? ((keys) => writeLine({ event: "config.unknown_keys", keys })))(unknown);
+  }
+  return config;
+}
+
+/** Runs a schema's rules over values its fields already parsed, and freezes them; a broken rule is a `ConfigError`. */
+export function checkRules<F extends Fields>(schema: Schema<F>, values: Readonly<Record<string, unknown>>): Config<F> {
   const config = values as Config<F>;
   const broken = new Map<string, Problem>();
   for (const rule of schema.rules) {
@@ -131,10 +141,6 @@ export function loadConfig<F extends Fields>(
     if (!rule.holds(config)) broken.set(`${rule.key} ${reason}`, { key: rule.key, reason });
   }
   if (broken.size > 0) throw new ConfigError([...broken.values()]);
-  const unknown = unknownKeys(schema, env);
-  if (unknown.length > 0) {
-    (options.onUnknownKeys ?? ((keys) => writeLine({ event: "config.unknown_keys", keys })))(unknown);
-  }
   return deepFreeze(config);
 }
 

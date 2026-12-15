@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { defineConfig, loadConfig, oneOf } from "@unset-sh/server-kit";
+import { checkRules, defineConfig, type Fields, oneOf, type Schema } from "@unset-sh/server-kit";
+import { readVariables } from "../config/env-vars.ts";
 import { hostAllowed, httpKitConfig, loopbackAlias } from "./config.ts";
 
 const ENV = {
@@ -10,13 +11,12 @@ const ENV = {
   TRUSTED_PROXY_HEADER: "x-forwarded-for",
   TRUSTED_PROXY_CIDRS: "10.0.0.0/8,fd00::/8",
 };
-const load = (env: Record<string, string>) =>
-  loadConfig(defineConfig({ ...httpKitConfig }), env, { onUnknownKeys: () => undefined });
+const loadConfig = <F extends Fields>(schema: Schema<F>, env: Record<string, string>) =>
+  checkRules(schema, readVariables(schema.fields, env));
+const load = (env: Record<string, string>) => loadConfig(defineConfig({ ...httpKitConfig }), env);
 /** With UNSET_ENV in the schema, as an entrypoint's schema has it. */
 const loadWithEnv = (env: Record<string, string>) =>
-  loadConfig(defineConfig({ ...httpKitConfig, UNSET_ENV: oneOf(["dev", "test", "prod"]) }), env, {
-    onUnknownKeys: () => undefined,
-  });
+  loadConfig(defineConfig({ ...httpKitConfig, UNSET_ENV: oneOf(["dev", "test", "prod"]) }), env);
 const problems = (env: Record<string, string>, read: (env: Record<string, string>) => unknown = loadWithEnv) => {
   try {
     read(env);

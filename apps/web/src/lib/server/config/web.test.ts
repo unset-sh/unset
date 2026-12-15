@@ -1,8 +1,11 @@
 // web.ts: backend over https takes web's three TLS files; plain http takes none, and only in dev and test:
 // mutual TLS between web and backend, staging included, and staging runs as prod.
 import { describe, expect, test } from "vitest";
-import { schema } from "./web.ts";
-import { ConfigError, loadConfig } from "@unset-sh/server-kit";
+import { schema, webConfig } from "./web.ts";
+import { ConfigError } from "@unset-sh/server-kit";
+import { readVariables } from "./env-vars.ts";
+
+const load = (env: Record<string, string>) => webConfig(readVariables(schema.fields, env));
 
 const TLS = ["BACKEND_TLS_CERT", "BACKEND_TLS_KEY", "BACKEND_TLS_CA"] as const;
 const KEYS = ["BACKEND_URL", ...TLS];
@@ -95,17 +98,17 @@ describe("listen address", () => {
   };
 
   test("defaults_to_ipv4_loopback", () => {
-    expect(loadConfig(schema, env).LISTEN_HOST).toBe("127.0.0.1");
+    expect(load(env).LISTEN_HOST).toBe("127.0.0.1");
   });
 
   test.each(["127.0.0.1", "::1", "0.0.0.0", "::", "192.0.2.7"])("accepts_explicit_ip %s", (host) => {
-    expect(loadConfig(schema, { ...env, LISTEN_HOST: host }).LISTEN_HOST).toBe(host);
+    expect(load({ ...env, LISTEN_HOST: host }).LISTEN_HOST).toBe(host);
   });
 
   test.each(["localhost", "127.0.0.1:3000", "[::1]", "999.1.1.1", " 127.0.0.1", "fe80::1%lo0"])(
     "refuses_ambiguous_address %s",
     (host) => {
-      expect(() => loadConfig(schema, { ...env, LISTEN_HOST: host })).toThrow(
+      expect(() => load({ ...env, LISTEN_HOST: host })).toThrow(
         new ConfigError([{ key: "LISTEN_HOST", reason: "invalid" }]),
       );
     },
@@ -126,19 +129,17 @@ describe("chat origin", () => {
   const test_env = { ...env, UNSET_ENV: "test" };
 
   test("is_optional_and_an_origin", () => {
-    expect(loadConfig(schema, test_env).CHAT_ORIGIN).toBeUndefined();
-    expect(loadConfig(schema, { ...test_env, CHAT_ORIGIN: "https://unset.cc" }).CHAT_ORIGIN).toBe("https://unset.cc");
+    expect(load(test_env).CHAT_ORIGIN).toBeUndefined();
+    expect(load({ ...test_env, CHAT_ORIGIN: "https://unset.cc" }).CHAT_ORIGIN).toBe("https://unset.cc");
     for (const value of ["https://unset.cc/", "https://unset.cc/dm", "unset.cc"]) {
-      expect(() => loadConfig(schema, { ...test_env, CHAT_ORIGIN: value }), value).toThrow(ConfigError);
+      expect(() => load({ ...test_env, CHAT_ORIGIN: value }), value).toThrow(ConfigError);
     }
   });
 
   test("plain_http_only_in_dev_and_test", () => {
-    expect(loadConfig(schema, { ...test_env, CHAT_ORIGIN: "http://127.0.0.1:4000" }).CHAT_ORIGIN).toBe(
-      "http://127.0.0.1:4000",
-    );
+    expect(load({ ...test_env, CHAT_ORIGIN: "http://127.0.0.1:4000" }).CHAT_ORIGIN).toBe("http://127.0.0.1:4000");
     // prod with this env breaks the backend rule too; only the chat key is asserted here.
-    expect(() => loadConfig(schema, { ...env, CHAT_ORIGIN: "http://127.0.0.1:4000" })).toThrow(
+    expect(() => load({ ...env, CHAT_ORIGIN: "http://127.0.0.1:4000" })).toThrow(
       expect.objectContaining({
         problems: expect.arrayContaining([{ key: "CHAT_ORIGIN", reason: "invalid" }]) as unknown[],
       }) as Error,
@@ -146,12 +147,10 @@ describe("chat origin", () => {
   });
 
   test("never_web's_own_origin", () => {
-    expect(() => loadConfig(schema, { ...test_env, CHAT_ORIGIN: "https://unset.test" })).toThrow(
+    expect(() => load({ ...test_env, CHAT_ORIGIN: "https://unset.test" })).toThrow(
       expect.objectContaining({ problems: [{ key: "CHAT_ORIGIN", reason: "same_origin" }] }),
     );
-    expect(() => loadConfig(schema, { ...test_env, CHAT_ORIGIN: "https://unset.test:443" })).toThrow(ConfigError);
-    expect(loadConfig(schema, { ...test_env, CHAT_ORIGIN: "https://chat.unset.test" }).CHAT_ORIGIN).toBe(
-      "https://chat.unset.test",
-    );
+    expect(() => load({ ...test_env, CHAT_ORIGIN: "https://unset.test:443" })).toThrow(ConfigError);
+    expect(load({ ...test_env, CHAT_ORIGIN: "https://chat.unset.test" }).CHAT_ORIGIN).toBe("https://chat.unset.test");
   });
 });

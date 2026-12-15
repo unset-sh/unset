@@ -99,6 +99,8 @@
         "src/lib/hooks/use-highlighted-code.svelte.ts",
         // route-table.ts's exhaustive glob reaches dot folders; knip's reading of it does not.
         "src/routes/.well-known/**/policy.ts",
+        // SvelteKit loads it by its fixed name to declare the environment variables (kit 3.2.0 src/core/env.js).
+        "src/env.ts",
       ],
       // svelte-check --tsgo loads the TypeScript 7 checker from this package by name. `import type {} from
       // "trusted-types"` (markdown-editor) is the global types in @types/trusted-types, which is listed.

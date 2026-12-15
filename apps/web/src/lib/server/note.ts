@@ -3,7 +3,6 @@
 // SvelteKit's init, which loads the hooks. This file has no side effects, so both sides can import it.
 import type { AsyncLocalStorage } from "node:async_hooks";
 import type { AgentLane } from "./agents/paths.ts";
-import type { WebConfig } from "./config/web.ts";
 import type { CloseHook } from "./http/index.ts";
 import type { StepTime } from "./timing.ts";
 import type { SharedBuckets } from "./http/limits/shared-limit.ts";
@@ -24,7 +23,6 @@ export type RequestNote = {
 export type Shutdown = { readonly draining: (() => void)[]; readonly close: CloseHook[] };
 
 export type ProcessNote = {
-  readonly config: WebConfig;
   /** The build's stylesheet path, for the gate's refusal page; absent, it is plain. server.ts sets it once before it listens. */
   stylesheet?: string | undefined;
   readonly requests: AsyncLocalStorage<RequestNote>;

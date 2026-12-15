@@ -15,8 +15,12 @@ bun run build
 bun server.ts
 ```
 
-Settings come from the environment and are checked before the server listens. A missing or invalid setting stops
-the process with exit code 78 and names the setting, never its value.
+Settings come from the environment. They are declared to SvelteKit in `src/env.ts`
+([environment variables](https://svelte.dev/docs/kit/environment-variables)) from the fields in
+`src/lib/server/config/web.ts`, and app code reads them from `$app/env/private`. SvelteKit checks each one when the app
+starts; the rules across settings run right after. `server.ts` checks the same variables before it listens. A missing
+or invalid setting stops the process with exit code 78 and names the setting, never its value. While SvelteKit builds,
+no setting is read, so the build needs no runtime values and never sees a secret.
 
 | Setting                 | Required         | What it is                                                                                                                                                                                                                                                                                |
 | ----------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
