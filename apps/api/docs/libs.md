@@ -36,11 +36,11 @@ Valkey options carry passwords, so their plugins expose only `ready`, and the po
 Each plugin has a test that a route sees nothing more.
 
 `libs/index.ts` builds the record of plugins from the clients (`libsOf`); `main.ts` builds the real clients from the
-configuration. Nothing registers them on the whole app: a route sees only the clients its module asks for. The
-`openfga` plugin is seeded with the OpenFGA URL, store and model, so an app that holds two models (a test against a
-second one) keeps both. The others are singletons: registering a plugin again under the same name does not build a
-second client. Other shared clients (the mailer, the image worker, the AT Protocol runtime) get a plugin with the
-first module that reads them; until then `src/wiring/` passes them in.
+configuration. No code registers them app-wide: a module `.use()`s the ones it reads, and its sibling routes still see
+them, which is why a plugin exposes no secret. The `openfga` plugin is seeded with the OpenFGA URL, store and model, so
+an app that holds two models (a test against a second one) keeps both. The others are singletons: registering a plugin
+again under the same name does not build a second client. Other shared clients (the mailer, the image worker, the AT
+Protocol runtime) get a plugin with the first module that reads them; until then `src/wiring/` passes them in.
 
 A module `.use()`s the plugins it reads, so its dependencies show in its own file. `modules/health` does this:
 `index.ts` uses `db`, `authDatabase`, `openfga` and `valkey`, and `service.ts` decides readiness from them.
@@ -48,7 +48,7 @@ A module `.use()`s the plugins it reads, so its dependencies show in its own fil
 Tests build the app through the same plugins. `testApp(fakes, deps)` in `server/http/test-deps/app.ts` registers fakes
 from `libs/testing` and the test calls `app.handle(new Request(...))`, as Elysia's
 [unit test guide](https://elysiajs.com/patterns/unit-test) shows. A client the test does not give is a stand-in that
-throws on first use, naming the client, so a test lists only what it reaches.
+throws when called, naming the member, so a test lists only what it reaches.
 
 ## Egress guard (`libs/egress`)
 
