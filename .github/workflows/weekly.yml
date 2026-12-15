@@ -61,8 +61,8 @@ jobs:
         run: SCAN_TOOLS="$RUNNER_TEMP/scan" sh scripts/scan/scan.sh
 
   # Stryker's command runner (the test command once per mutant, no coverage analysis) on packages/authz, with the
-  # OpenFGA service its tests need. thresholds.break is null in scripts/scan/stryker.config.json until P18 raises the
-  # score; the HTML and JSON reports are kept as the check-output artifact.
+  # OpenFGA service its tests need. thresholds.break in scripts/scan/stryker.config.json fails the job below 90%; the
+  # HTML and JSON reports are kept as the check-output artifact.
   mutation-authz:
     uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
     permissions:

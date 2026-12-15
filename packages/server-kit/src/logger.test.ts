@@ -321,6 +321,22 @@ describe("logger", () => {
     }
   });
 
+  test("column_and_kid_keep_only_their_shape", () => {
+    const { log, records } = capture();
+    log.info("config.unknown_keys", { column: "app.oauth_session.sealed", kid: "k2026" });
+    log.info("config.unknown_keys", { column: "app.oauth_session", kid: "K1" });
+    log.info("config.unknown_keys", { column: "did:plc:eeeeeeeeeeeeeeeeeeeeeeee", kid: "a".repeat(17) });
+    log.info("config.unknown_keys", { column: "https://example.com/a?b=c", kid: "203.0.113.7" });
+    log.info("config.unknown_keys", { column: "alice@example.com", kid: "s1.k1" });
+    expect(records().map(({ column, kid }) => [column, kid])).toEqual([
+      ["app.oauth_session.sealed", "k2026"],
+      ["[column]", "[kid]"],
+      ["[column]", "[kid]"],
+      ["[column]", "[kid]"],
+      ["[column]", "[kid]"],
+    ]);
+  });
+
   test("logger_no_stack_message_in_prod", () => {
     const { log, lines } = capture("prod");
     log.logError(new Error("secret value"));

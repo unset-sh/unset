@@ -33,15 +33,18 @@ const SDK_HOMES = [
 /** Built-ins a domain may not import: I/O arrives as a passed-in dependency. */
 const IO_BUILTINS = "fs|net|http|https|http2|dgram|dns|tls|child_process|worker_threads";
 
+const sharedRules = require("../../.dependency-cruiser.shared.cjs");
+
 module.exports = {
   forbidden: [
-    {
-      name: "no-circular",
-      severity: "error",
-      comment: "A cycle means two modules share one responsibility; split it out instead.",
-      from: {},
-      to: { circular: true },
-    },
+    ...sharedRules({
+      packagePaths: [
+        {
+          path: "^src/adapters/postgres/schema-catalog\\.integration\\.test\\.ts$",
+          reason: "Compares the database to packages/db's schema, which the package does not export yet.",
+        },
+      ],
+    }),
     // Bun's isolated install resolves a package to the workspace root's node_modules/.bun/<name>@<version>/node_modules/
     // <name>/, so each rule matches the package's own folder wherever it sits, not only a local node_modules. The rules
     // govern this app's own files; a workspace package the server imports keeps its own (root .dependency-cruiser.cjs).
@@ -140,13 +143,6 @@ module.exports = {
       comment: "A feature module reaches another module only through that module's contracts.ts.",
       from: { path: "^src/modules/([^/]+)/" },
       to: { path: "^src/modules/", pathNot: ["^src/modules/$1/", "^src/modules/[^/]+/contracts\\.ts$"] },
-    },
-    {
-      name: "not-to-unresolvable",
-      severity: "error",
-      comment: "An import that resolves to nothing is a typo or a missing dependency.",
-      from: {},
-      to: { couldNotResolve: true },
     },
   ],
   options: {

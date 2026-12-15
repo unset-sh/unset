@@ -54,6 +54,8 @@ export function createPictureProxy(deps: {
         const { code } = converted;
         return { ok: false, code: code === "busy" || code === "unavailable" ? code : "refused" };
       }
+      // The cache logs its own failures (picture.cache_failed); the picture is still answered.
+      // ast-grep-ignore: no-silent-catch
       if (link.kept && deps.cache) await deps.cache.put(key, converted.image.webp).catch(() => undefined);
       return { ok: true, webp: converted.image.webp, kept: link.kept };
     } finally {
