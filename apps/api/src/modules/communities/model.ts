@@ -15,7 +15,7 @@ export const FoundBody = closed({
     maxLength: 63,
     pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
   }),
-  /** org.atgrp.internal.provisionGroup takes at most 64 graphemes and 640 bytes; domains/communities/founding.ts counts the graphemes. */
+  /** At most 64 graphemes and 640 bytes; the domain counts the graphemes. */
   displayName: t.String({ minLength: 1, maxLength: 640 }),
   /** At most 300 graphemes and 3000 bytes. */
   description: t.Optional(t.String({ maxLength: 3000 })),

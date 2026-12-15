@@ -5,6 +5,7 @@ import { graphemes } from "./join-form.ts";
 
 /** org.atgrp.internal.provisionGroup takes at most this many graphemes for the display name. */
 export const DISPLAY_NAME_GRAPHEMES = 64;
+/** org.atgrp.internal.provisionGroup takes at most this many graphemes for the description. */
 export const DESCRIPTION_GRAPHEMES = 300;
 
 export type FoundingNames = { readonly name: string; readonly displayName: string; readonly description?: string };

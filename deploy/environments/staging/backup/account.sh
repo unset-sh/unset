@@ -1,7 +1,7 @@
 #!/bin/sh
 # Makes the backup store's key for backup.sh, `backup-writer`, a service account of the store's root key with an
-# inline policy (writer-policy.json: list, get, put and delete in unset-backups, nothing else), as
-# deploy/services/picture-proxy/cache-account.sh does. A key that exists keeps its secret and gets its policy again.
+# inline policy (writer-policy.json: list, get, put and delete in unset-backups, nothing else). A key that exists
+# keeps its secret and gets its policy again.
 # The root key reaches curl through a netrc file and the new key through stdin, never argv.
 set -eu
 read_key() { IFS= read -r value < "$1" || :; printf '%s' "$value" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
