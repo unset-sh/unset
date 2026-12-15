@@ -1,4 +1,4 @@
-# Ozone, Bluesky's moderation service, next to the local PDS (deploy/services/pds), for unset-wide reports, labels
+# Ozone, Bluesky's moderation service, next to the local PDS (deploy/services/atproto), for unset-wide reports, labels
 # and takedowns. Development only: nothing here is public.
 #
 # ozone: ghcr.io/bluesky-social/ozone:latest by digest (read 2026-12-02): @atproto/ozone 0.10.9, published
@@ -6,9 +6,8 @@
 #
 # It starts only with `--profile ozone`, because it needs a moderation account on the local PDS first (README.md):
 # that account's DID is OZONE_SERVER_DID and, for now, its only admin.
-# shortcut: no route through pds-tls, so the PDS
-# cannot proxy reports to Ozone; clients call it directly with service auth. Add one when a client must reach Ozone
-# through the PDS.
+# shortcut: no route from the PDS to Ozone, so the PDS cannot proxy reports to Ozone; clients call it directly with
+# service auth. Add one when a client must reach Ozone through the PDS.
 # shortcut: no Bluesky app view exists here, so the PDS stands in for it and Ozone's record and profile views fail;
 # reports, events and labels work. Replace when unset has an index Ozone can read.
 #
@@ -80,10 +79,3 @@ services:
       timeout: 5s
       retries: 10
     networks: [ozone]
-
-volumes:
-  ozone-data: {}
-
-networks:
-  ozone:
-    internal: true

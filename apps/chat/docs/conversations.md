@@ -11,7 +11,7 @@ Nothing SDK-shaped leaves the matrix adapter.
   have joined, so a request shows "waiting" to its sender. The SDK shares its key with the invitee
   (`Room.shouldEncryptForInvitedMembers`).
 - **Intro.** An invitee reads no room event before joining, so the intro comes from the policy module's
-  `GET /_synapse/client/unset/intro` (deploy/services/synapse/README.md), is decrypted like any event, and shows only when
+  `GET /_synapse/client/unset/intro` (deploy/services/matrix/README.md), is decrypted like any event, and shows only when
   it is encrypted text from the inviter. `OnlySignedDevicesIsolationMode` decrypts only from a device the SDK knows to be
   cross-signed, and the SDK tracks devices of joined rooms' members only, so the invite room's `m.room.encryption` is
   handed to the sync loop's `onCryptoEvent` first and `onSyncCompleted` then sends the queued key query. The intro is

@@ -183,7 +183,7 @@ it, nothing is requested from that site.
 - **Run in the real isolate.** `unset-plugin-dev <folder> '{"action":"get"}'` (from `@unset-sh/plugin-runner`) runs the backend once in
   workerd against the fake Core and prints each call and its answer, your `console.log` output, the error and stack of
   a failed run, the outcome, and what was stored or sent. It needs nothing else running.
-- **Package id.** `bun deploy/services/plugin-store/publish.ts <folder> --print` prints the id without uploading.
+- **Package id.** `bun deploy/services/unset/plugin-store/publish.ts <folder> --print` prints the id without uploading.
 - **Install.** The operator adds the id to `PLUGIN_PACKAGES` in the environment's compose file and uploads the files
   with `publish.ts`. There is no submission or review flow. A new version is a new id; the first package listed for a
   name wins. A member keeps their grants across versions, operations the new version drops are removed at run time, and
@@ -197,27 +197,27 @@ it, nothing is requested from that site.
 
 ## Where the plugin code lives
 
-| Folder                                                        | Role                                                                                 |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `packages/plugin-contract`                                    | Manifest rules, operations, limits and consent lines                                 |
-| `packages/plugin-sdk`                                         | The types a plugin backend is written against                                        |
-| `packages/lexicons/lexicons/sh/unset/plugin`                  | The `sh.unset.plugin.*` operation and event lexicons                                 |
-| `packages/authz/model/plugins.fga`                            | Generated OpenFGA grants, one per operation                                          |
-| `apps/plugin-runner`                                          | The process that runs each backend call in a workerd isolate                         |
-| `packages/plugins/hello`                                      | The sample plugin                                                                    |
-| `apps/api/src/domains/plugins`                                | Run tokens, call checks, install and remove ordering, events                         |
-| `apps/api/src/modules/plugins`                                | A member's plugin routes: offered, install, remove, UI page, run                     |
-| `apps/api/src/modules/plugin-calls`                           | The listener for the runner's calls back to Core                                     |
-| `apps/api/src/modules/plugin-worker`                          | Routes the plugin worker uses to raise events and run plugins                        |
-| `apps/api/src/plugin-worker.ts`                               | The plugin worker process entry                                                      |
-| `apps/api/src/libs/plugin-sandbox`                            | The API's connection to the runner                                                   |
-| `apps/api/src/libs/plugin-store`                              | Reads package files by hash from the store and holds the catalog (`PLUGIN_PACKAGES`) |
-| `apps/api/src/libs/plugin-data`                               | Plugins' stored values in the `plugin-data` bucket                                   |
-| `apps/api/src/libs/plugin-worker`                             | The worker's signed session with the API                                             |
-| `apps/api/src/libs/postgres/plugin-installations.ts`          | Members' installations and grants                                                    |
-| `apps/web/src/routes/(app)/plugins`                           | The page that shows an installed plugin's UI                                         |
-| `apps/web/src/routes/(app)/settings/plugins`                  | Settings > Plugins: install, grants, options                                         |
-| `deploy/services/plugin-store`, `deploy/services/plugin-data` | The storage accounts, policies and `publish.ts` for packages and data                |
+| Folder                                                                                                            | Role                                                                                 |
+| ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `packages/plugin-contract`                                                                                        | Manifest rules, operations, limits and consent lines                                 |
+| `packages/plugin-sdk`                                                                                             | The types a plugin backend is written against                                        |
+| `packages/lexicons/lexicons/sh/unset/plugin`                                                                      | The `sh.unset.plugin.*` operation and event lexicons                                 |
+| `packages/authz/model/plugins.fga`                                                                                | Generated OpenFGA grants, one per operation                                          |
+| `apps/plugin-runner`                                                                                              | The process that runs each backend call in a workerd isolate                         |
+| `packages/plugins/hello`                                                                                          | The sample plugin                                                                    |
+| `apps/api/src/domains/plugins`                                                                                    | Run tokens, call checks, install and remove ordering, events                         |
+| `apps/api/src/modules/plugins`                                                                                    | A member's plugin routes: offered, install, remove, UI page, run                     |
+| `apps/api/src/modules/plugin-calls`                                                                               | The listener for the runner's calls back to Core                                     |
+| `apps/api/src/modules/plugin-worker`                                                                              | Routes the plugin worker uses to raise events and run plugins                        |
+| `apps/api/src/plugin-worker.ts`                                                                                   | The plugin worker process entry                                                      |
+| `apps/api/src/libs/plugin-sandbox`                                                                                | The API's connection to the runner                                                   |
+| `apps/api/src/libs/plugin-store`                                                                                  | Reads package files by hash from the store and holds the catalog (`PLUGIN_PACKAGES`) |
+| `apps/api/src/libs/plugin-data`                                                                                   | Plugins' stored values in the `plugin-data` bucket                                   |
+| `apps/api/src/libs/plugin-worker`                                                                                 | The worker's signed session with the API                                             |
+| `apps/api/src/libs/postgres/plugin-installations.ts`                                                              | Members' installations and grants                                                    |
+| `apps/web/src/routes/(app)/plugins`                                                                               | The page that shows an installed plugin's UI                                         |
+| `apps/web/src/routes/(app)/settings/plugins`                                                                      | Settings > Plugins: install, grants, options                                         |
+| `deploy/services/rustfs/plugin-store`, `deploy/services/rustfs/plugin-data`, `deploy/services/unset/plugin-store` | The storage accounts and policies for packages and data, and `publish.ts`            |
 
 ## Publishing model
 

@@ -83,7 +83,7 @@ new account meets unset's confirmed-email gate. Confirm the persona accounts' em
 The image is `apps/personas/Dockerfile`, built by `.github/workflows/image-staging-personas.yml` on every staging push. It
 starts from the official Bun image (by digest, as every app image does) and adds the Chromium build that Playwright
 pins for the locked `@playwright/test`, plus that build's system libraries from `playwright install-deps`. Staging runs
-four services from it, one per persona (`deploy/services/personas`, wired in `deploy/environments/staging/compose.yaml`;
+four services from it, one per persona (`deploy/environments/staging/unset.override.yaml`;
 the rest is in the [staging guide](../../../deploy/environments/staging/README.md#testers-personas)). The deploy workflow
 takes its digest as `PERSONAS_IMAGE_DIGEST`, like the other images.
 

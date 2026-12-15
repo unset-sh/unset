@@ -1,0 +1,19 @@
+# Journald with a retention ceiling per service (see logging in compose.yaml).
+x-logging: &logging
+  driver: journald
+
+services:
+  rustfs:
+    restart: unless-stopped
+    networks: !override [synapse-media, media-delete, plugin-store]
+    mem_limit: 1g
+    cpus: 0.5
+    pids_limit: 512
+    logging: *logging
+
+  plugin-store-account:
+    networks: [plugin-store]
+    mem_limit: 128m
+    cpus: 0.25
+    pids_limit: 64
+    logging: *logging

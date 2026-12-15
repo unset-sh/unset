@@ -1,0 +1,9 @@
+# The chat browser stack's values for this group (compose.yaml, deploy/README.md). Relative paths are read from
+# deploy/services/matrix/, the folder of the file this one overrides.
+
+services:
+  synapse:
+    build: !reset null
+    image: unset-chatbrowser-synapse:dev
+  synapse-db:
+  synapse-media-account:

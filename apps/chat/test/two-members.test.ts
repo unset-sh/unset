@@ -1,6 +1,6 @@
 // Two members chatting end to end, headless: the page's matrix/ adapter on matrix-js-sdk's real Rust crypto, against
 // Synapse from the root compose.yaml's `chat` profile. Each browser signs in as the door signs it in; the door is
-// otherwise a stand-in that lets setup go ahead. Needs SYNAPSE_URL (deploy/services/synapse/README.md, "Run it"); it
+// otherwise a stand-in that lets setup go ahead. Needs SYNAPSE_URL (deploy/services/matrix/README.md, "Run it"); it
 // fails, not skips, without it. Tests 8 and 9 play a compromised homeserver through `docker exec` into its database
 // container (SYNAPSE_DB_CONTAINER). Not part of `bun run check`. The Rust crypto store is in memory, since Bun has no
 // IndexedDB (initRustCrypto's `useIndexedDB: false`).
@@ -32,7 +32,7 @@ import { story } from "./story.ts";
 
 const env = (key: string) => {
   const value = process.env[key];
-  if (value === undefined || value === "") throw new Error(`${key} is required: see deploy/services/synapse/README.md`);
+  if (value === undefined || value === "") throw new Error(`${key} is required: see deploy/services/matrix/README.md`);
   return value;
 };
 const SYNAPSE = env("SYNAPSE_URL");
@@ -733,5 +733,5 @@ describe("history in a new browser (report #3)", () => {
   }, 120_000);
 });
 
-// Every call the page made here is one the edge lets through (deploy/services/synapse/client-allowlist.json).
+// Every call the page made here is one the edge lets through (deploy/services/matrix/client-allowlist.json).
 afterAll(() => expect(refusedCalls()).toEqual([]));

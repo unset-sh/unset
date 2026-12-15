@@ -237,7 +237,7 @@ const chatFields = {
   CHAT_DOOR_COUNT_URL: optionalUrl({ protocols: ["http:", "https:"] }),
   /**
    * RustFS holding Synapse's synapse-media bucket (http://rustfs:9000), and the API's `synapse-media-deleter` key to it,
-   * which only deletes (deploy/services/synapse/media-deleter-policy.json). Unset, a member's files cannot be deleted,
+   * which only deletes (deploy/services/matrix/media-deleter-policy.json). Unset, a member's files cannot be deleted,
    * so deleting a message with a file, "Delete my message history" and erasing a member with chat answer unavailable.
    */
   CHAT_MEDIA_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), chatMediaHolds),
@@ -289,7 +289,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
   PLC_URL: plcUrl,
   /**
    * Hostnames the egress guard lets resolve to private addresses: a PDS and PLC directory inside a dev stack
-   * (deploy/services/pds). Anywhere else, at most one: our own PDS, reached inside the stack rather than out and back
+   * (deploy/services/atproto). Anywhere else, at most one: our own PDS, reached inside the stack rather than out and back
    * through the public edge.
    */
   INTERNAL_HOSTS: withRule(list(str({ pattern: HOSTNAME }), { default: [] }), internalHostsHold),
@@ -323,7 +323,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
   PLUGIN_STORE_ACCESS_KEY: withRule(optionalSecretFile({ minBytes: 3 }), pluginsHold),
   PLUGIN_STORE_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginsHold),
   /**
-   * The API's key to plugins' stored values (RustFS bucket plugin-data, deploy/services/plugin-data), at
+   * The API's key to plugins' stored values (RustFS bucket plugin-data, deploy/services/rustfs/plugin-data), at
    * PLUGIN_STORE_URL. Both or neither; unset, a plugin's storage calls answer `unavailable`.
    */
   PLUGIN_DATA_ACCESS_KEY: withRule(optionalSecretFile({ minBytes: 3 }), pluginDataHolds),

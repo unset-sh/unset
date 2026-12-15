@@ -23,9 +23,3 @@ services:
     cpus: 0.25
     pids_limit: 128
     networks: [searxng-proxy, smokescreen-egress]
-
-networks:
-  # SearXNG and Smokescreen only, with no route out.
-  searxng-proxy:
-    internal: true
-  smokescreen-egress: {}

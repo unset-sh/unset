@@ -62,7 +62,7 @@ create rate-limit-key random
 # root credentials are never written.
 create rustfs-access-key random
 create rustfs-secret-key random
-# Synapse's own key to its media bucket (deploy/services/synapse media-account.sh makes it in RustFS), and the same
+# Synapse's own key to its media bucket (deploy/services/matrix media-account.sh makes it in RustFS), and the same
 # pair as boto3's shared credentials file, which Synapse's S3 storage provider reads.
 create synapse-media-access-key bash -c 'printf "synapse%s" "$(openssl rand -hex 8)"'
 create synapse-media-secret-key random
@@ -75,7 +75,7 @@ create synapse-media-credentials synapse_media_credentials
 create synapse-media-deleter-access-key bash -c 'printf "deleter%s" "$(openssl rand -hex 8)"'
 create synapse-media-deleter-secret-key random
 
-# The PDS reads these through its entrypoint (deploy/services/pds/compose.yaml). The rotation key is a secp256k1
+# The PDS reads these through its entrypoint (deploy/services/atproto/compose.yaml). The rotation key is a secp256k1
 # private key as 32 bytes of hex, made the way bluesky-social/pds installer.sh makes it.
 create pds-jwt-secret random
 create pds-admin-password random
@@ -84,7 +84,7 @@ create pds-plc-rotation-key k256
 create plc-db-password random
 
 # The PDS's HTTPS, so the API reaches it as it would any PDS: a CA made here and trusted only by this stack's API
-# (NODE_EXTRA_CA_CERTS) and testers, and the edge certificate below carries the names in deploy/services/pds/compose.yaml.
+# (NODE_EXTRA_CA_CERTS) and testers, and the edge certificate below carries the names in deploy/services/atproto/compose.yaml.
 p256() { openssl ecparam -name prime256v1 -genkey -noout; }
 create pds-ca.key p256
 pds_ca() {
@@ -99,7 +99,7 @@ create ozone-signing-key k256
 create ozone-admin-password random
 create ozone-db-password random
 
-# unset.cc chat (deploy/services/synapse). Synapse's signing key is "ed25519 <key id> <seed>",
+# unset.cc chat (deploy/services/matrix). Synapse's signing key is "ed25519 <key id> <seed>",
 # the seed 32 random bytes as unpadded Base64; its database password reaches it inside a config file, as OpenFGA's does.
 create synapse-signing-key bash -c 'printf "ed25519 a_local %s\n" "$(openssl rand 32 | base64 | tr -d =)"'
 create synapse-macaroon-secret-key random

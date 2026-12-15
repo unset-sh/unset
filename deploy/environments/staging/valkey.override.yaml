@@ -1,0 +1,20 @@
+# Journald with a retention ceiling per service (see logging in compose.yaml).
+x-logging: &logging
+  driver: journald
+
+services:
+  # The cache: picture drafts between upload and publish and check verdicts; nothing on disk (deploy/services/valkey).
+  valkey:
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    logging: *logging
+
+  # The plugin event stream and run tokens, kept across restarts in an append-only file (deploy/services/valkey).
+  valkey-queue:
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    logging: *logging

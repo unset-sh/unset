@@ -712,8 +712,7 @@
       "parent": "system-overview",
       "files": [
         "deploy/README.md",
-        "deploy/services/api/compose.yaml",
-        "deploy/services/web/compose.yaml",
+        "deploy/services/unset/compose.yaml",
         "deploy/services/postgres/compose.yaml",
         "deploy/services/postgres/init/10-openfga.sh",
         "deploy/services/openfga/compose.yaml",

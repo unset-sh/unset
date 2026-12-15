@@ -18,9 +18,18 @@ const pluginImages = readdirSync(join(ROOT, "packages", "plugins"))
   .filter((plugin) => existsSync(join(ROOT, "packages", "plugins", plugin, "Dockerfile")))
   .sort();
 
-const serviceImages = readdirSync(join(ROOT, "deploy", "services"))
-  .filter((service) => existsSync(join(ROOT, "deploy", "services", service, "Dockerfile")))
-  .sort();
+/** Dockerfiles under deploy/: image name to path. Today only staging's PLC directory has one. */
+const serviceDockerfiles: Record<string, string> = Object.fromEntries(
+  readdirSync(join(ROOT, "deploy", "environments"))
+    .flatMap((environment) =>
+      readdirSync(join(ROOT, "deploy", "environments", environment), { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => `deploy/environments/${environment}/${entry.name}/Dockerfile`),
+    )
+    .filter((path) => existsSync(join(ROOT, path)))
+    .map((path) => [path.split("/").at(-2) ?? "", path]),
+);
+const serviceImages = Object.keys(serviceDockerfiles).sort();
 
 /** Images that run once and exit, so a health probe has nothing to watch. */
 const healthcheckExemptions: Record<string, string> = {
@@ -223,7 +232,7 @@ test("finds the service images", () => {
 test.each([
   ...apps.filter((app) => !(app in onChatBranch)).map((app) => [app, `apps/${app}/Dockerfile`]),
   ...pluginImages.map((plugin) => [plugin, `packages/plugins/${plugin}/Dockerfile`]),
-  ...serviceImages.map((service) => [service, `deploy/services/${service}/Dockerfile`]),
+  ...Object.entries(serviceDockerfiles).sort(([a], [b]) => a.localeCompare(b)),
 ])("%s's image keeps the hygiene rules (%s)", (name, path) => {
   expect(imageProblems(name, readFileSync(join(ROOT, path), "utf8"))).toEqual([]);
 });

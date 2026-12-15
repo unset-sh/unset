@@ -33,7 +33,7 @@ services:
   # one network, with local-only values below in place of secrets and keys and an in-memory database.
   # For the tests: SYNAPSE_URL=http://127.0.0.1:8008
   synapse:
-    extends: { file: deploy/services/synapse/compose.yaml, service: synapse }
+    extends: { file: deploy/services/matrix/compose.yaml, service: synapse }
     profiles: [chat]
     configs:
       - { source: synapse_environment, target: /config/environment.yaml }
@@ -52,7 +52,7 @@ services:
     ports: ["127.0.0.1:8008:8008"]
     cpus: 1.0
   synapse-media-account:
-    extends: { file: deploy/services/synapse/compose.yaml, service: synapse-media-account }
+    extends: { file: deploy/services/matrix/compose.yaml, service: synapse-media-account }
     profiles: [chat]
     configs:
       - { source: rustfs_access_key, target: /run/secrets/rustfs_access_key }
@@ -85,7 +85,7 @@ services:
     ports: ["127.0.0.1:9100:9000"]
     cpus: 0.5
   synapse-db:
-    extends: { file: deploy/services/synapse/compose.yaml, service: synapse-db }
+    extends: { file: deploy/services/matrix/compose.yaml, service: synapse-db }
     profiles: [chat]
     environment:
       POSTGRES_PASSWORD_FILE: !reset null

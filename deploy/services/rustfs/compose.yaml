@@ -64,9 +64,29 @@ services:
       start_period: 5s
     networks: [data]
 
-volumes:
-  rustfs-data:
-
-networks:
-  data:
-    internal: true
+  # The plugins' RustFS keys (plugin-store/account.sh): the API's read-only one to packages, the publisher's, and the
+  # API's to plugins' stored values. One-shot, run in the RustFS image, which has curl.
+  plugin-store-account:
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    entrypoint: ["/bin/sh", "/etc/plugin-store/account.sh"]
+    restart: "no"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    secrets:
+      - rustfs_access_key
+      - rustfs_secret_key
+      - plugin_packages_reader_access_key
+      - plugin_packages_reader_secret_key
+      - plugin_packages_publisher_access_key
+      - plugin_packages_publisher_secret_key
+      - plugin_data_api_access_key
+      - plugin_data_api_secret_key
+    volumes:
+      - ./plugin-store/account.sh:/etc/plugin-store/account.sh:ro
+      - ./plugin-data/api-policy.json:/etc/plugin-data/api-policy.json:ro
+      - ./plugin-store/reader-policy.json:/etc/plugin-store/reader-policy.json:ro
+      - ./plugin-store/publisher-policy.json:/etc/plugin-store/publisher-policy.json:ro
+    depends_on:
+      rustfs: { condition: service_healthy }

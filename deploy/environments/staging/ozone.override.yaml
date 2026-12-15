@@ -1,0 +1,45 @@
+# Journald with a retention ceiling per service (see logging in compose.yaml).
+x-logging: &logging
+  driver: journald
+
+services:
+  # Unset's own moderation service (deploy/services/ozone): the moderators' queue for members' reports, and the labels
+  # the picture check reads. Its identity is did:web:ozone.staging.unset.ac, whose DID document (labeler key and
+  # endpoint) Ozone serves itself, so it needs no PLC account. Members' PDSes reach it at that public name through
+  # Traefik's pdssecure listener (traefik/pds.yaml); the API and graph worker read labels on `moderation`. Moderators
+  # sign in to its web UI with their own staging account, if its DID is in OZONE_ADMIN_DIDS.
+  # shortcut: no Bluesky app view here, so the PDS stands in for it and Ozone's record and profile views fail, as in
+  # the local stack.
+  ozone:
+    profiles: !reset []
+    restart: unless-stopped
+    secrets: !override [ozone_signing_key, ozone_admin_password, ozone_db_password]
+    environment: !override
+      OZONE_PORT: "3000"
+      OZONE_PUBLIC_URL: https://ozone.staging.unset.ac
+      OZONE_SERVER_DID: did:web:ozone.staging.unset.ac
+      # Comma-separated staging account DIDs; empty, nobody can sign in to the moderation UI.
+      OZONE_ADMIN_DIDS: ${OZONE_ADMIN_DIDS:-}
+      OZONE_DB_MIGRATE: "1"
+      OZONE_DID_PLC_URL: https://plc.directory
+      OZONE_PDS_URL: http://pds:2583
+      OZONE_PDS_DID: did:web:staging.unset.ac
+      OZONE_APPVIEW_URL: http://pds:2583
+      OZONE_APPVIEW_DID: did:web:staging.unset.ac
+      LOG_ENABLED: "true"
+    depends_on: !override
+      ozone-db: { condition: service_healthy }
+      pds: { condition: service_healthy }
+    networks: !override [ozone, pds, moderation, ozone-egress]
+    mem_limit: 1g
+    cpus: 0.5
+    pids_limit: 256
+    logging: *logging
+
+  ozone-db:
+    profiles: !reset []
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 0.5
+    pids_limit: 256
+    logging: *logging

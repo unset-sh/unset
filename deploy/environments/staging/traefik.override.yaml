@@ -1,0 +1,73 @@
+# Journald with a retention ceiling per service (see logging in compose.yaml).
+x-logging: &logging
+  driver: journald
+
+services:
+  traefik:
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 512
+    logging: *logging
+    # Use one static configuration method. Traefik does not interpolate environment variables in static YAML.
+    command:
+      - traefik
+      - --entrypoints.websecure.address=:8443
+      # Implicit Matrix routers must stay on 8443 when the dedicated PDS listener is added.
+      - --entrypoints.websecure.asdefault=true
+      - --entrypoints.websecure.http.tls=true
+      - --entrypoints.websecure.http.aliasheadersstrategy=delete
+      # The connector network (Traefik and the Pangolin connector only, addresses assigned by Docker): keep the client
+      # address Pangolin puts in X-Forwarded-For, for the per-address sign-in limit (traefik/README.md).
+      - --entrypoints.websecure.forwardedheaders.trustedips=172.21.0.0/16
+      - --entrypoints.pdssecure.address=:8444
+      - --entrypoints.pdssecure.http.tls=true
+      - --entrypoints.pdssecure.http.aliasheadersstrategy=delete
+      # The PDS for the API and graph worker on `pds-api`, at the port its URL names (traefik/pds.yaml).
+      - --entrypoints.pdsinternal.address=:443
+      - --entrypoints.pdsinternal.http.tls=true
+      - --entrypoints.pdsinternal.http.aliasheadersstrategy=delete
+      - --providers.file.directory=/etc/traefik/dynamic
+      - --providers.file.watch=true
+      - --experimental.localplugins.requestid.modulename=github.com/unset-sh/requestid
+      - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL:?Set your certificate contact email}
+      - --certificatesresolvers.letsencrypt.acme.storage=/var/lib/traefik/acme.json
+      - --certificatesresolvers.letsencrypt.acme.caserver=${ACME_CA_SERVER:-https://acme-v02.api.letsencrypt.org/directory}
+      - --certificatesresolvers.letsencrypt.acme.dnschallenge.provider=desec
+      - --api.dashboard=false
+      - --log.level=WARN
+      - --global.checknewversion=false
+      - --global.sendanonymoususage=false
+    environment:
+      DESEC_TOKEN_FILE: /run/secrets/desec_token
+      # lego's deSEC check gives up after 120 s by default (DESEC_PROPAGATION_TIMEOUT, providers/dns/desec/desec.go,
+      # lego v5.7.0, which Traefik v3.7.21 pins). On the first coolify-01 boot (2026-12-01) ns2.desec.org still
+      # answered NXDOMAIN for the challenge record at that point, twice, so issuance failed. Wait up to 10 minutes.
+      DESEC_PROPAGATION_TIMEOUT: "600"
+    secrets: [desec_token]
+    volumes: !override
+      - ../../environments/staging/traefik:/etc/traefik/dynamic:ro
+      - ./extension:/plugins-local:ro
+      - type: bind
+        # Retain the existing live state; Coolify rejects variable interpolation in bind sources.
+        source: /var/lib/unset-staging/acme-production-20261203
+        target: /var/lib/traefik
+        bind:
+          create_host_path: false
+    networks:
+      connector: {}
+      edge: {}
+      web-edge:
+        ipv4_address: 10.250.38.50
+      chat: {}
+      pds: {}
+      groups: {}
+      personas: {}
+      pds-api:
+        aliases: [staging.unset.ac]
+    # Lets the unprivileged user listen on 443 for `pdsinternal`; Docker's own default, stated.
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
+    depends_on:
+      web:
+        condition: service_healthy

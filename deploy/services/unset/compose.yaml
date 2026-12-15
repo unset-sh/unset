@@ -1,0 +1,96 @@
+# Unset's own deployables: the API and the processes its image runs, the image worker, the indexer, the plugin runner,
+# the web app and the chat door. Each service here holds only what every environment shares (the unprivileged user, a
+# read-only root, no capabilities). An environment's override gives the image (staging pins digests of the images
+# image-staging-*.yml builds, the chat browser stack builds its own), configuration, secrets, networks and limits, and
+# resets a service it does not run.
+x-api: &api
+  user: "65532:65532"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: [/tmp]
+
+services:
+  api:
+    <<: *api
+
+  # One-shot: the same image runs the database migration (apps/api src/libs/postgres/migrate-cli.ts).
+  migrate:
+    <<: *api
+    command: ["src/libs/postgres/migrate-cli.ts"]
+    # Run once. Without this, Coolify (which sets `restart: unless-stopped` on a service that has none) would run the
+    # migration again each time it exits (https://coolify.io/docs/applications/builds/docker-compose).
+    restart: "no"
+    # The API's image probe is not a probe for a one-shot command.
+    healthcheck:
+      disable: true
+
+  # The API's image (apps/api src/graph-worker.ts) with the API's configuration; the environment gives the networks.
+  graph-worker:
+    extends:
+      service: api
+    command: ["src/graph-worker.ts"]
+
+  # The API's image (apps/api src/plugin-worker.ts) with its own configuration: takes the events plugins run for off the
+  # queue Valkey and has the API raise and run them. It holds no secret shared with the API (decision 9): its own
+  # Ed25519 signing key, whose public half the API holds, opens a 10-minute session token, and its own client
+  # certificate reaches the API's internal listener. It reaches the queue Valkey on `data` and the API on `app`.
+  plugin-worker:
+    extends:
+      service: api
+    command: ["src/plugin-worker.ts"]
+    mem_limit: 256m
+    pids_limit: 64
+
+  # The image worker (apps/image-worker): decodes members' uploaded pictures and writes the WebP a library image holds.
+  # It holds no data and no secret but its own TLS identity, which the environment supplies as INTERNAL_TLS_*_FILE; it
+  # answers only callers with a client certificate. An environment joins it to one internal network shared with the API
+  # alone, with no route out, so a decoder exploit reaches only the picture it was sent.
+  image-worker:
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    networks: [images]
+
+  # The AppView indexer (apps/indexer): reads Tap's channel and writes members' public records into appview. It serves
+  # no requests. The environment owns configuration, secrets and networks.
+  indexer:
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+
+  # Runs plugin calls for the API (apps/plugin-runner), each in a new workerd isolate with no network and no bindings,
+  # one workerd process per plugin, from the module the API sends. It has no Docker socket, holds no secret, and only
+  # the API reaches it, on `plugins`.
+  # shortcut: on the shared staging VM every plugin's process shares this container's limits; production gives each
+  # plugin its own pod and limits (apps/plugin-runner/docs/isolation.md).
+  plugin-runner:
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 256
+
+  # The web app (apps/web).
+  web:
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+
+  # The chat door (apps/chat-door), unset.cc's public origin for chat. It joins the environment's chat network, where it
+  # signs browsers in at http://synapse:8008 and must hold 10.250.38.19: Synapse's pusher may push only there
+  # (deploy/services/matrix). The environment gives it the networks, the configuration (public origin, web origin,
+  # chat server name and URL, API URL, the API's ticket public key, the PG_* connection) and secrets (its signing
+  # key, seal keyring, Postgres password, and for mutual TLS to the API its client certificate and the API's CA).
+  chat-door:
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

@@ -54,6 +54,3 @@ services:
       openfga-migrate:
         condition: service_completed_successfully
     networks: [data, published]
-
-networks:
-  published:

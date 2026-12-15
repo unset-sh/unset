@@ -165,7 +165,7 @@ export async function redeem(
 /**
  * "Start setup again" (apps/chat matrix/recovery.ts restartable): the hop brought a second ticket for the same one-time
  * value and member, gated `reset` (an unset.sh passkey assertion made for this hop), which resets the account's
- * cross-signing through user-interactive auth (deploy/services/synapse/README.md, the UIA rule). Its jti is burnt here
+ * cross-signing through user-interactive auth (deploy/services/matrix/README.md, the UIA rule). Its jti is burnt here
  * as a sign-in's is, and the account must have no key backup and no vault key, read with the token just minted (any
  * other answer, an error included, refuses); the envelope, or null.
  */

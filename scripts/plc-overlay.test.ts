@@ -1,7 +1,7 @@
-// Staging's PLC overlay (deploy/services/plc/overlay.ts): reads fall through to the public directory on a 404,
+// Staging's PLC overlay (deploy/environments/staging/plc/overlay.ts): reads fall through to the public directory on a 404,
 // writes never reach it, and health follows staging's own directory.
 import { expect, test } from "bun:test";
-import { overlay } from "../deploy/services/plc/overlay.ts";
+import { overlay } from "../deploy/environments/staging/plc/overlay.ts";
 
 function upstream(origin: string, answer: (url: string, init?: RequestInit) => Response) {
   const calls: { url: string; method: string }[] = [];

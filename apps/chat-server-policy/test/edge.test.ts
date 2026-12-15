@@ -2,7 +2,7 @@
 // by client-routes.ts); everything else falls through to the chat door's 404. Routes requests through each environment's
 // Traefik files as Traefik would; needs no Synapse.
 import { describe, expect, test } from "bun:test";
-import { ALLOWLIST, allowed, GENERATED, traefikRoutes } from "../../../deploy/services/synapse/client-routes.ts";
+import { ALLOWLIST, allowed, GENERATED, traefikRoutes } from "../../../deploy/services/matrix/client-routes.ts";
 
 const ROOT = new URL("../../../", import.meta.url).pathname;
 const SYNAPSE = /\bsynapse:8008\b/;

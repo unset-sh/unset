@@ -1,9 +1,9 @@
 // Every Matrix client-server request the page's client makes in the end-to-end tests, read off the client's fetch, held
-// against the edge's allowlist (deploy/services/synapse/client-allowlist.json): a call the edge would refuse fails the
+// against the edge's allowlist (deploy/services/matrix/client-allowlist.json): a call the edge would refuse fails the
 // suite. MATRIX_CALLS_OUT=<file> appends each call as "METHOD /path" to rebuild the list from evidence.
 import { appendFileSync } from "node:fs";
 import type { MatrixClient } from "matrix-js-sdk/lib/matrix.js";
-import { allowed } from "../../../deploy/services/synapse/client-routes.ts";
+import { allowed } from "../../../deploy/services/matrix/client-routes.ts";
 
 const unlisted = new Set<string>();
 
