@@ -71,7 +71,8 @@ changed files and prints the affected rows (`scripts/affected-workspaces.ts`); t
 - `avatar`: services none; builds first none
 - `brand`: services none; builds first none
 - `card-grid`: services none; builds first none
-- `chat`: services `postgres`; builds first `@unset-sh/ui`
+- `chat`: services none; builds first `@unset-sh/ui`
+- `chat-synapse` (beside `chat`): services `postgres`
 - `chat-door`: services `postgres`; builds first none
 - `chat-envelope`: services none; builds first none
 - `db`: services none; builds first none
@@ -90,7 +91,14 @@ changed files and prints the affected rows (`scripts/affected-workspaces.ts`); t
 - `ui`: services none; builds first none
 - `web`: services `valkey`; builds first `@unset-sh/ui`
 
-The Synapse tests still run in the `chat` row, after its own tests.
+An entry's `alongside` jobs are rows of their own that run whenever that workspace's row runs, in parallel with it.
+`chat-synapse` runs the Synapse tests (40 minutes), so a pull request runs them only when it selects `chat`: a change in
+`apps/chat`, `apps/chat-door`, `apps/chat-server-policy`, or a file listed for `chat` in `PATH_READERS`. A push to
+`staging` runs them, and `.github/workflows/full-stack.yml` runs them again nightly. These ten files in
+`apps/chat/test` need Synapse, and a bare `bun test` without it fails them by design: `attachments`,
+`block-stops-chat`, `lost-everything`, `passkey-unlock`, `reactions`, `session-expiry` (also `SYNAPSE_EXPIRY_URL`),
+`setup-restart`, `space-copy`, `two-members` and `verify` (each `<name>.test.ts`). Start Synapse as the table above
+says, then run `bun test ./apps/chat-server-policy/test ./apps/chat/test`.
 
 ## IPv6 loopback
 
