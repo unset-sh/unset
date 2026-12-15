@@ -40,9 +40,8 @@ When rules conflict: the nearest AGENTS.md wins over this one, an ADR
 wins over general conventions, and the person's explicit instruction
 wins over all of them.
 
-Simplicity first: make the smallest change that solves the problem.
-Don't add a dependency, package or abstraction without saying why in
-the PR.
+Simplicity first: make the smallest change that solves the problem. Don't add a dependency, package or abstraction
+without saying why in the PR.
 
 ## How to work
 
@@ -70,8 +69,9 @@ a missing service, retry or accept a snapshot to turn red into green (T28).
   button is not permission.
 - Name each fact's source of truth, writers and privacy class. PDS records are authoritative; AppView and OpenFGA
   hold projections. A database transaction does not make cross-system writes atomic.
-- AT Protocol uses Lexicon and XRPC. Chat runs on Matrix behind the chat door on its own origin, with separate
-  sessions and device-held keys; attachments live in RustFS ([open decision](deploy/services/rustfs/AGENTS.md)).
+- AT Protocol uses Lexicon and XRPC. Reuse an existing lexicon before defining one ([how](packages/lexicons/AGENTS.md)).
+  Chat runs on Matrix behind the chat door on its own origin, with separate sessions and device-held keys;
+  attachments live in RustFS ([open decision](deploy/services/rustfs/AGENTS.md)).
 - Background work belongs at the worker boundary with bounded retries, idempotency and timeouts. The API's hourly
   housekeeping is the only exception ([adapters](apps/api/docs/adapters.md)); expiry holds while it is paused.
 
