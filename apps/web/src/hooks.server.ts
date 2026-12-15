@@ -35,7 +35,7 @@ import { serverTiming, timed } from "#lib/server/timing.ts";
 const FORM_TYPES = new Set(["application/x-www-form-urlencoded", "multipart/form-data"]);
 const UNTRUSTED_PEER_LOG_MS = 60_000;
 
-const ZERO_SCRIPT = zeroScriptCsp(config.PUBLIC_ORIGIN);
+const ZERO_SCRIPT = zeroScriptCsp(config.ORIGIN);
 
 let untrustedLoggedAt = Number.NEGATIVE_INFINITY;
 const clientIpOf = createClientIpResolver(config, () => {
@@ -224,8 +224,35 @@ function caughtResponse(error: unknown): Response {
   return plain(500, "internal.error");
 }
 
-/** The gate's outcome, an unexpected error as a code, and the group's CSP. server.ts writes the log line. */
-export const handle: Handle = async (input) => {
+/**
+ * The gate's outcome, an unexpected error as a code, and the group's headers. server.ts sets the headers every
+ * response carries and writes the log line.
+ */
+export const handle: Handle = async (input) => notModified(input.event.request, withoutFramework(await respond(input)));
+
+/** SvelteKit marks page responses with `x-sveltekit-page`; it tells a visitor nothing they need, so it never leaves. */
+function withoutFramework(response: Response): Response {
+  response.headers.delete("x-sveltekit-page");
+  return response;
+}
+
+/**
+ * The page's 304, answered here: SvelteKit's own 304 keeps only a few of the 200's headers, so the stored page's CSP
+ * and indexing decision would be lost, or replaced by server.ts's defaults (RFC 9111 §4.3.4 merges them into the
+ * stored response, and a default CSP would block the page's stylesheet). This one carries every header of the 200.
+ */
+async function notModified(request: Request, response: Response): Promise<Response> {
+  const etag = response.headers.get("etag");
+  if (response.status !== 200 || etag === null) return response;
+  const given = request.headers.get("if-none-match");
+  if ((given?.startsWith('W/"') ? given.slice(2) : given) !== etag) return response;
+  await response.body?.cancel();
+  const headers = new Headers(response.headers);
+  for (const name of ["content-type", "content-length", "content-encoding"]) headers.delete(name);
+  return new Response(null, { status: 304, headers });
+}
+
+async function respond(input: Parameters<Handle>[0]): Promise<Response> {
   const { event } = input;
   const note = requestNote() ?? { reqId: randomUUID() };
   note.route = event.route.id ?? "/unmatched";
@@ -254,7 +281,6 @@ export const handle: Handle = async (input) => {
     response.status === 200 &&
     response.headers.get("content-type")?.startsWith("text/html") === true;
   response.headers.set("x-robots-tag", searchable ? "index, follow, max-image-preview:large" : "noindex");
-  note.searchVisible = searchable;
   if (refused !== undefined && wantsPage(event.request, event.isDataRequest)) {
     const styled = group === "app" || group === "public";
     response = refusalPage(refused, response.status, response.headers, note.reqId, styled ? stylesheet() : undefined);
@@ -288,7 +314,7 @@ export const handle: Handle = async (input) => {
     out.headers.set("cache-control", `public, max-age=${policy.visitorCacheSeconds}`);
   }
   return out;
-};
+}
 
 /**
  * An `app` page keeps SvelteKit's CSP, narrowed; every other response gets its group's fixed one. App pages, pages
@@ -322,10 +348,8 @@ function withGroupHeaders(
  */
 const kitPolicy = (kit: string): string =>
   withFrameSource(
-    dev
-      ? withChatFrames(kit, config.PUBLIC_ORIGIN, config.CHAT_ORIGIN)
-      : narrowed(kit, config.PUBLIC_ORIGIN, config.CHAT_ORIGIN),
-    [...FRAME_SOURCES, `${config.PUBLIC_ORIGIN}/plugins/`].join(" "),
+    dev ? withChatFrames(kit, config.ORIGIN, config.CHAT_ORIGIN) : narrowed(kit, config.ORIGIN, config.CHAT_ORIGIN),
+    [...FRAME_SOURCES, `${config.ORIGIN}/plugins/`].join(" "),
   );
 
 /**

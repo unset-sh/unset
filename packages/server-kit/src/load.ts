@@ -27,7 +27,7 @@ const UTF8 = new TextDecoder("utf-8", { fatal: true });
 type FileRead = { text: string } | { problem: "unreadable" | "invalid" };
 
 /** Reads a secret file (symlinks followed): a private regular file of UTF-8 text, at most 64 KiB. */
-function readSecretFile(path: string): FileRead {
+export function readSecretFile(path: string): FileRead {
   let fd: number | undefined;
   try {
     // O_NONBLOCK so a FIFO with no writer cannot hang boot; fstat below then refuses anything but a regular file.
@@ -73,14 +73,24 @@ function readRaw(key: string, kind: Kind, env: Env): Read {
 
 function loadField(key: string, field: Field<unknown>, env: Env): { value: unknown } | { problem: Reason } {
   const read = readRaw(key, field.kind, env);
-  if ("problem" in read) return read;
-  if (read.raw === undefined || read.raw.trim() === "") {
+  return "problem" in read ? read : fieldValue(field, read.raw);
+}
+
+/**
+ * One field's value from its raw text, once the text has passed its source's checks: blank is unset, unset takes the
+ * default (never for a secret) or is `missing`, and text the field cannot parse is `invalid`.
+ */
+export function fieldValue<T>(
+  field: Field<T>,
+  raw: string | undefined,
+): { value: T | undefined } | { problem: Reason } {
+  if (raw === undefined || raw.trim() === "") {
     if (field.optional === true) return { value: undefined };
     if (field.default === undefined || SECRET_KINDS.has(field.kind)) return { problem: "missing" };
     // A copy, so freezing the loaded config never freezes the schema's own default.
-    return { value: Array.isArray(field.default) ? [...(field.default as unknown[])] : field.default };
+    return { value: Array.isArray(field.default) ? ([...(field.default as unknown[])] as T) : field.default };
   }
-  const value = field.parse(read.raw);
+  const value = field.parse(raw);
   return value === undefined ? { problem: "invalid" } : { value };
 }
 
@@ -92,7 +102,10 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-/** `UNSET_*` keys the schema does not read: named in a warning, because old and new code overlap in a deploy. */
+/**
+ * `UNSET_*` keys the schema does not read: named in a warning, because old and new code overlap in a deploy. Only
+ * loadConfig warns; web declares its variables to SvelteKit, which has no such warning.
+ */
 function unknownKeys<F extends Fields>(schema: Schema<F>, env: Env): string[] {
   const known = new Set(
     Object.entries(schema.fields).flatMap(([key, field]) =>
@@ -124,6 +137,16 @@ export function loadConfig<F extends Fields>(
     else values[key] = result.value;
   }
   if (problems.length > 0) throw new ConfigError(problems);
+  const config = checkRules(schema, values);
+  const unknown = unknownKeys(schema, env);
+  if (unknown.length > 0) {
+    (options.onUnknownKeys ?? ((keys) => writeLine({ event: "config.unknown_keys", keys })))(unknown);
+  }
+  return config;
+}
+
+/** Runs a schema's rules over values its fields already parsed, and freezes them; a broken rule is a `ConfigError`. */
+export function checkRules<F extends Fields>(schema: Schema<F>, values: Readonly<Record<string, unknown>>): Config<F> {
   const config = values as Config<F>;
   const broken = new Map<string, Problem>();
   for (const rule of schema.rules) {
@@ -131,10 +154,6 @@ export function loadConfig<F extends Fields>(
     if (!rule.holds(config)) broken.set(`${rule.key} ${reason}`, { key: rule.key, reason });
   }
   if (broken.size > 0) throw new ConfigError([...broken.values()]);
-  const unknown = unknownKeys(schema, env);
-  if (unknown.length > 0) {
-    (options.onUnknownKeys ?? ((keys) => writeLine({ event: "config.unknown_keys", keys })))(unknown);
-  }
   return deepFreeze(config);
 }
 

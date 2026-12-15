@@ -1,7 +1,17 @@
 // Typed configuration read once at boot (`bootOrExit`), the shared Postgres keys, the structured logger, the health probe
 // and the capped body reader.
 export type { Declaration, LoadOptions, Problem, Reason } from "./load.ts";
-export { bootOrExit, ConfigError, declarations, describeConfig, exitOnConfigError, loadConfig } from "./load.ts";
+export {
+  bootOrExit,
+  checkRules,
+  ConfigError,
+  declarations,
+  describeConfig,
+  exitOnConfigError,
+  fieldValue,
+  loadConfig,
+  readSecretFile,
+} from "./load.ts";
 export type { Config, Field, Fields, Kind, Rule, Schema } from "./schema.ts";
 export {
   bool,

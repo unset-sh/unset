@@ -53,7 +53,7 @@ export function sitemap(config: SearchConfig, members: readonly ListedMember[] =
   const profiles = members.flatMap((member) => listedPath(member) ?? []);
   const entries = [...fixed, ...profiles]
     .slice(0, MAX_SITEMAP_URLS)
-    .map((path) => `<url><loc>${escapeXml(absolutePath(config.PUBLIC_ORIGIN, path))}</loc></url>`)
+    .map((path) => `<url><loc>${escapeXml(absolutePath(config.ORIGIN, path))}</loc></url>`)
     .join("");
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${entries}</urlset>\n`;
 }
@@ -73,7 +73,7 @@ export function robots(config: SearchConfig, aiSearch: readonly ListedMember[] =
     "User-agent: *",
     "Allow: /",
     "",
-    `Sitemap: ${absolutePath(config.PUBLIC_ORIGIN, "/sitemap.xml")}`,
+    `Sitemap: ${absolutePath(config.ORIGIN, "/sitemap.xml")}`,
     "",
     "# AI search may show only the profiles whose members allowed it.",
     ...AI_SEARCH_CRAWLERS.map((token) => `User-agent: ${token}`),

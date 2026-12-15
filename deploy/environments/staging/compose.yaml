@@ -339,7 +339,7 @@ services:
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       LISTEN_HOST: 0.0.0.0
       LISTEN_PORT: "3000"
-      PUBLIC_ORIGIN: https://staging.unset.sh
+      ORIGIN: https://staging.unset.sh
       CHAT_ORIGIN: https://staging.unset.cc
       HTTP_ALLOWED_HOSTS: staging.unset.sh
       # Pangolin replaces X-Forwarded-For with the visitor, then the connector appends itself and Traefik passes it on

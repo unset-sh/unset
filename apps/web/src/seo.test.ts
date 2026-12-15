@@ -109,7 +109,7 @@ async function start(listing: "off" | "on"): Promise<Site> {
       UNSET_SERVICE: "web",
       UNSET_COMMIT: "c".repeat(40),
       LISTEN_PORT: String(port),
-      PUBLIC_ORIGIN: ORIGIN,
+      ORIGIN: ORIGIN,
       HTTP_ALLOWED_HOSTS: HOST,
       TRUSTED_PROXY_MODE: "header",
       TRUSTED_PROXY_HEADER: "x-forwarded-for",

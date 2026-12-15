@@ -25,7 +25,7 @@ describe(".github/ci-workspaces.json", () => {
     const compose = readFileSync(join(repo, "compose.yaml"), "utf8");
     for (const [name, service] of Object.entries(config.services)) {
       expect(service.image).toMatch(/^[a-z0-9/._-]+:[0-9A-Za-z.-]+@sha256:[0-9a-f]{64}$/);
-      expect(service.input).toBe(`${name}-image`);
+      expect<string>(service.input).toBe(`${name}-image`);
       expect(compose).toContain(`image: ${service.image}\n`);
     }
   });

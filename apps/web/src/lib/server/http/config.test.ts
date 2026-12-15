@@ -1,22 +1,22 @@
 import { describe, expect, test } from "vitest";
-import { defineConfig, loadConfig, oneOf } from "@unset-sh/server-kit";
+import { checkRules, defineConfig, type Fields, oneOf, type Schema } from "@unset-sh/server-kit";
+import { readVariables } from "../config/env-vars.ts";
 import { hostAllowed, httpKitConfig, loopbackAlias } from "./config.ts";
 
 const ENV = {
   UNSET_ENV: "prod",
-  PUBLIC_ORIGIN: "https://unset.sh",
+  ORIGIN: "https://unset.sh",
   HTTP_ALLOWED_HOSTS: "unset.sh,.0x40.me",
   TRUSTED_PROXY_MODE: "header",
   TRUSTED_PROXY_HEADER: "x-forwarded-for",
   TRUSTED_PROXY_CIDRS: "10.0.0.0/8,fd00::/8",
 };
-const load = (env: Record<string, string>) =>
-  loadConfig(defineConfig({ ...httpKitConfig }), env, { onUnknownKeys: () => undefined });
+const loadConfig = <F extends Fields>(schema: Schema<F>, env: Record<string, string>) =>
+  checkRules(schema, readVariables(schema.fields, env));
+const load = (env: Record<string, string>) => loadConfig(defineConfig({ ...httpKitConfig }), env);
 /** With UNSET_ENV in the schema, as an entrypoint's schema has it. */
 const loadWithEnv = (env: Record<string, string>) =>
-  loadConfig(defineConfig({ ...httpKitConfig, UNSET_ENV: oneOf(["dev", "test", "prod"]) }), env, {
-    onUnknownKeys: () => undefined,
-  });
+  loadConfig(defineConfig({ ...httpKitConfig, UNSET_ENV: oneOf(["dev", "test", "prod"]) }), env);
 const problems = (env: Record<string, string>, read: (env: Record<string, string>) => unknown = loadWithEnv) => {
   try {
     read(env);
@@ -32,7 +32,7 @@ describe("httpKitConfig", () => {
       { key: "REQUEST_DEADLINE_MS", reason: "invalid" },
     ]);
     expect(load(ENV)).toEqual({
-      PUBLIC_ORIGIN: "https://unset.sh",
+      ORIGIN: "https://unset.sh",
       HTTP_ALLOWED_HOSTS: ["unset.sh", ".0x40.me"],
       SHUTDOWN_GRACE_MS: 10000,
       REQUEST_DEADLINE_MS: 30000,
@@ -59,11 +59,11 @@ describe("httpKitConfig", () => {
   });
 
   test("plain_http_only_in_dev", () => {
-    const http = { ...ENV, PUBLIC_ORIGIN: "http://localhost:8080", HTTP_ALLOWED_HOSTS: "localhost" };
-    expect(problems(http)).toEqual([{ key: "PUBLIC_ORIGIN", reason: "invalid" }]);
+    const http = { ...ENV, ORIGIN: "http://localhost:8080", HTTP_ALLOWED_HOSTS: "localhost" };
+    expect(problems(http)).toEqual([{ key: "ORIGIN", reason: "invalid" }]);
     expect(problems({ ...http, UNSET_ENV: "dev" })).toEqual([]);
     // The fragment alone has no UNSET_ENV, so the rule fails closed.
-    expect(problems({ ...http, UNSET_ENV: "dev" }, load)).toEqual([{ key: "PUBLIC_ORIGIN", reason: "invalid" }]);
+    expect(problems({ ...http, UNSET_ENV: "dev" }, load)).toEqual([{ key: "ORIGIN", reason: "invalid" }]);
   });
 
   test("public_host_must_be_allowed", () => {

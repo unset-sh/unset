@@ -1,8 +1,8 @@
-// The web process's settings: the shared config loader, so the cross-field rules and
-// exit 78 hold here too. server.ts loads them with bootOrExit before it imports SvelteKit's handler and shares them
-// through the process note (note.ts). A step adds the fields its routes need.
+// The web process's settings: each field is one environment variable that src/env.ts declares to SvelteKit, and the
+// rules across fields run once SvelteKit has read them (runtime.ts). A step adds the fields its routes need.
 import { isIP } from "node:net";
 import {
+  checkRules,
   type Config,
   defineEntrypointConfig,
   type Field,
@@ -19,6 +19,7 @@ import {
   withRule,
 } from "@unset-sh/server-kit";
 import { httpKitConfig } from "../http/index.ts";
+import { fieldValues } from "./env-vars.ts";
 
 /** Search and AI listing for the whole site. Off by default, so every response says noindex. */
 const searchConfig = {
@@ -88,13 +89,13 @@ const chatSecure = (config: Readonly<Record<string, unknown>>): boolean =>
 const chatConfig = {
   CHAT_ORIGIN: withRule(chatOrigin, (config) => config.CHAT_ORIGIN === undefined || chatSecure(config)),
 };
-const chatApart: Rule<{ CHAT_ORIGIN: Field<string | undefined>; PUBLIC_ORIGIN: Field<string> }> = {
+const chatApart: Rule<{ CHAT_ORIGIN: Field<string | undefined>; ORIGIN: Field<string> }> = {
   key: "CHAT_ORIGIN",
   reason: "same_origin",
   holds: (config) =>
     config.CHAT_ORIGIN === undefined ||
-    !URL.canParse(config.PUBLIC_ORIGIN) ||
-    new URL(config.CHAT_ORIGIN).origin !== new URL(config.PUBLIC_ORIGIN).origin,
+    !URL.canParse(config.ORIGIN) ||
+    new URL(config.CHAT_ORIGIN).origin !== new URL(config.ORIGIN).origin,
 };
 
 export const schema = defineEntrypointConfig(
@@ -118,3 +119,7 @@ export const schema = defineEntrypointConfig(
 );
 
 export type WebConfig = Config<(typeof schema)["fields"]>;
+
+/** The settings from the variables SvelteKit read and checked one by one; a broken rule across them is a ConfigError. */
+export const webConfig = (values: Readonly<Record<string, unknown>>): WebConfig =>
+  checkRules(schema, fieldValues(schema.fields, values));

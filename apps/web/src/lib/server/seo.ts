@@ -1,6 +1,6 @@
 import type { PageSeo, PublicPage, SharingCard } from "../seo.ts";
 
-export type SearchConfig = Readonly<{ PUBLIC_ORIGIN: string; SEARCH_LISTING: "on" | "off" }>;
+export type SearchConfig = Readonly<{ ORIGIN: string; SEARCH_LISTING: "on" | "off" }>;
 export const DEFAULT_SHARE_IMAGE_PATH = "/sharing/unset.png";
 const DEFAULT_SHARE_IMAGE = Object.freeze({
   path: DEFAULT_SHARE_IMAGE_PATH,
@@ -65,11 +65,11 @@ export function publicPageSeo(page: PublicPage, config: SearchConfig): PageSeo {
   return {
     title: page.title.trim(),
     description: page.description.trim(),
-    canonical: absolutePath(config.PUBLIC_ORIGIN, page.path),
+    canonical: absolutePath(config.ORIGIN, page.path),
     indexable: isSearchVisible(page, config),
     type: page.type ?? "website",
     image: {
-      url: absolutePath(config.PUBLIC_ORIGIN, image.path),
+      url: absolutePath(config.ORIGIN, image.path),
       alt: image.alt,
       width: image.width,
       height: image.height,
@@ -101,7 +101,7 @@ export function siteSharing(config: SearchConfig): SharingCard {
     title: "unset",
     description: HOME.description,
     image: {
-      url: absolutePath(config.PUBLIC_ORIGIN, DEFAULT_SHARE_IMAGE.path),
+      url: absolutePath(config.ORIGIN, DEFAULT_SHARE_IMAGE.path),
       alt: DEFAULT_SHARE_IMAGE.alt,
       width: DEFAULT_SHARE_IMAGE.width,
       height: DEFAULT_SHARE_IMAGE.height,
