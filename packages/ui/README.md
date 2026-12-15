@@ -12,9 +12,10 @@ import { Button } from "@unset-sh/ui/components/ui/button/index.js";
 import { cn } from "@unset-sh/ui/utils.js";
 ```
 
-Each app's `app.css` starts with `@import "@unset-sh/ui/theme.css";`: Tailwind, `tw-animate-css` and brand's stylesheets
-in brand's README order (`src/styles/theme.css`). It then names `packages/ui/src` with `@source`, because Tailwind does
-not scan a workspace package.
+Web's `app.css` starts with `@import "@unset-sh/ui/theme.css";`: Tailwind, `tw-animate-css` and brand's stylesheets in
+brand's README order (`src/styles/theme.css`). Chat's `app.css` keeps its own copy of that list until the `chat` branch
+takes the shared file. Each app's `app.css` names `packages/ui/src` with `@source`, because Tailwind does not scan a
+workspace package.
 
 ## Build
 
@@ -49,3 +50,14 @@ than the pinned commit. Until then, to bring a gallery component here:
 `components.json`'s `tailwind.css` names `src/styles/theme.css`, the CSS file that imports Tailwind, as shadcn-svelte
 defines that field ([components.json](https://shadcn-svelte.com/docs/components-json)), so the CLI writes into this
 package.
+
+Never edit a copied file here; change it in brand and copy the new pinned version.
+
+## Check
+
+```sh
+bun run check            # svelte-check of src/
+bun test packages/ui     # from the repository root: the pinned hashes and the icon
+```
+
+Then run web's and chat's checks.
