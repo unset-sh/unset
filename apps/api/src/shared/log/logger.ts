@@ -10,7 +10,7 @@ const EVENTS = [
   "page.sync_done",
   "page.sync_failed",
   "page.sync_dropped",
-  // Queuing a page whose cards a level change left in the wrong place for the graph worker failed (main.ts). No DID.
+  // Queuing a page whose cards a level change left in the wrong place for the graph worker failed (wiring/pages.ts). No DID.
   "page.retry_unqueued",
   // The graph worker's move of a page's cards threw or lost the page lock (server/page-sync.ts syncPage). No DID.
   "page.rehome_failed",
@@ -142,13 +142,13 @@ const EVENTS = [
   // run or one removal that failed (the step as reason). No DID or user id.
   "account.signup_abandoned",
   "account.signup_sweep_failed",
-  // A chat key reset's or history deletion's email notice was not sent (main.ts chat `tell`); the inbox has it. The
+  // A chat key reset's or history deletion's email notice was not sent (wiring/chat.ts `tell`); the inbox has it. The
   // notice as reason only.
   "chat.notice_mail_failed",
   // Deleting an account could not delete the encrypted chat key copy in the member's own space (domains/chat/
   // lifecycle.ts); the erase goes on. No field.
   "chat.space_copy_delete_failed",
-  // Chat is configured without the media bucket's delete-only key (main.ts): deleting a message with a file, a history
+  // Chat is configured without the media bucket's delete-only key (wiring/chat-accounts.ts): deleting a message with a file, a history
   // deletion and erasing a member with chat answer unavailable until it is. No field.
   "chat.media_unconfigured",
   // Better Auth (src/adapters/auth/): a message from the library at warn or above (its level as kind, never the

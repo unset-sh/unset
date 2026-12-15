@@ -16,7 +16,7 @@ Where the folders sit and why is in [README.md](README.md#the-apps-and-their-bou
    `routes.test.ts`. Every route declares exactly one of `public: true`, `caller: true` or
    `authz: { resource, action }` (`apps/api/src/server/authz.ts`); `apps/api/src/server/internal-api.test.ts` fails a route that declares
    none. A new relation or permission also changes the OpenFGA model and `packages/authz/tests.fga.yaml`.
-5. **Wire it.** `apps/api/src/main.ts` builds the domain and passes it to the module. Add the fake to
+5. **Wire it.** The area's file in `apps/api/src/wiring/` builds the domain and passes it to the module. Add the fake to
    `apps/api/src/server/test-deps.ts` so the contract tests still build.
 6. **The Eden type follows.** `apps/api/internal/app.d.ts`, which web imports, is generated from the routes by
    `bun run app-types` in `apps/api`. The API and web type checks and web's tests run it first; nothing is committed.

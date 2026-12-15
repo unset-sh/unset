@@ -24,7 +24,7 @@ read-only.
 
 ## How it is shaped
 
-`src/main.ts` builds each dependency once and passes it in. Domain code depends on ports it defines. Postgres,
+`src/main.ts` builds each dependency once, through the area wiring in `src/wiring/`, and passes it in. Domain code depends on ports it defines. Postgres,
 OpenFGA, Better Auth and AT Protocol stay in `src/adapters/`.
 
 HTTP is Elysia, one feature to a folder under `src/modules/`: the controller, its schemas, and the port it calls.

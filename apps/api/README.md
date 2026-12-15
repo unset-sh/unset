@@ -9,7 +9,17 @@ Web is the only caller, on the private network. What each operation does is in
 ## Responsibility
 
 The server is the product's operations, shared by web and future clients. Private implementations stay behind
-ports. `src/main.ts` is the composition root: it builds each dependency once and hands it to the server.
+ports. `src/main.ts` is the composition root: it calls each area's wiring in `src/wiring/` in dependency order, and
+hands what they built to the server. The graph worker (`src/graph-worker.ts`) builds its graph and page moves from the
+same wiring.
+
+| Layer           | Folders | Holds                                                                       |
+| --------------- | ------- | --------------------------------------------------------------------------- |
+| `src/domains/`  | 15      | Product rules, no I/O                                                       |
+| `src/modules/`  | 27      | HTTP routes (`index.ts`), their schemas (`model.ts`) and contracts          |
+| `src/adapters/` | 23      | Vendor SDKs, Postgres, Valkey, the PDS and other outside systems            |
+| `src/server/`   |         | The HTTP shell and the background jobs' loops                               |
+| `src/wiring/`   |         | One `wire<Area>` per area: stores, images, uploads, pages, graph, chat, ... |
 
 | Belongs here                                                    | Boundary                                                 |
 | --------------------------------------------------------------- | -------------------------------------------------------- |

@@ -60,9 +60,12 @@ module.exports = {
       name: "db-home",
       severity: "error",
       comment:
-        "packages/db (the app schema and Drizzle helpers) is reached through the Postgres adapter and main.ts's ping. " +
+        "packages/db (the app schema and Drizzle helpers) is reached through the Postgres adapter and the stores wiring's ping. " +
         "The auth schema file also names app.oauth_session, the table its session.did foreign key points at, and nothing else.",
-      from: { path: "^(src|scripts)/", pathNot: "^src/(adapters/postgres/|adapters/auth/schema\\.ts$|main\\.ts$)" },
+      from: {
+        path: "^(src|scripts)/",
+        pathNot: "^src/(adapters/postgres/|adapters/auth/schema\\.ts$|wiring/stores\\.ts$)",
+      },
       to: { path: "^\\.\\./\\.\\./packages/db/" },
     },
     {
@@ -120,7 +123,7 @@ module.exports = {
       severity: "error",
       comment: "A domain never reaches an adapter, the HTTP layer or the composition root; they depend on it.",
       from: { path: "^src/domains/" },
-      to: { path: "^src/(adapters|modules|server)/|^src/main\\.ts$" },
+      to: { path: "^src/(adapters|modules|server|wiring)/|^src/main\\.ts$" },
     },
     {
       name: "modules-through-ports",
@@ -128,7 +131,14 @@ module.exports = {
       comment:
         "A feature module reaches adapters only through the ports its service names; the composition root wires them.",
       from: { path: "^src/modules/" },
-      to: { path: "^src/adapters/|^src/main\\.ts$" },
+      to: { path: "^src/(adapters|wiring)/|^src/main\\.ts$" },
+    },
+    {
+      name: "wiring-from-entrypoints",
+      severity: "error",
+      comment: "The wiring (src/wiring/) builds each process's dependencies; only the processes' entry points call it.",
+      from: { path: "^src/", pathNot: "^src/(wiring/|[^/]+\\.ts$)" },
+      to: { path: "^src/wiring/" },
     },
     {
       name: "server-imports",
