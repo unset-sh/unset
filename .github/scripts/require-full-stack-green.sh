@@ -5,7 +5,7 @@
 set -euo pipefail
 sha="${1:-}"
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Give the full 40-character commit SHA, not '$sha'."; exit 1; }
-repo="${GITHUB_REPOSITORY:-unset-sh/unset}"
+repo=unset-sh/unset
 runs="$(gh api "repos/$repo/actions/workflows/full-stack.yml/runs?branch=staging&head_sha=$sha&per_page=100")"
 newest="$(jq -c --arg sha "$sha" '[.workflow_runs[] | select(.head_sha == $sha and .head_branch == "staging")]
   | sort_by(.created_at) | last // empty' <<<"$runs")"

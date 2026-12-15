@@ -5,10 +5,10 @@
 <script lang="ts">
   import { navigating, page } from "$app/state";
   import type { ComponentProps, Snippet } from "svelte";
-  import ContextMenu from "#lib/components/shell/context-menu.svelte";
-  import SkipLink from "#lib/components/shell/skip-link.svelte";
-  import TabRow from "#lib/components/shell/tab-row.svelte";
-  import TopBar from "#lib/components/shell/top-bar.svelte";
+  import ContextMenu from "./context-menu.svelte";
+  import SkipLink from "./skip-link.svelte";
+  import TabRow from "./tab-row.svelte";
+  import TopBar from "./top-bar.svelte";
   import { styleAttributes } from "#lib/page-style/choices.ts";
 
   let {

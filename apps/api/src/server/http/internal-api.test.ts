@@ -225,7 +225,7 @@ describe("route access", () => {
     "POST /visitor-reports": { subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", reason: "spam" },
     "POST /communities": { name: "riders", displayName: "Riders" },
     "PUT /me/discoverability": { searchEngines: true, aiSearch: false },
-    "PUT /me/plugins/:name": { operations: [] },
+    "PUT /me/plugins/:name": { operations: [], author: "did:web:unset.sh" },
     "PUT /me/plugins/:name/settings": { values: {} },
     "POST /me/plugins/:name/invoke": { input: null },
     "PATCH /me/page/documents": { documents: [] },
