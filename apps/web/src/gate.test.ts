@@ -7,9 +7,9 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { FRAME_SOURCES } from "#lib/embeds/providers.ts";
-import { ROUTES } from "#lib/server/http/routes.ts";
+import { policyOf, ROUTES } from "#lib/server/http/routes.ts";
 
-const SEARCH_SETTINGS_MAX_BODY = ROUTES["/(app)/settings/search"]?.maxBody ?? 0;
+const SEARCH_SETTINGS_MAX_BODY = ROUTES["/(app)/settings/search"].maxBody ?? 0;
 
 /** "(app)/settings/" → "/(app)/settings", as SvelteKit names the route; the routes root "" → "/". */
 const routeIdOfFolder = (folder: string): string => `/${folder.replace(/\/$/, "")}`;
@@ -617,7 +617,7 @@ describe("policies and logs", () => {
       if (/^\+(page|server)\./.test(name)) folders.add(file.slice(0, -name.length));
     }
     expect(folders.size).toBeGreaterThan(0);
-    for (const folder of folders) expect(Object.hasOwn(ROUTES, routeIdOfFolder(folder)), folder).toBe(true);
+    for (const folder of folders) expect(policyOf(routeIdOfFolder(folder)) !== undefined, folder).toBe(true);
   });
 
   test("every_route_with_form_actions_takes_a_body", async () => {
@@ -629,7 +629,7 @@ describe("policies and logs", () => {
       if (!file.endsWith("+page.server.ts")) continue;
       if (!/export const actions\b/.test(readFileSync(join(routes, file), "utf8"))) continue;
       const folder = file.slice(0, -"+page.server.ts".length);
-      if (ROUTES[routeIdOfFolder(folder)]?.maxBody === undefined) missing.push(folder);
+      if (policyOf(routeIdOfFolder(folder))?.maxBody === undefined) missing.push(folder);
     }
     expect(missing).toEqual([]);
   });

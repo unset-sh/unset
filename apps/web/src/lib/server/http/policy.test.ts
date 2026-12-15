@@ -1,9 +1,9 @@
 // policy.ts `limitFor`: which limit a request counts against.
 import { describe, expect, test } from "vitest";
-import { definePolicy, limitFor, type RoutePolicy } from "./policy.ts";
-import { policyOf } from "./routes.ts";
+import { limitFor, type RoutePolicy } from "./policy.ts";
+import { ROUTES } from "./routes.ts";
 
-const security = policyOf("/(app)/settings/security") as RoutePolicy;
+const security = ROUTES["/(app)/settings/security"];
 
 const url = (search: string) => new URL(`https://unset.test/settings/security${search}`);
 
@@ -24,8 +24,9 @@ describe("limitFor", () => {
   });
 
   test("a_route_without_action_limits_keeps_its_write_limit", () => {
-    const plain = definePolicy({ group: "app", limit: "default", writeLimit: "profile" });
+    const plain: RoutePolicy = { group: "app", limit: "default", writeLimit: "profile" };
+    const bare: RoutePolicy = { group: "app", limit: "default" };
     expect(limitFor("POST", url("?/codeCheck"), plain)).toBe("profile");
-    expect(limitFor("POST", url(""), definePolicy({ group: "app", limit: "default" }))).toBe("default");
+    expect(limitFor("POST", url(""), bare)).toBe("default");
   });
 });
