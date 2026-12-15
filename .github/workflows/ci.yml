@@ -130,7 +130,7 @@ jobs:
       openfga-image: ${{ matrix['openfga-image'] }}
       valkey-image: ${{ matrix['valkey-image'] }}
 
-  # A staging push only: builds the API image and runs the indexer and plugin worker under Docker until their health checks
+  # A staging push only: builds the indexer and API images and runs the indexer and plugin worker under Docker until their health checks
   # turn unhealthy (deploy/test/health, about 10 minutes with the build). Not in `ci`'s needs, so it never gates a merge.
   health-stack:
     if: github.event_name == 'push' && github.ref == 'refs/heads/staging'

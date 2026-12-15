@@ -124,7 +124,7 @@ that running API; no OpenAPI snapshot is committed. Web uses the generated `inte
 Tests verify the live specification's route coverage, schemas and response content types. The server validates
 `sh.unset.*` records with `@unset-sh/lexicons`.
 
-How the stack runs is in this repository's [deploy/](https://github.com/unset-sh/unset/blob/staging/deploy/README.md). Each environment is a folder under `deploy/environments/<env>/`. The one in the tree is `local`. This folder defines its migrations
+How the stack runs is in this repository's [deploy/](https://github.com/unset-sh/unset/blob/staging/deploy/README.md). Each environment is a folder under `deploy/environments/<env>/`. This folder defines its migrations
 and builds its image. [PDS](https://github.com/unset-sh/pds) owns the PDS packaging; this server owns the
 integration with a member's PDS.
 
