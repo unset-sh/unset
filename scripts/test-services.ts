@@ -39,7 +39,7 @@ export const SERVICES: Record<Service, ServiceInfo> = {
     files: [
       "apps/api/src/main.test.ts",
       "apps/api/src/adapters/openfga/authz.integration.test.ts",
-      "apps/api/src/adapters/plugin-runner/runner.integration.test.ts",
+      "apps/api/src/adapters/plugin-sandbox/runner.integration.test.ts",
       "packages/authz/src/openfga/model.test.ts",
       "packages/authz/src/openfga/openfga.test.ts",
     ],

@@ -1,6 +1,6 @@
 // The declaration `bun scripts/app-types.ts` emits: the internal API's type, for Eden Treaty in web. The function is
 // never called; it gives tsc a return type to write out in full, so the emitted file imports only `elysia`. Macros
-// (server/http/authz.ts) are left out since they name backend types.
+// (server/http/route-guards.ts) are left out since they name backend types.
 import type { DefaultMetadata, DefaultSingleton, Elysia } from "elysia";
 import { internalApi } from "../src/server/http/internal-api.ts";
 

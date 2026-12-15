@@ -9,7 +9,7 @@ import { IMAGE_COLLECTION } from "../../domains/page/page-commit.ts";
 import { parseImageRecord } from "../../domains/image/image.ts";
 import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/http/document-schema.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { authz, type AuthzDeps } from "../../server/http/authz.ts";
+import { authz, type AuthzDeps } from "../../server/http/route-guards.ts";
 import { ALWAYS, Problem, problem } from "../../server/http/problem.ts";
 import { activityEntries, activityPage } from "../../domains/communities/activity.ts";
 import { checkFounding } from "../../domains/communities/founding.ts";
@@ -57,6 +57,7 @@ import {
   ActivityBody,
   ActivityQuery,
   TabBody,
+  RoleTabParams,
   TabParams,
   TabPicturesBody,
 } from "./model.ts";
@@ -111,10 +112,11 @@ const memberRefusals = {
 };
 
 /** A standing as the route answers it. */
-function standingBody(did: Did, { requests, ...standing }: Standing) {
+function standingBody(did: Did, { requests, tabs, ...standing }: Standing) {
   return {
     did,
     ...standing,
+    tabs: [...tabs],
     ...(requests === undefined ? {} : { requests: requests.map((each) => ({ ...each })) }),
   };
 }
@@ -563,7 +565,7 @@ export function communityRoutes({
           void notices?.requested(group.did, group.handle, session.did).catch(() => undefined);
         const after = await group.membership.standing(session.did, group.did);
         if (after.ok) return standingBody(group.did, after.value);
-        return { did: group.did, status: joined.value, admits: false };
+        return { did: group.did, status: joined.value, admits: false, tabs: ["public" as const] };
       },
     )
     .delete(
@@ -760,17 +762,18 @@ export function communityRoutes({
       },
     )
     .get(
-      "/communities/:actor/tabs/members",
+      "/communities/:actor/tabs/:tab",
       {
         caller: true,
-        params: CommunityParams,
+        params: RoleTabParams,
         response: { ...memberRefusals, 200: TabBody },
         detail: {
-          summary: "A community's Members tab",
+          summary: "A community's Members or Admins tab",
           description:
-            "The cards on the Members tab of the community `actor` names, in page order, read as the caller " +
+            "The cards on the tab `tab` of the community `actor` names, in page order, read as the caller " +
             "(org.atgrp.internal.listSpaceRecords, signed by their PDS): `forbidden` unless the group host lets them " +
-            "read its members space; `scope_missing` when their sign-in predates unset asking to read its pictures " +
+            "read that space, which Members lets members and every role above them read, and Admins only admins; " +
+            "`scope_missing` when their sign-in predates unset asking to read its pictures " +
             "(org.atgrp.internal.getSpaceBlob), so they sign in again rather than see it without them. None until it is filled.",
           tags: ["communities"],
         },
@@ -781,10 +784,7 @@ export function communityRoutes({
           return !group.ok && group.failure !== "unavailable"
             ? refuseMember(status, group.failure)
             : status(503, problem(503, "communities_unavailable"));
-        const read = await tabs(group.did, {
-          tab: "members",
-          member: session.did,
-        });
+        const read = await tabs(group.did, { tab: params.tab, member: session.did });
         if (read.ok) return { cards: presentCards(read.value) };
         return refuseMember(status, read.failure);
       },
@@ -800,7 +800,7 @@ export function communityRoutes({
           description:
             "The cards of the community tab `tab`, as `GET /me/page/documents` gives the caller's own, for a caller " +
             "the group host lets write there as the group (org.atgrp.internal.getGroupAuth); `forbidden` otherwise, and " +
-            "`scope_missing` on Members as GET /communities/:actor/tabs/members says. None for a tab never saved.",
+            "`scope_missing` on a role tab as GET /communities/:actor/tabs/:tab says. None for a tab never saved.",
           tags: ["communities"],
         },
       },

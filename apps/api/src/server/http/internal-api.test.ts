@@ -7,7 +7,7 @@ import { createCommunityNotices } from "../../domains/communities/notices.ts";
 import { type NotificationId, PAGE_LIMIT } from "../../domains/notifications/notifications.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { WEBAUTHN_JSON_BYTES } from "../../modules/passkey/model.ts";
-import { routeAuthz } from "./authz.ts";
+import { routeAuthz } from "./route-guards.ts";
 import { internalApi } from "./internal-api.ts";
 import { MAX_REQUEST_BODY_BYTES, createServer } from "./serve.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps.ts";
@@ -906,6 +906,7 @@ describe("a member and their communities", () => {
       ["PUT", `/communities/riders.c.unset.test/members/${ME}`],
       ["DELETE", `/communities/riders.c.unset.test/requests/${ME}`],
       ["GET", "/communities/riders.c.unset.test/tabs/members"],
+      ["GET", "/communities/riders.c.unset.test/tabs/admins"],
       ["GET", "/communities/riders.c.unset.test/tabs/public/documents"],
       ["DELETE", "/communities/riders.c.unset.test/avatar"],
       ["GET", "/communities/riders.c.unset.test/tabs/public/pictures"],
@@ -931,7 +932,7 @@ describe("a member and their communities", () => {
         membership: membership({
           standing: async () => ({
             ok: true,
-            value: { status, joinPolicy: "open", admits: false },
+            value: { status, joinPolicy: "open", admits: false, tabs: ["public"] },
           }),
           join: async (member, group) => {
             joins.push([member, group]);
@@ -948,6 +949,7 @@ describe("a member and their communities", () => {
       status: "member",
       joinPolicy: "open",
       admits: false,
+      tabs: ["public"],
     });
     expect((await call(app, "PUT", "/me/communities/riders.c.unset.test")).status).toBe(200);
     expect(joins).toEqual([[ME, GROUP]]);
@@ -962,7 +964,7 @@ describe("a member and their communities", () => {
         membership: membership({
           standing: async () => ({
             ok: true,
-            value: { status: "none", joinPolicy: "approval", admits: false },
+            value: { status: "none", joinPolicy: "approval", admits: false, tabs: ["public"] },
           }),
           join: async (member, group, message) => {
             joins.push([member, group, message]);
@@ -1010,7 +1012,7 @@ describe("a member and their communities", () => {
         membership: membership({
           standing: async () => ({
             ok: true,
-            value: { status: "none", joinPolicy: "open", admits: false },
+            value: { status: "none", joinPolicy: "open", admits: false, tabs: ["public"] },
           }),
           join: async (_member, _group, message) => {
             joins.push(message);
@@ -1102,7 +1104,7 @@ describe("a member and their communities", () => {
           membership: membership({
             standing: async () => ({
               ok: true,
-              value: { status: "none", admits: false },
+              value: { status: "none", admits: false, tabs: ["public"] },
             }),
             join: async () => ({ ok: false, failure }),
           }),
@@ -1198,7 +1200,10 @@ describe("a member and their communities", () => {
         sessions: signedIn,
         communities: riders,
         membership: membership({
-          standing: async () => ({ ok: true, value: { status: "none", joinPolicy: "approval", admits: false } }),
+          standing: async () => ({
+            ok: true,
+            value: { status: "none", joinPolicy: "approval", admits: false, tabs: ["public"] },
+          }),
           join: async () => ({ ok: true, value: "pending" }),
           answer: async () => ({ ok: true, value: null }),
         }),
@@ -1265,9 +1270,10 @@ describe("a member and their communities", () => {
               ? {
                   status: "member",
                   admits: true,
+                  tabs: ["public", "members", "admins"],
                   requests: [{ did: OTHER, createdAt: "2026-12-02T00:00:00.000Z", message: "Hello" }],
                 }
-              : { status: "member", admits: false },
+              : { status: "member", admits: false, tabs: ["public", "members"] },
           }),
         }),
       }),
@@ -1315,6 +1321,7 @@ describe("a member and their communities", () => {
             value: {
               status: "member",
               admits: true,
+              tabs: ["public", "members", "admins"],
               requests: [
                 { did: OTHER, createdAt: "2026-12-01T09:00:00Z" },
                 { did: OTHER, createdAt: "not a time" },
@@ -1438,7 +1445,7 @@ describe("a member and their communities", () => {
     expect(((await problemOf(response)) as { code: string }).code).toBe("communities_unavailable");
   });
 
-  test("the Public tab is open to anyone; the Members tab is read as the caller", async () => {
+  test("the Public tab is open to anyone; the Members and Admins tabs are read as the caller", async () => {
     const read: unknown[] = [];
     const card = {
       sourceUri: "at://x",
@@ -1463,13 +1470,16 @@ describe("a member and their communities", () => {
     });
     const member = internalApi(testDeps({ sessions: signedIn, communities: riders, tabs }));
     expect((await call(member, "GET", "/communities/riders.c.unset.test/tabs/members")).status).toBe(200);
+    expect((await call(member, "GET", "/communities/riders.c.unset.test/tabs/admins")).status).toBe(200);
+    expect((await call(member, "GET", "/communities/riders.c.unset.test/tabs/owners")).status).toBe(422);
     expect(read).toEqual([
       [GROUP, { tab: "public" }],
       [GROUP, { tab: "members", member: ME }],
+      [GROUP, { tab: "admins", member: ME }],
     ]);
   });
 
-  test("a stranger reading the Members tab is forbidden", async () => {
+  test("a caller the host does not let read a role tab is forbidden", async () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
@@ -1477,9 +1487,11 @@ describe("a member and their communities", () => {
         tabs: async () => ({ ok: false, failure: "forbidden" }),
       }),
     );
-    const response = await call(app, "GET", "/communities/riders.c.unset.test/tabs/members");
-    expect(response.status).toBe(403);
-    expect(((await response.json()) as { code: string }).code).toBe("forbidden");
+    for (const tab of ["members", "admins"]) {
+      const response = await call(app, "GET", `/communities/riders.c.unset.test/tabs/${tab}`);
+      expect(response.status).toBe(403);
+      expect(((await response.json()) as { code: string }).code).toBe("forbidden");
+    }
   });
 
   test("a tab is edited as the group, and a member the host lets write nothing there is forbidden", async () => {
@@ -3935,7 +3947,7 @@ describe("route access", () => {
     );
   };
 
-  // What each route declared through the authz macros (server/http/authz.ts).
+  // What each route declared through the authz macros (server/http/route-guards.ts).
   const ROUTE_AUTHZ = routeAuthz(internalApi(testDeps()));
 
   test("every route says what it needs", () => {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createLogger } from "../../shared/log/index.ts";
-import { routeAuthz } from "./authz.ts";
+import { routeAuthz } from "./route-guards.ts";
 import { internalApi } from "./internal-api.ts";
 import { createServer } from "./serve.ts";
 import { testDeps } from "./test-deps.ts";

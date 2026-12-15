@@ -2,7 +2,7 @@
 // `GET /users/:actor/images/...` serves a library image from its owner's PDS, only for accounts unset.sh knows, or from a
 // community's tab on unset's group host.
 import { Elysia, t } from "elysia";
-import { authz } from "../../server/http/authz.ts";
+import { authz } from "../../server/http/route-guards.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { showsImage } from "../../domains/page/public-page.ts";
