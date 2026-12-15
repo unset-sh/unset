@@ -109,6 +109,19 @@ describe("resealColumn", () => {
       expect([...(await onlyB.unseal(value, context(row)))]).toEqual([Number(row.slice(1))]);
   });
 
+  test("a row key no context can be made of is counted and the run goes on", async () => {
+    const s1 = createSealer(keyring("a", { a: key(1) }));
+    const rows = new Map([
+      ["r1", s1.seal(Buffer.from([1]), context("r1"))],
+      ["r|2", "s1.a.x.y.z.w"],
+      ["r3", s1.seal(Buffer.from([3]), context("r3"))],
+    ]);
+
+    const counts = await resealColumn(memory(rows, undefined, jweUnder), createJweSealer(both), context, "b");
+
+    expect(counts).toEqual({ rewrapped: new Map([["a", 2]]), failed: new Map([["a", 1]]), raced: 0, left: 1 });
+  });
+
   test("a value moved to another row, under a missing key or not sealed is counted and left", async () => {
     const s1 = createSealer(keyring("a", { a: key(1) }));
     const orphan = await createJweSealer(keyring("c", { c: key(3) })).seal(Buffer.from("x"), context("r1"));

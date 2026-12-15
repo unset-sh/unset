@@ -22,6 +22,8 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
 - A context comes only from `sealContext`, and each app names its columns in its own registry (the API's
   `adapters/postgres/sealed-columns.json`, which also lists the door's).
 - No value, key or context in an error or log line.
+- A JWE (`dir`) encrypts under the key-encryption key itself with a random 96-bit IV, so one key may seal at most
+  2^32 values (NIST SP 800-38D); `seal.count_by_kid` shows how close a kid is, and the key is rotated long before.
 
 ## Completion checks
 

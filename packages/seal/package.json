@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@unset-sh/server-kit": "workspace:*",
-    "jose": "6.2.17"
+    "jose": "catalog:"
   },
   "devDependencies": {
     "@types/bun": "catalog:",

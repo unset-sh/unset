@@ -62,7 +62,16 @@ export function resealColumn(
   active: string,
   batch = REWRAP_BATCH,
 ): Promise<RewrapCounts> {
-  return moveColumn(store, (row) => sealer.reseal(row.value, contextOf(row.key)), active, batch);
+  const reseal = (row: SealedRow): Promise<string> => {
+    let context: SealContext;
+    try {
+      context = contextOf(row.key);
+    } catch {
+      throw new SealError("seal.format");
+    }
+    return sealer.reseal(row.value, context);
+  };
+  return moveColumn(store, reseal, active, batch);
 }
 
 async function moveColumn(
