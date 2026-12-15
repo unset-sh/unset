@@ -2,7 +2,7 @@
 import { createPrivateRecords } from "../libs/atproto/pds/space-repo.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createNoticeLimit } from "../libs/valkey/plugin-notices.ts";
-import { createBookmarks, PLUGIN_BOOKMARKS_PER_HOUR } from "../domains/bookmarks/bookmarks.ts";
+import { createBookmarks, PLUGIN_BOOKMARKS_PER_HOUR } from "../modules/bookmarks/service.ts";
 import type { Stores } from "./stores.ts";
 
 export function wireBookmarks({ log, pdsCall, queueValkey, bookmarkLockPool }: Stores) {

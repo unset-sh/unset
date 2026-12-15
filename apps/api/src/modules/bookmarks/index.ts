@@ -1,9 +1,9 @@
 // The caller's bookmarks: pages, communities and cards they saved, and what their plugins saved for them, kept in their
-// own private space (src/domains/bookmarks). Listing names who holds each one, from public profiles and unset's group
+// own private space (service.ts). Listing names who holds each one, from public profiles and unset's group
 // host, and the plugin that saved it.
 import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../domains/authz/index.ts";
-import { type Bookmark, type Failure, parseSubject } from "../../domains/bookmarks/bookmarks.ts";
+import { type Bookmark, type Failure, parseSubject } from "./service.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import type { Plugins } from "../../domains/plugins/index.ts";
 import { authz } from "../../server/http/route-guards.ts";

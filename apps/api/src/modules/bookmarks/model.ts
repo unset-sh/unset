@@ -1,6 +1,6 @@
 // The bookmark routes' request and response schemas.
 import { t } from "elysia";
-import { BOOKMARK_LIMIT } from "../../domains/bookmarks/bookmarks.ts";
+import { BOOKMARK_LIMIT } from "./service.ts";
 import { Problem } from "../../server/http/problem.ts";
 import { closed } from "../../server/http/schema.ts";
 
