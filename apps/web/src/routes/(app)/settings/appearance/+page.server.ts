@@ -20,7 +20,7 @@ export const load: PageServerLoad = async ({ cookies, locals }) => {
   };
 };
 
-export const actions: Actions = {
+export const actions = {
   default: async ({ request, cookies, locals }) => {
     const form = await request.formData();
     if (!form.has("accent") && !form.has("typography")) {
@@ -45,4 +45,4 @@ export const actions: Actions = {
       });
     return { styleSaved: saved.style };
   },
-};
+} satisfies Actions;

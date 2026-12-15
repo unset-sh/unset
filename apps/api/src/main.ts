@@ -215,7 +215,7 @@ import { personOf } from "./domains/profile/people.ts";
 import { serve, servePluginCalls } from "./server/serve.ts";
 import { createAtprotoRuntime } from "./server/atproto-runtime.ts";
 import { startCleanup } from "./server/cleanup.ts";
-import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
+import { bootOrExit, ConfigError, exitOnConfigError, isDevOrTest } from "@unset-sh/server-kit";
 import { createLogger, warnOf, warnOnFailure } from "./shared/log/index.ts";
 import { timedStep } from "./shared/log/steps.ts";
 
@@ -708,7 +708,7 @@ const passkeys = createPasskeys(auth, methodChanges);
 const mailServer =
   config.MAIL_SMTP_URL === undefined
     ? undefined
-    : parseSmtpUrl(config.MAIL_SMTP_URL.reveal().trim(), config.UNSET_ENV === "dev" || config.UNSET_ENV === "test");
+    : parseSmtpUrl(config.MAIL_SMTP_URL.reveal().trim(), isDevOrTest(config));
 if (config.MAIL_SMTP_URL !== undefined && mailServer === null) throw new Error("MAIL_SMTP_URL is not a valid SMTP URL");
 const sendMail =
   mailServer == null || config.MAIL_FROM === undefined

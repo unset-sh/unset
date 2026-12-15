@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rootDir": ".",
+    "outDir": "dist",
+    "declaration": true,
+    "rewriteRelativeImportExtensions": true,
+    "paths": { "@unset-sh/plugin-contract": ["../plugin-contract/dist/index.d.ts"] }
+  },
+  "include": ["index.ts", "testing.ts"],
+  "exclude": ["*.test.ts", "dist"]
+}

@@ -18,9 +18,7 @@
   /** Back from the code: the address field again, even when the address came from a form with no script. */
   let editing = $state(false);
   let busy = $state(false);
-  const address = $derived(
-    editing ? null : (sentTo ?? (form && "emailSent" in form ? (form.emailSent as string) : null)),
-  );
+  const address = $derived(editing ? null : (sentTo ?? (form && "emailSent" in form ? form.emailSent : null)));
   const error = $derived(form && "methodError" in form ? form.methodError : null);
 
   const sending: SubmitFunction = () => {
