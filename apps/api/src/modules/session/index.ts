@@ -1,9 +1,9 @@
 // The session routes: sign in with AT Protocol, sign out, who the caller is, and the member's signed-in browsers.
 // Each wraps a Better Auth server call (src/adapters/auth); Better Auth's own routes are not mounted.
 import { Elysia, t } from "elysia";
-import { authz } from "../../server/authz.ts";
+import { authz } from "../../server/http/route-guards.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
-import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
+import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../server/http/problem.ts";
 import {
   answers,
   CallbackBody,

@@ -16,7 +16,7 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
   const version = url.searchParams.get("v") ?? undefined;
   // The DID and CID shapes backend takes, as for a library image.
   if (params.did.length > 2048 || !DID.test(params.did) || (version !== undefined && !CID.test(version))) {
-    error(404, { message: "http.not_found" });
+    error(404, "http.not_found");
   }
   const read = await services()
     .accounts.avatarImage(params.did, version, locals.deadline)

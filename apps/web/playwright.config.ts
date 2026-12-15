@@ -16,6 +16,7 @@ function pinOf(edge: Buffer): string {
   return createHash("sha256").update(spki).digest("base64");
 }
 const edgePin = existsSync(edgeCrt) ? pinOf(readFileSync(edgeCrt)) : null;
+const desktop = { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 900 } };
 
 export default defineConfig({
   testDir: "e2e",
@@ -26,18 +27,17 @@ export default defineConfig({
   timeout: 120_000,
   expect: { timeout: 30_000 },
   use: {
-    browserName: "chromium",
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
-    viewport: { width: 1280, height: 900 },
     launchOptions: {
       args: [
         "--host-resolver-rules=MAP local.unset.sh 127.0.0.1:8446, MAP local.unset.cc 127.0.0.1:8446, MAP *.local.unset.sh 127.0.0.1:8446",
         ...(edgePin === null ? [] : [`--ignore-certificate-errors-spki-list=${edgePin}`]),
-        // Playwright turns storage partitioning off (microsoft/playwright#32230); browsers ship it on, and the box
-        // relies on it: its key store and tab lock are its own, apart from a unset.cc tab's. Chromium takes the last
-        // --disable-features, so this is playwright-core 1.64.1's list (chromiumSwitches) without that one feature.
-        // shortcut: copied list, recheck it when @playwright/test changes version.
+        // Turns Chrome's storage partitioning back on, which Playwright switches off (microsoft/playwright#32230) and
+        // the chat key store and tab lock rely on. Chromium takes the last --disable-features, so this is
+        // playwright-core 1.64.1's list without ThirdPartyStoragePartitioning.
+        // shortcut: copied list, recheck it when @playwright/test changes version; it goes once Playwright documents a
+        // setting for storage partitioning.
         "--disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,BlockOriginHeaderModificationOnRedirect,AvoidCorsURLLoaderRestartOnRedirect,Translate,AutoDeElevate,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled",
       ],
     },
@@ -47,6 +47,7 @@ export default defineConfig({
       name: "chat",
       testIgnore: ["no-js/**", "phone/**"],
       outputDir: "../../.agents/artifacts/private-chat/browser/results",
+      use: desktop,
     },
     {
       name: "iphone",
@@ -55,7 +56,6 @@ export default defineConfig({
       // WebKit takes no certificate pin, so it accepts any certificate the edge sends.
       use: {
         ...devices["iPhone 15"],
-        browserName: "webkit",
         launchOptions: { proxy: { server: `http://127.0.0.1:${EDGE_PROXY_PORT}` } },
         ignoreHTTPSErrors: true,
       },
@@ -70,7 +70,7 @@ export default defineConfig({
       name: "no-js",
       testDir: "e2e/no-js",
       outputDir: "../../.agents/artifacts/no-js/results",
-      use: { javaScriptEnabled: false },
+      use: { ...desktop, javaScriptEnabled: false },
     },
   ],
 });

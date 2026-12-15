@@ -187,6 +187,14 @@ describe("parseContent", () => {
     }
   });
 
+  test("reads a card's self-labels on the kinds with pictures, and refuses unknown or repeated ones", () => {
+    const labelled = { kind: "pictures", images: [], labels: ["nudity", "porn"] };
+    expect(parseContent(JSON.stringify(labelled))).toEqual(labelled);
+    expect(parseContent(JSON.stringify({ ...labelled, labels: ["spoiler"] }))).toBeNull();
+    expect(parseContent(JSON.stringify({ ...labelled, labels: ["porn", "porn"] }))).toBeNull();
+    expect(parseContent(JSON.stringify({ ...links, labels: ["porn"] }))).toBeNull();
+  });
+
   test("leaves the lexicon's grapheme limits to the API, card by card", () => {
     expect(parseContent(JSON.stringify({ kind: "links", title: "x".repeat(150), items: [] }))).not.toBeNull();
   });
@@ -514,6 +522,12 @@ describe("an article card's content", () => {
       title: "Use at most 200 characters.",
       description: "Use at most 300 characters.",
     });
+  });
+
+  test("the article the form makes keeps the card's labels, last", () => {
+    const labelled = { ...article, labels: ["nudity", "porn"] } satisfies ArticleContent;
+    expect(articleOf(articleFields(labelled), labelled, labelled.cover)).toEqual(labelled);
+    expect(Object.keys(articleOf(articleFields(labelled), labelled, labelled.cover)).at(-1)).toBe("labels");
   });
 
   test("the article the form makes keeps its cover, and its stored time while its day stays", () => {

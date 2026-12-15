@@ -35,7 +35,7 @@ receive `noindex` by default.
 
 Omit `image` to use the fixed Unset card. Its source is `packages/brand/logo/unset-link-card.png` in this workspace;
 web serves a copy at `/sharing/unset.png` so its public URL stays stable. `static/sharing/source.json` records the
-workspace source path, hash and asset licence. `scripts/sharing.test.ts` compares the served copy with that source
+workspace source path, hash and asset licence. `scripts/sharing.bun.test.ts` compares the served copy with that source
 and checks its hash and dimensions. Update the brand asset and its web copy together.
 
 For a specialised card, supply a publicly served local image path, alternative text, width and height. Rendering

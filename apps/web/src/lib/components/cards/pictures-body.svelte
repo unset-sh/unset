@@ -350,7 +350,7 @@
   >
     {#if show === "mosaic"}
       {#each card.images.slice(0, 2) as image, index (index)}
-        <PicturePlaceholder alt={image.alt} src={drawingOf(image, owner)} crop={image.crop} />
+        <PicturePlaceholder alt={image.alt} src={drawingOf(image, owner)} crop={image.crop} labels={card.labels} />
       {/each}
       {#if count > 2}
         <p data-picture data-more>
@@ -363,13 +363,19 @@
           alt={image.alt}
           src={drawingOf(image, owner)}
           crop={image.crop}
+          labels={card.labels}
         />{/if}
       <div data-carousel-controls>
         <span data-carousel-count aria-live="polite">{at + 1} / {count}</span>
         {@render arrows()}
       </div>
     {:else if card.images[0] !== undefined}
-      <PicturePlaceholder alt={card.images[0].alt} src={drawingOf(card.images[0], owner)} crop={card.images[0].crop} />
+      <PicturePlaceholder
+        alt={card.images[0].alt}
+        src={drawingOf(card.images[0], owner)}
+        crop={card.images[0].crop}
+        labels={card.labels}
+      />
     {/if}
   </div>
 {/if}

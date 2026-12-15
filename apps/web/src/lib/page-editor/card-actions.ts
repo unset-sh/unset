@@ -9,6 +9,7 @@ import type { Surface } from "@unset-sh/card-grid";
 import type { IconName } from "@unset-sh/ui/components/icon/index.js";
 import { BLOCKS, type WordsActions } from "#lib/components/markdown-editor/words-actions.ts";
 import type { ContextGroup, Contribution } from "#lib/shell/context-menu.ts";
+import { LABELS, type SelfLabel } from "#lib/image-library/sensitive.ts";
 
 /** How a links card can show its links, as its menu names them. */
 export const LINKS_SHOW_OPTIONS = [
@@ -40,6 +41,9 @@ export const showChoices = <V extends string>(
 ): ShowChoice[] =>
   options.map(([option, label]) => ({ label, checked: option === value, onSelect: () => onshow(option) }));
 
+/** The card's self-labels, for a kind with pictures: which are on, and the change when one is turned on or off. */
+export type LabelsActions = { chosen: readonly SelfLabel[]; onlabels: (labels: readonly SelfLabel[]) => void };
+
 /** The items of a card that has them (links, contact buttons, skills, projects, pictures), as its menus see them. */
 export type ItemsActions = {
   /** The add row, for a kind the editor can add an item to: its words ("Add link"), and whether there is room. */
@@ -69,6 +73,8 @@ export type CardActions = {
   onmarkdown?: (from: "words" | "file") => void;
   /** The card's items, for a card that has them. */
   items?: ItemsActions;
+  /** The card's self-labels, for a kind with pictures (pictures, projects, article). */
+  labels?: LabelsActions;
   /** Opens the one form for all a card holds (a code card's "Edit code…"), for a card that has one. */
   edit?: { label: string; onedit: () => void };
   /** Who sees the card: its own level, or null to follow the page's. Absent for an unsaved card; `disabled` while it has unsaved changes. */
@@ -231,12 +237,24 @@ function placeGroups(card: CardActions): ContextGroup[] {
             })),
           },
         ]),
+    ...(card.labels === undefined ? [] : [labelsGroup(card.labels)]),
     ...(card.privacy === undefined ? [] : [privacyGroup(card.privacy)]),
     {
       actions: [{ label: "Delete card", icon: "delete", shortcut: "Del", destructive: true, onSelect: card.ondelete }],
     },
   ];
 }
+
+/** What the card's pictures show, each label a checkbox row, folded into a submenu. */
+const labelsGroup = ({ chosen, onlabels }: LabelsActions): ContextGroup => ({
+  heading: "Sensitive pictures",
+  submenu: true,
+  actions: LABELS.map(({ label, name }) => ({
+    label: name,
+    on: chosen.includes(label),
+    onSelect: () => onlabels(chosen.includes(label) ? chosen.filter((each) => each !== label) : [...chosen, label]),
+  })),
+});
 
 /** Who sees the card, folded into a submenu; disabled, with the reason, while the card has unsaved changes. */
 const privacyGroup = ({ level, page, disabled, onprivacy }: NonNullable<CardActions["privacy"]>): ContextGroup => ({

@@ -1,11 +1,11 @@
 // The caller's main page: who sees their profile. Each route asks the authorizer before it acts; choosing who sees the profile is changing it, so the routes ask about the profile.
 import { Elysia, t } from "elysia";
-import { authz } from "../../server/authz.ts";
+import { authz } from "../../server/http/route-guards.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import type { CardRepo } from "../../domains/page/card-repo.ts";
 import { pictureFiles, rehomeCards, setCardVisibility } from "../../domains/page/card-visibility.ts";
-import type { LibraryImagesPort, PrivateImagesPort } from "../images/contracts.ts";
+import type { LibraryImagesPort, PrivateImagesPort } from "../image/contracts.ts";
 import type { ProfilesPort } from "../profile/contracts.ts";
 import { addPicture, deletePicture, listPictures } from "../../domains/profile/pictures.ts";
 import {
@@ -14,7 +14,7 @@ import {
   readOwnedDocuments,
   saveOwnedPages,
 } from "../../domains/page/own-documents.ts";
-import { ALWAYS, problem } from "../../server/problem.ts";
+import { ALWAYS, problem } from "../../server/http/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
@@ -36,7 +36,7 @@ import {
   WriteConflict,
   WriteFailed,
 } from "./model.ts";
-import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/document-schema.ts";
+import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/http/document-schema.ts";
 import type { PagesPort } from "./contracts.ts";
 import { OPEN_SCREEN, type TextScreen, type Where } from "../../domains/text-safety/screen.ts";
 
@@ -233,7 +233,8 @@ export function pageRoutes({
             "its kind does not offer (filled on pictures or code), or a kind this version does not know, is " +
             "`surface_invalid`. `content`, with a rkey and CID, writes the content of a card of any kind but " +
             "markdown in the shape the read gives it (`kind` and its body, without `surface`), and places the card " +
-            "as `place` does. The body replaces every field the read shows, each item, button and image whole; a " +
+            "as `place` does. A pictures, projects or article body's `labels` are the card record's self-labels " +
+            "(sh.unset.card `labels`); absent removes them. The body replaces every field the read shows, each item, button and image whole; a " +
             "link, or a project item's address, that is not http or https, which the read leaves out, is dropped. " +
             "The record's other fields, the " +
             "content's other keys and contact buttons of a kind this version does not know are kept, the buttons " +

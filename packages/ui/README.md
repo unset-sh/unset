@@ -12,7 +12,10 @@ import { Button } from "@unset-sh/ui/components/ui/button/index.js";
 import { cn } from "@unset-sh/ui/utils.js";
 ```
 
-Each app's `app.css` names `packages/ui/src` with `@source`, because Tailwind does not scan a workspace package.
+Web's `app.css` starts with `@import "@unset-sh/ui/theme.css";`: Tailwind, `tw-animate-css` and brand's stylesheets in
+brand's README order (`src/styles/theme.css`). Chat's `app.css` keeps its own copy of that list until the `chat` branch
+takes the shared file. Each app's `app.css` names `packages/ui/src` with `@source`, because Tailwind does not scan a
+workspace package.
 
 ## Build
 
@@ -31,6 +34,13 @@ and chat-door images build it before web and chat. Web's and chat's own scripts 
 svelte-package's temporary folder and break each other. If an app reports `Cannot find module '@unset-sh/ui/...'`,
 build this package.
 
+## Animation
+
+`tw-animate-css` is imported beside Tailwind and stays in web's `ssr.noExternal`. Its only use today is the page
+editor's save bar sliding in (`apps/web/src/lib/page-editor/editor-save-bar.svelte`, `animate-in slide-in-from-bottom`).
+Tailwind v4's `starting:` variant could replace that one use, but shadcn-svelte's Sheet and Drawer need the package, so
+it stays until the branding rework settles which components come.
+
 ## Add or update a component
 
 The components are brand's gallery files (`packages/brand/site/gallery/src/lib/registry/ui/`), unchanged
@@ -44,9 +54,9 @@ than the pinned commit. Until then, to bring a gallery component here:
 2. Add each file to `source.json` with its gallery path and the sha256 of the gallery bytes.
 3. Run `bun test packages/ui` from the repository root. It fails on an unrecorded file or a changed byte.
 
-`components.json`'s `tailwind.css` names web's `src/app.css` on purpose: shadcn-svelte defines that field as the CSS
-file that imports Tailwind ([components.json](https://shadcn-svelte.com/docs/components-json)), and brand's
-`shadcn.css` imports none.
+`components.json`'s `tailwind.css` names `src/styles/theme.css`, the CSS file that imports Tailwind, as shadcn-svelte
+defines that field ([components.json](https://shadcn-svelte.com/docs/components-json)), so the CLI writes into this
+package.
 
 Never edit a copied file here; change it in brand and copy the new pinned version.
 

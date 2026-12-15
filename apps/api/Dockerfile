@@ -49,6 +49,7 @@ FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47
 WORKDIR /app
 COPY --from=deps /app /app
 RUN bun install --frozen-lockfile --ignore-scripts --filter @unset-sh/rendering
+COPY tsconfig.base.json ./
 COPY packages/rendering/tsconfig.json packages/rendering/tsconfig.build.json packages/rendering/
 COPY packages/rendering/scripts/clean.ts packages/rendering/scripts/
 COPY packages/rendering/src packages/rendering/src
@@ -59,7 +60,7 @@ COPY packages/brand/src /app/packages/brand/src
 COPY packages/brand/scripts/build.mjs /app/packages/brand/scripts/
 COPY packages/brand/scripts/lib /app/packages/brand/scripts/lib
 COPY packages/brand/provenance/assets.json packages/brand/provenance/selection.md /app/packages/brand/provenance/
-COPY packages/brand/docs/decisions/0001-contract-and-guide.md packages/brand/docs/decisions/0003-design-system-carry-back.md /app/packages/brand/docs/decisions/
+COPY docs/decisions/0005-brand-contract-and-guide.md docs/decisions/0007-brand-design-system-carry-back.md /app/docs/decisions/
 COPY packages/brand/fonts /app/packages/brand/fonts
 COPY packages/brand/icons /app/packages/brand/icons
 COPY packages/brand/logo /app/packages/brand/logo
@@ -71,6 +72,7 @@ LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
 ENV NODE_ENV=production
 COPY --from=deps /app /app
 WORKDIR /app/apps/api
+COPY tsconfig.base.json /app/
 COPY apps/api/tsconfig.json ./
 # The sources; Dockerfile.dockerignore keeps the tests and fakes out.
 COPY apps/api/src src
@@ -105,7 +107,7 @@ COPY packages/brand/logo /app/packages/brand/logo
 # The base runs as root; no process needs it.
 USER 65532:65532
 EXPOSE 8080
-# GET /health on the loopback probe (src/server/serve.ts `serveProbe`, PROBE_PORT, default 8081), which answers in
+# GET /health on the loopback probe (src/server/http/serve.ts `serveProbe`, PROBE_PORT, default 8081), which answers in
 # plain HTTP while the API itself needs web's client certificate. Exec form, as there is no shell.
 HEALTHCHECK --interval=5s --timeout=3s --start-period=5s --retries=3 \
   CMD ["bun", "-e", "fetch(`http://127.0.0.1:${process.env.PROBE_PORT ?? 8081}/health`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]

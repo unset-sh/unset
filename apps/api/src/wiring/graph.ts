@@ -24,8 +24,8 @@ import {
   PREFERENCES_COLLECTION,
   PREFERENCES_KEY,
 } from "../domains/profile/preferences.ts";
-import { UNNOTIFIED_SWEEP_MS } from "../server/graph-worker.ts";
-import { memberNotificationSettings } from "../server/notification-settings.ts";
+import { UNNOTIFIED_SWEEP_MS } from "../server/jobs/graph-worker.ts";
+import { memberNotificationSettings } from "./notification-settings.ts";
 import { warnOf, warnOnFailure } from "../shared/log/index.ts";
 import { timedStep } from "../shared/log/steps.ts";
 import type { ChatAccounts } from "./chat-accounts.ts";

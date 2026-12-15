@@ -4,7 +4,7 @@ The shared visual contract for unset.sh: colours, typography, spacing, component
 styles, icons and the mark. This folder, `packages/brand` in
 [unset-sh/unset](https://github.com/unset-sh/unset), is the only source of truth
 for them. It is a private workspace package: it is not published, synced or
-released anywhere ([decision 0004](docs/decisions/0004-monorepo-only.md)). The
+released anywhere ([decision 0008](../../docs/decisions/0008-brand-monorepo-only.md)). The
 workspace's apps and packages depend on it with `workspace:*`, so a merged
 change reaches them on their next build and deploy.
 
@@ -30,7 +30,7 @@ src/contract.json → validation + generation → dist/ → @unset-sh/brand (wor
 | `provenance/` | Original sheet manifest and upstream records |
 
 The package contains static data, styles and assets, with no runtime dependency
-on Hugo, Svelte, Bits UI or Tailwind. [Decision 0001](docs/decisions/0001-contract-and-guide.md) defines the boundaries.
+on Hugo, Svelte, Bits UI or Tailwind. [Decision 0005](../../docs/decisions/0005-brand-contract-and-guide.md) defines the boundaries.
 
 [Bits UI](https://www.bits-ui.com/docs/introduction) supplies headless interaction
 primitives; [shadcn-svelte](https://www.shadcn-svelte.com/docs/components) supplies

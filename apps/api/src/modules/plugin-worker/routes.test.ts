@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { PluginEvent } from "../../domains/plugins/events.ts";
-import { internalApi } from "../../server/internal-api.ts";
-import { testDeps } from "../../server/test-deps.ts";
+import { internalApi } from "../../server/http/internal-api.ts";
+import { testDeps } from "../../server/http/test-deps.ts";
 import { createLogger, type Logger } from "../../shared/log/index.ts";
 import type { PluginWorkerPort } from "./contracts.ts";
 

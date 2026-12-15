@@ -2354,7 +2354,7 @@ services:
     environment:
       DESEC_PROPAGATION_TIMEOUT: "600"
       DESEC_TOKEN_FILE: /run/secrets/desec_token
-    image: traefik@sha256:8301d6f60957a422f98918aacf2b01482abde3e74ead3719aabdb7c64045fe28
+    image: traefik@sha256:8771d62653c04d3de87c50268eae1a37506c4b3e70fa7a16cd2bfb5e45c38ee3
     logging:
       driver: journald
     mem_limit: 256m
@@ -2419,7 +2419,7 @@ services:
         - CMD-SHELL
         - valkey-cli ping | grep -qE 'PONG|NOAUTH'
       timeout: 5s
-    image: valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420
+    image: valkey/valkey:9.0.9@sha256:576f01afef3e5fa0110d73dfc24b33369a16c74c16d5f31846c71fc345355d9d
     logging:
       driver: journald
     mem_limit: 256m
@@ -2460,7 +2460,7 @@ services:
         - CMD-SHELL
         - valkey-cli ping | grep -qE 'PONG|NOAUTH'
       timeout: 5s
-    image: valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420
+    image: valkey/valkey:9.0.9@sha256:576f01afef3e5fa0110d73dfc24b33369a16c74c16d5f31846c71fc345355d9d
     logging:
       driver: journald
     mem_limit: 256m

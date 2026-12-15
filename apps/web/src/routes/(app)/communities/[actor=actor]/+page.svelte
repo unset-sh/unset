@@ -40,11 +40,14 @@
   const tabs = $derived([
     { tab: "public", label: "Public", href: page.url.pathname },
     { tab: "members", label: "Members", href: `${page.url.pathname}?tab=members` },
+    ...(standing?.tabs.includes("admins") === true
+      ? [{ tab: "admins", label: "Admins", href: `${page.url.pathname}?tab=admins` } as const]
+      : []),
     ...(standing?.status === "member" || data.tab === "activity"
       ? [{ tab: "activity", label: "Activity", href: `${page.url.pathname}?tab=activity` } as const]
       : []),
   ]);
-  const cardTab = $derived(data.tab === "members" ? "members" : "public");
+  const cardTab = $derived(data.tab === "activity" ? "public" : data.tab);
   const when = (at: string) =>
     new Date(at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
   const here = $derived(tabs.find((each) => each.tab === data.tab)?.href ?? page.url.pathname);
@@ -52,15 +55,13 @@
   const withQuery = (key: string) => `${here}${here.includes("?") ? "&" : "?"}${key}`;
   const editHref = $derived(withQuery("edit"));
   /** The tab's cards as this editing visit last read them: a reload that fails while it goes on keeps the drafts. */
-  let lastRead = $state<{ where: string; cards: NonNullable<typeof data.editing> } | null>(null);
+  let lastRead: { where: string; cards: NonNullable<typeof data.editing> } | null = null;
   const where = $derived(`${data.community.did} ${data.tab}`);
-  $effect.pre(() => {
+  const editing = $derived.by(() => {
     if (data.editing !== null) lastRead = { where, cards: data.editing };
     else if (!page.url.searchParams.has("edit")) lastRead = null;
+    return data.editing ?? (lastRead?.where === where ? lastRead.cards : null);
   });
-  const editing = $derived(
-    data.editing ?? (page.url.searchParams.has("edit") && lastRead?.where === where ? lastRead.cards : null),
-  );
   /** The page's own address, without the tab, an edit or a form action a visit happened to carry. */
   const link = $derived(`${page.url.origin}${page.url.pathname}`);
   /** Admins edit; the group host decides for certain when they save. */
@@ -204,14 +205,18 @@
       >
         {#snippet header()}
           <p class="text-sm text-muted-foreground">
-            {data.tab === "public" ? "Anyone can see these cards." : "Only members can see these cards."}
+            {data.tab === "public"
+              ? "Anyone can see these cards."
+              : data.tab === "admins"
+                ? "Only admins can see these cards."
+                : "Only members can see these cards."}
           </p>
         {/snippet}
         {#snippet publicLink()}
           <a
             href="{resolve('/(app)/communities/[actor=actor]', {
               actor: data.community.handle,
-            })}{data.tab === 'members' ? '?tab=members' : ''}">{page.url.host}{here}</a
+            })}{data.tab === 'public' ? '' : `?tab=${data.tab}`}">{page.url.host}{here}</a
           >
         {/snippet}
       </PageEditor>
@@ -229,7 +234,11 @@
       <p class="text-muted-foreground">Only members of {name} can see this page.</p>
     {:else if data.cards.length === 0}
       <p class="text-muted-foreground">
-        {data.tab === "public" ? "Nothing here yet." : "Nothing for members here yet."}
+        {data.tab === "public"
+          ? "Nothing here yet."
+          : data.tab === "admins"
+            ? "Nothing for admins here yet."
+            : "Nothing for members here yet."}
       </p>
     {:else}
       <CardBoard {placed} {rulesOf} keyOf={(_: unknown, index: number) => index}>

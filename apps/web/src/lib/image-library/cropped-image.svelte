@@ -2,7 +2,7 @@
   A library image drawn in its picture tile (brand's data-picture, a `@container-size`). With a crop, that window covers
   the tile; it is an SVG whose viewBox is the window, since the CSP refuses a style attribute. Without one the picture
   covers the tile. A window that does not hold for the file's pixel size (crop.ts acceptedCrop) is dropped once the file
-  loads. `onbroken` runs when the file fails.
+  loads. An empty `name` draws it as decoration. `onbroken` runs when the file fails.
 -->
 <script lang="ts">
   import type { Crop } from "#lib/card-board/cards.ts";
@@ -39,8 +39,9 @@
   <!-- Wrapped: brand sizes a tile's direct svg child as its icon. -->
   <span class="absolute inset-0 overflow-hidden">
     <svg
-      role="img"
-      aria-label={name}
+      role={name === "" ? undefined : "img"}
+      aria-label={name === "" ? undefined : name}
+      aria-hidden={name === "" || undefined}
       class="absolute top-1/2 left-1/2 max-w-none -translate-1/2 {FIT[crop.aspect]}"
       viewBox="{crop.x} {crop.y} {crop.width} {crop.height}"
       preserveAspectRatio="none"

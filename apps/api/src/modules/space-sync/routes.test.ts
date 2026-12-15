@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
 import { createSpaceNotify } from "../../domains/graph/space-notify.ts";
-import { internalApi } from "../../server/internal-api.ts";
-import { testDeps } from "../../server/test-deps.ts";
+import { internalApi } from "../../server/http/internal-api.ts";
+import { testDeps } from "../../server/http/test-deps.ts";
 
 const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const INBOX = `at:space/${ME}/sh.unset.space.inbox/self`;

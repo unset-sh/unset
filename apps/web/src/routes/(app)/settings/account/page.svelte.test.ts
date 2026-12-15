@@ -1,0 +1,126 @@
+import { render, screen } from "@testing-library/svelte";
+import { expect, test, vi } from "vitest";
+import Page from "./+page.svelte";
+
+vi.mock("$app/state", () => ({ page: { url: new URL("https://unset.test/settings/account") } }));
+
+type Props = Parameters<typeof Page>[1];
+const data = {
+  account: null,
+  confirm: null,
+  server: null,
+  trust: null,
+  deletion: null,
+  now: "2026-12-14T23:00:00.000Z",
+  exportError: null,
+  exportStepUp: false,
+};
+
+test("account details that failed to load say so with Try again", () => {
+  render(Page, { props: { data, form: null } as unknown as Props });
+  expect(screen.getByText("Your account details couldn't be loaded")).toBeInTheDocument();
+  const again = screen.getAllByRole("link", { name: /Try again/ });
+  expect(again.map((link) => link.getAttribute("href"))).toContain("/settings/account");
+});
+
+const confirm = { passkeys: 0, authenticator: false, email: "m•••@example.com", backupCodes: 0 };
+const askedToConfirm = {
+  ...data,
+  account: { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", handle: "member.test" },
+  confirm,
+  exportError: "Confirm it's you, then download your data again.",
+  exportStepUp: true,
+};
+test("a download that asks for a confirmation says so, and the page leaves the code forms to its script", () => {
+  const { container, unmount } = render(Page, { props: { data: askedToConfirm, form: null } as unknown as Props });
+  expect(screen.getByText("Confirm it's you, then download your data again.")).toBeInTheDocument();
+  expect(container.querySelector('form[action^="?/confirmCodeSend"]')).toBeNull();
+  unmount();
+  render(Page, { props: { data, form: null } as unknown as Props });
+  expect(document.querySelector('form[action^="?/confirmCodeSend"]')).toBeNull();
+});
+
+test("the download's confirmation is not asked again once the page is told it was checked", () => {
+  render(Page, { props: { data: askedToConfirm, form: { checked: true } } as unknown as Props });
+  expect(screen.queryByText("Confirm it's you, then download your data again.")).not.toBeInTheDocument();
+});
+
+const deletion = {
+  request: null,
+  waitS: 72 * 60 * 60,
+  windowS: 7 * 24 * 60 * 60,
+  deleted: ["Your notifications", "unset's permission to use your account"],
+  kept: ["Your main account, handle and password, with your account provider"],
+};
+const methods = {
+  passkeys: 1,
+  authenticator: false,
+  backupCodes: 0,
+  email: null,
+};
+const account = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", handle: "me.test" };
+const when = (iso: string) =>
+  new Intl.DateTimeFormat(undefined, {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  }).format(new Date(iso));
+
+test("before asking, the deletion request says when deletion becomes possible, when it lapses, and what goes and stays", () => {
+  render(Page, {
+    props: {
+      data: { ...data, account, confirm: methods, deletion },
+      form: null,
+    } as unknown as Props,
+  });
+  expect(screen.getByText("Can't confirm it's you?")).toBeInTheDocument();
+  expect(screen.getAllByText(when("2026-12-17T23:00:00.000Z"), { exact: false }).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(when("2026-12-24T23:00:00.000Z"), { exact: false }).length).toBeGreaterThan(0);
+  expect(screen.getByText("Your notifications")).toBeInTheDocument();
+  expect(screen.getByText("Your main account, handle and password, with your account provider")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Request deletion/ }).closest("form")).toHaveAttribute(
+    "action",
+    "?/requestDeletion",
+  );
+});
+
+test("a pending request shows its times and a cancel button", () => {
+  const request = {
+    requestedAt: "2026-12-10T08:00:00.000Z",
+    deletableFrom: "2026-12-13T08:00:00.000Z",
+    expiresAt: "2026-12-20T08:00:00.000Z",
+  };
+  render(Page, {
+    props: {
+      data: { ...data, account, confirm: methods, deletion: { ...deletion, request } },
+      form: null,
+    } as unknown as Props,
+  });
+  expect(screen.getByText("Deletion requested")).toBeInTheDocument();
+  expect(screen.getAllByText(when(request.deletableFrom), { exact: false }).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(when(request.expiresAt), { exact: false }).length).toBeGreaterThan(0);
+  expect(screen.getByRole("button", { name: /Cancel the deletion request/ }).closest("form")).toHaveAttribute(
+    "action",
+    "?/cancelDeletion",
+  );
+  expect(screen.queryByText("Can't confirm it's you?")).not.toBeInTheDocument();
+});
+
+test("a member with no way to confirm is not offered a request: they can delete after signing in", () => {
+  const none = {
+    passkeys: 0,
+    authenticator: false,
+    backupCodes: 0,
+    email: null,
+  };
+  const { container } = render(Page, {
+    props: {
+      data: { ...data, account, confirm: none, deletion },
+      form: null,
+    } as unknown as Props,
+  });
+  expect(container.querySelector('form[action="?/requestDeletion"]')).toBeNull();
+});

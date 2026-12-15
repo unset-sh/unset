@@ -23,6 +23,10 @@ type Main = {
      */
     surface?: 'filled' | 'outlined' | 'plain' | l.UnknownString;
     /**
+     * What the card's pictures show that a viewer may want blurred or hidden, for the whole card as a post's self-labels are: the values other atproto apps know (com.atproto.label.defs#selfLabel). Absent or empty means none. Readers ignore values they do not know.
+     */
+    labels?: ('nudity' | 'sexual' | 'porn' | 'graphic-media' | l.UnknownString)[];
+    /**
      * When the card was first created.
      */
     createdAt?: l.DatetimeString;
@@ -42,12 +46,22 @@ export declare const $build: {
         createdAt?: l.DatetimeString | undefined;
         content: l.$Typed<MdDefs.Document> | l.$Typed<CardPictures.Main> | l.$Typed<CardLinks.Main> | l.$Typed<CardContact.Main> | l.$Typed<CardCode.Main> | l.$Typed<CardProjects.Main> | l.$Typed<CardSkills.Main> | l.$Typed<CardArticle.Main> | l.$Typed<CardEmbed.Main> | l.Unknown$TypedObject;
         surface?: ("filled" | "outlined" | "plain" | l.UnknownString) | undefined;
+        labels?: ("nudity" | "sexual" | "porn" | "graphic-media" | l.UnknownString)[]
+        /**
+         * When the card was first created.
+         */
+         | undefined;
         $type: "sh.unset.card";
     };
     (input: Omit<Omit<Main, "$type">, "$type">): {
         createdAt?: l.DatetimeString | undefined;
         content: l.$Typed<MdDefs.Document> | l.$Typed<CardPictures.Main> | l.$Typed<CardLinks.Main> | l.$Typed<CardContact.Main> | l.$Typed<CardCode.Main> | l.$Typed<CardProjects.Main> | l.$Typed<CardSkills.Main> | l.$Typed<CardArticle.Main> | l.$Typed<CardEmbed.Main> | l.Unknown$TypedObject;
         surface?: ("filled" | "outlined" | "plain" | l.UnknownString) | undefined;
+        labels?: ("nudity" | "sexual" | "porn" | "graphic-media" | l.UnknownString)[]
+        /**
+         * When the card was first created.
+         */
+         | undefined;
         $type: "sh.unset.card";
     };
 };
@@ -55,6 +69,11 @@ export declare const $assert: (input: unknown, options?: l.ValidateOptions) => a
     createdAt?: l.DatetimeString | undefined;
     content: l.$Typed<MdDefs.Document> | l.$Typed<CardPictures.Main> | l.$Typed<CardLinks.Main> | l.$Typed<CardContact.Main> | l.$Typed<CardCode.Main> | l.$Typed<CardProjects.Main> | l.$Typed<CardSkills.Main> | l.$Typed<CardArticle.Main> | l.$Typed<CardEmbed.Main> | l.Unknown$TypedObject;
     surface?: ("filled" | "outlined" | "plain" | l.UnknownString) | undefined;
+    labels?: ("nudity" | "sexual" | "porn" | "graphic-media" | l.UnknownString)[]
+    /**
+     * When the card was first created.
+     */
+     | undefined;
     $type: "sh.unset.card";
 };
 export declare const $check: (input: unknown, options?: l.ValidateOptions) => void;
@@ -62,41 +81,76 @@ export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
     createdAt?: l.DatetimeString | undefined;
     content: l.$Typed<MdDefs.Document> | l.$Typed<CardPictures.Main> | l.$Typed<CardLinks.Main> | l.$Typed<CardContact.Main> | l.$Typed<CardCode.Main> | l.$Typed<CardProjects.Main> | l.$Typed<CardSkills.Main> | l.$Typed<CardArticle.Main> | l.$Typed<CardEmbed.Main> | l.Unknown$TypedObject;
     surface?: ("filled" | "outlined" | "plain" | l.UnknownString) | undefined;
+    labels?: ("nudity" | "sexual" | "porn" | "graphic-media" | l.UnknownString)[]
+    /**
+     * When the card was first created.
+     */
+     | undefined;
     $type: "sh.unset.card";
 };
 export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (I & {
     createdAt?: l.DatetimeString | undefined;
     content: l.$Typed<MdDefs.Document> | l.$Typed<CardPictures.Main> | l.$Typed<CardLinks.Main> | l.$Typed<CardContact.Main> | l.$Typed<CardCode.Main> | l.$Typed<CardProjects.Main> | l.$Typed<CardSkills.Main> | l.$Typed<CardArticle.Main> | l.$Typed<CardEmbed.Main> | l.Unknown$TypedObject;
     surface?: ("filled" | "outlined" | "plain" | l.UnknownString) | undefined;
+    labels?: ("nudity" | "sexual" | "porn" | "graphic-media" | l.UnknownString)[]
+    /**
+     * When the card was first created.
+     */
+     | undefined;
     $type: "sh.unset.card";
 }) | undefined;
 export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => input is I & {
     createdAt?: l.DatetimeString | undefined;
     content: l.$Typed<MdDefs.Document> | l.$Typed<CardPictures.Main> | l.$Typed<CardLinks.Main> | l.$Typed<CardContact.Main> | l.$Typed<CardCode.Main> | l.$Typed<CardProjects.Main> | l.$Typed<CardSkills.Main> | l.$Typed<CardArticle.Main> | l.$Typed<CardEmbed.Main> | l.Unknown$TypedObject;
     surface?: ("filled" | "outlined" | "plain" | l.UnknownString) | undefined;
+    labels?: ("nudity" | "sexual" | "porn" | "graphic-media" | l.UnknownString)[]
+    /**
+     * When the card was first created.
+     */
+     | undefined;
     $type: "sh.unset.card";
 };
 export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
     createdAt?: l.DatetimeString | undefined;
     content: l.$Typed<MdDefs.Document> | l.$Typed<CardPictures.Main> | l.$Typed<CardLinks.Main> | l.$Typed<CardContact.Main> | l.$Typed<CardCode.Main> | l.$Typed<CardProjects.Main> | l.$Typed<CardSkills.Main> | l.$Typed<CardArticle.Main> | l.$Typed<CardEmbed.Main> | l.Unknown$TypedObject;
     surface?: ("filled" | "outlined" | "plain" | l.UnknownString) | undefined;
+    labels?: ("nudity" | "sexual" | "porn" | "graphic-media" | l.UnknownString)[]
+    /**
+     * When the card was first created.
+     */
+     | undefined;
     $type: "sh.unset.card";
 };
 export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l.ValidationResult<{
     createdAt?: l.DatetimeString | undefined;
     content: l.$Typed<MdDefs.Document> | l.$Typed<CardPictures.Main> | l.$Typed<CardLinks.Main> | l.$Typed<CardContact.Main> | l.$Typed<CardCode.Main> | l.$Typed<CardProjects.Main> | l.$Typed<CardSkills.Main> | l.$Typed<CardArticle.Main> | l.$Typed<CardEmbed.Main> | l.Unknown$TypedObject;
     surface?: ("filled" | "outlined" | "plain" | l.UnknownString) | undefined;
+    labels?: ("nudity" | "sexual" | "porn" | "graphic-media" | l.UnknownString)[]
+    /**
+     * When the card was first created.
+     */
+     | undefined;
     $type: "sh.unset.card";
 }>;
 export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I & {
     createdAt?: l.DatetimeString | undefined;
     content: l.$Typed<MdDefs.Document> | l.$Typed<CardPictures.Main> | l.$Typed<CardLinks.Main> | l.$Typed<CardContact.Main> | l.$Typed<CardCode.Main> | l.$Typed<CardProjects.Main> | l.$Typed<CardSkills.Main> | l.$Typed<CardArticle.Main> | l.$Typed<CardEmbed.Main> | l.Unknown$TypedObject;
     surface?: ("filled" | "outlined" | "plain" | l.UnknownString) | undefined;
+    labels?: ("nudity" | "sexual" | "porn" | "graphic-media" | l.UnknownString)[]
+    /**
+     * When the card was first created.
+     */
+     | undefined;
     $type: "sh.unset.card";
 };
 export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) => l.ValidationResult<I & {
     createdAt?: l.DatetimeString | undefined;
     content: l.$Typed<MdDefs.Document> | l.$Typed<CardPictures.Main> | l.$Typed<CardLinks.Main> | l.$Typed<CardContact.Main> | l.$Typed<CardCode.Main> | l.$Typed<CardProjects.Main> | l.$Typed<CardSkills.Main> | l.$Typed<CardArticle.Main> | l.$Typed<CardEmbed.Main> | l.Unknown$TypedObject;
     surface?: ("filled" | "outlined" | "plain" | l.UnknownString) | undefined;
+    labels?: ("nudity" | "sexual" | "porn" | "graphic-media" | l.UnknownString)[]
+    /**
+     * When the card was first created.
+     */
+     | undefined;
     $type: "sh.unset.card";
 }>;

@@ -40,6 +40,7 @@ describe("the build context", () => {
       "!package.json",
       "!bun.lock",
       "!bunfig.toml",
+      "!tsconfig.base.json",
       `!${APP}/tsconfig.json`,
       `!${APP}/src/`,
       "!packages/authz/src/",
@@ -67,8 +68,8 @@ describe("the build context", () => {
       "!packages/brand/scripts/lib/",
       "!packages/brand/provenance/assets.json",
       "!packages/brand/provenance/selection.md",
-      "!packages/brand/docs/decisions/0001-contract-and-guide.md",
-      "!packages/brand/docs/decisions/0003-design-system-carry-back.md",
+      "!docs/decisions/0005-brand-contract-and-guide.md",
+      "!docs/decisions/0007-brand-design-system-carry-back.md",
       "!packages/brand/fonts/",
       "!packages/brand/icons/",
       "!packages/brand/logo/",
@@ -135,7 +136,7 @@ describe("the build context", () => {
     .filter((file) => file.endsWith(".ts"));
 
   test("leaves out the tests and their helpers", () => {
-    for (const file of ["src/main.test.ts", "src/server/test-deps.ts", "src/adapters/egress/remote.fake.ts"]) {
+    for (const file of ["src/main.test.ts", "src/server/http/test-deps.ts", "src/adapters/egress/remote.fake.ts"]) {
       expect(sources).toContain(file);
       expect(included(`${APP}/${file}`)).toBe(false);
     }

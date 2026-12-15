@@ -152,7 +152,7 @@ export type SettingsPorts = {
 };
 
 export function createNotificationSettings({ store, cache, serialize, watch, now }: SettingsPorts) {
-  // The cache and the watch log their own failures (server/notification-settings.ts); the record stays the truth.
+  // The cache and the watch log their own failures (wiring/notification-settings.ts); the record stays the truth.
   // ast-grep-ignore: no-silent-catch
   const remember = (did: Did, value: Cached) => cache.put(did, value).catch(() => undefined);
   const fill = (did: Did, value: Cached) => {

@@ -1,8 +1,8 @@
 // The confirmation routes' request and response schemas.
 import { t } from "elysia";
 import { DOOR_STATE } from "../../domains/chat/ticket.ts";
-import { Problem } from "../../server/problem.ts";
-import { closed } from "../../server/schema.ts";
+import { Problem } from "../../server/http/problem.ts";
+import { closed } from "../../server/http/schema.ts";
 
 export const MethodsBody = closed({
   passkeys: t.Integer({ minimum: 0 }),

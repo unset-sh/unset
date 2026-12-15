@@ -31,6 +31,16 @@
             "knownValues": ["filled", "outlined", "plain"],
             "description": "How the card's outer surface is drawn, on every page that shows it. Absent or unknown means filled. Pictures, code and embeds have no filled surface: readers draw filled as outlined."
           },
+          "labels": {
+            "type": "array",
+            "maxLength": 4,
+            "items": {
+              "type": "string",
+              "maxLength": 128,
+              "knownValues": ["nudity", "sexual", "porn", "graphic-media"]
+            },
+            "description": "What the card's pictures show that a viewer may want blurred or hidden, for the whole card as a post's self-labels are: the values other atproto apps know (com.atproto.label.defs#selfLabel). Absent or empty means none. Readers ignore values they do not know."
+          },
           "createdAt": {
             "type": "string",
             "format": "datetime",

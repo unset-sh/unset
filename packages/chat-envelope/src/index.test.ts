@@ -54,6 +54,12 @@ describe("envelopes", () => {
     expect(await refusal(verifyEnvelope(keys, await sign({ exp: at + 3600 }), "chat-server", now))).toBe("time");
   });
 
+  test("an envelope expiring this second or not yet valid is refused for its time", async () => {
+    const sign = (fields: object) => signEnvelope(pair.privateKey, "api", { ...body, ...fields });
+    expect(await refusal(verifyEnvelope(keys, await sign({ exp: at }), "chat-server", now))).toBe("time");
+    expect(await refusal(verifyEnvelope(keys, await sign({ nbf: at + 30 }), "chat-server", now))).toBe("time");
+  });
+
   test("anything but a compact JWS of a flat object, under exactly {alg, kid}, is malformed", async () => {
     const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
     const header = encode({ alg: "Ed25519", kid: "api" });
@@ -72,7 +78,9 @@ describe("envelopes", () => {
       await signed({ alg: "Ed25519", kid: "api" }, [1]),
       await signed({ alg: "Ed25519", kid: "api" }, { ...body, nested: { a: 1 } }),
       await signed({ alg: "Ed25519", kid: "api" }, { ...body, jti: "short" }),
-      await signed({ alg: "Ed25519", kid: "api" }, { ...body, exp: 1.5 }),
+      await signed({ alg: "Ed25519", kid: "api" }, { ...body, exp: at + 30.5 }),
+      await signed({ alg: "Ed25519", kid: "api" }, { aud: body.aud, jti: body.jti }),
+      await signed({ alg: "Ed25519", kid: "api" }, { ...body, aud: [body.aud] }),
       await signed({ alg: "Ed25519", kid: "api" }, { ...body, kid: "door" }),
       await signed({ alg: "Ed25519", kid: "api", typ: "JWT" }, body),
       await signed({ alg: "Ed25519" }, body),

@@ -44,6 +44,11 @@ type Main = {
   surface?: 'filled' | 'outlined' | 'plain' | l.UnknownString
 
   /**
+   * What the card's pictures show that a viewer may want blurred or hidden, for the whole card as a post's self-labels are: the values other atproto apps know (com.atproto.label.defs#selfLabel). Absent or empty means none. Readers ignore values they do not know.
+   */
+  labels?: ('nudity' | 'sexual' | 'porn' | 'graphic-media' | l.UnknownString)[]
+
+  /**
    * When the card was first created.
    */
   createdAt?: l.DatetimeString
@@ -87,6 +92,15 @@ const main = /*#__PURE__*/ l.record<'tid', Main>(
         maxLength: 32
         knownValues: ['filled', 'outlined', 'plain']
       }>({ maxLength: 32 }),
+    ),
+    labels: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.array(
+        /*#__PURE__*/ l.string<{
+          maxLength: 128
+          knownValues: ['nudity', 'sexual', 'porn', 'graphic-media']
+        }>({ maxLength: 128 }),
+        { maxLength: 4 },
+      ),
     ),
     createdAt: /*#__PURE__*/ l.optional(
       /*#__PURE__*/ l.string({ format: 'datetime' }),

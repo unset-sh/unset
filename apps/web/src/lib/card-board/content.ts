@@ -76,6 +76,7 @@ export {
   withShow,
   withProjectsShow,
   withPicturesShow,
+  withLabels,
   movedItem,
   withItem,
   itemField,

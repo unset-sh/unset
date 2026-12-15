@@ -1,7 +1,9 @@
 // Moves every value of one sealed column onto the active key, so an old key can be retired. The caller's store reads
 // rows not yet under the active key in batches and writes a row back only if it still holds the value read, so a
 // concurrent write wins. No plaintext is produced; counts are by key id only, never a value or a row key.
+import type { SealContext } from "./context.ts";
 import { SealError } from "./error.ts";
+import { type JweSealer, jweKid } from "./jwe.ts";
 import type { Sealer } from "./sealer.ts";
 
 export const REWRAP_BATCH = 500;
@@ -33,17 +35,50 @@ const add = (counts: Map<string, number>, kid: string) => counts.set(kid, (count
 
 const kidOf = (value: string): string => {
   const parts = value.split(".");
-  return parts[0] === "s1" && parts.length === 6 ? (parts[1] ?? "?") : "?";
+  return parts[0] === "s1" && parts.length === 6 ? (parts[1] ?? "?") : (jweKid(value) ?? "?");
 };
 
 /** The `s1.<kid>.` prefix every value under `kid` starts with. */
 export const sealedUnder = (kid: string): string => `s1.${kid}.`;
 
-export async function rewrapColumn(
+export function rewrapColumn(
   store: RewrapStore,
   sealer: Sealer,
   active: string,
   batch = REWRAP_BATCH,
+): Promise<RewrapCounts> {
+  return moveColumn(store, (row) => sealer.rewrap(row.value), active, batch);
+}
+
+/**
+ * Every value of one column, `s1` or JWE, as a JWE under the active key. `stale` and `left` select by `jweUnder`.
+ * Each value is opened and sealed again in memory: a JWE's header is its additional data, so its key can't be swapped
+ * alone.
+ */
+export function resealColumn(
+  store: RewrapStore,
+  sealer: JweSealer,
+  contextOf: (rowKey: string) => SealContext,
+  active: string,
+  batch = REWRAP_BATCH,
+): Promise<RewrapCounts> {
+  const reseal = (row: SealedRow): Promise<string> => {
+    let context: SealContext;
+    try {
+      context = contextOf(row.key);
+    } catch {
+      throw new SealError("seal.format");
+    }
+    return sealer.reseal(row.value, context);
+  };
+  return moveColumn(store, reseal, active, batch);
+}
+
+async function moveColumn(
+  store: RewrapStore,
+  move: (row: SealedRow) => string | Promise<string>,
+  active: string,
+  batch: number,
 ): Promise<RewrapCounts> {
   const rewrapped = new Map<string, number>();
   const failed = new Map<string, number>();
@@ -54,7 +89,7 @@ export async function rewrapColumn(
     for (const row of rows) {
       let next: string;
       try {
-        next = sealer.rewrap(row.value);
+        next = await move(row);
       } catch (error) {
         if (!(error instanceof SealError)) throw error;
         add(failed, kidOf(row.value));

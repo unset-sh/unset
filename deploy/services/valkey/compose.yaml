@@ -1,5 +1,5 @@
-# Valkey 9.0.8, two instances (Alex, 2026-12-08). Image by tag digest (docker.io/valkey/valkey:9.0.8, read
-# 2026-11-26), the one CI and the root compose.yaml pin.
+# Valkey 9.0.9, two instances (Alex, 2026-12-08). Image by tag digest (docker.io/valkey/valkey:9.0.9, read
+# 2026-12-15), the one CI and the root compose.yaml pin.
 # - `valkey`, the cache: the API's picture drafts, check verdicts and notification-settings copies. Losing them is
 #   harmless (a draft is uploaded again), so it keeps nothing on disk and, when full, evicts the least recently used.
 # - `valkey-queue`: the plugin event stream, run tokens, notice limits, new members' daily counts and report-once
@@ -15,7 +15,7 @@
 # cache password opens nothing here and the plugin worker's opens only `plugin-*` keys.
 services:
   valkey:
-    image: valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420
+    image: valkey/valkey:9.0.9@sha256:576f01afef3e5fa0110d73dfc24b33369a16c74c16d5f31846c71fc345355d9d
     command:
       [
         "valkey-server",
@@ -44,7 +44,7 @@ services:
     networks: [data]
 
   valkey-queue:
-    image: valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420
+    image: valkey/valkey:9.0.9@sha256:576f01afef3e5fa0110d73dfc24b33369a16c74c16d5f31846c71fc345355d9d
     command:
       - valkey-server
       - /run/secrets/valkey_queue_config

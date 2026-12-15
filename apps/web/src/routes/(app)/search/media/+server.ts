@@ -5,9 +5,9 @@ import { services } from "#lib/server/compose.ts";
 import type { RequestHandler } from "./$types";
 
 export const GET: RequestHandler = async ({ url, locals }) => {
-  if (locals.member === undefined) error(401, { message: "login.session_ended" });
+  if (locals.member === undefined) error(401, "login.session_ended");
   const path = url.searchParams.get("path");
-  if (path === null || path.length > 8192 || !path.startsWith("/image?")) error(404, { message: "http.not_found" });
+  if (path === null || path.length > 8192 || !path.startsWith("/image?")) error(404, "http.not_found");
   const read = await services()
     .accounts.searchMedia(locals.member.token, locals.deadline, path)
     .catch((cause: unknown) => {

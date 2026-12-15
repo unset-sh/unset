@@ -1,0 +1,55 @@
+// The profile page rendered in the DOM. A failed follow, friend, block or mute
+// is written into the status line that is always on the page, so a screen reader reads it out; a region inserted
+// already filled often is not.
+import { render, screen } from "@testing-library/svelte";
+import { expect, test, vi } from "vitest";
+import Page from "./+page.svelte";
+
+vi.mock("$app/state", () => ({
+  page: { url: new URL("https://unset.test/@ada.example.com") },
+}));
+
+const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+const data = {
+  name: "Ada",
+  profile: { did: DID, handle: "ada.example.com" },
+  ownActor: null,
+  relations: { follow: "none", friend: "none", blocked: false, muted: false },
+  cards: [],
+  restricted: false,
+  signedIn: true,
+  shell: { chat: null },
+};
+type Props = Parameters<typeof Page>[1];
+
+test("a failed follow goes into the one status line that is always there", () => {
+  const before = render(Page, { props: { data, form: null } as unknown as Props });
+  const lines = (container: HTMLElement) => container.querySelectorAll("p[role=status]");
+  expect(lines(before.container)).toHaveLength(1);
+  expect(lines(before.container)[0]).toHaveTextContent(/^$/);
+  before.unmount();
+  const form = { error: "The service is unavailable.", kind: "follow" };
+  const after = render(Page, { props: { data, form } as unknown as Props });
+  expect(lines(after.container)).toHaveLength(1);
+  expect(lines(after.container)[0]).toHaveTextContent("The service is unavailable.");
+});
+
+test("a follow just made shows as Following though the relationship read has not caught up", () => {
+  const followed = render(Page, {
+    props: { data, form: { kind: "follow", state: "accepted", actor: "ada.example.com" } } as unknown as Props,
+  });
+  expect(screen.getByRole("button", { name: "Following Ada. Unfollow" })).toBeInTheDocument();
+  followed.unmount();
+  render(Page, { props: { data, form: null } as unknown as Props });
+  expect(screen.getByRole("button", { name: "Follow Ada" })).toBeInTheDocument();
+});
+
+test("an empty page asks its owner for a first card and tells a visitor there is nothing yet", () => {
+  const own = { data: { ...data, own: true }, form: null } as unknown as Props;
+  const owner = render(Page, { props: own });
+  expect(screen.getByRole("link", { name: /Add your first card/ })).toHaveAttribute("href", "/me/@ada.example.com");
+  owner.unmount();
+  render(Page, { props: { data, form: null } as unknown as Props });
+  expect(screen.getByText("Ada has nothing to show you here yet.")).toBeInTheDocument();
+  expect(screen.queryByText("Add your first card")).not.toBeInTheDocument();
+});

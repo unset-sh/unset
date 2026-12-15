@@ -5,8 +5,8 @@ import { describe, expect, test } from "bun:test";
 import { treaty } from "@elysia/eden";
 import type { App } from "../internal/app.d.ts";
 import { type Did, parseDid } from "../src/domains/identity/index.ts";
-import { internalApi } from "../src/server/internal-api.ts";
-import { testDeps } from "../src/server/test-deps.ts";
+import { internalApi } from "../src/server/http/internal-api.ts";
+import { testDeps } from "../src/server/http/test-deps.ts";
 import { appTypes, elysiaVersion } from "./app-types.ts";
 
 const DID = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;

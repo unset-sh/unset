@@ -3,7 +3,7 @@
 import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
 import { telemetryVariablesSet } from "./adapters/auth/index.ts";
 import { backendConfig } from "./config.ts";
-import { serve } from "./server/serve.ts";
+import { serve } from "./server/http/serve.ts";
 import { createLogger } from "./shared/log/index.ts";
 import { wireAuth } from "./wiring/auth.ts";
 import { wireBookmarks } from "./wiring/bookmarks.ts";

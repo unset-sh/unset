@@ -17,8 +17,8 @@ export const SERVICES: Record<Service, ServiceInfo> = {
       "apps/api/src/adapters/postgres/migrate.test.ts",
       "apps/api/src/adapters/postgres/roles.test.ts",
       "apps/api/src/adapters/postgres/schema.test.ts",
-      "apps/api/src/server/chat-contact.integration.test.ts",
-      "apps/api/src/server/sign-in.integration.test.ts",
+      "apps/api/src/server/http/chat-contact.integration.test.ts",
+      "apps/api/src/server/http/sign-in.integration.test.ts",
       "apps/chat-door/test/*.integration.test.ts",
       "apps/chat/test/passkey-unlock.test.ts",
       "apps/indexer/src/store.integration.test.ts",
@@ -30,7 +30,7 @@ export const SERVICES: Record<Service, ServiceInfo> = {
     files: [
       "apps/api/src/main.test.ts",
       "apps/api/src/adapters/valkey/*.test.ts",
-      "apps/web/src/lib/server/valkey/buckets.test.ts",
+      "apps/web/src/lib/server/valkey/buckets.bun.test.ts",
     ],
   },
   openfga: {
@@ -39,7 +39,7 @@ export const SERVICES: Record<Service, ServiceInfo> = {
     files: [
       "apps/api/src/main.test.ts",
       "apps/api/src/adapters/openfga/authz.integration.test.ts",
-      "apps/api/src/adapters/plugin-runner/runner.integration.test.ts",
+      "apps/api/src/adapters/plugin-sandbox/runner.integration.test.ts",
       "packages/authz/src/openfga/model.test.ts",
       "packages/authz/src/openfga/openfga.test.ts",
     ],

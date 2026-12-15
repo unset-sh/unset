@@ -1,0 +1,285 @@
+import { render, screen } from "@testing-library/svelte";
+import { expect, test, vi } from "vitest";
+import { page as state } from "$app/state";
+import Page from "./+page.svelte";
+
+vi.mock("$app/state", () => ({
+  page: { url: new URL("https://unset.test/communities/riders.c.unset.test") },
+}));
+
+type Props = Parameters<typeof Page>[1];
+const GROUP = {
+  did: "did:plc:cccccccccccccccccccccccc",
+  handle: "riders.c.unset.test",
+};
+const page = (community: object, more: object = {}) =>
+  render(Page, {
+    props: {
+      data: {
+        community,
+        tab: "public",
+        cards: [],
+        tabProblem: null,
+        self: null,
+        editing: null,
+        editProblem: null,
+        standing: null,
+        members: null,
+        problem: null,
+        shell: { signedIn: false },
+        ...more,
+      },
+      form: null,
+    } as unknown as Props,
+  });
+const member = (standing: object, members: object[] | null = null) =>
+  page({ ...GROUP, about: { displayName: "Riders" } }, { shell: { signedIn: true }, standing, members });
+
+test("a public community shows its name and description, and a visitor is asked to sign in", () => {
+  page({
+    ...GROUP,
+    about: { displayName: "Riders", description: "We ride." },
+  });
+  expect(screen.getAllByText("Riders").length).toBeGreaterThan(0);
+  expect(screen.getByText("We ride.")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Sign in to join Riders" })).toBeInTheDocument();
+});
+
+test("a members-only community shows only its handle, and says why", () => {
+  page(GROUP);
+  expect(screen.getAllByText(/riders\.c\.unset\.test/).length).toBeGreaterThan(0);
+  expect(screen.getByText("Only this community's members can see what it is about.")).toBeInTheDocument();
+});
+
+test("someone not in it can join an open one, ask to join one that approves, and not join an invite-only one", () => {
+  const open = member({
+    status: "none",
+    tabs: ["public"],
+    joinPolicy: "open",
+    admits: false,
+  });
+  expect(screen.getByRole("button", { name: "Join" })).toBeInTheDocument();
+  open.unmount();
+  const approval = member({
+    status: "none",
+    tabs: ["public"],
+    joinPolicy: "approval",
+    admits: false,
+  });
+  expect(screen.getByRole("link", { name: "Ask to join" })).toBeInTheDocument();
+  approval.unmount();
+  const closed = member({
+    status: "none",
+    tabs: ["public"],
+    joinPolicy: "invite",
+    admits: false,
+  });
+  expect(screen.getByText(/by invitation only/)).toBeInTheDocument();
+  expect(closed.container.querySelector('form[action$="/join"]')).toBeNull();
+});
+
+test("someone waiting can withdraw their request", () => {
+  member({ status: "pending", tabs: ["public"], admits: false });
+  expect(screen.getByRole("button", { name: "Withdraw request" })).toBeInTheDocument();
+});
+
+test("a member sees the count, the invite link, the members and can leave", () => {
+  member(
+    {
+      status: "member",
+      tabs: ["public", "members"],
+      joinPolicy: "open",
+      memberCount: 2,
+      admits: true,
+    },
+    [
+      {
+        did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+        handle: "ana.unset.test",
+        roles: ["admin", "member"],
+      },
+      { did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", roles: ["member"] },
+    ],
+  );
+  expect(screen.getByText("2 members")).toBeInTheDocument();
+  expect(screen.getByText("Anyone with this link can join.")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "@ana.unset.test" })).toBeInTheDocument();
+  expect(screen.getByText("Admin")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Leave Riders" })).toBeInTheDocument();
+});
+
+test("the Public tab shows its cards, and the Members tab tells a stranger it is for members", () => {
+  const shown = page(GROUP, {
+    cards: [{ kind: "text", text: "Welcome, riders." }],
+  });
+  expect(screen.getByText("Welcome, riders.")).toBeInTheDocument();
+  const publicTab = screen.getByRole("link", { name: "Public" });
+  expect(publicTab).toHaveAttribute("href", "/communities/riders.c.unset.test");
+  expect(publicTab).toHaveAttribute("aria-current", "page");
+  shown.unmount();
+  page(GROUP, { tab: "members", cards: null });
+  expect(screen.getByText("Only members of riders.c.unset.test can see this page.")).toBeInTheDocument();
+});
+
+test("the Admins tab link shows only to those whose standing reads it, and its editor saves to it", () => {
+  const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+  const community = { ...GROUP, about: { displayName: "Riders" } };
+  const plain = member({
+    status: "member",
+    tabs: ["public", "members"],
+    admits: false,
+  });
+  expect(screen.getByRole("link", { name: "Members" })).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Admins" })).not.toBeInTheDocument();
+  plain.unmount();
+  const admin = page(community, {
+    shell: { signedIn: true },
+    self: ME,
+    standing: {
+      status: "member",
+      tabs: ["public", "members", "admins"],
+      admits: true,
+    },
+    members: [{ did: ME, roles: ["admin"] }],
+  });
+  expect(screen.getByRole("link", { name: "Admins" })).toHaveAttribute(
+    "href",
+    "/communities/riders.c.unset.test?tab=admins",
+  );
+  admin.unmount();
+  const stranger = member({ status: "none", tabs: ["public"], admits: false });
+  expect(screen.getByRole("link", { name: "Members" })).toHaveAttribute(
+    "href",
+    "/communities/riders.c.unset.test?tab=members",
+  );
+  expect(screen.queryByRole("link", { name: "Admins" })).not.toBeInTheDocument();
+  stranger.unmount();
+  const editing = page(community, {
+    tab: "admins",
+    standing: {
+      status: "member",
+      tabs: ["public", "members", "admins"],
+      admits: true,
+    },
+    editing: [{ kind: "text", text: "Staff only.", rkey: "r", cid: "c" }],
+  });
+  expect(
+    editing.container.querySelector('form[action="/communities/riders.c.unset.test?tab=admins&edit&/save"]'),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Only admins can see these cards.")).toBeInTheDocument();
+});
+
+test("an admin is offered editing, and editing opens the shared editor, saving to the tab it shows", () => {
+  const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+  const offered = member({ status: "member", tabs: ["public", "members"], admits: true }, [
+    { did: ME, roles: ["admin", "member"] },
+  ]);
+  expect(screen.queryByRole("link", { name: "Edit page" })).not.toBeInTheDocument();
+  offered.unmount();
+  const visitor = page(GROUP, {});
+  expect(screen.queryByRole("link", { name: "Edit page" })).not.toBeInTheDocument();
+  visitor.unmount();
+  const admin = page(
+    { ...GROUP, about: { displayName: "Riders" } },
+    {
+      shell: { signedIn: true },
+      self: ME,
+      standing: { status: "member", tabs: ["public", "members"], admits: true },
+      members: [{ did: ME, roles: ["admin"] }],
+    },
+  );
+  expect(screen.getByRole("link", { name: "Edit page" })).toBeInTheDocument();
+  admin.unmount();
+  const editing = page(GROUP, {
+    tab: "members",
+    standing: { status: "member", tabs: ["public", "members"], admits: true },
+    editing: [{ kind: "text", text: "Rules: be kind.", rkey: "r", cid: "c" }],
+  });
+  expect(screen.getByRole("article", { name: /Text card, 1 of 1/ })).toBeInTheDocument();
+  expect(
+    editing.container.querySelector('form[action="/communities/riders.c.unset.test?tab=members&edit&/save"]'),
+  ).toBeInTheDocument();
+  expect(editing.container.querySelector("[data-card-board]")).toBeInTheDocument();
+  expect(screen.queryByText("New text card")).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Stop editing" })).toBeInTheDocument();
+});
+
+test("the invite link is the page's own address, whatever the visit carried, and forms keep the tab", () => {
+  state.url = new URL("https://unset.test/communities/riders.c.unset.test?tab=members&/join");
+  const { container } = page(
+    { ...GROUP, about: { displayName: "Riders" } },
+    {
+      tab: "members",
+      shell: { signedIn: true },
+      standing: {
+        status: "member",
+        tabs: ["public", "members"],
+        joinPolicy: "open",
+        admits: false,
+      },
+    },
+  );
+  state.url = new URL("https://unset.test/communities/riders.c.unset.test");
+  expect(screen.getByRole("textbox", { name: "Invite link" })).toHaveValue(
+    "https://unset.test/communities/riders.c.unset.test",
+  );
+  expect(container.querySelector('[value$="/join"], [action$="/join"], [href$="/join"]')).toBeNull();
+  expect(
+    container.querySelector('form[action="/communities/riders.c.unset.test?tab=members&/leave"]'),
+  ).toBeInTheDocument();
+});
+
+test("asking to join one that approves opens its request form, and an admin sees each request's answers", () => {
+  const asking = member({
+    status: "none",
+    tabs: ["public"],
+    joinPolicy: "approval",
+    admits: false,
+  });
+  expect(screen.getByRole("link", { name: "Ask to join" })).toHaveAttribute(
+    "href",
+    "/communities/riders.c.unset.test/join",
+  );
+  expect(asking.container.querySelector('form[action$="/join"]')).toBeNull();
+  asking.unmount();
+  const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+  page(
+    { ...GROUP, about: { displayName: "Riders" } },
+    {
+      shell: { signedIn: true },
+      self: ME,
+      standing: {
+        status: "member",
+        tabs: ["public", "members"],
+        admits: true,
+        requests: [
+          {
+            did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+            handle: "b.unset.test",
+            createdAt: "2026-12-09T01:00:00.000Z",
+            message: "Why join?\nTo ride",
+          },
+        ],
+      },
+      members: [{ did: ME, roles: ["admin"] }],
+    },
+  );
+  expect(screen.getByText("Why join? To ride").textContent).toBe("Why join?\nTo ride");
+  expect(screen.getByRole("link", { name: "Community settings" })).toBeInTheDocument();
+});
+
+test("a tab that failed to load says so with Try again, never 'Nothing here yet'", () => {
+  page(GROUP, {
+    cards: null,
+    tabProblem: "Communities can't be reached right now. Try again.",
+  });
+  expect(screen.getByText("This page's cards couldn't be loaded")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /Try again/ })).toHaveAttribute("href", "/communities/riders.c.unset.test");
+  expect(screen.queryByText("Nothing here yet")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Only members of/)).not.toBeInTheDocument();
+});
+
+test("a member list that failed to load says so, rather than leaving the section out", () => {
+  member({ status: "member", tabs: ["public", "members"] }, null);
+  expect(screen.getByText("Who is in Riders couldn't be loaded")).toBeInTheDocument();
+});

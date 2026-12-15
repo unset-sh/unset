@@ -24,7 +24,7 @@
   import SearchPalette from "./search-palette.svelte";
   import ShortcutsDialog from "./shortcuts-dialog.svelte";
   import ReadAloud from "./read-aloud.svelte";
-  import { offerPageAction } from "#lib/shell/commands.ts";
+  import { getPageActions } from "#lib/shell/commands.ts";
   import { bareKey, goKey, type GoTarget, singleKeysOn } from "#lib/shell/shortcuts.ts";
   import { enhance } from "$app/forms";
   import { agoText, badgeText, timeText } from "#lib/notifications/view.ts";
@@ -155,10 +155,11 @@
     else if (target === "page" && ownActor !== null) void goto(resolve("/(app)/@[actor=actor]", { actor: ownActor }));
     else if (target === "messages" && shell.chat !== null) window.location.assign(`${shell.chat}/`);
   }
+  const pageActions = getPageActions();
   // Pages only the shell can name: the member's own page, and Messages while chat is on.
   $effect(() => {
     if (!shell.signedIn || ownActor === null) return;
-    return offerPageAction({
+    return pageActions.offer({
       id: "your-page",
       group: "goto",
       label: T.yourProfile,
@@ -169,7 +170,7 @@
   });
   $effect(() => {
     if (shell.chat === null) return;
-    return offerPageAction({
+    return pageActions.offer({
       id: "messages",
       group: "goto",
       label: T.messages,
@@ -179,7 +180,7 @@
     });
   });
   $effect(() =>
-    offerPageAction({
+    pageActions.offer({
       id: "shortcuts",
       group: "do",
       label: "Keyboard shortcuts",

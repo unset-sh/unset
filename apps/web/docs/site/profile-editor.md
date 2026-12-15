@@ -410,7 +410,7 @@ the route's `maxBody`.
 From `apps/web`:
 
 ```sh
-bunx --bun vitest run src/lib/card-board src/lib/page-editor src/lib/components/cards "src/routes/(app)/me"
+bunx vitest run src/lib/card-board src/lib/page-editor src/lib/components/cards "src/routes/(app)/me"
 bun run check
 ```
 

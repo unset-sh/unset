@@ -1,7 +1,6 @@
 // What POST /me/images does with one picture: claims the member's one upload and a place among the process's few
 // before reading a byte, reads the form within its budget, and hands the file to backend under its own deadline. The
 // claim lasts while the body can be in memory. Answers are a catalog code as plain text, or the draft as JSON.
-import { json } from "@sveltejs/kit";
 import { MAX_PICTURE_BYTES } from "#lib/image-library/picture-limit.ts";
 import { AppError } from "#lib/errors/index.ts";
 import type { ImageDraft, Refusal } from "#lib/server/accounts/index.ts";
@@ -60,7 +59,7 @@ export async function receivePicture(input: {
       throw cause;
     });
     if (!answer.ok) return refused(answer.code);
-    return json(answer.draft, { status: 201, headers: { "cache-control": "no-store" } });
+    return Response.json(answer.draft, { status: 201, headers: { "cache-control": "no-store" } });
   } finally {
     release();
   }

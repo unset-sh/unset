@@ -69,8 +69,11 @@ const ignoreFlags = [...bunfigIgnores(), ...filesOf(unavailableServices)].flatMa
 ]);
 await run("bun test (every workspace and the root scripts)", ["bun", "test", ...ignoreFlags]);
 
-const webExclude = unavailableServices.includes("valkey") ? ["--exclude", "src/lib/server/valkey/buckets.test.ts"] : [];
-await run("web (Vitest)", ["bun", "run", "--filter", "@unset-sh/web", "test", ...webExclude]);
+await run("web (Vitest)", ["bun", "run", "--filter", "@unset-sh/web", "test"]);
+const webIgnoreFlags = filesOf(unavailableServices)
+  .filter((pattern) => pattern.startsWith("apps/web/"))
+  .flatMap((pattern) => ["--path-ignore-patterns", pattern.slice("apps/web/".length)]);
+await run("web (bun test)", ["bun", "run", "--filter", "@unset-sh/web", "test:bun", ...webIgnoreFlags]);
 
 const pythonTests = findFiles(".agents/tools", (name) => /(^test_.*|.*_test)\.py$/.test(name));
 for (const file of pythonTests) await run(`agent tool: ${file}`, ["python3", file]);

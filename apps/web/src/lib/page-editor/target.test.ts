@@ -24,6 +24,11 @@ test("the member's page has everything on, and a community tab every kind but no
   expect(tab.libraries[1]?.list).toBe("/communities/riders.c.unset.test/pictures?tab=members");
 });
 
+test("an Admins tab's editor lists that tab's pictures", () => {
+  const tab = communityTarget("did:plc:g", "?tab=admins&edit&/save", "riders.c.unset.test", "admins");
+  expect(tab.libraries[1]?.list).toBe("/communities/riders.c.unset.test/pictures?tab=admins");
+});
+
 const at = (path: string) => new URL(path, "https://unset.test");
 
 test("the member's editor stays through its preview", () => {

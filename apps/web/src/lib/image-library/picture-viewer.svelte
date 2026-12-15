@@ -18,14 +18,14 @@
 
   let frame = $state<HTMLElement | null>(null);
   let row = $state<HTMLElement | null>(null);
-  let index = $state(0);
+  const first = $derived(Math.min(start, slides.length - 1));
+  let index = $derived(open ? first : 0);
   let full = $state(false);
   const canFull = typeof document !== "undefined" && document.fullscreenEnabled;
 
   $effect(() => {
     if (!open || row === null) return;
-    index = Math.min(start, slides.length - 1);
-    row.scrollTo({ left: index * row.clientWidth, behavior: "instant" });
+    row.scrollTo({ left: first * row.clientWidth, behavior: "instant" });
   });
 
   function go(step: number): void {

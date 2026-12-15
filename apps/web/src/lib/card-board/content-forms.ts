@@ -241,7 +241,8 @@ export function articleErrors(fields: ArticleFields): Partial<Record<keyof Artic
 
 /**
  * The article the form makes, with `cover`, in the read's key order. A date left on its day keeps its stored time; a
- * new day is that day's start in UTC. An empty description or day is none.
+ * new day is that day's start in UTC. An empty description or day is none; the
+ * card's labels stay.
  */
 export function articleOf(fields: ArticleFields, was: ArticleContent, cover: ImageWrite | undefined): ArticleContent {
   const description = fields.description.trim();
@@ -258,6 +259,7 @@ export function articleOf(fields: ArticleFields, was: ArticleContent, cover: Ima
     ...(description === "" ? {} : { description }),
     ...(cover === undefined ? {} : { cover }),
     ...(publishedAt === undefined ? {} : { publishedAt }),
+    ...(was.labels === undefined ? {} : { labels: was.labels }),
   };
 }
 

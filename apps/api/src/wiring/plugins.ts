@@ -4,7 +4,7 @@
 import { type Did, parseDid } from "../domains/identity/index.ts";
 import { guardedFetch, internalPolicy } from "../adapters/egress/index.ts";
 import { createPluginData, pluginDataPolicy } from "../adapters/plugin-data/index.ts";
-import { createPluginRunner } from "../adapters/plugin-runner/index.ts";
+import { createPluginRunner } from "../adapters/plugin-sandbox/index.ts";
 import { createWorkerEnvelopeReader, workerKeys } from "../adapters/plugin-worker/envelope.ts";
 import { createPluginCatalog } from "../adapters/plugin-store/catalog.ts";
 import { createPackageStore, MAX_FILE as MAX_PACKAGE_FILE } from "../adapters/plugin-store/index.ts";
@@ -19,8 +19,8 @@ import { type MemberEvent, type PluginEvent, raiseFor, schedule } from "../domai
 import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS } from "../domains/plugins/index.ts";
 import { createWorkerSessions } from "../domains/plugins/worker-session.ts";
 import { createNotificationSettingsService } from "../modules/notification-settings/service.ts";
-import { pluginNotices } from "../server/plugin-notices.ts";
-import { servePluginCalls } from "../server/serve.ts";
+import { pluginNotices } from "../server/jobs/plugin-notices.ts";
+import { servePluginCalls } from "../server/http/serve.ts";
 import type { Bookmarks } from "./bookmarks.ts";
 import type { Communities } from "./communities.ts";
 import type { GraphWiring } from "./graph.ts";

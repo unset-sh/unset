@@ -81,7 +81,7 @@ Lexicon and XRPC (`/xrpc/<nsid>`) rather than these REST conventions.
 
 A refusal answers an RFC 9457 problem document (`content-type: application/problem+json`,
 <https://www.rfc-editor.org/rfc/rfc9457>), the same shape on every route, from one shared schema and one error
-mapper in `src/server/`:
+mapper in `src/server/http/`:
 
 ```json
 {
@@ -241,10 +241,19 @@ Keep the live contract tests. Web imports only `@unset-sh/api/app`, the package'
 server code. OpenAPI and Scalar work protects the internal listener and authentication data: preserve the pinned Scalar
 bundle, review hosted, CDN and proxy access separately, and do not add a second hand-maintained specification.
 
+The document's error responses are relabelled after the plugin builds them. `@elysia/openapi` 2.0.0-rc.1 labels
+every object response `application/json`, and its generated responses override `detail.responses`, so a route can't
+say that its error body is `application/problem+json`. `apiDocumentation()` (`src/server/http/openapi.ts`) hooks
+`onAfterHandle` on `/openapi/json` and moves each response whose schema has `type` and `code` to that media type. It
+changes the documentation only; the route schemas and the HTTP responses stay authoritative. Remove it once
+the plugin lets a route set a response's content type
+([elysiajs/elysia-openapi#55](https://github.com/elysiajs/elysia-openapi/issues/55)), and check the issue at each
+plugin upgrade.
+
 Elysia v2 is approved. Use the exact Elysia, Eden and OpenAPI versions in the manifests. Route options precede the
 handler in three-argument calls. Verify hook scope, class-based error mapping and schema composition against the
 installed release. Each route group accepts its ports and returns one specific `new Elysia({ name })` chain, because
-generic factories widen Eden types. `src/server/internal-api.ts` mounts the groups.
+generic factories widen Eden types. `src/server/http/internal-api.ts` mounts the groups.
 
 Logs never carry a DID, handle, email, address or token, so a route's log line names its outcome only.
 

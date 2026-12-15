@@ -1,8 +1,9 @@
 // The community routes' request and response schemas.
 import { t } from "elysia";
-import { Problem } from "../../server/problem.ts";
-import { cardSchema } from "../../server/card-schema.ts";
-import { closed, Layout } from "../../server/schema.ts";
+import { Problem } from "../../server/http/problem.ts";
+import { cardSchema } from "../../server/http/card-schema.ts";
+import { closed, Layout } from "../../server/http/schema.ts";
+import { ROLE_TABS, TAB_NAMES } from "../../domains/communities/tabs.ts";
 import { LISTED_ANSWER } from "./contracts.ts";
 
 const JoinPolicyField = t.UnionEnum(["open", "approval", "invite"]);
@@ -90,6 +91,7 @@ export const StandingBody = closed({
   joinPolicy: t.Optional(t.Union([t.Literal("open"), t.Literal("approval"), t.Literal("invite")])),
   memberCount: t.Optional(t.Integer({ minimum: 0 })),
   admits: t.Boolean(),
+  tabs: t.Array(t.UnionEnum(TAB_NAMES)),
   requests: t.Optional(
     t.Array(
       closed({
@@ -183,10 +185,16 @@ export const TabPicturesBody = closed({
   ),
 });
 
-/** A community, and one of its two tabs. */
+/** A community, and one of its card tabs. */
 export const TabParams = t.Object({
   actor: t.String({ minLength: 3, maxLength: 2048 }),
-  tab: t.UnionEnum(["public", "members"]),
+  tab: t.UnionEnum(TAB_NAMES),
+});
+
+/** A community, and one of the card tabs only some of its roles read. */
+export const RoleTabParams = t.Object({
+  actor: t.String({ minLength: 3, maxLength: 2048 }),
+  tab: t.UnionEnum(ROLE_TABS),
 });
 
 /** A community's join form: its rules and the questions people asking to join answer. The route checks the limits. */

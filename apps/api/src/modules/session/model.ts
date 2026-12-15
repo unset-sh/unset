@@ -1,8 +1,8 @@
 // The session routes' request and response schemas.
 import { t } from "elysia";
 import { MAX_ACCOUNT_NAME } from "../../domains/identity/index.ts";
-import { Problem } from "../../server/problem.ts";
-import { closed } from "../../server/schema.ts";
+import { Problem } from "../../server/http/problem.ts";
+import { closed } from "../../server/http/schema.ts";
 import type { CompleteFailure, StartFailure } from "./contracts.ts";
 
 /**

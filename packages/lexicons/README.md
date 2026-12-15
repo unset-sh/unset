@@ -43,5 +43,10 @@ Decisions about the shape of these records are in the repository's [decision rec
 Edit `lexicons/sh/unset/<name>.json` here, then run `bun run generate` and commit the schema and the generated code
 together. `bun run check` fails while the generated code is out of date.
 
-Nothing is published to the network yet. Once a lexicon is, it follows the
+Nothing is published to the network yet. `bun run publish-network --did <did>` prints the
+`com.atproto.lexicon.schema` records and the `_lexicon.<authority>` DNS TXT records (`did=<did>`) that publishing would
+need; it writes nothing and makes no network call. Alex writes the records and sets the DNS. Once they resolve, a
+later change switches `apps/api/src/adapters/atproto/oauth/scopes.ts` to `include:sh.unset.authProfile`.
+
+Once a lexicon is, it follows the
 [Lexicon evolution rules](https://atproto.com/specs/lexicon#lexicon-evolution): a breaking change needs a new NSID.

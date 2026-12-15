@@ -31,7 +31,7 @@ describe("dependency-cruiser rules", () => {
   test("each fixture breaks its rule, and the allowed import breaks none", async () => {
     const found = await violations();
     expect(found.get("src/modules/demo/service.ts")).toContain("sdk-home:elysia");
-    expect(found.get("src/server/helpers.ts")).toContain("sdk-home:elysia");
+    expect(found.get("src/server/http/helpers.ts")).toContain("sdk-home:elysia");
     expect(found.get("src/modules/demo/index.ts")).toContain("sdk-home:@elysia/[^/]+");
     expect(found.get("src/adapters/demo/db.ts")).toContain("sdk-home:drizzle-orm");
     expect(found.get("src/adapters/demo/files.ts")).toContain("bun-home");
@@ -43,8 +43,8 @@ describe("dependency-cruiser rules", () => {
     expect(found.get("src/modules/other/index.ts")).toContain("modules-meet-through-contracts");
     expect(found.get("src/modules/demo/uses-other.ts")).toBeUndefined();
     expect(found.get("src/modules/demo/model.ts")).toBeUndefined();
-    expect(found.get("src/server/reach-adapter.ts")).toEqual(["server-imports"]);
-    expect(found.get("src/server/page-sync.ts")).toBeUndefined();
+    expect(found.get("src/server/jobs/reach-adapter.ts")).toEqual(["server-imports"]);
+    expect(found.get("src/server/jobs/page-sync.ts")).toEqual(["server-imports"]);
     expect(found.get("src/adapters/demo/module-service.ts")).toEqual(["adapters-through-contracts"]);
     expect(found.get("src/adapters/demo/module-contract.ts")).toBeUndefined();
     expect(found.get("src/cycle/value-first.ts")).toContain("no-circular");
