@@ -54,6 +54,10 @@ by Alex's decision. A failed run keeps the Playwright results and the stack's lo
 7 days. How to run the same steps locally: [deploy/README.md](../deploy/README.md#run-the-real-pds-check) and
 [apps/web/AGENTS.md](../apps/web/AGENTS.md).
 
+Playwright files end in `.e2e.ts` and Bun's end in `.test.ts`, so neither runner picks up the other's. In CI a stray
+`test.only` fails the run, and a failed test retries once to record a trace; a test that passes only on the retry is
+reported as flaky. `scripts/testing-rules.test.ts` checks these settings and that no Bun test retries.
+
 ## Which tests need which service
 
 | Service  | Tests                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Turned on by                                                                                                               | Start                                                                                                                                                                                                                                                                                      |
