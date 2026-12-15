@@ -4,6 +4,7 @@ export {
   type Grant,
   type GrantOf,
   grantOf,
+  GRANTS,
   type EventName,
   type Input,
   isEvent,

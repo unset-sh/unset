@@ -18,6 +18,7 @@ import {
   SignInServer,
   NoServiceIdentity,
   NoSession,
+  OthersRefused,
   SessionId,
   SessionInfo,
   SessionList,
@@ -33,6 +34,7 @@ import {
 } from "./model.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { Did } from "../../domains/identity/index.ts";
+import type { PasskeysPort } from "../passkey/contracts.ts";
 import type {
   OAuthClientMetadata,
   ServiceDidDocument as DidDocument,
@@ -42,6 +44,7 @@ import type {
 
 export type SessionDeps = {
   readonly sessions: SessionsPort;
+  readonly passkeys: Pick<PasskeysPort, "gate">;
   readonly authorizer: Authorizer;
   readonly oauthClientMetadata: () => OAuthClientMetadata;
   /** unset's did:web document, or undefined where it has no service identity. */
@@ -58,6 +61,7 @@ const body = (s: SessionSummary) => ({
 
 export function sessionRoutes({
   sessions,
+  passkeys,
   authorizer,
   oauthClientMetadata,
   serviceDidDocument,
@@ -183,12 +187,18 @@ export function sessionRoutes({
           description:
             "Wraps Better Auth's `auth.api.atprotoCallback`: it finds or creates the member for the DID the " +
             "authorization server vouched for and starts a Better Auth session tied to that DID's token set. Web " +
-            "sends the member's browser's `User-Agent` as this request's own, kept with the session for Devices.",
+            "sends the member's browser's `User-Agent` as this request's own; the session keeps only its browser and " +
+            "system name, and `address`, the IP address web saw the sign-in come from, for about a month.",
           tags: ["auth"],
         },
       },
       async ({ request, body, status }) => {
-        const result = await sessions.complete(body.query, body.nonce, request.headers.get("user-agent") ?? undefined);
+        const result = await sessions.complete(
+          body.query,
+          body.nonce,
+          request.headers.get("user-agent") ?? undefined,
+          body.address,
+        );
         if (result.ok) return { sessionToken: result.sessionToken, expiresAt: result.expiresAt.toISOString() };
         // One branch per status, so each answer is checked against that status's schema; a reason with no status
         // left is `never`, so a new one fails the type check until it has a status.
@@ -346,6 +356,37 @@ export function sessionRoutes({
         if (result.ok) return { data: result.sessions.map(body) };
         if (result.reason === "sign_in_again") return status(403, problem(403, result.reason));
         return status(401, problem(401, result.reason));
+      },
+    )
+    .delete(
+      "/me/sessions",
+      {
+        authz: { resource: "account", action: "manage_security" },
+        response: {
+          204: t.Undefined(),
+          401: OthersRefused[401],
+          403: OthersRefused[403],
+          503: OthersRefused[503],
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "Sign out every other browser, and every agent for now",
+          description:
+            "Wraps Better Auth's `auth.api.revokeOtherSessions`: every live session of the member but this one ends, " +
+            "so the AT Protocol grant stays. Their chat devices end with them. For now it also disconnects every " +
+            "agent the member allowed: their consents and tokens are deleted (decision 4; P25 may split the two). " +
+            "A member with a way to confirm must have used one in the last five minutes, else `passkey_required`; " +
+            "a member with none must have signed in within ten minutes, else `sign_in_again`.",
+          tags: ["auth"],
+        },
+      },
+      async ({ request, status }) => {
+        const gate = await passkeys.gate(request.headers);
+        if (gate === "no_session") return status(401, problem(401, gate));
+        if (gate !== null) return status(403, problem(403, gate));
+        const outcome = await sessions.endOthers(request.headers);
+        if (outcome === "no_session") return status(401, problem(401, outcome));
+        return status(204, undefined);
       },
     )
     .delete(

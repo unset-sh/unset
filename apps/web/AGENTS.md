@@ -49,6 +49,8 @@ web and API, follow both guides and verify the generated contract and its consum
   `packages/ui/components.json`. Brand is to be reworked around the official shadcn-svelte workflow; update component
   sources, provenance and checks together as that migration reaches web. The existing copy pipeline is
   current implementation context, not a permanent block on the selected workflow.
+- A load that failed never draws as empty: its loader returns `null`, not `[]`, and the page shows
+  `lib/components/load-problem/load-problem.svelte` (what couldn't load, nothing was changed, Try again).
 - Styles, colours, fonts, icons and the default sharing card come from `@unset-sh/brand`. Preserve the checked
   `/sharing/unset.png` copy. Avoid token forks, runtime asset CDNs and another behaviour library.
 
@@ -68,8 +70,8 @@ web and API, follow both guides and verify the generated contract and its consum
 
 ## Testing and runtime
 
-From `apps/web`, with root dependencies installed and `@unset-sh/ui` built
-(`bun run --filter @unset-sh/ui build`, [packages/ui](../../packages/ui/README.md)):
+From `apps/web`, with root dependencies installed and `@unset-sh/brand` and `@unset-sh/ui` built
+(`bun run --filter @unset-sh/brand build`, then `bun run --filter @unset-sh/ui build`, [packages/ui](../../packages/ui/README.md)):
 
 ```sh
 bun run check   # Svelte/types, boundaries and production build
@@ -81,8 +83,12 @@ bun run start  # Bun runs server.ts over the adapter-node build
 - `server.ts` uses adapter-node under Bun; its name is not reason to replace it.
 - Gate tests need the build. Valkey tests need their disposable service and fail rather than skip without it.
   Isolate fixtures, mocks and time-dependent behaviour; test effects rather than implementation.
-- `bun run e2e` (Playwright, `e2e/`) runs the chat browser test against `deploy/environments/chatbrowser` after its
-  `up.sh`; CI does not run it. Adding another Playwright suite needs Alex's approval.
+- `bun run e2e` (Playwright, `e2e/`) runs four projects against `deploy/environments/chatbrowser` after its `up.sh`:
+  `chat`, the chat browser test; `no-js` (`e2e/no-js/`), sign-in, pictures and the safety menu with JavaScript off; and
+  `iphone` (WebKit) and `pixel` (Chromium) (`e2e/phone/`), sign-in and setup, a text card, the card editor, a community
+  and the Messages box on a phone, with the missing finger drag for text-card blocks marked `test.fail` (`--project` picks one). CI does not run them. Adding another Playwright suite needs Alex's approval.
+- `.github/workflows/real-phones.yml` opens staging's signed-out pages nightly in Chrome on an Android emulator and
+  Safari on an iOS Simulator (`e2e/real-phones/`, run with `bun`, not `bun run e2e`); screenshots are its artifacts.
 - Build from the root with `docker build -f apps/web/Dockerfile .` when needed. Verify configuration, health,
   forwarded-header handling and graceful shutdown changes; update human running guides.
 

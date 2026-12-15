@@ -12,6 +12,7 @@ import { type GraphDeps, graphRoutes } from "../modules/graph/index.ts";
 import { type ImageDeps, imageRoutes } from "../modules/images/index.ts";
 import { type HealthDeps, healthRoutes } from "../modules/health/index.ts";
 import { type NotificationDeps, notificationRoutes } from "../modules/notifications/index.ts";
+import { type NotificationSettingsDeps, notificationSettingsRoutes } from "../modules/notification-settings/index.ts";
 import { type PageDeps, pageRoutes } from "../modules/page/index.ts";
 import { type PasskeyDeps, passkeyRoutes } from "../modules/passkey/index.ts";
 import { type PluginDeps, pluginRoutes } from "../modules/plugins/index.ts";
@@ -21,9 +22,11 @@ import { type ProfileDeps, profileRoutes } from "../modules/profile/index.ts";
 import { createVisibleCards } from "../modules/profile/visible-cards.ts";
 import { type ReportDeps, reportRoutes } from "../modules/reports/index.ts";
 import { type CommunityDeps, communityRoutes } from "../modules/communities/index.ts";
+import { type LinkPreviewDeps, linkPreviewRoutes } from "../modules/link-previews/index.ts";
 import { type OfficialDeps, officialRoutes } from "../modules/official/index.ts";
 import { type SearchDeps, searchRoutes } from "../modules/search/index.ts";
 import { type SessionDeps, sessionRoutes } from "../modules/session/index.ts";
+import { type SpaceSyncDeps, spaceSyncRoutes } from "../modules/space-sync/index.ts";
 import { type StyleDeps, styleRoutes } from "../modules/style/index.ts";
 import { type TrustDeps, trustRoutes } from "../modules/trust/index.ts";
 import type { Logger } from "../shared/log/index.ts";
@@ -44,13 +47,16 @@ export type InternalApiDeps = HealthDeps &
   PasskeyDeps &
   ConfirmationDeps &
   NotificationDeps &
+  NotificationSettingsDeps &
   SearchDeps &
+  LinkPreviewDeps &
   ReportDeps &
   CommunityDeps &
   OfficialDeps &
   PluginDeps &
   PluginWorkerDeps &
   AgentDeps &
+  SpaceSyncDeps &
   ChatDeps &
   TrustDeps & {
     /** Web's origin: a request that carries a cookie must come from it. */
@@ -107,7 +113,8 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
       set.headers["content-type"] = PROBLEM_CONTENT_TYPE;
       return status(404, problem(404, "not_found"));
     })
-    .onError("global", ({ set, status }) => {
+    .onError("global", ({ error, set, status }) => {
+      log?.logError(error);
       set.headers["content-type"] = PROBLEM_CONTENT_TYPE;
       return status(500, problem(500, "failed"));
     })
@@ -141,13 +148,16 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
     .use(passkeyRoutes(given))
     .use(confirmationRoutes(given))
     .use(notificationRoutes(given))
+    .use(notificationSettingsRoutes(given))
     .use(searchRoutes(given))
+    .use(linkPreviewRoutes(given))
     .use(reportRoutes(given))
     .use(communityRoutes(given))
     .use(chatRoutes(given))
     .use(pluginRoutes(given))
     .use(pluginWorkerRoutes({ ...given, log }))
-    .use(agentRoutes(given));
+    .use(agentRoutes(given))
+    .use(spaceSyncRoutes(given));
   for (const route of app.routes) templates.add(route.path);
   return app;
 }

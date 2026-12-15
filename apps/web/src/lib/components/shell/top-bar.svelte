@@ -12,7 +12,6 @@
   import { focusReturn } from "#lib/components/confirm/focus-return.ts";
   import IconButton from "#lib/components/icon-button.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
-  import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
@@ -243,24 +242,10 @@
 <svelte:window onkeydown={shortcut} />
 
 {#snippet placeRow(item: Destination)}
-  {#if item.route === undefined}{@render soonRow(item)}{:else}
-    <li>
-      <a class="{row} no-underline" href={resolve(...staticRoute(item.route))}
-        ><Icon name={item.icon} size={20} /><span>{item.label}</span></a
-      >
-    </li>
-  {/if}
-{/snippet}
-
-{#snippet soonRow(item: Destination)}
   <li>
-    <button type="button" disabled class="{row} w-full text-muted-foreground opacity-60">
-      <!-- One string for assistive technology, since a gap between two flex items reads as a space. -->
-      <Icon name={item.icon} size={20} /><span aria-hidden="true">{item.label}</span>
-      <Badge variant="outline" class="ml-auto" aria-hidden="true">{T.soon}</Badge><span class="sr-only"
-        >{item.label}, {T.comingSoon}</span
-      >
-    </button>
+    <a class="{row} no-underline" href={resolve(...staticRoute(item.route))}
+      ><Icon name={item.icon} size={20} /><span>{item.label}</span></a
+    >
   </li>
 {/snippet}
 
@@ -293,8 +278,7 @@
       <a
         href={resolve("/(app)/home")}
         class="inline-flex min-h-6 items-center font-heading text-xl font-semibold pointer-coarse:min-h-11 tracking-[-0.04em] whitespace-nowrap text-foreground max-sm:text-lg"
-        data-role="nav-link"
-        aria-label={T.homeLabel}>{T.brandName}<span class="font-normal text-muted-foreground">{T.brandSuffix}</span></a
+        data-role="nav-link">{T.brandName}<span class="font-normal text-muted-foreground">{T.brandSuffix}</span></a
       >
     </div>
     <SearchPalette variant="bar" signedIn={shell.signedIn} shortcut={modifier} />

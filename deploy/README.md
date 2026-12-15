@@ -15,7 +15,8 @@ The root `compose.yaml` is not an environment. It holds only the services `bun t
 
 For the Linux homelab VM behind Pangolin, follow [Run staging](environments/staging/README.md). It includes
 Traefik with Let's Encrypt/deSEC DNS-01, internal TLS, first-boot database/model setup and the upstream
-certificate-verification prerequisite. Staging configuration requires Alex's review and owner-supplied secrets.
+certificate-verification prerequisite, and the four simulated testers (`services/personas`, `apps/personas`). Staging
+configuration requires Alex's review and owner-supplied secrets.
 
 ## Run the local environment
 
@@ -89,6 +90,19 @@ Use the native test runner here: Bun 1.4.5 package-script execution reports `Mis
 image, including with `--shell=bun`.
 The check fails if its required environment is unavailable. It does not provision that environment or skip its
 assertions. Record its result separately from the root checks.
+
+## Production gate
+
+Every production deploy starts with
+[`require-full-stack-green.sh`](../.github/scripts/require-full-stack-green.sh) on the commit being deployed:
+
+```sh
+.github/scripts/require-full-stack-green.sh "$(git rev-parse HEAD)"
+```
+
+It passes only when the newest [`full-stack.yml`](../.github/workflows/full-stack.yml) run on `staging` for that
+exact commit finished green. No run, a run still going, or a red or cancelled newest run stops the deploy, and there
+is no override: fix the failure on staging and let the suite pass again. Staging deploys do not use it.
 
 ## Run web on this machine
 

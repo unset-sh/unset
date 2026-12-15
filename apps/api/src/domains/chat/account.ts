@@ -52,6 +52,19 @@ export type ChatHistoryMarks = {
   deletedAt(did: Did): Promise<Date | null>;
 };
 
+/** When the member last started a lost-everything key reset (app.chat_account.key_reset_at), or null. */
+export type ChatKeyResets = {
+  mark(did: Did, at: Date): Promise<void>;
+  resetAt(did: Did): Promise<Date | null>;
+};
+
+/** How long after a lost-everything key reset the people who chat with the member are told of it. */
+export const KEY_RESET_NOTICE_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** The reset to tell a chat partner of: one inside the notice window, else null. */
+export const noticedReset = (at: Date | null, now: Date): Date | null =>
+  at !== null && now.getTime() - at.getTime() < KEY_RESET_NOTICE_MS ? at : null;
+
 /** Up to `limit` pending rows, for the sweep that makes their Matrix users. */
 export type PendingChatAccounts = {
   pending(limit: number): Promise<{ readonly did: Did; readonly localpart: Localpart }[]>;
@@ -101,6 +114,16 @@ export type ChatServer = {
    * one, then the archive. True once done or when none.
    */
   deleteHistory(localpart: Localpart): Promise<boolean>;
+  /** Deletes every backup version, the current one included, then the archive. True once done, or for a closed account. */
+  deleteAllBackups(localpart: Localpart): Promise<boolean>;
+  /**
+   * The member's devices other than the API's own short sign-in, by display name and last use (never the address), and
+   * how many rooms they are in, for their data export; null when the homeserver did not answer.
+   */
+  held(localpart: Localpart): Promise<{
+    readonly devices: readonly { readonly name: string | null; readonly lastSeenAt: Date | null }[];
+    readonly joinedRooms: number;
+  } | null>;
   /**
    * Lets the member's next invite to `friend`, in the next ten minutes, join them at once (the module's friend grant).
    */

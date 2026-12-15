@@ -13,5 +13,9 @@
     "repomix": "1.19.0",
     "shadcn-svelte": "1.8.1",
     "vercel": "66.5.0"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2",
+    "tar": "7.5.24"
   }
 }

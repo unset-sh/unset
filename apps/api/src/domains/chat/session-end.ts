@@ -64,6 +64,7 @@ type Ending = {
   viewer(headers: Headers): Promise<{ readonly sessionId: string } | null>;
   signOut(headers: Headers): Promise<"ok" | "no_session" | "failed">;
   end(headers: Headers, id: string): Promise<"ok" | "no_session" | "sign_in_again" | "current" | "not_found">;
+  endOthers(headers: Headers): Promise<{ readonly ended: readonly string[] } | "no_session">;
 };
 
 /**
@@ -72,7 +73,7 @@ type Ending = {
 export function endingChatDevices(
   sessions: Ending,
   ends: ReturnType<typeof createSessionEnds>,
-): Pick<Ending, "signOut" | "end"> {
+): Pick<Ending, "signOut" | "end" | "endOthers"> {
   return {
     async signOut(headers) {
       const viewer = await sessions.viewer(headers);
@@ -83,6 +84,11 @@ export function endingChatDevices(
     async end(headers, id) {
       const outcome = await sessions.end(headers, id);
       if (outcome === "ok") await ends.now(id);
+      return outcome;
+    },
+    async endOthers(headers) {
+      const outcome = await sessions.endOthers(headers);
+      if (outcome !== "no_session") for (const id of outcome.ended) await ends.now(id);
       return outcome;
     },
   };

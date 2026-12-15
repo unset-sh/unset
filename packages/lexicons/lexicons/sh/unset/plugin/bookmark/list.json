@@ -1,0 +1,39 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.plugin.bookmark.list",
+  "description": "A Core operation for plugins: list the member's bookmarks that this plugin saved, newest first. Bookmarks the member or another plugin saved are never listed.",
+  "defs": {
+    "main": {
+      "type": "query",
+      "parameters": {
+        "type": "params",
+        "properties": {
+          "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 },
+          "cursor": { "type": "string", "maxLength": 8, "description": "From the previous page's answer." }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["bookmarks"],
+          "properties": {
+            "bookmarks": { "type": "array", "maxLength": 100, "items": { "type": "ref", "ref": "#view" } },
+            "cursor": { "type": "string", "maxLength": 8, "description": "Left out on the last page." }
+          }
+        }
+      }
+    },
+    "view": {
+      "type": "object",
+      "description": "One bookmark: exactly one of `subject` or `href`.",
+      "required": ["key", "createdAt"],
+      "properties": {
+        "key": { "type": "string", "maxLength": 32 },
+        "subject": { "type": "string", "format": "at-uri", "maxLength": 2048 },
+        "href": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "datetime" }
+      }
+    }
+  }
+}

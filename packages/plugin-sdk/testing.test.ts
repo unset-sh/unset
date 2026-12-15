@@ -42,3 +42,29 @@ test("fills in options the member never set", async () => {
   const { call } = fakeCore({ manifest });
   expect(await call("sh.unset.plugin.settings.read", {})).toEqual({ ok: true, value: { values: { tone: "calm" } } });
 });
+
+test("keeps the plugin's bookmarks: one per record or place, newest first, removed by key", async () => {
+  const marking = parseManifest({
+    ...(manifest as object),
+    operations: ["sh.unset.plugin.bookmark.add", "sh.unset.plugin.bookmark.list", "sh.unset.plugin.bookmark.remove"],
+  });
+  if ("refused" in marking) throw new Error(marking.why);
+  const { call } = fakeCore({ manifest: marking });
+  const post = "at://did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/app.bsky.feed.post/3l";
+  const first = await call("sh.unset.plugin.bookmark.add", { subject: post });
+  expect(await call("sh.unset.plugin.bookmark.add", { subject: post })).toEqual(first);
+  const place = await call("sh.unset.plugin.bookmark.add", { href: "list?id=7" });
+  if (!first.ok || !place.ok) throw new Error("not saved");
+  const key = (first.value as { key: string }).key;
+  expect(key).toMatch(/^[a-z2-7]{32}$/);
+  const listed = await call("sh.unset.plugin.bookmark.list", {});
+  expect(listed.ok && (listed.value as { bookmarks: { href?: string }[] }).bookmarks.map((b) => b.href)).toEqual([
+    "list?id=7",
+    undefined,
+  ]);
+  expect(await call("sh.unset.plugin.bookmark.remove", { key })).toEqual({ ok: true, value: undefined });
+  expect(await call("sh.unset.plugin.bookmark.remove", { key })).toEqual({ ok: false, error: "not_found" });
+  expect(await call("sh.unset.plugin.bookmark.add", { href: "a b" })).toEqual({ ok: false, error: "invalid" });
+  for (let i = 3; i < LIMITS.bookmarksPerHour; i++) await call("sh.unset.plugin.bookmark.add", { subject: post });
+  expect(await call("sh.unset.plugin.bookmark.add", { subject: post })).toEqual({ ok: false, error: "rate_limited" });
+});

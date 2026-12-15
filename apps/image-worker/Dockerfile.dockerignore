@@ -9,6 +9,7 @@
 !apps/chat-door/package.json
 !apps/image-worker/package.json
 !apps/indexer/package.json
+!apps/personas/package.json
 !apps/plugin-hello/package.json
 !apps/plugin-runner/package.json
 !apps/web/package.json
@@ -18,7 +19,7 @@
 !packages/card-grid/package.json
 !packages/chat-envelope/package.json
 !packages/db/package.json
-!packages/lex/package.json
+!packages/lexicons/package.json
 !packages/picture-metadata/package.json
 !packages/plugin-contract/package.json
 !packages/plugin-sdk/package.json

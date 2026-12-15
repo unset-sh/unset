@@ -1,0 +1,118 @@
+// A picture on a community tab, for the image route: the group's sh.unset.embed.image record in the tab's space, read
+// from the host's space index (org.atgrp.internal.listSpaceRecords, by its URI), then the file it names through
+// org.atgrp.internal.getSpaceBlob, which the host serves only to a caller the space's policy lets read. Public is
+// publicRead, so unset reads it as itself; Members is read with service auth the viewer's PDS signs, so the host alone
+// decides who sees it. Only the very WebP the record names is answered, without its metadata, as public-image.ts does.
+import { blobCid } from "@unset-sh/lexicons";
+import { stripMetadata } from "@unset-sh/picture-metadata";
+import type { Did } from "../../../domains/identity/index.ts";
+import { isRecordFile, parseImageRecord } from "../../../domains/image/image.ts";
+import { IMAGE_COLLECTION } from "../../../domains/profile/page-commit.ts";
+import type { CommunityTab, MemberResult } from "../../../modules/communities/contracts.ts";
+import type { LibraryImagesPort } from "../../../modules/images/contracts.ts";
+import type { Fetch } from "../../egress/index.ts";
+import type { PdsCall } from "../pds/repo-record.ts";
+import { boundAtprotoFetch } from "../bounded-fetch.ts";
+import type { ServiceIdentity } from "../service-identity.ts";
+import { memberServiceAuth } from "./membership.ts";
+import { GET_SPACE_BLOB, LIST_RECORDS, tabSpace } from "./tabs.ts";
+
+const CALL_TIMEOUT_MS = 10_000;
+const AUTH_TTL_S = 60;
+
+type Read = Awaited<ReturnType<LibraryImagesPort["read"]>>;
+
+export type TabImagesOptions = {
+  /** The host's public URL. */
+  readonly url: URL;
+  /** Its service DID. */
+  readonly did: string;
+  readonly identity: ServiceIdentity;
+  readonly pdsCall: PdsCall;
+  /** The egress guard's libraryFetch, for the record. */
+  readonly fetch: Fetch;
+  /** The guarded fetch for the file, capped at the lexicon's largest file. */
+  readonly fileFetch: Fetch;
+};
+
+/** The file of `group`'s image record `rkey` at version `cid` on its Public tab, or on Members for a `viewer` the host lets in. */
+export type TabImages = (group: Did, rkey: string, cid: string, viewer: Did | undefined) => Promise<Read>;
+
+export function createTabImages(options: TabImagesOptions): TabImages {
+  const hostFetch = boundAtprotoFetch(options.fetch);
+
+  type Bearer = (lxm: string) => Promise<MemberResult<string>>;
+  const asUnset: Bearer = async (lxm) => {
+    try {
+      return { ok: true, value: await options.identity.signServiceJwt({ aud: options.did, lxm, ttlS: AUTH_TTL_S }) };
+    } catch {
+      return { ok: false, failure: "failed" };
+    }
+  };
+
+  const call = (send: Fetch, lxm: string, query: Record<string, string>, token: string) =>
+    send(new URL(`/xrpc/${lxm}?${new URLSearchParams(query)}`, options.url), {
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+    });
+
+  /** The picture from one tab; `absent` when the tab has no such version or does not let this caller read it. */
+  const fromTab = async (
+    group: Did,
+    tab: CommunityTab["tab"],
+    rkey: string,
+    cid: string,
+    bearer: Bearer,
+  ): Promise<Read | "absent"> => {
+    const space = tabSpace(group, tab);
+    const uri = `${space}/${group}/${IMAGE_COLLECTION}/${rkey}`;
+    const listAuth = await bearer(LIST_RECORDS);
+    if (!listAuth.ok) return refused(listAuth.failure);
+    const listed = await call(hostFetch, LIST_RECORDS, { group, space, uri }, listAuth.value);
+    if (listed.status >= 500) return { ok: false, reason: "unavailable" };
+    if (!listed.ok) return "absent";
+    const { records } = (await listed.json().catch(() => ({}))) as { records?: unknown };
+    const record = (Array.isArray(records) ? records : []).find((entry: unknown) => {
+      const found = (entry ?? {}) as Record<string, unknown>;
+      return found.uri === uri && found.repo === group && found.cid === cid;
+    }) as { value?: unknown } | undefined;
+    if (record === undefined) return "absent";
+    const parsed = parseImageRecord(record.value);
+    if (!parsed.ok) return "absent";
+    const blobAuth = await bearer(GET_SPACE_BLOB);
+    if (!blobAuth.ok) return refused(blobAuth.failure);
+    const file = await call(
+      options.fileFetch,
+      GET_SPACE_BLOB,
+      { group, space, repo: group, cid: blobCid(parsed.record.image) },
+      blobAuth.value,
+    );
+    if (file.status >= 500) return { ok: false, reason: "unavailable" };
+    if (!file.ok) return "absent";
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const stripped = (await isRecordFile(parsed.record, bytes)) ? stripMetadata(bytes) : undefined;
+    return stripped?.ok
+      ? { ok: true, bytes: stripped.bytes, pixels: parsed.record.aspectRatio }
+      : { ok: false, reason: "failed" };
+  };
+
+  return async (group, rkey, cid, viewer) => {
+    try {
+      const shown = await fromTab(group, "public", rkey, cid, asUnset);
+      if (shown !== "absent") return shown;
+      if (viewer === undefined) return { ok: false, reason: "not_found" };
+      const members = await fromTab(group, "members", rkey, cid, (lxm) =>
+        memberServiceAuth(options.pdsCall, options.did, viewer, lxm),
+      );
+      return members === "absent" ? { ok: false, reason: "not_found" } : members;
+    } catch {
+      return { ok: false, reason: "unavailable" };
+    }
+  };
+}
+
+/** A viewer whose PDS would not sign for them sees no Members picture; only an unreachable one is a passing failure. */
+function refused(failure: Extract<MemberResult<never>, { ok: false }>["failure"]): Read | "absent" {
+  if (failure === "host_unreachable") return { ok: false, reason: "unavailable" };
+  return failure === "failed" ? { ok: false, reason: "failed" } : "absent";
+}

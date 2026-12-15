@@ -142,6 +142,24 @@ export function createChatServer(options: {
   // `/logout` deletes the device it is called with, every token on it included; 401 means the token is already gone.
   const logOut = async (token: string) => [200, 401].includes((await call("/logout", {}, token)).status);
 
+  /** Deletes the member's key backup versions below the current one (`older`) or through it (`all`), then empties the archive. */
+  const deleteBackups = (localpart: Localpart, which: "older" | "all") =>
+    signedIn(localpart, serverDevice(), async (token) => {
+      const userId = (await call("/account/whoami", undefined, token)).body.user_id;
+      if (typeof userId !== "string") return false;
+      const current = await call("/room_keys/version", undefined, token);
+      if (current.status !== 200 && current.status !== 404) return false;
+      const version = current.status === 200 ? Number(current.body.version) : 0;
+      if (!Number.isSafeInteger(version)) return false;
+      const last = which === "all" ? version : version - 1;
+      for (let number = 1; number <= last; number++) {
+        const gone = await call(`/room_keys/version/${number}`, undefined, token, "DELETE");
+        if (gone.status !== 200 && gone.status !== 404) return false;
+      }
+      const path = `/user/${encodeURIComponent(userId)}/account_data/${ARCHIVE_TYPE}`;
+      return (await call(path, { vaults: [] }, token, "PUT")).status === 200;
+    });
+
   return {
     // The first sign-in makes the user (ticket_login.py); logging it out deletes its device, so none is left behind.
     create: (localpart) => signedIn(localpart, serverDevice()),
@@ -206,21 +224,34 @@ export function createChatServer(options: {
     },
     // Every version below the current one, by number (Synapse numbers a member's versions 1, 2, ...): the archive any
     // chat token could once rewrite names nothing here. The archive is emptied last, so a failure leaves it for a retry.
-    deleteHistory: (localpart) =>
-      signedIn(localpart, serverDevice(), async (token) => {
-        const userId = (await call("/account/whoami", undefined, token)).body.user_id;
-        if (typeof userId !== "string") return false;
-        const current = await call("/room_keys/version", undefined, token);
-        if (current.status !== 200 && current.status !== 404) return false;
-        const below = current.status === 200 ? Number(current.body.version) : 0;
-        if (!Number.isSafeInteger(below)) return false;
-        for (let version = 1; version < below; version++) {
-          const gone = await call(`/room_keys/version/${version}`, undefined, token, "DELETE");
-          if (gone.status !== 200 && gone.status !== 404) return false;
+    deleteHistory: (localpart) => deleteBackups(localpart, "older"),
+    deleteAllBackups: (localpart) => deleteBackups(localpart, "all"),
+    async held(localpart) {
+      const own = serverDevice();
+      let found: Awaited<ReturnType<ChatServer["held"]>> = null;
+      const signedOut = await signedIn(localpart, own, async (token) => {
+        const [listed, rooms] = await Promise.all([
+          call("/devices", undefined, token),
+          call("/joined_rooms", undefined, token),
+        ]);
+        const devices = listed.body.devices;
+        const joined = rooms.body.joined_rooms;
+        if (listed.status !== 200 || rooms.status !== 200 || !Array.isArray(devices) || !Array.isArray(joined)) {
+          return false;
         }
-        const path = `/user/${encodeURIComponent(userId)}/account_data/${ARCHIVE_TYPE}`;
-        return (await call(path, { vaults: [] }, token, "PUT")).status === 200;
-      }),
+        found = {
+          devices: (devices as { device_id?: unknown; display_name?: unknown; last_seen_ts?: unknown }[])
+            .filter((device) => device.device_id !== own)
+            .map((device) => ({
+              name: typeof device.display_name === "string" ? device.display_name : null,
+              lastSeenAt: typeof device.last_seen_ts === "number" ? new Date(device.last_seen_ts) : null,
+            })),
+          joinedRooms: joined.length,
+        };
+        return true;
+      });
+      return signedOut ? found : null;
+    },
     // No sign-in: the erase key's media ticket names the member, so this works for a deactivated account too.
     async listMedia(localpart, media) {
       if (options.signErase === undefined) return null;

@@ -40,7 +40,7 @@ export function commandsFor(signedIn: boolean): readonly Command[] {
   const home: GoTo = {
     id: "home",
     group: "goto",
-    label: "Home",
+    label: "Dashboard",
     icon: "tabler:layout-dashboard",
     route: "/(app)/home",
   };
@@ -119,7 +119,7 @@ export function parseSearch(search: string): { group: Command["group"] | "help" 
 export const WEB_VALUE = "web:";
 /** The value prefix of a person the live search found; its name and handle are the keywords, so it ranks as a match. */
 export const PERSON_VALUE = `${WEB_VALUE}person:`;
-/** Live people suggestions wait for this many characters and for typing to pause. They come from Unset's own index; the web is searched only when the member picks "Search the web for …". */
+/** Live people suggestions wait for this many characters and for typing to pause. They come from unset's own index; the web is searched only when the member picks "Search the web for …". */
 export const PEOPLE_MIN_CHARS = 3;
 export const PEOPLE_PAUSE_MS = 400;
 

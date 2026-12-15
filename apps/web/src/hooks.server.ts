@@ -106,18 +106,20 @@ const gate: Handle = async ({ event, resolve }) => {
   const signInClient = config.TRUSTED_PROXY_MODE === "socket" && (name === "login" || policy.writeLimit === "login");
   const client = signInClient ? loginClientFrom(event.request.headers.get("cookie")) : undefined;
   if (signInClient && name === "login" && client === null) return plain(403, "login.attempt_missing");
+  const ip = policy.probe ? null : clientIpOf(event.request.headers, event.getClientAddress());
+  event.locals.clientIp = config.TRUSTED_PROXY_MODE === "header" ? ip : null;
   const byIp = policy.probe
     ? undefined
     : await timed("limit-route", () =>
         limited(name, {
-          ip: clientIpOf(event.request.headers, event.getClientAddress()),
+          ip,
           ...(client !== undefined && name === "login" ? { client } : {}),
         }),
       );
   if (byIp) return byIp;
   if (client === null && event.request.method === "GET" && policy.writeLimit === "login") {
     // Each key is a fresh sign-in bucket, so handing them out has a limit of its own.
-    const minting = await limited("loginKey", { ip: clientIpOf(event.request.headers, event.getClientAddress()) });
+    const minting = await limited("loginKey", { ip });
     if (minting) return minting;
     putCookie(event.cookies, "attempt", mintLoginAttempt(attemptKey()));
   }
@@ -180,7 +182,7 @@ async function sessionProblem(
     }
     return undefined;
   }
-  if (termsGate(policy.session, member.legal, AGREED_VERSIONS) === "terms") redirect(303, TERMS_PATH);
+  if (termsGate(policy, member.legal, AGREED_VERSIONS) === "terms") redirect(303, TERMS_PATH);
   if (emailGate(policy.session, member.email) === "verify") redirect(303, VERIFY_EMAIL_PATH);
   event.locals.member = member;
   return timed("limit-member", () => limited(limitOf(event, policy), { did: member.did }));
@@ -255,7 +257,7 @@ export const handle: Handle = async (input) => {
   note.searchVisible = searchable;
   if (refused !== undefined && wantsPage(event.request, event.isDataRequest)) {
     const styled = group === "app" || group === "public";
-    response = refusalPage(refused, response.status, response.headers, styled ? stylesheet() : undefined);
+    response = refusalPage(refused, response.status, response.headers, note.reqId, styled ? stylesheet() : undefined);
     // The app group's fallback CSP (default-src 'none') would block the stylesheet, so use the public policy.
     if (styled) return withGroupHeaders(response, group, personal, event.isDataRequest, "public");
   } else if (refused !== undefined && event.request.headers.has("x-sveltekit-action")) {
@@ -331,9 +333,10 @@ const kitPolicy = (kit: string): string =>
  * message as given). SvelteKit's own errors are not logged; anything else is logged by code and class only.
  */
 export const handleError: HandleServerError = (caught) => {
+  const reqId = caught.event.locals.reqId;
   if (caught.kind === "framework" || caught.kind === "validation")
-    return { message: messageOf(caught.error.status === 404 ? "http.not_found" : "http.bad_request") };
-  if (caught.kind === "app") return { ...caught.error, message: messageForString(caught.error.message) };
+    return { message: messageOf(caught.error.status === 404 ? "http.not_found" : "http.bad_request"), reqId };
+  if (caught.kind === "app") return { ...caught.error, message: messageForString(caught.error.message), reqId };
   services().log.logError(caught.error);
-  return { message: messageOf("internal.error"), reqId: caught.event.locals.reqId };
+  return { message: messageOf("internal.error"), reqId };
 };

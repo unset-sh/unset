@@ -177,7 +177,7 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report, trust }:
             "The member's chat localpart when their chat account is ready, whatever their page privacy and whether " +
             "they blocked the caller: a request still needs their acceptance, and one from a blocked caller never " +
             "reaches them. A DID that is not a member and a member without a ready chat account answer the same " +
-            "`not_found`.",
+            "`not_found`. Who is a member with chat is visible to any signed-in caller by design.",
           tags: ["chat"],
         },
       },
@@ -253,7 +253,9 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report, trust }:
             "The answer is the member's " +
             "profile display name, else their handle, with the handle when it verifies and whether the account is " +
             "official, when their chat account is ready; an unknown localpart and a " +
-            "member with no name are the same `not_found`.",
+            "member with no name are the same `not_found`. `keyResetAt`: the member reset their chat key in the " +
+            "last 30 days, having lost their passkey and recovery key (`forceReset`), so the page tells the viewer " +
+            "it may not be them.",
           tags: ["chat"],
         },
       },
@@ -264,7 +266,12 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report, trust }:
         const owner = await chat.owner(ask.localpart);
         const name = owner === null ? null : await chat.name(owner);
         if (owner === null || name === null) return status(404, problem(404, "not_found"));
-        return (await trust.newcomer(owner)) ? { ...name, newMember: true as const } : name;
+        const [newcomer, reset] = await Promise.all([trust.newcomer(owner), chat.keyReset(owner)]);
+        return {
+          ...name,
+          ...(newcomer ? { newMember: true as const } : {}),
+          ...(reset === null ? {} : { keyResetAt: reset.toISOString() }),
+        };
       },
     )
     .post(
@@ -384,7 +391,7 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report, trust }:
         const verified = await chat.doorVerifyPasskey(body.envelope, body.assertion);
         if (verified === "unavailable") return status(503, problem(503, "chat_unavailable"));
         if (verified === null) return status(401, problem(401, "passkey_refused"));
-        return { credentialId: verified };
+        return { credentialId: verified.credentialId };
       },
     )
     .post(
@@ -467,7 +474,7 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report, trust }:
         if (report === undefined) return status(503, problem(503, "reports_unavailable"));
         if (body.message === undefined && body.earlier.length > 0) return status(400, problem(400, "invalid_request"));
         const comment = chatReportComment(body.reason, body.message, body.earlier);
-        const sent = await report(found.viewer, found.partner, body.reason, comment);
+        const sent = await report(found.viewer, { kind: "account", did: found.partner }, body.reason, comment);
         return sent.ok ? status(201, { reported: true as const }) : refusal(status, sent.failure);
       },
     )
@@ -656,7 +663,8 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report, trust }:
           summary: "Deletes the chat history the caller's key resets kept",
           description:
             "Every key backup version a chat reset archived, and the archive with its old vaults, are deleted on the " +
-            "homeserver, and the encrypted key copy in the caller's own atproto space goes too; the current backup stays. Every file the caller sent goes from the homeserver and the media bucket too. Messages only those held can no longer be read by anyone, an old " +
+            "homeserver, and the encrypted key copy in the caller's own atproto space goes too, as do the passkeys a reset " +
+            "retired at the chat door, whose wrapped old keys opened them; the current backup stays. Every file the caller sent goes from the homeserver and the media bucket too. Messages only those held can no longer be read by anyone, an old " +
             "recovery key included. The session must have asserted an unset.sh passkey in the last five minutes " +
             "(`POST /me/passkey-assertions`), and no other confirmation method counts: else `passkey_required`, " +
             "or `passkey_missing` with none. No chat account is `not_found`. It writes a `chat_history_deleted` " +

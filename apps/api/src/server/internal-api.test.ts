@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { EmailCheck } from "../domains/identity/email.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
 import { DEFAULT_STYLE } from "../domains/profile/style.ts";
+import { createCommunityNotices } from "../domains/communities/notices.ts";
 import { type NotificationId, PAGE_LIMIT } from "../domains/notifications/notifications.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { WEBAUTHN_JSON_BYTES } from "../modules/passkey/model.ts";
@@ -11,6 +12,7 @@ import { internalApi } from "./internal-api.ts";
 import { MAX_REQUEST_BODY_BYTES, createServer } from "./serve.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps.ts";
 import type { OAuthClientMetadata } from "../modules/session/contracts.ts";
+import type { PasskeysPort } from "../modules/passkey/contracts.ts";
 
 /** A browser nonce: 32 bytes, base64url. */
 const NONCE = `${"A".repeat(42)}Q`;
@@ -122,6 +124,32 @@ describe("OAuth client discovery", () => {
       reason: "response",
     });
     expect(lines.join("")).not.toContain(marker);
+  });
+
+  test("an error no handler catches is logged by kind and request id, and answers 500 failed", async () => {
+    const lines: string[] = [];
+    const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: (l) => lines.push(l) });
+    const reqId = "0f8e2b9c-4d1a-4e6f-9a3b-7c5d1e2f3a4b";
+    const leaked = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const response = await createServer(
+      testDeps({
+        oauthClientMetadata: () => {
+          throw new RangeError(leaked);
+        },
+      }),
+      log,
+    ).handle(new Request("http://backend/auth/oauth-client-metadata", { headers: { "x-request-id": reqId } }));
+    expect(response.status).toBe(500);
+    expect(await problemOf(response)).toEqual({
+      type: "about:blank",
+      title: "Internal Server Error",
+      status: 500,
+      code: "failed",
+    });
+    const errors = lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((l) => l.level === "error");
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ event: "error", kind: "RangeError", reqId });
+    expect(lines.join("")).not.toContain(leaked);
   });
 
   test("private_jwk_fields_cannot_cross_the_response_contract", async () => {
@@ -749,6 +777,65 @@ describe("a community as anyone sees it", () => {
   });
 });
 
+describe("communities anyone can find", () => {
+  const list = (app: ReturnType<typeof internalApi>) => app.handle(new Request("http://backend/communities"));
+  const group = (n: number) => parseDid(`did:plc:${"wxyz"[n - 1]?.repeat(24) ?? ""}`) as Did;
+  const open = (did: Did, name: string) =>
+    ({ ok: true, community: { did, handle: `${name}.c.unset.test`, about: { displayName: name } } }) as const;
+
+  test("anyone may ask, and gets the newest communities whose about is public, nothing else", async () => {
+    const app = internalApi(
+      testDeps({
+        listedCommunities: async () => [group(1), group(2), group(3), group(4)],
+        communities: async (actor) => {
+          if (actor === group(1)) return open(group(1), "riders");
+          if (actor === group(2)) return { ok: true, community: { did: group(2), handle: "quiet.c.unset.test" } };
+          if (actor === group(3)) return { ok: false, reason: "not_found" };
+          return open(group(4), "bakers");
+        },
+      }),
+    );
+    const response = await list(app);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      data: [
+        { did: group(1), handle: "riders.c.unset.test", displayName: "riders" },
+        { did: group(4), handle: "bakers.c.unset.test", displayName: "bakers" },
+      ],
+    });
+  });
+
+  test("a host that answers none, a list that cannot be read and no host at all each say so", async () => {
+    for (const [deps, status, code] of [
+      [
+        { listedCommunities: async () => [group(1)], communities: async () => ({ ok: false, reason: "unavailable" }) },
+        503,
+        "host_unreachable",
+      ],
+      [
+        {
+          listedCommunities: () => Promise.reject(new Error("down")),
+          communities: async () => open(group(1), "riders"),
+        },
+        500,
+        "failed",
+      ],
+      [{ listedCommunities: async () => [group(1)], communities: undefined }, 503, "communities_unavailable"],
+    ] as const) {
+      const response = await list(internalApi(testDeps(deps as never)));
+      expect(response.status).toBe(status);
+      expect(((await problemOf(response)) as { code: string }).code).toBe(code);
+    }
+  });
+
+  test("no community yet is an empty list", async () => {
+    const app = internalApi(
+      testDeps({ listedCommunities: async () => [], communities: async () => open(group(1), "x") }),
+    );
+    expect(await (await list(app)).json()).toEqual({ data: [] });
+  });
+});
+
 const unusedWrite = async (): Promise<never> => {
   throw new Error("the join form was written");
 };
@@ -820,6 +907,8 @@ describe("a member and their communities", () => {
       ["DELETE", `/communities/riders.c.unset.test/requests/${ME}`],
       ["GET", "/communities/riders.c.unset.test/tabs/members"],
       ["GET", "/communities/riders.c.unset.test/tabs/public/documents"],
+      ["DELETE", "/communities/riders.c.unset.test/avatar"],
+      ["GET", "/communities/riders.c.unset.test/tabs/public/pictures"],
     ] as const)
       expect((await call(app, method, path)).status).toBe(401);
     const settings = await app.handle(
@@ -1101,6 +1190,199 @@ describe("a member and their communities", () => {
     expect(answered).toHaveLength(3);
   });
 
+  test("a request waiting reaches the admin's inbox once, and letting someone in reaches theirs", async () => {
+    const ADMIN = parseDid("did:plc:dddddddddddddddddddddddd") as Did;
+    const inbox: [Did, string, string | undefined][] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          standing: async () => ({ ok: true, value: { status: "none", joinPolicy: "approval", admits: false } }),
+          join: async () => ({ ok: true, value: "pending" }),
+          answer: async () => ({ ok: true, value: null }),
+        }),
+        joinForms: { read: async () => ({ ok: true, value: { rules: [], questions: [] } }), write: unusedWrite },
+        notices: createCommunityNotices({
+          holders: async () => [ADMIN],
+          admits: async (member) => member === ADMIN,
+          tell: async (to, reason, _group, topic) => {
+            inbox.push([to, reason, topic]);
+          },
+          forget: async () => undefined,
+        }),
+      }),
+    );
+    expect((await call(app, "PUT", "/me/communities/riders.c.unset.test")).status).toBe(200);
+    await Bun.sleep(0);
+    expect(inbox).toEqual([[ADMIN, "community_join_request", "riders.c.unset.test"]]);
+    expect((await call(app, "PUT", `/communities/riders.c.unset.test/members/${OTHER}`)).status).toBe(204);
+    await Bun.sleep(0);
+    expect(inbox).toEqual([
+      [ADMIN, "community_join_request", "riders.c.unset.test"],
+      [OTHER, "community_accepted", "riders.c.unset.test"],
+    ]);
+  });
+
+  test("leaving forgets the caller's notification choices for that community", async () => {
+    const forgot: [Did, Did][] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({ leave: async () => ({ ok: true, value: null }) }),
+        notices: createCommunityNotices({
+          holders: async () => [],
+          admits: async () => false,
+          tell: async () => undefined,
+          forget: async (member, group) => {
+            forgot.push([member, group]);
+          },
+        }),
+      }),
+    );
+    expect((await call(app, "DELETE", "/me/communities/riders.c.unset.test")).status).toBe(204);
+    await Bun.sleep(0);
+    expect(forgot).toEqual([[ME, GROUP]]);
+  });
+
+  test("activity lists joins to members, adds waiting requests for admins, and is forbidden to others", async () => {
+    let admits = true;
+    let member = true;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          joined: async () =>
+            member
+              ? { ok: true, value: [{ did: ME, createdAt: "2026-12-01T00:00:00.000Z" }] }
+              : { ok: false, failure: "forbidden" },
+          members: async () => ({ ok: true, value: [{ did: ME, handle: "me.unset.test", roles: ["member"] }] }),
+          standing: async () => ({
+            ok: true,
+            value: admits
+              ? {
+                  status: "member",
+                  admits: true,
+                  requests: [{ did: OTHER, createdAt: "2026-12-02T00:00:00.000Z", message: "Hello" }],
+                }
+              : { status: "member", admits: false },
+          }),
+        }),
+      }),
+    );
+    const read = async () => call(app, "GET", "/communities/riders.c.unset.test/activity");
+    expect(await (await read()).json()).toEqual({
+      data: [
+        { kind: "asked", did: OTHER, at: "2026-12-02T00:00:00.000Z", message: "Hello" },
+        { kind: "joined", did: ME, handle: "me.unset.test", at: "2026-12-01T00:00:00.000Z" },
+      ],
+    });
+    admits = false;
+    expect(await (await read()).json()).toEqual({
+      data: [{ kind: "joined", did: ME, handle: "me.unset.test", at: "2026-12-01T00:00:00.000Z" }],
+    });
+    member = false;
+    expect((await read()).status).toBe(403);
+  });
+
+  test("activity says the host is unreachable rather than showing nothing", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          joined: async () => ({ ok: false, failure: "host_unreachable" }),
+          members: async () => ({ ok: false, failure: "host_unreachable" }),
+          standing: async () => ({ ok: false, failure: "host_unreachable" }),
+        }),
+      }),
+    );
+    expect((await call(app, "GET", "/communities/riders.c.unset.test/activity")).status).toBe(503);
+  });
+
+  test("activity orders joins and requests by when they happened, whatever form the host wrote the time in", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          joined: async () => ({ ok: true, value: [{ did: ME, createdAt: "2026-12-01T10:00:00.000Z" }] }),
+          members: async () => ({ ok: true, value: [] }),
+          standing: async () => ({
+            ok: true,
+            value: {
+              status: "member",
+              admits: true,
+              requests: [
+                { did: OTHER, createdAt: "2026-12-01T09:00:00Z" },
+                { did: OTHER, createdAt: "not a time" },
+              ],
+            },
+          }),
+        }),
+      }),
+    );
+    const body = (await (await call(app, "GET", "/communities/riders.c.unset.test/activity")).json()) as {
+      data: unknown[];
+    };
+    expect(body.data).toEqual([
+      { kind: "joined", did: ME, at: "2026-12-01T10:00:00.000Z" },
+      { kind: "asked", did: OTHER, at: "2026-12-01T09:00:00.000Z" },
+    ]);
+  });
+
+  test("an admin's picture draft becomes the community's avatar; an old draft or a forbidden admin is refused", async () => {
+    const DRAFT_ID = "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f";
+    const WEBP = new Uint8Array([1, 2, 3]);
+    const set: [Did, Did, Uint8Array | null][] = [];
+    let answer: { ok: true; value: null } | { ok: false; failure: "forbidden" } | { ok: false; code: "image_limit" } = {
+      ok: true,
+      value: null,
+    };
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        images: {
+          draft: async (did, id) => (did === ME && id === DRAFT_ID ? { webp: WEBP, width: 1, height: 1 } : undefined),
+        },
+        membership: membership({
+          setAvatar: async (member, group, webp) => {
+            set.push([member, group, webp]);
+            return answer;
+          },
+        }),
+      }),
+    );
+    const put = (draft: string) =>
+      app.handle(
+        new Request("http://backend/communities/riders.c.unset.test/avatar", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ draft }),
+        }),
+      );
+    expect((await put(DRAFT_ID)).status).toBe(204);
+    const gone = await put("0f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f");
+    expect([gone.status, ((await gone.json()) as { code: string }).code]).toEqual([404, "image_draft_missing"]);
+    answer = { ok: false, code: "image_limit" };
+    expect((await put(DRAFT_ID)).status).toBe(429);
+    answer = { ok: false, failure: "forbidden" };
+    expect((await put(DRAFT_ID)).status).toBe(403);
+    const removed = await app.handle(
+      new Request("http://backend/communities/riders.c.unset.test/avatar", { method: "DELETE" }),
+    );
+    expect(removed.status).toBe(403);
+    expect(set).toEqual([
+      [ME, GROUP, WEBP],
+      [ME, GROUP, WEBP],
+      [ME, GROUP, WEBP],
+      [ME, GROUP, null],
+    ]);
+  });
+
   test("an admin changes how people join, as the group; one the host lets write nothing there is forbidden", async () => {
     const changed: [Did, Did, string][] = [];
     let allowed = true;
@@ -1255,6 +1537,113 @@ describe("a member and their communities", () => {
       [ME, GROUP, "members"],
       [ME, GROUP, "members"],
     ]);
+  });
+
+  test("a picture on a tab is the admin's own draft, uploaded as the group, and the host's limit is said", async () => {
+    const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
+    const BLOB_CID = "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku";
+    const FILE = { $type: "blob", ref: { $link: BLOB_CID }, mimeType: "image/webp", size: 3 } as const;
+    const draftsAsked: unknown[] = [];
+    const written: { collection: string; record: unknown }[][] = [];
+    let upload: CardRepo["uploadPicture"] = async () => ({ ok: true, file: FILE });
+    const repo: CardRepo = {
+      latestCommit: async () => ({ ok: true, cid: "space" }),
+      loadPage: async () => ({ ok: true, value: null }),
+      loadCard: async () => ({ ok: false, failure: "not_found" }),
+      listRecords: async () => ({ ok: true, records: [] }),
+      allocateRkey: () => "3jzfcijpj2z2b",
+      uploadPicture: (...args) => upload(...args),
+      recordCid: async () => CID,
+      applyWrites: async (_did, writes) => {
+        written.push(writes.map((write) => ({ collection: write.collection, record: write.record })));
+        return { ok: true, records: writes.map((write) => ({ rkey: write.rkey, cid: CID })) };
+      },
+    };
+    const base = testDeps();
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        tabStore: async () => ({ ok: true, value: repo }),
+        images: {
+          ...base.images,
+          draft: async (did: Did, id: string) => {
+            draftsAsked.push([did, id]);
+            return id === "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f"
+              ? { webp: new Uint8Array([82, 73, 70]), width: 640, height: 480 }
+              : undefined;
+          },
+        },
+      }),
+    );
+    const save = () =>
+      app.handle(
+        new Request("http://backend/communities/riders.c.unset.test/tabs/public/documents", {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            documents: [
+              {
+                rkey: "",
+                cid: "",
+                content: { kind: "pictures", images: [{ draft: "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f", alt: "Ride" }] },
+              },
+            ],
+          }),
+        }),
+      );
+    const saved = await save();
+    expect(saved.status).toBe(200);
+    expect(((await saved.json()) as { saved: unknown[] }).saved).toHaveLength(1);
+    expect(draftsAsked).toEqual([[ME, "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f"]]);
+    expect(written[0]?.map((write) => write.collection)).toContain("sh.unset.embed.image");
+    upload = async () => ({ ok: false, code: "image_limit" });
+    const limited = (await (await save()).json()) as { refused: unknown[] };
+    expect(limited.refused).toEqual([{ rkey: "", index: 0, code: "image_limit", field: "images/0" }]);
+  });
+
+  test("a tab's pictures are listed for an admin the host lets write there, and refused to anyone else", async () => {
+    const image = (width: number) => ({
+      $type: "sh.unset.embed.image",
+      image: {
+        $type: "blob",
+        ref: { $link: "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku" },
+        mimeType: "image/webp",
+        size: 10,
+      },
+      aspectRatio: { width, height: 3 },
+      createdAt: "2026-12-10T12:00:00.000Z",
+    });
+    const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
+    const listedOf: string[] = [];
+    const repo = {
+      listRecords: async (_did: Did, collection: string) => {
+        listedOf.push(collection);
+        return {
+          ok: true,
+          records: [
+            { rkey: "3jzfcijpj2z2b", cid: CID, value: image(4) },
+            { rkey: "3jzfcijpj2z2a", cid: CID, value: { $type: "sh.unset.embed.image" } },
+          ],
+        } as const;
+      },
+    } as unknown as CardRepo;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        tabStore: async (_member, _group, tab) =>
+          tab === "public" ? { ok: true, value: repo } : { ok: false, failure: "forbidden" },
+      }),
+    );
+    const listed = await call(app, "GET", "/communities/riders.c.unset.test/tabs/public/pictures");
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toEqual({
+      did: GROUP,
+      data: [{ rkey: "3jzfcijpj2z2b", cid: CID, width: 4, height: 3 }],
+    });
+    expect(listedOf).toEqual(["sh.unset.embed.image"]);
+    expect((await call(app, "GET", "/communities/riders.c.unset.test/tabs/members/pictures")).status).toBe(403);
   });
 });
 
@@ -1529,6 +1918,29 @@ describe("who sees the caller's profile", () => {
       ["get", ME],
       ["set", ME, "owner-only"],
     ]);
+  });
+
+  test("a level that left a card where it was answers how many and queues the page for the graph worker", async () => {
+    const queued: Did[] = [];
+    const settled = (unread: boolean) =>
+      internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: allowed,
+          // An unreadable page moves nothing and counts one card left (card-visibility.ts rehomeCards).
+          cards: {
+            loadPage: async () => (unread ? { ok: false, failure: "pds_unreachable" } : { ok: true, value: null }),
+          },
+          pages: { set: async (_did, visibility) => ({ ok: true, visibility }) },
+          pageChanges: { enqueue: async (did) => void queued.push(did) },
+        }),
+      );
+    const left = await patch(settled(true), { visibility: "owner-only" });
+    expect(await left.json()).toEqual({ visibility: "owner-only", unmoved: 1 });
+    expect(queued).toEqual([ME]);
+    const moved = await patch(settled(false), { visibility: "owner-only" });
+    expect(await moved.json()).toEqual({ visibility: "owner-only" });
+    expect(queued).toEqual([ME]);
   });
 
   test("a level the lexicon does not know, or none, never reaches the operation", async () => {
@@ -2518,6 +2930,7 @@ describe("the caller's signed-in browsers", () => {
   const routes = [
     ["GET", "/me/sessions"],
     ["DELETE", "/me/sessions/x"],
+    ["DELETE", "/me/sessions"],
   ] as const;
   const send = (app: ReturnType<typeof internalApi>, [method, path]: (typeof routes)[number]) =>
     app.handle(new Request(`http://backend${path}`, { method }));
@@ -2562,6 +2975,202 @@ describe("the caller's signed-in browsers", () => {
   test("without a session, every route is 401 before the authorizer is asked", async () => {
     const app = internalApi(testDeps({ sessions: { current: async () => null } }));
     for (const route of routes) expect((await send(app, route)).status).toBe(401);
+  });
+
+  test("signing out every other browser needs a fresh confirmation first", async () => {
+    for (const [gate, status, code, ended] of [
+      ["passkey_required", 403, "passkey_required", 0],
+      ["sign_in_again", 403, "sign_in_again", 0],
+      ["no_session", 401, "no_session", 0],
+      [null, 204, undefined, 1],
+    ] as const) {
+      let calls = 0;
+      const app = internalApi(
+        testDeps({
+          sessions: {
+            current: async () => ({ did: ME, expiresAt: new Date() }),
+            endOthers: async () => {
+              calls += 1;
+              return { ended: ["other"] };
+            },
+          },
+          passkeys: { gate: async () => gate },
+          authorizer: { may: async () => "allow" },
+        }),
+      );
+      const response = await send(app, ["DELETE", "/me/sessions"]);
+      expect([response.status, calls]).toEqual([status, ended]);
+      if (code !== undefined) expect(((await problemOf(response)) as { code: string }).code).toBe(code);
+    }
+  });
+});
+
+describe("downloading the caller's data", () => {
+  const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  const app = (passkeys: Partial<Pick<PasskeysPort, "gate" | "takeStepUp">>, gathered: { count: number }) =>
+    internalApi(
+      testDeps({
+        sessions: { current: async () => ({ did: ME, expiresAt: new Date() }) },
+        authorizer: { may: async () => "allow" },
+        passkeys: { gate: async () => null, takeStepUp: async () => null, ...passkeys },
+        exportOf: async () => {
+          gathered.count += 1;
+          return "no_session";
+        },
+      }),
+    );
+  const download = (api: ReturnType<typeof app>) => api.handle(new Request("http://backend/me/export"));
+
+  test("a confirmation comes first, and a refusal gathers nothing", async () => {
+    for (const [gate, status, code] of [
+      ["passkey_required", 403, "passkey_required"],
+      ["sign_in_again", 403, "sign_in_again"],
+      ["no_session", 401, "no_session"],
+    ] as const) {
+      const gathered = { count: 0 };
+      const response = await download(app({ gate: async () => gate }, gathered));
+      expect([response.status, gathered.count]).toEqual([status, 0]);
+      expect(((await problemOf(response)) as { code: string }).code).toBe(code);
+    }
+  });
+
+  test("the confirmation is used up before anything is gathered, and one already used is refused", async () => {
+    const gathered = { count: 0 };
+    let taken = 0;
+    const api = app({ takeStepUp: async () => (++taken === 1 ? null : "passkey_required") }, gathered);
+    expect((await download(api)).status).toBe(401);
+    const again = await download(api);
+    expect([again.status, gathered.count, taken]).toEqual([403, 1, 2]);
+    expect(((await problemOf(again)) as { code: string }).code).toBe("passkey_required");
+  });
+
+  test("a confirmation store that does not answer fails closed and gathers nothing", async () => {
+    for (const passkeys of [
+      {
+        gate: async () => {
+          throw new Error("down");
+        },
+      },
+      {
+        takeStepUp: async () => {
+          throw new Error("down");
+        },
+      },
+    ]) {
+      const gathered = { count: 0 };
+      const response = await download(app(passkeys, gathered));
+      expect([response.status, gathered.count]).toEqual([500, 0]);
+    }
+  });
+});
+
+describe("the caller's agents", () => {
+  const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  const routes = [
+    ["GET", "/me/agents"],
+    ["DELETE", "/me/agents/client-1"],
+  ] as const;
+  const send = (app: ReturnType<typeof internalApi>, [method, path]: (typeof routes)[number]) =>
+    app.handle(new Request(`http://backend${path}`, { method }));
+
+  test("every route asks to manage the caller's own account's security, and a refusal reaches no agent", async () => {
+    for (const [decision, status, code] of [
+      ["deny", 403, "forbidden"],
+      ["unavailable", 503, "authorization_unavailable"],
+    ] as const) {
+      const asked: unknown[] = [];
+      // testDeps' agents.list and agents.disconnect fail the test if called, so reaching one fails here.
+      const app = internalApi(
+        testDeps({
+          sessions: {
+            current: async () => ({ did: ME, expiresAt: new Date() }),
+          },
+          authorizer: {
+            may: async (_principal, action, resource) => {
+              asked.push({ action, resource });
+              return decision;
+            },
+          },
+        }),
+      );
+      for (const route of routes) {
+        const response = await send(app, route);
+        expect({
+          route,
+          status: response.status,
+          code: ((await problemOf(response)) as { code: string }).code,
+        }).toEqual({ route, status, code });
+      }
+      expect(asked).toEqual(
+        routes.map(() => ({
+          action: "manage_security",
+          resource: { kind: "account", id: ME },
+        })),
+      );
+    }
+  });
+
+  test("without a session, every route is 401 before the authorizer is asked", async () => {
+    const asked: unknown[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: { current: async () => null },
+        authorizer: {
+          may: async (...args) => (asked.push(args), "allow" as const),
+        },
+      }),
+    );
+    for (const route of routes) expect((await send(app, route)).status).toBe(401);
+    expect(asked).toEqual([]);
+  });
+
+  test("passes the caller's headers and the client id on, and maps each outcome", async () => {
+    const seen: string[] = [];
+    const base = testDeps({
+      sessions: { current: async () => ({ did: ME, expiresAt: new Date() }) },
+      authorizer: { may: async () => "allow" as const },
+    });
+    const app = (outcome: "ok" | "not_found" | "no_session") =>
+      internalApi({
+        ...base,
+        agents: {
+          ...base.agents,
+          list: async () => ({
+            ok: true,
+            agents: [
+              {
+                clientId: "client-1",
+                name: "Agent",
+                scopes: ["profile.read"],
+                connectedAt: "2026-12-14T00:00:00.000Z",
+              },
+            ],
+          }),
+          disconnect: async (_headers, clientId) => {
+            seen.push(clientId);
+            return outcome;
+          },
+        },
+      });
+    const listed = await send(app("ok"), routes[0]);
+    expect(await listed.json()).toEqual({
+      data: [
+        {
+          clientId: "client-1",
+          name: "Agent",
+          scopes: ["profile.read"],
+          connectedAt: "2026-12-14T00:00:00.000Z",
+        },
+      ],
+    });
+    expect((await send(app("ok"), routes[1])).status).toBe(204);
+    expect((await send(app("not_found"), routes[1])).status).toBe(404);
+    expect((await send(app("no_session"), routes[1])).status).toBe(401);
+    const encoded = await app("ok").handle(
+      new Request("http://backend/me/agents/https%3A%2F%2Fagent.example%2Fc.json", { method: "DELETE" }),
+    );
+    expect(encoded.status).toBe(204);
+    expect(seen).toEqual(["client-1", "client-1", "client-1", "https://agent.example/c.json"]);
   });
 });
 
@@ -2619,7 +3228,7 @@ describe("deleting the caller's account", () => {
         testDeps({
           sessions: signedIn,
           authorizer: { may: async () => "allow" },
-          passkeys: { gate: async () => null },
+          passkeys: { gate: async () => null, takeStepUp: async () => null },
           accounts: {
             delete: async (headers) => {
               seen.push(headers.get("authorization"));
@@ -2651,12 +3260,13 @@ describe("deleting the caller's account", () => {
         testDeps({
           sessions: signedIn,
           authorizer: { may: async () => "allow" },
-          passkeys: { gate: async () => gate },
+          passkeys: { gate: async () => gate, takeStepUp: async () => null },
           clearRecords: async () => {
             cleared += 1;
             return "ok";
           },
           accounts: { delete: async () => "ok" },
+          deletionRequests: { ...testDeps().deletionRequests, check: async () => ({ ok: false, reason: "none" }) },
         }),
       );
       const response = await remove(app, {}, "?records=delete");
@@ -2665,13 +3275,195 @@ describe("deleting the caller's account", () => {
     }
   });
 
+  test("a member who cannot confirm deletes with a request once it has waited, and is told by mail", async () => {
+    for (const [taken, status, code, deletes] of [
+      [{ ok: false, reason: "none" }, 403, "passkey_required", 0],
+      [{ ok: false, reason: "waiting" }, 403, "deletion_waiting", 0],
+      [{ ok: false, reason: "sign_in_again" }, 403, "sign_in_again", 0],
+      [{ ok: false, reason: "no_session" }, 401, "no_session", 0],
+      [{ ok: true, email: "me@example.com" }, 204, undefined, 1],
+      [{ ok: true, email: null }, 204, undefined, 1],
+    ] as const) {
+      let deleted = 0;
+      const told: string[] = [];
+      const app = internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: { may: async () => "allow" },
+          passkeys: { gate: async () => "passkey_required", takeStepUp: async () => "passkey_required" },
+          accounts: {
+            delete: async () => {
+              deleted += 1;
+              return "ok";
+            },
+          },
+          deletionRequests: {
+            ...testDeps().deletionRequests,
+            check: async () => taken,
+            tellDeleted: async (email) => void told.push(email),
+          },
+        }),
+      );
+      const response = await remove(app);
+      expect([response.status, deleted]).toEqual([status, deletes]);
+      if (code !== undefined) expect(((await problemOf(response)) as { code: string }).code).toBe(code);
+      expect(told).toEqual(taken.ok && taken.email !== null ? [taken.email] : []);
+    }
+  });
+
+  test("a deletion request is asked for, read and cancelled as the caller", async () => {
+    const times = {
+      requestedAt: new Date("2026-12-14T23:00:00Z"),
+      deletableFrom: new Date("2026-12-17T23:00:00Z"),
+      expiresAt: new Date("2026-12-24T23:00:00Z"),
+    };
+    const iso = {
+      requestedAt: "2026-12-14T23:00:00.000Z",
+      deletableFrom: "2026-12-17T23:00:00.000Z",
+      expiresAt: "2026-12-24T23:00:00.000Z",
+    };
+    const asked: unknown[] = [];
+    let pending: typeof times | null = null;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: {
+          may: async (_principal, action, resource) => {
+            asked.push({ action, resource });
+            return "allow";
+          },
+        },
+        deletionRequests: {
+          ...testDeps().deletionRequests,
+          current: async () => pending,
+          request: async () => {
+            const created = pending === null;
+            pending = times;
+            return { ok: true, created, request: times };
+          },
+          cancel: async () => {
+            const had = pending !== null;
+            pending = null;
+            return had ? "ok" : "not_found";
+          },
+        },
+      }),
+    );
+    const call = (method: string) => app.handle(new Request("http://backend/me/account/deletion-request", { method }));
+    const none = (await (await call("GET")).json()) as Record<string, unknown>;
+    expect(none["request"]).toBeNull();
+    expect(none["waitS"]).toBe(72 * 60 * 60);
+    expect(none["windowS"]).toBe(7 * 24 * 60 * 60);
+    expect((none["deleted"] as string[]).length).toBeGreaterThan(0);
+    expect((none["kept"] as string[]).length).toBeGreaterThan(0);
+    const first = await call("POST");
+    expect([first.status, await first.json()]).toEqual([201, iso]);
+    const again = await call("POST");
+    expect([again.status, await again.json()]).toEqual([200, iso]);
+    expect(((await (await call("GET")).json()) as Record<string, unknown>)["request"]).toEqual(iso);
+    expect((await call("DELETE")).status).toBe(204);
+    const gone = await call("DELETE");
+    expect([gone.status, ((await problemOf(gone)) as { code: string }).code]).toEqual([404, "not_found"]);
+    expect(new Set(asked.map((a) => JSON.stringify(a)))).toEqual(
+      new Set([JSON.stringify({ action: "delete", resource: { kind: "account", id: ME } })]),
+    );
+  });
+
+  test("a deletion request refused is its problem", async () => {
+    for (const [reason, status] of [
+      ["sign_in_again", 403],
+      ["not_needed", 403],
+      ["no_session", 401],
+    ] as const) {
+      const app = internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: { may: async () => "allow" },
+          deletionRequests: { ...testDeps().deletionRequests, request: async () => ({ ok: false, reason }) },
+        }),
+      );
+      const response = await app.handle(new Request("http://backend/me/account/deletion-request", { method: "POST" }));
+      expect([response.status, ((await problemOf(response)) as { code: string }).code]).toEqual([status, reason]);
+    }
+  });
+
+  test("the deletion request routes need a session and the caller's own account, and a refusal reaches no request", async () => {
+    // testDeps' deletion requests fail the test if called, so reaching one fails here.
+    const call = (app: ReturnType<typeof internalApi>, method: string) =>
+      app.handle(new Request("http://backend/me/account/deletion-request", { method }));
+    for (const [deps, status, code] of [
+      [{ sessions: { current: async () => null } }, 401, "no_session"],
+      [{ sessions: signedIn, authorizer: { may: async () => "deny" as const } }, 403, "forbidden"],
+      [
+        { sessions: signedIn, authorizer: { may: async () => "unavailable" as const } },
+        503,
+        "authorization_unavailable",
+      ],
+    ] as const) {
+      const app = internalApi(testDeps(deps));
+      for (const method of ["GET", "POST", "DELETE"]) {
+        const response = await call(app, method);
+        expect({
+          method,
+          status: response.status,
+          code: ((await problemOf(response)) as { code: string }).code,
+        }).toEqual({ method, status, code });
+      }
+    }
+  });
+
+  test("a deletion confirmation works once, so a retry after a failure asks for a new one", async () => {
+    const confirmations = new Set(["Bearer t.s"]);
+    let deletes = 0;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: { may: async () => "allow" },
+        passkeys: {
+          gate: async () => null,
+          takeStepUp: async (headers) =>
+            confirmations.delete(headers.get("authorization") ?? "") ? null : "passkey_required",
+        },
+        accounts: {
+          delete: async () => {
+            deletes += 1;
+            return "failed";
+          },
+        },
+      }),
+    );
+    const first = await remove(app, { authorization: "Bearer t.s" });
+    const second = await remove(app, { authorization: "Bearer t.s" });
+    expect([first.status, second.status, deletes]).toEqual([503, 403, 1]);
+    expect(((await problemOf(second)) as { code: string }).code).toBe("passkey_required");
+  });
+
+  test("a session that ends before its confirmation is taken is 401 and deletes nothing", async () => {
+    let deletes = 0;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: { may: async () => "allow" },
+        passkeys: { gate: async () => null, takeStepUp: async () => "no_session" },
+        accounts: {
+          delete: async () => {
+            deletes += 1;
+            return "ok";
+          },
+        },
+      }),
+    );
+    const response = await remove(app);
+    expect([response.status, deletes]).toEqual([401, 0]);
+  });
+
   test("only the caller's own records are cleared, whatever the request names", async () => {
     const cleared: Did[] = [];
     const app = internalApi(
       testDeps({
         sessions: signedIn,
         authorizer: { may: async () => "allow" },
-        passkeys: { gate: async () => null },
+        passkeys: { gate: async () => null, takeStepUp: async () => null },
         clearRecords: async (did) => {
           cleared.push(did);
           return "ok";
@@ -2696,7 +3488,7 @@ describe("deleting the caller's account", () => {
         testDeps({
           sessions: signedIn,
           authorizer: { may: async () => "allow" },
-          passkeys: { gate: async () => null },
+          passkeys: { gate: async () => null, takeStepUp: async () => null },
           clearRecords: async (did) => {
             asked.push(did);
             return cleared;
@@ -3010,8 +3802,11 @@ describe("route access", () => {
     },
     "PATCH /me/profile": { displayName: "Alice" },
     "PATCH /me/page": { visibility: "public" },
+    "POST /xrpc/com.atproto.space.confirmRegistration": { space: "at:space/x", token: "t", challenge: "c" },
+    "POST /xrpc/com.atproto.space.notifySpaceUpdate": { space: "at:space/x", token: "t", update: {} },
     "PUT /me/legal": { terms: "2026-12-01", privacy: "2026-12-01" },
     "PATCH /me/preferences": { friendRequests: "anyone" },
+    "PATCH /me/notification-settings": { changes: [{ source: "people", show: false }] },
     "PATCH /me/style": { accent: "blue" },
     "POST /me/inbox/answers": {
       did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
@@ -3022,9 +3817,11 @@ describe("route access", () => {
       subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
       reason: "spam",
     },
+    "POST /me/link-previews": { uri: "https://news.example/a" },
     "POST /me/bookmarks": {
       subject: "at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.actor.page/self",
     },
+    "POST /visitor-reports": { subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", reason: "spam" },
     "POST /communities": { name: "riders", displayName: "Riders" },
     "PUT /me/discoverability": { searchEngines: true, aiSearch: false },
     "PUT /me/plugins/:name": { operations: [] },
@@ -3033,6 +3830,7 @@ describe("route access", () => {
     "PATCH /me/page/documents": { documents: [] },
     "PATCH /communities/:actor/tabs/:tab/documents": { documents: [] },
     "PATCH /communities/:actor": { joinPolicy: "open" },
+    "PUT /communities/:actor/avatar": { draft: "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f" },
     "PUT /communities/:actor/join-form": { rules: [], questions: [] },
     "PUT /me/page/cards/:rkey/visibility": {
       cid: "bafyreicid",
@@ -3602,6 +4400,49 @@ describe("a library image", () => {
     }
     expect(fetched).toEqual([]);
   });
+
+  test("a_did_unset_does_not_know_has_its_avatar_asked_of_the_group_host_as_a_community", async () => {
+    const asked: unknown[][] = [];
+    const app = internalApi(
+      testDeps({
+        members: { has: async () => false, known: async () => false },
+        sessions: { current: async () => null },
+        communityAvatars: async (...args) => {
+          asked.push(args);
+          return { ok: true, bytes: FILE };
+        },
+      }),
+    );
+    const shown = await read(app, `/users/${DID}/avatar?cid=${VERSION}`);
+    expect(shown.status).toBe(200);
+    expect(new Uint8Array(await shown.arrayBuffer())).toEqual(FILE);
+    expect(asked).toEqual([[DID, VERSION]]);
+  });
+
+  test("a_did_unset_does_not_know_is_asked_of_the_group_host_as_a_community_with_the_viewer", async () => {
+    const VIEWER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const asked: unknown[][] = [];
+    const app = (viewer: string | null) =>
+      internalApi(
+        testDeps({
+          members: { has: async () => false, known: async () => false },
+          sessions: { current: async () => (viewer === null ? null : { did: viewer as Did, expiresAt: new Date() }) },
+          communityImages: async (...args) => {
+            asked.push(args);
+            return args[3] === undefined ? { ok: false, reason: "not_found" } : { ok: true, bytes: FILE };
+          },
+        }),
+      );
+    const visitor = await read(app(null));
+    expect(visitor.status).toBe(404);
+    const member = await read(app(VIEWER));
+    expect(member.status).toBe(200);
+    expect(new Uint8Array(await member.arrayBuffer())).toEqual(FILE);
+    expect(asked).toEqual([
+      [DID, RKEY, VERSION, undefined],
+      [DID, RKEY, VERSION, VIEWER],
+    ]);
+  });
 });
 
 describe("people search", () => {
@@ -3622,12 +4463,17 @@ describe("people search", () => {
     handle: "bea.test",
     displayName: "Bea",
   };
-  const hiding = (blocked: string[] = [], muted: string[] = []) =>
+  const hiding = (blocked: string[] = [], muted: string[] = [], blockedMe: string[] = [], unreadable: string[] = []) =>
     ({
       hidden: async () => ({
         ok: true,
         value: { blocked: new Set(blocked), muted: new Set(muted) },
       }),
+      safety: async (owner: string, viewer: string) => {
+        expect(viewer).toBe(ME);
+        if (unreadable.includes(owner)) return { ok: false, failure: "pds_unreachable" };
+        return { ok: true, value: { blocked: blockedMe.includes(owner), muted: false } };
+      },
     }) as never;
 
   test("a member gets the people the query finds, and the latest edits without one", async () => {
@@ -3647,6 +4493,24 @@ describe("people search", () => {
     expect(await response.json()).toEqual({ data: [ADA] });
     expect((await find(app)).status).toBe(200);
     expect(asked).toEqual(["ada", null]);
+  });
+
+  test("the order is the latest edits unless joined is asked for, and nothing else is taken", async () => {
+    const orders: string[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: visitor,
+        searchPeople: async (_, __, ___, order) => {
+          orders.push(order);
+          return { people: [ADA], more: false };
+        },
+      }),
+    );
+    expect((await find(app)).status).toBe(200);
+    expect((await find(app, "?order=joined")).status).toBe(200);
+    expect((await find(app, "?order=updated&q=ada")).status).toBe(200);
+    expect((await find(app, "?order=popular")).status).toBe(422);
+    expect(orders).toEqual(["updated", "joined", "updated"]);
   });
 
   test("a visitor without a session browses everyone, and no blocks are read", async () => {
@@ -3736,6 +4600,23 @@ describe("people search", () => {
       hidden: async () => ({ ok: false, failure: "pds_unreachable" }),
     } as never);
     expect(down.status).toBe(503);
+  });
+
+  test("people who blocked the member, or whose blocks cannot be read, are left out of the page", async () => {
+    const found = (graph: never) =>
+      find(
+        internalApi(
+          testDeps({
+            sessions: signedIn,
+            graph,
+            searchPeople: async () => ({ people: [ADA, BEA], more: true }),
+          }),
+        ),
+        "?q=a",
+      );
+    expect(await (await found(hiding([], [], [ADA.did]))).json()).toEqual({ data: [BEA], cursor: "2" });
+    expect(await (await found(hiding([], [], [], [BEA.did]))).json()).toEqual({ data: [ADA], cursor: "2" });
+    expect(await (await found(hiding())).json()).toEqual({ data: [ADA, BEA], cursor: "2" });
   });
 });
 

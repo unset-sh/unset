@@ -1,5 +1,6 @@
 // The notification inbox: sources send with `notify`, and the list, badge and dismissal know nothing about any source.
 // Rows are private server state with no PDS record; the shape follows Bluesky's app.bsky.notification.
+import type { Did } from "../identity/index.ts";
 
 /** Every reason a notification may have. Closed: the table's CHECK holds the same list. */
 export const REASONS = [
@@ -20,6 +21,10 @@ export const REASONS = [
   "chat_history_deleted",
   // A plugin's notice (sh.unset.plugin.notify): the topic is the plugin's title.
   "plugin",
+  "community_join_request",
+  "community_accepted",
+  // Someone asked to delete the account without a confirmation (adapters/auth/deletion-requests.ts).
+  "account_deletion_requested",
 ] as const;
 export type Reason = (typeof REASONS)[number];
 
@@ -71,6 +76,9 @@ export type Notification = {
   readonly plugin?: string;
   /** With `plugin` only: a place in the plugin's page, which opens with it as its location hash. */
   readonly place?: string;
+  /** False when the member keeps the sender off the badge: listed, never counted. Absent means counted. */
+  readonly counted?: boolean;
+  readonly community?: Did;
 };
 
 export const REQUESTER_HIDDEN_HOURS = 24;
@@ -140,20 +148,20 @@ export async function notify(outbox: Outbox, notification: Notification): Promis
 export type NotificationList = {
   /** Newest first. */
   readonly entries: readonly Entry[];
-  /** How many this browser has not seen, counted up to COUNT_CAP. */
+  /** How many counted entries this browser has not seen, up to COUNT_CAP. */
   readonly count: number;
   /** More exist than `entries` holds. */
   readonly more: boolean;
 };
 
-/** How many entries a read for a list of `limit` takes: enough to show it, count the badge and know of more. */
-export const readSize = (limit: number): number => Math.max(limit, COUNT_CAP) + 1;
+/** How many entries a read for a list of `limit` takes: one more, to know of more. */
+export const readSize = (limit: number): number => limit + 1;
 
-/**
- * Up to `limit` entries and the badge count from a newest-first read of `readSize(limit)` entries; unseen entries are
- * newest, so the count is exact up to the cap.
- */
-export function listOf(read: readonly Entry[], limit: number): NotificationList {
-  const unseen = read.filter((entry) => !entry.seen).length;
-  return { entries: read.slice(0, limit), count: Math.min(unseen, COUNT_CAP), more: read.length > limit };
+/** Up to `limit` entries from a newest-first read of `readSize(limit)`, and the store's unseen count, capped. */
+export function listOf(
+  read: { readonly entries: readonly Entry[]; readonly unseen: number },
+  limit: number,
+): NotificationList {
+  const { entries, unseen } = read;
+  return { entries: entries.slice(0, limit), count: Math.min(unseen, COUNT_CAP), more: entries.length > limit };
 }

@@ -111,11 +111,22 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
   `VALKEY_URL` set, the per-address, per-member and per-sign-in-client limits are shared by every copy of web, and
   each copy keeps its own site-wide ceiling. When Valkey does not answer, each copy limits from its own memory until
   it does, and logs `ratelimit.shared_unavailable` at most once a minute.
+- A picture upload (`POST /me/images`, and a draft from the member's pictures) passes the client address and the
+  browser's user agent on to the API as `client-address` and `user-agent` (the address only in `header` mode, where
+  the edge names it). The API keeps them only in the sealed
+  evidence package of an upload that matches known abuse (`apps/api/docs/domains.md`); nothing else stores them.
 - Only `GET`, `HEAD` and `POST`. A `POST` must be a form, from the site's own origin, to a route that takes a body,
   with a declared length within that route's limit.
 - A deadline. Past it the visitor gets 503.
 - One log line per response, naming the route template, the method, the status and the time taken. It never holds
   the path, a query, an address or an account.
+- Browser errors. An error no page handled in the browser (`hooks.client.ts`: the `handleError` hook and the window's
+  `error` and `unhandledrejection` events) is sent to `POST /client-errors` with `sendBeacon`, at most five a page
+  load, as a form of exactly `route` (the SvelteKit route id), `kind` (the error's class) and `status` (the page's
+  status, or 0 outside a navigation). Its message and the URL are never sent. The route takes at most 512 bytes, refuses
+  an unknown route id, a kind that is not one word or any other field with 400, logs `client.error` and answers 204.
+  Its limit, `clientErrors`, is 10 a minute for one address under a site-wide ceiling; in `socket` mode only the
+  ceiling applies.
 - Step times. The route limit, the session read, the member's limit, every call to backend (named after the account
   method, such as `notifications` or `chat-count`) and the page's own render (`resolve`) are timed. The response
   carries them as a `Server-Timing` header (`session;dur=42.1`), so a browser's network panel shows them, and the log
@@ -189,7 +200,8 @@ forms post to their own actions (`?/visibility`, `?/search`) and need no script.
 stored choices kept, while the page is not shown to everyone. **Appearance** picks the device's own preference, light or dark for this browser: the `__Host-theme` cookie, which the gate
 applies to every private page rendered for it. With no valid saved preference the app follows the device, and a page a
 shared cache may keep follows the device without reading a cookie. **Security** lists
-the member's passkeys and security keys, and adds, renames and removes them. Adding one needs script, and a sign-in
+the member's passkeys and security keys, and adds, renames and removes them. Renaming one first asks for one of the
+member's passkeys, since a name is what they pick a passkey by. Adding one needs script, and a sign-in
 from within the last day; while it runs, the `__Host-passkey` cookie (Strict, five minutes) holds the registration
 backend started, so the authenticator's answer goes back to the same one. **Devices** lists the browsers the member is
 signed in on, named from the User-Agent each sent at sign-in, and signs another one out; this browser signs out with
@@ -210,6 +222,9 @@ window }`, `count { unread }`, `close`, `logged_out { done }`, `setup` (the box'
 member's click so the popup is allowed) and `blocked` (the shell reloads its data). The shell sends `unset.dock.open
 { did }`, `menu { open }`, `shown { shown }`, `theme { theme }` and `log_out`. The sign-in ticket never passes through
 the shell: on `sign_in` it only points the frame at web's `GET /chat/sign-in`.
+
+The frame is allowed scripts and same-origin, which is safe only because unset.cc is another origin: web refuses to
+start when `CHAT_ORIGIN` names its own `PUBLIC_ORIGIN`.
 
 ## Search and sharing
 
@@ -246,7 +261,8 @@ does not remove existing results.
 See [Adding public page metadata](seo.md) for the route and content requirements.
 
 `/health` answers 200 with only `{"status":"ok"}` while the server runs, and 503 once it is draining. SIGTERM stops
-new connections, lets requests in flight finish within the grace period, and exits 0.
+new connections, lets requests in flight finish within the grace period, and exits 0; it exits 1 when requests had to
+be cut, and at once on a second signal. An unhandled rejection is logged and drains the same way, then exits 1.
 
 ### Crawler tokens
 
@@ -279,6 +295,7 @@ Web holds no grant and no account data. It keeps three cookies, all `__Host-`, `
   so only our own sign-in form leads there.
 
 `/login` takes a handle and sends the browser to that account's server, which sends it back to `/auth/callback`. Its "Create an account" posts to `/login/create`, which sends the browser to the API's sign-up server (`SIGN_UP_SERVER`, prompt=create) instead, back through the same callback.
+A member whose sign-in predates a permission unset now asks for gets "Sign in again", a form posting to `/login/again`: it starts the authorization for the member's own DID, ends this browser's session only once that has started, and brings them back to the page they were on (`next`).
 The settings pages need a session; without one they send the visitor to `/login`. `POST /logout` ends this browser's session
 only, and the account's other browsers stay signed in.
 

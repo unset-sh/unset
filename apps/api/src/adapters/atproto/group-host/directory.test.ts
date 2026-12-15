@@ -34,7 +34,7 @@ const resolves = (path: string, query: URLSearchParams) =>
     : undefined;
 
 describe("a community as anyone sees it", () => {
-  test("its about record, asked for by unset itself, for this host and getGroup", async () => {
+  test("its about record and avatar CID, asked for by unset itself, for this host and getGroup", async () => {
     const { community, asked } = directory(
       (path, query) =>
         resolves(path, query) ??
@@ -44,6 +44,7 @@ describe("a community as anyone sees it", () => {
             handle: "riders.c.unset.test",
             displayName: "Riders",
             description: "We ride.",
+            avatar: "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku",
           },
         }),
     );
@@ -52,7 +53,11 @@ describe("a community as anyone sees it", () => {
       community: {
         did: GROUP,
         handle: "riders.c.unset.test",
-        about: { displayName: "Riders", description: "We ride." },
+        about: {
+          displayName: "Riders",
+          description: "We ride.",
+          avatar: "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku",
+        },
       },
     });
     const get = asked.find((call) => call.path === "/xrpc/org.atgrp.internal.getGroup");

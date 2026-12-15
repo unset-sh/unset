@@ -2,16 +2,16 @@
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
-  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Empty from "@unset-sh/ui/components/ui/empty/index.js";
   import * as Item from "@unset-sh/ui/components/ui/item/index.js";
+  import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import type { PageProps } from "./$types";
 
   let { data }: PageProps = $props();
 </script>
 
-<svelte:head><title>Communities · Unset</title></svelte:head>
+<svelte:head><title>Communities · unset</title></svelte:head>
 
 <div class="mx-auto flex w-full max-w-2xl flex-col gap-6">
   <header class="flex flex-wrap items-end justify-between gap-3">
@@ -21,12 +21,12 @@
         A community has its own address, members and pages. Its members decide who can see what.
       </p>
     </div>
-    {#if data.communities !== null}
+    {#if data.signedIn}
       <Button href={resolve("/(app)/communities/new")}><Icon name="community" />Start a community</Button>
     {/if}
   </header>
 
-  {#if data.communities === null}
+  {#if !data.signedIn}
     <p class="text-sm">
       <a class="underline" href="{resolve('/login')}?next={encodeURIComponent(page.url.pathname)}">Sign in</a> to join communities
       and start your own.
@@ -34,8 +34,8 @@
   {:else}
     <section aria-labelledby="yours-title" class="flex flex-col gap-3">
       <h2 id="yours-title" class="text-lg font-medium">Your communities</h2>
-      {#if data.error !== null}
-        <Alert.Root variant="destructive" role="alert"><Alert.Description>{data.error}</Alert.Description></Alert.Root>
+      {#if data.communities === null}
+        <LoadProblem title="Your communities couldn't be loaded" />
       {:else if data.communities.length === 0}
         <Empty.Root class="border">
           <Empty.Header>

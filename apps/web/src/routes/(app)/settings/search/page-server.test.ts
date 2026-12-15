@@ -121,7 +121,7 @@ describe("saved search settings", () => {
     preferences.mockResolvedValue({ ok: false, code: "privacy.unavailable" });
     expect(await load(event() as Parameters<typeof load>[0])).toMatchObject({
       preferences: null,
-      error: expect.any(String),
+      capabilities: null,
     });
   });
   test("preserves unavailable saved overrides and removes them only when explicitly checked", async () => {

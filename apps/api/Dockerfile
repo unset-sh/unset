@@ -23,6 +23,7 @@ COPY apps/chat/package.json apps/chat/
 COPY apps/chat-door/package.json apps/chat-door/
 COPY apps/image-worker/package.json apps/image-worker/
 COPY apps/indexer/package.json apps/indexer/
+COPY apps/personas/package.json apps/personas/
 COPY apps/plugin-hello/package.json apps/plugin-hello/
 COPY apps/plugin-runner/package.json apps/plugin-runner/
 COPY apps/web/package.json apps/web/
@@ -32,7 +33,7 @@ COPY packages/brand/package.json packages/brand/
 COPY packages/card-grid/package.json packages/card-grid/
 COPY packages/chat-envelope/package.json packages/chat-envelope/
 COPY packages/db/package.json packages/db/
-COPY packages/lex/package.json packages/lex/
+COPY packages/lexicons/package.json packages/lexicons/
 COPY packages/picture-metadata/package.json packages/picture-metadata/
 COPY packages/plugin-contract/package.json packages/plugin-contract/
 COPY packages/plugin-sdk/package.json packages/plugin-sdk/
@@ -52,6 +53,17 @@ COPY packages/rendering/tsconfig.json packages/rendering/tsconfig.build.json pac
 COPY packages/rendering/scripts/clean.ts packages/rendering/scripts/
 COPY packages/rendering/src packages/rendering/src
 RUN bun run --filter @unset-sh/rendering build
+# Brand's dist/, which rendering reads at run time, built from its sources with brand's devDependencies from the install
+# above.
+COPY packages/brand/src /app/packages/brand/src
+COPY packages/brand/scripts/build.mjs /app/packages/brand/scripts/
+COPY packages/brand/scripts/lib /app/packages/brand/scripts/lib
+COPY packages/brand/provenance/assets.json packages/brand/provenance/selection.md /app/packages/brand/provenance/
+COPY packages/brand/docs/decisions/0001-contract-and-guide.md packages/brand/docs/decisions/0003-design-system-carry-back.md /app/packages/brand/docs/decisions/
+COPY packages/brand/fonts /app/packages/brand/fonts
+COPY packages/brand/icons /app/packages/brand/icons
+COPY packages/brand/logo /app/packages/brand/logo
+RUN bun /app/packages/brand/scripts/build.mjs
 
 FROM oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a AS runtime
 LABEL org.opencontainers.image.source="https://github.com/unset-sh/unset"
@@ -62,8 +74,6 @@ WORKDIR /app/apps/api
 COPY apps/api/tsconfig.json ./
 # The sources and migrations; Dockerfile.dockerignore keeps the tests and fakes out.
 COPY apps/api/src src
-# The chat door's store, which the migrate run's lint checks the door indexes' `-- query:` lines against; never run.
-COPY apps/chat-door/src/store.ts /app/apps/chat-door/src/store.ts
 # packages/authz, which the server imports through the workspace link: its sources, without their tests, and the
 # model they were tested with.
 COPY packages/authz/src /app/packages/authz/src
@@ -78,17 +88,17 @@ COPY packages/db/src /app/packages/db/src
 COPY packages/chat-envelope/src /app/packages/chat-envelope/src
 COPY packages/seal/src /app/packages/seal/src
 # The generated lexicon code the domains import (@unset-sh/lexicons, linked into node_modules by the install).
-COPY packages/lex/src /app/packages/lex/src
+COPY packages/lexicons/src /app/packages/lexicons/src
 # The metadata check a picture reused from the library passes (@unset-sh/picture-metadata).
 COPY packages/picture-metadata/src /app/packages/picture-metadata/src
 # The plugin operation registry and manifest rules the API checks plugins against (@unset-sh/plugin-contract).
-COPY packages/plugin-contract/index.ts packages/plugin-contract/manifest.ts packages/plugin-contract/operations.ts packages/plugin-contract/settings.ts /app/packages/plugin-contract/
+COPY packages/plugin-contract/index.ts packages/plugin-contract/generated.ts packages/plugin-contract/manifest.ts packages/plugin-contract/operations.ts packages/plugin-contract/settings.ts /app/packages/plugin-contract/
 # The generated avatar the profile's first save draws (src/adapters/avatar): @unset-sh/avatar's sources, and
 # @unset-sh/rendering's build with the brand files it reads at run time (its colours, fonts and marks). The install
 # above holds rendering's own dependencies, the Takumi renderer's native binary for this platform among them.
 COPY packages/avatar/src /app/packages/avatar/src
 COPY --from=rendering /app/packages/rendering/dist /app/packages/rendering/dist
-COPY packages/brand/dist /app/packages/brand/dist
+COPY --from=rendering /app/packages/brand/dist /app/packages/brand/dist
 COPY packages/brand/fonts /app/packages/brand/fonts
 COPY packages/brand/logo /app/packages/brand/logo
 # The AppView indexer (apps/indexer), run from this image as its own service with `working_dir: /app/apps/indexer`.

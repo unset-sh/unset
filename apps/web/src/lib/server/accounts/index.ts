@@ -5,13 +5,14 @@ import type { SearchCategory, SearchFilters, SearchCapabilities } from "#lib/sea
 import type { ReportReason } from "../../profile/report.ts";
 import type { ErrorCode } from "../../errors/index.ts";
 import type { Surface } from "@unset-sh/card-grid";
+import type { Setting } from "@unset-sh/plugin-contract";
 import type { OwnedCard, PublicCard } from "../../card-board/cards.ts";
 import type { LibraryImageAddress } from "../../image-library/library-image.ts";
 import type { ItemContent } from "../../card-board/content.ts";
 import type { CardLayout } from "../../card-board/layout.ts";
 import type { ChatSetup } from "../../shell/nav.ts";
 
-/** Unset's session transport contract, also published by the API: RFC 6750 §2.1 characters, 1–1024 bytes.
+/** unset's session transport contract, also published by the API: RFC 6750 §2.1 characters, 1–1024 bytes.
  * This checks transport only; the API decides authenticity. */
 export const isSessionToken = (value: unknown): value is string =>
   typeof value === "string" && value.length <= 1024 && /^[A-Za-z0-9._~+/-]+=*$/.test(value);
@@ -24,6 +25,8 @@ export type Profile = {
   readonly description?: string;
   /** The CID of the picture the member chose as their avatar; absent shows the generated one. */
   readonly avatar?: string;
+  /** A new member, still under the new-account limits: shown as a tag beside the name. */
+  readonly newMember?: true;
 };
 
 /**
@@ -80,6 +83,9 @@ export type DocumentSave = {
  * the stored file's size in pixels.
  */
 export type ImageDraft = { readonly id: string; readonly width: number; readonly height: number };
+
+/** Who sent a picture, for the API's sealed evidence if it matches known abuse: their address and browser's user agent. */
+export type UploadOrigin = { readonly address?: string; readonly userAgent?: string };
 
 /**
  * Who sees a member's profile: everyone, their followers, their friends, the people they picked by hand ("People I
@@ -201,6 +207,19 @@ export type NotificationEntry = {
   readonly seen: boolean;
 };
 
+/** One sender on Settings > Notifications. Security is locked on; a plugin carries its name and title. */
+export type NotificationSource = {
+  readonly source: string;
+  readonly locked: boolean;
+  readonly show: boolean;
+  readonly badge: boolean;
+  readonly plugin?: { readonly name: string; readonly title: string };
+  readonly community?: { readonly did: string; readonly handle: string; readonly displayName?: string };
+};
+
+/** A change to one sender: the fields given are set. */
+export type NotificationSourceChange = { readonly source: string; readonly show?: boolean; readonly badge?: boolean };
+
 /** The newest page of the inbox. `count` is how many are unseen, capped at 10. `more` means older entries exist. */
 export type NotificationPage = {
   readonly entries: readonly NotificationEntry[];
@@ -209,15 +228,21 @@ export type NotificationPage = {
 };
 
 /** A member found by people search: only the public basics of their profile. `avatar` is the chosen picture's CID. */
-/** Something the member saved: a member's page, a community's page or a card; `owner` is absent once it is gone. */
+/**
+ * Something the member saved: a member's page, a community's page or a card (`owner` is absent once it is gone), any
+ * other record (`record`, a plain link), or a place in a plugin's page (`place`, with no subject). `via` is the plugin
+ * that saved it.
+ */
 export type Bookmark = {
   readonly key: string;
-  readonly subject: string;
-  readonly kind: "page" | "card" | "community";
-  readonly did: string;
-  readonly rkey: string;
+  readonly kind: "page" | "card" | "community" | "record" | "place";
+  readonly subject?: string;
+  readonly did?: string;
+  readonly rkey?: string;
   readonly createdAt: string;
   readonly owner?: { readonly handle: string; readonly displayName?: string; readonly avatar?: string };
+  readonly place?: { readonly plugin: { readonly name: string; readonly title: string }; readonly href: string };
+  readonly via?: { readonly name: string; readonly title: string };
 };
 
 export type Person = {
@@ -240,7 +265,7 @@ export type WebResult = {
   readonly thumbnailUrl?: string;
   readonly thumbnailProxy?: string;
   readonly previewProxy?: string;
-  /** Paths on this origin that Unset's picture proxy serves (apps/api domains/picture-proxy). */
+  /** Paths on this origin that unset's picture proxy serves (apps/api domains/picture-proxy). */
   readonly thumbnailPicture?: string;
   readonly previewPicture?: string;
   readonly width?: number;
@@ -271,6 +296,18 @@ export type Device = {
   readonly createdAt: string;
   /** Within a day: backend renews a session on its first use each day. */
   readonly lastActiveAt: string;
+  /** Where it signed in from (IPv6 as its /64 prefix), or null after 30 days. */
+  readonly address: string | null;
+};
+
+/** An agent that can act for the member, as Settings › Security lists it. */
+export type ConnectedAgent = {
+  readonly clientId: string;
+  readonly name?: string;
+  readonly scopes: readonly string[];
+  readonly connectedAt?: string;
+  /** When it last got a token; absent before its first. */
+  readonly lastUsedAt?: string;
 };
 
 /** The profile fields a member edits. */
@@ -293,8 +330,20 @@ export type PreviewAudience = "public" | "followers" | "friends" | "chosen" | "m
 /** One side of a follow or friendship: none, asked and waiting for an answer, or accepted. */
 export type Relation = "none" | "pending" | "accepted";
 export type Inbox = {
-  readonly requests: readonly (Person & { readonly kind: "follow" | "friend"; readonly createdAt: string })[];
+  readonly requests: readonly (Person & {
+    readonly kind: "follow" | "friend";
+    readonly createdAt: string;
+    readonly newMember?: true;
+  })[];
   readonly notices: readonly (Person & { readonly kind: string; readonly createdAt: string })[];
+};
+
+/** An article page's title, description, day and picture, each when the page names one. */
+export type LinkPreview = {
+  readonly title?: string;
+  readonly description?: string;
+  readonly publishedAt?: string;
+  readonly picture?: { readonly type: string; readonly data: string; readonly alt?: string };
 };
 
 export type Refusal = {
@@ -315,24 +364,6 @@ export type EmailStatus = "confirmed" | "unconfirmed" | "unknown";
 export type LegalVersions = { readonly terms: string; readonly privacy: string };
 
 /** A plugin Core offers, and what the member installed and granted (absent: not installed). */
-/** One of a plugin's options (its manifest's `settings`), drawn by Core. */
-export type PluginSetting =
-  | { readonly key: string; readonly label: string; readonly description?: string; readonly kind: "toggle" }
-  | {
-      readonly key: string;
-      readonly label: string;
-      readonly description?: string;
-      readonly kind: "text";
-      readonly maxLength: number;
-    }
-  | {
-      readonly key: string;
-      readonly label: string;
-      readonly description?: string;
-      readonly kind: "choice";
-      readonly choices: readonly string[];
-    };
-
 export type Plugin = {
   readonly name: string;
   readonly version: string;
@@ -368,6 +399,27 @@ export type AgentRequest = {
   readonly returnTo: string;
 };
 
+/** One of today's allowances while limited: how many were used and how many a day allows. */
+export type Allowance = { readonly used: number; readonly limit: number };
+
+/** The member's limits as a new member, and the ways to lift them early. */
+export type Trust =
+  | { readonly limited: false }
+  | {
+      readonly limited: true;
+      readonly reason: "new" | "reported" | "moderator";
+      /** When the limits lift by themselves; absent when only the ways or a moderator lift them. */
+      readonly liftsAt?: string;
+      readonly waysNeeded: number;
+      readonly ways: {
+        readonly strongSignIn: boolean;
+        readonly networkHistory: boolean;
+        readonly friend: boolean;
+        readonly filledPage: boolean;
+      };
+      readonly today: { readonly follow: Allowance; readonly friend: Allowance; readonly upload: Allowance };
+    };
+
 export type Accounts = {
   /** The agent and scopes the authorization server's signed `oauthQuery` asks the member to allow. */
   agentRequest(
@@ -382,6 +434,10 @@ export type Accounts = {
     oauthQuery: string,
     accept: boolean,
   ): Promise<{ ok: true; url: string } | Refusal>;
+  /** The agents that can act for the member, newest first. */
+  agents(token: string, deadline: AbortSignal): Promise<{ ok: true; agents: ConnectedAgent[] } | Refusal>;
+  /** Cuts one agent off at once: its consent and every token it holds. */
+  disconnectAgent(token: string, clientId: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** The authorization server's next address for an agent's authorize `search`, as the member if signed in. */
   agentAuthorize(
     token: string | undefined,
@@ -398,12 +454,13 @@ export type Accounts = {
   startSignUp(nonce: string, deadline: AbortSignal): Promise<{ ok: true; url: string } | Refusal>;
   /**
    * The opaque token and expiry for the callback's `query`, when `nonce` is the one the sign-in started with.
-   * `userAgent`: the member's browser's, kept with the session so the API can name it in Settings › Security.
+   * `browser.userAgent`: the member's browser's, named with the session so Settings › Security can tell it apart.
+   * `browser.address`: the address the sign-in came from, where web knows the visitor's own.
    */
   completeSignIn(
     query: string,
     nonce: string,
-    userAgent: string | null,
+    browser: { readonly userAgent: string | null; readonly address: string | null },
     deadline: AbortSignal,
   ): Promise<{ ok: true; token: string; expiresAt: string } | Refusal>;
   /** Ends this session only; `ended` when there was none to end. */
@@ -421,6 +478,8 @@ export type Accounts = {
   /** Asks the member's sign-in server again, now, whether their email is confirmed. */
   checkEmail(token: string, deadline: AbortSignal): Promise<{ ok: true; email: EmailStatus } | Refusal>;
   profile(token: string, deadline: AbortSignal): Promise<{ ok: true; profile: Profile } | Refusal>;
+  /** The member's limits as a new member, looked at again now. */
+  trust(token: string, deadline: AbortSignal): Promise<{ ok: true; trust: Trust } | Refusal>;
   /** A public profile for a DID or handle, and the cards the viewer may see that web can draw, in page order. */
   publicProfile(
     actor: string,
@@ -490,7 +549,12 @@ export type Accounts = {
    * Sends a picture's bytes (the received file itself, not a copy), which the API checks, converts and keeps as a
    * draft for a day; a save then publishes it by its id. Nothing reaches the member's PDS here.
    */
-  uploadImage(token: string, picture: Blob, deadline: AbortSignal): Promise<{ ok: true; draft: ImageDraft } | Refusal>;
+  uploadImage(
+    token: string,
+    picture: Blob,
+    origin: UploadOrigin,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; draft: ImageDraft } | Refusal>;
   /** The member's pictures, newest first, read from their PDS. */
   pictures(token: string, deadline: AbortSignal): Promise<{ ok: true; pictures: readonly Picture[] } | Refusal>;
   /** Keeps picture draft `draft` in the member's pictures, privately (their personal space). */
@@ -501,6 +565,7 @@ export type Accounts = {
   libraryDraft(
     token: string,
     record: { readonly rkey: string; readonly cid: string },
+    origin: UploadOrigin,
     deadline: AbortSignal,
   ): Promise<{ ok: true; draft: ImageDraft } | Refusal>;
   /** Who sees the member's profile, as their main page chooses it. */
@@ -560,7 +625,9 @@ export type Accounts = {
   /** Bookmarks a page or card (its at:// address); saving it again keeps the first. */
   addBookmark(token: string, subject: string, deadline: AbortSignal): Promise<{ ok: true; key: string } | Refusal>;
   removeBookmark(token: string, key: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
-  /** The DIDs of Unset's own accounts, which carry the official badge; none when the API does not answer. */
+  /** What an article's https page says about itself, read once by backend; the picture comes as its bytes. */
+  linkPreview(token: string, uri: string, deadline: AbortSignal): Promise<{ ok: true; preview: LinkPreview } | Refusal>;
+  /** The DIDs of unset's own accounts, which carry the official badge; none when the API does not answer. */
   officialAccounts(deadline: AbortSignal): Promise<readonly string[]>;
   /** A community by its handle or DID, as anyone sees it; without `about`, only its members may read who it is. */
   community(
@@ -572,11 +639,13 @@ export type Accounts = {
         community: {
           did: string;
           handle: string;
-          about?: { displayName: string; description?: string };
+          about?: { displayName: string; description?: string; avatar?: string };
         };
       }
     | Refusal
   >;
+  /** The newest communities anyone can find, those whose about is public; none while communities are not set up. */
+  listedCommunities(deadline: AbortSignal): Promise<{ ok: true; communities: readonly ListedCommunity[] } | Refusal>;
   /** Founds a community with the member as its founder; `name` is its address's first label. */
   foundCommunity(
     token: string,
@@ -593,6 +662,16 @@ export type Accounts = {
     token: string,
     actor: string,
     joinPolicy: JoinPolicy,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true } | Refusal>;
+  /**
+   * Makes the member's picture draft (POST /me/images) a community's avatar, or takes its avatar away (null), for a
+   * member whose roles let them change its settings.
+   */
+  setCommunityAvatar(
+    token: string,
+    actor: string,
+    draft: string | null,
     deadline: AbortSignal,
   ): Promise<{ ok: true } | Refusal>;
   /** A community's rules and the questions people asking to join it answer; anyone may read them. */
@@ -640,6 +719,13 @@ export type Accounts = {
     actor: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true; members: readonly CommunityMember[] } | Refusal>;
+  /** A community's activity, newest first, fifty at a time, for a member the group host lets read its members. */
+  communityActivity(
+    token: string,
+    actor: string,
+    cursor: string | undefined,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; entries: readonly CommunityActivity[]; cursor?: string } | Refusal>;
   /** A community tab's cards with the keys a save names them by, for a member who may edit the tab as the group. */
   communityTabCards(
     token: string,
@@ -647,6 +733,13 @@ export type Accounts = {
     tab: "public" | "members",
     deadline: AbortSignal,
   ): Promise<{ ok: true; cards: readonly OwnedCard[] } | Refusal>;
+  /** A community tab's pictures, newest first, and the community's DID, for a member who may edit the tab as the group. */
+  communityTabPictures(
+    token: string,
+    actor: string,
+    tab: "public" | "members",
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; did: string; pictures: readonly TabPicture[] } | Refusal>;
   /** Saves a community tab as `saveDocuments` saves the member's own page, written as the group. */
   saveCommunityTab(
     token: string,
@@ -661,12 +754,22 @@ export type Accounts = {
     tab: { readonly tab: "public" } | { readonly tab: "members"; readonly token: string },
     deadline: AbortSignal,
   ): Promise<{ ok: true; cards: readonly PublicCard[] } | Refusal>;
-  /** Reports `did` to unset's moderators. */
+  /** Reports an account (DID) or one record (at:// URI) to unset's moderators, as the member. */
   report(
     token: string,
-    did: string,
+    subject: string,
     reason: ReportReason,
     details: string | undefined,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true } | Refusal>;
+  /** Files a signed-out visitor's report of an account (DID) or one record (at:// URI) in unset's own name. */
+  visitorReport(
+    report: {
+      readonly subject: string;
+      readonly reason: ReportReason;
+      readonly details?: string;
+      readonly contact?: string;
+    },
     deadline: AbortSignal,
   ): Promise<{ ok: true } | Refusal>;
   /** Asks `did` to accept a follow or a friendship (`ask: true`), or withdraws or ends it. */
@@ -803,9 +906,7 @@ export type Accounts = {
     token: string,
     name: string,
     deadline: AbortSignal,
-  ): Promise<
-    { ok: true; settings: readonly PluginSetting[]; values: Readonly<Record<string, boolean | string>> } | Refusal
-  >;
+  ): Promise<{ ok: true; settings: readonly Setting[]; values: Readonly<Record<string, boolean | string>> } | Refusal>;
   savePluginSettings(
     token: string,
     name: string,
@@ -816,6 +917,8 @@ export type Accounts = {
   devices(token: string, deadline: AbortSignal): Promise<{ ok: true; devices: Device[] } | Refusal>;
   /** Signs out another of the member's browsers; this one signs out with `signOut` instead. */
   endDevice(token: string, id: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** Signs out every other browser and, for now, disconnects every agent; needs a confirmation in the last five minutes. */
+  endOtherDevices(token: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** The member's chat passkeys; none when chat is not configured or they have no chat account. */
   chatPasskeys(token: string, deadline: AbortSignal): Promise<{ ok: true; passkeys: ChatPasskey[] } | Refusal>;
   /** Deletes one and its copy of the recovery key; needs a passkey step-up in the last five minutes. */
@@ -829,8 +932,22 @@ export type Accounts = {
    * Deletes the member's unset.sh account and everything unset.sh keeps about them; their AT Protocol account stays on
    * their sign-in server. Refused with `account.sign_in_again` when the sign-in is more than a day old.
    */
-  /** With `records`, every record Unset wrote on the member's PDS goes first; if that fails, nothing is deleted. */
+  /** With `records`, every record unset wrote on the member's PDS goes first; if that fails, nothing is deleted. */
   deleteAccount(token: string, deadline: AbortSignal, records: boolean): Promise<{ ok: true } | Refusal>;
+  /** The pending deletion request, how long a new one waits and stays usable, and what deletion removes and keeps. */
+  deletionState(token: string, deadline: AbortSignal): Promise<{ ok: true; state: DeletionState } | Refusal>;
+  /**
+   * Asks to delete the account without a confirmation, for a member who cannot use theirs. Refused with
+   * `account.request_sign_in_again` past ten minutes from sign-in, and `account.not_needed` when they can delete now.
+   */
+  requestDeletion(token: string, deadline: AbortSignal): Promise<{ ok: true; request: DeletionRequest } | Refusal>;
+  /** Cancels the pending deletion request; `account.no_request` when none is pending. */
+  cancelDeletion(token: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /**
+   * Everything unset.sh keeps about the member, as one JSON object to download as it is. Refused with
+   * `export.sign_in_again` when the sign-in is more than a day old.
+   */
+  exportData(token: string, deadline: AbortSignal): Promise<{ ok: true; data: object } | Refusal>;
   /** The caller's notifications, newest first, at most `limit`. */
   notifications(
     token: string,
@@ -843,6 +960,17 @@ export type Accounts = {
   dismissNotifications(token: string, deadline: AbortSignal, ids: readonly string[]): Promise<{ ok: true } | Refusal>;
   /** Deletes every visible entry sent no later than `upTo`. */
   dismissNotificationsUpTo(token: string, deadline: AbortSignal, upTo: string): Promise<{ ok: true } | Refusal>;
+  /** The senders that may notify the caller, and whether each is shown and counted on the badge. */
+  notificationSettings(
+    token: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; sources: readonly NotificationSource[] } | Refusal>;
+  /** Sets the given senders' choices and keeps the rest. */
+  setNotificationSettings(
+    token: string,
+    deadline: AbortSignal,
+    changes: readonly NotificationSourceChange[],
+  ): Promise<{ ok: true; sources: readonly NotificationSource[] } | Refusal>;
   /** Up to 10 results from the wider web for `query` (1 to 256 characters). */
   searchWeb(
     token: string,
@@ -867,13 +995,24 @@ export type Accounts = {
     deadline: AbortSignal,
     query: string | null,
     page: number,
+    order?: PeopleOrder,
   ): Promise<{ ok: true; results: Person[]; next: number | null } | Refusal>;
 };
+
+/** How a people list runs after handle prefixes: by latest profile edit, or newest member first. */
+export type PeopleOrder = "updated" | "joined";
 
 export type CommunitySummary = {
   readonly did: string;
   readonly handle: string;
   readonly displayName?: string;
+};
+
+export type ListedCommunity = {
+  readonly did: string;
+  readonly handle: string;
+  readonly displayName: string;
+  readonly description?: string;
 };
 
 /** How people join a community: at once, by asking an admin, or by invitation only. */
@@ -900,8 +1039,40 @@ export type JoinForm = {
   readonly questions: readonly string[];
 };
 
+/** A picture in a community tab, by its image record, drawn through /images with the community's DID. */
+export type TabPicture = {
+  readonly rkey: string;
+  readonly cid: string;
+  readonly width: number;
+  readonly height: number;
+};
+
+/** Something that happened in a community: someone joined, or (to whoever admits people) someone asks to join. */
+export type CommunityActivity = {
+  readonly kind: "joined" | "asked";
+  readonly did: string;
+  readonly handle?: string;
+  readonly at: string;
+  readonly message?: string;
+};
+
 export type CommunityMember = {
   readonly did: string;
   readonly handle?: string;
   readonly roles: readonly string[];
+};
+
+/** A request to delete the account without a confirmation: made, usable from, and lapsing at (ISO times). */
+export type DeletionRequest = {
+  readonly requestedAt: string;
+  readonly deletableFrom: string;
+  readonly expiresAt: string;
+};
+
+export type DeletionState = {
+  readonly request: DeletionRequest | null;
+  readonly waitS: number;
+  readonly windowS: number;
+  readonly deleted: readonly string[];
+  readonly kept: readonly string[];
 };

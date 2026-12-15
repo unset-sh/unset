@@ -2,15 +2,43 @@
 // and calls as stubs. What matters: any proven method steps the session up, an unproven one does not, wrong codes
 // lock after ten, and a code sent to prove an address cannot confirm.
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { APIError } from "better-auth/api";
 import type { Mail } from "../mail/index.ts";
 import { type Auth, confirmedBy, FIRST_PASSKEY_SIGN_IN_S, STEP_UP_S, stepUpKey } from "./better-auth.ts";
-import { changeGate, confirmationState, createConfirmations, labelled } from "./confirmations.ts";
+import {
+  changeGate,
+  confirmationState,
+  createConfirmations,
+  labelled,
+  type MethodChanges,
+  takeConfirmation,
+} from "./confirmations.ts";
 
 const TOTP = "123456";
 
+/** As adapters/postgres/lock.ts for one process: each member's changes run one after another. */
+function oneAtATime(): MethodChanges {
+  const tails = new Map<string, Promise<unknown>>();
+  return (userId, work) => {
+    const run = (tails.get(userId) ?? Promise.resolve()).then(work, work);
+    tails.set(
+      userId,
+      run.catch(() => undefined),
+    );
+    return run;
+  };
+}
+
 function world(
-  options: { mail?: "failed"; email?: string; app?: "proven" | "started"; signedInS?: number; passkeys?: number } = {},
+  options: {
+    mail?: "failed";
+    email?: string;
+    app?: "proven" | "started";
+    signedInS?: number;
+    passkeys?: number;
+    secret?: string;
+  } = {},
 ) {
   const kept = new Map<string, { value: string; expiresAt: Date }>();
   const user: Record<string, unknown> = { id: "u1" };
@@ -28,6 +56,7 @@ function world(
       viewBackupCodes: () => ({ backupCodes: ["aaaaa-bbbbb"] }),
     },
     $context: Promise.resolve({
+      secret: options.secret ?? "a-test-secret-of-thirty-two-chars!",
       adapter: {
         findOne: () => (options.app ? { id: "t1", verified: options.app === "proven" } : null),
         count: () => options.passkeys ?? 0,
@@ -83,6 +112,7 @@ function world(
       return "sent";
     },
     attempts,
+    oneAtATime(),
   );
   const lastCode = () => /\b([0-9]{6})\b/.exec(sent.at(-1)?.subject ?? "")?.[1] ?? "";
   const state = async () => (await confirmationState(auth, new Headers())).state;
@@ -113,6 +143,15 @@ describe("confirming by email", () => {
     expect(await confirmations.confirm(h, { method: "email", code: lastCode() })).toBe("method_missing");
     expect(await confirmations.verifyEmail(h, lastCode())).toBe("ok");
     expect(user["securityEmail"]).toBe("new@example.com");
+  });
+
+  test("a code sent as the first way to confirm expires once another way exists", async () => {
+    const options: { signedInS: number; passkeys: number } = { signedInS: 1, passkeys: 0 };
+    const { confirmations, lastCode, user } = world(options);
+    expect(await confirmations.startEmail(h, "new@example.com")).toBe("sent");
+    options.passkeys = 1;
+    expect(await confirmations.verifyEmail(h, lastCode())).toBe("code_expired");
+    expect(user["securityEmail"]).toBeUndefined();
   });
 
   test("a second code waits a minute after the first", async () => {
@@ -176,6 +215,19 @@ describe("confirming by email", () => {
     expect(await down.confirmations.sendCode(h)).toBe("mail_failed");
     for (let i = 0; i < 6; i++) expect(await down.confirmations.sendCode(h)).toBe("too_soon");
     expect([...down.spent.values()]).toEqual([0]);
+  });
+
+  test("a stored code is keyed by the server's secret, never a bare hash of the code", async () => {
+    const stored = async (secret: string) => {
+      const { confirmations, kept, lastCode } = world({ email: "me@example.com", secret });
+      expect(await confirmations.sendCode(h)).toBe("sent");
+      const code = lastCode();
+      const { hash } = JSON.parse(kept.get("email-code:s1")?.value ?? "{}") as { hash: string };
+      return { code, hash };
+    };
+    const { code, hash } = await stored("a-test-secret-of-thirty-two-chars!");
+    expect(hash).not.toBe(createHash("sha256").update(code).digest("hex"));
+    expect(hash).not.toContain(code);
   });
 
   test("no proven address: nothing is sent", async () => {
@@ -274,7 +326,7 @@ describe("changing methods", () => {
 
 test("the app's label is the member's handle, never the placeholder address", () => {
   const uri = "otpauth://totp/Unset:abc%40did.invalid?secret=X&issuer=Unset";
-  expect(labelled(uri, "alice.example.com")).toBe("otpauth://totp/Unset:alice.example.com?secret=X&issuer=Unset");
+  expect(labelled(uri, "alice.example.com")).toBe("otpauth://totp/unset:alice.example.com?secret=X&issuer=Unset");
 });
 
 describe("an action only a passkey may confirm (passkeyOnly)", () => {
@@ -297,5 +349,35 @@ describe("an action only a passkey may confirm (passkeyOnly)", () => {
     const { auth } = world({ app: "proven", email: "me@example.com" });
     expect((await confirmationState(auth, h, true)).state).toBe("passkey_missing");
     expect((await confirmationState(auth, h)).state).toBe("passkey_required");
+  });
+});
+
+describe("taking a confirmation for an account deletion", () => {
+  const keep = (kept: Map<string, { value: string; expiresAt: Date }>, value: string, inS = STEP_UP_S) =>
+    kept.set(stepUpKey("s1"), { value, expiresAt: new Date(Date.now() + inS * 1000) });
+
+  test("a deletion confirmation works once", async () => {
+    const { auth, kept } = world({ passkeys: 1 });
+    keep(kept, confirmedBy("u1", "passkey"));
+    expect(await takeConfirmation(auth, h)).toBeNull();
+    expect(await takeConfirmation(auth, h)).toBe("passkey_required");
+  });
+
+  test("a code confirmation counts, an expired one or another member's does not", async () => {
+    const { auth, kept } = world({ email: "me@example.com" });
+    keep(kept, confirmedBy("u1", "code"));
+    expect(await takeConfirmation(auth, h)).toBeNull();
+    keep(kept, confirmedBy("u1", "passkey"), -1);
+    expect(await takeConfirmation(auth, h)).toBe("passkey_required");
+    keep(kept, confirmedBy("u2", "passkey"));
+    expect(await takeConfirmation(auth, h)).toBe("passkey_required");
+    expect(kept.has(stepUpKey("s1"))).toBe(false);
+  });
+
+  test("a member with no way to confirm has nothing to take, and no session is no_session", async () => {
+    expect(await takeConfirmation(world().auth, h)).toBeNull();
+    const signedOut = world();
+    (signedOut.auth.api as unknown as { getSession: () => null }).getSession = () => null;
+    expect(await takeConfirmation(signedOut.auth, h)).toBe("no_session");
   });
 });

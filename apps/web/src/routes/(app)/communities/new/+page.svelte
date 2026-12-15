@@ -16,7 +16,7 @@
   const handle = $derived(`${address.trim().toLowerCase() || "name"}${data.handleDomain ?? ""}`);
 </script>
 
-<svelte:head><title>Start a community · Unset</title></svelte:head>
+<svelte:head><title>Start a community · unset</title></svelte:head>
 
 <Card.Root class="mx-auto w-full max-w-xl" role="region" aria-labelledby="community-title">
   <Card.Header>

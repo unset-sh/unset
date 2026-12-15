@@ -12,5 +12,5 @@
 <a
   href={resolve("/")}
   class="inline-flex min-h-11 items-center font-heading text-xl font-semibold tracking-[-0.04em] whitespace-nowrap text-foreground no-underline {className}"
-  aria-label={T.homeLabel}>{T.brandName}<span class="font-normal text-muted-foreground">{T.brandSuffix}</span></a
+  >{T.brandName}<span class="font-normal text-muted-foreground">{T.brandSuffix}</span></a
 >

@@ -35,7 +35,7 @@ export function readLeniently<T>(
   for (let drop = 0; drop <= DROPS; drop += 1) {
     let parsed: Parsed<T>;
     try {
-      parsed = lexicon.$safeParse(fromJson(record as never) as never);
+      parsed = lexicon.$safeParse(fromJson(record) as never);
     } catch {
       return undefined;
     }

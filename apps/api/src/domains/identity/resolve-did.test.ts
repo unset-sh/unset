@@ -68,6 +68,16 @@ describe("resolveDid", () => {
     ]);
   });
 
+  test("forget_drops_the_cached_document", async () => {
+    const { resolve, calls } = resolver(() => ok(doc(DID)));
+    await resolve(DID, { consistency: "cached" });
+    await resolve(DID, { consistency: "cached" });
+    expect(calls).toHaveLength(1);
+    resolve.forget(DID);
+    await resolve(DID, { consistency: "cached" });
+    expect(calls).toHaveLength(2);
+  });
+
   test("web_reads_well_known_did_json", async () => {
     const { resolve, calls } = resolver(() => ok(doc(WEB)));
     expect((await resolve(WEB, { consistency: "fresh" })).did).toBe(WEB);

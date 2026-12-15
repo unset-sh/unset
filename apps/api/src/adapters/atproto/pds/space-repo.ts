@@ -280,12 +280,39 @@ export function createPrivateImages(pdsCall: PdsCall) {
  */
 export function createPrivateRecord(pdsCall: PdsCall, collection: string, rkey: string) {
   return {
-    async load(did: Did): Promise<{ ok: true; value: unknown } | { ok: false; failure: StoreFailure }> {
+    async load(
+      did: Did,
+    ): Promise<{ ok: true; value: unknown; cid: string | null } | { ok: false; failure: StoreFailure }> {
       const result = await pdsCall(context(), did, (agent) => getRecord(agent, did, collection, rkey), {
         idempotent: true,
       });
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
-      return { ok: true, value: result.value === null ? null : result.value.value };
+      return { ok: true, value: result.value?.value ?? null, cid: result.value?.cid ?? null };
+    },
+    /**
+     * Writes the record only if its CID is still `cid` (null: still absent). Space writes take no swapRecord
+     * (com.atproto.space.putRecord, @atproto/pds 0.6.4), so the CID is read again just before the write. shortcut: a
+     * write landing between that read and ours is not seen; callers serialize their own writes.
+     */
+    async saveOver(
+      did: Did,
+      record: Readonly<Record<string, unknown>>,
+      cid: string | null,
+    ): Promise<{ ok: true } | { ok: false; failure: StoreFailure | "conflict" }> {
+      const result = await pdsCall(
+        context(),
+        did,
+        async (agent) => {
+          const current = await getRecord(agent, did, collection, rkey);
+          if ((current?.cid ?? null) !== cid) return "conflict" as const;
+          const space = await ensureSpace(agent, did);
+          await xrpc(agent, "com.atproto.space.putRecord", { body: { space, repo: did, collection, rkey, record } });
+          return "saved" as const;
+        },
+        { idempotent: false },
+      );
+      if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
+      return result.value === "conflict" ? { ok: false, failure: "conflict" } : { ok: true };
     },
     async save(
       did: Did,
@@ -310,6 +337,31 @@ export function createPrivateRecord(pdsCall: PdsCall, collection: string, rkey: 
  * with their own grant: the space host enforces the list (com.atproto.memberspace.*), so a reader is admitted by the
  * protocol, not by this app. Members read only; the space is made on the first change.
  */
+type Member = { did?: unknown; read?: unknown; write?: unknown };
+
+async function listMembers(
+  agent: Agent,
+  did: Did,
+  type: Exclude<SpaceType, typeof PRIVATE_SPACE>,
+  keep: (member: Member) => boolean,
+): Promise<string[]> {
+  const space = await findSpace(agent, did, type);
+  if (space === undefined) return [];
+  const found: string[] = [];
+  let cursor: string | undefined;
+  // shortcut: at most 10 pages of 100; page past that when a list grows longer.
+  for (let page = 0; page < 10; page += 1) {
+    const listed = await xrpc(agent, "com.atproto.memberspace.listMembers", {
+      query: { space, limit: 100, ...(cursor === undefined ? {} : { cursor }) },
+    });
+    const members = Array.isArray(listed.members) ? (listed.members as Member[]) : [];
+    for (const member of members) if (typeof member.did === "string" && keep(member)) found.push(member.did);
+    cursor = typeof listed.cursor === "string" ? listed.cursor : undefined;
+    if (cursor === undefined) break;
+  }
+  return found;
+}
+
 export function createMemberLists(pdsCall: PdsCall) {
   const call = <T>(did: Did, op: (agent: Agent) => Promise<T>, idempotent: boolean) =>
     pdsCall(context(), did, op, { idempotent }).then((result) =>
@@ -355,7 +407,7 @@ export function createMemberLists(pdsCall: PdsCall) {
         },
         true,
       ),
-    /** Blocked accounts: listed in the inbox with neither read nor write (lexicons/sh/unset/space/inbox.json). */
+    /** Blocked accounts: listed in the inbox with neither read nor write (packages/lexicons/lexicons/sh/unset/space/inbox.json). */
     bar: (did: Did, members: readonly string[]) =>
       call(
         did,
@@ -378,29 +430,13 @@ export function createMemberLists(pdsCall: PdsCall) {
         },
         true,
       ),
-    list: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE>) =>
+    list: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE | typeof INBOX>) =>
+      call(did, (agent) => listMembers(agent, did, type, (member) => member.read === true), true),
+    /** The accounts `bar` listed in the inbox. */
+    barred: (did: Did) =>
       call(
         did,
-        async (agent) => {
-          const space = await findSpace(agent, did, type);
-          if (space === undefined) return [];
-          const found: string[] = [];
-          let cursor: string | undefined;
-          // shortcut: at most 10 pages of 100; page past that when a list grows longer.
-          for (let page = 0; page < 10; page += 1) {
-            const listed = await xrpc(agent, "com.atproto.memberspace.listMembers", {
-              query: { space, limit: 100, ...(cursor === undefined ? {} : { cursor }) },
-            });
-            const members = Array.isArray(listed.members)
-              ? (listed.members as { did?: unknown; read?: unknown }[])
-              : [];
-            for (const member of members)
-              if (typeof member.did === "string" && member.read === true) found.push(member.did);
-            cursor = typeof listed.cursor === "string" ? listed.cursor : undefined;
-            if (cursor === undefined) break;
-          }
-          return found;
-        },
+        (agent) => listMembers(agent, did, INBOX, (member) => member.read === false && member.write === false),
         true,
       ),
   };
@@ -478,6 +514,14 @@ export function createPublicRecords(pdsCall: PdsCall) {
   };
 }
 
+/** The member's space of `type` as their PDS names it, undefined when they have none, or null when it cannot answer. */
+export function createSpaceFinder(pdsCall: PdsCall) {
+  return async (did: Did, type: SpaceType): Promise<string | undefined | null> => {
+    const result = await pdsCall(context(), did, (agent) => findSpace(agent, did, type), { idempotent: true });
+    return result.kind === "ok" ? result.value : null;
+  };
+}
+
 export function createPrivateRecords(pdsCall: PdsCall) {
   const done = <T>(result: PdsResult<T>) =>
     result.kind === "ok"
@@ -547,7 +591,7 @@ export function createPrivateRecords(pdsCall: PdsCall) {
   };
 }
 
-/** Every sh.unset record type (lexicons/sh/unset, type "record"), listed so a bundled build cannot lose one. */
+/** Every sh.unset record type (packages/lexicons/lexicons/sh/unset, type "record"), listed so a bundled build cannot lose one. */
 export const UNSET_RECORD_COLLECTIONS: readonly string[] = [
   sh.unset.actor.page.$type,
   sh.unset.actor.preferences.$type,
@@ -569,6 +613,7 @@ export const UNSET_RECORD_COLLECTIONS: readonly string[] = [
   sh.unset.graph.friendRequest.$type,
   sh.unset.graph.mute.$type,
   sh.unset.graph.notice.$type,
+  sh.unset.notification.settings.$type,
 ];
 
 /** How long the whole cleanup may take: a member with many cards and pictures needs many calls. */

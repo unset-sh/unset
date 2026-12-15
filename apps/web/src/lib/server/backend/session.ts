@@ -95,11 +95,11 @@ export function createSession(client: BackendClient): Pick<Accounts, SessionMeth
         return { ok: true, url: result.data.url };
       }),
 
-    completeSignIn: (query, nonce, userAgent, deadline) =>
+    completeSignIn: (query, nonce, { userAgent, address }, deadline) =>
       call(async () => {
-        // The member's browser's User-Agent goes as this call's own, which backend keeps with the session.
+        // The member's browser's User-Agent goes as this call's own; backend keeps its name with the session.
         const result = await api.auth["sign-in"].atproto.callback.post(
-          { query, nonce },
+          { query, nonce, ...(address === null ? {} : { address }) },
           {
             fetch: { signal: deadline },
             ...(userAgent ? { headers: { "user-agent": userAgent } } : {}),

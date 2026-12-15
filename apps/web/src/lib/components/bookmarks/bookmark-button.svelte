@@ -42,9 +42,9 @@
   {#if current !== ""}<input type="hidden" name="key" value={current} />{/if}
   <IconButton
     type="submit"
-    icon="saved"
+    icon={current === "" ? "saved" : "saved-filled"}
     label={current === "" ? `Bookmark ${name}` : `Bookmarked. Remove ${name} from your bookmarks`}
-    variant={current === "" ? "ghost" : "secondary"}
+    variant="ghost"
     aria-busy={busy}
   />
 </form>

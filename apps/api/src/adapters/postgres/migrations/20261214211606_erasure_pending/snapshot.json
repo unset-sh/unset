@@ -1,0 +1,161 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "07a250a8-670e-4f50-ab90-0bf565e96c26",
+  "prevIds": [
+    "9bef3a17-0361-48a2-9875-8c4700d3b6e4"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "app",
+        "erasure_pending"
+      ],
+      "writes": [
+        "s|tbl|app.erasure_pending",
+        "n|tbl|app.erasure_pending",
+        "e|tbl|app.erasure_pending",
+        "n|rel|app.erasure_pending",
+        "n|type|app.erasure_pending",
+        "n|rel|app.erasure_pending_pkey"
+      ],
+      "reads": [
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "app",
+        "erasure_pending",
+        "erasure_pending_next_at"
+      ],
+      "writes": [
+        "s|idx|app.erasure_pending_next_at",
+        "n|idx|app.erasure_pending_next_at",
+        "e|idx|app.erasure_pending_next_at",
+        "n|rel|app.erasure_pending_next_at"
+      ],
+      "reads": [
+        "n|tbl|app.erasure_pending",
+        "n|sch|app",
+        "n|col|app.erasure_pending.next_at"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "name": "erasure_pending",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "erasure_pending",
+        "name": "did",
+        "type": "types.did",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "erasure_pending",
+        "name": "since",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "erasure_pending",
+        "name": "next_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "erasure_pending",
+        "name": "attempts",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "erasure_pending",
+        "name": "erasure_pending_next_at",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "next_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "erasure_pending",
+        "name": "erasure_pending_pkey",
+        "columns": [
+          "did"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

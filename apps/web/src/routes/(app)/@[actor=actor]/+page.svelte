@@ -5,14 +5,16 @@
   import { CARD_TYPES } from "@unset-sh/card-grid";
   import type { PublicCard } from "#lib/card-board/cards.ts";
   import { arrange, type Shown } from "#lib/card-board/layout.ts";
-  import CardBoard from "#lib/components/profile/card-board.svelte";
-  import ProfileCard from "#lib/components/profile/cards/profile-card.svelte";
-  import { NEW_TAB_NOTE } from "#lib/components/profile/cards/bodies.ts";
-  import { cardName } from "#lib/components/profile/cards/registry.ts";
+  import CardBoard from "#lib/components/cards/card-board.svelte";
+  import ProfileCard from "#lib/components/cards/profile-card.svelte";
+  import { NEW_TAB_NOTE } from "#lib/components/cards/bodies.ts";
+  import { cardName } from "#lib/components/cards/registry.ts";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
   import RelationActions from "#lib/components/profile/relation-actions.svelte";
   import SafetyMenu from "#lib/components/profile/safety-menu.svelte";
   import ShareButton from "#lib/components/profile/share-button.svelte";
+  import CardReportMenu from "#lib/components/report/card-report-menu.svelte";
+  import { reportHref, reportItems } from "#lib/report/subjects.ts";
   import BookmarkButton from "#lib/components/bookmarks/bookmark-button.svelte";
   import { cardSubject, pageSubject } from "#lib/bookmarks/subject.ts";
   import IconButton from "#lib/components/icon-button.svelte";
@@ -28,7 +30,7 @@
   const status = $derived.by(() => {
     if (!form) return "";
     if ("error" in form) return failed ? form.error : "";
-    if ("reported" in form) return "Thanks. Your report was sent to Unset's moderators.";
+    if ("reported" in form) return "Thanks. Your report was sent to unset's moderators.";
     if (!("on" in form)) return "";
     if (form.kind === "mute") return form.on ? `${data.name} is muted.` : `${data.name} is unmuted.`;
     if (form.kind === "block") return form.on ? `${data.name} is blocked.` : `${data.name} is unblocked.`;
@@ -52,6 +54,7 @@
     description={data.profile.description}
     avatar={data.profile.avatar}
     ownPage={data.ownActor === data.profile.did}
+    newMember={data.profile.newMember === true}
   >
     {#snippet actions()}
       {#if data.relations !== null && !blocked}
@@ -74,6 +77,14 @@
           reportError={form && "error" in form && form.kind === "report" ? form.error : undefined}
         />
       {/if}
+      {#if !data.signedIn}
+        <IconButton
+          href={reportHref(data.profile.did, page.url.pathname)}
+          variant="ghost"
+          icon="warning"
+          label="Report {data.name}"
+        />
+      {/if}
       {#if data.bookmark !== null && !blocked}
         <BookmarkButton subject={pageSubject(data.profile.did)} saved={data.bookmark} name={data.name} />
       {/if}
@@ -89,8 +100,10 @@
   {/if}
   {#if !data.signedIn}
     <p class="text-sm text-muted-foreground">
-      Unset is where people keep their own page and message each other privately.
-      <a href="{resolve('/login')}?next={encodeURIComponent(page.url.pathname)}">Sign in to follow {data.name}</a>.
+      unset is where people keep their own page and message each other privately.
+      <a class="underline underline-offset-4" href="{resolve('/login')}?next={encodeURIComponent(page.url.pathname)}"
+        >Sign in to follow {data.name}</a
+      >.
     </p>
   {/if}
   <p role="status" class={["text-sm", failed && "text-destructive"]}>{status}</p>
@@ -147,6 +160,13 @@
         owner={data.profile.did}
       />
       {#if item.rkey !== undefined}<span id="card-{item.rkey}" class="absolute -top-20" aria-hidden="true"></span>{/if}
+      {#if !data.own}
+        <CardReportMenu
+          items={reportItems(item, data.profile.did)}
+          name="{cardName(item.kind)} {position + 1} of {count}"
+          class="bg-background absolute -end-2 -bottom-2 overflow-hidden rounded-full border shadow-sm"
+        />
+      {/if}
       {#if item.rkey !== undefined && data.cardBookmarks !== null}
         {@const subject = cardSubject(data.profile.did, item.rkey)}
         <BookmarkButton

@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "ea05ce8c-4885-4058-bb2a-77d6ca23d479",
+  "prevIds": [
+    "7efc5d14-9978-43de-b5fa-c7a2e3d72574"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "notification",
+        "counted"
+      ],
+      "writes": [
+        "s|col|app.notification.counted",
+        "n|col|app.notification.counted",
+        "e|col|app.notification.counted"
+      ],
+      "reads": [
+        "n|tbl|app.notification",
+        "n|sch|app"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "notification",
+        "name": "counted",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

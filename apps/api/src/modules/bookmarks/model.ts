@@ -4,7 +4,7 @@ import { BOOKMARK_LIMIT } from "../../domains/bookmarks/bookmarks.ts";
 import { Problem } from "../../server/problem.ts";
 import { closed } from "../../server/schema.ts";
 
-/** at:// address of a page or card, written with the DID (lexicons/sh/unset/bookmark.json). */
+/** at:// address of a page or card, written with the DID (packages/lexicons/lexicons/sh/unset/bookmark.json). */
 const SubjectUri = t.String({ minLength: 8, maxLength: 2048, pattern: "^at://" });
 
 export const SubjectBody = closed({ subject: SubjectUri });
@@ -22,16 +22,24 @@ const Owner = closed({
   displayName: t.Optional(t.String()),
   avatar: t.Optional(t.String()),
 });
+const Plugin = closed({ name: t.String(), title: t.String() });
 export const BookmarkBody = closed({
   key: t.String(),
-  subject: t.String(),
-  /** A community's page is `community`; a card names its card by `rkey`. */
-  kind: t.UnionEnum(["page", "card", "community"]),
-  did: t.String(),
-  rkey: t.String(),
+  /**
+   * A community's page is `community`; a card names its card by `rkey`; `record` is any other record, shown as a plain
+   * link; `place` is a place in a plugin's page, with no subject.
+   */
+  kind: t.UnionEnum(["page", "card", "community", "record", "place"]),
+  subject: t.Optional(t.String()),
+  did: t.Optional(t.String()),
+  rkey: t.Optional(t.String()),
   createdAt: t.String(),
-  /** Who holds what was saved; absent when it can no longer be found. */
+  /** Who holds a saved page or card; absent when it can no longer be found. */
   owner: t.Optional(Owner),
+  /** A place in the plugin's page, which opens with `href` as its location hash. */
+  place: t.Optional(closed({ plugin: Plugin, href: t.String() })),
+  /** The plugin that saved it; absent when the member did. */
+  via: t.Optional(Plugin),
 });
 export const SavedBody = closed({ key: t.String(), subject: t.String(), createdAt: t.String() });
 export const ListBody = closed({

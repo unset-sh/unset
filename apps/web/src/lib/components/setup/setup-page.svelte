@@ -26,7 +26,7 @@
   const where = $derived(step === undefined ? null : position(step, page.data.chat === true));
 </script>
 
-<svelte:head><title>{title} · Unset</title></svelte:head>
+<svelte:head><title>{title} · unset</title></svelte:head>
 
 <p class="m-0 text-xs font-medium tracking-wide text-muted-foreground uppercase">
   {eyebrow}{#if where !== null}<span> · {where.index} of {where.of}</span>{/if}

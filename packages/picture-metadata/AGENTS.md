@@ -3,7 +3,8 @@
 Apply the [root instructions](../../AGENTS.md). This package owns stripping a picture's metadata on the member's
 device before upload: a JPEG, PNG, WebP or AVIF file in, the same file without its GPS position, camera, dates,
 authors, comments, thumbnails or maker notes out. It is pure TypeScript over a `Uint8Array`, with no DOM, so the web
-app and a future phone app strip the same way. Web calls it in `apps/web/src/lib/card-board/upload.ts`.
+app and a future phone app strip the same way. Web calls it in the browser (`apps/web/src/lib/image-library/upload.ts`)
+and, for the pictures page's plain form with script off, on its server (`apps/web/src/routes/(app)/me/images/plain-form.ts`).
 
 Use `test-engineer` for its tests and `code-security-reviewer` for a change to what it keeps, through the
 [specialist guide](../../.agents/specialists/README.md).

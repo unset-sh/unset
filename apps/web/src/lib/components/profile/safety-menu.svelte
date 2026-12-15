@@ -1,5 +1,5 @@
 <!--
-  A visitor's "More" menu on someone's page: mute or unmute, block or unblock, and report to Unset's moderators. Blocks and
+  A visitor's "More" menu on someone's page: mute or unmute, block or unblock, and report to unset's moderators. Blocks and
   mutes are private. It works with no script: the menu is a NativePopover of plain forms and links, and Block and Report
   open ConfirmAction's `?confirm=` question in place; with script they open dialogs.
 -->
@@ -11,15 +11,12 @@
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import * as Dialog from "@unset-sh/ui/components/ui/dialog/index.js";
-  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
-  import * as RadioGroup from "@unset-sh/ui/components/ui/radio-group/index.js";
-  import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
   import ConfirmAction from "#lib/components/confirm/confirm-action.svelte";
   import { confirmHref, withoutConfirm } from "#lib/components/confirm/confirm-href.ts";
   import { focusReturn } from "#lib/components/confirm/focus-return.ts";
   import IconButton from "#lib/components/icon-button.svelte";
   import { keepFocus } from "#lib/components/keep-focus.ts";
-  import { REPORT_REASONS } from "#lib/profile/report.ts";
+  import ReportFields from "#lib/components/report/report-fields.svelte";
 
   let {
     did,
@@ -58,24 +55,7 @@
 
 {#snippet reportFields(prefix: string)}
   <input type="hidden" name="did" value={did} />
-  <Field.Set>
-    <Field.Legend variant="label">What's wrong?</Field.Legend>
-    <RadioGroup.Root name="reason" required class="gap-3">
-      {#each Object.entries(REPORT_REASONS) as [value, label] (value)}
-        <Field.Field orientation="horizontal">
-          <RadioGroup.Item {value} id="{prefix}-{value}" />
-          <Field.Label for="{prefix}-{value}" class="font-normal">{label}</Field.Label>
-        </Field.Field>
-      {/each}
-    </RadioGroup.Root>
-  </Field.Set>
-  <Field.Field>
-    <Field.Label for="{prefix}-details">Anything moderators should know (optional)</Field.Label>
-    <Textarea id="{prefix}-details" name="details" maxlength={2000} rows={3} />
-  </Field.Field>
-  {#if reportError}
-    <p role="alert" class="text-destructive text-sm">{reportError}</p>
-  {/if}
+  <ReportFields {prefix} error={reportError} />
 {/snippet}
 
 <div class="[anchor-name:--safety-more]">
@@ -126,7 +106,7 @@
   key="block"
   action="?/block"
   title="Block {name}?"
-  description="You stop following each other and stop being friends, and they can't send you requests or see your pages for followers, friends or close friends. You won't see them on Unset. They aren't told. Your public page stays public."
+  description="You stop following each other and stop being friends, and they can't send you requests or see your pages for followers, friends or close friends. You won't see them on unset. They aren't told. Your public page stays public."
   confirmLabel="Block"
 >
   {#snippet fields()}
@@ -142,7 +122,7 @@
         <Card.Header>
           <Card.Title id="report-inline-title">Report {name}</Card.Title>
           <Card.Description
-            >Unset's moderators review every report. {name} isn't told who reported them.</Card.Description
+            >unset's moderators review every report. {name} isn't told who reported them.</Card.Description
           >
         </Card.Header>
         <Card.Content class="flex flex-col gap-4">{@render reportFields("report-inline")}</Card.Content>
@@ -174,7 +154,7 @@
       <Dialog.Header>
         <Dialog.Title>Report {name}</Dialog.Title>
         <Dialog.Description>
-          Unset's moderators review every report. {name} isn't told who reported them.
+          unset's moderators review every report. {name} isn't told who reported them.
         </Dialog.Description>
       </Dialog.Header>
       {@render reportFields("report")}

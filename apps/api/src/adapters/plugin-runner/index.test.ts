@@ -1,10 +1,11 @@
 // The runner client against a fake runner: the run carries its token, and anything but an outcome ends the run.
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, beforeEach, expect, test } from "bun:test";
 import { createPluginRunner } from "./index.ts";
 
 const TOKEN = "t".repeat(43);
 const runs: unknown[] = [];
-let reply: unknown = { type: "outcome", outcome: { ok: true, value: "done" } };
+const DONE = { type: "outcome", outcome: { ok: true, value: "done" } };
+let reply: unknown = DONE;
 const fake = Bun.serve({
   port: 0,
   fetch: (request, server) => (server.upgrade(request) ? undefined : new Response(null, { status: 404 })),
@@ -16,6 +17,10 @@ const fake = Bun.serve({
   },
 });
 afterAll(() => fake.stop(true));
+beforeEach(() => {
+  runs.length = 0;
+  reply = DONE;
+});
 
 test("a run sends its module and token, and answers the runner's outcome", async () => {
   const runner = createPluginRunner({ url: `http://127.0.0.1:${fake.port}`, timeoutMs: 5_000 });

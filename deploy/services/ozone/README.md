@@ -29,6 +29,28 @@ login; a takedown, hide or adult label on a picture's record or its account hide
 Without Ozone, pictures are unchecked only on loopback and `.test` origins, or where `PICTURE_CHECK=skip` says every
 account is a test account (staging); anywhere else uploads stay off.
 
+## Reports in unset's own name
+
+A signed-out visitor's report (`POST /visitor-reports`) and unset's automatic checks file with Ozone as unset itself:
+the API signs atproto service auth with its did:web key (`SERVICE_SIGNING_KEY`, `aud` the moderation DID) and calls
+`com.atproto.moderation.createReport` at `OZONE_URL` directly (apps/api adapters/ozone/service-report.ts). Ozone
+checks the token against the `#atproto` key in `https://<web host>/.well-known/did.json`, so it must reach the web
+origin. Automatic reports carry `modTool.meta.isAutomated`, which Ozone keeps on the report.
+
+## Child-safety reports go first
+
+Members and visitors can pick a child-safety reason, sent as `tools.ozone.report.defs#reasonChildSafetyOther`; the
+picture check sends `#reasonChildSafetyCSAM`. Ozone puts a report at the top of the queue by its type's priority
+level, two instance settings an Ozone admin sets once (Settings in the Ozone UI, or
+`tools.ozone.setting.upsertOption` with `scope: instance` and `managerRole: tools.ozone.team.defs#roleAdmin`):
+
+- `tools.ozone.setting.priorityLevels`:
+  `{"urgent": {"name": "Urgent", "score": 100, "targetResolutionMinutes": 60}, "normal": {"name": "Normal", "score": 10, "targetResolutionMinutes": 1440}}`
+- `tools.ozone.setting.reportPriorityLevels`: every `tools.ozone.report.defs#reasonChildSafety*` type mapped to
+  `"urgent"` (`CSAM`, `Groom`, `Harassment`, `Privacy`, `Other`).
+
+Sort the queue by priority score to see them first.
+
 ## What works (checked 2 December 2026, Ozone 0.10.9 on PDS 0.6.0)
 
 - Reports about an account, the moderator's queue, labels on an account.

@@ -65,7 +65,7 @@ describe("deleting the account", () => {
     expect(headers).toEqual({ "clear-site-data": '"cache", "storage"' });
   });
 
-  test("asked to, it deletes what Unset saved on the member's PDS too", async () => {
+  test("asked to, it deletes what unset saved on the member's PDS too", async () => {
     expect(isRedirect((await run("alice.example.com", "delete")).outcome)).toBe(true);
     expect(calls).toEqual([`delete ${TOKEN} with records`]);
   });

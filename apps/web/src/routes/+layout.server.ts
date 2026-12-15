@@ -4,12 +4,16 @@
 // Home (`breakUntil`) hides them too while it runs.
 import { accessOf } from "#lib/accessibility.ts";
 import { breakUntil } from "#lib/focus/break.ts";
+import { config } from "#lib/server/runtime.ts";
+import { siteSharing } from "#lib/server/seo.ts";
 import type { LayoutServerLoad } from "./$types";
 
 export const load: LayoutServerLoad = ({ locals, cookies }) => {
-  if (locals.member === undefined) return { ownActor: null, hideCounts: false, breakUntil: null };
+  const sharing = siteSharing(config);
+  if (locals.member === undefined) return { sharing, ownActor: null, hideCounts: false, breakUntil: null };
   const until = breakUntil(cookies.get("__Host-break") ?? null, Date.now());
   return {
+    sharing,
     ownActor: locals.member.did,
     hideCounts: until !== null || accessOf(cookies.get("__Host-access")).hideCounts,
     breakUntil: until,

@@ -1,0 +1,43 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.plugin.bookmark.add",
+  "description": "A Core operation for plugins: save something to the member's bookmarks, marked as saved by this plugin. Give exactly one of `subject` or `href`. Saving what the member already keeps answers the same key and changes nothing.",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "subject": {
+              "type": "string",
+              "format": "at-uri",
+              "maxLength": 2048,
+              "description": "at:// address of any record, written with the DID, such as a Bluesky post."
+            },
+            "href": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "A place in this plugin's own page, opened with it as its location hash, as sh.unset.plugin.notify's href. 1 to 200 of A-Z, a-z, 0-9 and -._~/?=&%."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["key"],
+          "properties": {
+            "key": { "type": "string", "maxLength": 32, "description": "The bookmark's record key." }
+          }
+        }
+      },
+      "errors": [
+        { "name": "BookmarksFull", "description": "The member keeps as many bookmarks as Core allows." },
+        { "name": "RateLimited", "description": "The plugin saved too many bookmarks for this member recently." }
+      ]
+    }
+  }
+}

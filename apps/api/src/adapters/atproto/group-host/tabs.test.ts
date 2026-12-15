@@ -4,7 +4,7 @@ import { CARD_COLLECTION } from "../../../domains/profile/public-page.ts";
 import { PAGE_COLLECTION } from "../../../domains/profile/visibility.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
-import { createCommunityTabs, LIST_RECORDS, tabSpace } from "./tabs.ts";
+import { createCommunityTabs, GET_SPACE_BLOB, LIST_RECORDS, tabSpace } from "./tabs.ts";
 
 const HOST = "did:web:groups.unset.test";
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
@@ -20,23 +20,27 @@ const inSpace = (tab: "public" | "members", repo: string, collection: string, rk
 const page = { $type: PAGE_COLLECTION, cards: [{ uri: NOTE }] };
 const note = (text: string) => ({ $type: CARD_COLLECTION, content: { $type: "sh.unset.md.defs#document", text } });
 
-function tabs(host: (query: URLSearchParams) => Response) {
+/** `ungranted`: the methods the member's sign-in holds no rpc scope for, which their PDS will not sign. */
+function tabs(host: (query: URLSearchParams) => Response, ungranted: readonly string[] = []) {
   const asked: { auth: string | null; query: URLSearchParams }[] = [];
   const signed: string[] = [];
   const pdsCall = (async (_ctx, did, op) => {
     expect(did).toBe(ME);
+    let refused = false;
     const agent = {
       com: {
         atproto: {
           server: {
-            getServiceAuth: async (params: { aud: string; lxm: string }) => ({
-              data: { token: `member-${params.aud}-${params.lxm}` },
-            }),
+            getServiceAuth: async (params: { aud: string; lxm: string }) => {
+              refused = ungranted.includes(params.lxm);
+              return { data: { token: `member-${params.aud}-${params.lxm}` } };
+            },
           },
         },
       },
     };
-    return { kind: "ok", value: await op(agent as never) };
+    const value = await op(agent as never);
+    return refused ? { kind: "scope_missing" } : { kind: "ok", value };
   }) as PdsCall;
   const identity = {
     signServiceJwt: async ({ aud, lxm }: { aud: string; lxm: string }) => {
@@ -99,5 +103,15 @@ describe("a community's tabs", () => {
       ok: false,
       failure: "host_unreachable",
     });
+  });
+
+  test("Members asks a member signed in before unset read tab pictures to sign in again", async () => {
+    const empty = () => Response.json({ records: [] });
+    expect(await tabs(empty, [GET_SPACE_BLOB]).read(GROUP, { tab: "members", member: ME })).toEqual({
+      ok: false,
+      failure: "scope_missing",
+    });
+    expect(await tabs(empty).read(GROUP, { tab: "members", member: ME })).toEqual({ ok: true, value: [] });
+    expect(await tabs(empty, [GET_SPACE_BLOB]).read(GROUP, { tab: "public" })).toEqual({ ok: true, value: [] });
   });
 });

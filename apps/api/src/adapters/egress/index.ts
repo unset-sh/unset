@@ -11,6 +11,7 @@ export {
   DEFAULT_REQUEST_BYTES,
   internalPolicy,
   LOCAL_PLC_ORIGIN,
+  linkPage,
   localPlc,
   networkHistory,
   pictureSource,

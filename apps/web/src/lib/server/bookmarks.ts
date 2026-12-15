@@ -52,7 +52,11 @@ export async function cardBookmarksOf(member: Member | undefined, owner: string,
   if (member === undefined) return null;
   try {
     const read = await services().accounts.bookmarks(member.token, { owner }, deadline);
-    return read.ok ? Object.fromEntries(read.bookmarks.map((saved) => [saved.rkey, saved.key])) : null;
+    return read.ok
+      ? Object.fromEntries(
+          read.bookmarks.flatMap((saved) => (saved.rkey === undefined ? [] : [[saved.rkey, saved.key]])),
+        )
+      : null;
   } catch {
     return null;
   }

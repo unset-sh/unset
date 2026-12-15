@@ -11,13 +11,16 @@ const SECTION = "section, [role='region'], [role='dialog'], [role='alertdialog']
 
 const shown = (element: Element) => !element.closest("[hidden]") && element.getClientRects().length > 0;
 
-/** Call before the update; the function it returns, called after it, restores focus near `from` if it was lost. */
-export function holdFocus(from: HTMLElement): () => Promise<void> {
+/**
+ * Call before the update; the function it returns, called after it, restores focus near `from` if it was lost. With
+ * `moving`, it moves focus there even from where it is now, such as a closing dialog's button about to be removed.
+ */
+export function holdFocus(from: HTMLElement): (moving?: boolean) => Promise<void> {
   const path: HTMLElement[] = [from];
   for (let at = from.parentElement; at !== null && !path.at(-1)?.matches(SECTION); at = at.parentElement) path.push(at);
-  return async () => {
+  return async (moving = false) => {
     await tick();
-    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    if (!moving && document.activeElement !== null && document.activeElement !== document.body) return;
     for (const home of path) {
       if (!home.isConnected) continue;
       const control = [...home.querySelectorAll<HTMLElement>(FOCUSABLE)].find(shown);

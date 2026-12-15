@@ -105,6 +105,24 @@ describe("logger", () => {
     ]);
   });
 
+  test("logger_route_template_names_an_xrpc_method", () => {
+    const { log, records } = capture();
+    for (const route of [
+      "/xrpc/com.atproto.space.confirmRegistration",
+      "/xrpc/alice.example",
+      "/xrpc/com.atproto.space.confirmRegistration/extra",
+      "/alice.bsky.social",
+    ]) {
+      log.info("config.unknown_keys", { route });
+    }
+    expect(records().map((r) => r.route)).toEqual([
+      "/xrpc/com.atproto.space.confirmRegistration",
+      "[route]",
+      "[route]",
+      "[route]",
+    ]);
+  });
+
   test("logger_accepts_trusted_group_and_parameter_ids_but_not_resolved_paths", () => {
     const routes = ["/(app)/settings/profile", "/(public)/@[handle]", "/[[lang]]/articles/[slug]", "/files/[...path]"];
     const { log, records } = capture("test", new Set(routes));
@@ -301,6 +319,22 @@ describe("logger", () => {
       for (const value of values) log.info("config.unknown_keys", { [field]: value });
       expect(records().map((r) => r[field])).toEqual(values);
     }
+  });
+
+  test("column_and_kid_keep_only_their_shape", () => {
+    const { log, records } = capture();
+    log.info("config.unknown_keys", { column: "app.oauth_session.sealed", kid: "k2026" });
+    log.info("config.unknown_keys", { column: "app.oauth_session", kid: "K1" });
+    log.info("config.unknown_keys", { column: "did:plc:eeeeeeeeeeeeeeeeeeeeeeee", kid: "a".repeat(17) });
+    log.info("config.unknown_keys", { column: "https://example.com/a?b=c", kid: "203.0.113.7" });
+    log.info("config.unknown_keys", { column: "alice@example.com", kid: "s1.k1" });
+    expect(records().map(({ column, kid }) => [column, kid])).toEqual([
+      ["app.oauth_session.sealed", "k2026"],
+      ["[column]", "[kid]"],
+      ["[column]", "[kid]"],
+      ["[column]", "[kid]"],
+      ["[column]", "[kid]"],
+    ]);
   });
 
   test("logger_no_stack_message_in_prod", () => {

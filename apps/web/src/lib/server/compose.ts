@@ -1,6 +1,7 @@
 // The web process's composition root: the logger, the
 // rate limiter, health and the member's account over backend.
 // Built once by the `init` hook (hooks.server.ts), before server.ts listens.
+import { watchCertificate } from "@unset-sh/server-kit";
 import type { Accounts } from "./accounts/index.ts";
 import { createAgentLane } from "./agents/lane.ts";
 import { createBackendAccounts } from "./backend/accounts.ts";
@@ -29,6 +30,11 @@ export type Services = {
   readonly health: ReturnType<typeof createHealth>;
   readonly accounts: Accounts;
   readonly sessions: SessionCache;
+  /**
+   * The address a sign-in from this request keeps, or null. Only in header mode: in socket mode the peer is the
+   * proxy, whose address names no one.
+   */
+  readonly signInAddress: (headers: Headers, peer: string | undefined) => string | null;
 };
 
 const requestId = () => requestNote()?.reqId;
@@ -74,6 +80,10 @@ function build(): Services {
   const { BACKEND_TLS_CERT: cert, BACKEND_TLS_KEY: key, BACKEND_TLS_CA: ca } = config;
   const tls = cert && key && ca ? { cert: cert.reveal(), key: key.reveal(), ca: ca.reveal() } : undefined;
   const backend = { url: config.BACKEND_URL, requestId, ...(tls ? { tls } : {}) };
+  if (tls) {
+    const unwatch = watchCertificate(tls.cert, (count) => log.warn("tls.cert_expiring", { count }));
+    shutdown.close.push(async () => unwatch());
+  }
   // Reads a page's layout and helpers both make: the setup roadmap and home each read the profile, the shell and the
   // roadmap each read the chat setup.
   const accounts = sharedReads(timedCalls(createBackendAccounts(backend)), [
@@ -95,7 +105,10 @@ function build(): Services {
     }),
   );
   const sessions = createSessionCache({ freshMs: config.SESSION_FRESH_MS, maxEntries: SESSION_CACHE_ENTRIES });
-  return { log, limiter, health, accounts, sessions };
+  const clientIp = createClientIpResolver(config, () => undefined);
+  const signInAddress = (headers: Headers, peer: string | undefined) =>
+    config.TRUSTED_PROXY_MODE === "header" ? (clientIp(headers, peer)?.signInAddress() ?? null) : null;
+  return { log, limiter, health, accounts, sessions, signInAddress };
 }
 
 let built: Services | undefined;

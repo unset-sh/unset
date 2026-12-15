@@ -26,6 +26,8 @@ const DISALLOWED_TLDS = new Set([
 ]);
 const PLC = /^did:plc:[a-z2-7]{24}$/;
 const WEB_PREFIX = "did:web:";
+/** The longest handle or DID that names an account: a did:web on the longest hostname. */
+export const MAX_ACCOUNT_NAME = WEB_PREFIX.length + MAX_HOSTNAME;
 /** Printable ASCII only: checked before lowercasing, because some non-ASCII letters lowercase to ASCII (U+212A → k). */
 const PRINTABLE_ASCII = /^[\x21-\x7e]*$/;
 

@@ -51,6 +51,9 @@ export const agentClientMetadata: Policy = {
   kind: "public",
 };
 
+/** An article's page, read once for its title, description and picture when a member adds it to a card (adapters/link-preview). */
+export const linkPage: Policy = { name: "link-page", kind: "public" };
+
 /** Pictures other sites serve, which the picture proxy fetches for a link Unset signed (domains/picture-proxy). */
 export const pictureSource: Policy = { name: "picture-source", kind: "public" };
 

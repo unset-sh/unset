@@ -14,7 +14,7 @@ const visit = (member?: { did: string; token: string }) =>
 const ME = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", token: "t" };
 
 test("a visitor gets no list, and nothing is asked", async () => {
-  expect(await visit()).toEqual({ communities: null, error: null });
+  expect(await visit()).toEqual({ signedIn: false, communities: null, error: null });
   expect(myCommunities).not.toHaveBeenCalled();
 });
 
@@ -25,13 +25,14 @@ test("a member gets their communities", async () => {
     displayName: "Riders",
   };
   myCommunities.mockResolvedValue({ ok: true, communities: [riders] });
-  expect(await visit(ME)).toEqual({ communities: [riders], error: null });
+  expect(await visit(ME)).toEqual({ signedIn: true, communities: [riders], error: null });
 });
 
 test("a list the host could not give says why, with none shown", async () => {
   myCommunities.mockResolvedValue({ ok: false, code: "community.unreachable" });
   expect(await visit(ME)).toEqual({
-    communities: [],
+    signedIn: true,
+    communities: null,
     error: expect.stringContaining("can't be reached"),
   });
 });

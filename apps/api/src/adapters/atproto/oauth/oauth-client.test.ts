@@ -4,8 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { JoseKey } from "@atproto/jwk-jose";
 import { createDidResolver, type IdentityNetwork } from "../../../domains/identity/index.ts";
 import type { LogEvent, LogFields, Logger } from "../../../shared/log/index.ts";
-import { ConfigError, Secret } from "@unset-sh/server-kit";
-import { AtprotoResponseTooLargeError } from "../bounded-fetch.ts";
+import { BodyTooLargeError, ConfigError, Secret } from "@unset-sh/server-kit";
 import {
   clientMetadata,
   createOAuthClient,
@@ -64,7 +63,7 @@ describe("client", () => {
     });
     expect(client.clientMetadata).toMatchObject({
       client_id: "https://unset.example/oauth-client-metadata.json",
-      client_name: "Unset",
+      client_name: "unset",
       client_uri: "https://unset.example",
       tos_uri: "https://unset.example/legal/terms",
       policy_uri: "https://unset.example/legal/privacy",
@@ -75,7 +74,7 @@ describe("client", () => {
       dpop_bound_access_tokens: true,
       grant_types: ["authorization_code", "refresh_token"],
     });
-    expect(metadata).toMatchObject({ client_name: "Unset", tos_uri: "https://unset.example/legal/terms" });
+    expect(metadata).toMatchObject({ client_name: "unset", tos_uri: "https://unset.example/legal/terms" });
     expect(metadata.jwks?.keys).toHaveLength(1);
     expect(metadata.jwks?.keys[0]).toMatchObject({ kid: "staging-test", kty: "EC", crv: "P-256" });
     expect(JSON.stringify(metadata)).not.toContain('"d"');
@@ -173,7 +172,7 @@ describe("client", () => {
       cacheMax: 10,
     });
     let calls = 0;
-    const resolveDid: typeof real = (...args) => {
+    const resolveDid: Parameters<typeof createOAuthClient>[0]["resolveDid"] = (...args) => {
       calls += 1;
       return real(...args);
     };
@@ -249,9 +248,31 @@ describe("client", () => {
       chain.push(current);
       current = current.cause;
     }
-    expect(chain.some((error) => error instanceof AtprotoResponseTooLargeError)).toBe(true);
+    expect(chain.some((error) => error instanceof BodyTooLargeError)).toBe(true);
     expect(fetches).toBeGreaterThan(0);
     expect(parsed).toBe(0);
+  });
+
+  test("community grants take their own lock, apart from the members' sign-in lock", async () => {
+    const taken: string[] = [];
+    const lock =
+      (kind: string) =>
+      async <T>(name: string, fn: () => T | PromiseLike<T>) => {
+        taken.push(`${kind} ${name}`);
+        return fn();
+      };
+    const { client, clientFor } = await createOAuthClient({
+      ...baseOptions(),
+      requestLock: lock("member"),
+      groupLock: lock("group"),
+    });
+    const GROUP = "did:plc:gggggggggggggggggggggggg";
+    await clientFor(memory<SavedSession>()).revoke(GROUP);
+    await client.revoke("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa");
+    expect(taken).toEqual([
+      `group @atproto-oauth-client-${GROUP}`,
+      "member @atproto-oauth-client-did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+    ]);
   });
 
   test("client_logs_deleted_sessions_by_reason_only", async () => {

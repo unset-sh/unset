@@ -19,6 +19,7 @@ import {
   secretFile,
   str,
   url,
+  valkeyUser,
   withRule,
 } from "@unset-sh/server-kit";
 
@@ -65,10 +66,10 @@ const oauthHolds = (config: Readonly<Record<string, unknown>>): boolean => {
 };
 
 /**
- * The internal API's TLS (mutual TLS between web and backend, staging included): backend's server
- * certificate and key, and the CA that signs web's client certificate, the only one accepted. Each is a PEM file named
- * by `<KEY>_FILE`, made with unset-sh/deployment's scripts/internal-tls.sh. All three or none; none only where
- * UNSET_ENV is dev or test, which serve plain HTTP.
+ * The internal API's TLS (mutual TLS with its callers, staging included): backend's server certificate and key, and
+ * the CA that signs its callers' client certificates; web, chat-door and the plugin worker each present one. Each is
+ * a PEM file named by `<KEY>_FILE`, made with unset-sh/deployment's scripts/internal-tls.sh. All three or none; none
+ * only where UNSET_ENV is dev or test, which serve plain HTTP.
  */
 const TLS_KEYS = ["INTERNAL_TLS_CERT", "INTERNAL_TLS_KEY", "INTERNAL_TLS_CLIENT_CA"] as const;
 const tlsHolds = (config: Readonly<Record<string, unknown>>): boolean => {
@@ -80,9 +81,6 @@ const tlsFields = {
   INTERNAL_TLS_KEY: withRule(optionalSecretFile({ minBytes: 64 }), tlsHolds),
   INTERNAL_TLS_CLIENT_CA: withRule(optionalSecretFile({ minBytes: 64 }), tlsHolds),
 };
-
-/** A Valkey ACL user name (https://valkey.io/topics/acl/); `default` is the user `requirepass` sets. */
-const VALKEY_USER = /[a-z][a-z0-9-]{0,63}/;
 
 /**
  * Picture uploads (domains/image/upload.ts): the image worker's origin and the CA that signed its certificate, and
@@ -128,7 +126,7 @@ const uploadFields = {
       (typeof config.VALKEY_URL === "string" &&
         new URL(config.VALKEY_URL).protocol === new URL(String(config.VALKEY_QUEUE_URL)).protocol),
   ),
-  VALKEY_QUEUE_USER: str({ pattern: VALKEY_USER, default: "default" }),
+  VALKEY_QUEUE_USER: valkeyUser(),
   VALKEY_QUEUE_PASSWORD: withRule(optionalSecretFile({ minBytes: 32 }), (config) =>
     config.VALKEY_QUEUE_URL === undefined
       ? config.VALKEY_QUEUE_PASSWORD === undefined
@@ -203,6 +201,25 @@ const textSafetyFields = {
   TEXT_CLASSIFIER_LABELS: withRule(list(LABEL, { default: [] }), classifierHolds),
   /** The model's labels for sexual content involving minors, which flag and report as child safety. */
   TEXT_CLASSIFIER_CHILD_LABELS: list(LABEL, { default: [] }),
+};
+
+/** The known-abuse screen's hash list and the key its evidence packages are sealed to: both or neither. */
+const screenHolds = (config: Readonly<Record<string, unknown>>): boolean =>
+  (config.PICTURE_HASH_LIST === undefined) === (config.EVIDENCE_PUBLIC_KEY === undefined);
+const screenFields = {
+  /**
+   * The PDQ hash list every new picture is matched against (domains/image/safety.ts): one hash per line, optionally
+   * followed by the list's name. Read at start; a damaged file stops the API. Unset, only test origins take uploads.
+   */
+  PICTURE_HASH_LIST: withRule(
+    { ...str({ pattern: /\/[A-Za-z0-9._/-]+/ }), optional: true } as Field<string | undefined>,
+    screenHolds,
+  ),
+  /**
+   * The raw X25519 public key, base64url, that evidence packages are sealed to (domains/image/evidence.ts). Its private
+   * half is kept offline by Alex and never by any service.
+   */
+  EVIDENCE_PUBLIC_KEY: withRule(rawPublicKey, screenHolds),
 };
 
 const chatFields = {
@@ -294,6 +311,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
   ...chatFields,
   ...ozoneFields,
   ...textSafetyFields,
+  ...screenFields,
   /**
    * Where confirmation codes are mailed from: an SMTP URL in a file (it holds the provider's key; adapters/mail
    * `parseSmtpUrl`) and the From address. Both or neither; unset, email codes answer `mail_unavailable`. In dev and
@@ -328,6 +346,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
    * proxied pictures and show only what SearXNG relays or the member lets other sites send.
    */
   PICTURE_PROXY_KEY: optionalSecretFile({ minBytes: 32 }),
+  SPACE_NOTIFY_KEY: optionalSecretFile({ minBytes: 32 }),
   /** Our SearXNG (deploy/services/searxng), inside the stack. Unset, web search answers `search_unavailable`. */
   SEARXNG_URL: optionalUrl({ protocols: ["http:", "https:"] }),
   /**
@@ -343,7 +362,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
     ...str({ pattern: /^did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]+)$/ }),
     optional: true,
   } as Field<string | undefined>,
-  /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (serve.ts `serveProbe`). */
+  /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `probeAnswer`). */
   PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
 });
 
@@ -417,7 +436,7 @@ export const pluginWorkerConfig = defineEntrypointConfig("plugin-worker", {
   PLUGIN_WORKER_SIGNING_KEY: requiredEd25519KeyFile(),
   /** The queue Valkey (VALKEY_QUEUE_URL in the API's configuration) as the worker's own ACL user, its password and CA. */
   VALKEY_URL: url({ protocols: ["redis:", "rediss:"] }),
-  VALKEY_USER: str({ pattern: VALKEY_USER, default: "default" }),
+  VALKEY_USER: valkeyUser(),
   VALKEY_PASSWORD: withRule(
     optionalSecretFile({ minBytes: 32 }),
     (config) => config.UNSET_ENV === "dev" || config.UNSET_ENV === "test" || config.VALKEY_PASSWORD !== undefined,
@@ -427,4 +446,6 @@ export const pluginWorkerConfig = defineEntrypointConfig("plugin-worker", {
     (config) => config.VALKEY_TLS_CA === undefined || String(config.VALKEY_URL).startsWith("rediss:"),
   ),
   VALKEY_TIMEOUT_MS: int({ min: 10, max: 5_000, default: 1_000 }),
+  /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `probeAnswer`). */
+  PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
 });

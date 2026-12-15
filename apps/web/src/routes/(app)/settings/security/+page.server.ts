@@ -1,7 +1,7 @@
-// GET and POST /settings/security: passkeys, chat passkeys on unset.cc and signed-in browsers. Backend does every
-// check; this page carries WebAuthn's JSON. A second passkey or a removal first asks for a passkey (`passkey_required`),
-// the first passkey needs a recent sign-in (`sign_in_again`). This browser signs out at /logout so the AT Protocol
-// grant ends with the account's last session.
+// GET and POST /settings/security: passkeys, chat passkeys on unset.cc, signed-in browsers and connected apps. Backend
+// does every check; this page carries WebAuthn's JSON. A second passkey, a rename or a removal first asks for a
+// confirmation (`passkey_required`, a passkey alone for a rename); the first passkey needs a recent sign-in
+// (`sign_in_again`). This browser signs out at /logout so the AT Protocol grant ends with the account's last session.
 import { type Cookies, fail } from "@sveltejs/kit";
 import { messageOf } from "#lib/errors/index.ts";
 import {
@@ -20,7 +20,7 @@ import { services } from "#lib/server/compose.ts";
 import { cookieValue, dropCookie, putCookie } from "#lib/server/sign-in/cookies.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
 import type { Actions, PageServerLoad } from "./$types";
-import { memberOf, shown } from "#lib/server/route.ts";
+import { memberOf, refusalCode, shown } from "#lib/server/route.ts";
 
 const refused = (refusal: Refusal, cookies: Cookies) =>
   fail(ERROR_CODES[refusal.code].status, {
@@ -50,28 +50,25 @@ function answerOf(form: FormData): Record<string, unknown> | null {
 
 export const load: PageServerLoad = async ({ locals, cookies }) => {
   const member = memberOf(locals);
-  const [read, browsers, chat, confirm] = await Promise.all([
+  const [read, browsers, chat, apps, confirm] = await Promise.all([
     services().accounts.passkeys(member.token, locals.deadline),
     services().accounts.devices(member.token, locals.deadline),
     services().accounts.chatPasskeys(member.token, locals.deadline),
+    services().accounts.agents(member.token, locals.deadline),
     confirmMethods(locals),
   ]);
-  const chatPasskeys = chat.ok
-    ? { chatPasskeys: chat.passkeys, chatError: null }
-    : { chatPasskeys: null, chatError: shown(chat, cookies) };
-  const devices = browsers.ok
-    ? {
-        devices: browsers.devices,
-        devicesError: null,
-        deviceSignInAgain: false,
-      }
-    : {
-        devices: null,
-        devicesError: shown(browsers, cookies),
-        deviceSignInAgain: browsers.code === "devices.sign_in_again",
-      };
-  if (!read.ok) return { passkeys: null, error: shown(read, cookies), ...devices, ...chatPasskeys, confirm };
-  return { passkeys: read.passkeys, error: null, ...devices, ...chatPasskeys, confirm };
+  for (const result of [read, browsers, chat, apps]) if (!result.ok) refusalCode(result, cookies);
+  // Signing in again is the one refusal Try again cannot fix, so it keeps its own words and its Sign out button.
+  const deviceSignInAgain = !browsers.ok && browsers.code === "devices.sign_in_again";
+  return {
+    passkeys: read.ok ? read.passkeys : null,
+    chatPasskeys: chat.ok ? chat.passkeys : null,
+    devices: browsers.ok ? browsers.devices : null,
+    agents: apps.ok ? apps.agents : null,
+    devicesError: deviceSignInAgain ? messageOf("devices.sign_in_again") : null,
+    deviceSignInAgain,
+    confirm,
+  };
 };
 
 export const actions: Actions = {
@@ -126,6 +123,13 @@ export const actions: Actions = {
     if (id === null) return fail(400, { error: messageOf("security.not_found") });
     if (name === null) return fail(400, { error: messageOf("security.invalid"), renaming: id });
     const renamed = await services().accounts.renamePasskey(member.token, id, name, locals.deadline);
+    if (!renamed.ok && renamed.code === "security.passkey_required") {
+      return fail(403, {
+        error: messageOf("security.rename_needs_passkey"),
+        signInAgain: false,
+        stepUp: true,
+      });
+    }
     if (!renamed.ok) return refused(renamed, cookies);
     return { renamed: renamed.passkey.id };
   },
@@ -143,7 +147,11 @@ export const actions: Actions = {
   removeChat: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);
     const id = single(await request.formData(), "id");
-    if (id === null) return fail(400, { chatError: messageOf("security.not_found"), stepUp: false });
+    if (id === null)
+      return fail(400, {
+        chatError: messageOf("security.not_found"),
+        stepUp: false,
+      });
     const removed = await services().accounts.removeChatPasskey(member.token, id, locals.deadline);
     if (!removed.ok) {
       return fail(ERROR_CODES[removed.code].status, {
@@ -158,7 +166,11 @@ export const actions: Actions = {
   end: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);
     const id = single(await request.formData(), "id");
-    if (id === null) return fail(400, { devicesError: messageOf("devices.not_found"), deviceSignInAgain: false });
+    if (id === null)
+      return fail(400, {
+        devicesError: messageOf("devices.not_found"),
+        deviceSignInAgain: false,
+      });
     const ended = await services().accounts.endDevice(member.token, id, locals.deadline);
     if (!ended.ok) {
       return fail(ERROR_CODES[ended.code].status, {
@@ -167,5 +179,32 @@ export const actions: Actions = {
       });
     }
     return { ended: id };
+  },
+
+  endOthers: async ({ locals, cookies }) => {
+    const member = memberOf(locals);
+    const ended = await services().accounts.endOtherDevices(member.token, locals.deadline);
+    if (!ended.ok) {
+      return fail(ERROR_CODES[ended.code].status, {
+        devicesError: shown(ended, cookies),
+        deviceSignInAgain: ended.code === "devices.sign_in_again",
+        stepUp: ended.code === "security.passkey_required",
+      });
+    }
+    return { endedOthers: true };
+  },
+
+  /** Cuts one connected app off at once; it only removes access, so it asks no passkey step. */
+  disconnect: async ({ request, locals, cookies }) => {
+    const member = memberOf(locals);
+    const clientId = single(await request.formData(), "clientId");
+    if (clientId === null) return fail(400, { agentsError: messageOf("agents.not_found") });
+    const disconnected = await services().accounts.disconnectAgent(member.token, clientId, locals.deadline);
+    if (!disconnected.ok) {
+      return fail(ERROR_CODES[disconnected.code].status, {
+        agentsError: shown(disconnected, cookies),
+      });
+    }
+    return { disconnected: clientId };
   },
 };

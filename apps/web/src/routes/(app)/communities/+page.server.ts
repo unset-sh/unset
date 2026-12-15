@@ -6,8 +6,8 @@ import type { PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ locals, cookies }) => {
   const member = locals.member;
-  if (member === undefined) return { communities: null, error: null };
+  if (member === undefined) return { signedIn: false, communities: null, error: null };
   const listed = await services().accounts.myCommunities(member.token, locals.deadline);
-  if (listed.ok) return { communities: listed.communities, error: null };
-  return { communities: [], error: messageOf(refusalCode(listed, cookies)) };
+  if (listed.ok) return { signedIn: true, communities: listed.communities, error: null };
+  return { signedIn: true, communities: null, error: messageOf(refusalCode(listed, cookies)) };
 };

@@ -84,7 +84,7 @@ export const dockSignIn = (state: string, stepUp = false): string =>
 export const dockAllow = (chatOrigin: string): string =>
   `publickey-credentials-get 'self' ${chatOrigin}; publickey-credentials-create ${chatOrigin}`;
 
-/** Chat setup in a top-level unset.cc tab, whose "Back to Unset" returns to `path` here (figma-gap decision 2). */
+/** Chat setup in a top-level unset.cc tab, whose "Back to unset" returns to `path` here (figma-gap decision 2). */
 export const setupHref = (chatOrigin: string, path: string): string =>
   `${chatOrigin}/setup?${new URLSearchParams({ return: path })}`;
 

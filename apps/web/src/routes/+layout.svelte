@@ -16,6 +16,6 @@
   <link rel="icon" type="image/svg+xml" href={favicon} />
   <link rel="apple-touch-icon" href={touchIcon} />
 </svelte:head>
-<Seo seo={page.status === 200 ? page.data.seo : undefined} />
+<Seo seo={page.status === 200 ? page.data.seo : undefined} sharing={page.data.sharing} />
 
 {@render children()}

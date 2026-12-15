@@ -1,0 +1,6 @@
+displayName: Request ID
+type: middleware
+import: github.com/unset-sh/requestid
+summary: Gives every request a new random UUID in X-Request-Id, replacing any the client sent, and answers an error the service behind never sent with a page that shows only that ID.
+testData:
+  errorPage: true

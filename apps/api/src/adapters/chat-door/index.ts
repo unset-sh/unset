@@ -9,7 +9,9 @@
 // /accounts/erase {envelope}`: `erase` for one deleted member's localpart, the same way; only its 200 means the door
 // deleted every row it kept for them. `POST /accounts/passkeys` (`passkeys`, a localpart) lists a member's chat
 // passkeys for their Security settings, and `POST /accounts/passkeys/forget` (`forget_passkey`, a localpart and one
-// passkey's id, burnt once) deletes one with its wrapped key and says how many are left.
+// passkey's id, burnt once) deletes one with its wrapped key and says how many are left. `POST
+// /accounts/passkeys/forget-retired` (`forget_retired`, a localpart, burnt once) deletes the passkeys the member's resets
+// retired, with their message history.
 import type { EnvelopeBody } from "@unset-sh/chat-envelope";
 import { type EndDoorSessions, type EndSessionsBody, endSessionsBody } from "../../domains/chat/session-end.ts";
 import { TICKET_AUDIENCE } from "../../domains/chat/ticket.ts";
@@ -164,6 +166,13 @@ export function createDoorPasskeys(options: {
           : "unavailable";
       } catch {
         return "unavailable";
+      }
+    },
+    async forgetRetired(localpart) {
+      try {
+        return (await call("/accounts/passkeys/forget-retired", { cmd: "forget_retired", localpart })).status === 200;
+      } catch {
+        return false;
       }
     },
   };

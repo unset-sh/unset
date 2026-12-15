@@ -43,6 +43,7 @@ export type PasskeysPort = {
    * no way to confirm, a sign-in from the last ten. However long ago the session started. Null when it passes.
    */
   gate(headers: Headers): Promise<"no_session" | "sign_in_again" | "passkey_required" | null>;
+  takeStepUp(headers: Headers): Promise<"no_session" | "passkey_required" | null>;
   /** Starts an assertion with one of the caller's own passkeys; it must verify its user. */
   startAssertion(
     headers: Headers,
@@ -81,13 +82,16 @@ export type PasskeysPort = {
   >;
   /**
    * `sign_in_again`: the session started more than a day ago (`SESSION_FRESH_AGE_S`), the same window as adding one.
+   * `passkey_required`: no passkey assertion in the last five minutes; a code confirmation does not count.
    * `not_found`: no passkey of this member has that id, whether or not another member's does.
    */
   rename(
     headers: Headers,
     id: string,
     name: string,
-  ): Promise<{ ok: true; passkey: PasskeySummary } | { ok: false; reason: "not_found" | "sign_in_again" }>;
+  ): Promise<
+    { ok: true; passkey: PasskeySummary } | { ok: false; reason: "not_found" | "sign_in_again" | "passkey_required" }
+  >;
   /** `not_found` and `sign_in_again` mean the same as on `rename`; `passkey_required` as on `finishRegistration`. */
   remove(headers: Headers, id: string): Promise<"ok" | "not_found" | "sign_in_again" | "passkey_required">;
 };

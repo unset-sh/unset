@@ -6,7 +6,18 @@
  * A chat partner as the page shows them: their public name, the handle under it (unique, so it tells two people with
  * one name apart, and whether the account is one of unset's own.
  */
-export type Partner = { readonly name: string; readonly handle?: string; readonly official: boolean };
+export type Partner = {
+  readonly name: string;
+  readonly handle?: string;
+  readonly official: boolean;
+  /** Still under unset.sh's new-member limits: shown as a "New member" tag. */
+  readonly newMember?: boolean;
+  /**
+   * When they reset their chat key in the last 30 days, having lost their passkey and recovery key (ms since the
+   * epoch): it may not be them, so the page says so until the member has reviewed it.
+   */
+  readonly keyResetAt?: number;
+};
 
 /** One conversation, by the id the adapter gave it. */
 export type ConversationId = string & { readonly __brand: "ConversationId" };
@@ -264,6 +275,10 @@ export type Conversations = {
   readonly acceptKey: (id: ConversationId) => Promise<boolean>;
   /** Asks the other person to compare security codes (a joined conversation, composer on or key_changed). */
   readonly verify: (id: ConversationId) => Promise<boolean>;
+  /** Whether this member already reviewed the reset `chatId` made at `at` (Partner.keyResetAt), in any browser. */
+  readonly resetReviewed: (chatId: string, at: number) => boolean;
+  /** Records that this member reviewed that reset, so no browser of theirs shows its notice again; false if not kept. */
+  readonly reviewReset: (chatId: string, at: number) => Promise<boolean>;
   /** Withdraws the verification of a person whose identity changed (verified_changed); only the member's press calls it. */
   readonly withdrawVerification: (id: ConversationId) => Promise<boolean>;
   /**

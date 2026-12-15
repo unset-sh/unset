@@ -8,6 +8,14 @@ import { createPlugins, type InstallationState } from "../../domains/plugins/ind
 import { internalApi } from "../../server/internal-api.ts";
 import { testDeps } from "../../server/test-deps.ts";
 
+/** Core's bookmark operations for a test that calls none of them. */
+const noBookmarks = {
+  saveBookmark: async () => "invalid" as const,
+  listBookmarks: async () => [],
+  removeBookmark: async () => "not_found" as const,
+  clearBookmarkPlaces: async () => {},
+};
+
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const HELLO: Manifest = {
   $type: "sh.unset.plugin.manifest",
@@ -64,7 +72,8 @@ function app(
     },
     runner: { timeoutMs: 1_000, run: async (_plugin, _module, input) => ({ ok: true, value: { echoed: input } }) },
     authorizer: { may: async () => "allow", ready: async () => true },
-    core: { readProfile: async () => null, notify: async () => "sent" },
+    blockedBy: async () => false,
+    core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
     data: {
       read: async (_did, plugin) => stored.get(plugin) ?? {},
       write: async (_did, plugin, values) => void stored.set(plugin, { ...values }),
@@ -133,7 +142,7 @@ describe("/me/plugins", () => {
     expect((await down.call("PUT", "/me/plugins/hello", { operations: ["sh.unset.plugin.profile.read"] })).status).toBe(
       503,
     );
-    expect(down.records.get("hello")).toEqual({ enabled: true, operations: ["sh.unset.plugin.profile.read"] });
+    expect(down.records.has("hello")).toBe(false);
     expect((await app({ signedIn: false }).call("GET", "/me/plugins")).status).toBe(401);
     expect((await app({ routeDecision: "deny" }).call("PUT", "/me/plugins/hello", { operations: [] })).status).toBe(
       403,

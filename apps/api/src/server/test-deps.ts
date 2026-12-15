@@ -89,6 +89,7 @@ export function testDeps(
     signOut: unused("sessions.signOut"),
     list: unused("sessions.list"),
     end: unused("sessions.end"),
+    endOthers: unused("sessions.endOthers"),
     ...overrides.sessions,
   };
   const accounts: AccountsPort = {
@@ -163,6 +164,7 @@ export function testDeps(
     list: unused("passkeys.list"),
     stepUp: unused("passkeys.stepUp"),
     gate: unused("passkeys.gate"),
+    takeStepUp: unused("passkeys.takeStepUp"),
     startAssertion: unused("passkeys.startAssertion"),
     finishAssertion: unused("passkeys.finishAssertion"),
     takeChatReset: unused("passkeys.takeChatReset"),
@@ -208,6 +210,7 @@ export function testDeps(
     forgetPasskey: unused("chat.forgetPasskey"),
     deleteHistory: unused("chat.deleteHistory"),
     name: unused("chat.name"),
+    keyReset: async () => null,
     endDevice: unused("chat.endDevice"),
     deleteMedia: unused("chat.deleteMedia"),
     spaceCopyStatus: unused("chat.spaceCopyStatus"),
@@ -229,19 +232,25 @@ export function testDeps(
     searchCapabilities: unused("searchCapabilities"),
     searchMedia: unused("searchMedia"),
     searchPeople: unused("searchPeople"),
+    linkPreview: unused("linkPreview"),
     report: unused("report"),
+    serviceReports: unused("serviceReports"),
+    recordVersion: unused("recordVersion"),
     found: Object.assign(unused("found"), {
       handleDomain: unused("found.handleDomain"),
     }),
     communities: unused("communities"),
+    listedCommunities: unused("listedCommunities"),
     membership: {
       communitiesOf: unused("membership.communitiesOf"),
       standing: unused("membership.standing"),
       join: unused("membership.join"),
       leave: unused("membership.leave"),
       members: unused("membership.members"),
+      joined: unused("membership.joined"),
       answer: unused("membership.answer"),
       setJoinPolicy: unused("membership.setJoinPolicy"),
+      setAvatar: unused("membership.setAvatar"),
     },
     tabs: unused("tabs"),
     tabStore: unused("tabStore"),
@@ -250,16 +259,29 @@ export function testDeps(
       write: unused("joinForms.write"),
     },
     clearRecords: unused("clearRecords"),
+    exportOf: unused("exportOf"),
+    deletionRequests: {
+      current: unused("deletionRequests.current"),
+      request: unused("deletionRequests.request"),
+      cancel: unused("deletionRequests.cancel"),
+      check: unused("deletionRequests.check"),
+      tellDeleted: unused("deletionRequests.tellDeleted"),
+    },
     webOrigin: WEB_ORIGIN,
+    graphChanged: unused("graphChanged"),
+    settingsChanged: unused("settingsChanged"),
     agents: {
       oauth: unused("agents.oauth"),
       mcp: unused("agents.mcp"),
       describe: unused("agents.describe"),
       consent: unused("agents.consent"),
+      list: unused("agents.list"),
+      disconnect: unused("agents.disconnect"),
     },
     members: { has: unused("members.has"), known: async () => true },
     // No audience space admits a viewer unless a test says so.
     audiencePages: { read: async () => ({ ok: false, reason: "forbidden" }) },
+    pageChanges: { enqueue: unused("pageChanges.enqueue") },
     // Pages are not for an audience unless a test says so: nothing to publish.
     audiences: {
       publish: async () => true,
@@ -269,6 +291,10 @@ export function testDeps(
     preferences: {
       get: unused("preferences.get"),
       edit: unused("preferences.edit"),
+    },
+    notificationSettings: {
+      list: unused("notificationSettings.list"),
+      edit: unused("notificationSettings.edit"),
     },
     styles: { get: unused("styles.get"), edit: unused("styles.edit") },
     // Every caller is an established member unless a test says otherwise.

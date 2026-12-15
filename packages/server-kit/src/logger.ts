@@ -10,6 +10,8 @@ const BASE_EVENTS = [
   "error",
   "log.unknown_event",
   "log.serialize_failed",
+  "process.stopping",
+  "process.stop_failed",
 ] as const;
 type BaseEvent = (typeof BASE_EVENTS)[number];
 
@@ -35,6 +37,10 @@ export type LogFields<Code extends string = string> = Partial<{
   sqlstate: string;
   /** Named step durations in whole milliseconds, such as `session=12,bell=30`: fixed step names, no request data. */
   steps: string;
+  /** A database column, `<schema>.<table>.<column>`, such as a sealed column a rewrap moved. */
+  column: string;
+  /** A seal key id, such as the one a stored value names. */
+  kid: string;
 }>;
 
 export type HttpMethod = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
@@ -56,6 +62,8 @@ const ALLOWED: ReadonlySet<string> = new Set([
   "attempt",
   "version",
   "sqlstate",
+  "column",
+  "kid",
   "steps",
 ]);
 /** Fixed labels for requests without a registered route; none contains request data. */
@@ -64,6 +72,8 @@ const ROUTE_TEMPLATE = /^\/[A-Za-z0-9_\-/:@.*]*$/;
 /** A route segment a template may hold: a parameter, a wildcard or a word literal (such as `jwks.json`). A handle, id or token is none. */
 const ROUTE_SEGMENT =
   /^(?:@?:[A-Za-z][A-Za-z0-9_]*|\*|[a-z]{1,32}(?:[-_][a-z]{1,32}){0,3}(?:\.(?:json|txt))?|\.well-known|)$/;
+/** An XRPC method's route: `/xrpc/` and an NSID of at least three segments (atproto.com/specs/nsid). */
+const XRPC_ROUTE = /^\/xrpc\/[a-z][a-z0-9-]{0,62}(?:\.[a-z0-9][a-z0-9-]{0,62})+\.[A-Za-z][A-Za-z0-9]{0,62}$/;
 /** A SQLSTATE is five digits or uppercase letters (postgresql.org/docs/18/errcodes-appendix.html). */
 const SQLSTATE = /^[0-9A-Z]{5}$/;
 const STEPS = /^[a-z][a-z-]{0,47}=\d{1,6}(?:,[a-z][a-z-]{0,47}=\d{1,6}){0,31}$/;
@@ -81,6 +91,8 @@ const WORD_FIELDS: Readonly<Record<string, RegExp>> = {
   kind: /^[A-Za-z][A-Za-z0-9_]{0,39}$/,
   /** A configuration key name, such as `PG_HOST`. */
   key: /^[A-Z][A-Z0-9_]{0,63}$/,
+  column: /^[a-z_][a-z0-9_]{0,62}\.[a-z_][a-z0-9_]{0,62}\.[a-z_][a-z0-9_]{0,62}$/,
+  kid: /^[a-z0-9]{1,16}$/,
 };
 
 /**
@@ -89,11 +101,12 @@ const WORD_FIELDS: Readonly<Record<string, RegExp>> = {
  */
 const isRouteTemplate = (value: string): boolean =>
   value.length <= 200 &&
-  ROUTE_TEMPLATE.test(value) &&
-  value
-    .slice(1)
-    .split("/")
-    .every((s) => ROUTE_SEGMENT.test(s));
+  (XRPC_ROUTE.test(value) ||
+    (ROUTE_TEMPLATE.test(value) &&
+      value
+        .slice(1)
+        .split("/")
+        .every((s) => ROUTE_SEGMENT.test(s))));
 
 /** A string field's logged value: routes, request ids, SQLSTATEs and word fields are checked whole; others scrubbed. */
 function cleanString(key: string, value: string, routeIds: ReadonlySet<string> | undefined): string {

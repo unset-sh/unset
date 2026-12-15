@@ -7,7 +7,7 @@
 <script lang="ts">
   import type { Crop } from "#lib/card-board/cards.ts";
   import { acceptedCrop } from "#lib/image-library/crop.ts";
-  import { onBroken } from "../profile/cards/picture-drawing.ts";
+  import { onBroken } from "#lib/components/cards/picture-drawing.ts";
 
   let { src, name, crop, onbroken }: { src: string; name: string; crop: Crop | undefined; onbroken: () => void } =
     $props();

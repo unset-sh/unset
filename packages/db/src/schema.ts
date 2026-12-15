@@ -96,13 +96,15 @@ export const notification = app.table(
     seenAt: timestamp("seen_at", { withTimezone: true, mode: "date" }),
     /** The session whose action sent it, which neither sees nor dismisses it for its first day. */
     requesterSessionId: uuid("requester_session_id"),
+    /** False for a sender the member keeps off the badge: listed, never counted. */
+    counted: boolean("counted").notNull().default(true),
   },
   (table) => [
     uniqueIndex("notification_user_dedupe").on(table.userId, table.dedupeKey),
     index("notification_user_created").on(table.userId, table.createdAt.desc()),
     check(
       "notification_reason",
-      sql`${table.reason} IN ('sign_in', 'follow_request', 'friend_request', 'follow_accepted', 'friend_accepted', 'follow_ended', 'friend_ended', 'follower_removed', 'chat_key_reset', 'chat_history_deleted', 'new_follower', 'plugin')`,
+      sql`${table.reason} IN ('sign_in', 'follow_request', 'friend_request', 'follow_accepted', 'friend_accepted', 'follow_ended', 'friend_ended', 'follower_removed', 'chat_key_reset', 'chat_history_deleted', 'new_follower', 'plugin', 'community_join_request', 'community_accepted', 'account_deletion_requested')`,
     ),
     check(
       "notification_text",
@@ -149,6 +151,8 @@ export const chatAccount = app.table(
       withTimezone: true,
       mode: "date",
     }),
+    /** The last lost-everything key reset's ticket: chat partners are told for a while after it. */
+    keyResetAt: timestamp("key_reset_at", { withTimezone: true, mode: "date" }),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
       .default(sql`now()`),
@@ -205,10 +209,41 @@ export const erasedMember = app.table("erased_member", {
 });
 
 /**
+ * An erasure not yet confirmed finished: recorded before its first step, deleted once the retry finds the member's
+ * Better Auth user gone, or when the account signs in again (apps/api adapters/postgres/erased-members.ts). `since` is
+ * when it began, so a user created later is never erased; `next_at` and `attempts` space out the retries.
+ */
+export const erasurePending = app.table(
+  "erasure_pending",
+  {
+    did: did().primaryKey(),
+    since: timestamp({ withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+    nextAt: timestamp("next_at", { withTimezone: true, mode: "date" }).notNull(),
+    attempts: integer().notNull().default(0),
+    /** "deletion" when the member asked, "abandoned" when the sign-up sweep queued it. */
+    kind: text().notNull().default("deletion"),
+  },
+  (table) => [
+    index("erasure_pending_next_at").on(table.nextAt),
+    check("erasure_pending_kind", sql`${table.kind} IN ('deletion', 'abandoned')`),
+  ],
+);
+
+/**
  * A member's standing as a new account (apps/api domains/trust): limited, held by a report, restricted by a moderator,
  * or lifted. Only the resulting state is kept, never the ways that lifted it. `lifts_at` is seven days after they
  * joined; `checked_at` is when the ways were last looked at.
  */
+export const graphDue = app.table("graph_due", {
+  did: did().primaryKey(),
+  dueAt: timestamp("due_at", { withTimezone: true, mode: "date" })
+    .notNull()
+    .default(sql`now()`),
+  attempts: integer().notNull().default(0),
+});
+
 export const memberTrust = app.table(
   "member_trust",
   {
@@ -419,6 +454,62 @@ export const doorPasskey = door.table(
 );
 
 /**
+ * A passkey's wrapped recovery key kept after a new recovery key replaced it (Alex 2026-12-12): the passkey no longer
+ * signs in, but it can still open the old key, and with it the messages that key locked (an archived vault). One row
+ * per passkey and reset, so a passkey kept through two resets opens both old keys. Deleted with the member's message
+ * history, with that passkey from Security settings, and at erasure.
+ */
+export const doorRetiredPasskey = door.table(
+  "retired_passkey",
+  {
+    id: uuid()
+      .primaryKey()
+      .default(sql`pg_catalog.gen_random_uuid()`),
+    credentialId: text("credential_id").notNull(),
+    localpart: text().notNull(),
+    rp: text().notNull(),
+    publicKey: bytea("public_key"),
+    signCount: bigint("sign_count", { mode: "number" }).notNull(),
+    wrappedKey: bytea("wrapped_key").notNull(),
+    retiredAt: timestamp("retired_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => [
+    index("retired_passkey_member").on(table.localpart, table.credentialId),
+    check(
+      "retired_passkey_credential_form",
+      sql`${table.credentialId} ~ '^[A-Za-z0-9_-]+$' AND length(${table.credentialId}) BETWEEN 16 AND 1366`,
+    ),
+    check("retired_passkey_localpart_form", sql`${table.localpart} ~ '^[a-z0-9]{24}$'`),
+    check("retired_passkey_sign_count", sql`${table.signCount} >= 0`),
+    check("retired_passkey_wrapped_length", sql`octet_length(${table.wrappedKey}) BETWEEN 29 AND 1024`),
+    check(
+      "retired_passkey_rp",
+      sql`${table.rp} IN ('door', 'web') AND (${table.rp} = 'door') = (${table.publicKey} IS NOT NULL)`,
+    ),
+  ],
+);
+
+/** The one challenge a browser may open its member's retired passkeys with, for five minutes. */
+export const doorRetiredChallenge = door.table(
+  "retired_challenge",
+  {
+    browserId: uuid("browser_id").primaryKey(),
+    challenge: bytea().notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "retired_challenge_browser",
+      columns: [table.browserId],
+      foreignColumns: [doorBrowser.id],
+    }).onDelete("cascade"),
+    check("retired_challenge_length", sql`octet_length(${table.challenge}) = 32`),
+  ],
+);
+
+/**
  * The PRF salt a member's unset.sh passkey unlocks chat with: 32 random bytes, sealed to the member (packages/seal).
  * An unset.sh page can ask that passkey for any salt, so this one is kept from it: only a chat page holding a live
  * sign-in for the member is given it.
@@ -492,3 +583,57 @@ export const appviewAccount = appview.table("account", {
     .notNull()
     .default(sql`now()`),
 });
+
+export const appviewPageChange = appview.table("page_change", {
+  did: did().primaryKey(),
+  dueAt: timestamp("due_at", { withTimezone: true, mode: "date" })
+    .notNull()
+    .default(sql`now()`),
+  attempts: integer().notNull().default(0),
+});
+
+/**
+ * Evidence packages for a known-abuse picture match (apps/api domains/image/evidence.ts), apart from member data and
+ * outside account deletion. `backend` may only insert a package; nothing it runs can read one back. The
+ * `evidence_reader` group opens one through `evidence.open`, which logs the access first, and packages are destroyed
+ * 21 days after the police were notified unless a court order holds them longer.
+ */
+const evidence = pgSchema("evidence");
+
+export const evidencePackage = evidence.table(
+  "package",
+  {
+    id: uuid().primaryKey(),
+    sealed: text().notNull(),
+    manifest: jsonb().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+    notifiedAt: timestamp("notified_at", { withTimezone: true, mode: "date" }),
+    heldUntil: timestamp("held_until", { withTimezone: true, mode: "date" }),
+  },
+  (table) => [
+    check("package_sealed", sql`${table.sealed} ~ '^b1\\.[A-Za-z0-9_-]{43}\\.[A-Za-z0-9_-]{16}\\.[A-Za-z0-9_-]+$'`),
+    check("package_manifest", sql`jsonb_typeof(${table.manifest}) = 'object'`),
+  ],
+);
+
+/** Every opening of a package, written before it is opened. */
+export const evidenceAccess = evidence.table(
+  "access",
+  {
+    id: bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    packageId: uuid("package_id").notNull(),
+    at: timestamp({ withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+    who: text().notNull(),
+    reason: text().notNull(),
+    action: text().notNull(),
+  },
+  (table) => [
+    check("access_action", sql`${table.action} IN ('open', 'notified', 'held', 'dismissed', 'destroyed')`),
+    check("access_who", sql`length(${table.who}) BETWEEN 1 AND 200`),
+    check("access_reason", sql`length(${table.reason}) BETWEEN 1 AND 2000`),
+  ],
+);

@@ -1,0 +1,102 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "7efc5d14-9978-43de-b5fa-c7a2e3d72574",
+  "prevIds": [
+    "f80bd51b-243d-4e23-afe3-f0747595756e"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "appview",
+        "page_change"
+      ],
+      "writes": [
+        "s|tbl|appview.page_change",
+        "n|tbl|appview.page_change",
+        "e|tbl|appview.page_change",
+        "n|rel|appview.page_change",
+        "n|type|appview.page_change",
+        "n|rel|appview.page_change_pkey"
+      ],
+      "reads": [
+        "n|sch|appview"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "name": "page_change",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "page_change",
+        "name": "did",
+        "type": "types.did",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "page_change",
+        "name": "due_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "page_change",
+        "name": "attempts",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "page_change",
+        "name": "page_change_pkey",
+        "columns": [
+          "did"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

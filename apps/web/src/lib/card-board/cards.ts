@@ -112,7 +112,7 @@ void sameKinds;
 /** The surface a card is drawn with: absent is filled. */
 export const surfaceOf = (card: { readonly surface?: Surface }): Surface => card.surface ?? "filled";
 
-/** A card the owner's read lists without a body: a kind this version does not know, or one that breaks Unset's rules. The owner can move, resize and delete it. */
+/** A card the owner's read lists without a body: a kind this version does not know, or one that breaks unset's rules. The owner can move, resize and delete it. */
 export type UnknownBody = { readonly kind: "unknown"; readonly surface?: Surface };
 
 /** One card as the owner's editor reads it: its body (or unknown), record key, the CID a save swaps on, and its place. It may be empty, so the owner can fill or delete it. */

@@ -1,11 +1,60 @@
 // A ceremony that is not a cookie value never reaches Better Auth's Cookie header. Renaming and removing need a
-// session as fresh as adding one (`SESSION_FRESH_AGE_S`); the plugin does not check that itself.
+// session as fresh as adding one (`SESSION_FRESH_AGE_S`) and a fresh step-up; renaming only a passkey's.
 import { describe, expect, test } from "bun:test";
 import { APIError } from "better-auth/api";
-import { CHAT_RESET_S, chatResetKey, SESSION_FRESH_AGE_S, STEP_UP_S, stepUpKey, type Auth } from "./better-auth.ts";
+import {
+  CHAT_RESET_S,
+  chatResetKey,
+  confirmedBy,
+  SESSION_FRESH_AGE_S,
+  STEP_UP_S,
+  stepUpKey,
+  type Auth,
+} from "./better-auth.ts";
+import type { MethodChanges } from "./confirmations.ts";
 import { createPasskeys } from "./passkeys.ts";
 
+/** As adapters/postgres/lock.ts for one process: each member's changes run one after another. */
+const oneAtATime = (): MethodChanges => {
+  const tails = new Map<string, Promise<unknown>>();
+  return (userId, work) => {
+    const run = (tails.get(userId) ?? Promise.resolve()).then(work, work);
+    tails.set(
+      userId,
+      run.catch(() => undefined),
+    );
+    return run;
+  };
+};
+
 describe("finishRegistration", () => {
+  test("two first passkeys at once: one passes", async () => {
+    let stored = 0;
+    const auth = {
+      api: {
+        getSession: () => ({ session: { id: "s1", createdAt: new Date() }, user: { id: "u1" } }),
+        verifyPasskeyRegistration: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          stored += 1;
+          return { id: `p${stored}`, deviceType: "singleDevice", backedUp: false, createdAt: new Date() };
+        },
+      },
+      $context: Promise.resolve({
+        createAuthCookie: () => ({ name: "better-auth-passkey" }),
+        adapter: { count: () => stored, findOne: () => null },
+        internalAdapter: { findVerificationValue: () => null },
+      }),
+    } as unknown as Auth;
+    const passkeys = createPasskeys(auth, oneAtATime());
+    const answer = { ceremony: "c", response: {} };
+    const both = await Promise.all([
+      passkeys.finishRegistration(new Headers(), answer),
+      passkeys.finishRegistration(new Headers(), answer),
+    ]);
+    expect(both.map((r) => (r.ok ? "ok" : r.reason)).sort()).toEqual(["ok", "passkey_required"]);
+    expect(stored).toBe(1);
+  });
+
   test("a metacharacter is refused before the cookie is set", async () => {
     let forwarded: boolean;
     const auth = {
@@ -17,7 +66,7 @@ describe("finishRegistration", () => {
       },
       $context: Promise.resolve({ createAuthCookie: () => ({ name: "better-auth-passkey" }) }),
     } as unknown as Auth;
-    const passkeys = createPasskeys(auth);
+    const passkeys = createPasskeys(auth, (_userId, work) => work());
     for (const ceremony of ["a;b", "a\nb", "a b", "a,b"]) {
       forwarded = false;
       const result = await passkeys.finishRegistration(new Headers(), { ceremony, response: {} });
@@ -44,6 +93,7 @@ function passkeysAged(
   secondsAgo: number,
   plugin?: { update?: () => never; delete?: () => never },
   stepUpS = STEP_UP_S,
+  by: "passkey" | "code" = "passkey",
 ) {
   let updated = false;
   let deleted = false;
@@ -70,11 +120,13 @@ function passkeysAged(
       adapter: { findOne: () => null, count: () => 1 },
       internalAdapter: {
         findVerificationValue: (key: string) =>
-          key === stepUpKey("s1") ? { value: "u1", expiresAt: new Date(Date.now() + stepUpS * 1000) } : null,
+          key === stepUpKey("s1")
+            ? { value: confirmedBy("u1", by), expiresAt: new Date(Date.now() + stepUpS * 1000) }
+            : null,
       },
     }),
   } as unknown as Auth;
-  return { passkeys: createPasskeys(auth), called: () => ({ updated, deleted }) };
+  return { passkeys: createPasskeys(auth, (_userId, work) => work()), called: () => ({ updated, deleted }) };
 }
 
 const notFresh = (): never => {
@@ -139,8 +191,16 @@ describe("step-up", () => {
   test("an assertion past its five minutes does not remove, and the plugin is not asked", async () => {
     const { passkeys, called } = passkeysAged(0, undefined, -1);
     expect(await passkeys.stepUp(new Headers())).toBe("passkey_required");
+    expect(await passkeys.rename(new Headers(), PASSKEY_ID, "Bank")).toEqual({ ok: false, reason: "passkey_required" });
     expect(await passkeys.remove(new Headers(), PASSKEY_ID)).toBe("passkey_required");
     expect(called()).toEqual({ updated: false, deleted: false });
+  });
+
+  test("a code confirms a removal but not a rename, which only a passkey confirms", async () => {
+    const { passkeys, called } = passkeysAged(0, undefined, STEP_UP_S, "code");
+    expect(await passkeys.rename(new Headers(), PASSKEY_ID, "Bank")).toEqual({ ok: false, reason: "passkey_required" });
+    expect(called()).toEqual({ updated: false, deleted: false });
+    expect(await passkeys.remove(new Headers(), PASSKEY_ID)).toBe("ok");
   });
 
   test("the auth store down fails closed: the check throws rather than answer", async () => {
@@ -151,7 +211,7 @@ describe("step-up", () => {
       api: { getSession: down, listPasskeys: down },
       $context: Promise.resolve({ createAuthCookie: () => ({ name: "better-auth-passkey" }) }),
     } as unknown as Auth;
-    const passkeys = createPasskeys(auth);
+    const passkeys = createPasskeys(auth, (_userId, work) => work());
     await expect(passkeys.stepUp(new Headers())).rejects.toThrow("db down");
     await expect(passkeys.startAssertion(new Headers())).rejects.toThrow("db down");
   });
@@ -180,7 +240,7 @@ describe("a chat reset's assertion", () => {
         },
       }),
     } as unknown as Auth;
-    const passkeys = createPasskeys(auth);
+    const passkeys = createPasskeys(auth, (_userId, work) => work());
     const state = "S".repeat(43);
     expect(await passkeys.finishAssertion(new Headers(), { ceremony: "c", response: {} })).toBe("ok");
     expect(await passkeys.takeChatReset(new Headers(), state)).toBe(false);

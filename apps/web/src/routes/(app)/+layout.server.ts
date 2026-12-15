@@ -1,5 +1,5 @@
 // What the app shell offers this caller (#lib/shell/nav.ts), the notification bell and, with chat on, the chat count
-// and setup state. `locals.member` is what the gate found. It reads nothing from the address, so SvelteKit runs it
+// and setup state, and a pending deletion request. `locals.member` is what the gate found. It reads nothing from the address, so SvelteKit runs it
 // again only on `app:bell` or `app:chat-count`, never on a plain navigation. An inbox or chat that cannot answer
 // leaves its part unavailable and the page drawn.
 import { bellOf, BELL_LIMIT, notificationsOf } from "#lib/server/bell.ts";
@@ -12,7 +12,7 @@ import type { LayoutServerLoad } from "./$types";
 export const load: LayoutServerLoad = async ({ locals, cookies, request, depends }) => {
   depends("app:bell", "app:chat-count");
   const shell = shellFor(locals.member !== undefined, config.CHAT_ORIGIN);
-  // Unset's own accounts, for the official badge (#lib/components/profile/official-badge.svelte), with no answer read as none.
+  // unset's own accounts, for the official badge (#lib/components/profile/official-badge.svelte), with no answer read as none.
   const listingOfficial = services().accounts.officialAccounts(locals.deadline);
   if (locals.member === undefined)
     return {
@@ -22,6 +22,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies, request, depends
       bell: null,
       chatUnread: null,
       chatSetup: null,
+      deletionRequest: null,
     };
   const member = locals.member;
   // Asked first and awaited last, so they run beside the inbox; chatCount and chatSetup never throw.
@@ -30,6 +31,10 @@ export const load: LayoutServerLoad = async ({ locals, cookies, request, depends
   const settingUp =
     shell.chat === null ? Promise.resolve(null) : services().accounts.chatSetup(member.token, locals.deadline);
   // The avatar this browser just chose, so the top bar shows it before /avatars/<did>'s five-minute cache runs out.
+  // A pending deletion request, for the banner nothing can dismiss; one that cannot be read leaves it to the inbox.
+  const deletion = services()
+    .accounts.deletionState(member.token, locals.deadline)
+    .then((read) => (read.ok ? read.state.request : null));
   const chosen = cookieValue(request.headers.get("cookie"), "avatar");
   const list = await notificationsOf(member, locals.deadline, cookies, BELL_LIMIT);
   return {
@@ -41,5 +46,6 @@ export const load: LayoutServerLoad = async ({ locals, cookies, request, depends
     bell: bellOf(list),
     chatUnread: await counting,
     chatSetup: await settingUp,
+    deletionRequest: await deletion,
   };
 };

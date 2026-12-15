@@ -5,6 +5,7 @@
 // src/internal/client/dom/reconciler.js, kit src/runtime/server/page/render.js). No prerendering: every response
 // passes the hook.
 // adapter-node rather than adapter-bun on purpose: docs/site/running.md, "Why adapter-node on Bun".
+/// <reference types="vitest/config" />
 import adapter from "@sveltejs/adapter-node";
 import { sveltekit } from "@sveltejs/kit/vite";
 import tailwindcss from "@tailwindcss/vite";
@@ -18,6 +19,16 @@ export default defineConfig({
   // tw-animate-css 1.4.0 exports only a "style" condition; externalised in the SSR build, Vite resolves it with Node's
   // conditions and fails, so the SSR build bundles it.
   ssr: { noExternal: ["tw-animate-css"] },
+  // Line coverage of src/ with --coverage; scripts/coverage-floor.ts totals coverage/lcov.info against web's floor.
+  test: {
+    sequence: { shuffle: true },
+    coverage: {
+      provider: "v8",
+      reporter: ["text", "lcov"],
+      include: ["src/**"],
+      exclude: ["src/**/*.test.ts", "src/**/*.spec.ts", "e2e/**", "src/**/*.d.ts"],
+    },
+  },
   plugins: [
     tailwindcss(),
     sveltekit({

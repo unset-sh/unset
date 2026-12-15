@@ -1,5 +1,6 @@
 // Greets the member by their profile's name and counts the greetings in its own storage. It can also send the member a
-// notice, and once an hour it notes the time it was run, so each capability Core offers a plugin is shown at work.
+// notice, save its page to their bookmarks, and once an hour it notes the time it was run, so each capability Core
+// offers a plugin is shown at work.
 /** @type {import("../../packages/plugin-sdk/index.ts").Backend} */
 export default async (input, core) => {
   const kind = /** @type {{ $type?: unknown, action?: unknown } | null} */ (input);
@@ -11,6 +12,10 @@ export default async (input, core) => {
   if (kind?.action === "notice") {
     const sent = await core.call("sh.unset.plugin.notify", { text: "Hello from the Hello plugin." });
     return sent.ok ? { notice: "sent" } : { notice: null, refused: sent.error };
+  }
+  if (kind?.action === "bookmark") {
+    const saved = await core.call("sh.unset.plugin.bookmark.add", { href: "greeting" });
+    return saved.ok ? { bookmark: "saved" } : { bookmark: null, refused: saved.error };
   }
   const profile = await core.call("sh.unset.plugin.profile.read", {});
   if (!profile.ok) return { greeting: null, refused: profile.error };

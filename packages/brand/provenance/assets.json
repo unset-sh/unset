@@ -38,17 +38,17 @@
     },
     {
       "path": "icons/tabler/icon-map.json",
-      "sha256": "993f2bb6f61d6c13ab1c716d68130d4cfdbfc076662004485f6583737ab74605",
+      "sha256": "fdc57a3a3b4489d0b262aff307e18d817388361877d87d24184fd2a95399a7ff",
       "origin": "tabler-icons@3.52.0"
     },
     {
       "path": "icons/tabler/icons.json",
-      "sha256": "53753562f129dfa075200375a1e358994e54727f9fe0efc353a8f2af50406c22",
+      "sha256": "41ad5384f91605fe152925e137d6f07e65f62d4634440380f37da2d5174f2aec",
       "origin": "tabler-icons@3.52.0"
     },
     {
       "path": "icons/tabler/tabler-map.json",
-      "sha256": "70ed0118c28881bfe70c1241b559849ec5ca883895c074e27fd33f0645166f61",
+      "sha256": "9d1e476ba570da2c3c3444a56cd4d73af320a8500fef1dee3ef660f8444373ef",
       "origin": "tabler-icons@3.52.0"
     },
     {

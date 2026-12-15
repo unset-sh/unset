@@ -1,8 +1,19 @@
 // Module boundaries for the chat page (dependency-cruiser 18.7.2, doc/rules-reference.md). matrix-js-sdk is imported
 // only in src/matrix/, so no SDK type reaches a screen; src/core/ is framework-free: no SDK,
 // no Svelte, no adapter. scripts/boundaries.test.ts cruises a fixture that breaks each rule.
+const sharedRules = require("../../.dependency-cruiser.shared.cjs");
+
 module.exports = {
   forbidden: [
+    ...sharedRules({
+      crossApp: [
+        {
+          path: "^test/[^/]+\\.test\\.ts$",
+          reason:
+            "The Synapse end-to-end suite starts the door, the API's chat adapter and the policy's ticket signer.",
+        },
+      ],
+    }),
     {
       name: "matrix-sdk-only-in-matrix",
       severity: "error",
@@ -15,12 +26,6 @@ module.exports = {
       comment: "core/ holds the page's own words and rules; it imports only core/.",
       from: { path: "^src/core/", pathNot: "\\.test\\.ts$" },
       to: { pathNot: "^src/core/" },
-    },
-    {
-      name: "not-to-unresolvable",
-      severity: "error",
-      from: {},
-      to: { couldNotResolve: true },
     },
   ],
   options: {

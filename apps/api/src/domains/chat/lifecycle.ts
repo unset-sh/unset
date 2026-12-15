@@ -11,8 +11,8 @@ import { TICKET_LIFETIME_S } from "./ticket.ts";
  */
 export type ChatAccountLifecycle = {
   /**
-   * Deleted for good: tickets refused, the Matrix user erased, every uploaded file and every door row deleted. Until
-   * all confirm the account stays locked, and deleting again finishes it.
+   * Deleted for good: tickets refused, every key backup deleted, the Matrix user erased, every uploaded file and every
+   * door row deleted. Until all confirm the account stays locked, and deleting again finishes it.
    */
   erase(did: Did): Promise<boolean>;
   /** Tickets refused and every device ended; the account, its rooms and its keys stay for unlock. */
@@ -29,7 +29,9 @@ const LAST_TICKET_MS = (TICKET_LIFETIME_S + 5) * 1000;
 
 export function createChatAccountLifecycle(
   store: ChatAccountStore,
-  server: Pick<ChatServer, "deactivate" | "endDevices"> & { readonly deleteMedia: DeleteChatMedia },
+  server: Pick<ChatServer, "deactivate" | "deleteAllBackups" | "endDevices"> & {
+    readonly deleteMedia: DeleteChatMedia;
+  },
   eraseAtDoor: EraseAtDoor,
   sleep: (ms: number) => Promise<unknown> = Bun.sleep,
   /** Deletes the key copy in the member's own space (true once gone) and reports one left; absent, none is kept. */
@@ -42,6 +44,8 @@ export function createChatAccountLifecycle(
       // Locked while the homeserver and the door work, so a deletion that stops here leaves an account the member can
       // unlock.
       await store.close(did, "locked");
+      // Before the deactivation, which ends the sign-in it needs; an account already deactivated has none left.
+      if (!(await server.deleteAllBackups(account.localpart))) return false;
       // The files after the deactivation, which ends every token, so no upload slips in after the list.
       const [deactivated, erased] = await Promise.all([
         server

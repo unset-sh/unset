@@ -1,9 +1,9 @@
 {
   "$type": "sh.unset.plugin.manifest",
   "name": "hello",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "author": "did:web:unset.sh",
-  "core": "^2.0.0",
+  "core": "^2.4.0",
   "title": "Hello",
   "description": "Greets you by the name on your profile and counts the greetings. A small plugin that shows how plugins work.",
   "operations": [
@@ -11,6 +11,7 @@
     "sh.unset.plugin.storage.read",
     "sh.unset.plugin.storage.write",
     "sh.unset.plugin.notify",
+    "sh.unset.plugin.bookmark.add",
     "sh.unset.plugin.event.hourly"
   ],
   "backend": "backend.js",

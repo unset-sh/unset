@@ -17,6 +17,7 @@ const ORIGIN = "https://unset.cc";
 const WEB = "https://unset.sh";
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+const FOLLOWS_NOT = "did:plc:cccccccccccccccccccccccc";
 const LOCAL = "a".repeat(24);
 const STATE = "S".repeat(43);
 const SESSION_REF = "R".repeat(43);
@@ -122,11 +123,18 @@ function memory() {
   const lookups: Lookups = {
     contact: (viewer, did) => {
       asked.push(`contact ${viewer.did} ${viewer.sessionRef} ${did}`);
+      if (did === FOLLOWS_NOT) return done("limited" as const);
       return done(did === OTHER ? { value: LOCAL } : null);
     },
     name: (viewer, localpart) => {
       asked.push(`name ${viewer.did} ${viewer.sessionRef} ${localpart}`);
-      return done({ value: "Other", handle: "other.example.com", official: true });
+      return done({
+        value: "Other",
+        handle: "other.example.com",
+        official: true,
+        newMember: true,
+        keyResetAt: "2026-12-10T08:00:00.000Z",
+      });
     },
     endDevice: () => expect.unreachable(),
     passkeys: (viewer, has) => {
@@ -173,6 +181,8 @@ function memory() {
   // Ids the API would find to be the member's unset.sh passkeys.
   const webPasskeys = new Set<string>();
   const challenges = new Map<string, Uint8Array>();
+  const retired: StoredPasskey[] = [];
+  const retiredChallenges = new Map<string, Uint8Array>();
   const passkeys: Passkeys = {
     find: (id) => done(kept.get(id) ?? null),
     list: (localpart) =>
@@ -192,6 +202,7 @@ function memory() {
       kept.delete(id);
       return done([...kept.values()].filter((p) => p.localpart === localpart).length);
     },
+    replaceable: (localpart, id) => done(kept.get(id)?.localpart === localpart ? kept.delete(id) : false),
     add: (p) => done(kept.has(p.credentialId) ? "taken" : (kept.set(p.credentialId, p), "added")),
     count: (id, from, to) => {
       const p = kept.get(id);
@@ -199,7 +210,36 @@ function memory() {
       kept.set(id, { ...p, signCount: to });
       return done(true);
     },
-    forget: (localpart) => done(kept.forEach((p, id) => p.localpart === localpart && kept.delete(id))),
+    forget: (localpart) =>
+      done(
+        kept.forEach((p, id) => {
+          if (p.localpart !== localpart) return;
+          kept.delete(id);
+          if (p.wrappedKey !== null) retired.unshift(p);
+        }),
+      ),
+    retired: (localpart) =>
+      done(retired.filter((p) => p.localpart === localpart).map((p) => ({ credentialId: p.credentialId, rp: p.rp }))),
+    findRetired: (localpart, id) => {
+      const copies = retired.filter((p) => p.localpart === localpart && p.credentialId === id);
+      const [newest] = copies;
+      if (newest === undefined) return done(null);
+      const wrappedKeys = copies.flatMap((p) => (p.wrappedKey === null ? [] : [p.wrappedKey]));
+      return done({ ...newest, signCount: Math.max(...copies.map((p) => p.signCount)), wrappedKeys });
+    },
+    countRetired: (localpart, id, _from, to) => {
+      for (const [i, p] of retired.entries())
+        if (p.localpart === localpart && p.credentialId === id) retired[i] = { ...p, signCount: to };
+      return done(true);
+    },
+    forgetRetired: (localpart) =>
+      done(void retired.splice(0, retired.length, ...retired.filter((p) => p.localpart !== localpart))),
+    offerRetired: (row, challenge) => done(void retiredChallenges.set(row.id, challenge)),
+    takeRetired: (row) => {
+      const challenge = retiredChallenges.get(row.id) ?? null;
+      retiredChallenges.delete(row.id);
+      return done(challenge);
+    },
     offer: (row, challenge) => done(void challenges.set(row.id, challenge)),
     take: (row) => {
       const challenge = challenges.get(row.id) ?? null;
@@ -215,6 +255,7 @@ function memory() {
     calls,
     asked,
     kept,
+    retired,
     webPasskeys,
     ports: { browsers, chat, claims, pushKeys, lookups, passkeys },
     down: () => {
@@ -269,7 +310,13 @@ const endSessions = (claims: Record<string, string | number> = {}) =>
     ...claims,
   });
 const postCount = async (
-  path: "/sessions/end" | "/count" | "/accounts/erase" | "/accounts/passkeys" | "/accounts/passkeys/forget",
+  path:
+    | "/sessions/end"
+    | "/count"
+    | "/accounts/erase"
+    | "/accounts/passkeys"
+    | "/accounts/passkeys/forget"
+    | "/accounts/passkeys/forget-retired",
   envelope: string | Promise<string>,
   door: { handle(r: Request): Promise<Response> } = countDoor(),
 ) =>
@@ -554,6 +601,28 @@ describe("chat passkeys", () => {
     expect(world.kept.size).toBe(0);
     expect((await post("/passkeys/forget", { deviceId }, {})).status).toBe(401);
   });
+
+  test("after a reset the old passkey opens its old wrapped key for this member's browser, once per challenge", async () => {
+    const { key } = await withPasskey();
+    const fresh = await redeemed();
+    const browser = { [BROWSER_COOKIE]: browserOf(fresh.response) };
+    const deviceId = String(fresh.body.deviceId);
+    expect((await post("/passkeys/retired", { deviceId }, browser)).status).toBe(404);
+    await post("/passkeys/forget", { deviceId }, browser);
+    expect((await post("/passkeys/retired", { deviceId }, {})).status).toBe(401);
+    const offered = await post("/passkeys/retired", { deviceId }, browser);
+    const offer = (await offered.json()) as { challenge: string; credentials: unknown; salt: unknown };
+    expect([offered.status, offer.credentials, offer.salt]).toEqual([200, [{ id: key.id, rp: "door" }], null]);
+    const assertion = key.get(PAGE, offer.challenge, SALT).response;
+    const opened = await post("/passkeys/retired/open", { deviceId, assertion }, browser);
+    expect([opened.status, await opened.json()]).toEqual([200, { wrappedKeys: [WRAPPED] }]);
+    const again = await post("/passkeys/retired/open", { deviceId, assertion }, browser);
+    expect([again.status, await again.json()]).toEqual([403, { code: "expired" }]);
+    const stale = key.get(PAGE, Buffer.alloc(32, 1).toString("base64url"), SALT).response;
+    await post("/passkeys/retired", { deviceId }, browser);
+    const refused = await post("/passkeys/retired/open", { deviceId, assertion: stale }, browser);
+    expect([refused.status, await refused.json()]).toEqual([400, { code: "passkey_refused" }]);
+  });
 });
 
 describe("the routes behind the browser cookie", () => {
@@ -759,11 +828,24 @@ describe("the routes behind the browser cookie", () => {
     });
     expect((await post("/chat-id", { deviceId, did: DID }, browser)).status).toBe(404);
     const named = await post("/chat-name", { deviceId, chatId: `@${LOCAL}:unset.cc` }, browser);
-    expect(await named.json()).toEqual({ name: "Other", handle: "other.example.com", official: true });
+    expect(await named.json()).toEqual({
+      name: "Other",
+      handle: "other.example.com",
+      official: true,
+      newMember: true,
+      keyResetAt: "2026-12-10T08:00:00.000Z",
+    });
     // The viewer is the row's member and the reference of the unset.sh session that signed the row in.
     const as = `${DID} ${SESSION_REF}`;
     expect(world.asked).toEqual([`contact ${as} ${OTHER}`, `contact ${as} ${DID}`, `name ${as} ${LOCAL}`]);
     expect((await post("/chat-name", { deviceId, chatId: `@${LOCAL}:elsewhere.example` }, browser)).status).toBe(404);
+  });
+
+  test("a new member asking for someone who does not follow them is told so, not that chat is down", async () => {
+    const { browser, deviceId } = await signedIn();
+    const refused = await post("/chat-id", { deviceId, did: FOLLOWS_NOT }, browser);
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual({ code: "new_member_limit" });
   });
 
   test("a sent file's deletion goes to the API as this browser's member; an id of another form is never asked", async () => {
@@ -1132,6 +1214,26 @@ describe("a member's chat passkeys for the API, on the count listener", () => {
     expect((await postCount("/accounts/passkeys/forget", envelope, door)).status).toBe(401);
     const last = await postCount("/accounts/passkeys/forget", await forget(SECOND), door);
     expect(await last.json()).toEqual({ left: 0 });
+  });
+
+  test("forgets the member's retired passkeys with their history, once per envelope, and nobody else's", async () => {
+    const passkey = {
+      rp: "door" as const,
+      publicKey: new Uint8Array(32),
+      signCount: 0,
+      wrappedKey: new Uint8Array(40),
+    };
+    world.retired.push({ ...passkey, credentialId: MINE, localpart: LOCAL });
+    world.retired.push({ ...passkey, credentialId: THEIRS, localpart: "b".repeat(24) });
+    const door = countDoor();
+    const envelope = await command({ cmd: "forget_retired", localpart: LOCAL });
+    const forgot = await postCount("/accounts/passkeys/forget-retired", envelope, door);
+    expect([forgot.status, await forgot.json()]).toEqual([200, { forgotten: true }]);
+    expect(world.retired.map((p) => p.credentialId)).toEqual([THEIRS]);
+    expect((await postCount("/accounts/passkeys/forget-retired", envelope, door)).status).toBe(401);
+    const wrong = await command({ cmd: "forget_passkey", localpart: LOCAL, id: MINE });
+    expect((await postCount("/accounts/passkeys/forget-retired", wrong)).status).toBe(401);
+    expect((await post("/accounts/passkeys/forget-retired", { envelope })).status).toBe(404);
   });
 
   test("another command, a missing field or a ticket is refused; neither route is public", async () => {

@@ -1,0 +1,62 @@
+// The container image's health probe answer, and the heartbeat a worker loop keeps so a stuck loop reads as down.
+import { X509Certificate } from "node:crypto";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const CERT_WARN_DAYS = 21;
+
+/**
+ * The answer to the image's HEALTHCHECK, for a plain HTTP listener each app opens on 127.0.0.1 only: under mutual TLS
+ * a probe inside the container has no client certificate, and must not be given one. Only GET /health answers; a
+ * `ready` that throws counts as down. Web-standard Request and Response, so each app hosts it with its own server.
+ */
+export function probeAnswer(
+  ready: () => Promise<boolean>,
+  certificate?: string,
+): (request: Request) => Promise<Response> {
+  return async (request) => {
+    if (request.method !== "GET" || new URL(request.url).pathname !== "/health")
+      return new Response(null, { status: 404 });
+    let ok = await ready().catch(() => false);
+    let days = {};
+    if (certificate !== undefined) {
+      try {
+        days = { certDaysLeft: certificateDaysLeft(certificate) };
+      } catch {
+        ok = false;
+      }
+    }
+    return Response.json({ status: ok ? "ok" : "unavailable", ...days }, { status: ok ? 200 : 503 });
+  };
+}
+
+export function certificateDaysLeft(pem: string, now: number = Date.now()): number {
+  return Math.floor((Date.parse(new X509Certificate(pem).validTo) - now) / DAY_MS);
+}
+
+export function watchCertificate(
+  pem: string,
+  expiring: (daysLeft: number) => void,
+  now: () => number = Date.now,
+): () => void {
+  const check = () => {
+    const days = certificateDaysLeft(pem, now());
+    if (days <= CERT_WARN_DAYS) expiring(days);
+  };
+  check();
+  const timer = setInterval(check, DAY_MS);
+  timer.unref();
+  return () => clearInterval(timer);
+}
+
+export type Heartbeat = { readonly beat: () => void; readonly fresh: () => boolean };
+
+/** Fresh while the last beat is younger than `maxAgeMs`; a new heartbeat counts as just beaten. */
+export function heartbeat(maxAgeMs: number, now: () => number = Date.now): Heartbeat {
+  let last = now();
+  return {
+    beat: () => {
+      last = now();
+    },
+    fresh: () => now() - last < maxAgeMs,
+  };
+}

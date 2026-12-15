@@ -30,3 +30,11 @@ test("sends a notice on request", async () => {
   expect(await backend({ action: "notice" }, fake.core)).toEqual({ notice: "sent" });
   expect(fake.notices).toEqual([{ text: "Hello from the Hello plugin." }]);
 });
+
+test("saves a place in its page to the member's bookmarks on request", async () => {
+  const fake = fakeCore({ manifest });
+  expect(await backend({ action: "bookmark" }, fake.core)).toEqual({ bookmark: "saved" });
+  expect([...fake.bookmarks.values()]).toMatchObject([{ href: "greeting" }]);
+  const refused = fakeCore({ manifest, granted: [] });
+  expect(await backend({ action: "bookmark" }, refused.core)).toEqual({ bookmark: null, refused: "denied" });
+});

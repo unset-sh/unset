@@ -18,12 +18,26 @@ export type LibraryImagesPort = {
 
 /** A private card's picture, in the owner's personal space, read with the owner's grant. */
 export type PrivateImagesPort = {
-  read(
+  readonly read: (
     did: Did,
     rkey: string,
     cid: string,
-  ): Promise<
+  ) => Promise<
     | { readonly ok: true; readonly bytes: Uint8Array; readonly pixels?: Pixels }
     | { readonly ok: false; readonly reason: "not_found" }
   >;
 };
+
+/**
+ * A picture on a community tab unset's group host keeps (adapters/atproto/group-host/tab-images.ts): from the Public
+ * tab for anyone, from Members for a `viewer` the host lets read it.
+ */
+export type CommunityImagesPort = (
+  group: Did,
+  rkey: string,
+  cid: string,
+  viewer: Did | undefined,
+) => ReturnType<LibraryImagesPort["read"]>;
+
+/** A community's avatar on unset's group host, and only when its CID is `cid` if given (group-host/group-avatar.ts). */
+export type CommunityAvatarsPort = (group: Did, cid: string | undefined) => ReturnType<LibraryImagesPort["read"]>;

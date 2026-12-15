@@ -4,6 +4,7 @@
 // upload, so the editor adds it the same way (lib/image-library/upload.ts reusePicture). The browser never calls backend.
 import { json } from "@sveltejs/kit";
 import { AppError } from "#lib/errors/index.ts";
+import { uploadOrigin } from "#lib/server/upload-origin.ts";
 import { services } from "#lib/server/compose.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
 import type { RequestHandler } from "./$types";
@@ -38,7 +39,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   const cid = form === null ? null : single(form, "cid");
   if (rkey === null || cid === null) return refused("pictures.not_found");
   const drafted = await services()
-    .accounts.libraryDraft(member.token, { rkey, cid }, locals.deadline)
+    .accounts.libraryDraft(member.token, { rkey, cid }, uploadOrigin(request, locals.clientIp), locals.deadline)
     .catch(unavailable);
   return drafted.ok ? json(drafted.draft, { status: 201 }) : refused(drafted.code);
 };

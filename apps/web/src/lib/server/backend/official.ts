@@ -1,4 +1,4 @@
-// Unset's own accounts, for the official badge. Kept a minute, since the list only changes with the API's settings;
+// unset's own accounts, for the official badge. Kept a minute, since the list only changes with the API's settings;
 // no answer shows no badge rather than failing the page.
 import type { Accounts } from "../accounts/index.ts";
 import type { BackendClient } from "./client.ts";

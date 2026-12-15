@@ -14,6 +14,7 @@ let isolates: WorkerdRunner;
 let forge: string;
 const TOKEN = "t".repeat(43);
 const seen: { authorization: string | null; body: unknown }[] = [];
+const reported: { reason: string; reqId?: string }[] = [];
 
 beforeAll(async () => {
   forge = await Bun.file(join(import.meta.dirname, "fixtures/forge/backend.js")).text();
@@ -28,7 +29,9 @@ beforeAll(async () => {
   isolates = await createWorkerdRunner();
   server = Bun.serve({
     port: 0,
-    ...runnerServer(isolates, createCoreClient({ url: `http://127.0.0.1:${core.port}` })),
+    ...runnerServer(isolates, createCoreClient({ url: `http://127.0.0.1:${core.port}` }), ({ reason, reqId }) =>
+      reported.push({ reason, ...(reqId === undefined ? {} : { reqId }) }),
+    ),
   });
 });
 afterAll(async () => {
@@ -57,6 +60,14 @@ describe("the runner server", () => {
     expect(seen).toEqual([
       { authorization: `Bearer ${TOKEN}`, body: { operation: "sh.unset.plugin.profile.read", input: {} } },
     ]);
+  });
+
+  test("reports how each run ended under the request id the API gave it", async () => {
+    reported.length = 0;
+    const reqId = "0f8e2b9c-4d1a-4e6f-9a3b-7c5d1e2f3a4b";
+    await send({ type: "run", plugin: "c".repeat(64), module: forge, token: TOKEN, input: {}, reqId });
+    await send({ type: "run", plugin: "c".repeat(64), module: forge, token: TOKEN, input: {}, reqId: "web-1" });
+    expect(reported).toEqual([{ reason: "ok", reqId }, { reason: "ok" }]);
   });
 
   test("never hands the token to the plugin", async () => {

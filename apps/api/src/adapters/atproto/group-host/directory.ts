@@ -1,6 +1,6 @@
 // A community as anyone sees it, from unset's group host. The host names its own groups
 // (com.atproto.identity.resolveHandle) and shows one through org.atgrp.internal.getGroup by who asks: a caller who may
-// read its meta space gets its about record, which is anyone while meta is publicRead. unset asks as itself, with
+// read its meta space gets its about record, with its avatar's CID, which is anyone while meta is publicRead. unset asks as itself, with
 // service auth signed by its #atproto key, so a visitor sees what any signed-in stranger would, and a community whose
 // meta is members-only shows only its handle.
 import type { Did } from "../../../domains/identity/index.ts";
@@ -60,6 +60,7 @@ export function createGroupDirectory(options: GroupDirectoryOptions) {
       if (did !== group || handle === undefined) return { ok: false, reason: "not_found" };
       const displayName = text(view.displayName);
       const description = text(view.description);
+      const avatar = text(view.avatar);
       return {
         ok: true,
         community: {
@@ -67,7 +68,13 @@ export function createGroupDirectory(options: GroupDirectoryOptions) {
           handle,
           ...(displayName === undefined
             ? {}
-            : { about: { displayName, ...(description === undefined ? {} : { description }) } }),
+            : {
+                about: {
+                  displayName,
+                  ...(description === undefined ? {} : { description }),
+                  ...(avatar === undefined ? {} : { avatar }),
+                },
+              }),
         },
       };
     } catch {

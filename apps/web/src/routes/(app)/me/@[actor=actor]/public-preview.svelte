@@ -5,11 +5,11 @@
   import { CARD_TYPES } from "@unset-sh/card-grid";
   import type { PublicCard } from "#lib/card-board/cards.ts";
   import { arrange, type Shown } from "#lib/card-board/layout.ts";
-  import CardBoard from "#lib/components/profile/card-board.svelte";
-  import { levelName } from "#lib/components/profile/card-actions.ts";
-  import { NEW_TAB_NOTE } from "#lib/components/profile/cards/bodies.ts";
-  import ProfileCard from "#lib/components/profile/cards/profile-card.svelte";
-  import { cardName } from "#lib/components/profile/cards/registry.ts";
+  import CardBoard from "#lib/components/cards/card-board.svelte";
+  import { levelName } from "#lib/components/page-editor/card-actions.ts";
+  import { NEW_TAB_NOTE } from "#lib/components/cards/bodies.ts";
+  import ProfileCard from "#lib/components/cards/profile-card.svelte";
+  import { cardName } from "#lib/components/cards/registry.ts";
   import type { PageProps } from "./$types";
 
   let { data, owner }: { data: PageProps["data"]; owner: string } = $props();

@@ -17,7 +17,6 @@ export const load: PageServerLoad = async ({ cookies, locals }) => {
   return {
     theme: themeOr(theme),
     pageStyle: look.ok ? look.style : null,
-    styleError: look.ok ? null : messageOf(look.code),
   };
 };
 

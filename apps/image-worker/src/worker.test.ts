@@ -133,6 +133,22 @@ describe("worker", () => {
     expect(await response.json()).toEqual({ status: 422, code: "unsupported" });
   });
 
+  test("each_conversion_is_reported_under_the_callers_request_id_or_a_new_one", async () => {
+    const reported: { status: number; reqId: string }[] = [];
+    const worker = createWorker(
+      () => Promise.resolve({ ok: false, code: "failed" }),
+      ({ status, reqId }) => reported.push({ status, reqId }),
+    );
+    const id = "0f8e2b9c-4d1a-4e6f-9a3b-7c5d1e2f3a4b";
+    const body = new Uint8Array([1]);
+    const headers = { "content-length": "1", "x-request-id": id };
+    await worker.routes["/convert"].POST(new Request("http://worker/convert", { method: "POST", body, headers }));
+    await post(worker, body);
+    expect(reported[0]).toEqual({ status: 500, reqId: id });
+    expect(reported[1]?.reqId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(reported[1]?.reqId).not.toBe(id);
+  });
+
   test("a_job_that_dies_is_failed", async () => {
     const worker = createWorker(() => Promise.resolve({ ok: false, code: "failed" }));
     expect((await post(worker, new Uint8Array([1]))).status).toBe(500);

@@ -8,7 +8,7 @@ import {
   type EmailCheck,
   type EmailMember,
 } from "../../domains/identity/email.ts";
-import { deviceLabel } from "../../domains/identity/device-label.ts";
+import { deviceLabel, storedDevice } from "../../domains/identity/device-label.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import type { SessionSummary } from "../../modules/session/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
@@ -19,13 +19,17 @@ import type { Auth } from "./better-auth.ts";
 export { createAuth, TELEMETRY_VARIABLES, telemetryVariablesSet } from "./better-auth.ts";
 export { createAuthDatabase } from "./database.ts";
 export { createAccounts } from "./accounts.ts";
-export { createAgents } from "./agents.ts";
+export { createAgents, disconnectAllAgents } from "./agents.ts";
 export { createCodeAttempts } from "./code-attempts.ts";
-export { createConfirmations } from "./confirmations.ts";
+export { createConfirmations, type MethodChanges } from "./confirmations.ts";
+export { createDeletionRequests } from "./deletion-requests.ts";
 export { createPasskeys } from "./passkeys.ts";
 export { createSessionSweep } from "./session-sweep.ts";
+export { createErasureRetry, createSignUpSweep, createUserErasure } from "./user-erasure.ts";
 
 export type SignOutOutcome = "ok" | "no_session" | "failed";
+
+export type OthersEnded = { readonly ended: readonly string[] };
 
 /** This browser, for the notification inbox. The user id and session id stay inside the API. */
 export type SessionViewer = {
@@ -43,7 +47,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export type Sessions = {
   start(handle: string, nonce: string): Promise<StartResult>;
   create(nonce: string): Promise<StartResult>;
-  complete(query: string, nonce: string, userAgent: string | undefined): Promise<CompleteResult>;
+  complete(
+    query: string,
+    nonce: string,
+    userAgent: string | undefined,
+    address: string | undefined,
+  ): Promise<CompleteResult>;
   /** The caller's session, from its `Authorization: Bearer` token; null when there is none or it ended. */
   current(headers: Headers): Promise<{ readonly did: Did; readonly expiresAt: Date } | null>;
   /** The same session, with the ids the inbox stores against. Null when there is none or it ended. */
@@ -62,6 +71,7 @@ export type Sessions = {
     headers: Headers,
   ): Promise<{ ok: true; sessions: SessionSummary[] } | { ok: false; reason: "no_session" | "sign_in_again" }>;
   end(headers: Headers, id: string): Promise<"ok" | "no_session" | "sign_in_again" | "current" | "not_found">;
+  endOthers(headers: Headers): Promise<OthersEnded | "no_session">;
 };
 
 const unauthorized = (error: unknown): boolean => error instanceof APIError && error.status === "UNAUTHORIZED";
@@ -96,6 +106,9 @@ function emailMemberOf(found: NonNullable<Awaited<ReturnType<Auth["api"]["getSes
 export type SessionsOptions = {
   /** Asks the member's PDS whether their email is confirmed (adapters/atproto/pds/email-check.ts). */
   readonly askEmail: (did: Did) => Promise<EmailAnswer>;
+  readonly disconnectAgents: (userId: string) => Promise<void>;
+  /** Runs `work` holding the DID's erasure lock (erased-members.ts), so agreeing never races the retry's erasure. */
+  readonly serializeErasure: <T>(did: Did, work: () => Promise<T>) => Promise<T>;
   readonly log: Logger;
 };
 
@@ -139,27 +152,33 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
   }
   async function acceptLegal(headers: Headers, versions: LegalVersions): Promise<boolean> {
     const found = await get(headers);
-    if (found === null) return false;
-    // Better Auth's own user write, as the email answer's above; the three are additional fields (better-auth.ts).
+    const did = found === null ? null : parseDid(found.session.did);
+    if (found === null || did === null) return false;
     const context = await auth.$context;
-    await context.internalAdapter.updateUser(found.user.id, {
-      legalTerms: versions.terms,
-      legalPrivacy: versions.privacy,
-      legalAcceptedAt: new Date(),
+    // An abandoned sign-up's retry rechecks the agreement and erases under the same lock: agreeing first keeps the
+    // account, and an account erased first has no user left to agree.
+    return options.serializeErasure(did, async () => {
+      if ((await context.internalAdapter.findUserById(found.user.id)) === null) return false;
+      // Better Auth's own user write, as the email answer's above; the three are additional fields (better-auth.ts).
+      await context.internalAdapter.updateUser(found.user.id, {
+        legalTerms: versions.terms,
+        legalPrivacy: versions.privacy,
+        legalAcceptedAt: new Date(),
+      });
+      return true;
     });
-    return true;
   }
   return {
     legal,
     acceptLegal,
     start: (handle, nonce) => auth.api.atprotoSignIn({ body: { handle, nonce } }),
     create: (nonce) => auth.api.atprotoSignUp({ body: { nonce } }),
-    // Better Auth keeps the request's User-Agent with the session it creates, so the browser's, as web passes it on,
-    // goes in as that header. No other header goes with it: the call stays a server call with no origin to check.
-    async complete(query, nonce, userAgent) {
+    // The session keeps the browser's name, never its whole User-Agent, and the address web saw it sign in from. No
+    // header goes with the call: it stays a server call with no origin to check.
+    async complete(query, nonce, userAgent, address) {
+      const device = deviceLabel(userAgent === undefined || userAgent.length > USER_AGENT_MAX ? undefined : userAgent);
       const result = await auth.api.atprotoCallback({
-        body: { query, nonce },
-        ...(userAgent ? { headers: new Headers({ "user-agent": userAgent.slice(0, USER_AGENT_MAX) }) } : {}),
+        body: { query, nonce, device, ...(address === undefined ? {} : { address }) },
       });
       if (!result.ok) return result;
       // A new grant may hold `account:email` where the last did not, so a sign-in always asks afresh. The sign-in has
@@ -202,9 +221,11 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
           .map((row): SessionSummary => ({
             id: row.id,
             current: row.id === me.session.id,
-            label: deviceLabel(row.userAgent ?? undefined),
+            label: storedDevice(row.userAgent),
             createdAt: new Date(row.createdAt),
             lastActiveAt: new Date(row.updatedAt),
+            address:
+              row.ipAddress === null || row.ipAddress === undefined || row.ipAddress === "" ? null : row.ipAddress,
           }))
           .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
         return { ok: true, sessions };
@@ -233,6 +254,23 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
         if (unauthorized(error)) return "no_session";
         throw error;
       }
+    },
+
+    async endOthers(headers) {
+      const me = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
+      if (me === null) return "no_session";
+      const context = await auth.$context;
+      const ended = (await context.internalAdapter.listSessions(me.user.id))
+        .filter((row) => row.id !== me.session.id && new Date(row.expiresAt).getTime() > Date.now())
+        .map((row) => row.id);
+      try {
+        await auth.api.revokeOtherSessions({ headers });
+      } catch (error) {
+        if (unauthorized(error)) return "no_session";
+        throw error;
+      }
+      await options.disconnectAgents(me.user.id);
+      return { ended };
     },
   };
 }

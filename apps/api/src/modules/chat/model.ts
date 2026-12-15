@@ -3,7 +3,7 @@ import { t } from "elysia";
 import { LOCALPART } from "../../domains/chat/account.ts";
 import { DOOR_STATE } from "../../domains/chat/ticket.ts";
 import { Problem } from "../../server/problem.ts";
-import { REASONS } from "../reports/contracts.ts";
+import { REASONS } from "../../domains/moderation/report.ts";
 import { closed } from "../../server/schema.ts";
 
 /**
@@ -57,6 +57,8 @@ export const PartnerName = closed({
   official: t.Boolean(),
   /** The partner is a new member, still under the new-account limits. */
   newMember: t.Optional(t.Literal(true)),
+  /** The partner reset their chat key, having lost their passkey and recovery key, within the last 30 days. */
+  keyResetAt: t.Optional(t.String({ format: "date-time" })),
 });
 /** A door envelope that does not verify, names other fields, or was used before. */
 export const DoorRefused = Problem(401, ["door_refused"]);
@@ -129,7 +131,7 @@ export const DoorSafetyRefused = {
   503: Problem(503, ["chat_unavailable", "pds_unreachable", "reports_unavailable"]),
 };
 
-/** A key copy's file is at most 5 MiB (lexicons/sh/unset/chat/keyBackup.json), carried as base64url. */
+/** A key copy's file is at most 5 MiB (packages/lexicons/lexicons/sh/unset/chat/keyBackup.json), carried as base64url. */
 export const SPACE_COPY_FILE_LENGTH = Math.ceil((5 * 1024 * 1024 * 4) / 3);
 const SpaceCopyFile = t.String({
   pattern: "^[A-Za-z0-9_-]+$",

@@ -8,6 +8,7 @@ import {
   redeem,
   releaseOnHide,
   releaseSetup,
+  retiredPasskeys,
   saveSpaceCopy,
   shownName,
   signInPasskeys,
@@ -157,6 +158,8 @@ test("a chat id is taken only in its own shape", async () => {
   expect(isFriend(`@${LOCAL}:unset.cc`)).toBe(true);
   expect(await chatIdFor(answer(404, { code: "not_found" }), "D", "did:plc:a")).toBeNull();
   expect(await chatIdFor(answer(429, { code: "rate_limited" }), "D", "did:plc:a")).toBe("rate_limited");
+  expect(await chatIdFor(answer(403, { code: "new_member_limit" }), "D", "did:plc:a")).toBe("new_member_limit");
+  expect(await chatIdFor(answer(403, { code: "forbidden" }), "D", "did:plc:a")).toBeNull();
 });
 
 test("a public name is asked once, but a 429 is asked again", async () => {
@@ -182,10 +185,31 @@ test("a partner's handle is kept only in a handle's shape, and the badge only wh
     handle: "ada.example.com",
     official: true,
   });
+  expect(await named({ name: "Ada", official: false, newMember: true })).toEqual({
+    name: "Ada",
+    official: false,
+    newMember: true,
+  });
   expect(await named({ name: "Ada", handle: "ada\u202eexample.com", official: "yes" })).toEqual({
     name: "Ada",
     official: false,
   });
+});
+
+test("a partner's key reset is kept as its time only when it is a time that has passed", async () => {
+  const named = (keyResetAt: unknown) =>
+    publicNames(
+      () =>
+        Promise.resolve(new Response(JSON.stringify({ name: "Ada", official: false, keyResetAt }), { status: 200 })),
+      "D",
+    )("@a:unset.cc");
+  expect(await named("2026-12-10T08:00:00.000Z")).toEqual({
+    name: "Ada",
+    official: false,
+    keyResetAt: Date.parse("2026-12-10T08:00:00.000Z"),
+  });
+  for (const odd of ["yesterday", new Date(Date.now() + 86_400_000).toISOString(), 1765353600000])
+    expect(await named(odd)).toEqual({ name: "Ada", official: false });
 });
 
 test("a shown name has no bidi or control characters and at most 64 graphemes", () => {
@@ -228,4 +252,24 @@ test("the member's passkeys for a sign-in: the door's own, and their unset.sh on
   expect(await signInPasskeys(answer(503, {}), "t")).toEqual({ credentials: [], web: null });
   expect(await webPasskeySalt(answer(200, { salt: SALT }), "D")).toEqual(new Uint8Array(32).fill(4));
   expect(await webPasskeySalt(answer(403, { code: "sign_in_again" }), "D")).toBeNull();
+});
+
+test("retired passkeys come with a 32-byte challenge; their unset.sh ones only with a 32-byte salt", async () => {
+  const CHALLENGE = Buffer.alloc(32, 2).toString("base64url");
+  const SALT = Buffer.alloc(32, 4).toString("base64url");
+  const credentials = [
+    { id: "d1", rp: "door" },
+    { id: "w1", rp: "web" },
+    { id: 7, rp: "door" },
+  ];
+  expect(await retiredPasskeys(answer(200, { challenge: CHALLENGE, credentials, salt: SALT }), "D")).toEqual({
+    challenge: new Uint8Array(32).fill(2),
+    door: ["d1"],
+    web: { credentials: ["w1"], salt: new Uint8Array(32).fill(4) },
+  });
+  expect(await retiredPasskeys(answer(200, { challenge: CHALLENGE, credentials, salt: null }), "D")).toMatchObject({
+    web: null,
+  });
+  expect(await retiredPasskeys(answer(200, { challenge: "AA", credentials, salt: SALT }), "D")).toBeNull();
+  expect(await retiredPasskeys(answer(404, { code: "not_found" }), "D")).toBeNull();
 });

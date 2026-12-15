@@ -6,7 +6,12 @@
   // are verified by hash or by their generators, and the shadcn-svelte files are pinned by hash in packages/ui's
   // ui/source.json, so none of them is application source.
   "ignoreWorkspaces": ["packages/brand"],
-  "ignore": [".agents/**", "**/boundary-fixtures/**", "packages/lex/src/generated/**", "packages/lex/types/**"],
+  "ignore": [
+    ".agents/**",
+    "**/boundary-fixtures/**",
+    "packages/lexicons/src/generated/**",
+    "packages/lexicons/types/**",
+  ],
   // Tests run by `bun test` are entries; Knip's Bun plugin does not find them without a `bun test` script.
   // An export used only inside its own file is still read; the check is for exports nothing uses.
   "ignoreExportsUsedInFile": true,
@@ -27,6 +32,8 @@
         "scripts/**/*.ts",
         // The Synapse policy's black-box tests: its folder has no package.json of its own.
         "apps/chat-server-policy/test/**/*.test.ts",
+        // Docker black-box health checks and the staging port checks (deploy/test/health).
+        "deploy/test/**/*.test.ts",
         // The staging compose file mounts it as the OpenFGA store bootstrap command.
         "deploy/services/openfga/create-store.ts",
         // Each plugin's one-shot staging service runs it to publish its package (deploy/services/plugin-store).
@@ -34,6 +41,8 @@
         // The chat browser stack's compose file mounts it as its PDS setup command (pds-setup).
         "deploy/environments/chatbrowser/pds-accounts.ts",
       ],
+      // Stryker's "command" test runner is built into @stryker-mutator/core; Knip maps it to a separate package.
+      "ignoreDependencies": ["@stryker-mutator/command-runner"],
     },
     "apps/api": {
       // The depcruise `parser: "swc"` in .dependency-cruiser.cjs loads @swc/core by name, because dependency-cruiser
@@ -61,11 +70,28 @@
       "entry": ["src/**/*.test.ts", "test/**/*.test.ts"],
     },
     "apps/plugin-runner": {
+      // Parsed with swc by .dependency-cruiser.cjs, as in apps/api.
+      "ignoreDependencies": ["@swc/core"],
       // Built into the test plugins' images (src/sandbox.test.ts) and run there, not imported; the workerd
       // modules are read as text by src/workerd.ts and run inside workerd.
       "entry": ["src/**/*.test.ts", "src/fixtures/*/backend.js", "src/workerd/*.js", "src/dev.ts"],
     },
+    "apps/personas": {
+      // Parsed with swc by .dependency-cruiser.cjs, as in apps/api.
+      "ignoreDependencies": ["@swc/core"],
+      "entry": ["src/**/*.test.ts"],
+    },
+    "apps/indexer": {
+      // Parsed with swc by .dependency-cruiser.cjs, as in apps/api.
+      "ignoreDependencies": ["@swc/core"],
+    },
+    "apps/plugin-hello": {
+      // Parsed with swc by .dependency-cruiser.cjs, as in apps/api.
+      "ignoreDependencies": ["@swc/core"],
+    },
     "apps/image-worker": {
+      // Parsed with swc by .dependency-cruiser.cjs, as in apps/api.
+      "ignoreDependencies": ["@swc/core"],
       "entry": ["src/job.ts", "src/**/*.test.ts"],
     },
     "apps/web": {
@@ -95,10 +121,10 @@
       // svelte-check --tsgo loads the TypeScript 7 checker from this package by name.
       "ignoreDependencies": ["@typescript/native"],
     },
-    "packages/lex": {
+    "packages/lexicons": {
       "entry": ["src/**/*.test.ts"],
       // The `lex` binary: `lex install` fetches the published com.atproto documents that lexicons.json pins
-      // (packages/lex/README.md). The generator itself is @atproto/lex-builder.
+      // (packages/lexicons/README.md). The generator itself is @atproto/lex-builder.
       "ignoreDependencies": ["@atproto/lex"],
     },
     "packages/picture-metadata": { "entry": ["src/**/*.test.ts"] },

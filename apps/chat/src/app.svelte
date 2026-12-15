@@ -35,7 +35,7 @@
   let askingOldKey = $state(false);
   let oldKey = $state("");
   let oldKeyBusy = $state(false);
-  let oldKeyOutcome = $state<"unlocked" | "wrong_key" | "failed" | null>(null);
+  let oldKeyOutcome = $state<"unlocked" | "wrong_key" | "failed" | "none" | null>(null);
   /** The same screen for "Restore from my space": the key opens the copy the member's own space keeps. */
   let fromSpace = $state(false);
   /** "Lost your passkey and recovery key?": what a reset means, before its hop. */
@@ -79,7 +79,7 @@
   /** What the box last told the shell it shows, from the conversations too. */
   let shownLayout: DockLayout = { menu: false, window: "none" };
 
-  /** "Back to Unset" for a tab onboarding opened; read again once the hop has put the way back in the address bar. */
+  /** "Back to unset" for a tab onboarding opened; read again once the hop has put the way back in the address bar. */
   const back = $derived(view.kind === "signing_in" ? null : setupReturn(window.location, webOrigin));
   const home = $derived(back ?? (webOrigin === null ? null : `${webOrigin}/`));
 
@@ -105,7 +105,7 @@
     setup_failed: "Your messages could not be protected.",
     session_refused: "Your session was ended.",
     tab_lock_unavailable: "This browser cannot keep messages to one tab.",
-    no_shell: "The Messages box could not reach Unset.",
+    no_shell: "The Messages box could not reach unset.",
   };
 
   async function copyKey() {
@@ -141,7 +141,7 @@
     view.save();
   }
 
-  /** Back, "Setup" or "Back to Unset" on a key not yet confirmed: leave_key first. A new key's Back cancels it. */
+  /** Back, "Setup" or "Back to unset" on a key not yet confirmed: leave_key first. A new key's Back cancels it. */
   function leave(event: MouseEvent) {
     if (view.kind !== "save_key") return;
     event.preventDefault();
@@ -290,7 +290,7 @@
       <footer class="mx-auto flex w-full max-w-3xl justify-end p-4">
         {#if view.copySignIn}
           <p class="mr-auto self-center text-sm text-muted-foreground" role="status">
-            Sign out of Unset and sign in again to keep a copy of your message keys in your own space.
+            Sign out of unset and sign in again to keep a copy of your message keys in your own space.
           </p>
         {/if}
         {#if view.fromSpace !== undefined}
@@ -361,10 +361,16 @@
       text="If you've lost your recovery key and every Messages passkey, you can reset your messages key."
     >
       <ul class="m-0 flex list-disc flex-col gap-2 ps-5 text-sm">
-        <li>Your old messages stay locked until you enter your old recovery key. If you find it later, they unlock.</li>
-        <li>People you've chatted with will see that your security key changed.</li>
         <li>
-          You'll confirm it's you on Unset, and we'll put a notice in your inbox, so you'll know if it wasn't you.
+          Your old messages stay locked until you enter your old recovery key or use a passkey you had before. If you
+          find either later, they unlock.
+        </li>
+        <li>
+          People you've chatted with, and anyone who starts a chat with you in the next 30 days, will see that your
+          recovery key changed and may be asked to check it's you.
+        </li>
+        <li>
+          You'll confirm it's you on unset, and we'll put a notice in your inbox, so you'll know if it wasn't you.
         </li>
       </ul>
       {#snippet actions()}
@@ -382,7 +388,7 @@
     >
       <Feedback
         title="Your old messages stay locked"
-        text="They stay locked until you enter your old recovery key. People you've chatted with will see that your security key changed."
+        text="They stay locked until you enter your old recovery key or use a passkey you had before. People you chat with will see that your recovery key changed."
       />
       {#snippet actions()}
         <Button size="lg" onclick={() => view.kind === "lost_confirm" && view.reset()}>Reset and get a new key</Button>
@@ -397,7 +403,7 @@
       title={fromSpace ? "Restore from my space" : "Unlock older messages"}
       text={fromSpace
         ? "Your own space keeps an encrypted copy of your message keys. Enter the recovery key you had when it was made, and the messages it holds open here."
-        : "Enter a recovery key you used before a reset. The messages it locked open here, and then open with your current key too."}
+        : "Enter a recovery key you used before a reset, or use a passkey you had then. The messages it locked open here, and then open with your current key too."}
     >
       <form
         id="old-key"
@@ -437,12 +443,16 @@
                   ? fromSpace
                     ? "That key doesn't open the copy in your space"
                     : "That key didn't open any older messages"
-                  : "Your older messages are still locked"}
+                  : oldKeyOutcome === "none"
+                    ? "No older passkey is kept"
+                    : "Your older messages are still locked"}
               text={oldKeyOutcome === "unlocked"
                 ? "They now open with your current key too. Have another old key? Enter it as well."
                 : oldKeyOutcome === "wrong_key"
                   ? "Check the key, or try another one you used before."
-                  : "Something went wrong. Try again in a moment."}
+                  : oldKeyOutcome === "none"
+                    ? "None of your passkeys was set up before a reset. Enter your old recovery key instead."
+                    : "Something went wrong, or the passkey wasn't used. Try again in a moment."}
             />
           </div>
         {/if}
@@ -451,6 +461,19 @@
         <Button size="lg" type="submit" form="old-key" disabled={oldKeyBusy}>
           {oldKeyBusy ? "Unlocking…" : fromSpace ? "Restore messages" : "Unlock older messages"}
         </Button>
+        {#if !fromSpace && view.kind === "ready" && view.oldPasskey !== undefined}
+          <Button
+            size="lg"
+            variant="outline"
+            disabled={oldKeyBusy}
+            onclick={async () => {
+              if (view.kind !== "ready" || view.oldPasskey === undefined || oldKeyBusy) return;
+              oldKeyBusy = true;
+              oldKeyOutcome = await view.oldPasskey();
+              oldKeyBusy = false;
+            }}><Icon name="tabler:key" size={16} />Use an older passkey</Button
+          >
+        {/if}
         <Button
           size="lg"
           variant="ghost"
@@ -472,7 +495,7 @@
     >
       <Feedback
         title="Your messages stay"
-        text="Your message history moves to the new key. Your old key still unlocks older messages, until you delete your message history in Unset."
+        text="Your message history moves to the new key. Your old key still unlocks older messages, until you delete your message history in unset."
       />
       {#snippet actions()}
         <Button
@@ -619,7 +642,7 @@
       <details class="rounded-md border px-4 py-3 text-sm">
         <summary class="cursor-pointer font-medium">Which passkey?</summary>
         <p class="mt-2 text-muted-foreground">
-          The passkey you sign in to Unset with unlocks your messages too. Where this browser can't use it, you add a
+          The passkey you sign in to unset with unlocks your messages too. Where this browser can't use it, you add a
           Messages passkey instead. An email or authenticator code does not replace your recovery key.
         </p>
       </details>
@@ -670,7 +693,7 @@
       {#if view.startOver !== undefined}
         <Feedback
           title="Start over to finish"
-          text="This setup stopped part way and can't be finished. Start over to get a new recovery key. You'll confirm it's you on Unset first. Any older messages stay locked until you enter the recovery key you had then."
+          text="This setup stopped part way and can't be finished. Start over to get a new recovery key. You'll confirm it's you on unset first. Any older messages stay locked until you enter the recovery key you had then."
         />
       {:else if dock}
         <Feedback title="Finish in a full tab" text="Open messages in a tab to start setup over." />
@@ -699,7 +722,7 @@
           <Button
             size="lg"
             variant={view.kind === "interrupted" && (view.restart ?? view.startOver) ? "ghost" : "default"}
-            href={home}>Return to Unset</Button
+            href={home}>Return to unset</Button
           >
         {/if}
       {/snippet}

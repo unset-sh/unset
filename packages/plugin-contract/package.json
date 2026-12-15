@@ -6,7 +6,7 @@
     ".": "./index.ts"
   },
   "scripts": {
-    "check": "tsc -p . && bun test",
+    "check": "tsc -p . && bun test --randomize --coverage --coverage-reporter=text --coverage-reporter=lcov",
     "validate": "bun validate.ts"
   },
   "devDependencies": {

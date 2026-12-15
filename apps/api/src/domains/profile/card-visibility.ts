@@ -16,6 +16,20 @@ export type PictureFiles = {
   read(store: keyof Stores, did: Did, rkey: string, cid: string): Promise<Uint8Array | undefined>;
 };
 
+type ReadFile = (
+  did: Did,
+  rkey: string,
+  cid: string,
+) => Promise<{ readonly ok: true; readonly bytes: Uint8Array } | { readonly ok: false }>;
+
+/** PictureFiles over a reader for each store: the public library's and the member's personal space's. */
+export const pictureFiles = (read: { readonly public: ReadFile; readonly private: ReadFile }): PictureFiles => ({
+  async read(store, did, rkey, cid) {
+    const file = await read[store](did, rkey, cid);
+    return file.ok ? file.bytes : undefined;
+  },
+});
+
 export type VisibilityChange =
   | { readonly ok: true; readonly cid: string; readonly visibility?: Visibility }
   | { readonly ok: false; readonly reason: StoreFailure | "not_found" | "conflict" | "unconfirmed" | "page_invalid" };
@@ -117,7 +131,7 @@ async function carryPictures(
     const bytes = await files.read(from, did, record.rkey, record.cid);
     if (bytes === undefined) return { ok: false, reason: "failed" };
     const sent = await to.uploadPicture(did, bytes);
-    if (!sent.ok) return { ok: false, reason: sent.failure };
+    if (!sent.ok) return { ok: false, reason: "failure" in sent ? sent.failure : "failed" };
     if (sent.file.ref.$link !== file.file) return { ok: false, reason: "failed" };
     const copy = { ...(record.value as Readonly<Record<string, unknown>>), image: sent.file };
     const rkey = to.allocateRkey();
@@ -261,7 +275,7 @@ export async function setCardVisibility(
 
 /**
  * After the page's own level changed, moves every card whose place no longer matches its level. Answers how many could
- * not be moved; the next level change retries them.
+ * not be moved; the page's queued change (appview.page_change) has the graph worker retry them.
  */
 export async function rehomeCards(
   stores: Stores,

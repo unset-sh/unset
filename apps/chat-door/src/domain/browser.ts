@@ -252,6 +252,7 @@ const API_COMMANDS = {
   erase: { localpart: LOCALPART },
   passkeys: { localpart: LOCALPART },
   forget_passkey: { localpart: LOCALPART, id: CREDENTIAL_ID },
+  forget_retired: { localpart: LOCALPART },
 } as const;
 
 /**

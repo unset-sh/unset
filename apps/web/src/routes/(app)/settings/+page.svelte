@@ -6,12 +6,12 @@
   import { staticRoute } from "#lib/static-route.ts";
 </script>
 
-<svelte:head><title>Settings · Unset</title></svelte:head>
+<svelte:head><title>Settings · unset</title></svelte:head>
 
 <header class="flex flex-col gap-2">
   <h1 class="font-heading text-2xl font-semibold tracking-tight">Settings</h1>
   <p class="text-sm leading-relaxed text-muted-foreground">
-    Make Unset yours. Manage your account, experience and privacy.
+    Make unset yours. Manage your account, experience and privacy.
   </p>
 </header>
 {#each SETTINGS_GROUPS as group (group.label)}

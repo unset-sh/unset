@@ -130,14 +130,19 @@ describe("backend session", () => {
     expect(seen[0]?.headers.has("cookie")).toBe(false);
   });
 
-  test("callback_preserves_the_supplied_user_agent_or_omits_it_when_null", async () => {
+  const NO_BROWSER = { userAgent: null, address: null };
+
+  test("callback_preserves_the_supplied_user_agent_and_address_or_omits_them_when_null", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-04T00:00:00.000Z"));
     try {
-      for (const userAgent of ["Synthetic browser/1.0", null]) {
+      for (const [userAgent, address] of [
+        ["Synthetic browser/1.0", "192.0.2.7"],
+        [null, null],
+      ] as const) {
         const { accounts, seen } = over(200, { sessionToken: TOKEN, expiresAt: EXPIRES_AT });
         const signal = deadline();
-        expect(await accounts.completeSignIn("code=c&state=s&iss=x", NONCE, userAgent, signal)).toEqual({
+        expect(await accounts.completeSignIn("code=c&state=s&iss=x", NONCE, { userAgent, address }, signal)).toEqual({
           ok: true,
           token: TOKEN,
           expiresAt: EXPIRES_AT,
@@ -147,7 +152,11 @@ describe("backend session", () => {
           method: "POST",
           signal,
         });
-        expect(seen[0]?.body).toEqual({ query: "code=c&state=s&iss=x", nonce: NONCE });
+        expect(seen[0]?.body).toEqual({
+          query: "code=c&state=s&iss=x",
+          nonce: NONCE,
+          ...(address === null ? {} : { address }),
+        });
         expect(seen[0]?.headers.get("user-agent")).toBe(userAgent);
         expect(seen[0]?.signal).toBe(signal);
         expect(seen[0]?.headers.has("authorization")).toBe(false);
@@ -157,7 +166,7 @@ describe("backend session", () => {
       vi.useRealTimers();
     }
     expect(
-      await over(400, problem(400, "invalid_request")).accounts.completeSignIn("code=c", NONCE, null, deadline()),
+      await over(400, problem(400, "invalid_request")).accounts.completeSignIn("code=c", NONCE, NO_BROWSER, deadline()),
     ).toEqual({ ok: false, code: "login.expired" });
   });
 });

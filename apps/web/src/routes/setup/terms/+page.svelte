@@ -10,8 +10,8 @@
   let { data, form }: PageProps = $props();
   const focus: Attachment<HTMLElement> = (node) => node.focus();
   const DOCUMENTS = [
-    { document: "terms", label: "Terms of service", summary: "What you and Unset agree to when you use it." },
-    { document: "privacy", label: "Privacy notice", summary: "What Unset keeps about you, where, and for how long." },
+    { document: "terms", label: "Terms of service", summary: "What you and unset agree to when you use it." },
+    { document: "privacy", label: "Privacy notice", summary: "What unset keeps about you, where, and for how long." },
   ] as const;
 </script>
 

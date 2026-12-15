@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Setup › Confirmations › Email: "Where should codes go?", then "Check your inbox" for the code Unset sent, with
+  // Setup › Confirmations › Email: "Where should codes go?", then "Check your inbox" for the code unset sent, with
   // "Send another code" and the refusal under the field. Both steps are plain forms; with script they stay on the page.
   import SetupPage from "#lib/components/setup/setup-page.svelte";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -49,7 +49,7 @@
   <SetupPage
     eyebrow="Confirmations · Email"
     title="Where should codes go?"
-    description="Unset can send a code here when you need to confirm an action."
+    description="unset can send a code here when you need to confirm an action."
   >
     <form id="send" method="POST" action="?/send" use:enhance={sending} class="grid gap-2">
       <Field.Field>
@@ -79,7 +79,7 @@
   <SetupPage
     eyebrow="Confirmations · Email code"
     title="Check your inbox"
-    description="Enter the security code Unset sent to {address}."
+    description="Enter the security code unset sent to {address}."
   >
     <form id="verify" method="POST" action="?/verify" use:enhance={verifying}>
       <Field.Field>

@@ -1,5 +1,5 @@
 import { AppError, type ErrorCode } from "../../errors/index.ts";
-import type { Accounts } from "../accounts/index.ts";
+import type { Accounts, UploadOrigin } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
 import { call, type CodesOf, mapped } from "./responses.ts";
 
@@ -140,22 +140,27 @@ export function createPictures(client: BackendClient): Pick<Accounts, PictureMet
         return { ok: true };
       }),
 
-    libraryDraft: (token, { rkey, cid }, deadline) =>
+    libraryDraft: (token, { rkey, cid }, origin, deadline) =>
       call(async () => {
-        const result = await api.me.images["from-library"].post({ rkey, cid }, as(token, deadline));
+        const request = as(token, deadline);
+        const result = await api.me.images["from-library"].post(
+          { rkey, cid },
+          { ...request, headers: { ...request.headers, ...originHeaders(origin) } },
+        );
         if (result.error) return mapped(result.error, LIBRARY_DRAFT);
         return { ok: true, draft: result.data };
       }),
 
     // Eden Treaty sends any object body as JSON, so a picture's bytes would reach the API as "{"0":…}". This one call is
     // made with the same fetch, mutual TLS included, and read against the route's own type.
-    uploadImage: (token, picture, deadline) =>
+    uploadImage: (token, picture, origin, deadline) =>
       call(async () => {
         const response = await fetcher(`${url.replace(/\/$/, "")}/me/images`, {
           method: "POST",
           headers: {
             authorization: `Bearer ${token}`,
             "content-type": "application/octet-stream",
+            ...originHeaders(origin),
           },
           body: picture,
           signal: deadline,
@@ -170,5 +175,12 @@ export function createPictures(client: BackendClient): Pick<Accounts, PictureMet
         if (response.ok) throw new AppError("service.unavailable");
         return mapped({ value }, IMAGES);
       }),
+  };
+}
+
+function originHeaders({ address, userAgent }: UploadOrigin): Record<string, string> {
+  return {
+    ...(address === undefined ? {} : { "client-address": address }),
+    ...(userAgent === undefined ? {} : { "user-agent": userAgent }),
   };
 }

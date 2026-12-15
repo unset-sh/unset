@@ -5,11 +5,12 @@
 // TOTP is a step-up method only (confirmations.ts), never a sign-in factor: the two-factor plugin gates only the
 // email, username and phone-number sign-in paths, not a session made here.
 import { createHash } from "node:crypto";
+import { isIP } from "node:net";
 import type { BetterAuthPlugin, StandardSchemaV1 } from "better-auth";
 import { createAuthEndpoint, sessionMiddleware } from "better-auth/api";
 import { makeSignature } from "better-auth/crypto";
 import type { AuthzFacts } from "../../domains/authz/index.ts";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { type Did, MAX_ACCOUNT_NAME, parseDid } from "../../domains/identity/index.ts";
 import {
   BROWSER_NONCE,
   type FinishFailure,
@@ -19,8 +20,7 @@ import {
 } from "../atproto/oauth/grant.ts";
 
 export const PROVIDER_ID = "atproto";
-/** The longest handle and the longest callback query web relays. */
-const HANDLE_MAX = 253;
+/** The longest callback query web relays. */
 const QUERY_MAX = 4096;
 
 /**
@@ -67,6 +67,41 @@ function withNonce<K extends string>(key: K, max: number): StandardSchemaV1<Reco
   };
 }
 
+/** The longest browser name a session keeps (domains/identity/device-label.ts). */
+const DEVICE_MAX = 100;
+
+type CallbackBody = { query: string; nonce: string; device?: string; address?: string };
+
+/**
+ * The callback's body: `withNonce("query")`, the browser's name, and the address web saw it sign in from, a literal IP
+ * address with no port. Web sends an address only where it knows the visitor's own.
+ */
+const callbackBody: StandardSchemaV1<CallbackBody> = {
+  "~standard": {
+    version: 1,
+    vendor: "unset",
+    async validate(value) {
+      const checked = await withNonce("query", QUERY_MAX)["~standard"].validate(value);
+      if (checked.issues) return checked;
+      const body = value as Record<string, unknown>;
+      const { device, address } = body;
+      if (device !== undefined && (typeof device !== "string" || device.length > DEVICE_MAX)) {
+        return { issues: [{ message: `device: at most ${DEVICE_MAX} characters` }] };
+      }
+      if (address !== undefined && (typeof address !== "string" || isIP(address) === 0)) {
+        return { issues: [{ message: "address: an IP address" }] };
+      }
+      return {
+        value: {
+          ...checked.value,
+          ...(device === undefined ? {} : { device }),
+          ...(address === undefined ? {} : { address }),
+        },
+      };
+    },
+  },
+};
+
 /** A body of the browser's nonce alone, checked as `withNonce` checks it. */
 const nonceOnly: StandardSchemaV1<{ nonce: string }> = {
   "~standard": {
@@ -82,13 +117,17 @@ const nonceOnly: StandardSchemaV1<{ nonce: string }> = {
   },
 };
 
-export function atproto(grant: Grant, facts: Pick<AuthzFacts, "recordProfileOwner" | "recordAccountOwner">) {
+export function atproto(
+  grant: Grant,
+  facts: Pick<AuthzFacts, "recordProfileOwner" | "recordAccountOwner">,
+  returned: (did: Did, signedUp: boolean) => Promise<void>,
+) {
   return {
     id: "atproto",
     endpoints: {
       /** Starts a sign-in for a handle and answers the authorization server's URL. */
       atprotoSignIn: createAuthEndpoint.serverOnly(
-        { method: "POST", body: withNonce("handle", HANDLE_MAX) },
+        { method: "POST", body: withNonce("handle", MAX_ACCOUNT_NAME) },
         async (ctx): Promise<StartResult> =>
           grant.start(ctx.body.handle, ctx.body.nonce, ctx.request?.signal ?? AbortSignal.timeout(15_000)),
       ),
@@ -103,7 +142,7 @@ export function atproto(grant: Grant, facts: Pick<AuthzFacts, "recordProfileOwne
        * session on that DID's token set. Matching is on the DID alone (`providerId` atproto, `accountId` the DID).
        */
       atprotoCallback: createAuthEndpoint.serverOnly(
-        { method: "POST", body: withNonce("query", QUERY_MAX) },
+        { method: "POST", body: callbackBody },
         async (ctx): Promise<CompleteResult> => {
           const adapter = ctx.context.internalAdapter;
           const outcome = await grant.signingIn(
@@ -114,30 +153,40 @@ export function atproto(grant: Grant, facts: Pick<AuthzFacts, "recordProfileOwne
               if (!finished.ok) return finished;
               const { did } = finished;
               const key = { providerId: PROVIDER_ID, accountId: did };
-              let userId = (await adapter.findAccountByKey(key))?.userId;
-              if (userId === undefined) {
+              let account = await adapter.findAccountByKey(key);
+              const signedUp = account === null;
+              if (account === null) {
                 try {
                   const created = await adapter.createOAuthUser(
                     { name: "", email: placeholderEmail(did), emailVerified: false },
                     { providerId: PROVIDER_ID, accountId: did },
                   );
-                  userId = created.user.id;
+                  account = created.account;
                 } catch (cause) {
                   // A second callback for the same new DID created it first; the unique key (migration 0006) refused ours.
-                  userId = (await adapter.findAccountByKey(key))?.userId;
-                  if (userId === undefined) throw cause;
+                  account = await adapter.findAccountByKey(key);
+                  if (account === null) throw cause;
                 }
               }
+              const { id: accountId, userId } = account;
               // The member owns their profile and account in the authorization engine before any session exists,
-              // so a session never meets either one it cannot reach. Not recorded: no session; the next
-              // sign-in records them.
+              // so a session never meets either one it cannot reach. Only then is an erasure on record forgotten, so
+              // people search lists them again and the retry leaves them, and the account's updatedAt marks the
+              // sign-in for the abandoned sign-up sweep, outliving the session. Not recorded: no session, and the
+              // erasure stays; the next sign-in records them.
               try {
                 await Promise.all([facts.recordProfileOwner(did), facts.recordAccountOwner(did)]);
+                await adapter.updateAccount(accountId, { updatedAt: new Date() });
+                await returned(did, signedUp);
               } catch {
                 // The grant is already stored. End it after this scope when no other session rides on it.
                 return { ok: false, reason: "failed", stray: did };
               }
-              const session = await adapter.createSession(userId, false, { did });
+              const session = await adapter.createSession(userId, false, {
+                did,
+                userAgent: ctx.body.device ?? "",
+                ipAddress: ctx.body.address ?? "",
+              });
               return {
                 ok: true,
                 sessionToken: await signedToken(session.token, ctx.context.secret),
@@ -159,6 +208,7 @@ export function atproto(grant: Grant, facts: Pick<AuthzFacts, "recordProfileOwne
               ).length;
             };
             // A failure here leaves a grant with no session; the next sign-in for that account replaces it.
+            // ast-grep-ignore: no-silent-catch
             await grant
               .endIfLast(stray, remaining, ctx.request?.signal ?? AbortSignal.timeout(15_000))
               .catch(() => undefined);

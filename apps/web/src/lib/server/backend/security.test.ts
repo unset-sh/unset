@@ -443,6 +443,19 @@ describe("backend security", () => {
       body: undefined,
       signal,
     });
+    const others = over(204);
+    expect(await others.accounts.endOtherDevices(TOKEN, signal)).toEqual({ ok: true });
+    expect(others.seen[0]).toMatchObject({
+      url: "http://backend.internal:3000/me/sessions",
+      method: "DELETE",
+      body: undefined,
+      signal,
+    });
+    const confirmFirst = over(403, problem(403, "passkey_required"));
+    expect(await confirmFirst.accounts.endOtherDevices(TOKEN, signal)).toEqual({
+      ok: false,
+      code: "security.passkey_required",
+    });
     for (const records of [false, true]) {
       const deleted = over(204);
       expect(await deleted.accounts.deleteAccount(TOKEN, signal, records)).toEqual({ ok: true });
@@ -456,7 +469,7 @@ describe("backend security", () => {
       expect(deleted.seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
       expect(deleted.seen[0]?.headers.has("cookie")).toBe(false);
     }
-    for (const request of [...listed.seen, ...ended.seen]) {
+    for (const request of [...listed.seen, ...ended.seen, ...others.seen]) {
       expect(request.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
       expect(request.headers.has("cookie")).toBe(false);
     }
@@ -465,6 +478,7 @@ describe("backend security", () => {
     });
     await expect(accounts.devices(TOKEN, signal)).rejects.toThrow("service.unavailable");
     await expect(accounts.endDevice(TOKEN, ID, signal)).rejects.toThrow("service.unavailable");
+    await expect(accounts.endOtherDevices(TOKEN, signal)).rejects.toThrow("service.unavailable");
     await expect(accounts.deleteAccount(TOKEN, signal, false)).rejects.toThrow("service.unavailable");
   });
 });

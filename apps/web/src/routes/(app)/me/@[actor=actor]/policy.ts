@@ -1,5 +1,5 @@
 import { definePolicy } from "#lib/server/http/policy.ts";
-import { MAX_SAVE_BYTES } from "./limits.ts";
+import { MAX_SAVE_BYTES } from "#lib/page-editor/limits.ts";
 
 // The member's own page. The shell's client runs here so the markdown editor can mount. A visitor goes to sign in.
 export const policy = definePolicy({

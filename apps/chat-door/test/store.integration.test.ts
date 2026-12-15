@@ -1,7 +1,7 @@
 // The door's store (src/store.ts) against real Postgres, as role `door`: a redeemed browser's row holds its lock key
 // sealed to the row, Log out deletes it with its claim and pushkey, the jti and the setup claim hold under a race, and
 // `door` reaches nothing outside its schema.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { signEnvelope } from "@unset-sh/chat-envelope";
 import { createSealer, type Keyring, parseKeyring, sealContext } from "@unset-sh/seal";
 import { createCountDoor } from "../src/count.ts";
@@ -16,6 +16,11 @@ beforeAll(async () => {
   db = await startDoorDatabase();
 });
 afterAll(() => db.stop());
+beforeEach(async () => {
+  const tables = await db.asSuperuser(`SELECT tablename FROM pg_tables WHERE schemaname = 'door'`);
+  await db.asSuperuser(`TRUNCATE ${tables.map(({ tablename }) => `door.${tablename}`).join(", ")} CASCADE`);
+  ended.length = 0;
+});
 
 const ORIGIN = "https://unset.cc";
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -285,6 +290,55 @@ describe("the door's store", () => {
     expect(await store.passkeys.forgetOne(LOCAL, "b".repeat(20))).toBe(0);
   });
 
+  test("a reset retires a member's passkeys with wrapped keys, as role door; each copy goes with history or erasure", async () => {
+    const { store } = door();
+    const MEMBER = "c".repeat(24);
+    const passkey = { localpart: MEMBER, rp: "door" as const, publicKey: new Uint8Array(32), signCount: 2 };
+    const id = "r".repeat(20);
+    await store.passkeys.add({ ...passkey, credentialId: id, wrappedKey: new Uint8Array(40).fill(1) });
+    await store.passkeys.add({ ...passkey, credentialId: "n".repeat(20), wrappedKey: null });
+    await store.passkeys.forget(MEMBER);
+    await store.passkeys.add({ ...passkey, credentialId: id, signCount: 5, wrappedKey: new Uint8Array(40).fill(2) });
+    await store.passkeys.forget(MEMBER);
+    expect(await store.passkeys.list(MEMBER)).toEqual([]);
+    expect(await store.passkeys.retired(MEMBER)).toEqual([{ credentialId: id, rp: "door" }]);
+    const found = await store.passkeys.findRetired(MEMBER, id);
+    expect(found?.signCount).toBe(5);
+    expect(found?.wrappedKeys.map((key) => key[0])).toEqual([2, 1]);
+    expect(await store.passkeys.findRetired("b".repeat(24), id)).toBeNull();
+    expect(await store.passkeys.countRetired(MEMBER, id, 4, 9)).toBe(false);
+    expect(await store.passkeys.countRetired(MEMBER, id, 5, 9)).toBe(true);
+    expect((await store.passkeys.findRetired(MEMBER, id))?.signCount).toBe(9);
+    // Keeping it again replaces only its active copy.
+    await store.passkeys.add({ ...passkey, credentialId: id, wrappedKey: new Uint8Array(40).fill(3) });
+    expect(await store.passkeys.replaceable(MEMBER, id)).toBe(true);
+    expect(await store.passkeys.replaceable(MEMBER, id)).toBe(false);
+    expect((await store.passkeys.findRetired(MEMBER, id))?.wrappedKeys).toHaveLength(2);
+    // Removing that passkey in Security settings takes its retired copies too.
+    expect(await store.passkeys.forgetOne(MEMBER, id)).toBe(0);
+    expect(await store.passkeys.retired(MEMBER)).toEqual([]);
+    await store.passkeys.add({ ...passkey, credentialId: id, wrappedKey: new Uint8Array(40) });
+    await store.passkeys.forget(MEMBER);
+    await store.passkeys.forgetRetired(MEMBER);
+    expect(await store.passkeys.retired(MEMBER)).toEqual([]);
+    await store.passkeys.add({ ...passkey, credentialId: id, wrappedKey: new Uint8Array(40) });
+    await store.passkeys.forget(MEMBER);
+    await store.browsers.erase(MEMBER);
+    expect(await store.passkeys.retired(MEMBER)).toEqual([]);
+  });
+
+  test("a retired challenge is the browser's own, taken once, and runs out", async () => {
+    const { app, store } = door();
+    const signed = await redeem(app);
+    const [row] = await db.asSuperuser(`SELECT id FROM door.browser WHERE device_id = '${signed.body.deviceId}'`);
+    const browserRow = { id: String(row?.id) } as Parameters<typeof store.passkeys.takeRetired>[0];
+    await store.passkeys.offerRetired(browserRow, new Uint8Array(32).fill(3), 300);
+    expect(await store.passkeys.takeRetired(browserRow)).toEqual(new Uint8Array(32).fill(3));
+    expect(await store.passkeys.takeRetired(browserRow)).toBeNull();
+    await store.passkeys.offerRetired(browserRow, new Uint8Array(32), 0);
+    expect(await store.passkeys.takeRetired(browserRow)).toBeNull();
+  });
+
   test("an unset.sh passkey is kept without a key; the member's PRF salt is kept sealed, once", async () => {
     const { store } = door();
     const web = {
@@ -315,7 +369,7 @@ describe("the door's store", () => {
       );
     expect(await refused(db.pool`SELECT 1 FROM app.chat_account`)).toBe("refused");
     expect(await refused(db.pool`UPDATE door.browser SET did = ${DID}`)).toBe("refused");
-    expect(await refused(db.pool`UPDATE door.browser SET lock_key = lock_key`)).toBe("refused");
+    expect(await refused(db.pool`UPDATE door.browser SET device_id = device_id`)).toBe("refused");
     expect(await refused(db.pool`UPDATE door.passkey SET wrapped_key = wrapped_key`)).toBe("refused");
     expect(await refused(db.pool`UPDATE door.passkey SET localpart = localpart`)).toBe("refused");
   });

@@ -15,7 +15,7 @@
     {
       href: resolve("/setup/security-email"),
       title: "Email code",
-      hint: "Receive a security code from Unset.",
+      hint: "Receive a security code from unset.",
       best: false,
     },
   ];
@@ -24,7 +24,7 @@
 <SetupPage
   eyebrow="Confirmations · Choose a method"
   title="How would you like to confirm?"
-  description="Choose a method for sensitive actions on Unset."
+  description="Choose a method for sensitive actions on unset."
 >
   <ul class="m-0 grid list-none gap-3 p-0">
     {#each choices as choice (choice.href)}

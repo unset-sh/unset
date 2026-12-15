@@ -89,14 +89,15 @@ export const GROUP_FOUNDING_SCOPES = [
 ] as const;
 
 /**
- * A member's dealings with communities (group-host/membership.ts, tabs.ts, as-group.ts): service auth from their PDS
- * to the group host for listing, joining, leaving, member lists, reading tabs and editing them as the group. Optional.
+ * A member's dealings with communities (group-host/membership.ts, tabs.ts, tab-images.ts, as-group.ts): service auth from their PDS
+ * to the group host for listing, joining, leaving, member lists, reading tabs and their pictures, and editing them as the group. Optional.
  */
 export const GROUP_MEMBER_SCOPES = [
   "rpc:org.atgrp.internal.getActorGroups?aud=*",
   "rpc:org.atgrp.internal.getGroup?aud=*",
   "rpc:org.atgrp.internal.listMembers?aud=*",
   "rpc:org.atgrp.internal.listSpaceRecords?aud=*",
+  "rpc:org.atgrp.internal.getSpaceBlob?aud=*",
   "rpc:org.atgrp.internal.getGroupAuth?aud=*",
   "rpc:org.atgrp.requestJoin?aud=*",
   "rpc:org.atgrp.leaveGroup?aud=*",

@@ -1,7 +1,8 @@
 <!--
   "Confirm it's you": the step a sensitive action asks for (`passkey_required`), by passkey, authenticator code, email
-  code or backup code. A page calls `ask()` and sends its form again once it answers null. A passkey alone runs the
-  browser's prompt with no dialog. The page's actions must include those in lib/server/passkey-check.ts.
+  code or backup code. A page calls `ask()` and sends its form again once it answers null. A passkey alone, or `ask(true)` for an
+  action only a passkey confirms, runs the browser's prompt with no dialog; if the passkey is not used, the dialog asks
+  again with a button that runs it. Focus returns as focus-return.ts describes, to what had it when `ask()` was called. The page's actions must include those in lib/server/passkey-check.ts.
 -->
 <script lang="ts">
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -13,8 +14,11 @@
     type ConfirmMethods,
     confirmCode,
     confirmPasskey,
+    PASSKEY_TEXT,
+    passkeysSupported,
     sendConfirmCode,
   } from "#lib/passkey/confirm.ts";
+  import { focusReturn } from "./focus-return.ts";
 
   let { methods, chatReset = null }: { methods: ConfirmMethods | null; chatReset?: string | null } = $props();
 
@@ -26,22 +30,29 @@
   };
 
   let open = $state(false);
-  let mode = $state<"choose" | CodeMethod>("choose");
+  let mode = $state<"choose" | "passkey" | CodeMethod>("choose");
   let code = $state("");
   let problem = $state<string | null>(null);
   let note = $state<string | null>(null);
   let busy = $state(false);
   let settle: ((answer: string | null) => void) | null = null;
+  const focus = focusReturn();
 
   const only = $derived(methods === null || (methods.passkeys > 0 && !methods.authenticator && methods.email === null));
 
   /** Null once this session is confirmed; otherwise the text the page shows. */
-  export function ask(): Promise<string | null> {
-    if (only) return confirmPasskey(chatReset);
-    mode = "choose";
+  export async function ask(passkeyOnly = false): Promise<string | null> {
+    focus.from();
     code = "";
-    problem = null;
     note = null;
+    problem = null;
+    mode = "choose";
+    if (only || passkeyOnly) {
+      const missed = await confirmPasskey(chatReset);
+      if (missed === null || !passkeysSupported()) return missed;
+      problem = missed === PASSKEY_TEXT.cancelled ? null : missed;
+      mode = "passkey";
+    }
     open = true;
     return new Promise((resolve) => (settle = resolve));
   }
@@ -70,7 +81,7 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (mode === "choose") return;
+    if (mode === "choose" || mode === "passkey") return;
     busy = true;
     problem = await confirmCode(mode, code, chatReset);
     busy = false;
@@ -79,14 +90,16 @@
 </script>
 
 <Dialog.Root bind:open onOpenChange={(now) => !now && finish(CANCELLED)}>
-  <Dialog.Content class="sm:max-w-md">
+  <Dialog.Content class="sm:max-w-md" onCloseAutoFocus={focus.restore}>
     <Dialog.Header>
-      <Dialog.Title>Confirm it's you</Dialog.Title>
+      <Dialog.Title>{mode === "passkey" ? "Please use your passkey" : "Confirm it's you"}</Dialog.Title>
       <Dialog.Description>
-        {#if mode === "email" && methods?.email}
-          Enter the security code Unset sent to {methods.email}.
+        {#if mode === "passkey"}
+          Your passkey wasn't used, so nothing was confirmed yet. Use it to go on.
+        {:else if mode === "email" && methods?.email}
+          Enter the security code unset sent to {methods.email}.
         {:else if mode === "authenticator"}
-          Open your authenticator app and enter the code it shows for Unset.
+          Open your authenticator app and enter the code it shows for unset.
         {:else if mode === "backup"}
           Enter one of the backup codes you saved. Each one works once.
         {:else}
@@ -94,7 +107,9 @@
         {/if}
       </Dialog.Description>
     </Dialog.Header>
-    {#if mode === "choose" && methods !== null}
+    {#if mode === "passkey"}
+      <Button onclick={usePasskey} disabled={busy}>Use your passkey</Button>
+    {:else if mode === "choose" && methods !== null}
       <div class="grid gap-2">
         {#if methods.passkeys > 0}
           <Button onclick={usePasskey} disabled={busy}>Use a passkey</Button>

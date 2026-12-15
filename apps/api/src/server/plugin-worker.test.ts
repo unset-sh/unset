@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { type Did, parseDid } from "../domains/identity/index.ts";
 import type { EventQueue, PluginEvent, RunEnd, Taken } from "../domains/plugins/events.ts";
 import { createLogger } from "../shared/log/index.ts";
-import { handle, MAX_DELIVERIES, type PluginWorkerPorts } from "./plugin-worker.ts";
+import { handle, MAX_DELIVERIES, type PluginWorkerPorts, runPluginWorker } from "./plugin-worker.ts";
 
 const did = (n: number) => parseDid(`did:plc:${String.fromCharCode(97 + n).repeat(24)}`) as Did;
 const log = createLogger({ service: "test", commit: "test", env: "test" });
@@ -13,10 +13,10 @@ function memoryQueue() {
   const finished: string[] = [];
   const queue: EventQueue = {
     async publish(event: PluginEvent, key: string) {
-      if (keys.has(key)) return false;
+      if (keys.has(key)) return 0;
       keys.add(key);
       queued.push({ ...event, id: String(queued.length), deliveries: 1 });
-      return true;
+      return queued.length;
     },
     async take(_consumer, count) {
       return queued.splice(0, count);
@@ -75,4 +75,26 @@ test("a run that throws counts as unavailable and is retried", async () => {
     0,
   );
   expect(finished).toEqual([]);
+});
+
+test("the worker beats on each pass while idle and after each event", async () => {
+  const stop = new AbortController();
+  let beats = 0;
+  const { queue } = memoryQueue();
+  await runPluginWorker(
+    {
+      ...ports(queue, async () => null),
+      beat: () => {
+        if (++beats === 3) stop.abort();
+      },
+    },
+    stop.signal,
+  );
+  expect(beats).toBe(3);
+  beats = 0;
+  const busy = memoryQueue();
+  for (const id of ["a", "b"])
+    busy.queued.push({ did: did(0), plugin: id, event: "sh.unset.plugin.event.hourly", input: {}, id, deliveries: 1 });
+  await handle({ ...ports(busy.queue, async () => ({ ok: true })), beat: () => void beats++ }, 0);
+  expect(beats).toBe(2);
 });

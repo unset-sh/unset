@@ -1,8 +1,10 @@
 // The plugin page as the server renders it: the frame has no source until the page has hydrated and listens for the
 // frame's messages, so a press in the plugin's UI cannot reach a page that is not listening yet.
 import { render } from "svelte/server";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import Page from "./+page.svelte";
+
+vi.mock("$app/state", () => ({ page: { url: new URL("https://unset.test/plugins/hello?/settings") } }));
 
 const base = {
   name: "hello",
@@ -11,7 +13,6 @@ const base = {
   at: null,
   settings: [],
   values: {},
-  settingsError: null,
   notAllowed: [],
 };
 
@@ -65,4 +66,13 @@ test("the page draws the plugin's options from its manifest, with the member's v
   expect(body).toContain("Options saved.");
   const none = render(Page, { props: { data: base as never, params: { name: "hello" } as never, form: null } }).body;
   expect(none).not.toContain("?/settings");
+});
+
+test("options that failed to load say so with Try again, and the frame still loads", () => {
+  const { body } = render(Page, {
+    props: { data: { ...base, settings: null } as never, params: { name: "hello" } as never, form: null },
+  });
+  expect(body).toContain("This plugin's options couldn't be loaded");
+  expect(body).toMatch(/<a[^>]*href="\/plugins\/hello"[^>]*>[\s\S]*?Try again/);
+  expect(body).toContain('sandbox="allow-scripts"');
 });

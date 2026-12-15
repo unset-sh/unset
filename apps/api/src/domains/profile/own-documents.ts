@@ -105,6 +105,7 @@ export type RefusalCode =
   | "layout_invalid"
   | "surface_invalid"
   | "image_draft_missing"
+  | "image_limit"
   | "content_refused";
 /**
  * A refused draft; a content write names the refused `field` inside its content when there is one (save-content.ts).
@@ -576,7 +577,11 @@ type Published =
       readonly added: ReadonlySet<string>;
       readonly images: readonly { readonly write: DocumentWrite; readonly cid: string }[];
     }
-  | { readonly ok: false; readonly code: "image_draft_missing" | "content_invalid"; readonly field: string }
+  | {
+      readonly ok: false;
+      readonly code: "image_draft_missing" | "image_limit" | "content_invalid";
+      readonly field: string;
+    }
   | { readonly ok: false; readonly failure: StoreFailure | "unavailable" };
 
 /**
@@ -606,7 +611,7 @@ async function publishDrafts(
     if (kept !== undefined) continue;
     files.set(use.draft, file);
     const uploaded = await repo.uploadPicture(did, file.webp);
-    if (!uploaded.ok) return { ok: false, failure: uploaded.failure };
+    if (!uploaded.ok) return "code" in uploaded ? { ok: false, code: uploaded.code, field } : uploaded;
     // A picture chosen from the member's pictures is the same file: the store's record of it is used, not a second
     // one, and a private picture a public card uses gets its one copy in the repo here.
     stored ??= await repo.listRecords(did, IMAGE_COLLECTION);

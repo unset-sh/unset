@@ -23,7 +23,12 @@ type SecurityMethods =
   | "checkCode"
   | "devices"
   | "endDevice"
-  | "deleteAccount";
+  | "endOtherDevices"
+  | "deleteAccount"
+  | "deletionState"
+  | "requestDeletion"
+  | "cancelDeletion"
+  | "exportData";
 
 type PasskeyCodes =
   | CodesOf<Api["me"]["passkeys"]["get"]>
@@ -44,8 +49,16 @@ type ConfirmCodes =
   | CodesOf<Api["me"]["security-email"]["delete"]>
   | CodesOf<Api["me"]["confirmation-codes"]["post"]>
   | CodesOf<Api["me"]["confirmations"]["post"]>;
-type DeviceCodes = CodesOf<Api["me"]["sessions"]["get"]> | CodesOf<Api["me"]["sessions"][":id"]["delete"]>;
+type DeviceCodes =
+  | CodesOf<Api["me"]["sessions"]["get"]>
+  | CodesOf<Api["me"]["sessions"][":id"]["delete"]>
+  | CodesOf<Api["me"]["sessions"]["delete"]>;
 type AccountDeleteCodes = CodesOf<Api["me"]["account"]["delete"]>;
+type DeletionRequestCodes =
+  | CodesOf<Api["me"]["account"]["deletion-request"]["get"]>
+  | CodesOf<Api["me"]["account"]["deletion-request"]["post"]>
+  | CodesOf<Api["me"]["account"]["deletion-request"]["delete"]>;
+type ExportCodes = CodesOf<Api["me"]["export"]["get"]>;
 
 const PASSKEY = {
   no_session: "login.session_ended",
@@ -85,6 +98,7 @@ const DEVICE = {
   authorization_unavailable: "devices.unavailable",
   sign_in_again: "devices.sign_in_again",
   current_session: "devices.current",
+  passkey_required: "security.passkey_required",
   not_found: "devices.not_found",
   invalid_request: "devices.not_found",
   failed: "devices.unavailable",
@@ -94,6 +108,7 @@ const ACCOUNT_DELETE = {
   forbidden: "account.forbidden",
   sign_in_again: "account.sign_in_again",
   passkey_required: "security.passkey_required",
+  deletion_waiting: "account.deletion_waiting",
   authorization_unavailable: "account.unavailable",
   // A step of the erasure did not finish; trying again is safe.
   failed: "account.delete_failed",
@@ -101,6 +116,26 @@ const ACCOUNT_DELETE = {
   // Web sends only the one `records` value the route takes, so it never gets this.
   invalid_request: "account.unavailable",
 } as const satisfies Record<AccountDeleteCodes, ErrorCode>;
+const DELETION_REQUEST = {
+  no_session: "login.session_ended",
+  forbidden: "account.forbidden",
+  sign_in_again: "account.request_sign_in_again",
+  not_needed: "account.not_needed",
+  not_found: "account.no_request",
+  authorization_unavailable: "account.unavailable",
+  invalid_request: "account.unavailable",
+  failed: "account.unavailable",
+} as const satisfies Record<DeletionRequestCodes, ErrorCode>;
+
+const EXPORT = {
+  no_session: "login.session_ended",
+  forbidden: "export.forbidden",
+  sign_in_again: "export.sign_in_again",
+  passkey_required: "export.passkey_required",
+  authorization_unavailable: "export.unavailable",
+  invalid_request: "export.unavailable",
+  failed: "export.unavailable",
+} as const satisfies Record<ExportCodes, ErrorCode>;
 
 export function createSecurity(client: BackendClient): Pick<Accounts, SecurityMethods> {
   const { api, as } = client;
@@ -245,6 +280,20 @@ export function createSecurity(client: BackendClient): Pick<Accounts, SecurityMe
         return { ok: true };
       }),
 
+    endOtherDevices: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.sessions.delete(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, DEVICE);
+        return { ok: true };
+      }),
+
+    exportData: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.export.get(as(token, deadline));
+        if (result.error) return mapped(result.error, EXPORT);
+        return { ok: true, data: result.data };
+      }),
+
     deleteAccount: (token, deadline, records) =>
       call(async () => {
         const result = await api.me.account.delete(undefined, {
@@ -252,6 +301,27 @@ export function createSecurity(client: BackendClient): Pick<Accounts, SecurityMe
           query: records ? { records: "delete" } : {},
         });
         if (result.error) return mapped(result.error, ACCOUNT_DELETE);
+        return { ok: true };
+      }),
+
+    deletionState: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.account["deletion-request"].get(as(token, deadline));
+        if (result.error) return mapped(result.error, DELETION_REQUEST);
+        return { ok: true, state: result.data };
+      }),
+
+    requestDeletion: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.account["deletion-request"].post(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, DELETION_REQUEST);
+        return { ok: true, request: result.data };
+      }),
+
+    cancelDeletion: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.account["deletion-request"].delete(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, DELETION_REQUEST);
         return { ok: true };
       }),
   };

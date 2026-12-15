@@ -149,7 +149,7 @@ describe("an avatar read", () => {
       plcUrl,
       convert: async (bytes) => {
         sent.push(bytes);
-        return { ok: true, image: { webp: WEBP, width: 1, height: 1 } };
+        return { ok: true, image: { webp: WEBP, width: 1, height: 1 }, pdq: { hash: "0".repeat(64), quality: 0 } };
       },
     });
     expect(await images.readAvatar(DID, PNG_CID)).toEqual({ ok: true, bytes: WEBP });

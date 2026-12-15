@@ -1,6 +1,7 @@
 // Reads Tap's channel and writes each event to the index, acknowledging it only once stored, so Tap resends one the
 // index could not take. A message that can never be stored is acknowledged and logged, or it would come back forever.
-// The channel is reopened after a drop, waiting longer each time up to a minute.
+// The channel is reopened after a drop, waiting longer each time up to a minute. It beats while the channel is open and
+// no event is stuck in the store, and never while it is closed, so a lost Tap or a hung write lets the heartbeat age.
 import { parseEvent } from "./event.ts";
 import type { Store } from "./store.ts";
 
@@ -16,27 +17,30 @@ export type ConsumeOptions = {
   /** Basic auth for Tap's admin password, when it has one. */
   readonly authorization?: string;
   readonly signal: AbortSignal;
+  /** Called on open, after each event, and every `idleBeatMs` while open with no event in hand. */
+  readonly beat?: () => void;
+  readonly idleBeatMs?: number;
 };
 
 /** Handles one message; answers the ack to send, or null when the event must come again. */
 export async function handle(raw: string, store: Store, log: ConsumeLog): Promise<string | null> {
   const parsed = parseEvent(raw);
-  if (!parsed.ok) {
-    log("event_refused", { reason: parsed.reason });
-    return parsed.id === undefined ? null : JSON.stringify({ type: "ack", id: parsed.id });
-  }
+  if (!parsed.ok) log("event_refused", { reason: parsed.reason });
+  const event = parsed.ok ? parsed.event : parsed.instead;
+  if (event === undefined)
+    return "id" in parsed && parsed.id !== undefined ? JSON.stringify({ type: "ack", id: parsed.id }) : null;
   try {
-    await store.apply(parsed.event);
+    await store.apply(event);
   } catch (error) {
     const code = (error as { errno?: unknown } | null)?.errno;
     const sqlstate = typeof code === "string" && /^[0-9A-Z]{5}$/.test(code) ? code : undefined;
     log("store_failed", sqlstate === undefined ? {} : { sqlstate });
     // Classes 22 (data) and 23 (constraint) are about this event's content, so a retry fails the same way.
     return sqlstate?.startsWith("22") || sqlstate?.startsWith("23")
-      ? JSON.stringify({ type: "ack", id: parsed.event.id })
+      ? JSON.stringify({ type: "ack", id: event.id })
       : null;
   }
-  return JSON.stringify({ type: "ack", id: parsed.event.id });
+  return JSON.stringify({ type: "ack", id: event.id });
 }
 
 export async function consume(options: ConsumeOptions): Promise<void> {
@@ -48,20 +52,35 @@ export async function consume(options: ConsumeOptions): Promise<void> {
       const stop = () => socket.close();
       options.signal.addEventListener("abort", stop, { once: true });
       let open = false;
+      let inHand = 0;
+      const idle = setInterval(() => {
+        if (open && inHand === 0) options.beat?.();
+      }, options.idleBeatMs ?? 30_000);
       // One message at a time, in arrival order: a repo's events must land in the order Tap sent them.
       let queue = Promise.resolve();
       socket.onopen = () => {
         open = true;
         wait = 1_000;
         options.log("channel_open");
+        options.beat?.();
       };
       socket.onmessage = (message) => {
+        inHand++;
         queue = queue.then(async () => {
-          const ack = await handle(String(message.data), options.store, options.log);
-          if (ack !== null && socket.readyState === WebSocket.OPEN) socket.send(ack);
+          try {
+            const ack = await handle(String(message.data), options.store, options.log);
+            if (ack !== null && socket.readyState === WebSocket.OPEN) socket.send(ack);
+          } finally {
+            inHand--;
+          }
+          options.beat?.();
         });
+        // A step that throws is logged, and the messages behind it are still handled; one left unacked comes again.
+        queue = queue.catch(() => options.log("event_refused", { reason: "unhandled" }));
       };
       socket.onclose = () => {
+        open = false;
+        clearInterval(idle);
         options.signal.removeEventListener("abort", stop);
         options.log("channel_closed");
         resolve(open);

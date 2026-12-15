@@ -34,7 +34,7 @@
   const away = $derived(data.dock ? { target: "_blank", rel: "noopener noreferrer" } : {});
 </script>
 
-<svelte:head><title>Open Messages · Unset</title></svelte:head>
+<svelte:head><title>Open Messages · unset</title></svelte:head>
 
 <ConfirmDialog bind:this={confirmDialog} methods={data.confirm} chatReset={data.chatReset} />
 
@@ -46,7 +46,7 @@
         <Card.Description>
           {#if data.chatReset === null}
             Messages opens on a new browser only after you confirm it's you. This keeps your messages locked to you,
-            even if someone else gets into your Unset account.
+            even if someone else gets into your unset account.
           {:else if data.forceReset}
             Resetting your messages key gives you a new recovery key. Your old messages stay locked until you enter your
             old recovery key. Confirm it's you first.
@@ -58,7 +58,7 @@
       </Card.Header>
       <Card.Footer class="flex flex-col items-start gap-3">
         <Button onclick={confirm} disabled={busy || !ready}><Icon name="private" size={16} />Confirm it's you</Button>
-        {#if !data.dock}<Button href={resolve("/(app)/home")} variant="ghost">Back to Unset</Button>{/if}
+        {#if !data.dock}<Button href={resolve("/(app)/home")} variant="ghost">Back to unset</Button>{/if}
         <!-- Always on the page, so a change of its text is read out. -->
         <p role="status" class="m-0 text-sm">{problem ?? ""}</p>
         <noscript><p class="m-0 text-sm text-muted-foreground">Confirming needs JavaScript.</p></noscript>
@@ -76,15 +76,15 @@
           ><Icon name="add" size={16} />Add a way to confirm</Button
         >
         <Button href={data.hop} variant="outline" data-sveltekit-reload>I've added one, open Messages</Button>
-        {#if !data.dock}<Button href={resolve("/(app)/home")} variant="ghost">Back to Unset</Button>{/if}
+        {#if !data.dock}<Button href={resolve("/(app)/home")} variant="ghost">Back to unset</Button>{/if}
       </Card.Footer>
     {:else if data.code === "login.session_ended"}
       <Card.Header>
         <Card.Title><h1>Sign in again</h1></Card.Title>
         <Card.Description>
           {data.dock
-            ? "Your Unset session has ended. Reload this page to sign in again, then open Messages."
-            : "Your Unset session has ended. Sign in again, then open Messages."}
+            ? "Your unset session has ended. Reload this page to sign in again, then open Messages."
+            : "Your unset session has ended. Sign in again, then open Messages."}
         </Card.Description>
       </Card.Header>
       {#if !data.dock}
@@ -101,7 +101,7 @@
         {#if data.code !== "chat.closed"}
           <Button href={data.hop} variant="outline" data-sveltekit-reload>Try again</Button>
         {/if}
-        {#if !data.dock}<Button href={resolve("/(app)/home")} variant="ghost">Back to Unset</Button>{/if}
+        {#if !data.dock}<Button href={resolve("/(app)/home")} variant="ghost">Back to unset</Button>{/if}
       </Card.Footer>
     {/if}
   </Card.Root>

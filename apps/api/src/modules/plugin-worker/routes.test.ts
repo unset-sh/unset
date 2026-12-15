@@ -117,6 +117,19 @@ describe("plugin worker routes", () => {
     expect(ran).toEqual([QUEUED]);
   });
 
+  test("a delivery the queue no longer holds is logged as gone, without its id", async () => {
+    const lines: string[] = [];
+    const log = createLogger({ service: "backend", commit: "a".repeat(40), env: "test", write: (l) => lines.push(l) });
+    const { worker } = port();
+    expect(await post(worker, "run", { id: "4242-0" }, TOKEN, log)).toEqual({ status: 404, body: "event_unknown" });
+    expect(await post(worker, "run", { id: WAITING }, TOKEN, log)).toEqual({ status: 409, body: "event_not_pending" });
+    const events = lines
+      .map((l) => JSON.parse(l) as { level: string; event: string })
+      .filter((l) => String(l.event).startsWith("plugin."));
+    expect(events.map((l) => [l.level, l.event])).toEqual([["warn", "plugin.event_gone"]]);
+    expect(lines.join("")).not.toContain("4242-0");
+  });
+
   test("a queue or run that fails is logged by reason only, never the member or plugin", async () => {
     const lines: string[] = [];
     const log = createLogger({ service: "backend", commit: "a".repeat(40), env: "test", write: (l) => lines.push(l) });
@@ -129,7 +142,9 @@ describe("plugin worker routes", () => {
     });
     const storeDown = port({ check: () => Promise.reject(new Error(DID)) }).worker;
     expect(await post(storeDown, "run", BODY, TOKEN, log)).toEqual({ status: 503, body: "plugin_worker_unavailable" });
-    const events = lines.map((l) => JSON.parse(l)).filter((l) => String(l.event).startsWith("plugin."));
+    const events = lines
+      .map((l) => JSON.parse(l) as { event: string; reason?: string })
+      .filter((l) => String(l.event).startsWith("plugin."));
     expect(events.map((l) => [l.event, l.reason])).toEqual([
       ["plugin.worker_run_failed", "queue"],
       ["plugin.worker_run_failed", "run"],

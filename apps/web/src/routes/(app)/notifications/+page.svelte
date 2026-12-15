@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import OfficialBadge from "#lib/components/profile/official-badge.svelte";
+  import NewMemberTag from "#lib/components/profile/new-member-tag.svelte";
   import { untrack } from "svelte";
   import { enhance } from "$app/forms";
   import { resolve } from "$app/paths";
@@ -20,6 +21,7 @@
   import * as DropdownMenu from "@unset-sh/ui/components/ui/dropdown-menu/index.js";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import IconButton from "#lib/components/icon-button.svelte";
+  import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import { holdFocus } from "#lib/components/keep-focus.ts";
   import { agoText, pointsAtRequest, sourceOf, timeText } from "#lib/notifications/view.ts";
   import type { NotificationView } from "#lib/notifications/view.ts";
@@ -33,6 +35,7 @@
     ["unread", "Unread"],
     ["requests", "Requests"],
     ["people", "People"],
+    ["communities", "Communities"],
     ["plugins", "Plugins"],
     ["security", "Security"],
   ] as const;
@@ -76,6 +79,8 @@
     return () => clearInterval(tick);
   });
 
+  const REQUESTS_PROBLEM = "Your follow and friend requests couldn't be loaded";
+
   /** The query of a link that keeps the filter (and selection mode) and adds `extra`: "f=unread&n=…". */
   const queryOf = (extra: Record<string, string>, keep = true) => {
     const kept: Record<string, string> = {
@@ -108,7 +113,7 @@
     "flex min-w-0 flex-1 items-start gap-3 rounded-md px-2 py-2.5 text-inherit no-underline hover:bg-muted aria-[current=page]:bg-muted";
 </script>
 
-<svelte:head><title>Notifications · Unset</title></svelte:head>
+<svelte:head><title>Notifications · unset</title></svelte:head>
 
 <div class="mb-4 flex items-center justify-between gap-2">
   <h1 class="text-2xl font-semibold tracking-tight">Notifications</h1>
@@ -169,24 +174,17 @@
 {/if}
 
 {#if inbox === null}
-  <Alert.Root class="mb-4">
-    <Alert.Title>Your notifications could not be loaded</Alert.Title>
-    <Alert.Description>
-      <p>Nothing was dismissed or marked read. Try again in a moment.</p>
-      <Button href={resolve(`/(app)/notifications?${queryOf({})}`)} variant="outline" size="sm" class="mt-2"
-        >Try again</Button
-      >
-    </Alert.Description>
-  </Alert.Root>
+  <LoadProblem
+    class="mb-4"
+    title={data.requests === null
+      ? "Your notifications and requests couldn't be loaded"
+      : "Your notifications couldn't be loaded"}
+  />
 {/if}
 
 {#if inbox === null && listedRequests.length === 0}
-  {#if filter === "requests" || data.requests === null}
-    <p class="text-sm text-muted-foreground">
-      {data.requests === null
-        ? "Follow and friend requests could not be loaded right now either."
-        : "No pending requests."}
-    </p>
+  {#if filter === "requests" && data.requests !== null}
+    <p class="text-sm text-muted-foreground">No pending requests.</p>
   {/if}
 {:else if shown.length === 0 && listedRequests.length === 0}
   {#if filter === "unread"}
@@ -200,7 +198,7 @@
       >
     </section>
   {:else if filter === "requests" && data.requests === null}
-    <p class="text-sm text-muted-foreground">Follow and friend requests could not be loaded right now. Try again.</p>
+    <LoadProblem title={REQUESTS_PROBLEM} />
   {:else if filter === "requests"}
     <section class="max-w-md rounded-lg border p-5">
       <h2 class="text-lg font-medium">No pending requests</h2>
@@ -214,9 +212,11 @@
       <p class="mt-2 text-sm text-muted-foreground">
         {filter === "plugins"
           ? "Notices from plugins you installed show up here."
-          : filter === "security"
-            ? "Sign-ins from new browsers and changes to your Messages keys show up here."
-            : "New followers and answers to your requests show up here."}
+          : filter === "communities"
+            ? "Requests to join communities you run, and being let into one, show up here."
+            : filter === "security"
+              ? "Sign-ins from new browsers and changes to your Messages keys show up here."
+              : "New followers and answers to your requests show up here."}
       </p>
       <Button href={resolve(`/(app)/notifications?${queryOf({}, false)}`)} variant="outline" size="sm" class="mt-4"
         >Show all notifications</Button
@@ -236,9 +236,7 @@
     <section class={open ? "max-md:hidden" : ""} aria-labelledby="notification-list-title">
       <h2 id="notification-list-title" class="sr-only">List</h2>
       {#if data.requests === null && filter === "all"}
-        <p role="status" class="mb-2 text-sm text-muted-foreground">
-          Follow and friend requests could not be loaded right now. Try again.
-        </p>
+        <LoadProblem class="mb-2" title={REQUESTS_PROBLEM} />
       {/if}
       <form
         method="POST"
@@ -259,7 +257,9 @@
                 <Icon name="tabler:users-plus" size={20} class="mt-0.5 shrink-0" />
                 <span class="min-w-0">
                   <span class="block truncate font-medium"
-                    ><span dir="auto">{nameOf(request)}</span><OfficialBadge did={request.did} />
+                    ><span dir="auto">{nameOf(request)}</span><OfficialBadge did={request.did} /><NewMemberTag
+                      show={request.newMember === true}
+                    />
                     {request.kind === "follow" ? "wants to follow you" : "wants to be friends"}</span
                   >
                   <span class="block text-xs text-muted-foreground"
@@ -383,6 +383,19 @@
           : `?${new URLSearchParams({ at: entry.plugin.at })}`}"
         size="sm">{entry.action}</Button
       >
+    {:else if entry.community !== undefined}
+      <span class="flex flex-wrap items-center gap-2">
+        <Button
+          href="{resolve('/(app)/communities/[actor=actor]', { actor: entry.community })}{entry.reason ===
+          'community_join_request'
+            ? '?tab=activity'
+            : ''}"
+          size="sm">{entry.action}</Button
+        >
+        <Button href="{resolve('/(app)/settings/notifications')}#communities-title" variant="ghost" size="sm"
+          >Notification choices</Button
+        >
+      </span>
     {:else if entry.href !== "/(app)/notifications"}
       <Button href={resolve(...staticRoute(entry.href))} size="sm">{entry.action}</Button>
     {:else}
@@ -419,7 +432,9 @@
   <div class="mt-3 flex items-center gap-3">
     <MemberAvatar did={request.did} size={40} avatar={request.avatar ?? null} />
     <h2 id="notification-detail-title" class="text-xl font-medium [overflow-wrap:anywhere]">
-      <span dir="auto">{name}</span><OfficialBadge did={request.did} size={20} />
+      <span dir="auto">{name}</span><OfficialBadge did={request.did} size={20} /><NewMemberTag
+        show={request.newMember === true}
+      />
       {request.kind === "follow" ? "wants to follow you" : "wants to be friends"}
     </h2>
   </div>

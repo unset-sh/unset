@@ -8,19 +8,19 @@
   const signedIn = $derived(data.shell.signedIn);
 </script>
 
-<svelte:head><title>Help · Unset</title></svelte:head>
+<svelte:head><title>Help · unset</title></svelte:head>
 
 <div class="mx-auto flex w-full max-w-2xl flex-col gap-6">
   <header class="flex flex-col gap-1">
     <h1 class="text-2xl font-semibold tracking-tight">Help</h1>
-    <p class="text-muted-foreground">How Unset works, and where to ask when something is unclear.</p>
+    <p class="text-muted-foreground">How unset works, and where to ask when something is unclear.</p>
   </header>
 
   <Card.Root role="region" aria-labelledby="help-start">
     <Card.Header><Card.Title><h2 id="help-start">Getting started</h2></Card.Title></Card.Header>
     <Card.Content class="flex flex-col gap-3 text-sm">
       <p>
-        Unset signs you in with an AT Protocol account, the same kind Bluesky uses. Your handle and your data stay on
+        unset signs you in with an AT Protocol account, the same kind Bluesky uses. Your handle and your data stay on
         your own data server, and you can take them with you.
       </p>
       <p>
@@ -70,7 +70,7 @@
     <Card.Content class="flex flex-col gap-3 text-sm">
       <p>
         The menu on someone's page lets you mute, block or report them. Blocking hides your pages for followers and
-        friends from them, and they are not told. Reports go to Unset's moderators.
+        friends from them, and they are not told. Reports go to unset's moderators.
       </p>
       {#if signedIn}
         <p>
@@ -100,7 +100,7 @@
     <Card.Header><Card.Title><h2 id="help-ask">Still stuck?</h2></Card.Title></Card.Header>
     <Card.Content class="flex flex-col gap-3 text-sm">
       {#if data.support === null}
-        <p>Unset is an early preview, and its support contact is not published yet.</p>
+        <p>unset is an early preview, and its support contact is not published yet.</p>
       {:else}
         <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- a mailto: or another site's link -->
         <p>Write to <a class="underline" href={data.support.href}>{data.support.label}</a>.</p>

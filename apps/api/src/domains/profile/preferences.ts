@@ -1,5 +1,5 @@
 // The member's choices every app acting for them should honour: sh.unset.actor.preferences/self in their private space
-// (lexicons/sh/unset/actor/preferences.json), read with the lexicon's defaults so a missing record means the same to
+// (packages/lexicons/lexicons/sh/unset/actor/preferences.json), read with the lexicon's defaults so a missing record means the same to
 // every app.
 
 import { fromJson, sh } from "@unset-sh/lexicons";

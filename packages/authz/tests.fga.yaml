@@ -43,6 +43,11 @@ tests:
       # Another member may not delete it, nor may a visitor.
       - { user: member:did%3Aplc%3Acarol, object: account:did%3Aplc%3Aalice, assertions: { can_delete: false } }
       - { user: visitor:anonymous, object: account:did%3Aplc%3Aalice, assertions: { can_delete: false } }
+  - name: exporting an account's data is its owner's alone
+    check:
+      - { user: member:did%3Aplc%3Aalice, object: account:did%3Aplc%3Aalice, assertions: { can_export: true } }
+      - { user: member:did%3Aplc%3Acarol, object: account:did%3Aplc%3Aalice, assertions: { can_export: false } }
+      - { user: visitor:anonymous, object: account:did%3Aplc%3Aalice, assertions: { can_export: false } }
   - name: profiles
     check:
       - { user: member:did%3Aplc%3Aalice, object: profile:did%3Aplc%3Aalice, assertions: { can_update: true } }
@@ -115,14 +120,17 @@ tests:
       - { user: member:did%3Aplc%3Aalice, relation: enabled, object: installation:did%3Aplc%3Aalice/notes }
       - { user: member:did%3Aplc%3Aalice, relation: granted_storage_read, object: installation:did%3Aplc%3Aalice/notes }
       - { user: member:did%3Aplc%3Aalice, relation: granted_notify, object: installation:did%3Aplc%3Aalice/notes }
-      - { user: member:did%3Aplc%3Abob, relation: granted_run_hourly, object: installation:did%3Aplc%3Abob/notes }
+      - { user: member:did%3Aplc%3Abob, relation: granted_event_hourly, object: installation:did%3Aplc%3Abob/notes }
       - { user: member:did%3Aplc%3Abob, relation: granted_storage_write, object: installation:did%3Aplc%3Abob/notes }
       - {
           user: member:did%3Aplc%3Aalice,
-          relation: granted_on_profile_changed,
+          relation: granted_event_profile_changed,
           object: installation:did%3Aplc%3Aalice/notes,
         }
-      - { user: member:did%3Aplc%3Abob, relation: granted_run_daily, object: installation:did%3Aplc%3Abob/notes }
+      - { user: member:did%3Aplc%3Abob, relation: granted_event_daily, object: installation:did%3Aplc%3Abob/notes }
+      - { user: member:did%3Aplc%3Aalice, relation: granted_bookmark_add, object: installation:did%3Aplc%3Aalice/notes }
+      - { user: member:did%3Aplc%3Abob, relation: granted_bookmark_list, object: installation:did%3Aplc%3Abob/notes }
+      - { user: member:did%3Aplc%3Abob, relation: granted_bookmark_remove, object: installation:did%3Aplc%3Abob/notes }
     check:
       - {
           user: member:did%3Aplc%3Aalice,
@@ -134,14 +142,35 @@ tests:
               can_storage_write: false,
               can_settings_read: false,
               can_notify: true,
-              can_run_hourly: false,
-              can_run_daily: false,
-              can_on_profile_changed: true,
+              can_event_hourly: false,
+              can_event_daily: false,
+              can_event_profile_changed: true,
+              can_bookmark_add: true,
+              can_bookmark_list: false,
+              can_bookmark_remove: false,
             },
         }
       # A grant without the installation enabled is not enough.
       - {
           user: member:did%3Aplc%3Abob,
           object: installation:did%3Aplc%3Abob/notes,
-          assertions: { can_storage_write: false, can_run_hourly: false, can_run_daily: false },
+          assertions:
+            {
+              can_storage_write: false,
+              can_event_hourly: false,
+              can_event_daily: false,
+              can_bookmark_list: false,
+              can_bookmark_remove: false,
+            },
+        }
+      # Another member, or the same member's other plugin, holds none of alice's bookmark grant.
+      - {
+          user: member:did%3Aplc%3Acarol,
+          object: installation:did%3Aplc%3Aalice/notes,
+          assertions: { can_bookmark_add: false },
+        }
+      - {
+          user: member:did%3Aplc%3Aalice,
+          object: installation:did%3Aplc%3Aalice/other,
+          assertions: { can_bookmark_add: false },
         }

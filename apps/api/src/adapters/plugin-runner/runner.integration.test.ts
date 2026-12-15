@@ -3,8 +3,9 @@
 // model (FGA_URL, FGA_KEY). The installation record and the package store are Maps here; adapters/postgres and
 // adapters/plugin-store test the real ones, and apps/plugin-runner tests each isolate's limits. Fails, never skips,
 // without OpenFGA.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { readdir } from "node:fs/promises";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import {
@@ -21,8 +22,16 @@ import { createPluginCatalog } from "../plugin-store/catalog.ts";
 import { servePluginCalls } from "../../server/serve.ts";
 import { createPluginRunner } from "./index.ts";
 
+/** Core's bookmark operations for a test that calls none of them. */
+const noBookmarks = {
+  saveBookmark: async () => "invalid" as const,
+  listBookmarks: async () => [],
+  removeBookmark: async () => "not_found" as const,
+  clearBookmarkPlaces: async () => {},
+};
+
 const url = process.env.FGA_URL ?? "http://127.0.0.1:8080";
-const key = process.env.FGA_KEY ?? "local-only-key";
+const key = process.env.FGA_KEY ?? "local-only-openfga-key";
 const RUNNER = join(import.meta.dirname, "../../../../plugin-runner/src/main.ts");
 const WRITE_MODEL = join(import.meta.dirname, "../../../../../packages/authz/src/openfga/write-model.ts");
 const FIXTURES = join(import.meta.dirname, "plugin-fixtures");
@@ -46,6 +55,7 @@ const freePort = () => {
 };
 let port = 0;
 let runnerProcess: ReturnType<typeof Bun.spawn> | undefined;
+let runnerTmp = "";
 const records = new Map<string, InstallationState>();
 const store: InstallationStore = {
   list: async (did) =>
@@ -55,10 +65,12 @@ const store: InstallationStore = {
   remove: async (did, plugin) => void records.delete(`${did}/${plugin}`),
   granting: async () => [],
 };
-let core: CoreOperations = {
+const plainCore: CoreOperations = {
   readProfile: async (_member, profile) => ({ did: profile }),
   notify: async () => "sent",
+  ...noBookmarks,
 };
+let core = plainCore;
 
 const sha = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
 
@@ -87,7 +99,8 @@ const plugins = (timeoutMs = 10_000, authorizer = () => access.authorizer) =>
     projection: access.plugins,
     runner: createPluginRunner({ url: `http://127.0.0.1:${port}`, timeoutMs }),
     authorizer: authorizer(),
-    core: { readProfile: (m, p) => core.readProfile(m, p), notify: async () => "sent" },
+    blockedBy: async () => false,
+    core: { readProfile: (m, p) => core.readProfile(m, p), notify: async () => "sent", ...noBookmarks },
   }));
 
 const readProfile = (did?: string) => ({
@@ -128,9 +141,14 @@ beforeAll(async () => {
     log,
   );
   port = freePort();
+  runnerTmp = await mkdtemp(join(tmpdir(), "runner-it-"));
   runnerProcess = Bun.spawn(["bun", RUNNER], {
     env: {
       PATH: process.env.PATH ?? "",
+      TMPDIR: runnerTmp,
+      UNSET_ENV: "test",
+      UNSET_SERVICE: "plugin-runner",
+      UNSET_COMMIT: "a".repeat(40),
       LISTEN_PORT: String(port),
       CORE_URL: `http://127.0.0.1:${pluginCalls.server?.port}`,
     },
@@ -145,8 +163,20 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
-  runnerProcess?.kill();
+  runnerProcess?.kill("SIGTERM");
+  expect(await runnerProcess?.exited).toBe(0);
   await pluginCalls?.stop();
+  const left = Bun.spawnSync(["pgrep", "-f", `workerd serve ${runnerTmp}/`])
+    .stdout.toString()
+    .trim();
+  await rm(runnerTmp, { recursive: true, force: true });
+  expect(left).toBe("");
+});
+
+beforeEach(async () => {
+  records.clear();
+  core = plainCore;
+  for (const did of [ALICE, BOB, CAROL]) await access.plugins.project(did, "driver", null);
 });
 
 describe("the plugin boundary", () => {

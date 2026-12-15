@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 const WEB = join(import.meta.dirname, "..");
 const HOST = "unset.test";
@@ -19,8 +19,6 @@ type Answer = {
 };
 
 let port = 0;
-let web: ChildProcess;
-let output = "";
 
 function freePort(): Promise<number> {
   return new Promise((done, fail) => {
@@ -36,7 +34,7 @@ function freePort(): Promise<number> {
 /** One request; a `form` makes it a POST from our own origin, as a browser's form would. */
 function call(
   path: string,
-  options: { form?: Record<string, string>; cookie?: string | undefined } = {},
+  options: { form?: Record<string, string>; cookie?: string | undefined; port?: number } = {},
 ): Promise<Answer> {
   const body = options.form === undefined ? undefined : new URLSearchParams(options.form).toString();
   const headers: Record<string, string> = { host: HOST, accept: "text/html" };
@@ -50,7 +48,7 @@ function call(
     const req = httpRequest(
       {
         host: "127.0.0.1",
-        port,
+        port: options.port ?? port,
         path,
         method: body === undefined ? "GET" : "POST",
         headers,
@@ -83,41 +81,50 @@ function attemptCookie(answer: Answer): string | undefined {
   return lines.find((line) => line.startsWith("__Host-login_attempt="))?.split(";")[0];
 }
 
-beforeAll(async () => {
-  if (!existsSync(join(WEB, "build", "handler.js"))) throw new Error("no build: run `bun run build` first");
-  port = await freePort();
-  web = spawn("bun", ["server.ts"], {
+async function startWeb() {
+  const listen = await freePort();
+  let output = "";
+  const child = spawn("bun", ["server.ts"], {
     cwd: WEB,
     env: {
       PATH: process.env.PATH ?? "",
       UNSET_ENV: "test",
       UNSET_SERVICE: "web",
       UNSET_COMMIT: "c".repeat(40),
-      LISTEN_PORT: String(port),
+      LISTEN_PORT: String(listen),
       PUBLIC_ORIGIN: ORIGIN,
       HTTP_ALLOWED_HOSTS: HOST,
       TRUSTED_PROXY_MODE: "socket",
       BACKEND_URL: "http://127.0.0.1:9",
     },
   });
-  for (const stream of [web.stdout, web.stderr]) {
+  for (const stream of [child.stdout, child.stderr]) {
     stream?.on("data", (chunk: Buffer) => {
       output += chunk.toString("utf8");
     });
   }
   for (let tries = 0; ; tries += 1) {
-    const ready = await call("/health").then(
+    const ready = await call("/health", { port: listen }).then(
       (answer) => answer.status === 200,
       () => false,
     );
     if (ready) break;
-    if (tries > 100 || web.exitCode !== null) throw new Error(`web did not start:\n${output}`);
+    if (tries > 100 || child.exitCode !== null) throw new Error(`web did not start:\n${output}`);
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
+  return { child, port: listen };
+}
+
+const started: ChildProcess[] = [];
+beforeEach(async () => {
+  if (!existsSync(join(WEB, "build", "handler.js"))) throw new Error("no build: run `bun run build` first");
+  const web = await startWeb();
+  started.push(web.child);
+  port = web.port;
 }, 30_000);
 
-afterAll(() => {
-  if (web.exitCode === null) web.kill("SIGKILL");
+afterEach(() => {
+  for (const child of started.splice(0)) if (child.exitCode === null) child.kill("SIGKILL");
 });
 
 describe("sign-in limits in socket mode", () => {
@@ -142,7 +149,7 @@ describe("sign-in limits in socket mode", () => {
       form: { handle: "alice.example.com" },
     });
     expect(posted.status).toBe(403);
-    expect(posted.body).toContain("login.attempt_missing");
+    expect(posted.body).toContain("Open the sign-in page again");
     expect(attemptCookie(posted)).toBeUndefined();
     expect((await call("/auth/callback?code=c&state=s")).status).toBe(403);
   });
@@ -162,7 +169,6 @@ describe("sign-in limits in socket mode", () => {
     expect(posted.status).not.toBe(429);
   });
 
-  // Last: it spends the site-wide key budget (policies.ts `loginKey`, 300 at once).
   test("handing_out_keys_has_a_limit_of_its_own", async () => {
     let answer: Answer | undefined;
     for (let i = 0; i < 400 && answer?.status !== 429; i += 1) answer = await call("/login");

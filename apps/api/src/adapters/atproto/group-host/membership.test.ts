@@ -206,6 +206,53 @@ describe("a member's dealings with groups", () => {
     expect(await down.port.setJoinPolicy(ME, GROUP, "open")).toEqual({ ok: false, failure: "host_unreachable" });
   });
 
+  test("a new avatar is uploaded as the group and its about record keeps what it said", async () => {
+    const FILE = {
+      $type: "blob",
+      ref: { $link: "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku" },
+      mimeType: "image/webp",
+      size: 3,
+    };
+    const about = { group: { did: GROUP, displayName: "Riders", description: "We ride.", website: "https://r.test" } };
+    const { port, wrote } = membership(
+      () => Response.json(about),
+      undefined,
+      (path) => (path.endsWith("uploadBlob") ? Response.json({ blob: FILE }) : Response.json({})),
+    );
+    expect(await port.setAvatar(ME, GROUP, new Uint8Array([1, 2, 3]))).toEqual({ ok: true, value: null });
+    expect(wrote.map(({ path }) => path)).toEqual([
+      "/xrpc/com.atproto.repo.uploadBlob",
+      "/xrpc/com.atproto.space.putRecord",
+    ]);
+    expect(wrote[1]?.body).toEqual({
+      space: `at:space/${GROUP}/org.atgrp.meta/self`,
+      repo: GROUP,
+      collection: "org.atgrp.about",
+      rkey: "self",
+      record: {
+        $type: "org.atgrp.about",
+        displayName: "Riders",
+        description: "We ride.",
+        website: "https://r.test",
+        avatar: FILE,
+      },
+    });
+    const removed = membership(() => Response.json(about));
+    expect(await removed.port.setAvatar(ME, GROUP, null)).toEqual({ ok: true, value: null });
+    expect(removed.wrote.map(({ path }) => path)).toEqual(["/xrpc/com.atproto.space.putRecord"]);
+    expect((removed.wrote[0]?.body as { record: object }).record).not.toHaveProperty("avatar");
+  });
+
+  test("an avatar over the host's limits is image_limit, and one whose roles may not change it is forbidden", async () => {
+    const about = () => Response.json({ group: { did: GROUP, displayName: "Riders" } });
+    const limited = membership(about, undefined, () => Response.json({ error: "RateLimitExceeded" }, { status: 429 }));
+    expect(await limited.port.setAvatar(ME, GROUP, new Uint8Array([1]))).toEqual({ ok: false, code: "image_limit" });
+    const refused = membership(about, undefined, (path) =>
+      path.endsWith("putRecord") ? Response.json({ error: "Forbidden" }, { status: 403 }) : Response.json({}),
+    );
+    expect(await refused.port.setAvatar(ME, GROUP, null)).toEqual({ ok: false, failure: "forbidden" });
+  });
+
   test("turning someone down posts denyJoinRequest as the member, naming them", async () => {
     const { port, asked, signed } = membership(() => Response.json({}));
     expect(await port.answer(ME, GROUP, ASKER, false)).toEqual({ ok: true, value: null });
@@ -290,6 +337,36 @@ describe("a member's dealings with groups", () => {
       ok: false,
       failure: "forbidden",
     });
+  });
+
+  test("when each member joined comes from the group's membership records, a page at a time", async () => {
+    const space = `at:space/${GROUP}/org.atgrp.members/self`;
+    const record = (did: string, createdAt: unknown, repo: string = GROUP) => ({
+      uri: `${space}/${GROUP}/org.atgrp.membership/${did}`,
+      repo,
+      value: { roles: ["member"], createdAt },
+    });
+    const { port, asked } = membership((_method, call) =>
+      call.query.get("cursor") === null
+        ? Response.json({ records: [record(ME, "2026-12-01T00:00:00.000Z"), record(ASKER, "soon")], cursor: "next" })
+        : call.query.get("cursor") === "next"
+          ? Response.json({ records: [record(ASKER, "2026-12-02T00:00:00Z")], cursor: "last" })
+          : Response.json({ records: [record(ASKER, "2026-12-03T00:00:00.000Z", ME)] }),
+    );
+    expect(await port.joined(ME, GROUP)).toEqual({
+      ok: true,
+      value: [
+        { did: ME, createdAt: "2026-12-01T00:00:00.000Z" },
+        { did: ASKER, createdAt: "2026-12-02T00:00:00.000Z" },
+      ],
+    });
+    expect(asked.map((call) => [call.method, call.query.get("space"), call.query.get("collection")])).toEqual([
+      ["org.atgrp.internal.listSpaceRecords", space, "org.atgrp.membership"],
+      ["org.atgrp.internal.listSpaceRecords", space, "org.atgrp.membership"],
+      ["org.atgrp.internal.listSpaceRecords", space, "org.atgrp.membership"],
+    ]);
+    const outsider = membership(() => Response.json({ error: "NotAuthorized" }, { status: 403 }));
+    expect(await outsider.port.joined(ME, GROUP)).toEqual({ ok: false, failure: "forbidden" });
   });
 
   test("a grant without the scope, an ended session and a host that is down each say so", async () => {

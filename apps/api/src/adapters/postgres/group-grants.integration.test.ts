@@ -1,6 +1,6 @@
 // unset's grants on communities against real Postgres, connected as `backend`: one per group and member, sealed to
 // their row, and never read across members.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Logger } from "../../shared/log/index.ts";
 import { createSealer, parseKeyring } from "@unset-sh/seal";
 import { createGroupGrantStores } from "./group-grants.ts";
@@ -17,6 +17,7 @@ beforeAll(async () => {
   backend = await postgres.connectAs(database, "backend");
 });
 afterAll(() => postgres.stop());
+beforeEach(() => postgres.empty(database));
 
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
 if (keyring === undefined) throw new Error("test keyring did not parse");
@@ -58,5 +59,38 @@ describe("group grants", () => {
        SELECT group_did || ' ${BOB}', group_did, '${BOB}', sealed, client_kid, now() FROM app.group_grant WHERE member_did = '${ALICE}'`,
     );
     expect(await grants.forMember(BOB).get(GROUP)).toBeUndefined();
+  });
+  test("lists each group once, newest first grant first, up to the limit", async () => {
+    const grants = createGroupGrantStores<Saved>({ pool: backend, sealer, log });
+    const OLD = "did:plc:oooooooooooooooooooooooo";
+    const NEW = "did:plc:nnnnnnnnnnnnnnnnnnnnnnnn";
+    await postgres.sql(
+      database,
+      `DELETE FROM app.group_grant;
+       INSERT INTO app.group_grant (key, group_did, member_did, sealed, client_kid, updated_at) VALUES
+         ('${OLD} ${ALICE}', '${OLD}', '${ALICE}', 's1.k1.x', 'A', now() - interval '3 days'),
+         ('${OLD} ${BOB}', '${OLD}', '${BOB}', 's1.k1.x', 'A', now()),
+         ('${NEW} ${ALICE}', '${NEW}', '${ALICE}', 's1.k1.x', 'A', now() - interval '1 day')`,
+    );
+    expect(await grants.newest(10)).toEqual([NEW, OLD]);
+    expect(await grants.newest(1)).toEqual([NEW]);
+  });
+
+  test("lists the members holding a grant on one group by DID, a page at a time", async () => {
+    const grants = createGroupGrantStores<Saved>({ pool: backend, sealer, log });
+    const OTHER = "did:plc:oooooooooooooooooooooooo";
+    await postgres.sql(
+      database,
+      `DELETE FROM app.group_grant;
+       INSERT INTO app.group_grant (key, group_did, member_did, sealed, client_kid, updated_at) VALUES
+         ('${GROUP} ${BOB}', '${GROUP}', '${BOB}', 's1.k1.x', 'A', now()),
+         ('${GROUP} ${ALICE}', '${GROUP}', '${ALICE}', 's1.k1.x', 'A', now() - interval '1 day'),
+         ('${OTHER} ${ALICE}', '${OTHER}', '${ALICE}', 's1.k1.x', 'A', now())`,
+    );
+    expect(await grants.holdersOf(GROUP, 10)).toEqual([ALICE, BOB].sort());
+    const [first] = await grants.holdersOf(GROUP, 1);
+    expect(first).toBe([ALICE, BOB].sort()[0]);
+    expect(await grants.holdersOf(GROUP, 10, first)).toEqual([ALICE, BOB].sort().slice(1));
+    expect(await grants.holdersOf("did:plc:zzzzzzzzzzzzzzzzzzzzzzzz", 10)).toEqual([]);
   });
 });

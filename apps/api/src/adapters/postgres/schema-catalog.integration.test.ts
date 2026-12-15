@@ -6,7 +6,7 @@
 // indexes (name, uniqueness, column list), foreign keys (name, columns, target, delete action) and check names. The
 // text of a check is not compared: Postgres rewrites it (`IN (...)` becomes `= ANY (ARRAY[...])`), so only its name is.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import * as appSchema from "../../../../../packages/db/src/schema.ts";
+import * as appSchema from "@unset-sh/db/schema";
 import { is } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import * as authSchema from "../auth/schema.ts";
@@ -144,7 +144,7 @@ describe("the Drizzle schemas describe the migrated database", () => {
     }
   }
 
-  test("every table in the app, door, appview and auth schemas is declared", async () => {
+  test("every table in the app, door, appview, evidence and auth schemas is declared", async () => {
     const declared = [...tablesOf(appSchema), ...tablesOf(authSchema)].map((t) => {
       const { schema, name } = getTableConfig(t);
       return `${schema}.${name}`;
@@ -153,7 +153,7 @@ describe("the Drizzle schemas describe the migrated database", () => {
       await postgres.sql(
         database,
         `SELECT table_schema || '.' || table_name FROM information_schema.tables
-          WHERE table_schema IN ('app', 'appview', 'auth', 'door') AND table_type = 'BASE TABLE' ORDER BY table_schema || '.' || table_name COLLATE "C"`,
+          WHERE table_schema IN ('app', 'appview', 'auth', 'door', 'evidence') AND table_type = 'BASE TABLE' ORDER BY table_schema || '.' || table_name COLLATE "C"`,
       )
     ).split("\n");
     expect(declared.sort((a, b) => (a < b ? -1 : 1))).toEqual(real);

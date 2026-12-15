@@ -66,6 +66,10 @@ leaves the page, so only the passkey can unwrap it. The passkey assertion at sig
 (apps/chat-door `domain/passkey.ts`), so one prompt does both. The typed recovery key stays the fallback. The member's
 unset.sh passkey can serve the same way, asked on unset.sh's rpId through Related Origin Requests.
 
+After a reset, a passkey the member had before still opens the old recovery key it wrapped: "Use an older passkey" on
+the older-messages screen asks for one of the door's retired passkeys (their unset.sh one first), unwraps each old key
+the door gives back for it, and runs each through `unlockArchived`, as a typed old key would.
+
 ## Verification
 
 `verification.ts` uses SAS (`m.sas.v1`, emoji and decimal). QR is not offered: showing a code needs an encoder, scanning

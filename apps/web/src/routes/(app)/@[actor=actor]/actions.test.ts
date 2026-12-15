@@ -115,18 +115,18 @@ test("a member sees which of the page's public cards they saved; on their own pa
   expect(bookmarks).not.toHaveBeenCalled();
 });
 
-test("Play answers a visitor with the card's address, so the page it draws frames that card", async () => {
-  const play = (body: Record<string, string>) =>
-    actions.play?.({
+test("Load answers a visitor with the item's address, so the page it draws loads that item", async () => {
+  const load = (body: Record<string, string>) =>
+    actions.outside?.({
       locals: { deadline: AbortSignal.timeout(5000) },
       cookies: {},
-      request: new Request("https://unset.test/@a?/play", { method: "POST", body: new URLSearchParams(body) }),
-    } as unknown as Parameters<NonNullable<typeof actions.play>>[0]);
-  expect(await play({ uri: "https://youtu.be/dQw4w9WgXcQ" })).toEqual({
-    kind: "play",
-    play: "https://youtu.be/dQw4w9WgXcQ",
+      request: new Request("https://unset.test/@a?/outside", { method: "POST", body: new URLSearchParams(body) }),
+    } as unknown as Parameters<NonNullable<typeof actions.outside>>[0]);
+  expect(await load({ address: "https://youtu.be/dQw4w9WgXcQ" })).toEqual({
+    kind: "outside",
+    outside: "https://youtu.be/dQw4w9WgXcQ",
   });
-  expect(await play({})).toMatchObject({ status: 400 });
-  expect(await play({ uri: "javascript:alert(1)" })).toMatchObject({ status: 400 });
-  expect(await play({ uri: `https://youtu.be/${"a".repeat(3000)}` })).toMatchObject({ status: 400 });
+  expect(await load({})).toMatchObject({ status: 400 });
+  expect(await load({ address: "javascript:alert(1)" })).toMatchObject({ status: 400 });
+  expect(await load({ address: `https://youtu.be/${"a".repeat(3000)}` })).toMatchObject({ status: 400 });
 });

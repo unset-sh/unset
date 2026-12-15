@@ -90,13 +90,14 @@ with [writing-for-agents](.agents/skills/writing-for-agents/SKILL.md).
 | [apps/chat-server-policy](apps/chat-server-policy/AGENTS.md)     | The Synapse image, its encrypted-DM room policy and ticket sign-in    |
 | [apps/image-worker](apps/image-worker/AGENTS.md)                 | Decoding uploaded pictures into library WebP, apart from every secret |
 | [apps/indexer](apps/indexer/AGENTS.md)                           | The AppView's index of members' public records, fed by Tap            |
+| [apps/personas](apps/personas/AGENTS.md)                         | Tester containers a Grok Bot drives to use staging as a member        |
 | [apps/plugin-runner](apps/plugin-runner/AGENTS.md)               | Running plugin calls in workerd isolates                              |
 | [packages/authz](packages/authz/AGENTS.md)                       | OpenFGA model and `may()`                                             |
 | [packages/avatar](packages/avatar/AGENTS.md)                     | Generated `ascii-framed-v1` avatar from a DID                         |
 | [packages/card-grid](packages/card-grid/AGENTS.md)               | Card board columns and per-kind card size limits                      |
 | [packages/chat-envelope](packages/chat-envelope/AGENTS.md)       | Signed, single-use envelopes between the chat services                |
 | [packages/db](packages/db/AGENTS.md)                             | Shared Drizzle schema and database helpers                            |
-| [packages/lex](packages/lex/AGENTS.md)                           | `sh.unset.*` schemas and generated AT Protocol code                   |
+| [packages/lexicons](packages/lexicons/AGENTS.md)                 | `sh.unset.*` schemas and generated AT Protocol code                   |
 | [packages/picture-metadata](packages/picture-metadata/AGENTS.md) | Stripping a picture's metadata on the device before upload            |
 | [packages/plugin-contract](packages/plugin-contract/AGENTS.md)   | Core operations a plugin may call, and the manifest Core reads        |
 | [packages/plugin-sdk](packages/plugin-sdk/AGENTS.md)             | What a plugin's backend is given, and how a run ends                  |
@@ -164,8 +165,10 @@ profiles and Context7 rules are in [.agents/tools/README.md](.agents/tools/READM
   [RustFS guide](deploy/services/rustfs/AGENTS.md) records the open provider decision.
 - Independent background work belongs at the planned worker boundary with bounded retries, idempotency,
   backoff, timeouts, concurrency limits, duplicate handling, recovery and non-sensitive telemetry.
-  Three narrow housekeeping exceptions run in the API at startup and hourly: expired OAuth state,
-  notification entries past the inbox's 30-day keep window, and expired sessions with the grants they leave. Expiry stays enforced while cleanup is paused.
+  Six narrow housekeeping exceptions run in the API at startup and hourly: expired OAuth state,
+  notification entries past the inbox's 30-day keep window, expired sessions with the grants they leave, evidence
+  packages past their retention, account erasures that stopped part-way, and sign-ups abandoned for 30 days before
+  the terms were accepted. Expiry stays enforced while cleanup is paused.
 
 ## Runtime, privacy and operations
 
@@ -186,7 +189,12 @@ hour cutoff (`uv --exclude-newer`, or `bun install --minimum-release-age=259200`
   bundles, commits and model prompts. Use synthetic fixtures. Source uploads and remote analysis require an
   explicit data-access decision.
 - Alex provisions deployment credentials, private keys and write-capable tokens. Agents do not read, generate,
-  copy or rotate them without his explicit authorization for that action and target.
+  copy or rotate them without his explicit authorization for that action and target. Staging is the exception until
+  the first production deployment (Alex, 2026-12-14): agents create, read, store, rotate and use staging secrets
+  without asking, keep them in Coolify's secret env settings or another place agents can reach, and record where in
+  the project notes, never the values. Where a built-in rule blocks a step (a password typed into a sign-in form),
+  use an API token, CLI or server-side config instead. Every secret is rotated at the first production deployment;
+  production stays off-limits.
 - Staging/production changes require Alex's review. Obtain explicit approval for protected-branch merges,
   production deployment/data/secrets, destructive infrastructure/database actions, irreversible migrations
   and weakened security/privacy controls. Preserve authorization already given for the current task.
@@ -196,7 +204,8 @@ hour cutoff (`uv --exclude-newer`, or `bun install --minimum-release-age=259200`
 ## Complete and verify the change
 
 Use each affected folder's completion checks. Root `bun run check` covers format, lint, boundaries, unused files, exports and dependencies (Knip, `knip.jsonc`; `bun run unused`),
-dependency advisories, workspace checks, tests, organisation-kit integrity, recorded agent-asset hashes and MCP client export drift. Format with
+dependency advisories, workspace checks and tests. `bun run check:agents` covers organisation-kit integrity, recorded agent-asset
+hashes, MCP client export drift and the tests in `scripts/agents/`; CI runs it in its own advisory workflow, `.github/workflows/agents.yml`, when agent files change. Format with
 `bun run format`; a script named `fmt` would shadow Bun's command. Brand retains its own formatting/check
 ownership.
 

@@ -42,6 +42,7 @@ const RefusalCode = t.Union([
   t.Literal("email_invalid"),
   t.Literal("image_new"),
   t.Literal("image_draft_missing"),
+  t.Literal("image_limit"),
   t.Literal("text_too_long"),
   t.Literal("list_too_long"),
   t.Literal("content_invalid"),

@@ -1,13 +1,16 @@
 // GET /communities/<actor>: a community on unset's group host. Anyone sees what the host shows a stranger and its Public
 // tab's cards; a member also sees where they stand with it, and, once in, who else is and the Members tab
-// (?tab=members). Its forms join it, or leave it or withdraw the ask; an admin's answer the requests waiting.
+// (?tab=members) and its Activity (?tab=activity). Its forms join it, or leave it or withdraw the ask; an admin's answer the requests waiting
+// and save a tab from the shared page editor (?edit).
 import { error, fail, redirect } from "@sveltejs/kit";
 import { resolve } from "$app/paths";
 import { ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
+import { savePage, type SaveCodes } from "#lib/server/page-save.ts";
 import { refusalCode } from "#lib/server/route.ts";
 import { bookmarkAction, bookmarkOf } from "#lib/server/bookmarks.ts";
 import { pageSubject } from "#lib/bookmarks/subject.ts";
+import { outsideAction, outsideChoiceOf } from "#lib/server/outside-content.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ params, url, locals, setHeaders, cookies }) => {
@@ -19,47 +22,61 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
   // During SSR, resolve() answers a path relative to the request ("../communities/x"), so compare the absolute one.
   const path = new URL(resolve("/(app)/communities/[actor=actor]", { actor: read.community.handle }), url).pathname;
   if (url.pathname !== path) redirect(301, `${path}${url.search}`);
-  const tab: Tab = url.searchParams.get("tab") === "members" ? "members" : "public";
+  const tab = tabOf(url);
   const accounts = services().accounts;
   const did = read.community.did;
   const member = locals.member;
-  const [standing, bookmark] = await Promise.all([
+  const [standing, bookmark, externalContent] = await Promise.all([
     member === undefined ? null : accounts.communityStanding(member.token, did, "read", locals.deadline),
     bookmarkOf(member, pageSubject(did), locals.deadline),
+    outsideChoiceOf(member, locals.deadline),
   ]);
   const isMember = standing?.ok === true && standing.standing.status === "member";
-  const editing = url.searchParams.has("edit") && member !== undefined && isMember;
-  const [cards, members, owned] = await Promise.all([
+  const editing = url.searchParams.has("edit") && member !== undefined && isMember && tab !== "activity";
+  const cursor = url.searchParams.get("cursor") ?? undefined;
+  const [cards, members, owned, activity] = await Promise.all([
     tab === "public"
       ? accounts.communityTab(did, { tab: "public" }, locals.deadline)
-      : member !== undefined && isMember
+      : tab === "members" && member !== undefined && isMember
         ? accounts.communityTab(did, { tab: "members", token: member.token }, locals.deadline)
         : null,
     member !== undefined && isMember ? accounts.communityMembers(member.token, did, locals.deadline) : null,
     editing ? accounts.communityTabCards(member.token, did, tab, locals.deadline) : null,
+    tab === "activity" && member !== undefined && isMember
+      ? accounts.communityActivity(member.token, did, cursor, locals.deadline)
+      : null,
   ]);
   return {
     community: read.community,
     self: member?.did ?? null,
     tab,
-    /** Null on the Members tab for anyone not in the community, who is told so instead. */
-    cards: cards === null ? null : cards.ok ? cards.cards : [],
+    /** Null on the Members tab for anyone not in the community, who is told so, or when the tab failed to load. */
+    cards: cards?.ok === true ? cards.cards : null,
     tabProblem: cards !== null && !cards.ok ? messageOf(refusalCode(cards, cookies)) : null,
     standing: standing?.ok ? standing.standing : null,
+    /** The Activity tab's page for a member; null elsewhere, for anyone not in, or when it failed to load. */
+    activity: activity?.ok ? { entries: activity.entries, cursor: activity.cursor ?? null } : null,
+    activityProblem: activity !== null && !activity.ok,
     members: members?.ok ? members.members : null,
     /** The tab's cards with their keys, while an admin edits it (?edit); null otherwise. */
     editing: owned?.ok ? owned.cards : null,
     editProblem: owned != null && !owned.ok ? messageOf(refusalCode(owned, cookies)) : null,
     problem: standing !== null && !standing.ok ? messageOf(refusalCode(standing, cookies)) : null,
-    /** What the last save did, which its redirect names (?saved=add|remove). */
-    saved: editing ? savedOf(url.searchParams.get("saved")) : null,
+    /** The member's sign-in predates the pictures scope: the tab or its editor asks them to sign in again. */
+    signInAgain: [cards, owned].some((read) => read?.ok === false && read.code === "community.tab_sign_in_again"),
     bookmark,
+    /** When another site's content in the tab's cards loads for this viewer (Core's outside content gate). */
+    externalContent,
   };
 };
 
-type Tab = "public" | "members";
+type Tab = "public" | "members" | "activity";
+type CardTab = Exclude<Tab, "activity">;
 
-const savedOf = (raw: string | null) => (raw === "add" || raw === "remove" ? raw : null);
+const tabOf = (url: URL): Tab => {
+  const asked = url.searchParams.get("tab");
+  return asked === "members" || asked === "activity" ? asked : "public";
+};
 
 /** Joins the community, leaves it, or withdraws the ask; the page then shows where the member stands. */
 async function change({ params, locals, cookies }: Parameters<Actions[string]>[0], to: "join" | "leave" | "withdraw") {
@@ -97,43 +114,20 @@ async function answer({ params, locals, cookies, request }: Parameters<Actions[s
   return { answered: admit ? "admitted" : "declined" } as const;
 }
 
-/** The most characters the add-card form takes; the full page editor takes longer cards. */
-const TEXT_LIMIT = 10_000;
+const TAB_CODES: SaveCodes = {
+  invalid: "community.card_invalid",
+  signInAgain: "community.tab_sign_in_again",
+  unreachable: "community.unreachable",
+};
 
-/** Adds a text card to a tab, or removes one, as the group; the API refuses anyone the host lets write nothing there. */
-async function editTab(
-  { params, locals, cookies, request, url }: Parameters<Actions[string]>[0],
-  to: "add" | "remove",
-) {
+/** Saves the tab the editor shows (?tab), as the group; the API refuses anyone the host lets write nothing there. */
+async function saveTab({ params, locals, request, url }: Parameters<Actions[string]>[0]) {
   const member = locals.member;
   if (member === undefined) redirect(303, withErrorParam("/login", "login.session_ended"));
-  const form = await request.formData();
-  const tab = form.get("tab") === "members" ? "members" : "public";
-  const text = String(form.get("text") ?? "").trim();
-  const rkey = String(form.get("rkey") ?? "");
-  const cid = String(form.get("cid") ?? "");
-  if (to === "add" ? text === "" || text.length > TEXT_LIMIT : rkey === "" || cid === "")
-    return fail(400, { editing: true, error: messageOf("community.card_invalid") });
-  const saved = await services().accounts.saveCommunityTab(
-    member.token,
-    params.actor,
-    tab,
-    [to === "add" ? { rkey: "", cid: "", text } : { rkey, cid, delete: true }],
-    locals.deadline,
+  const tab: CardTab = url.searchParams.get("tab") === "members" ? "members" : "public";
+  return savePage(request, TAB_CODES, (documents) =>
+    services().accounts.saveCommunityTab(member.token, params.actor, tab, documents, locals.deadline),
   );
-  if (!saved.ok) {
-    const code = refusalCode(saved, cookies);
-    return fail(ERROR_CODES[code].status, { editing: true, error: messageOf(code) });
-  }
-  const { save } = saved;
-  // Back to the editor without the action in the address, so a reload asks nothing again.
-  if (save.saved.length + save.deleted.length === 1)
-    redirect(303, `${url.pathname}?${tab === "members" ? "tab=members&" : ""}edit&saved=${to}`);
-  if (save.conflicts.length > 0) return fail(409, { editing: true, error: messageOf("community.changed") });
-  return fail(502, {
-    editing: true,
-    error: messageOf(save.refused.length > 0 ? "community.card_invalid" : "community.unreachable"),
-  });
 }
 
 export const actions: Actions = {
@@ -143,6 +137,6 @@ export const actions: Actions = {
   admit: (event) => answer(event, true),
   decline: (event) => answer(event, false),
   bookmark: bookmarkAction,
-  addCard: (event) => editTab(event, "add"),
-  removeCard: (event) => editTab(event, "remove"),
+  outside: outsideAction,
+  save: saveTab,
 };

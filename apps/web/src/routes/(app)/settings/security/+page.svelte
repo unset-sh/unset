@@ -2,7 +2,7 @@
   import { settingsTitle } from "#lib/shell/settings.ts";
   // Settings › Security: passkeys, security keys and signed-in browsers. Adding a passkey needs script (the browser's
   // WebAuthn JSON methods); renaming and removing are plain forms. On `stepUp` the page runs the confirmation and
-  // sends the same form once more.
+  // sends the same form once more; a rename asks for a passkey only.
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import IconButton from "#lib/components/icon-button.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -14,7 +14,9 @@
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import ConfirmDialog from "#lib/components/confirm/confirm-dialog.svelte";
   import ConfirmMethods from "#lib/components/confirm/confirm-methods.svelte";
+  import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import { removalTarget } from "#lib/passkey/removal.ts";
+  import { scopeSentence } from "#lib/agents/request.ts";
   import { enhance } from "$app/forms";
   import { onMount, tick } from "svelte";
   import { page } from "$app/state";
@@ -24,7 +26,7 @@
 
   let { data, form }: PageProps = $props();
   let confirmDialog = $state<ConfirmDialog>();
-  const ask = async () => (await confirmDialog?.ask()) ?? null;
+  const ask = async (passkeyOnly = false) => (await confirmDialog?.ask(passkeyOnly)) ?? null;
 
   /** Whether this browser can add one: script runs, and it has WebAuthn's JSON methods. */
   let supported = $state(false);
@@ -34,7 +36,7 @@
 
   /** Set by the browser's own WebAuthn prompt: a cancel or a refusal there never reaches the server. */
   let prompt = $state<string | null>(null);
-  const error = $derived(prompt ?? form?.error ?? data.error);
+  const error = $derived(prompt ?? form?.error ?? null);
 
   let answer = $state<HTMLInputElement>();
   let addForm = $state<HTMLFormElement>();
@@ -64,6 +66,7 @@
     result: ActionResult,
     form: HTMLFormElement | undefined,
     show: (problem: string) => void = (problem) => (prompt = problem),
+    passkeyOnly = false,
   ): Promise<boolean> {
     if (result.type !== "failure" || result.data?.["stepUp"] !== true || stepping || form === undefined) {
       stepping = false;
@@ -71,7 +74,7 @@
     }
     stepping = true;
     confirming = true;
-    const problem = await ask();
+    const problem = await ask(passkeyOnly);
     confirming = false;
     busy = false;
     if (problem !== null) {
@@ -122,6 +125,15 @@
       await update();
     };
 
+  // A passkey's name changes only after one of the member's passkeys is used (a code does not count), as backend checks.
+  const renamed: SubmitFunction = ({ formElement }) => {
+    prompt = null;
+    return async ({ result, update }) => {
+      if (await steppedUp(result, formElement, undefined, true)) return;
+      await update({ reset: false });
+    };
+  };
+
   // Remove stays a submit button of its rename form, so it works without script; with script its click opens a dialog
   // that posts `?/remove` for the one passkey it was opened for (`id`).
   let removing = $state<{ id: string; name: string; chat?: true } | null>(null);
@@ -156,7 +168,7 @@
   );
   // A chat passkey asks the same way; its form, its step-up problem and its errors are the chat card's own.
   let chatPrompt = $state<string | null>(null);
-  const chatError = $derived(chatPrompt ?? form?.chatError ?? data.chatError);
+  const chatError = $derived(chatPrompt ?? form?.chatError ?? null);
   const removedChat = removal(
     () => removeChatForm,
     (problem) => (chatPrompt = problem),
@@ -173,7 +185,24 @@
     `${new Date(iso).toLocaleString("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} UTC`;
   const row = "flex flex-col gap-3 py-4 first:pt-0 last:pb-0";
   const deviceRow = "flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between";
-  const devicesError = $derived(form?.devicesError ?? data.devicesError);
+  let devicesPrompt = $state<string | null>(null);
+  const devicesError = $derived(devicesPrompt ?? form?.devicesError ?? data.devicesError);
+  let endOthersForm = $state<HTMLFormElement>();
+  let endingOthers = $state(false);
+  let endOthersOpen = $state(false);
+  const endOthersFocus = focusReturn();
+  const endedOthers: SubmitFunction = () => {
+    devicesPrompt = null;
+    endingOthers = true;
+    return async ({ result, update }) => {
+      endOthersOpen = false;
+      endingOthers = false;
+      if (await steppedUp(result, endOthersForm, (problem) => (devicesPrompt = problem))) return;
+      await update();
+      await endOthersFocus.settle();
+    };
+  };
+  const allowed = (scopes: readonly string[]) => scopes.map(scopeSentence).join(" ");
   const deviceSignInAgain = $derived(form?.deviceSignInAgain ?? data.deviceSignInAgain);
 </script>
 
@@ -185,7 +214,7 @@
     <Card.Title><h2 id="passkeys-title">Account passkeys and security keys</h2></Card.Title>
     <Card.Description>
       A passkey lets you confirm it's you with your fingerprint, face or device PIN. It can live in your phone, your
-      computer or a password manager. A security key is a small device you plug in or tap. Both work only on Unset, and
+      computer or a password manager. A security key is a small device you plug in or tap. Both work only on unset, and
       we keep no secret from them, only a public key.
     </Card.Description>
   </Card.Header>
@@ -204,7 +233,12 @@
                   <time datetime={passkey.createdAt}>{day(passkey.createdAt)}</time>
                 </span>
               </div>
-              <form method="POST" action="?/rename" class="flex flex-col gap-2 sm:flex-row sm:items-end">
+              <form
+                method="POST"
+                action="?/rename"
+                class="flex flex-col gap-2 sm:flex-row sm:items-end"
+                use:enhance={renamed}
+              >
                 <input type="hidden" name="id" value={passkey.id} />
                 <Field.Field class="sm:flex-1">
                   <Field.Label for={`name-${passkey.id}`}>Name</Field.Label>
@@ -246,6 +280,8 @@
           {/each}
         </ul>
       {/if}
+    {:else}
+      <LoadProblem title="Your passkeys couldn't be loaded" />
     {/if}
     {#if error !== null}<Alert.Root
         variant="destructive"
@@ -348,6 +384,8 @@
             {/each}
           </ul>
         {/if}
+      {:else}
+        <LoadProblem title="Your Messages passkeys couldn't be loaded" />
       {/if}
       {#if chatError !== null}<Alert.Root
           variant="destructive"
@@ -414,6 +452,10 @@
                   Signed in <time datetime={device.createdAt}>{moment(device.createdAt)}</time> · Last active
                   <time datetime={device.lastActiveAt}>{moment(device.lastActiveAt)}</time>
                 </span>
+                {#if device.address !== null}
+                  <span class="text-sm text-muted-foreground">From <span class="font-mono">{device.address}</span></span
+                  >
+                {/if}
               </div>
             </div>
             {#if device.current}
@@ -435,6 +477,8 @@
           </li>
         {/each}
       </ul>
+    {:else if !deviceSignInAgain}
+      <LoadProblem title="Your signed-in browsers couldn't be loaded" />
     {/if}
     {#if devicesError !== null}<Alert.Root
         variant="destructive"
@@ -448,7 +492,101 @@
         <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out to sign in again</Button>
       </form>
     {/if}
-    <p role="status" class="mt-4 empty:mt-0">{form?.ended ? "That browser is signed out." : ""}</p>
+    <p role="status" class="mt-4 empty:mt-0">
+      {form?.ended
+        ? "That browser is signed out."
+        : form?.endedOthers
+          ? "Every other browser is signed out, and your agents are disconnected."
+          : ""}
+    </p>
+  </Card.Content>
+  {#if data.devices !== null && data.devices.some((device) => !device.current)}
+    <Card.Footer>
+      <form method="POST" action="?/endOthers" bind:this={endOthersForm} use:enhance={endedOthers}>
+        <Button
+          type="submit"
+          variant="outline"
+          disabled={endingOthers}
+          onclick={(event: MouseEvent) => {
+            event.preventDefault();
+            endOthersFocus.from(event.currentTarget as HTMLElement);
+            endOthersOpen = true;
+          }}><Icon name="signout" size={16} />Sign out everywhere else</Button
+        >
+      </form>
+    </Card.Footer>
+  {/if}
+</Card.Root>
+
+<AlertDialog.Root
+  open={endOthersOpen && !confirming}
+  onOpenChange={(open) => !open && !endingOthers && (endOthersOpen = false)}
+>
+  <AlertDialog.Content onCloseAutoFocus={endOthersFocus.restore}>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Sign out everywhere else?</AlertDialog.Title>
+      <AlertDialog.Description>
+        Every other browser is signed out, and for now every agent you connected is disconnected too. This browser stays
+        signed in. You may be asked to confirm it's you first.
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel disabled={endingOthers}>Cancel</AlertDialog.Cancel>
+      <AlertDialog.Action variant="destructive" disabled={endingOthers} onclick={() => endOthersForm?.requestSubmit()}
+        >Sign out everywhere else</AlertDialog.Action
+      >
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>
+
+<Card.Root class="w-full" role="region" aria-labelledby="agents-title">
+  <Card.Header>
+    <Card.Title><h2 id="agents-title">Connected apps</h2></Card.Title>
+    <Card.Description>
+      Apps and AI agents you allowed to act for you. Signing out doesn't disconnect them. Disconnect one and it loses
+      access at once.
+    </Card.Description>
+  </Card.Header>
+  <Card.Content>
+    {#if data.agents === null}
+      <LoadProblem title="Your connected apps couldn't be loaded" />
+    {:else if data.agents.length === 0}
+      <p class="text-sm text-muted-foreground">No apps are connected.</p>
+    {:else}
+      <ul class="m-0 list-none divide-y p-0">
+        {#each data.agents as agent (agent.clientId)}
+          {@const name = agent.name ?? "Unnamed app"}
+          <li class={deviceRow}>
+            <div class="flex items-start gap-3">
+              <Icon name="apps" size={24} class="mt-0.5 shrink-0 text-muted-foreground" />
+              <div class="flex flex-col gap-1">
+                <span class="font-medium">{name}</span>
+                {#if agent.connectedAt || agent.lastUsedAt}
+                  <span class="text-sm text-muted-foreground">
+                    {#if agent.connectedAt}
+                      Connected <time datetime={agent.connectedAt}>{moment(agent.connectedAt)}</time>
+                    {/if}
+                    {#if agent.connectedAt && agent.lastUsedAt}·{/if}
+                    {#if agent.lastUsedAt}
+                      Last used <time datetime={agent.lastUsedAt}>{moment(agent.lastUsedAt)}</time>
+                    {/if}
+                  </span>
+                {/if}
+                <span class="text-sm text-muted-foreground">{allowed(agent.scopes)}</span>
+              </div>
+            </div>
+            <form method="POST" action="?/disconnect">
+              <input type="hidden" name="clientId" value={agent.clientId} />
+              <Button type="submit" variant="outline"><Icon name="remove" size={16} />Disconnect {name}</Button>
+            </form>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if form?.agentsError}<Alert.Root variant="destructive" class="mt-4" tabindex={-1} {@attach focus}
+        ><Alert.Description>{form.agentsError}</Alert.Description></Alert.Root
+      >{/if}
+    <p role="status" class="mt-4 empty:mt-0">{form?.disconnected ? "That app is disconnected." : ""}</p>
   </Card.Content>
 </Card.Root>
 
@@ -481,7 +619,7 @@
           ? "It will no longer unlock your messages. Your other Messages passkeys and your recovery key still will."
           : data.passkeys?.length === 1
             ? "It's your only passkey. You'll need to add one again before you can open your messages on a new browser."
-            : "You will no longer be able to use it to confirm it's you on Unset. You can add it again later."}
+            : "You will no longer be able to use it to confirm it's you on unset. You can add it again later."}
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>

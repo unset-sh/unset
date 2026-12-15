@@ -105,6 +105,35 @@ export const REASON_SCREENS = {
     icon: "apps",
     href: "/(app)/settings/plugins",
   },
+  community_join_request: {
+    title: "Someone asked to join your community",
+    topicTitle: "Someone asked to join {topic}",
+    hint: "Let them in or turn them down on the community's page.",
+    body: "Someone asked to join a community you admit people to. Read their answers on the community's page, then let them in or turn them down.",
+    topicBody:
+      "Someone asked to join {topic}. Read their answers on the community's page, then let them in or turn them down.",
+    action: "Open community",
+    icon: "tabler:user-plus",
+    href: "/(app)/communities",
+  },
+  community_accepted: {
+    title: "You were let into a community",
+    topicTitle: "You're now a member of {topic}",
+    hint: "You now see what it shares with members.",
+    body: "Your request to join a community was approved. You now see its Members tab.",
+    topicBody: "Your request to join {topic} was approved. You now see its Members tab.",
+    action: "Open community",
+    icon: "tabler:user-check",
+    href: "/(app)/communities",
+  },
+  account_deletion_requested: {
+    title: "Someone asked to delete your account",
+    hint: "Not you? Cancel it in Account settings.",
+    body: "A browser signed in to your account asked to delete your unset account without confirming it's you. It can be deleted after 72 hours. If it wasn't you, cancel the request in Account settings, then sign that browser out in Security.",
+    action: "Review the request",
+    icon: "warning",
+    href: "/(app)/settings/account",
+  },
 } as const satisfies Record<string, ReasonScreen>;
 
 export type NotificationReason = keyof typeof REASON_SCREENS;

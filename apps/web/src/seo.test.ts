@@ -171,9 +171,9 @@ afterAll(() => {
 describe.each(["off", "on"] as const)("search listing %s", (listing) => {
   const get = (path: string, options?: Options) => sites[listing].call(path, options);
 
-  // First in its block: web keeps a listing it read for five minutes (lib/server/listing-cache.ts), so this needs a
-  // process that has not read one yet.
   test("a_listing_that_cannot_be_read_answers_503_and_one_that_was_read_is_kept", async () => {
+    const fresh = await start(listing);
+    const get = (path: string) => fresh.call(path);
     const paths = ["/robots.txt", "/sitemap.xml"];
     backendState.listingBroken = true;
     try {
@@ -193,7 +193,7 @@ describe.each(["off", "on"] as const)("search listing %s", (listing) => {
     } finally {
       backendState.listingBroken = false;
     }
-  });
+  }, 30_000);
 
   test("home_content_and_metadata_are_present_in_the_initial_html", async () => {
     const answer = await get("/?utm_source=campaign&return=https%3A%2F%2Fevil.example", {
@@ -211,7 +211,7 @@ describe.each(["off", "on"] as const)("search listing %s", (listing) => {
     const titles = [...html.matchAll(/<title>([^<]*)<\/title>/g)];
     expect(titles).toHaveLength(1);
     const title = titles[0]?.[1];
-    expect(title).toBe("Unset — Your page, projects and links");
+    expect(title).toBe("unset — Your page, projects and links");
     const description = meta(html, "description");
     expect(description).toContain("AT Protocol");
     const canonical = tags(html, "link").filter((tag) => tag.rel === "canonical");
@@ -305,6 +305,23 @@ describe.each(["off", "on"] as const)("search listing %s", (listing) => {
           path,
         ).toHaveLength(0);
       }
+    }
+  });
+
+  test("pages_without_their_own_preview_share_only_the_site_card", async () => {
+    for (const path of ["/login", "/home", "/missing-page"]) {
+      const html = (await get(path, { headers: { accept: "text/html" } })).body.toString();
+      expect(meta(html, "robots"), path).toBe("noindex");
+      expect(meta(html, "og:title", "property"), path).toBe("unset");
+      expect(meta(html, "og:image", "property"), path).toBe(IMAGE);
+      expect(meta(html, "og:image:alt", "property"), path).toMatch(/unset/i);
+      expect(
+        tags(html, "meta").filter((tag) => tag.property === "og:url"),
+        path,
+      ).toHaveLength(0);
+      expect(meta(html, "twitter:card"), path).toBe("summary_large_image");
+      expect(meta(html, "twitter:image"), path).toBe(IMAGE);
+      expect(meta(html, "twitter:description"), path).toBe(meta(html, "og:description", "property"));
     }
   });
 

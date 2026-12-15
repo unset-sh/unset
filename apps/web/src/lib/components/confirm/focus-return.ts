@@ -7,11 +7,13 @@ export interface FocusReturn {
   from(element?: HTMLElement | null): void;
   /** A dialog's `onCloseAutoFocus`. */
   restore(event: Event): void;
+  /** After the answer redraws the page: focus the nearest control if the redraw took the opener away. */
+  settle(): Promise<void>;
 }
 
 export function focusReturn(): FocusReturn {
   let opener: HTMLElement | null = null;
-  let fallback: (() => Promise<void>) | null = null;
+  let fallback: ((moving?: boolean) => Promise<void>) | null = null;
   return {
     from(element) {
       const focused = document.activeElement;
@@ -22,9 +24,14 @@ export function focusReturn(): FocusReturn {
       if (opener === null) return;
       event.preventDefault();
       if (opener.isConnected && opener.getClientRects().length > 0) opener.focus();
-      else void fallback?.();
+      // Focus is still on the closing dialog's button, which goes with it.
+      else void fallback?.(true);
       opener = null;
+    },
+    async settle() {
+      const nearest = fallback;
       fallback = null;
+      await nearest?.();
     },
   };
 }

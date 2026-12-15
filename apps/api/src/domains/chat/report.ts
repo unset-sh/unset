@@ -1,12 +1,8 @@
 // The server never sees chat text, so the moderators get the messages labelled as the reporter's word.
+import { fitComment } from "../moderation/report.ts";
 
 /** `mine`: the reporter's own message. */
 export type ReportedLine = { readonly mine: boolean; readonly at: number; readonly text: string };
-
-/** com.atproto.moderation.createReport `reason` maxGraphemes. */
-export const COMMENT_GRAPHEMES = 2000;
-const CUT = "… [cut to fit]";
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 /** Line breaks, control and bidi characters, so one message cannot start a line that reads as the template's. */
 const BREAKING = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/gu;
@@ -26,7 +22,5 @@ export function chatReportComment(
     message === undefined ? "No message attached." : line("Reported message", message),
     ...[...earlier].reverse().map((entry) => line("Earlier", entry)),
   ];
-  const parts = Array.from(graphemes.segment(lines.join("\n")), (part) => part.segment);
-  if (parts.length <= COMMENT_GRAPHEMES) return parts.join("");
-  return parts.slice(0, COMMENT_GRAPHEMES - [...graphemes.segment(CUT)].length).join("") + CUT;
+  return fitComment(lines.join("\n"));
 }

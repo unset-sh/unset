@@ -76,6 +76,11 @@ test("a visitor is sent to sign in, and a member who is no admin is refused", as
   expect(await visit(ME)).toMatchObject({ status: 403 });
 });
 
+test("a member list the host can't give is a failed load, not a refusal", async () => {
+  accounts.communityMembers.mockResolvedValue({ ok: false, code: "community.unreachable" });
+  expect(await visit(ME)).toMatchObject({ status: 503 });
+});
+
 test("saving sends the choice as the member; the API's refusal and a made-up choice are shown", async () => {
   accounts.setCommunityJoinPolicy.mockResolvedValue({ ok: true });
   expect(await save({ joinPolicy: "invite" })).toEqual({ saved: "invite" });

@@ -20,6 +20,8 @@ export type DoorPasskeysPort = {
   list(localpart: Localpart): Promise<ListedChatPasskey[] | "unavailable">;
   /** Deletes one of the member's passkeys and its wrapped key: how many are left, or not_found when not theirs. */
   forget(localpart: Localpart, id: string): Promise<{ readonly left: number } | "not_found" | "unavailable">;
+  /** Deletes the passkeys the member's resets retired, whose old wrapped keys opened their history: true once gone. */
+  forgetRetired(localpart: Localpart): Promise<boolean>;
 };
 
 /**
@@ -87,6 +89,8 @@ export type ChatPort = {
   endDevice(token: string): Promise<boolean | null | "unavailable">;
   /** The member's public name for a chat partner: their display name, else their handle; null when neither. */
   name(did: Did): Promise<PartnerIdentity | null>;
+  /** The member's last lost-everything key reset while chat partners are still told of it, else null. */
+  keyReset(did: Did): Promise<Date | null>;
   /** The door's word on whether the member has a chat passkey: true once kept, null when the envelope is refused. */
   doorPasskeys(token: string): Promise<true | null | "unavailable">;
   /**
@@ -96,7 +100,7 @@ export type ChatPort = {
   doorVerifyPasskey(
     token: string,
     assertion: Readonly<Record<string, unknown>>,
-  ): Promise<string | null | "unavailable">;
+  ): Promise<{ readonly credentialId: string } | null | "unavailable">;
   /** Where the member's chat setup stands; `not_started` where chat is not configured or they have no account. */
   setup(did: Did): Promise<ChatSetupState>;
   /** The door's report on a member's setup: true once kept, null when the envelope is refused. */

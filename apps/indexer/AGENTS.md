@@ -10,13 +10,19 @@ The API reads the index; this app never answers a request.
 
 - The index is a projection, never a source of truth: the PDS is. Anything here can be dropped and filled again from Tap.
   Never write a fact into `appview` that a member's repo does not hold.
-- It connects as role `indexer`, which sees only schema `appview` (apps/api migration `appview`). Never grant it more.
-- An event is acknowledged only after it is stored; one the index can never hold is acknowledged and logged by reason,
-  never by content. Writes stay idempotent, and an older revision never replaces a newer one, because Tap delivers at
-  least once and several indexers may share the channel.
+- It connects as role `indexer`, which sees schema `appview` (apps/api migration `appview`) and, in `app`, only the DID
+  column of `app.erased_member`, so an erased member's records are not stored again. Never grant it more.
+- An event is acknowledged only after it is stored; one the index can never hold (a message over 1.5 MiB, a record that
+  fails its `sh.unset.*` lexicon, or a collection with none) is acknowledged and logged by reason, never by content.
+  A record refused by its lexicon still deletes its earlier copy; a refused main page is stored as written instead,
+  because a missing page reads as public and its `visibility` must apply.
+  Writes stay idempotent, and an older revision never replaces a newer one, because Tap delivers at least once and
+  several indexers may share the channel.
+- A main page (`sh.unset.actor.page`, `self`) whose `visibility` changed is queued in `appview.page_change`, in the
+  same transaction as its write, for the API's graph worker to bring the authorizer in line.
 - Only `sh.unset.*` collections are indexed. Private (space) records never come through Tap and never land here.
 
 ## Completion checks
 
-Run `bun run check` here (types and tests). The store tests need the root compose's Postgres (`PGHOST`, `PGUSER`,
+Run `bun run check` here (types, boundaries and tests). The store tests need the root compose's Postgres (`PGHOST`, `PGUSER`,
 `PGPASSWORD`; the root `.env.test` sets them locally).

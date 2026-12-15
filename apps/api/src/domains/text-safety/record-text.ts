@@ -2,8 +2,12 @@
 // and blob links, CIDs and dates.
 
 const SKIPPED = new Set(["$type", "$link", "cid", "mimeType", "createdAt", "publishedAt", "updatedAt", "indexedAt"]);
-/** A web address inside words, ended by white space, a quote or a bracket. */
-const WEB_ADDRESS = /https?:\/\/[^\s<>"'`()[\]{}]+/giu;
+/**
+ * A web address inside words, ended by white space, a quote or a bracket: with its scheme, or written as a bare host of
+ * two or more labels with an optional port and path, not part of a mail address or a longer name.
+ */
+const WEB_ADDRESS =
+  /https?:\/\/[^\s<>"'`()[\]{}]+|(?<![\p{L}\p{N}@/.:_-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}[\p{L}\p{N}-]*(?::\d+)?(?:\/[^\s<>"'`()[\]{}]*)?/giu;
 /** Punctuation that ends a sentence rather than an address. */
 const TRAILING = /[.,;:!?]+$/u;
 /** Records nest a few levels; deeper values are not read. */
@@ -12,6 +16,7 @@ const MAX_DEPTH = 24;
 export type RecordText = { readonly words: readonly string[]; readonly urls: readonly string[] };
 
 const isWebAddress = (text: string): boolean => /^https?:\/\//i.test(text) && URL.canParse(text);
+const isBareAddress = (text: string): boolean => URL.canParse(`http://${text}`);
 
 export function recordText(record: unknown): RecordText {
   const words: string[] = [];
@@ -27,7 +32,7 @@ export function recordText(record: unknown): RecordText {
       words.push(value);
       for (const found of value.matchAll(WEB_ADDRESS)) {
         const address = found[0].replace(TRAILING, "");
-        if (isWebAddress(address)) urls.push(address);
+        if (isWebAddress(address) || (!/^https?:/i.test(address) && isBareAddress(address))) urls.push(address);
       }
       return;
     }

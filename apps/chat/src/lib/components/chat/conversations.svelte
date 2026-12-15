@@ -28,6 +28,7 @@
   import { Label } from "@unset-sh/ui/components/ui/label/index.js";
   import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
   import Avatar from "./avatar.svelte";
+  import ResetNotice from "./reset-notice.svelte";
   import Conversation from "./conversation.svelte";
   import DockMenu from "./dock-menu.svelte";
   import DockWindow from "./dock-window.svelte";
@@ -47,7 +48,10 @@
   }: {
     conversations: Conversations;
     names: (chatId: string) => Promise<Partner | null>;
-    /** A Message link's chat id, "not_found", "rate_limited", or null; `openAt` tells one press of the link from the next. */
+    /**
+     * A Message link's chat id, "not_found", "rate_limited", "new_member_limit", or null; `openAt` tells one press of
+     * the link from the next.
+     */
     openWith: string | null;
     openAt: number;
     dock: boolean;
@@ -100,12 +104,19 @@
     if (dock) box?.layout({ menu, window: windowState });
   });
 
+  const REFUSALS = {
+    not_found: "This member cannot be messaged.",
+    rate_limited: "Too many tries, wait a minute.",
+    new_member_limit:
+      "As a new member you can start a conversation only with people who follow you. Settings › Account on unset.sh shows how to lift this.",
+  } as const;
+
   $effect(() => {
     void openAt;
     const chatId = openWith;
     if (chatId === null) return;
-    if (chatId === "not_found" || chatId === "rate_limited") {
-      problem = chatId === "not_found" ? "This member cannot be messaged." : "Too many tries, wait a minute.";
+    if (chatId === "not_found" || chatId === "rate_limited" || chatId === "new_member_limit") {
+      problem = REFUSALS[chatId];
       open = null;
       asking = null;
       menu = dock;
@@ -374,6 +385,11 @@
           ? "Messages are end-to-end encrypted. You're friends, so you can write to each other straight away."
           : "Messages are end-to-end encrypted. Send a request first; you can write to each other once it is accepted."}
       </p>
+      {#await names(asking) then partner}
+        {#if partner?.keyResetAt !== undefined && !conversations.resetReviewed(asking, partner.keyResetAt)}
+          <ResetNotice {names} chatId={asking} at={partner.keyResetAt} />
+        {/if}
+      {/await}
       <div class="flex flex-col gap-2">
         <Label for="intro">{friend ? "Message" : "Say what it's about (optional)"}</Label>
         <Textarea id="intro" bind:value={intro} maxlength={INTRO_MAX} rows={3} aria-describedby="intro-count" />

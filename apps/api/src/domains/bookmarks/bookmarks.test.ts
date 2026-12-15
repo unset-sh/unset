@@ -1,6 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../identity/index.ts";
-import { BOOKMARK_LIMIT, bookmarkKey, createBookmarks, parseSubject, type Subject, subjectUri } from "./bookmarks.ts";
+import {
+  BOOKMARK_LIMIT,
+  bookmarkKey,
+  createBookmarks,
+  PLUGIN_BOOKMARKS_PER_HOUR,
+  parseRecord,
+  parseSubject,
+  type Subject,
+  subjectUri,
+} from "./bookmarks.ts";
 
 const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
@@ -11,10 +20,13 @@ function subject(uri: string): Subject {
   return parsed;
 }
 
-function world() {
+function world(pluginLimit?: () => Promise<boolean>) {
   const records = new Map<string, unknown>();
   let clock = 0;
-  const ok = <T>(value: T) => Promise.resolve({ ok: true as const, value });
+  let down = false;
+  let slow = 0;
+  const ok = <T>(value: T) =>
+    Promise.resolve(down ? { ok: false as const, failure: "pds_unreachable" as const } : { ok: true as const, value });
   const bookmarks = createBookmarks({
     own: {
       get: (did, c, r) => ok(records.has(`${did} ${c} ${r}`) ? { value: records.get(`${did} ${c} ${r}`) } : null),
@@ -24,12 +36,16 @@ function world() {
             .filter(([k]) => k.startsWith(`${did} ${c} `))
             .map(([k, value]) => ({ rkey: k.split(" ")[2] as string, value })),
         ),
-      put: (did, c, r, v) => ok(records.set(`${did} ${c} ${r}`, v)),
+      put: async (did, c, r, v) => {
+        await Bun.sleep(slow);
+        return ok(records.set(`${did} ${c} ${r}`, v));
+      },
       remove: (did, c, r) => ok(records.delete(`${did} ${c} ${r}`)),
     },
     now: () => new Date(Date.UTC(2026, 0, 1, 0, 0, clock++)).toISOString(),
+    ...(pluginLimit === undefined ? {} : { pluginLimit }),
   });
-  return { records, bookmarks };
+  return { records, bookmarks, fail: () => (down = true), slowWrites: (ms: number) => (slow = ms) };
 }
 
 describe("parseSubject", () => {
@@ -69,7 +85,7 @@ test("saving twice keeps one bookmark, listed newest first, and removing it is r
   expect(again).toEqual(first);
   await bookmarks.add(A, card);
   const listed = await bookmarks.list(A);
-  expect(listed.ok && listed.value.map((b) => b.subject.kind)).toEqual(["card", "page"]);
+  expect(listed.ok && listed.value.map((b) => b.subject?.kind)).toEqual(["card", "page"]);
   expect((await bookmarks.find(A, page)).ok).toBe(true);
   const key = first.ok ? first.value.key : "";
   expect((await bookmarks.remove(A, key)).ok).toBe(true);
@@ -89,11 +105,131 @@ test("each member's bookmarks are their own", async () => {
   });
 });
 
-test("a record whose subject unset does not know is skipped", async () => {
+test("a record that is neither a record address nor a place, or is both, is skipped", async () => {
   const { records, bookmarks } = world();
-  records.set(`${A} sh.unset.bookmark x`, { subject: "at://alice.test/x/y", createdAt: "2026-01-01T00:00:00Z" });
-  records.set(`${A} sh.unset.bookmark y`, { createdAt: "2026-01-01T00:00:00Z" });
+  const at = "2026-01-01T00:00:00Z";
+  records.set(`${A} sh.unset.bookmark x`, { subject: "at://alice.test/x/y", createdAt: at });
+  records.set(`${A} sh.unset.bookmark y`, { createdAt: at });
+  records.set(`${A} sh.unset.bookmark z`, { subject: POST, place: { plugin: "notes", href: "a" }, createdAt: at });
+  records.set(`${A} sh.unset.bookmark w`, { place: { plugin: "notes", href: "a b" }, createdAt: at });
   expect(await bookmarks.list(A)).toEqual({ ok: true, value: [] });
+});
+
+const POST = `at://${B}/app.bsky.feed.post/3lzy2ji4nxx2k`;
+
+describe("parseRecord", () => {
+  test("takes any record named with a DID, a page or card as such and any other as a record", () => {
+    expect(parseRecord(POST)?.kind).toBe("record");
+    expect(parseRecord(`at://${B}/sh.unset.card/3lzy2ji4nxx2k`)?.kind).toBe("card");
+    expect(parseRecord("at://alice.test/app.bsky.feed.post/3l")).toBeNull();
+    expect(parseRecord(`at://${B}/not-an-nsid/3l`)).toBeNull();
+  });
+});
+
+describe("a plugin's bookmarks", () => {
+  test("a record and a place are saved marked as the plugin's, and listed with the member's", async () => {
+    const { records, bookmarks } = world();
+    const post = await bookmarks.saveFor(A, "notes", { subject: POST });
+    const place = await bookmarks.saveFor(A, "notes", { href: "list?id=7" });
+    expect(post.ok && place.ok).toBe(true);
+    const placeKey = await bookmarkKey("notes#list?id=7");
+    expect(place).toEqual({ ok: true, value: { key: placeKey } });
+    expect(records.get(`${A} sh.unset.bookmark ${placeKey}`)).toMatchObject({
+      $type: "sh.unset.bookmark",
+      place: { plugin: "notes", href: "list?id=7" },
+      via: "notes",
+    });
+    const listed = await bookmarks.list(A);
+    expect(listed.ok && listed.value.map((b) => [b.subject?.kind ?? b.place?.href, b.via])).toEqual([
+      ["list?id=7", "notes"],
+      ["record", "notes"],
+    ]);
+  });
+
+  test("saving what the member already keeps answers its key and leaves it the member's", async () => {
+    const { bookmarks } = world();
+    const page = subject(subjectUri(B, "page", "self"));
+    await bookmarks.add(A, page);
+    expect(await bookmarks.saveFor(A, "notes", { subject: page.uri })).toEqual({
+      ok: true,
+      value: { key: await bookmarkKey(page.uri) },
+    });
+    expect(await bookmarks.listFor(A, "notes")).toEqual({ ok: true, value: [] });
+    expect(await bookmarks.removeFor(A, "notes", await bookmarkKey(page.uri))).toEqual({
+      ok: false,
+      failure: "not_found",
+    });
+    expect((await bookmarks.find(A, page)).ok && (await bookmarks.find(A, page))).toMatchObject({
+      value: { subject: page },
+    });
+  });
+
+  test("a plugin's save waits for the member's, and never takes over the bookmark they made", async () => {
+    const { records, bookmarks, slowWrites } = world();
+    slowWrites(20);
+    const page = subject(subjectUri(B, "page", "self"));
+    const saving = bookmarks.add(A, page);
+    await Bun.sleep(1);
+    const [mine, theirs] = await Promise.all([saving, bookmarks.saveFor(A, "notes", { subject: page.uri })]);
+    expect(mine.ok && theirs.ok).toBe(true);
+    expect(records.get(`${A} sh.unset.bookmark ${await bookmarkKey(page.uri)}`)).not.toHaveProperty("via");
+    expect(await bookmarks.listFor(A, "notes")).toEqual({ ok: true, value: [] });
+  });
+
+  test("a plugin lists and removes only its own", async () => {
+    const { bookmarks } = world();
+    const mine = await bookmarks.saveFor(A, "notes", { href: "a" });
+    const theirs = await bookmarks.saveFor(A, "other", { subject: POST });
+    const theirKey = theirs.ok ? theirs.value.key : "";
+    const listed = await bookmarks.listFor(A, "notes");
+    expect(listed.ok && listed.value.map((b) => b.key)).toEqual([mine.ok ? mine.value.key : ""]);
+    expect(await bookmarks.removeFor(A, "notes", theirKey)).toEqual({ ok: false, failure: "not_found" });
+    expect(await bookmarks.removeFor(A, "other", theirKey)).toEqual({ ok: true, value: undefined });
+    expect(await bookmarks.removeFor(A, "other", theirKey)).toEqual({ ok: false, failure: "not_found" });
+  });
+
+  test("refuses a handle address and a bad href", async () => {
+    const { bookmarks } = world();
+    expect(await bookmarks.saveFor(A, "notes", { subject: "at://alice.test/app.bsky.feed.post/3l" })).toEqual({
+      ok: false,
+      failure: "invalid",
+    });
+    expect(await bookmarks.saveFor(A, "notes", { href: "javascript:x()" })).toEqual({ ok: false, failure: "invalid" });
+  });
+
+  test(`stops at ${PLUGIN_BOOKMARKS_PER_HOUR} an hour from its own records, and at the limit Core counts`, async () => {
+    const { bookmarks } = world();
+    for (let i = 0; i < PLUGIN_BOOKMARKS_PER_HOUR; i++)
+      expect((await bookmarks.saveFor(A, "notes", { href: `p${i}` })).ok).toBe(true);
+    expect(await bookmarks.saveFor(A, "notes", { href: "over" })).toEqual({ ok: false, failure: "rate_limited" });
+    expect((await bookmarks.saveFor(A, "other", { href: "x" })).ok).toBe(true);
+    const counted = world(async () => false);
+    expect(await counted.bookmarks.saveFor(A, "notes", { href: "a" })).toEqual({ ok: false, failure: "rate_limited" });
+  });
+
+  test("the shared limit of the member's bookmarks holds", async () => {
+    const { records, bookmarks } = world();
+    for (let i = 0; i < BOOKMARK_LIMIT; i++) records.set(`${A} sh.unset.bookmark k${i}`, {});
+    expect(await bookmarks.saveFor(A, "notes", { href: "a" })).toEqual({ ok: false, failure: "bookmarks_full" });
+  });
+
+  test("an unreachable space is said, not taken for an empty one", async () => {
+    const { bookmarks, fail } = world();
+    fail();
+    expect(await bookmarks.saveFor(A, "notes", { href: "a" })).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect(await bookmarks.listFor(A, "notes")).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect(await bookmarks.clearPlaces(A, "notes")).toEqual({ ok: false, failure: "pds_unreachable" });
+  });
+
+  test("removing the plugin clears the places in its page and keeps the records it saved", async () => {
+    const { bookmarks } = world();
+    await bookmarks.saveFor(A, "notes", { href: "a" });
+    await bookmarks.saveFor(A, "notes", { subject: POST });
+    await bookmarks.saveFor(A, "other", { href: "b" });
+    expect(await bookmarks.clearPlaces(A, "notes")).toEqual({ ok: true, value: undefined });
+    const left = await bookmarks.list(A);
+    expect(left.ok && left.value.map((b) => b.subject?.uri ?? b.place?.plugin)).toEqual(["other", POST]);
+  });
 });
 
 test(`stops at ${BOOKMARK_LIMIT}`, async () => {

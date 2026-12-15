@@ -59,7 +59,7 @@ export function messageTarget(path: string): string | null {
 const WEB_PATH = /^\/(?![/\\])[\x21-\x5b\x5d-\x7e]{0,511}$/;
 
 /**
- * Where "Back to Unset" goes from a `/setup?return=<path>` tab (onboarding's deep link): `webOrigin` and that path,
+ * Where "Back to unset" goes from a `/setup?return=<path>` tab (onboarding's deep link): `webOrigin` and that path,
  * only for a path on unset.sh itself; null on any other page, or for a `return` that is anything else.
  */
 export function setupReturn(

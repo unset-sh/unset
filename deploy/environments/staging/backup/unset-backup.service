@@ -1,0 +1,13 @@
+[Unit]
+Description=Back up unset staging's data to restic on S3
+Documentation=https://github.com/unset-sh/unset/blob/staging/deploy/environments/staging/backup/README.md
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/unset-backup/backup.sh
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=6h

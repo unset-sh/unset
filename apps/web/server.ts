@@ -7,10 +7,17 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { once } from "node:events";
 import { AGENT_MAX_BODY, AGENT_PATHS, type AgentLane } from "./src/lib/server/agents/paths.ts";
 import { BODY_CAP } from "./src/lib/server/http/body-cap.ts";
-import { bootOrExit, exitOnConfigError } from "@unset-sh/server-kit";
+import { bootOrExit, exitOnConfigError, onProcessEvents } from "@unset-sh/server-kit";
 import { schema } from "./src/lib/server/config/web.ts";
 import { STATIC_CSP } from "./src/lib/server/http/csp.ts";
-import { drain, exitOnSignals, hostAllowed, loopbackAlias, SECURITY_HEADERS } from "./src/lib/server/http/index.ts";
+import {
+  createEdgeRequestId,
+  drain,
+  HOOK_TIMEOUT_MS,
+  hostAllowed,
+  loopbackAlias,
+  SECURITY_HEADERS,
+} from "./src/lib/server/http/index.ts";
 import { createLogger, type LogFields } from "./src/lib/server/log/index.ts";
 import { NOTE_KEY, type ProcessNote, type RequestNote } from "./src/lib/server/note.ts";
 import { createValkeyBuckets } from "./src/lib/server/valkey/buckets.ts";
@@ -20,16 +27,9 @@ import { stepsField } from "./src/lib/server/timing.ts";
 const config = bootOrExit(schema);
 const routeIds = new Set<string>();
 const log = createLogger({ service: "web", commit: config.UNSET_COMMIT, env: config.UNSET_ENV, routeIds });
-// Last resort: without these the runtime prints the raw error past the scrubbing logger, and a library message can
-// carry a DID or handle. A rejection drains as on SIGTERM; an uncaught exception exits 1 at once.
-process.on("unhandledRejection", (reason: unknown) => {
-  log.logError(reason);
-  process.kill(process.pid, "SIGTERM");
-});
-process.on("uncaughtException", (error: unknown) => {
-  log.logError(error);
-  process.exit(1);
-});
+// Installed first: without it the runtime prints a raw error past the scrubbing logger, and a library message can
+// carry a DID or handle. A rejection drains as SIGTERM does, then exits 1.
+onProcessEvents(log, () => stopServing(), { graceMs: config.SHUTDOWN_GRACE_MS + HOOK_TIMEOUT_MS + 1_000 });
 /** The path SvelteKit's build stylesheet is served at, kept only in the form the build writes it. */
 const BUILD_STYLESHEET = /^_app\/immutable\/assets\/[\w.-]+\.css$/;
 
@@ -59,6 +59,7 @@ const valkey =
     ? undefined
     : createValkeyBuckets({
         url: config.VALKEY_URL,
+        username: config.VALKEY_USER,
         password: config.VALKEY_PASSWORD.reveal(),
         ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
         timeoutMs: config.VALKEY_TIMEOUT_MS,
@@ -205,10 +206,14 @@ async function agentCall(req: IncomingMessage, res: ServerResponse, lane: AgentL
 }
 
 let inFlight = 0;
+const edgeRequestId = createEdgeRequestId(config);
 
 function serve(req: IncomingMessage, res: ServerResponse): void {
   const started = performance.now();
-  const request: RequestNote = { reqId: randomUUID() };
+  const given = req.headers["x-request-id"];
+  const request: RequestNote = {
+    reqId: edgeRequestId(typeof given === "string" ? given : undefined, req.socket.remoteAddress) ?? randomUUID(),
+  };
   inFlight += 1;
   res.on("close", () => {
     inFlight -= 1;
@@ -267,16 +272,16 @@ server.once("error", () => {
   log.error("http.listen_failed", { kind: "listen" });
   process.exit(1);
 });
-server.listen(config.LISTEN_PORT, config.LISTEN_HOST, () => {
-  exitOnSignals(async () => {
-    log.info("http.drain", { phase: "start" });
-    for (const step of note.shutdown.draining) step();
-    const code = await drain(server, {
-      graceMs: config.SHUTDOWN_GRACE_MS,
-      inFlight: () => inFlight,
-      hooks: note.shutdown.close,
-    });
-    log.info("http.drain", { phase: code === 0 ? "done" : "timeout" });
-    return code;
-  }, process.exit);
-});
+server.listen(config.LISTEN_PORT, config.LISTEN_HOST);
+
+async function stopServing(): Promise<0 | 1> {
+  log.info("http.drain", { phase: "start" });
+  for (const step of note.shutdown.draining) step();
+  const code = await drain(server, {
+    graceMs: config.SHUTDOWN_GRACE_MS,
+    inFlight: () => inFlight,
+    hooks: note.shutdown.close,
+  });
+  log.info("http.drain", { phase: code === 0 ? "done" : "timeout" });
+  return code;
+}
