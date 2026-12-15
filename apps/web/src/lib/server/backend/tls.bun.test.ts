@@ -2,7 +2,7 @@
 // whose certificate its CA did not sign. The fixture server requires client certificates; the test certificates are
 // made with OpenSSL in a temporary folder and deleted afterwards.
 import { testPki } from "@unset-sh/server-kit/test-pki";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createBackendAccounts } from "./accounts.ts";
 
 const { pem, ca, leaf, remove } = testPki("web-tls-");
@@ -19,7 +19,7 @@ beforeAll(() => {
     hostname: "127.0.0.1",
     port: 0,
     tls: { cert: pem("backend.crt"), key: pem("backend.key"), ca: pem("client-ca.crt"), requestCert: true },
-    fetch: () => Response.json({ did: DID, expiresAt: EXPIRES, email: "confirmed" }),
+    fetch: () => Response.json({ did: DID, expiresAt: EXPIRES, email: "confirmed", legal: null }),
   });
 });
 
@@ -39,6 +39,7 @@ describe("mutual TLS with backend", () => {
       did: DID,
       expiresAt: EXPIRES,
       email: "confirmed",
+      legal: null,
     });
   });
 

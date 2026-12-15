@@ -10,6 +10,7 @@ import adapter from "@sveltejs/adapter-node";
 import { sveltekit } from "@sveltejs/kit/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
+import { configDefaults } from "vitest/config";
 import { STYLE_ATTR_HASHES } from "./src/lib/server/http/style-attr-hashes.ts";
 
 export default defineConfig({
@@ -20,7 +21,9 @@ export default defineConfig({
   // conditions and fails, so the SSR build bundles it.
   ssr: { noExternal: ["tw-animate-css"] },
   // Line coverage of src/ with --coverage; scripts/coverage-floor.ts totals coverage/lcov.info against web's floor.
+  // Tests named *.bun.test.ts need Bun's runtime APIs, so `bun run test:bun` runs them with bun test instead.
   test: {
+    exclude: [...configDefaults.exclude, "e2e/**", "**/*.bun.test.ts"],
     sequence: { shuffle: true },
     coverage: {
       provider: "v8",

@@ -3,12 +3,12 @@
 // VALKEY_PASSWORD name it.
 import { RedisClient } from "bun";
 import { randomUUID } from "node:crypto";
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, describe, expect, test } from "bun:test";
 import { createValkeyBuckets } from "./buckets.ts";
 
 const url = process.env.VALKEY_URL;
 const password = process.env.VALKEY_PASSWORD;
-if (!url || !password) throw new Error("buckets.test.ts needs a Valkey: set VALKEY_URL and VALKEY_PASSWORD");
+if (!url || !password) throw new Error("buckets.bun.test.ts needs a Valkey: set VALKEY_URL and VALKEY_PASSWORD");
 
 const open: { close(): void }[] = [];
 async function connected(options: { url?: string; username?: string; password?: string; timeoutMs?: number } = {}) {

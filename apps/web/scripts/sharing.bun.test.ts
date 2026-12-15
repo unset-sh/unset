@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 
 const folder = new URL("../static/sharing/", import.meta.url);
 

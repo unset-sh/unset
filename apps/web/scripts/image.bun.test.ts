@@ -4,7 +4,7 @@
 // left out.
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "bun:test";
 
 const ROOT = join(import.meta.dirname, "..");
 // The build context: the repository root, two levels above this app.
