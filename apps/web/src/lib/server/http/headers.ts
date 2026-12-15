@@ -1,4 +1,5 @@
-// The security headers every web response carries besides its CSP. The web process
+// The security headers every web response carries besides its CSP and HSTS (server.ts builds HSTS from config with
+// server-kit's hstsHeader). The web process
 // sets them on every response, error pages and build files included (server.ts); the CSP itself is
 // csp.ts beside this file.
 
@@ -14,5 +15,4 @@ export const SECURITY_HEADERS: HeaderSet = Object.freeze({
   "cross-origin-resource-policy": "same-origin",
   "x-frame-options": "DENY",
   "permissions-policy": PERMISSIONS,
-  "strict-transport-security": "max-age=63072000; includeSubDomains",
 });

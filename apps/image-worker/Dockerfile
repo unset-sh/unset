@@ -51,5 +51,5 @@ EXPOSE 8090
 # certificate.
 HEALTHCHECK --interval=5s --timeout=3s --start-period=5s --retries=3 \
   CMD ["bun", "-e", "fetch(`http://127.0.0.1:${process.env.PROBE_PORT ?? 8091}/health`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
-ENTRYPOINT ["bun"]
+ENTRYPOINT ["bun", "--no-env-file"]
 CMD ["src/main.ts"]
