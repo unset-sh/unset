@@ -1053,7 +1053,7 @@ networks:
   # Ozone and its database only.
   ozone:
     internal: true
-  # The API and Ozone only: the picture check's label reads.
+  # The API, the graph worker and Ozone only: the picture check's label reads.
   moderation:
     internal: true
   # Ozone's own way out, to plc.directory for reporters' DIDs.
