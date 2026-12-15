@@ -33,7 +33,8 @@ COPY packages/server-kit/package.json packages/server-kit/
 COPY packages/ui/package.json packages/ui/
 RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/chat-door
 
-# The page's build: its full tree (Vite and its plugins are dev dependencies), brand's built styles, fonts and icons, and
+# The page's build: its full tree (Vite and its plugins are dev dependencies), brand's styles built from its sources,
+# its fonts and icons, and
 # @unset-sh/ui's components, packaged to the dist/ its exports name.
 FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS page
 WORKDIR /app
@@ -42,9 +43,15 @@ COPY --from=deps /app/apps apps
 COPY --from=deps /app/packages packages
 RUN rm -rf node_modules apps/*/node_modules packages/*/node_modules \
   && bun install --frozen-lockfile --ignore-scripts --filter @unset-sh/chat
-COPY packages/brand/dist packages/brand/dist
-COPY packages/brand/fonts packages/brand/fonts
-COPY packages/brand/icons packages/brand/icons
+COPY packages/brand/src /app/packages/brand/src
+COPY packages/brand/scripts/build.mjs /app/packages/brand/scripts/
+COPY packages/brand/scripts/lib /app/packages/brand/scripts/lib
+COPY packages/brand/provenance/assets.json packages/brand/provenance/selection.md /app/packages/brand/provenance/
+COPY packages/brand/docs/decisions/0001-contract-and-guide.md packages/brand/docs/decisions/0003-design-system-carry-back.md /app/packages/brand/docs/decisions/
+COPY packages/brand/fonts /app/packages/brand/fonts
+COPY packages/brand/icons /app/packages/brand/icons
+COPY packages/brand/logo /app/packages/brand/logo
+RUN bun /app/packages/brand/scripts/build.mjs
 COPY packages/ui/src packages/ui/src
 COPY packages/ui/tsconfig.json packages/ui/
 COPY packages/picture-metadata/src packages/picture-metadata/src

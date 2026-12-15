@@ -96,6 +96,7 @@ import {
   createPasskeys,
   createSessions,
   createSessionSweep,
+  disconnectAllAgents,
   createErasureRetry,
   type MethodChanges,
   createSignUpSweep,
@@ -261,6 +262,13 @@ const bookmarkLockPool = createPool({
 const groupLockPool = createPool({
   connection,
   service: "group-lock",
+  max: 2,
+  connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
+});
+// A plugin removal takes its pluginData lock from lockPool while holding its install lock.
+const pluginInstallLockPool = createPool({
+  connection,
+  service: "plugin-install-lock",
   max: 2,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
 });
@@ -682,6 +690,7 @@ const notificationStore = createNotificationStore(pool);
 // stale (domains/identity/email.ts).
 const sessions = createSessions(auth, {
   askEmail: createEmailCheck(pdsCall),
+  disconnectAgents: (userId) => disconnectAllAgents(authDatabase, userId),
   serializeErasure: (did, work) => erasedMembers.serialize(did, work),
   log,
 });
@@ -1316,8 +1325,13 @@ const plugins =
         ...(pluginData === undefined ? {} : { data: pluginData }),
         // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
         serialize: (key, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pluginData, key, work),
+        serializeInstall: (key, work) =>
+          withAdvisoryLock({ pool: pluginInstallLockPool, log }, LockNamespace.pluginInstall, key, work, {
+            keepAlive: true,
+          }),
         // With Valkey, run tokens are shared by every API process whose broker a run's calls may reach.
         ...(queueValkey === undefined ? {} : { runs: createPluginRuns(queueValkey) }),
+        onRollbackFailed: () => log.error("plugin.install_rollback_failed"),
         core: {
           // The public name, the same any member reads; the broker has already checked the member may read it.
           readProfile: async (_member, did) => {

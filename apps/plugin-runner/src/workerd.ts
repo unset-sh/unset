@@ -78,6 +78,27 @@ const host :Workerd.Worker = (
 );
 `;
 
+/** Answers one plugin call to Core; a call over MAX_CALL or not JSON never reaches the handler. */
+export async function answerCall(
+  request: Request,
+  handler: (operation: unknown, input: unknown) => Promise<unknown>,
+  report: (line: string) => void,
+): Promise<Response> {
+  let call: { operation?: unknown; input?: unknown };
+  try {
+    call = JSON.parse(new TextDecoder().decode(await readCapped(request, MAX_CALL))) as typeof call;
+  } catch (error) {
+    if (error instanceof BodyTooLargeError) {
+      report("plugin call refused: over MAX_CALL");
+      return Response.json({ ok: false, error: "unavailable" }, { status: 413 });
+    }
+    if (!(error instanceof SyntaxError)) throw error;
+    report("plugin call refused: not JSON");
+    return Response.json({ ok: false, error: "unavailable" }, { status: 400 });
+  }
+  return Response.json(await handler(call.operation, call.input));
+}
+
 export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
   const binary = settings.binary ?? workerdBinary;
   const debug = settings.debug ?? false;
@@ -96,19 +117,7 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
       const handler = pending.get(request.headers.get("x-run") ?? "");
       if (handler === undefined || new URL(request.url).pathname !== "/call")
         return new Response(null, { status: 404 });
-      let body: Uint8Array;
-      try {
-        body = await readCapped(request, MAX_CALL);
-      } catch (error) {
-        if (!(error instanceof BodyTooLargeError)) throw error;
-        report("plugin call refused: over MAX_CALL");
-        return Response.json({ ok: false, error: "unavailable" }, { status: 413 });
-      }
-      const { operation, input } = JSON.parse(new TextDecoder().decode(body)) as {
-        operation?: unknown;
-        input?: unknown;
-      };
-      return Response.json(await handler(operation, input));
+      return answerCall(request, handler, report);
     },
   });
 

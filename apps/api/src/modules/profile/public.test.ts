@@ -90,7 +90,9 @@ describe("GET /users/:actor/profile", () => {
     const body = await response.text();
     expect(body).not.toContain("sourceUri");
     expect(body).not.toContain("/sh.unset.card/internal");
-    expect(JSON.parse(body).cards).toEqual([{ kind: "text", text: "Public", rkey: "internal" }]);
+    expect((JSON.parse(body) as { cards: unknown }).cards).toEqual([
+      { kind: "text", text: "Public", rkey: "internal" },
+    ]);
   });
 
   test("returns the markdown cards in order, as source text", async () => {

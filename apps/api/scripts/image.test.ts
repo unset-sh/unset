@@ -62,8 +62,15 @@ describe("the build context", () => {
       "!packages/rendering/tsconfig.build.json",
       "!packages/rendering/scripts/clean.ts",
       "!packages/rendering/src/",
-      "!packages/brand/dist/",
+      "!packages/brand/src/",
+      "!packages/brand/scripts/build.mjs",
+      "!packages/brand/scripts/lib/",
+      "!packages/brand/provenance/assets.json",
+      "!packages/brand/provenance/selection.md",
+      "!packages/brand/docs/decisions/0001-contract-and-guide.md",
+      "!packages/brand/docs/decisions/0003-design-system-carry-back.md",
       "!packages/brand/fonts/",
+      "!packages/brand/icons/",
       "!packages/brand/logo/",
     ]);
   });
@@ -112,7 +119,7 @@ describe("the build context", () => {
     expect(included("packages/server-kit/src/load.test.ts")).toBe(false);
   });
 
-  test("holds the generated avatar: packages/avatar, rendering's build and the brand files it reads", () => {
+  test("holds the generated avatar: packages/avatar, rendering's and brand's builds and the brand files it reads", () => {
     expect(dockerfile).toContain("COPY packages/avatar/src /app/packages/avatar/src");
     expect(included("packages/avatar/src/ascii-framed.ts")).toBe(true);
     expect(included("packages/avatar/src/ascii-framed.test.ts")).toBe(false);
@@ -121,10 +128,11 @@ describe("the build context", () => {
     expect(dockerfile).toContain("COPY --from=rendering /app/packages/rendering/dist /app/packages/rendering/dist");
     expect(included("packages/rendering/src/index.ts")).toBe(true);
     expect(included("packages/rendering/src/contract/parse.test.ts")).toBe(false);
-    for (const folder of ["dist", "fonts", "logo"]) {
+    expect(dockerfile).toContain("COPY --from=rendering /app/packages/brand/dist /app/packages/brand/dist");
+    for (const folder of ["fonts", "logo"]) {
       expect(dockerfile).toContain(`COPY packages/brand/${folder} /app/packages/brand/${folder}`);
     }
-    expect(included("packages/brand/dist/resolved.json")).toBe(true);
+    expect(ignore).not.toContain("!packages/brand/dist/");
     expect(included("packages/brand/fonts/JetBrainsMono-Variable.woff2")).toBe(true);
     expect(included("packages/brand/logo/unset-mark-onyx.svg")).toBe(true);
   });
