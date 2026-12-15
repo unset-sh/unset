@@ -36,10 +36,10 @@ test("schedule queues each due installation once an hour, across pages and repea
   const queued: PluginEvent[] = [];
   const queue: Pick<EventQueue, "publish"> = {
     async publish(event, key) {
-      if (keys.has(key)) return false;
+      if (keys.has(key)) return 0;
       keys.add(key);
       queued.push(event);
-      return true;
+      return queued.length;
     },
   };
   const now = Date.parse("2026-12-08T01:59:59.000Z");
@@ -82,10 +82,10 @@ test("an event about a member queues once for each enabled installation that hol
     installations: { list: async () => installed },
     queue: {
       publish: async (event: unknown, key: string) => {
-        if (keys.has(key)) return false;
+        if (keys.has(key)) return 0;
         keys.add(key);
         published.push(event);
-        return true;
+        return published.length;
       },
       take: async () => [],
       finish: async () => {},

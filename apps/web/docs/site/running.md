@@ -216,6 +216,9 @@ member's click so the popup is allowed) and `blocked` (the shell reloads its dat
 { did }`, `menu { open }`, `shown { shown }`, `theme { theme }` and `log_out`. The sign-in ticket never passes through
 the shell: on `sign_in` it only points the frame at web's `GET /chat/sign-in`.
 
+The frame is allowed scripts and same-origin, which is safe only because unset.cc is another origin: web refuses to
+start when `CHAT_ORIGIN` names its own `PUBLIC_ORIGIN`.
+
 ## Search and sharing
 
 The welcome page's title, description, canonical URL, sharing tags and WebSite structured data are present in its

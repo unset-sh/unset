@@ -33,6 +33,35 @@ const ALICE = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const BOB = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
 const manifest = { name: "hello", operations: [] } as unknown as Manifest;
 
+test("a run that throws is answered unavailable, and its error is logged", async () => {
+  const logged: unknown[] = [];
+  const plugins = createPlugins({
+    catalog: { list: async () => [{ package: "p", manifest, backend: "b", ui: "u" }] },
+    packages: { file: async () => "export default () => null;" },
+    store: {
+      list: async () => new Map(),
+      get: async () => ({ enabled: true, operations: [] }),
+      save: async () => {},
+      remove: async () => {},
+      granting: async () => [],
+    },
+    projection: { project: async () => {} },
+    runner: {
+      timeoutMs: 1_000,
+      run: async () => {
+        throw new TypeError("runner down");
+      },
+    },
+    authorizer: { may: async () => "allow", ready: async () => true },
+    core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
+    blockedBy: async () => false,
+    log: { logError: (error) => void logged.push(error) },
+  });
+  expect(await plugins.invoke(ALICE, "hello", null)).toEqual({ ok: false, error: "unavailable" });
+  expect(logged).toHaveLength(1);
+  expect(logged[0]).toBeInstanceOf(TypeError);
+});
+
 test(`a member past ${MAX_RUNS_PER_MEMBER} runs at once is answered unavailable, and others still run`, async () => {
   const held: (() => void)[] = [];
   const plugins = createPlugins({
