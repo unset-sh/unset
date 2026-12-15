@@ -9,5 +9,9 @@ pg ozone ozone-data ozone ozone
 files pds pds-data
 files group-host group-host-data
 files rustfs rustfs-data
+files personas-maya personas-maya-state
+files personas-kenji personas-kenji-state
+files personas-amara personas-amara-state
+files personas-jordan personas-jordan-state
 skip tap-data Tap resyncs from the PDS
 skip valkey-queue-data short-lived queue work
