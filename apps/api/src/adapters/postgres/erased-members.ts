@@ -15,11 +15,16 @@ const RUNNING = "1 minute";
 const backoff = (attempts: number) => Math.min(2 ** attempts, 24);
 
 /** Runs `work` holding the account's sign-in lock (the OAuth sign-in lock's `exclusive`). */
-export type SignInExclusive = <T>(did: Did, work: () => Promise<T>) => Promise<T>;
+export type SignInExclusive = <T>(did: Did, work: (lost: AbortSignal) => Promise<T>) => Promise<T>;
 
 export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInExclusive): ErasedMembers {
-  const exclusive = <T>(did: Did, work: () => Promise<T>) =>
-    withAdvisoryLock(lock, LockNamespace.erasure, did, work, { waitMs: 30_000, holdMs: 60_000 });
+  const exclusive = <T>(did: Did, work: () => Promise<T>, onLost?: () => void) =>
+    withAdvisoryLock(lock, LockNamespace.erasure, did, work, {
+      waitMs: 30_000,
+      holdMs: 60_000,
+      keepAlive: true,
+      ...(onLost === undefined ? {} : { onLost }),
+    });
   return {
     async begin(did, kind = "deletion") {
       await pool`
@@ -37,37 +42,44 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
       return rows.flatMap((row) => parseDid(row.did) ?? []);
     },
     retry(did, at, work) {
-      return signIns(did, () =>
-        exclusive(did, async () => {
-          const [row] = (await pool`
+      return signIns(did, (signInLost) => {
+        const erasureLost = new AbortController();
+        return exclusive(
+          did,
+          async () => {
+            const [row] = (await pool`
           SELECT since, attempts, kind FROM app.erasure_pending WHERE did = ${did} AND next_at <= ${at}`) as {
-            since: Date;
-            attempts: number;
-            kind: ErasureKind;
-          }[];
-          if (row === undefined) return "skipped";
-          const outcome = await work({ since: row.since, kind: row.kind, attempt: row.attempts + 1 }).catch(
-            () => "failed" as const,
-          );
-          if (outcome === "done")
-            await pool.begin(async (tx) => {
-              await tx`DELETE FROM app.erasure_pending WHERE did = ${did}`;
-              await tx`INSERT INTO app.erased_member (did) VALUES (${did}) ON CONFLICT (did) DO NOTHING`;
-            });
-          else if (outcome === "returned")
-            await pool.begin(async (tx) => {
-              await tx`DELETE FROM app.erasure_pending WHERE did = ${did}`;
-              await tx`DELETE FROM app.erased_member WHERE did = ${did}`;
-            });
-          else
-            await pool`
+              since: Date;
+              attempts: number;
+              kind: ErasureKind;
+            }[];
+            if (row === undefined) return "skipped";
+            const held = AbortSignal.any([signInLost, erasureLost.signal]);
+            const outcome = await work({ since: row.since, kind: row.kind, attempt: row.attempts + 1, held }).catch(
+              () => "failed" as const,
+            );
+            if (outcome === "done")
+              await pool.begin(async (tx) => {
+                await tx`DELETE FROM app.erasure_pending WHERE did = ${did}`;
+                await tx`INSERT INTO app.erased_member (did) VALUES (${did}) ON CONFLICT (did) DO NOTHING`;
+              });
+            else if (outcome === "returned")
+              await pool.begin(async (tx) => {
+                await tx`DELETE FROM app.erasure_pending WHERE did = ${did}`;
+                await tx`DELETE FROM app.erased_member WHERE did = ${did}`;
+              });
+            else
+              await pool`
             UPDATE app.erasure_pending
                SET attempts = attempts + 1, next_at = ${at}::timestamptz + ${`${backoff(row.attempts)} hours`}::interval
              WHERE did = ${did}`;
-          return outcome;
-        }),
-      );
+            return outcome;
+          },
+          () => erasureLost.abort(),
+        );
+      });
     },
+    serialize: exclusive,
     returned(did, signedUp) {
       return exclusive(did, async () => {
         await pool.begin(async (tx) => {
