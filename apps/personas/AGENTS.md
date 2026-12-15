@@ -27,5 +27,5 @@ Use `test-engineer` for its tests and `platform-engineer` for its image and Comp
 
 ## Completion checks
 
-Run `bun run check` here (types and tests). The tests drive Chromium; where Playwright's own build is missing, set
+Run `bun run check` here (types, boundaries and tests). The tests drive Chromium; where Playwright's own build is missing, set
 `CHROMIUM_PATH` to a Chromium binary. After a config change, run `bun scripts/env-tables.ts` from the root.

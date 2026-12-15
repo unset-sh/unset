@@ -189,6 +189,8 @@ export async function exportMember(
     ports.app(userId, did),
     ports.plugins(did),
     ports.spaces(did),
+    // An export without the chat server's part still goes out; main.ts logs the failure.
+    // ast-grep-ignore: no-silent-catch
     ports.chatServer(did).catch(() => undefined),
   ]);
   if (auth === null) return "no_session";
