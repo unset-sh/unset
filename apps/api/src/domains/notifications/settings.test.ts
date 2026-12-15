@@ -253,7 +253,7 @@ describe("delivery", () => {
         await held;
         return read;
       },
-      saveOver: fake.store.saveOver,
+      saveOver: fake.store.saveOver.bind(fake.store),
     };
     const delivering = settingsWith(slow, cache).choose(did, { reason: "new_follower" });
     expect((await settingsWith(fake.store, cache).edit(did, [{ source: "people", show: false }])).ok).toBe(true);
@@ -301,7 +301,7 @@ describe("saving", () => {
   test("a save over a record changed since it was read is refused", async () => {
     const fake = fakeStore({ sources: [] });
     const store: SettingsStore = {
-      load: fake.store.load,
+      load: fake.store.load.bind(fake.store),
       async saveOver(d, record, cid) {
         fake.changeElsewhere({ sources: [{ source: "people", badge: false }] });
         return fake.store.saveOver(d, record, cid);

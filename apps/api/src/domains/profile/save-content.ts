@@ -253,7 +253,7 @@ function merged(written: Record<string, unknown>, stored: Record<string, unknown
 function keptList(written: unknown, stored: unknown, owned: readonly string[]): unknown {
   if (!Array.isArray(written)) return written;
   const pool = Array.isArray(stored) ? stored.map(objectOf) : [];
-  return written.map((entry) => {
+  return written.map((entry: unknown) => {
     const object = objectOf(entry);
     if (object === undefined || identity(object) === undefined) return entry;
     const at = pool.findIndex((candidate) => candidate !== undefined && identity(candidate) === identity(object));

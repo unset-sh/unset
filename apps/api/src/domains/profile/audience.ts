@@ -18,7 +18,7 @@ export const isAudience = (visibility: Visibility): visibility is Audience => vi
 const AUDIENCES = Object.keys(AUDIENCE_SPACES) as Audience[];
 type Entry = Readonly<Record<string, unknown>>;
 
-const entriesOf = (page: unknown): readonly Entry[] => (parsedPage(page)?.cards ?? []) as readonly Entry[];
+const entriesOf = (page: unknown): readonly Entry[] => parsedPage(page)?.cards ?? [];
 const keysOf = (did: Did, entries: readonly Entry[]) =>
   new Set(
     entries.flatMap((entry) => {

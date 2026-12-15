@@ -30,9 +30,9 @@ const NO_RECORD: TxtOutcome = { kind: "no_record" };
  */
 function world() {
   const answers = {
-    plc: json(doc(A, ["at://alice.example.com"])) as HttpOutcome,
+    plc: json(doc(A, ["at://alice.example.com"])),
     txt: {} as Record<string, TxtOutcome>,
-    https: status(404) as HttpOutcome,
+    https: status(404),
   };
   const calls = { plc: 0, txt: [] as string[] };
   const network: IdentityNetwork = {
@@ -493,7 +493,7 @@ describe("verifyHandle shares in-flight checks", () => {
     const reported: unknown[] = [];
     const { verifyHandle } = w.verifier({ resolveDid, onUnexpected: (error) => reported.push(error) });
     const verdicts = await Promise.all(Array.from({ length: 5 }, () => verifyHandle(A)));
-    expect(verdicts).toEqual(Array(5).fill({ status: "unavailable" }));
+    expect(verdicts).toEqual(Array.from({ length: 5 }, () => ({ status: "unavailable" })));
     expect(reported).toEqual([boom]);
   });
 });
