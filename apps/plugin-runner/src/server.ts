@@ -85,6 +85,10 @@ export function runnerServer(isolates: WorkerdRunner, core: CoreCall, report: Re
             ws.send(JSON.stringify({ type: "outcome", outcome }));
             ws.close();
           })
+          .catch(() => {
+            ended("failed");
+            ws.close();
+          })
           .finally(() => {
             running -= 1;
             const left = (perPlugin.get(plugin) ?? 1) - 1;

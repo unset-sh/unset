@@ -8,11 +8,11 @@
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import * as NativeSelect from "@unset-sh/ui/components/ui/native-select/index.js";
-  import type { PluginSetting } from "#lib/server/accounts/index.ts";
+  import type { Setting } from "@unset-sh/plugin-contract";
 
   type Props = {
     title: string;
-    settings: readonly PluginSetting[];
+    settings: readonly Setting[];
     values: Readonly<Record<string, boolean | string>>;
     saved: boolean;
     error: string | null;

@@ -70,8 +70,8 @@ web and API, follow both guides and verify the generated contract and its consum
 
 ## Testing and runtime
 
-From `apps/web`, with root dependencies installed and `@unset-sh/ui` built
-(`bun run --filter @unset-sh/ui build`, [packages/ui](../../packages/ui/README.md)):
+From `apps/web`, with root dependencies installed and `@unset-sh/brand` and `@unset-sh/ui` built
+(`bun run --filter @unset-sh/brand build`, then `bun run --filter @unset-sh/ui build`, [packages/ui](../../packages/ui/README.md)):
 
 ```sh
 bun run check   # Svelte/types, boundaries and production build
@@ -86,7 +86,7 @@ bun run start  # Bun runs server.ts over the adapter-node build
 - `bun run e2e` (Playwright, `e2e/`) runs four projects against `deploy/environments/chatbrowser` after its `up.sh`:
   `chat`, the chat browser test; `no-js` (`e2e/no-js/`), sign-in, pictures and the safety menu with JavaScript off; and
   `iphone` (WebKit) and `pixel` (Chromium) (`e2e/phone/`), sign-in and setup, a text card, the card editor, a community
-  and the Messages box on a phone, with the editor's two known phone bugs marked `test.fail` (`--project` picks one). CI does not run them. Adding another Playwright suite needs Alex's approval.
+  and the Messages box on a phone, with the missing finger drag for text-card blocks marked `test.fail` (`--project` picks one). CI does not run them. Adding another Playwright suite needs Alex's approval.
 - `.github/workflows/real-phones.yml` opens staging's signed-out pages nightly in Chrome on an Android emulator and
   Safari on an iOS Simulator (`e2e/real-phones/`, run with `bun`, not `bun run e2e`); screenshots are its artifacts.
 - Build from the root with `docker build -f apps/web/Dockerfile .` when needed. Verify configuration, health,

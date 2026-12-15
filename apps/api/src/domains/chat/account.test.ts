@@ -325,7 +325,7 @@ describe("createChatBlocks", () => {
     const calls: string[] = [];
     const server = {
       ignore: async (me: Localpart, others: readonly Localpart[], on: boolean) => (
-        calls.push(`${me} ${others} ${on}`),
+        calls.push(`${me} ${others.join(",")} ${on}`),
         true
       ),
     };
@@ -355,7 +355,7 @@ describe("createChatBlocks", () => {
     expect(await blocks.sync(DID, [OTHER, GONE, "did:plc:cccccccccccccccccccccccc"])).toBe(true);
     expect(calls).toEqual([`${"a".repeat(24)} ${"b".repeat(24)} true`]);
     expect(await blocks.sync(DID, [GONE])).toBe(true);
-    expect(await blocks.sync(OTHER as Did, [])).toBe(true);
+    expect(await blocks.sync(OTHER, [])).toBe(true);
     expect(await blocks.sync("did:plc:cccccccccccccccccccccccc" as Did, [OTHER])).toBe(true);
     expect(calls).toHaveLength(1);
   });

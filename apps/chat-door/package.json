@@ -13,7 +13,7 @@
     "seal:rewrap": "bun src/rewrap.ts",
     "typecheck": "tsc -p tsconfig.json",
     "boundaries": "bun --bun depcruise --config .dependency-cruiser.cjs src test",
-    "test": "bun test --coverage --coverage-reporter=text --coverage-reporter=lcov src test",
+    "test": "bun test --randomize --coverage --coverage-reporter=text --coverage-reporter=lcov src test",
     "check": "bun run typecheck && bun run boundaries && bun run test"
   },
   "dependencies": {
@@ -24,9 +24,9 @@
     "elysia": "catalog:"
   },
   "devDependencies": {
-    "@swc/core": "1.16.18",
+    "@swc/core": "catalog:",
     "@types/bun": "catalog:",
     "dependency-cruiser": "catalog:",
-    "typescript": "7.0.2"
+    "typescript": "catalog:ts7"
   }
 }

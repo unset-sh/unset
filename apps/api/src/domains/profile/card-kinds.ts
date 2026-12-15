@@ -1,20 +1,17 @@
 // What a reader is given for one sh.unset.card: kind, surface and body, from a record the lexicon already validated.
 // The kind is this app's name for the content's $type. A link whose scheme is not http or https is dropped, and a card
 // with nothing to show is hidden, as sh.unset.card says.
+import { SURFACES, type Surface } from "@unset-sh/card-grid";
 import { sh } from "@unset-sh/lexicons";
 import { type ImageUse, imageUses, parseDocument } from "../image/document.ts";
 
 /** The string literals of a lexicon string type, without its open `UnknownString` member. */
 export type KnownValues<T> = T extends string ? (string extends T ? never : T) : never;
 
-/**
- * The surfaces sh.unset.card `surface` knows, checked against the generated knownValues type. Absent or unknown is
- * drawn filled.
- */
-export const SURFACES = ["filled", "outlined", "plain"] as const satisfies readonly KnownValues<
-  sh.unset.card.Main["surface"]
->[];
-export type Surface = (typeof SURFACES)[number];
+export { SURFACES, type Surface };
+
+/** The board's surfaces, checked against sh.unset.card `surface`'s knownValues; absent or unknown is drawn filled. */
+SURFACES satisfies readonly KnownValues<sh.unset.card.Main["surface"]>[];
 /** Pictures and code have no filled surface: readers draw filled as outlined (sh.unset.card `surface`). */
 export const FRAMED_SURFACES = ["outlined", "plain"] as const satisfies readonly Surface[];
 export type FramedSurface = (typeof FRAMED_SURFACES)[number];

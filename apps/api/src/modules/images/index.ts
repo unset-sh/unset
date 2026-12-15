@@ -130,7 +130,7 @@ export function imageRoutes({
           const group = parseDid(params.actor);
           if (communityImages === undefined || group === null) return status(404, problem(404, "not_found"));
           const viewer = await sessions.current(request.headers);
-          result = await communityImages(group, params.rkey, params.cid, viewer?.did as Did | undefined);
+          result = await communityImages(group, params.rkey, params.cid, viewer?.did);
         } else result = await libraryImages.read(params.actor, params.rkey, params.cid);
         // Not in the repo: a picture in the owner's personal space, private wherever it is not embedded. It is shown
         // to the owner, and to a signed-in viewer only through a card of the owner's that viewer is shown and that
@@ -138,7 +138,7 @@ export function imageRoutes({
         if (owner === "known" && !result.ok && result.reason === "not_found") {
           const viewer = await sessions.current(request.headers);
           const owner = parseDid(params.actor);
-          if (viewer !== null && owner !== null && (await embedSeen(viewer.did as Did, owner, params.rkey, params.cid)))
+          if (viewer !== null && owner !== null && (await embedSeen(viewer.did, owner, params.rkey, params.cid)))
             result = await privateImages.read(owner, params.rkey, params.cid);
         }
         if (result.ok) {

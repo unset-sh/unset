@@ -7,7 +7,6 @@ import { checkPage } from "./checks.ts";
 import { jpegWithMetadata, METADATA_MARK } from "./picture.ts";
 
 const WEB = "https://local.unset.sh";
-const REPORT_UNAVAILABLE = "Your report could not be sent right now. Try again.";
 const env = (key: string) => process.env[key] ?? "";
 
 type Member = { readonly handle: string; readonly password: string; context?: BrowserContext; page?: Page };
@@ -132,9 +131,9 @@ test("3. A picture added with the plain form is warned about and kept without it
   await chooser.locator("xpath=ancestor::form").locator("button[type=submit], input[type=submit]").first().click();
   await expect(page.getByRole("status").filter({ hasText: "Added to your pictures" })).toBeVisible();
 
-  const src = await page.locator("main img[src^='/images/']").first().getAttribute("src");
+  const src = await page.locator("main li img[src*='images/']").first().getAttribute("src");
   expect(src).not.toBeNull();
-  const kept = await page.goto(`${WEB}${src}`);
+  const kept = await page.goto(new URL(src ?? "", page.url()).href);
   expect(kept?.status()).toBe(200);
   const bytes = (await kept?.body()) ?? Buffer.alloc(0);
   expect(bytes.includes(METADATA_MARK)).toBe(false);
@@ -178,10 +177,5 @@ test("4. Mute, block and report through the native menu and plain forms", async 
   await expect(report.getByLabel("Spam"), "the browser asks for a reason before posting").toHaveAttribute("required");
   await report.getByLabel("Spam").check();
   await report.getByRole("button", { name: "Send report" }).click();
-  // shortcut: the chatbrowser stack runs no Ozone (MODERATION_SERVICE_DID unset), so the API refuses every report and
-  // the page says so; that still proves the plain form posted and its answer came back. Add Ozone to the stack to see
-  // a report arrive.
-  await expect(
-    page.getByRole("status").filter({ hasText: "Your report was sent" }).or(page.getByText(REPORT_UNAVAILABLE)),
-  ).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Your report was sent" })).toBeVisible();
 });

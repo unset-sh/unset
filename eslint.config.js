@@ -39,6 +39,7 @@ export default defineConfig(
       "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/no-non-null-assertion": "error",
       "no-console": "error",
+      "@typescript-eslint/prefer-promise-reject-errors": ["error", { allowThrowingUnknown: true }],
       "@typescript-eslint/no-floating-promises": [
         "error",
         {
@@ -61,6 +62,10 @@ export default defineConfig(
     },
   },
   {
+    files: ["**/*.test.ts", "**/test/**/*.ts", "**/e2e/**/*.ts"],
+    rules: { "@typescript-eslint/require-await": "off", "@typescript-eslint/await-thenable": "off" },
+  },
+  {
     files: ["**/*.svelte", "**/*.svelte.ts", "**/*.svelte.js"],
     languageOptions: { parserOptions: { projectService: true, parser: ts.parser } },
     // Svelte 5 declares props with `let { data } = $props()`; Biome's Svelte override turned useConst off too.
@@ -71,6 +76,7 @@ export default defineConfig(
     // here (2026-11-25), mostly require-await and no-floating-promises in tests; each folder turns them on in its
     // own pull request with its fixes. Everything Biome enforced is enforced above.
     files: ["apps/api/**", "apps/web/**"],
+    ignores: ["apps/api/src/domains/**", "apps/api/src/modules/**"],
     extends: [ts.configs.disableTypeChecked],
   },
   {
@@ -166,8 +172,8 @@ export default defineConfig(
       "apps/api/internal/**",
       // Better Auth's Drizzle schema, written by `auth generate` and checked by `auth check schema`.
       "apps/api/src/adapters/auth/schema.ts",
-      "packages/lex/src/generated/**",
-      "packages/lex/types/**",
+      "packages/lexicons/src/generated/**",
+      "packages/lexicons/types/**",
       // shadcn-svelte files copied from brand, pinned by hash in packages/ui/src/lib/components/ui/source.json.
       "packages/ui/src/lib/components/ui/**/*.svelte",
       "packages/ui/src/lib/components/ui/**/index.ts",

@@ -92,10 +92,13 @@ import {
   createAuthDatabase,
   createCodeAttempts,
   createConfirmations,
+  createDeletionRequests,
   createPasskeys,
   createSessions,
   createSessionSweep,
+  disconnectAllAgents,
   createErasureRetry,
+  type MethodChanges,
   createSignUpSweep,
   createUserErasure,
   telemetryVariablesSet,
@@ -259,6 +262,13 @@ const bookmarkLockPool = createPool({
 const groupLockPool = createPool({
   connection,
   service: "group-lock",
+  max: 2,
+  connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
+});
+// A plugin removal takes its pluginData lock from lockPool while holding its install lock.
+const pluginInstallLockPool = createPool({
+  connection,
+  service: "plugin-install-lock",
   max: 2,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
 });
@@ -680,10 +690,13 @@ const notificationStore = createNotificationStore(pool);
 // stale (domains/identity/email.ts).
 const sessions = createSessions(auth, {
   askEmail: createEmailCheck(pdsCall),
+  disconnectAgents: (userId) => disconnectAllAgents(authDatabase, userId),
   serializeErasure: (did, work) => erasedMembers.serialize(did, work),
   log,
 });
-const passkeys = createPasskeys(auth);
+const methodChanges: MethodChanges = (userId, work) =>
+  withAdvisoryLock({ pool: lockPool, log }, LockNamespace.confirmationMethods, userId, work);
+const passkeys = createPasskeys(auth, methodChanges);
 // Confirmation codes by email, when a mail server is configured; the URL is checked here, so a bad one refuses boot.
 const mailServer =
   config.MAIL_SMTP_URL === undefined
@@ -698,7 +711,17 @@ const sendMail =
         from: config.MAIL_FROM,
         timeoutMs: 5_000,
       });
-const confirmations = createConfirmations(auth, sendMail, createCodeAttempts(authDatabase));
+const confirmations = createConfirmations(auth, sendMail, createCodeAttempts(authDatabase), methodChanges);
+const deletionRequests = createDeletionRequests(auth, {
+  announce: async (userId, sessionId) => {
+    const sent = await notify(
+      { insert: (notification) => notificationStore.insert(userId, notification, undefined) },
+      { reason: "account_deletion_requested", requesterSessionId: sessionId },
+    );
+    if (!sent.ok) throw new Error("notification.account_deletion_requested_refused");
+  },
+  sendMail,
+});
 const accounts = createAccounts(auth, log);
 const notifications = createNotifications(notificationStore, (headers) => sessions.viewer(headers));
 // SearXNG is one origin inside the stack; its answer is capped at 5 s and 1 MiB, JSON only.
@@ -1302,8 +1325,13 @@ const plugins =
         ...(pluginData === undefined ? {} : { data: pluginData }),
         // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
         serialize: (key, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pluginData, key, work),
+        serializeInstall: (key, work) =>
+          withAdvisoryLock({ pool: pluginInstallLockPool, log }, LockNamespace.pluginInstall, key, work, {
+            keepAlive: true,
+          }),
         // With Valkey, run tokens are shared by every API process whose broker a run's calls may reach.
         ...(queueValkey === undefined ? {} : { runs: createPluginRuns(queueValkey) }),
+        onRollbackFailed: () => log.error("plugin.install_rollback_failed"),
         core: {
           // The public name, the same any member reads; the broker has already checked the member may read it.
           readProfile: async (_member, did) => {
@@ -1473,6 +1501,7 @@ serve(
     confirmations,
     accounts,
     clearRecords: createMemberRecordsCleanup(pdsCall),
+    deletionRequests,
     exportOf: (did, headers) =>
       exportMember(
         {

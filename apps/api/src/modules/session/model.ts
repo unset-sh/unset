@@ -176,6 +176,12 @@ export const DevicesRefused = {
   403: Problem(403, ["untrusted_origin", "forbidden", "sign_in_again"]),
   503: Problem(503, ["authorization_unavailable"]),
 } as const;
+/** Ending every other session: the device refusals, and no confirmation in the last five minutes. */
+export const OthersRefused = {
+  401: DevicesRefused[401],
+  403: Problem(403, ["untrusted_origin", "forbidden", "sign_in_again", "passkey_required"]),
+  503: DevicesRefused[503],
+} as const;
 /** This browser's own session: sign out instead. */
 export const CurrentSession = Problem(409, ["current_session"]);
 export const SessionNotFound = Problem(404, ["not_found"]);

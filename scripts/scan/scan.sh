@@ -33,6 +33,7 @@ step trivy fs --quiet --skip-version-check --skip-check-update --scanners miscon
 step semgrep scan --config "$HERE/semgrep" --error --metrics=off --quiet
 
 step ast-grep scan -c "$HERE/sgconfig.yml"
+step ast-grep test -c "$HERE/sgconfig.yml" --skip-snapshot-tests
 
 if [ -n "$failed" ]; then
   echo "findings or errors from:$failed" >&2
