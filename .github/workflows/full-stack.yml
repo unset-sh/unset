@@ -48,6 +48,7 @@ jobs:
         working-directory: apps/web
         run: bun run e2e
       - name: Real-PDS checks (space copy, spaces)
+        if: ${{ !cancelled() }}
         working-directory: deploy/environments/chatbrowser
         run: |
           UNSET_COMMIT="$(git rev-parse HEAD)" docker compose run --rm -T --entrypoint bun \
