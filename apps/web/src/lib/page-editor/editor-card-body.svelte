@@ -7,16 +7,16 @@
   import * as Empty from "@unset-sh/ui/components/ui/empty/index.js";
   import type { WordsActions } from "#lib/components/markdown-body/index.ts";
   import { TextCard } from "#lib/components/text-card/index.ts";
-  import ArticleBody from "../cards/article-body.svelte";
-  import EmbedBody from "../cards/embed-body.svelte";
-  import ContactBody from "../cards/contact-body.svelte";
+  import ArticleBody from "../components/cards/article-body.svelte";
+  import EmbedBody from "../components/cards/embed-body.svelte";
+  import ContactBody from "../components/cards/contact-body.svelte";
   import type { ItemEditor } from "#lib/components/cards/item-editor.ts";
-  import LinksBody from "../cards/links-body.svelte";
-  import PicturesBody from "../cards/pictures-body.svelte";
-  import ProfileCard from "../cards/profile-card.svelte";
-  import ProjectsBody from "../cards/projects-body.svelte";
+  import LinksBody from "../components/cards/links-body.svelte";
+  import PicturesBody from "../components/cards/pictures-body.svelte";
+  import ProfileCard from "../components/cards/profile-card.svelte";
+  import ProjectsBody from "../components/cards/projects-body.svelte";
   import { cardName } from "#lib/components/cards/registry.ts";
-  import SkillsBody from "../cards/skills-body.svelte";
+  import SkillsBody from "../components/cards/skills-body.svelte";
 
   let {
     card,

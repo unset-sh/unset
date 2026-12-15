@@ -17,7 +17,7 @@
   import IconButton from "#lib/components/icon-button.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
-  import PictureViewer from "#lib/components/image-library/picture-viewer.svelte";
+  import PictureViewer from "#lib/image-library/picture-viewer.svelte";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();

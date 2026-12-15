@@ -59,7 +59,7 @@ describe("saveContent", () => {
   });
 
   test("an email that is not one plain address is refused, the way web's reader refuses a mailto link", () => {
-    // The cases of web's mailtoHref tests (apps/web/src/lib/components/profile/cards/bodies.test.ts), and an empty one.
+    // The cases of web's mailtoHref tests (apps/web/src/lib/components/cards/bodies.test.ts), and an empty one.
     for (const address of [
       "ada@example.com?subject=hi",
       "ada@example.com,eve@example.com",

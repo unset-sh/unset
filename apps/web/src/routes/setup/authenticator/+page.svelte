@@ -2,7 +2,7 @@
   // Setup › Confirmations › Authenticator: the page asks for a setup key as it opens (a POST, so a reload or a link
   // preview never makes one), shows it with the backup codes, and takes the app's first code. With no script, a
   // button asks for the key instead.
-  import SetupPage from "#lib/components/setup/setup-page.svelte";
+  import SetupPage from "#lib/setup/setup-page.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";

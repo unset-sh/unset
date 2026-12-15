@@ -9,7 +9,7 @@
   import type { Crop } from "#lib/card-board/cards.ts";
   import type { Aspect } from "#lib/image-library/crop.ts";
   import { altError, PICTURES_LIMITS } from "#lib/card-board/content.ts";
-  import CropField from "../image-library/crop-field.svelte";
+  import CropField from "../../image-library/crop-field.svelte";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import * as Popover from "@unset-sh/ui/components/ui/popover/index.js";
   import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";

@@ -1,11 +1,11 @@
 <script lang="ts">
-  import OfficialBadge from "#lib/components/profile/official-badge.svelte";
-  import NewMemberTag from "#lib/components/profile/new-member-tag.svelte";
+  import OfficialBadge from "#lib/profile/official-badge.svelte";
+  import NewMemberTag from "#lib/profile/new-member-tag.svelte";
   import type { Snippet } from "svelte";
   import IconButton from "#lib/components/icon-button.svelte";
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
-  import ShareButton from "#lib/components/profile/share-button.svelte";
+  import ShareButton from "#lib/profile/share-button.svelte";
   import AvatarPicker from "#lib/components/avatar/avatar-picker.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";

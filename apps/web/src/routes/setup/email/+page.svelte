@@ -3,7 +3,7 @@
   // mail; the member's sign-in server (whichever holds their AT Protocol account) confirms it.
   // The link opens the account page an AT Protocol sign-in server serves (@atproto/oauth-provider's /account), seen on
   // the local PDS; a server without one still answers at its origin.
-  import SetupPage from "#lib/components/setup/setup-page.svelte";
+  import SetupPage from "#lib/setup/setup-page.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { resolve } from "$app/paths";

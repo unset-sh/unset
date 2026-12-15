@@ -1,6 +1,6 @@
 <!--
   The unset.sh wordmark as a link home, for the pages outside the app shell (sign-in, legal), drawn like the shell's
-  top bar (components/shell/top-bar.svelte) so every page names the site the same way.
+  top bar (shell/top-bar.svelte) so every page names the site the same way.
 -->
 <script lang="ts">
   import { resolve } from "$app/paths";
