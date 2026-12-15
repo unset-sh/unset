@@ -12,7 +12,9 @@ import { Button } from "@unset-sh/ui/components/ui/button/index.js";
 import { cn } from "@unset-sh/ui/utils.js";
 ```
 
-Each app's `app.css` names `packages/ui/src` with `@source`, because Tailwind does not scan a workspace package.
+Each app's `app.css` starts with `@import "@unset-sh/ui/theme.css";`: Tailwind, `tw-animate-css` and brand's stylesheets
+in brand's README order (`src/styles/theme.css`). It then names `packages/ui/src` with `@source`, because Tailwind does
+not scan a workspace package.
 
 ## Build
 
@@ -44,17 +46,6 @@ than the pinned commit. Until then, to bring a gallery component here:
 2. Add each file to `source.json` with its gallery path and the sha256 of the gallery bytes.
 3. Run `bun test packages/ui` from the repository root. It fails on an unrecorded file or a changed byte.
 
-`components.json`'s `tailwind.css` names web's `src/app.css` on purpose: shadcn-svelte defines that field as the CSS
-file that imports Tailwind ([components.json](https://shadcn-svelte.com/docs/components-json)), and brand's
-`shadcn.css` imports none.
-
-Never edit a copied file here; change it in brand and copy the new pinned version.
-
-## Check
-
-```sh
-bun run check            # svelte-check of src/
-bun test packages/ui     # from the repository root: the pinned hashes and the icon
-```
-
-Then run web's and chat's checks.
+`components.json`'s `tailwind.css` names `src/styles/theme.css`, the CSS file that imports Tailwind, as shadcn-svelte
+defines that field ([components.json](https://shadcn-svelte.com/docs/components-json)), so the CLI writes into this
+package.

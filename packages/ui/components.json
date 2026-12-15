@@ -2,7 +2,7 @@
   "$schema": "https://shadcn-svelte.com/schema.json",
   "style": "vega",
   "tailwind": {
-    "css": "../../apps/web/src/app.css",
+    "css": "src/styles/theme.css",
     "baseColor": "neutral"
   },
   "aliases": {
