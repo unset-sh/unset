@@ -48,6 +48,19 @@ export const stepUpKey = (sessionId: string) => `passkey-step-up:${sessionId}`;
  */
 export const confirmedBy = (userId: string, method: "passkey" | "code"): string =>
   method === "passkey" ? `${userId} passkey` : userId;
+
+type VerificationRow = { identifier: string; value: string; expiresAt: Date };
+
+/**
+ * Writes a verification row, throwing when Better Auth answers null: a database hook refused it and nothing was kept,
+ * so the step that needed the row must not go on as if it were.
+ */
+export async function keepVerification(
+  adapter: { createVerificationValue: (row: VerificationRow) => unknown },
+  row: VerificationRow,
+): Promise<void> {
+  if ((await adapter.createVerificationValue(row)) === null) throw new Error("auth: the verification row was not kept");
+}
 /** The email code sent to this session, hashed, with its failed tries (confirmations.ts). */
 export const emailCodeKey = (sessionId: string) => `email-code:${sessionId}`;
 /**
@@ -239,7 +252,7 @@ export function createAuth(options: AuthOptions) {
         rpID: new URL(options.webOrigin).hostname,
         origin: options.webOrigin,
         authenticatorSelection: { residentKey: "required", userVerification: "required" },
-        registration: { extensions: registrationExtensions },
+        registration: { extensions: registrationExtensions, supportedAlgorithmIDs: PASSKEY_ALGORITHMS },
         authentication: {
           // Runs once the assertion verified, before the plugin would sign in. The credential must be the caller's
           // own (the plugin checks only that it exists); then the assertion is kept against the caller's session.
@@ -254,7 +267,7 @@ export function createAuth(options: AuthOptions) {
             if (used?.userId !== current.user.id) {
               throw new APIError("FORBIDDEN", { message: "Not the caller's passkey", code: "PASSKEY_NOT_OWNED" });
             }
-            await ctx.context.internalAdapter.createVerificationValue({
+            await keepVerification(ctx.context.internalAdapter, {
               identifier: stepUpKey(current.session.id),
               value: confirmedBy(current.user.id, "passkey"),
               expiresAt: new Date(Date.now() + STEP_UP_S * 1000),
@@ -271,5 +284,8 @@ export function createAuth(options: AuthOptions) {
  * The simplewebauthn input type has no `prf`, so naming it here passes the type without a cast.
  */
 const registrationExtensions = { credProps: true, prf: {} };
+
+/** Ed25519, ES256 and RS256, in that order: SimpleWebAuthn 13's default, pinned so a library update cannot change it. */
+export const PASSKEY_ALGORITHMS = [-8, -7, -257];
 
 export type Auth = ReturnType<typeof createAuth>;

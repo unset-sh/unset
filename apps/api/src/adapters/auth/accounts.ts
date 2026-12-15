@@ -8,7 +8,7 @@ import { APIError } from "better-auth/api";
 import { ErasureIncomplete } from "../../domains/account/erasure.ts";
 import type { AccountsPort } from "../../modules/account/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
-import type { Auth } from "./better-auth.ts";
+import { type Auth, keepVerification } from "./better-auth.ts";
 
 /** Long enough for the one call it is minted for; the erasure runs after the token is used up. */
 const DELETE_TOKEN_S = 60;
@@ -19,9 +19,7 @@ export function createAccounts(auth: Auth, log: Logger): AccountsPort {
       const found = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
       if (found === null) return "no_session";
       const token = randomBytes(32).toString("base64url");
-      await (
-        await auth.$context
-      ).internalAdapter.createVerificationValue({
+      await keepVerification((await auth.$context).internalAdapter, {
         identifier: `delete-account-${token}`,
         value: found.user.id,
         expiresAt: new Date(Date.now() + DELETE_TOKEN_S * 1000),
