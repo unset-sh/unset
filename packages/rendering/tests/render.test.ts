@@ -32,10 +32,11 @@ async function refused(input: unknown, options?: unknown): Promise<string> {
 const reached: string[] = [];
 const output = globalThis.console;
 const printing = ["warn", "error", "log", "info", "debug"] as const;
-const original = { fetch: globalThis.fetch, print: printing.map((method) => output[method]) };
+const original = { fetch: globalThis.fetch, print: printing.map((method) => output[method].bind(output)) };
 before(() => {
   globalThis.fetch = (...request) => {
-    reached.push(`fetch ${String(request[0])}`);
+    const [target] = request;
+    reached.push(`fetch ${target instanceof Request ? target.url : String(target)}`);
     return Promise.reject(new Error("the toolkit must not fetch"));
   };
   for (const method of printing) {

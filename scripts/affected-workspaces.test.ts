@@ -135,7 +135,7 @@ describe("this repository", () => {
       ["chat-envelope", []],
       ["db", []],
       ["image-worker", ["@unset-sh/picture-metadata", "@unset-sh/server-kit"]],
-      ["indexer", ["@unset-sh/server-kit"]],
+      ["indexer", ["@unset-sh/lexicons", "@unset-sh/server-kit"]],
       ["lex", []],
       ["personas", ["@unset-sh/server-kit"]],
       ["picture-metadata", []],
@@ -206,6 +206,7 @@ describe("this repository", () => {
     expect(sorted(affectedIds(["packages/lex/src/index.ts"], workspaces))).toEqual([
       "api",
       "authz",
+      "indexer",
       "lex",
       "plugin-contract",
       "plugin-hello",
@@ -216,6 +217,7 @@ describe("this repository", () => {
     expect(sorted(affectedIds(["lexicons/sh/unset/card.json"], workspaces))).toEqual([
       "api",
       "authz",
+      "indexer",
       "lex",
       "plugin-contract",
       "plugin-hello",
@@ -237,6 +239,7 @@ describe("this repository", () => {
     expect(sorted(affectedIds(["packages/rendering/src/render.ts", "packages/lex/src/index.ts"], workspaces))).toEqual([
       "api",
       "authz",
+      "indexer",
       "lex",
       "plugin-contract",
       "plugin-hello",
@@ -310,11 +313,15 @@ function matrix(stdout: string): MatrixRow[] {
 
 const ids = (stdout: string): string[] => matrix(stdout).map((row) => row.id);
 
+/** Row ids for these workspaces: chat's Synapse job follows chat's own row. */
+const rowIds = (workspaces: Iterable<string>): string[] =>
+  [...workspaces].sort().flatMap((id) => (id === "chat" ? ["chat", "chat-synapse"] : [id]));
+
 describe("script output", () => {
   test("a brand change runs brand and its readers", async () => {
     const result = await run([], "packages/brand/src/contract.json\n");
     expect(result.code).toBe(0);
-    expect(ids(result.stdout)).toEqual(["api", "brand", "chat", "rendering", "ui", "web"]);
+    expect(ids(result.stdout)).toEqual(["api", "brand", "chat", "chat-synapse", "rendering", "ui", "web"]);
     expect(result.stdout).toContain("\nany=true\n");
   });
 
@@ -331,7 +338,7 @@ describe("script output", () => {
   test("a seal change runs seal and the workspaces that depend on it, and nothing else", async () => {
     const result = await run([], "packages/seal/src/index.ts\n");
     const workspaces = loadWorkspaces(repo);
-    expect(ids(result.stdout)).toEqual([...affectedIds(["packages/seal/src/index.ts"], workspaces)].sort());
+    expect(ids(result.stdout)).toEqual(rowIds(affectedIds(["packages/seal/src/index.ts"], workspaces)));
     expect(ids(result.stdout)).toContain("seal");
     expect(ids(result.stdout)).not.toContain("brand");
   });
@@ -342,9 +349,7 @@ describe("script output", () => {
   });
 
   test("a bun.lock change, the CI entries, the shared job scripts and --all run every workspace", async () => {
-    const every = loadWorkspaces(repo)
-      .map((workspace) => workspace.id)
-      .sort();
+    const every = rowIds(loadWorkspaces(repo).map((workspace) => workspace.id));
     expect(ids((await run([], "bun.lock\n")).stdout)).toEqual(every);
     expect(ids((await run([], ".github/ci-workspaces.json\n")).stdout)).toEqual(every);
     expect(ids((await run([], "scripts/coverage-floor.ts\n")).stdout)).toEqual(every);
@@ -428,6 +433,23 @@ function jobBlock(yml: string, id: string): string {
   return next < 0 ? rest : rest.slice(0, next + 1);
 }
 
+describe("agents.yml", () => {
+  test("runs the agent checks apart from ci.yml, only when agent files change, and never in the merge queue", () => {
+    const text = readFileSync(join(repo, ".github/workflows/agents.yml"), "utf8");
+    const workflow = Bun.YAML.parse(text) as {
+      on: Record<string, { paths: string[] }>;
+      permissions: object;
+      jobs: Record<string, { name: string; with: { command: string } }>;
+    };
+    expect(Object.keys(workflow.on).sort()).toEqual(["pull_request", "push"]);
+    expect(workflow.on.push?.paths).toEqual(workflow.on.pull_request?.paths);
+    expect(workflow.on.pull_request?.paths).toContain("scripts/agents/**");
+    expect(workflow.permissions).toEqual({});
+    expect(workflow.jobs.agents?.name).toBe("agents (advisory, not a required check)");
+    expect(workflow.jobs.agents?.with.command).toBe("bun run check:agents");
+  });
+});
+
 describe("ci.yml", () => {
   const yml = readFileSync(join(repo, ".github/workflows/ci.yml"), "utf8");
 
@@ -439,9 +461,10 @@ describe("ci.yml", () => {
     expect(jobBlock(yml, "ci")).toContain("bun scripts/affected-workspaces.ts --gate");
     expect(jobBlock(yml, "root")).toContain("bun fmt --check");
     expect(jobBlock(yml, "root")).toContain("bun scripts/audit-advisories.ts");
-    expect(jobBlock(yml, "root")).toContain("sync.mjs --check");
-    expect(jobBlock(yml, "root")).toContain("bun scripts/verify-agent-assets.ts");
-    expect(jobBlock(yml, "root")).toContain("export-clients.py --check");
+    for (const agentStep of ["sync.mjs --check", "verify-agent-assets.ts", "export-clients.py --check"]) {
+      expect(jobBlock(yml, "root")).not.toContain(agentStep);
+    }
+    expect(yml).not.toContain("check:agents");
     expect(jobBlock(yml, "scan")).toContain("sh scripts/scan/scan.sh");
     const workspaces = jobBlock(yml, "workspaces");
     expect(workspaces).toContain("if: needs.changes.outputs.any == 'true'");

@@ -1,7 +1,7 @@
-// GET and POST /settings/security: passkeys, chat passkeys on unset.cc, signed-in browsers and connected apps. Backend does every
-// check; this page carries WebAuthn's JSON. A second passkey, a rename or a removal first asks for a confirmation
-// (`passkey_required`, a passkey alone for a rename); the first passkey needs a recent sign-in (`sign_in_again`). This
-// browser signs out at /logout so the AT Protocol grant ends with the account's last session.
+// GET and POST /settings/security: passkeys, chat passkeys on unset.cc, signed-in browsers and connected apps. Backend
+// does every check; this page carries WebAuthn's JSON. A second passkey, a rename or a removal first asks for a
+// confirmation (`passkey_required`, a passkey alone for a rename); the first passkey needs a recent sign-in
+// (`sign_in_again`). This browser signs out at /logout so the AT Protocol grant ends with the account's last session.
 import { type Cookies, fail } from "@sveltejs/kit";
 import { messageOf } from "#lib/errors/index.ts";
 import {

@@ -29,7 +29,7 @@ export const AgentList = closed({
       scopes: t.Array(t.UnionEnum(CONSENT_SCOPES), {
         maxItems: CONSENT_SCOPES.length,
       }),
-      connectedAt: t.String({ format: "date-time" }),
+      connectedAt: t.Optional(t.String({ format: "date-time" })),
       lastUsedAt: t.Optional(t.String({ format: "date-time" })),
     }),
   ),

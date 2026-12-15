@@ -12,10 +12,13 @@ export function createGroupGrantRevocation(options: {
   readonly grants: GroupGrantStores<SavedSession>;
   readonly clientFor: (store: SavedStore<SavedSession>) => Pick<OAuthClient, "revoke">;
 }) {
-  return async (member: Did): Promise<void> => {
+  return async (member: Did, deadline: AbortSignal): Promise<void> => {
     const groups = await options.grants.groupsOf(member);
     if (groups.length === 0) return;
     const client = options.clientFor(options.grants.forMember(member));
-    for (const group of groups) await client.revoke(group);
+    for (const group of groups) {
+      deadline.throwIfAborted();
+      await client.revoke(group);
+    }
   };
 }

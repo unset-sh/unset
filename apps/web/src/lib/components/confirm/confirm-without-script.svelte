@@ -1,7 +1,8 @@
 <!--
   "Confirm it's you" as plain forms, for a browser without script: codes posted to the page's confirmCodeSend and
   codeCheck actions (lib/server/passkey-check.ts). A passkey needs script, so it is only named. `answer` is the page's
-  `form` after one of those actions or the one that asked (`stepUp`).
+  `form` after one of those actions or the one that asked (`stepUp`). `query` rides along on both posts, so a page that
+  asked through its address still asks after them.
 -->
 <script lang="ts">
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -14,12 +15,15 @@
     methods,
     answer,
     then,
+    query = "",
   }: {
     methods: ConfirmMethods | null;
     answer: { sent?: boolean; checked?: boolean; error?: string } | null;
     /** What the member does once confirmed, as the page says it. */
     then: string;
+    query?: string;
   } = $props();
+  const kept = $derived(query === "" ? "" : `&${query}`);
 
   const LABELS: Record<CodeMethod, string> = {
     authenticator: "Code from your authenticator app",
@@ -54,12 +58,12 @@
       </p>
     {/if}
     {#if methods?.email}
-      <form method="POST" action="?/confirmCodeSend">
+      <form method="POST" action="?/confirmCodeSend{kept}">
         <Button type="submit" variant="outline">Email me a code</Button>
       </form>
     {/if}
     {#each ways as method (method)}
-      <form method="POST" action="?/codeCheck" class="flex flex-col gap-2 sm:flex-row sm:items-end">
+      <form method="POST" action="?/codeCheck{kept}" class="flex flex-col gap-2 sm:flex-row sm:items-end">
         <input type="hidden" name="method" value={method} />
         <Field.Field class="grow">
           <Field.Label for="confirm-plain-{method}">{LABELS[method]}</Field.Label>

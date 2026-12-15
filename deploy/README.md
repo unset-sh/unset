@@ -90,6 +90,19 @@ image, including with `--shell=bun`.
 The check fails if its required environment is unavailable. It does not provision that environment or skip its
 assertions. Record its result separately from the root checks.
 
+## Production gate
+
+Every production deploy starts with
+[`require-full-stack-green.sh`](../.github/scripts/require-full-stack-green.sh) on the commit being deployed:
+
+```sh
+.github/scripts/require-full-stack-green.sh "$(git rev-parse HEAD)"
+```
+
+It passes only when the newest [`full-stack.yml`](../.github/workflows/full-stack.yml) run on `staging` for that
+exact commit finished green. No run, a run still going, or a red or cancelled newest run stops the deploy, and there
+is no override: fix the failure on staging and let the suite pass again. Staging deploys do not use it.
+
 ## Run web on this machine
 
 Web binds to `127.0.0.1` by default. For local server development, build web and use its direct loopback URL:
