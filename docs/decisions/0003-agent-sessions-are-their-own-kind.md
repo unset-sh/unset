@@ -16,12 +16,12 @@ JWTs and are not stored.
 - The one tool, `profile_read`, reads what a signed-out visitor sees (`apps/api/src/modules/agents/tools.ts`). A tool
   that reads more needs its own scope and an OpenFGA grant for the agent, checked with the member's own permission
   (docs/agents.md, "Tools and permissions").
-- P10 added the list (`GET /me/agents`) and the disconnect (`DELETE /me/agents/:clientId`) in
+- Work package P10 (connected agents) added the list (`GET /me/agents`) and the disconnect (`DELETE /me/agents/:clientId`) in
   `apps/api/src/modules/agents/index.ts`, a consent check on every MCP call that refuses a token issued before the
   newest consent or carrying a scope it no longer covers (`apps/api/src/adapters/auth/agents.ts:81-106`), and a budget
   of 300 calls an hour for each member and agent (`AGENT_CALLS_PER_HOUR`, `apps/api/src/modules/agents/contracts.ts`).
-- P09's "end all other sessions" (PR #840, open) ends agents too, for now.
-- P08's export already lists the member's agent consents (`apps/api/src/domains/account/export.ts`), and account
+- Work package P09 (browser sessions) adds "end all other sessions" (PR #840, open), which ends agents too, for now.
+- Work package P08 (export and erasure) made the export list the member's agent consents (`apps/api/src/domains/account/export.ts`), and account
   erasure removes tokens and consents through the user row's cascades (`apps/api/src/adapters/auth/user-erasure.ts`).
 
 ## Decision
@@ -48,6 +48,8 @@ Any mechanism meets every one of these.
 8. A tool that reads non-public data needs an OpenFGA grant for the agent, checked together with the member's own
    permission.
 9. It never shares a credential store with browser sessions: no table, cookie or token type is used by both.
+10. A check that cannot answer, such as the consent query or the budget read, refuses the call (today a 503 that is
+    logged, docs/agents.md "Connected agents").
 
 ## Consequences
 
@@ -58,12 +60,15 @@ Any mechanism meets every one of these.
 - P10's tests in `apps/api/src/adapters/auth/agents.integration.test.ts` ("an agent connection" and "the consent
   behind a connection, as stored") are the acceptance tests for whichever mechanism wins. A mechanism that cannot pass
   them unchanged in meaning is not accepted.
+- Rolling back: reverting this record changes no data. Tokens keep their `SET NULL` session link and today's
+  behaviour stays. Once a mechanism has migrated existing rows (open question 7), reverting it is that record's
+  rollback, not this one's.
 - Until a mechanism is chosen, today's behaviour stands: oauth-provider tokens, the `SET NULL` link, and P09 ending
   agents with other sessions.
 
 ## Options to judge later
 
-Listed, not ranked. Each is judged against the invariants, the stack rule (Bun, Elysia, Better Auth, atproto; OpenFGA
+This takes the place of the template's "Alternatives considered", since nothing is chosen yet. Listed, not ranked. Each is judged against the invariants, the stack rule (Bun, Elysia, Better Auth, atproto; OpenFGA
 only for finer permissions) and simplicity.
 
 - **oauth-provider tokens without the session link.** Keep today's tables and flow and drop `sessionId` from the token
@@ -82,7 +87,7 @@ These are answered before this record is accepted.
 2. **Trigger.** Which event is "agents come in over MCP": the first tool that reads non-public data, the first that
    writes, or the first outside agent client? Name it.
 3. **What else ends it.** Besides disconnect and deletion: a consent change, a scope removed from the server, the
-   member's PDS grant ending, or a lost-passkey reset (P26)?
+   member's PDS grant ending, or a lost-passkey reset (work package P26, account recovery)?
 4. **End everything.** Split into "end my sessions" and "disconnect all agents", or keep one action? What does each
    need: a passkey step-up or none?
 5. **Notices.** Does a new agent connection notify the member's other sessions, as a new sign-in does?
