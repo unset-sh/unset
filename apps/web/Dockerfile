@@ -47,6 +47,7 @@ COPY packages/ui/package.json packages/ui/
 # Exactly as locked, with no lifecycle scripts (bunfig.toml).
 RUN bun install --frozen-lockfile --ignore-scripts --filter @unset-sh/web
 WORKDIR /app/apps/web
+COPY tsconfig.base.json /app/
 COPY apps/web/tsconfig.json apps/web/vite.config.ts apps/web/server.ts ./
 COPY apps/web/static static
 COPY apps/web/src src

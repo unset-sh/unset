@@ -49,6 +49,7 @@ FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47
 WORKDIR /app
 COPY --from=deps /app /app
 RUN bun install --frozen-lockfile --ignore-scripts --filter @unset-sh/rendering
+COPY tsconfig.base.json ./
 COPY packages/rendering/tsconfig.json packages/rendering/tsconfig.build.json packages/rendering/
 COPY packages/rendering/scripts/clean.ts packages/rendering/scripts/
 COPY packages/rendering/src packages/rendering/src
@@ -71,6 +72,7 @@ LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
 ENV NODE_ENV=production
 COPY --from=deps /app /app
 WORKDIR /app/apps/api
+COPY tsconfig.base.json /app/
 COPY apps/api/tsconfig.json ./
 # The sources; Dockerfile.dockerignore keeps the tests and fakes out.
 COPY apps/api/src src

@@ -28,6 +28,7 @@
 !packages/seal/package.json
 !packages/server-kit/package.json
 !packages/ui/package.json
+!tsconfig.base.json
 !packages/ui/tsconfig.json
 !apps/web/tsconfig.json
 !apps/web/vite.config.ts

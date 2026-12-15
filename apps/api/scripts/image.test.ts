@@ -40,6 +40,7 @@ describe("the build context", () => {
       "!package.json",
       "!bun.lock",
       "!bunfig.toml",
+      "!tsconfig.base.json",
       `!${APP}/tsconfig.json`,
       `!${APP}/src/`,
       "!packages/authz/src/",
