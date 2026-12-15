@@ -134,7 +134,7 @@ describe("advisory service failures", () => {
 });
 
 describe("check wiring", () => {
-  test("root CI and bun run check both run the advisory script", () => {
+  test("root CI and bun run check both run the advisory script through check:repo", () => {
     const command = "bun scripts/audit-advisories.ts";
     const pkg = readFileSync(join(repo, "package.json"), "utf8");
     const yml = readFileSync(join(repo, ".github/workflows/ci.yml"), "utf8");
@@ -143,15 +143,26 @@ describe("check wiring", () => {
       throw new Error("package.json has no scripts");
     }
     const scripts = manifest.scripts;
-    if (typeof scripts !== "object" || scripts === null || !("check" in scripts) || !("audit" in scripts)) {
-      throw new Error("package.json is missing check or audit");
+    if (
+      typeof scripts !== "object" ||
+      scripts === null ||
+      !("check" in scripts) ||
+      !("check:repo" in scripts) ||
+      !("audit" in scripts)
+    ) {
+      throw new Error("package.json is missing check, check:repo or audit");
     }
-    if (typeof scripts.audit !== "string" || typeof scripts.check !== "string") {
-      throw new Error("package.json check and audit must be strings");
+    if (
+      typeof scripts.audit !== "string" ||
+      typeof scripts.check !== "string" ||
+      typeof scripts["check:repo"] !== "string"
+    ) {
+      throw new Error("package.json check, check:repo and audit must be strings");
     }
     expect(scripts.audit).toBe(command);
-    expect(scripts.check).toContain(command);
-    expect(yml).toContain(command);
+    expect(scripts["check:repo"]).toContain(command);
+    expect(scripts.check).toStartWith("bun run check:repo && ");
+    expect(yml).toContain("command: bun run check:repo\n");
     expect(yml).not.toContain("bun audit fix");
   });
 });
