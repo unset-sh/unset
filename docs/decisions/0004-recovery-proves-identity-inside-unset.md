@@ -1,6 +1,7 @@
 # 0004. Recovery proves identity inside unset first
 
-Status: proposed. Date: 2026-12-15.
+Status: accepted (2026-12-15, Alex on a voice call, answering the open questions one by one and then: "every answer
+that we did that is relevant, send them to Ponytail"). Date: 2026-12-15.
 
 ## Context
 
@@ -35,8 +36,8 @@ member's PDS says is verified; the member-proven security email stays first choi
 for sign-in, any provider, and unset never depends on controlling it." The direction above keeps its email code and
 its principle, and puts unset's own factors before it.
 
-Everything below the summary and the quote is a proposal for Alex's review. Nothing is built until this record is accepted and
-the open questions are answered.
+Alex's answers to the record's open questions (2026-12-15) are listed under Answers and are written into the sections
+below.
 
 ## Threats
 
@@ -63,7 +64,7 @@ the open questions are answered.
   address as confirmed. This is why the email code is the weakest factor.
 - The OAuth client can ask the authorization server to show its consent page again with `prompt: "consent"`
   (`apps/api/src/adapters/atproto/oauth/sign-in.ts:23`, `:57`). Whether every PDS then offers the optional scope again
-  is unverified (open question 5).
+  is unverified (answer 5).
 
 ## Order of methods
 
@@ -89,18 +90,19 @@ takes a confirmation from 1 to 3 when the member has one. Today any confirmation
 - It is unset's own key, separate from chat's. Chat's key opens the member's Matrix key vault in the browser and never
   reaches a server (`apps/chat/src/matrix/recovery.ts`); unset's must be checked by the API, so unset keeps a keyed
   hash of it. One key for both would let the API see what opens the chat vault.
-- At least 128 random bits, shown in groups so it can be typed back. Stored only as a keyed hash.
-- Using it ends it: the member gets a new one at once, shown the same way, and every other session is told.
-- Kept server-side, as a keyed hash in Better Auth's verification table in Postgres, because the API is what checks
-  it. It cannot live on the PDS: whoever controls the PDS account could replace it there, which is the attack it
+- Made in the browser: at least 128 random bits, shown in groups so it can be typed back. The API receives it only to
+  compute or check its keyed hash, in memory, and never stores, logs or returns it.
+- Using it ends it: it stops working, every other session is told, and the member is asked to make a new one. Nothing
+  else changes on its own.
+- The verifier is stored server-side, as a keyed hash in Better Auth's verification table in Postgres, because the API
+  is what checks it. It cannot live on the PDS: whoever controls the PDS account could replace it there, which is the attack it
   exists to stop. It is a verifier, not the member's data, and it is the only new row derived from a secret that this
   record adds.
 - Lost or exposed, the member makes a new one from Settings › Security after a confirmation from 1 or 2; the old one
   stops working.
-- Existing members get one through a dismissible prompt on Settings › Security and the dashboard until they save it.
-- Better Auth's backup codes (`twoFactor`, `apps/api/src/adapters/auth/better-auth.ts:233-236`) already do part of
-  this, but only for members who set up an authenticator. Whether the recovery key is built on them or on its own
-  verification row is open question 2.
+- It is its own key, not Better Auth's backup codes (`twoFactor`, `apps/api/src/adapters/auth/better-auth.ts:233-236`),
+  which come only with an authenticator and are ten codes to keep.
+- Members with no recovery key on file see a dismissible prompt to make one, once a month, until they do.
 
 ## More factors
 
@@ -119,10 +121,13 @@ takes a confirmation from 1 to 3 when the member has one. Today any confirmation
    `FIRST_PASSKEY_SIGN_IN_S` (ten minutes, `better-auth.ts:42`), and the authorization asks for `account:email`. The
    API stores a new code for that session, calls `getSession` once, and sends the code only if `emailConfirmed` is
    `true`.
-4. A right code starts the waiting period. During it, any of the member's sessions, or a link in the security-email
-   notice, can cancel. When it ends, the session that asked (or a new one signed in at the PDS, if it lapsed) adds the
-   new passkey, and the reset in open question 1 runs.
-5. Notices go out when a code is sent, when the wait starts, and when the passkey is added.
+4. A right code starts the 72-hour wait. During it, any of the member's sessions, or a link in the security-email
+   notice, can cancel. When it ends, the session that asked (or a new one signed in at the PDS, if it lapsed) adds one
+   new passkey. That is the only thing an email-only recovery does: nothing is removed or reissued, and no session is
+   ended. The member then removes an unwanted passkey (FA-003), makes a recovery key, or signs out other browsers and
+   agents themselves, confirming with the new passkey.
+5. Notices go out when a code is sent, when the wait starts, and when the passkey is added. A pending P11 deletion
+   request ends when a recovery succeeds, with its own notice.
 
 ## The three cases
 
@@ -144,12 +149,14 @@ tells web "the address itself is never read or kept" (`apps/api/src/modules/sess
 makes one exception and no other:
 
 **The PDS address is read once, by `sendRecoveryCode` in `apps/api/src/adapters/atproto/pds/recovery-mail.ts`, handed
-straight to the mailer for that one send, and never stored, logged, put in an error or sent to web.**
+straight to the mailer for that one send, and never stored, logged, put in an error or sent to web. The only value
+derived from it is its keyed hash, kept one day for the daily send cap.**
 
 - `sendRecoveryCode` takes the member's DID and the mail's text, calls `getSession` once through `pdsCall` with its
   own deadline, as `createEmailCheck` does, and returns only `sent`, `not_sent`, `unknown_scope`, `unconfirmed` or
   `unavailable`. The address lives in one local constant for the length of that call.
-- It is not stored anywhere: not in the user row, not in a verification row, not in a rate-limit key. The current
+- It is not stored anywhere: not in the user row, not in a verification row. The send cap's key is its keyed hash,
+  never the address. The current
   `EmailCode` value holds the address it was sent to (`confirmations.ts:46-51`, written at `:246-252`), so recovery
   codes use their own value type without an address, and `sendEmailCode` is not reused as it is.
 - The mailer's own failure is reported as `not_sent`, never as the transport's error text, which can quote the
@@ -161,27 +168,22 @@ straight to the mailer for that one send, and never stored, logged, put in an er
 
 ## Code lifetime and limits
 
-Proposed, for open question 7:
-
 - Email codes: six digits, valid 10 minutes and 5 tries, bound to the session that asked, one send a minute: the
   existing `EMAIL_CODE_S`, `EMAIL_RESEND_S` and `EMAIL_CODE_TRIES` (`confirmations.ts:33-36`).
-- Codes and the recovery key are stored as an HMAC-SHA256 under a key derived with HKDF from Better Auth's current
-  secret, each with its own label, as email codes are since #921 (`codeHasher` in `confirmations.ts`; label
-  `unset:email-code:v1`). Before #921 they were a bare SHA-256, which a six-digit code's million values reverse at
-  once. A secret rotation leaves live codes unprovable, which costs a ten-minute code nothing; the recovery key's
-  verifier is a long-lived row, so it is keyed on a secret that rotations keep (open question 7).
+- Email codes are an HMAC-SHA256 over session, purpose and code, under a key derived with HKDF from Better Auth's
+  current secret, as they are since #921 and #932 (`codeHasher` in `confirmations.ts`). A rotation leaves live codes
+  unprovable, which costs a ten-minute code nothing.
+- The recovery key's verifier and the send cap's address hash use a pepper, as the OWASP Password Storage Cheat Sheet
+  recommends: a dedicated server-side secret kept apart from the other app secrets and from the database, versioned so
+  it can be rotated. Each verifier records its pepper version; older versions are kept until every verifier made with
+  them has been replaced.
 - The member-wide lockouts apply to codes and the recovery key alike: `codeFailuresKey` and `codeDayKey`
   (`better-auth.ts:69-71`, used against `LOCK_AFTER`, `LOCK_S` and `WRONG_CODES_A_DAY` at `confirmations.ts:28-32`).
   When the lockout's store cannot answer, recovery refuses: no code is checked and no key is tried.
-- A daily send cap for PDS-address codes. Today's cap keys on a SHA-256 of the normalised address (`codeMailKey`,
-  `better-auth.ts:57-58`). For recovery there are two choices:
-  - **Key on the DID.** Nothing derived from the address is kept, but a PDS that lies about `emailConfirmed` can point
-    many DIDs at one victim's inbox, each with its own daily sends.
-  - **Key on a keyed hash of the address, kept for one day.** It stops that, and the hash cannot be reversed without
-    the server key, but it bends the exception above.
-
-  The proposal is the keyed hash for one day plus a per-DID cap, with the exception sentence widened if Alex agrees.
-  Until he decides, the sentence stands and the cap keys on the DID.
+- A daily send cap for PDS-address codes, keyed on the address's peppered hash and kept one day, plus a per-DID cap,
+  so a PDS that lies about `emailConfirmed` cannot point many accounts at one inbox. Today's cap for security-email
+  codes keys on a bare SHA-256 of the normalised address (`codeMailKey`, `better-auth.ts:57-58`) and moves to the
+  same peppered hash.
 
 ## Notices
 
@@ -211,7 +213,7 @@ it.
   key's row and the factor suggestion.
 - A member with no factor left, no security email and no PDS email access has only P11's deletion.
 - Accepted risk: the recovery key with a PDS sign-in adds a passkey at once, with no wait, because together they are
-  two factors unset gave the member. The notices still go out, and the replacement key is shown only to that session.
+  two factors unset gave the member. The notices still go out.
 - Accepted floor: someone who holds both the PDS password and the mailbox can complete the email path; only the wait,
   the notices and a cancel stand in the way.
 - The email path depends on a mail provider. Until Alex chooses one (deferred on 2026-12-14), `sendMail` is undefined
@@ -219,11 +221,11 @@ it.
   without mail.
 - Mail goes through the provider-neutral `SendMail` seam (`apps/api/src/adapters/mail/index.ts:39`). This record
   names no provider.
-- Once accepted, the head comments of `apps/api/src/adapters/atproto/pds/email-check.ts` and
-  `apps/api/src/domains/identity/email.ts` link here.
+- The head comments of `apps/api/src/adapters/atproto/pds/email-check.ts` and `apps/api/src/domains/identity/email.ts`
+  link here.
+- A new deploy secret: the pepper, with its own file and versions, beside Better Auth's.
 - Rolling back: reverting this record changes no data. Reverting the build removes the pages, the recovery-key rows
-  and the one function; no stored data holds an address. A reset that has run is one-way: methods it removed do not
-  come back.
+  and the one function; no stored data holds an address. Recovery removes nothing, so there is nothing to restore.
 
 ## Alternatives considered
 
@@ -237,38 +239,30 @@ it.
 - **Store the PDS address after one read.** Simpler sends and notices, but it keeps personal data unset does not
   need.
 
-## Open questions
+## Answers
 
-These are answered before this record is accepted.
+Alex, 2026-12-15, on a voice call:
 
-1. **Old methods.** After recovery by the email code, are the old passkeys and other factors removed, or is one
-   passkey only added? FA-003 needs the unwanted one gone. Proposal: after the email path, remove every passkey,
-   authenticator and old recovery key once the new passkey is added, and make a new recovery key; after a path from 1
-   to 3, remove nothing unless the member chooses.
-2. **Recovery key form.** Its own random key in a verification row, or Better Auth's backup codes issued to every
-   member at sign-up? Proposal: its own key, since backup codes come with the authenticator and are ten codes to keep.
-3. **Waiting period.** How long before an email-only recovery takes effect? Proposal: 72 hours, as P11's deletion
-   (`DELETE_WAIT_S`), cancellable from any session and from the security-email notice. It applies to every
-   email-only recovery, a member who had no factor at all included, so a PDS sign-in alone never adds a passkey at
-   once (FA-003).
-4. **Sessions ended.** Which sessions end after a recovery: every other browser session, and every agent (decision
-   0003, proposed in #911 and not yet merged, open question 3)? Proposal: all of both after the email path; after a
-   factor path, the member chooses.
-5. **Re-grant.** How does the re-grant ask the PDS to show the email permission again? Proposal: a new authorization
-   with `prompt: "consent"` and the full `SCOPE`; test whether the reference PDS offers the optional scope again.
-6. **P11 request.** Does a pending deletion request end when a recovery succeeds? Proposal: yes, with a notice.
-7. **Numbers.** Code length, lifetime, tries and daily caps; the recovery key's length and format; the keyed-hash or
-   DID cap question above; and the recovery key's hash key: derived from every versioned Better Auth secret and
-   checked against each, or a dedicated sealed key that is never rotated without rehashing.
-8. **Existing members.** Is the recovery-key prompt for existing members dismissible for good, or does it return?
-   Proposal: it returns once a month until they save one.
-9. **Staging and tests.** What staging's own PDS needs to send its confirmation mails (P11 step 1, waiting on the mail
-   provider), and how the email path is tested against a PDS unset does not run. Proposal: integration tests against a
-   fake PDS for each case, and one run against the reference PDS image with a mail catcher from the root
-   `compose.yaml`. The factor paths are tested without mail.
+1. **Old methods.** Nothing is removed or reissued after an email-only recovery. It allows one step, adding one
+   passkey; the member manages factors and the recovery key themselves afterwards.
+2. **Recovery key form.** Two keys: unset's own recovery key, made in the browser, of which the server keeps only a
+   keyed hash, and chat's, which never leaves the device. Not Better Auth's backup codes.
+3. **Waiting period.** 72 hours for an email-only recovery, cancellable from any signed-in session or the security
+   email. Alex: "may have to soften that a bit, it feels a bit hard". On the list of decisions to revisit.
+4. **Sessions ended.** None automatically. After any recovery the member chooses whether to sign out other browsers
+   and agents.
+5. **Re-grant.** A new authorization with `prompt: "consent"` and the full `SCOPE`, then a test that the reference PDS
+   really offers the optional scope again.
+6. **P11 request.** A successful recovery cancels a pending deletion request, with a notice.
+7. **Numbers.** Today's code limits stay; sends to PDS addresses are capped by a keyed hash of the address kept one
+   day. The verifier key follows OWASP: a dedicated, versioned server-side pepper apart from the other secrets.
+8. **Existing members.** Members with no recovery key on file get the prompt once a month until they make one.
+9. **Staging and tests.** A fake PDS for each case, plus one run against the reference PDS image with a mail catcher
+   from the root `compose.yaml`. The factor paths need no mail. Staging's own PDS mail waits on the mail provider
+   (P11 step 1).
 
 ## Revisit when
 
 A PDS-independent way back appears, such as a member's own recovery key kept in a vault space, or atproto offers an
-account-recovery flow apps can use. Also when Alex decides the daily cap's key: if he takes the keyed hash of the
-address, supersede this record so the exception sentence says so.
+account-recovery flow apps can use. Also when the 72-hour wait is softened (answer 3): a shorter wait supersedes this
+record.
