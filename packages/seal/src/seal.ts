@@ -70,7 +70,7 @@ export function wrapDek(keys: Keys, dek: Buffer): string {
 }
 
 /** The DEK the three wrap parts hold, or the code that refuses them. */
-export function unwrapDek(keys: Keys, kid: string, wrapIv: string, wrapped: string): Buffer {
+export function unwrapDek(keys: Pick<Keys, "keyring">, kid: string, wrapIv: string, wrapped: string): Buffer {
   const kek = KID.test(kid) ? keys.keyring.key(kid) : undefined;
   if (kek === undefined) throw new SealError("seal.unknown_kid");
   return decrypt(kek, unb64(wrapIv, IV_BYTES), unb64(wrapped, KEY_BYTES + TAG_BYTES), WRAP_AAD + kid);
@@ -85,7 +85,7 @@ export function seal(keys: Keys, plaintext: Uint8Array, context: SealContext): s
 }
 
 /** The plaintext of a value sealed for `context`, checked in order: shape, key id, lengths, key tag, data tag. */
-export function unseal(keys: Keys, sealed: string, context: SealContext): Uint8Array {
+export function unseal(keys: Pick<Keys, "keyring">, sealed: string, context: SealContext): Uint8Array {
   const parts = sealed.split(".");
   if (parts.length !== 6 || parts[0] !== "s1") throw new SealError("seal.format");
   const [, kid, wrapIv, wrapped, iv, data] = parts as [string, string, string, string, string, string];

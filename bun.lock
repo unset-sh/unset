@@ -384,6 +384,7 @@
       "name": "@unset-sh/seal",
       "dependencies": {
         "@unset-sh/server-kit": "workspace:*",
+        "jose": "6.2.17",
       },
       "devDependencies": {
         "@types/bun": "catalog:",
