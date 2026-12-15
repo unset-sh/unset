@@ -2,7 +2,7 @@
 // sees it. The record lives in their repo behind the ProfileStore port (./store.ts).
 import type { AuthzFacts } from "../authz/index.ts";
 import type { Did } from "../identity/index.ts";
-import type { DraftPictures } from "./own-documents.ts";
+import type { DraftPictures } from "../page/own-documents.ts";
 import { type AvatarPorts, type StoredBlob, uploadGeneratedAvatar } from "./generated-avatar.ts";
 import {
   type FieldRefusal,
@@ -18,7 +18,14 @@ import {
   withGeneratedAvatar,
 } from "./profile.ts";
 import type { RecordStore, StoreFailure } from "./store.ts";
-import { authzLevel, narrows, type PageRecord, readVisibility, type Visibility, withVisibility } from "./visibility.ts";
+import {
+  authzLevel,
+  narrows,
+  type PageRecord,
+  readVisibility,
+  type Visibility,
+  withVisibility,
+} from "../page/visibility.ts";
 
 export type { StoreFailure } from "./store.ts";
 

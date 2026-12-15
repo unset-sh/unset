@@ -3,7 +3,7 @@
 import type { DocumentWrite } from "./page-commit.ts";
 import type { Did } from "../identity/index.ts";
 import type { StoredFile } from "../image/image.ts";
-import type { StoreFailure } from "./store.ts";
+import type { StoreFailure } from "../profile/store.ts";
 
 export type CardLoad =
   | { readonly ok: true; readonly value: unknown; readonly cid: string | null }

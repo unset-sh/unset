@@ -4,9 +4,9 @@
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
 import { type DocumentWrite, IMAGE_COLLECTION } from "./page-commit.ts";
-import { fileOf, imageUri, imageUris, withImages } from "./pictures.ts";
+import { fileOf, imageUri, imageUris, withImages } from "../profile/pictures.ts";
 import { CARD_COLLECTION, cardRef, entriesFit } from "./public-page.ts";
-import type { StoreFailure } from "./store.ts";
+import type { StoreFailure } from "../profile/store.ts";
 import { cardVisibility, MAIN_PAGE, PAGE_COLLECTION, readVisibility, type Visibility } from "./visibility.ts";
 
 export type Stores = { readonly public: CardRepo; readonly private: CardRepo };

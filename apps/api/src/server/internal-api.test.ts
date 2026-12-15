@@ -1,4 +1,4 @@
-import type { CardRepo } from "../domains/profile/card-repo.ts";
+import type { CardRepo } from "../domains/page/card-repo.ts";
 import { describe, expect, test } from "bun:test";
 import type { EmailCheck } from "../domains/identity/email.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";

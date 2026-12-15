@@ -25,7 +25,7 @@ const stored = (blob: BlobRef): StoredBlob => ({
 });
 
 /**
- * The card picture port (domains/profile/card-repo.ts `uploadPicture`): one WebP a draft holds, to the member's own
+ * The card picture port (domains/page/card-repo.ts `uploadPicture`): one WebP a draft holds, to the member's own
  * PDS, under `blob:image/webp` (oauth/scopes.ts). Its own deadline, as one avatar upload has.
  */
 export function createWebpUpload(pdsCall: PdsCall, operationMs = AVATAR_UPLOAD_MS) {

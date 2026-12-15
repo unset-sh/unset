@@ -116,7 +116,7 @@ const recordsCleared: Did[] = [];
 const announced: string[] = [];
 const deactivated: Localpart[] = [];
 let chatDown = false;
-/** Whether this stack has chat: only then does a sign-up draw a chat row (main.ts `drawChatAccount`). */
+/** Whether this stack has chat: only then does a sign-up draw a chat row (wiring/auth.ts `drawChatAccount`). */
 let chatConfigured = true;
 
 /**

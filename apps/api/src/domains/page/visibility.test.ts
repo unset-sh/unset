@@ -1,7 +1,7 @@
 // Who sees a profile, as the member's main page (sh.unset.actor.page/self) says, and the operations that change it.
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../identity/index.ts";
-import { createProfileVisibility, type PageStore } from "./operations.ts";
+import { createProfileVisibility, type PageStore } from "../profile/operations.ts";
 import { authzLevel, cardVisibility, narrows, readVisibility, type Visibility, withVisibility } from "./visibility.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;

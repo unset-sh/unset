@@ -14,13 +14,19 @@ import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
 import { CARD_COLLECTION, type CardLayout, cardRefs, parsedCard } from "./public-page.ts";
 import { type CardBody, ownerCardBody, type Surface, type UnknownCard } from "./card-kinds.ts";
-import { createDocument, saveDocument, type SaveDocumentCode, surfaceOf } from "./save-document.ts";
-import { type CardContent, createContent, imageKey, saveContent, type SaveContentCode } from "./save-content.ts";
+import { createDocument, saveDocument, type SaveDocumentCode, surfaceOf } from "../profile/save-document.ts";
+import {
+  type CardContent,
+  createContent,
+  imageKey,
+  saveContent,
+  type SaveContentCode,
+} from "../profile/save-content.ts";
 import type { ImageUse } from "../image/document.ts";
 import { blobCid } from "@unset-sh/lexicons";
 import { acceptedCrop, type Crop, newImageRecord, parseImageRecord } from "../image/image.ts";
 import type { ConvertedImage } from "../image/upload.ts";
-import type { StoreFailure } from "./store.ts";
+import type { StoreFailure } from "../profile/store.ts";
 import { OPEN_SCREEN, type TextScreen } from "../text-safety/screen.ts";
 
 /** A card to save: its text, layout (null removes it) and surface. An empty rkey and CID create the card. */

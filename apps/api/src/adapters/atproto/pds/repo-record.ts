@@ -3,7 +3,7 @@
 // unparsed, as the JSON the PDS sent: the Agent turns a blob into a BlobRef and a link into a CID and `lexToJson`
 // turns them back, so the owning domain reads and validates the record's JSON. putRecord sends a JSON blob back unchanged.
 import { type Agent, type ComAtprotoRepoApplyWrites, lexToJson } from "@atproto/api";
-import type { DocumentWrite } from "../../../domains/profile/page-commit.ts";
+import type { DocumentWrite } from "../../../domains/page/page-commit.ts";
 import type { Did } from "../../../domains/identity/index.ts";
 import type { PdsContext, PdsResult } from "./pds-call.ts";
 

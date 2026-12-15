@@ -4,8 +4,8 @@ import { fromJson, sh } from "@unset-sh/lexicons";
 import type { ImageUse } from "../image/document.ts";
 import type { Did } from "../identity/index.ts";
 import { type CardBody, cardBody } from "./card-kinds.ts";
-import { readLeniently } from "./lenient-record.ts";
-import { PROFILE_COLLECTION } from "./profile.ts";
+import { readLeniently } from "../profile/lenient-record.ts";
+import { PROFILE_COLLECTION } from "../profile/profile.ts";
 import { MAIN_PAGE, PAGE_COLLECTION, readVisibility, type Visibility } from "./visibility.ts";
 
 const card = sh.unset.card;

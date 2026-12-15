@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "../../../domains/identity/index.ts";
-import { IMAGE_COLLECTION } from "../../../domains/profile/page-commit.ts";
-import { CARD_COLLECTION } from "../../../domains/profile/public-page.ts";
+import { IMAGE_COLLECTION } from "../../../domains/page/page-commit.ts";
+import { CARD_COLLECTION } from "../../../domains/page/public-page.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import type { ActAsGroup } from "./as-group.ts";
 import { createTabStore, tabPolicy } from "./tab-store.ts";

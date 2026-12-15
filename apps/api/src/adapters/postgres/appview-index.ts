@@ -3,7 +3,7 @@
 // a "not found" and the caller asks the member's PDS.
 import { SHARED_VISIBILITIES } from "@unset-sh/authz/visibility";
 import type { PersonCandidate } from "../../domains/profile/people.ts";
-import type { PublicRecordRead } from "../../domains/profile/public-page.ts";
+import type { PublicRecordRead } from "../../domains/page/public-page.ts";
 import type { Pool } from "./pool.ts";
 
 /** A Lexicon `datetime` (RFC 3339 with a zone); Postgres still checks the date exists before it is read as one. */

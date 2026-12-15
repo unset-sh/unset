@@ -1,0 +1,77 @@
+// The narrow housekeeping the API runs at startup and hourly (apps/api/AGENTS.md): expired OAuth state, old
+// notifications, expired sessions with their grants and chat devices, evidence past retention, erasures that stopped
+// part-way, and sign-ups abandoned before the terms. Reads enforce each expiry without them.
+import { createErasureRetry, createSessionSweep, createSignUpSweep } from "../adapters/auth/index.ts";
+import { startCleanup } from "../server/cleanup.ts";
+import type { AuthWiring } from "./auth.ts";
+import type { ChatAccounts } from "./chat-accounts.ts";
+import type { Stores } from "./stores.ts";
+import type { Uploads } from "./uploads.ts";
+
+/** How long an ended session waits for a door that is not configured: 30 days. */
+const SESSION_END_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+
+export function wireHousekeeping(
+  { log, authDatabase, stateStore, notificationStore, liveGrants }: Stores,
+  { evidenceStore }: Uploads,
+  { sessionEnds, sessionEndStore, chatAccountMaker }: ChatAccounts,
+  { grant, eraseUser, erasedMembers }: AuthWiring,
+) {
+  const cleanups = [
+    startCleanup({
+      sweep: stateStore.sweep,
+      log,
+      events: { done: "oauth.state_sweep_done", failed: "oauth.state_sweep_failed" },
+    }),
+    startCleanup({
+      // A package waiting over 7 days for a moderator is warned about, never destroyed by age.
+      sweep: async () => {
+        const destroyed = await evidenceStore.expire();
+        const stale = await evidenceStore.stale();
+        if (stale > 0) log.warn("evidence.review_stale", { count: stale });
+        return destroyed;
+      },
+      log,
+      events: { done: "evidence.sweep_done", failed: "evidence.sweep_failed" },
+    }),
+    startCleanup({
+      sweep: (options) => notificationStore.sweep(options),
+      log,
+      events: { done: "notification.sweep_done", failed: "notification.sweep_failed" },
+    }),
+    startCleanup({
+      sweep: createErasureRetry({ database: authDatabase, eraseUser, erased: erasedMembers, log }),
+      log,
+      events: { done: "account.erasure_retried", failed: "account.erasure_retry_failed" },
+      timeoutMs: 60_000,
+    }),
+    // Sign-ups that never agreed to the terms and have not signed in for 30 days are queued for the erasure retry.
+    startCleanup({
+      sweep: createSignUpSweep({ database: authDatabase, erased: erasedMembers }),
+      log,
+      events: { done: "account.signup_abandoned", failed: "account.signup_sweep_failed" },
+      timeoutMs: 60_000,
+    }),
+  ];
+  // Each grant it ends is a revoke call to the member's PDS, so a run may take longer than a single statement.
+  const sessionSweep = createSessionSweep(authDatabase, grant, liveGrants, log);
+  cleanups.push(
+    startCleanup({
+      // The chat devices of ended sessions are part of what a session leaves behind: the sweep sends the queued ones,
+      // and retries the chat accounts drawn at sign-up whose Matrix user is not made yet. Without a door, ended
+      // sessions older than SESSION_END_KEEP_MS are dropped.
+      sweep: async (options) => {
+        const [swept, ended, made] = await Promise.all([
+          sessionSweep(options),
+          sessionEnds?.sweep(options) ?? sessionEndStore.forgetBefore(new Date(Date.now() - SESSION_END_KEEP_MS)),
+          chatAccountMaker?.sweep(options) ?? 0,
+        ]);
+        return swept + ended + made;
+      },
+      log,
+      events: { done: "session.sweep_done", failed: "session.sweep_failed" },
+      timeoutMs: 60_000,
+    }),
+  );
+  return { stop: () => Promise.all(cleanups.map((cleanup) => cleanup.stop())) };
+}

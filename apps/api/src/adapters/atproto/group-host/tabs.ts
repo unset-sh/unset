@@ -4,8 +4,8 @@
 // Public is publicRead, so unset reads it as itself; Members is read with service auth the member's PDS signs, so the
 // host alone decides who is in. A space nobody has written to yet is not there, and reads as an empty tab.
 import type { Did } from "../../../domains/identity/index.ts";
-import { CARD_COLLECTION, publicPage, type PublicRecordRead } from "../../../domains/profile/public-page.ts";
-import { PAGE_COLLECTION } from "../../../domains/profile/visibility.ts";
+import { CARD_COLLECTION, publicPage, type PublicRecordRead } from "../../../domains/page/public-page.ts";
+import { PAGE_COLLECTION } from "../../../domains/page/visibility.ts";
 import type {
   CommunityTab,
   CommunityTabsPort,

@@ -342,7 +342,7 @@ on to the API's `POST /me/images` as `application/octet-stream` (`uploadImage` i
 composed into the accounts adapter by `accounts.ts`). Eden Treaty 2.0.0-rc.1 sends any object body as JSON, so that
 one call uses the shared `client.ts` fetch directly.
 Each refusal is a catalog code (`picture.*`), answered as plain text like the gate's own. See
-`apps/api/src/domains/profile/own-documents.ts` and `save-content.ts`.
+`apps/api/src/domains/page/own-documents.ts` and `save-content.ts`.
 
 The route's work is in `receive.ts`, with its numbers in `limits.ts`:
 

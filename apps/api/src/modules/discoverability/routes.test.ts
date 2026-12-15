@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Decision } from "../../domains/authz/index.ts";
 import { type Did, type Handle, type HandleVerdict, parseDid } from "../../domains/identity/index.ts";
-import type { Visibility } from "../../domains/profile/visibility.ts";
+import type { Visibility } from "../../domains/page/visibility.ts";
 import {
   createDiscoverability,
   type Discoverability,
