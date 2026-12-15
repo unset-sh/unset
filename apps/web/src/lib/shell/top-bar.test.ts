@@ -8,7 +8,7 @@ import TopBar from "./top-bar.svelte";
 vi.mock("$app/state", () => ({
   page: { data: {}, route: { id: "/(app)/home" }, url: new URL("https://unset.test/home") },
 }));
-vi.mock("$app/navigation", () => ({ afterNavigate: () => {}, goto: () => {}, invalidateAll: () => {} }));
+vi.mock("$app/navigation", () => ({ afterNavigate: () => {}, goto: () => {}, refreshAll: () => {} }));
 vi.mock("$app/forms", () => ({ enhance: () => ({}) }));
 
 const { body } = render(TopBar, { props: { shell: shellFor(true), bell: null } });

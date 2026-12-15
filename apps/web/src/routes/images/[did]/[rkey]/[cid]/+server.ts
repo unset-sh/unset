@@ -10,7 +10,7 @@ import type { RequestHandler } from "./$types";
 
 export const GET: RequestHandler = async ({ params, locals }) => {
   const address = libraryImageAddress(params.did, params.rkey, params.cid);
-  if (address === undefined) error(404, { message: "http.not_found" });
+  if (address === undefined) error(404, "http.not_found");
   const read = await services()
     .accounts.libraryImage(address, locals.deadline, locals.member?.token)
     .catch((cause: unknown) => {

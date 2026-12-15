@@ -481,7 +481,7 @@
         return async ({ update }) => {
           // `navigate: false`: kit 3.2 would otherwise load the action's own URL, which has no `r`, and the request
           // and its answer would be replaced by "Select a notification".
-          await update({ invalidateAll: false, reset: false, navigate: false });
+          await update({ refreshAll: false, reset: false, navigate: false });
           await restore();
           answering = false;
         };

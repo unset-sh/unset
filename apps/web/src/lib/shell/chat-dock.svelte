@@ -21,7 +21,7 @@
   import { themeOr } from "#lib/theme.ts";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
-  import { invalidate, invalidateAll } from "$app/navigation";
+  import { invalidate, refreshAll } from "$app/navigation";
   import { tick } from "svelte";
 
   let { origin, serverCount }: { origin: string; serverCount: number | null } = $props();
@@ -161,7 +161,7 @@
         window.open(setupHref(origin, location.pathname + location.search), "_blank", "noopener");
         return;
       case "blocked":
-        void invalidateAll();
+        void refreshAll();
         return;
     }
   }
