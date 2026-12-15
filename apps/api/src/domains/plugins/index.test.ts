@@ -417,6 +417,22 @@ describe("storage", () => {
     await Promise.all([one.end(), two.end()]);
   });
 
+  test("removing a plugin with stored values finishes when its storage lock admits one holder at a time", async () => {
+    const { data } = memory();
+    let held = Promise.resolve();
+    const lock: NonNullable<PluginPorts["serialize"]> = (_key, work) => {
+      const next = held.then(work);
+      held = next.then(
+        () => undefined,
+        () => undefined,
+      );
+      return next;
+    };
+    const { plugins } = setup({ data, serialize: lock });
+    const removed = plugins.remove(ALICE, "notes");
+    expect(await Promise.race([removed, Bun.sleep(200).then(() => "stuck")])).toBe("removed");
+  });
+
   test(`values past ${MAX_DATA_BYTES} bytes together are too_large, and nothing changes`, async () => {
     const { objects, data } = memory();
     const { start } = setup({ data });
