@@ -31,7 +31,7 @@
     prompt = null;
     busy = true;
     return async ({ result, update }) => {
-      const options = result.type === "success" ? result.data?.["options"] : undefined;
+      const options: unknown = result.type === "success" ? result.data?.["options"] : undefined;
       if (options === undefined) {
         busy = false;
         return update();

@@ -13,7 +13,7 @@ import {
 import type * as Domain from "../../domains/authz/index.ts";
 import type { AuthzFacts, Authorizer } from "../../domains/authz/index.ts";
 import type { Secret } from "@unset-sh/server-kit";
-import { int, secretFile, str, url, withRule } from "@unset-sh/server-kit";
+import { int, isDevOrTest, secretFile, str, url, withRule } from "@unset-sh/server-kit";
 import type { Logger } from "../../shared/log/index.ts";
 import { grantOf, type Grant } from "@unset-sh/plugin-contract";
 import type { InstallationProjection } from "../../domains/plugins/index.ts";
@@ -43,7 +43,7 @@ const ULID = /[0-9A-HJKMNP-TV-Z]{26}/;
 const openFgaUrlIsLocalOrHttps = (config: Readonly<Record<string, unknown>>): boolean => {
   const value = config.OPENFGA_URL;
   if (typeof value !== "string") return false;
-  return config.UNSET_ENV === "dev" || config.UNSET_ENV === "test" || value.startsWith("https:");
+  return isDevOrTest(config) || value.startsWith("https:");
 };
 
 export const openFgaFields = {

@@ -18,7 +18,7 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
   return { preferences: preferences.preferences, capabilities };
 };
 
-export const actions: Actions = {
+export const actions = {
   save: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);
     const form = await request.formData();
@@ -144,4 +144,4 @@ export const actions: Actions = {
       });
     }
   },
-};
+} satisfies Actions;

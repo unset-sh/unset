@@ -11,6 +11,9 @@ from `unset-sh/deployment`.
 A service is grouped by what it is, never by runtime: there is no `docker/` and `podman/` copy. A runtime-specific
 file (a Podman systemd unit, if we adopt them) sits beside the service's compose file.
 
+The agent services (DeepWiki, Langfuse) are not part of the product stack; they live with their tools in
+`.agents/tools/<tool>/service/`.
+
 The root `compose.yaml` is not an environment. It holds only the services `bun test` needs.
 
 For the Linux homelab VM behind Pangolin, follow [Run staging](environments/staging/README.md). It includes

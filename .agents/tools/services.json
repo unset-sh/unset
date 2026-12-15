@@ -554,8 +554,8 @@
     "Sentry: newly installed runtime and task-created local state removed; existing global settings and projects untouched."
   ],
   "homelab": {
-    "deepwiki": "deploy/services/deepwiki/validation.json",
-    "langfuse": "deploy/services/langfuse/validation.json",
+    "deepwiki": ".agents/tools/deepwiki/service/validation.json",
+    "langfuse": ".agents/tools/langfuse/service/validation.json",
     "deepwiki_langfuse_instrumentation": false,
     "public_route": false
   }
