@@ -147,6 +147,12 @@ services:
       IMAGE_WORKER_CA_FILE: /run/secrets/internal_ca
       VALKEY_URL: redis://valkey:6379
       VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
+      # Staging's known-abuse list and placeholder evidence key (deploy/environments/staging/compose.yaml).
+      PICTURE_HASH_LIST: /config/picture-hash-list.txt
+      EVIDENCE_PUBLIC_KEY: U4Auy5h-Mk0io7us2jTmrbpmqV-WjKDFjDTRTG34fnw
+    configs:
+      - source: picture_hash_list
+        target: /config/picture-hash-list.txt
     secrets:
       - api_tls_cert
       - api_tls_key
@@ -315,6 +321,8 @@ networks:
     ipam: { config: [{ subnet: 10.250.38.16/28, ip_range: 10.250.38.24/29 }] }
 
 configs:
+  picture_hash_list:
+    file: ../staging/picture-hash-list.txt
   synapse_environment:
     file: ./synapse.yaml
   chat_ticket_public_key:
