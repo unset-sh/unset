@@ -524,6 +524,12 @@ describe("an article card's content", () => {
     });
   });
 
+  test("the article the form makes keeps the card's labels, last", () => {
+    const labelled = { ...article, labels: ["nudity", "porn"] } satisfies ArticleContent;
+    expect(articleOf(articleFields(labelled), labelled, labelled.cover)).toEqual(labelled);
+    expect(Object.keys(articleOf(articleFields(labelled), labelled, labelled.cover)).at(-1)).toBe("labels");
+  });
+
   test("the article the form makes keeps its cover, and its stored time while its day stays", () => {
     expect(articleOf(articleFields(article), article, article.cover)).toEqual(article);
     expect(Object.keys(articleOf(articleFields(article), article, article.cover))).toEqual([

@@ -4,7 +4,8 @@
   its description. With `crop`, only that window is drawn (cropped-image.svelte). Other attributes pass on.
   A card's `labels` meet the viewer's choices (page data `sensitivePictures`, sensitive.ts): a hidden picture is a tile
   saying so, with no drawing; a blurred one is drawn unnamed under a veil, its name read only once shown. The veil's
-  Show turns a checkbox on, so it opens with or without JavaScript (brand's data-sensitive rules); Hide turns it off.
+  Show turns a checkbox on, so it opens with or without JavaScript (brand's data-sensitive rules); Hide turns it off,
+  and so does another picture in the same tile.
 -->
 <script lang="ts">
   import { page } from "$app/state";
@@ -70,7 +71,9 @@
     aria-label={drawn || verdict.show === "blur" ? undefined : name}
   >
     {#if verdict.show === "blur"}
-      <input id="{id}-show" type="checkbox" data-reveal class="sr-only" aria-label="Show picture marked {marked}" />
+      {#key src}
+        <input id="{id}-show" type="checkbox" data-reveal class="sr-only" aria-label="Show picture marked {marked}" />
+      {/key}
     {/if}
     <Icon name="tabler:photo" />
     {#if drawn && src !== undefined}
