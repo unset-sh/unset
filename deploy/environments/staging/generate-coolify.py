@@ -54,6 +54,10 @@ def expected_model() -> dict:
         for volume in service.get("volumes", []):
             if volume["type"] == "bind":
                 volume["source"] = rebase(volume["source"])
+                # Coolify makes a missing bind source a directory before it copies the repository, which then
+                # cannot place a file there; with create_host_path false it leaves a file's path to the copy.
+                if (ROOT / volume["source"]).is_file():
+                    volume.setdefault("bind", {})["create_host_path"] = False
     for section in ("secrets", "configs"):
         for resource in model.get(section, {}).values():
             if "file" in resource:
