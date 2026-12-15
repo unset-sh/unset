@@ -17,6 +17,10 @@ export const sharedBuckets = note?.sharedBuckets;
 /** The build's stylesheet path for the gate's refusal page (server.ts sets it once it has loaded the build, so it is
  * read here per call); none under `vite dev`. */
 export const stylesheet = (): string | undefined => note?.stylesheet;
+/** Tells server.ts the hook logged this request; under `vite dev` there is no platform request and no server.ts. */
+export const markLogged = (platform: App.Platform | undefined): void => {
+  if (platform) note?.logged.add(platform.req);
+};
 /** Hands server.ts the agents' lane; under `vite dev` there is no server.ts, and agents cannot connect. */
 export const publishAgentLane = (lane: AgentLane): void => {
   if (note) note.agentLane = lane;

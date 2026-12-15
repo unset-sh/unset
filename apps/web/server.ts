@@ -1,7 +1,7 @@
 // The web process's entry point, run with `bun server.ts`: adapter-node's custom server around the built `handler`.
 // What every response needs lives here, including files and SvelteKit's early refusals: the host check and the security
-// headers; a header the app sets itself replaces ours. The hook logs what reaches SvelteKit; this file logs what it
-// answers itself. Settings load first and exit 78 when invalid.
+// headers; a header the app sets itself replaces ours. The hook logs what reaches it; this file logs what it answers
+// itself and the refusals SvelteKit sends before the hook. Settings load first and exit 78 when invalid.
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { once } from "node:events";
@@ -82,6 +82,7 @@ const valkey =
 await valkey?.ready();
 
 const note: ProcessNote = {
+  logged: new WeakSet(),
   shutdown: { draining: [], close: valkey ? [() => Promise.resolve(valkey.close())] : [] },
   ...(valkey ? { sharedBuckets: valkey } : {}),
 };
@@ -170,21 +171,39 @@ async function agentCall(req: IncomingMessage, res: ServerResponse, lane: AgentL
 let inFlight = 0;
 const edgeRequestId = createEdgeRequestId(config);
 
+/** The edge's request id from a trusted peer, else a new one. */
+function requestIdOf(req: IncomingMessage): string {
+  const given = req.headers["x-request-id"];
+  return edgeRequestId(typeof given === "string" ? given : undefined, req.socket.remoteAddress) ?? randomUUID();
+}
+
+function logLine(req: IncomingMessage, res: ServerResponse, route: string, started: number, reqId: string): void {
+  log.info("http.request", {
+    route,
+    ...methodField(req.method),
+    status: res.statusCode,
+    ms: Math.round(performance.now() - started),
+    reqId,
+  });
+}
+
 /** A response this file answers itself gets its log line once sent; returns the request id it carries. */
 function answered(req: IncomingMessage, res: ServerResponse, route: string): string {
   const started = performance.now();
-  const given = req.headers["x-request-id"];
-  const reqId = edgeRequestId(typeof given === "string" ? given : undefined, req.socket.remoteAddress) ?? randomUUID();
-  res.once("close", () =>
-    log.info("http.request", {
-      route,
-      ...methodField(req.method),
-      status: res.statusCode,
-      ms: Math.round(performance.now() - started),
-      reqId,
-    }),
-  );
+  const reqId = requestIdOf(req);
+  res.once("close", () => logLine(req, res, route, started, reqId));
   return reqId;
+}
+
+/**
+ * A refusal SvelteKit sends before the hook (its Origin check's 403, adapter-node's 400) gets a line here; a file or
+ * anything the hook logged does not.
+ */
+function refusedBeforeHook(req: IncomingMessage, res: ServerResponse): void {
+  const started = performance.now();
+  res.once("close", () => {
+    if (res.statusCode >= 400 && !note.logged.has(req)) logLine(req, res, "/unrouted", started, requestIdOf(req));
+  });
 }
 
 function serve(req: IncomingMessage, res: ServerResponse): void {
@@ -225,6 +244,7 @@ function serve(req: IncomingMessage, res: ServerResponse): void {
     });
     return;
   }
+  refusedBeforeHook(req, res);
   handler(req, res, () => res.writeHead(404).end("http.not_found\n"));
 }
 

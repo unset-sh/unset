@@ -20,7 +20,7 @@ import { type PolicyName, refusalOf } from "#lib/server/http/limits/policies.ts"
 import { limitFor, type PageGroup, type RoutePolicy } from "#lib/server/http/policy.ts";
 import { refusalAction, refusalPage, wantsPage } from "#lib/server/http/refusal-page.ts";
 import { policyOf } from "#lib/server/http/route-table.ts";
-import { config, stylesheet } from "#lib/server/runtime.ts";
+import { config, markLogged, stylesheet } from "#lib/server/runtime.ts";
 import { cookieValue, dropCookie, putCookie, SITE_PATH } from "#lib/server/sign-in/cookies.ts";
 import { loginAttemptSigningKey, mintLoginAttempt, verifiedLoginAttempt } from "#lib/server/sign-in/login-attempt.ts";
 import { themeOr } from "#lib/theme.ts";
@@ -246,6 +246,7 @@ export const handle: Handle = async (input) => {
     if (isRedirect(error)) status = error.status;
     throw error;
   } finally {
+    markLogged(event.platform);
     services().log.info("http.request", {
       route: event.route.id ?? "/unmatched",
       ...methodField(event.request.method),

@@ -660,6 +660,27 @@ describe("policies and logs", () => {
     expect(lines.find((record) => record.reqId === refused)).toMatchObject({ route: "/unrouted", status: 421 });
   });
 
+  test("a_cross_origin_form_post_svelte_kit_refuses_before_the_hook_is_logged", async () => {
+    const id = "3d4e5f60-7182-4c9d-8ebf-2a3b4c5d6e7f";
+    const refused = await call("/login", {
+      method: "POST",
+      headers: {
+        origin: "https://evil.example",
+        "content-type": "application/x-www-form-urlencoded",
+        "content-length": "0",
+        "x-request-id": id,
+      },
+    });
+    expect(refused.status).toBe(403);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const line = shared.log.text
+      .trim()
+      .split("\n")
+      .map((text) => JSON.parse(text) as Record<string, unknown>)
+      .find((record) => record.event === "http.request" && record.reqId === id);
+    expect(line).toMatchObject({ route: "/unrouted", method: "POST", status: 403 });
+  });
+
   test("the_process_drains_and_exits_0", async () => {
     const own = await startWeb();
     const exited = new Promise<number | null>((done) => own.child.once("exit", (code) => done(code)));
