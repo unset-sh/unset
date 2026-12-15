@@ -52,7 +52,7 @@ The baseline below was inspected in the local `search-results` checkout at commi
 | `sh.unset.space.followers`, `friends`, `chosen`    | Separate DID lists grant read access through `com.atproto.memberspace.policy`. They are not named roles evaluated by the host. |
 | `sh.unset.space.chosen`                            | The owner can select anyone. It is not a close-friends subset.                                                                 |
 
-The [graph implementation](https://github.com/unset-sh/unset/blob/5c54ca857741904ca3a07c2f4f34e26ae29c6737/apps/api/src/domains/graph/graph.ts) uses timestamps to decide whether notices apply to current records. The [space adapter](https://github.com/unset-sh/unset/blob/5c54ca857741904ca3a07c2f4f34e26ae29c6737/apps/api/src/adapters/atproto/pds/space-repo.ts) writes explicit read/write memberships. There is no implemented close-friends policy or host-level relationship evaluator in those paths.
+The [graph implementation](https://github.com/unset-sh/unset/blob/5c54ca857741904ca3a07c2f4f34e26ae29c6737/apps/api/src/domains/graph/graph.ts) uses timestamps to decide whether notices apply to current records. The [space adapter](https://github.com/unset-sh/unset/blob/5c54ca857741904ca3a07c2f4f34e26ae29c6737/apps/api/src/libs/atproto/pds/space-repo.ts) writes explicit read/write memberships. There is no implemented close-friends policy or host-level relationship evaluator in those paths.
 
 The proposed protocol cannot treat a private `accepted` record alone as proof of mutual consent. It also cannot depend on someone opening Unset to make revocation effective.
 

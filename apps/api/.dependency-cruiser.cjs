@@ -19,16 +19,16 @@ const SDK_HOMES = [
   // the server reaches it only through @unset-sh/authz, so no file here may import it.
   { sdk: "@openfga/[^/]+", home: "^$" },
   // The atproto OAuth client and its key, scope and metadata packages: the atproto adapter.
-  { sdk: "@atproto(-labs)?/[^/]+", home: "^src/adapters/atproto/" },
+  { sdk: "@atproto(-labs)?/[^/]+", home: "^src/libs/atproto/" },
   // Better Auth: the auth adapter. Its database driver and query builder: the file that opens its pool.
-  { sdk: "better-auth", home: "^src/adapters/auth/" },
-  { sdk: "@better-auth/[^/]+", home: "^src/adapters/auth/" },
+  { sdk: "better-auth", home: "^src/libs/auth/" },
+  { sdk: "@better-auth/[^/]+", home: "^src/libs/auth/" },
   // The MCP server SDK: the agents adapter, which serves it behind Better Auth's token check.
-  { sdk: "@modelcontextprotocol/[^/]+", home: "^src/adapters/auth/agents\\.ts$" },
-  { sdk: "pg", home: "^src/adapters/auth/database\\.ts$" },
-  { sdk: "drizzle-orm", home: "^src/adapters/(auth|postgres)/" },
+  { sdk: "@modelcontextprotocol/[^/]+", home: "^src/libs/auth/agents\\.ts$" },
+  { sdk: "pg", home: "^src/libs/auth/database\\.ts$" },
+  { sdk: "drizzle-orm", home: "^src/libs/(auth|postgres)/" },
   // Outbound mail over SMTP: the mail adapter.
-  { sdk: "nodemailer", home: "^src/adapters/mail/" },
+  { sdk: "nodemailer", home: "^src/libs/mail/" },
 ];
 
 /** Built-ins a domain may not import: I/O arrives as a passed-in dependency. */
@@ -54,7 +54,7 @@ module.exports = {
       severity: "error",
       comment:
         "The authz engine is reached only through the OpenFGA adapter; its pure visibility policy is shared with web.",
-      from: { path: "^(src|scripts)/", pathNot: "^src/adapters/openfga/" },
+      from: { path: "^(src|scripts)/", pathNot: "^src/libs/openfga/" },
       to: { path: "^\\.\\./\\.\\./packages/authz/", pathNot: "^\\.\\./\\.\\./packages/authz/src/visibility\\.ts$" },
     },
     {
@@ -65,7 +65,7 @@ module.exports = {
         "The auth schema file also names app.oauth_session, the table its session.did foreign key points at, and nothing else.",
       from: {
         path: "^(src|scripts)/",
-        pathNot: "^src/(adapters/postgres/|adapters/auth/schema\\.ts$|wiring/stores\\.ts$)",
+        pathNot: "^src/(libs/postgres/|libs/auth/schema\\.ts$|wiring/stores\\.ts$)",
       },
       to: { path: "^\\.\\./\\.\\./packages/db/" },
     },
@@ -75,7 +75,7 @@ module.exports = {
       comment:
         "packages/avatar and packages/rendering (the generated avatar and its native renderer) are reached only " +
         "through the avatar adapter, which implements the profile domain's drawing port.",
-      from: { path: "^(src|scripts)/", pathNot: "^src/adapters/avatar/" },
+      from: { path: "^(src|scripts)/", pathNot: "^src/libs/avatar/" },
       to: { path: "^\\.\\./\\.\\./packages/(avatar|rendering)/" },
     },
     {
@@ -85,7 +85,7 @@ module.exports = {
         "The `bun` module (Bun.sql, Bun's Redis client, Bun's S3 signing) is reached only through the Postgres, Valkey, " +
         "media bucket, plugin store and plugin data adapters and packages/db.",
       from: {
-        pathNot: "^(src/adapters/(postgres|valkey|media-bucket|plugin-store|plugin-data)/|\\.\\./\\.\\./packages/db/)",
+        pathNot: "^(src/libs/(postgres|valkey|media-bucket|plugin-store|plugin-data)/|\\.\\./\\.\\./packages/db/)",
       },
       // dependency-cruiser resolves `bun` to its type package, @types/bun, or leaves it a bare core name without one.
       to: { path: "^bun$|(^|/)node_modules/@types/bun/" },
@@ -94,7 +94,7 @@ module.exports = {
       name: "egress-home",
       severity: "error",
       comment: "Outbound network built-ins live in the egress guard, so every caller-influenced request is vetted.",
-      from: { pathNot: "^src/adapters/egress/" },
+      from: { pathNot: "^src/libs/egress/" },
       to: { dependencyTypes: ["core"], path: "^(node:)?(dns|dns/promises|http|https|http2|tls|dgram)$" },
     },
     {
@@ -105,22 +105,22 @@ module.exports = {
       to: { dependencyTypes: ["core"], path: `^(node:)?(${IO_BUILTINS})(/|$)` },
     },
     {
-      name: "outside-libraries-in-adapters",
+      name: "outside-libraries-in-libs",
       severity: "error",
       comment:
         "Only adapters import outside libraries; routes and product rules call them through ports. The HTTP " +
         "framework is the one exception, held to its own homes by sdk-home:elysia.",
-      from: { path: "^src/", pathNot: "^src/adapters/" },
+      from: { path: "^src/", pathNot: "^src/libs/" },
       to: {
         dependencyTypes: ["npm", "npm-peer", "npm-optional"],
         pathNot: "(^|/)node_modules/(elysia|@elysia/[^/]+)/",
       },
     },
     {
-      name: "outside-libraries-in-adapters",
+      name: "outside-libraries-in-libs",
       severity: "error",
       comment: "Outside adapters, test tools (dev dependencies, such as fast-check) stay in tests.",
-      from: { path: "^src/", pathNot: ["^src/adapters/", "\\.test\\.ts$"] },
+      from: { path: "^src/", pathNot: ["^src/libs/", "\\.test\\.ts$"] },
       to: { dependencyTypes: ["npm-dev"], pathNot: "(^|/)node_modules/(elysia|@elysia/[^/]+)/" },
     },
     {
@@ -128,7 +128,7 @@ module.exports = {
       severity: "error",
       comment: "A domain never reaches an adapter, the HTTP layer or the composition root; they depend on it.",
       from: { path: "^src/domains/" },
-      to: { path: "^src/(adapters|modules|server|wiring)/|^src/main\\.ts$" },
+      to: { path: "^src/(libs|modules|server|wiring)/|^src/main\\.ts$" },
     },
     {
       name: "shared-inward-only",
@@ -136,7 +136,7 @@ module.exports = {
       comment:
         "Shared code underlies every layer, so it never reaches a domain, an adapter, the HTTP layer or the composition root.",
       from: { path: "^src/shared/" },
-      to: { path: "^src/(domains|adapters|modules|server)/|^src/main\\.ts$" },
+      to: { path: "^src/(domains|libs|modules|server)/|^src/main\\.ts$" },
     },
     {
       name: "modules-through-ports",
@@ -144,7 +144,7 @@ module.exports = {
       comment:
         "A feature module reaches adapters only through the ports its service names; the composition root wires them.",
       from: { path: "^src/modules/" },
-      to: { path: "^src/(adapters|wiring)/|^src/main\\.ts$" },
+      to: { path: "^src/(libs|wiring)/|^src/main\\.ts$" },
     },
     {
       name: "wiring-from-entrypoints",
@@ -159,15 +159,15 @@ module.exports = {
       comment:
         "The HTTP shell and the background jobs under src/server/ get their adapters from the wiring, never by import.",
       from: { path: "^src/server/", pathNot: "\\.test\\.ts$" },
-      to: { path: "^src/adapters/" },
+      to: { path: "^src/libs/" },
     },
     {
-      name: "adapters-through-contracts",
+      name: "libs-through-contracts",
       severity: "error",
       comment:
         "An adapter implements a port a module's contracts.ts names, and imports nothing else of the module " +
         "(dependency inversion: the module owns the contract, the adapter depends on it).",
-      from: { path: "^src/adapters/", pathNot: "\\.test\\.ts$" },
+      from: { path: "^src/libs/", pathNot: "\\.test\\.ts$" },
       to: { path: "^src/modules/", pathNot: "^src/modules/[^/]+/contracts\\.ts$" },
     },
     {

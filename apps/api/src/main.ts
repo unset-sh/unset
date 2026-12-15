@@ -1,7 +1,7 @@
 // The backend process's composition root: load the configuration (refusing to start on a missing or invalid key),
 // build each area once in dependency order (src/wiring/), and hand what they built to the server.
 import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
-import { telemetryVariablesSet } from "./adapters/auth/index.ts";
+import { telemetryVariablesSet } from "./libs/auth/index.ts";
 import { backendConfig } from "./config.ts";
 import { serve } from "./server/http/serve.ts";
 import { createLogger } from "./shared/log/index.ts";

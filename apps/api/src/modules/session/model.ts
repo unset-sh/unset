@@ -52,7 +52,7 @@ export const EmailInfo = closed({ email: EmailStatus });
 /** The PDS did not answer in time; the cached answer stays. */
 export const EmailUnavailable = Problem(503, ["pds_unreachable"]);
 
-/** unset's own did:web document (adapters/atproto/service-identity.ts): its `#atproto` key, public by design. */
+/** unset's own did:web document (libs/atproto/service-identity.ts): its `#atproto` key, public by design. */
 export const ServiceDidDocument = closed({
   "@context": t.Array(t.String({ format: "uri" }), { minItems: 1 }),
   id: t.String({ pattern: "^did:web:[a-z0-9.-]+$" }),

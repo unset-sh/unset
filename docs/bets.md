@@ -46,5 +46,5 @@ Five foundational choices would be costly to reverse. For each one, this page re
 - **Decision:** communities run on Bluesky's `group-host` (0.13.0, pinned by digest) with `org.atgrp.*` lexicons, and Unset is an Atmosphere Groups app. Only page and card extensions stay under `sh.unset.*` (Alex, 2026-12-07).
 - **Assumes:** the Groups spec and `group-host` keep their contract through 1.0, and other apps adopt them.
 - **Would break it:** a breaking spec change, `group-host` being abandoned, or group DIDs minted before the spec is stable needing migration.
-- **How we notice:** `group-host` release notes, and our group-host adapter tests (`apps/api/src/adapters/atproto/group-host/`) on each image bump.
+- **How we notice:** `group-host` release notes, and our group-host adapter tests (`apps/api/src/libs/atproto/group-host/`) on each image bump.
 - **Way back:** groups are ordinary atproto accounts with their own DIDs and repos, so their data is portable to another host that speaks the protocol. Staging group DIDs are written to staging's own PLC directory, not the public one (decision 33).

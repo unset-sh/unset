@@ -1,10 +1,10 @@
 // Accounts and sign-in: Better Auth over its own database role, the member's AT Protocol grant, passkeys and
 // confirmations, account deletion and export, agents, and what a sign-in sets going for the member.
 import { isDevOrTest } from "@unset-sh/server-kit";
-import { createGroupGrantRevocation } from "../adapters/atproto/group-host/revoke.ts";
-import { createGrant } from "../adapters/atproto/oauth/grant.ts";
-import { createEmailCheck } from "../adapters/atproto/pds/email-check.ts";
-import { createMemberRecordsCleanup, createSpaceFinder } from "../adapters/atproto/pds/space-repo.ts";
+import { createGroupGrantRevocation } from "../libs/atproto/group-host/revoke.ts";
+import { createGrant } from "../libs/atproto/oauth/grant.ts";
+import { createEmailCheck } from "../libs/atproto/pds/email-check.ts";
+import { createMemberRecordsCleanup, createSpaceFinder } from "../libs/atproto/pds/space-repo.ts";
 import {
   createAccounts,
   createAgents,
@@ -17,15 +17,15 @@ import {
   disconnectAllAgents,
   type MethodChanges,
   createUserErasure,
-} from "../adapters/auth/index.ts";
-import { createAuthExport } from "../adapters/auth/member-user.ts";
-import { agentClientMetadata, guardedFetch } from "../adapters/egress/index.ts";
-import { createSmtpMailer, parseSmtpUrl } from "../adapters/mail/index.ts";
-import { createErasedMembers } from "../adapters/postgres/erased-members.ts";
-import { LockNamespace, withAdvisoryLock } from "../adapters/postgres/lock.ts";
-import { createMemberExport } from "../adapters/postgres/member-export.ts";
-import { createMemberRows } from "../adapters/postgres/member-rows.ts";
-import { createAgentBudget, createLocalAgentBudget } from "../adapters/valkey/agent-budget.ts";
+} from "../libs/auth/index.ts";
+import { createAuthExport } from "../libs/auth/member-user.ts";
+import { agentClientMetadata, guardedFetch } from "../libs/egress/index.ts";
+import { createSmtpMailer, parseSmtpUrl } from "../libs/mail/index.ts";
+import { createErasedMembers } from "../libs/postgres/erased-members.ts";
+import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { createMemberExport } from "../libs/postgres/member-export.ts";
+import { createMemberRows } from "../libs/postgres/member-rows.ts";
+import { createAgentBudget, createLocalAgentBudget } from "../libs/valkey/agent-budget.ts";
 import { eraseMember } from "../domains/account/erasure.ts";
 import { exportMember, spacesOf } from "../domains/account/export.ts";
 import { endingChatDevices } from "../domains/chat/session-end.ts";

@@ -16,7 +16,7 @@ source files carry a one-line header and point here for the longer contract.
 
 Profile visibility (`public`, `signed-in`, `owner-only`) has two levels (Alex, 2026-12-02): the main page's, and each
 card's own (`sh.unset.actor.page#cardRef` `visibility`). The stricter wins. Public cards stay in the member's repo.
-Private ones live in their personal space (`sh.unset.space.private`, `adapters/atproto/pds/space-repo.ts`), read with the
+Private ones live in their personal space (`sh.unset.space.private`, `libs/atproto/pds/space-repo.ts`), read with the
 member's own grant. `GET /users/:actor/profile` stays public to call and decides per caller through `may()`: `read` for
 a page that is not public, `read_signed_in` for a card marked for signed-in members. The name, avatar and description
 stay public on the network.
@@ -105,7 +105,7 @@ The device strips a picture's metadata before sending it (`@unset-sh/picture-met
 memory, so neither the check nor the worker sees a file that still carries it, and only the converted WebP is kept. A
 file that cannot be stripped is refused with the code the device would have given.
 
-Every picture passes a check (`PictureCheck`: our Ozone's labels, `adapters/ozone`) before the worker sees it. The
+Every picture passes a check (`PictureCheck`: our Ozone's labels, `libs/ozone`) before the worker sees it. The
 check fails closed: no check mounted means no uploads, and a check that throws or cannot answer refuses. Without Ozone
 configured, the only check is `skipCheckForTestAccounts`, mounted only on the closed list of web origins whose
 accounts are all test accounts; that list does not grow by configuration.
@@ -164,11 +164,11 @@ words, with or without `http(s)://`.
 - The checks after a save run in the background, so a classifier that is down never holds a save; it is logged
   (`text_check.unavailable`), as is a flag that could not be filed (`text_check.unfiled`).
 
-The lists come from the file `TEXT_SAFETY_LISTS` names (`adapters/text-lists`), reread every 10 minutes; a file that
+The lists come from the file `TEXT_SAFETY_LISTS` names (`libs/text-lists`), reread every 10 minutes; a file that
 does not load refuses the start, and a later bad copy keeps the lists already loaded. Its shape is
-`{ "source": "...", "urls": [], "urlSha256": [], "terms": [] }`; `adapters/text-lists/test-list.json` is a synthetic
+`{ "source": "...", "urls": [], "urlSha256": [], "terms": [] }`; `libs/text-lists/test-list.json` is a synthetic
 test list. The vetted lists come from the Canadian Centre for Child Protection. The classifier is a
-sequence-classification model served by Text Embeddings Inference inside the stack (`adapters/text-classifier`,
+sequence-classification model served by Text Embeddings Inference inside the stack (`libs/text-classifier`,
 `TEXT_CLASSIFIER_URL`); the labels that flag (`TEXT_CLASSIFIER_LABELS`) and the child-safety ones are configuration, since they depend on the model.
 
 ## Plugins
@@ -201,7 +201,7 @@ ticket. Lock, unlock and erase follow the unset.sh account: a locked or deleted 
 sign-in, and its devices are ended through the homeserver's client API.
 
 The chat door on unset.cc has no unset.sh session, so it asks the API with an envelope signed by its own key (kid
-`door`, audience `api`, `adapters/chat-server`). The envelope names the viewer, the member its browser signed in as,
+`door`, audience `api`, `libs/chat-server`). The envelope names the viewer, the member its browser signed in as,
 the reference of the unset.sh session that signed it in (the ticket's `sessionRef`), and what it asks about. Once the
 envelope verifies, its `jti` is accepted once, and that reference is one of the viewer's live unset.sh sessions, the API
 answers as it would answer that viewer: the same profile read and the same 404. A door that is not trusted can ask only
@@ -241,7 +241,7 @@ over ten minutes old.
 
 Only the resulting standing is stored (`app.member_trust`): `limited`, `held`, `restricted` or `lifted`, when the
 seven days end and when the ways were last looked at. The ways themselves are never stored. Today's use of each
-allowance is a counter in Valkey that expires after two days (`adapters/valkey/daily-counts.ts`); without Valkey one
+allowance is a counter in Valkey that expires after two days (`libs/valkey/daily-counts.ts`); without Valkey one
 API process counts alone. A spend that then fails for the server's reasons (a PDS or the image worker down) is given
 back; a picture the check refused is not.
 
@@ -278,7 +278,7 @@ No step spans the systems, so each step is safe to repeat and an erasure that fa
 start. The order keeps that retry open as long as possible: chat, what plugins stored and the application rows first,
 which leave the session and its permission in place; then the AT Protocol grant, whose token set takes every session of
 the member with it (migration 0006); the authorization facts last. Better Auth deletes the user, accounts and passkeys
-after this returns (`adapters/auth/user-erasure.ts`, run from `better-auth.ts` `beforeDelete`). The rows step also
+after this returns (`libs/auth/user-erasure.ts`, run from `better-auth.ts` `beforeDelete`). The rows step also
 deletes other members' follow and friend notifications that name the member by DID or handle, and records the DID in
 `app.erased_member`; once every step is done, this process drops its cached DID document and handle verdict (others
 expire theirs within `DID_DOC_CACHE_TTL_S` and `HANDLE_VERIFY_TTL_S`). Chat deletes every key backup version before the

@@ -1,7 +1,7 @@
 // The narrow housekeeping the API runs at startup and hourly (apps/api/AGENTS.md): expired OAuth state, old
 // notifications, expired sessions with their grants and chat devices, evidence past retention, erasures that stopped
 // part-way, and sign-ups abandoned before the terms. Reads enforce each expiry without them.
-import { createErasureRetry, createSessionSweep, createSignUpSweep } from "../adapters/auth/index.ts";
+import { createErasureRetry, createSessionSweep, createSignUpSweep } from "../libs/auth/index.ts";
 import { startCleanup } from "../server/jobs/cleanup.ts";
 import type { AuthWiring } from "./auth.ts";
 import type { ChatAccounts } from "./chat-accounts.ts";

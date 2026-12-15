@@ -17,7 +17,7 @@ same wiring.
 | ------------------ | ------- | ---------------------------------------------------------------------------- |
 | `src/domains/`     | 16      | Product rules, no I/O                                                        |
 | `src/modules/`     | 27      | HTTP routes (`index.ts`), their schemas (`model.ts`) and contracts           |
-| `src/adapters/`    | 23      | Vendor SDKs, Postgres, Valkey, the PDS and other outside systems             |
+| `src/libs/`        | 23      | Vendor SDKs, Postgres, Valkey, the PDS and other outside systems             |
 | `src/server/http/` |         | The HTTP shell: the Elysia app, its listeners, schemas and problem documents |
 | `src/server/jobs/` |         | The background jobs' loops: graph, page sync, plugin worker and cleanup      |
 | `src/wiring/`      |         | One `wire<Area>` per area: stores, images, uploads, pages, graph, chat, ...  |
@@ -56,7 +56,7 @@ Module layout and boundaries:
 - `src/modules/<feature>/` holds `index.ts` (controller), `model.ts` (HTTP validation schemas), `service.ts`
   (framework-free operations, when needed) and `contracts.ts` (literal values, limits and what other modules may use).
   Chat and notifications have `service.ts` implementations; notifications keeps its contracts beside its operations.
-- Product rules live in `src/domains/`. SDKs live in `src/adapters/`, the only folder that imports outside libraries
+- Product rules live in `src/domains/`. SDKs live in `src/libs/`, the only folder that imports outside libraries
   (Elysia in controllers and server files excepted). `src/main.ts` wires dependencies.
 - One module reaches another only through that module's `contracts.ts` (`bun run boundaries` refuses anything else).
   HTTP schemas two modules share live in `src/server/`. An adapter reaches a module only through its `contracts.ts`,
@@ -78,12 +78,12 @@ bun run check     # generate Eden types, type check, dependency-cruiser boundari
 bun run app-types # write internal/app.d.ts (not committed), web's Eden type
 bun run migrate   # apply the migrations as migrator (Drizzle's migrate(), under our lock and checks)
 bun run db:generate --name <what> # write the migration for a Drizzle schema change (Drizzle Kit)
-bun run auth:generate # rewrite src/adapters/auth/schema.ts with Better Auth's CLI; auth:check verifies it
+bun run auth:generate # rewrite src/libs/auth/schema.ts with Better Auth's CLI; auth:check verifies it
 ```
 
 Postgres tests need a server and fail without one. From the repository root, `docker compose up -d`, then
 `PGHOST=127.0.0.1`, `PGUSER=postgres` and `PGPASSWORD=local-only`.
-The picture draft tests (`src/adapters/valkey/`) need the same compose file's Valkey:
+The picture draft tests (`src/libs/valkey/`) need the same compose file's Valkey:
 `VALKEY_URL=redis://127.0.0.1:6379` and `VALKEY_PASSWORD=local-only-valkey-password-for-tests`.
 
 `POST /me/images` takes a picture of up to 30 MB, the one route allowed past the 32 KiB body cap

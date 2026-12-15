@@ -1,4 +1,4 @@
-// What the session routes call: the Unset session over Better Auth, implemented by src/adapters/auth/index.ts
+// What the session routes call: the Unset session over Better Auth, implemented by src/libs/auth/index.ts
 // `createSessions`. No Elysia here: the controller (./index.ts) turns each outcome into an HTTP answer.
 import type { EmailCheck } from "../../domains/identity/email.ts";
 import type { Did } from "../../domains/identity/index.ts";

@@ -1,7 +1,7 @@
 import type { Did } from "../../domains/identity/index.ts";
 import type { Pixels } from "../../domains/image/image.ts";
 
-/** A library image's file, read from its owner's PDS (adapters/atproto/public-image.ts). */
+/** A library image's file, read from its owner's PDS (libs/atproto/public-image.ts). */
 export type LibraryImagesPort = {
   read(
     did: string,
@@ -29,7 +29,7 @@ export type PrivateImagesPort = {
 };
 
 /**
- * A picture on a community tab unset's group host keeps (adapters/atproto/group-host/tab-images.ts): from the Public
+ * A picture on a community tab unset's group host keeps (libs/atproto/group-host/tab-images.ts): from the Public
  * tab for anyone, from another tab for a `viewer` the host lets read it.
  */
 export type CommunityImagesPort = (

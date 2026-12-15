@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { NetGuard } from "../adapters/egress/index.ts";
+import type { NetGuard } from "../libs/egress/index.ts";
 import type { Did } from "../domains/identity/index.ts";
 import { createPictureCheck } from "./picture-check.ts";
 

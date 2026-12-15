@@ -329,7 +329,7 @@ const postCount = async (
   );
 const postEnd = (envelope: string | Promise<string>, door?: { handle(r: Request): Promise<Response> }) =>
   postCount("/sessions/end", envelope, door);
-/** The API's `count` for a DID (apps/api adapters/chat-door createChatCount). */
+/** The API's `count` for a DID (apps/api libs/chat-door createChatCount). */
 const countFor = (claims: Record<string, string | number> = {}) =>
   signEnvelope(api.privateKey, "api", {
     aud: "chat-door",

@@ -1,10 +1,10 @@
 // Reading pictures: from members' repos and spaces, each passing the upload's check before it is served
 // (domains/image/served.ts), with the check's verdicts cached in Valkey when there is one.
-import { createPublicImages } from "../adapters/atproto/public-image.ts";
-import { createPrivateImages } from "../adapters/atproto/pds/space-repo.ts";
-import { atproto, guardedFetch, libraryFetch } from "../adapters/egress/index.ts";
-import { createImageConverter } from "../adapters/image-worker/index.ts";
-import { createCheckVerdicts } from "../adapters/valkey/image-drafts.ts";
+import { createPublicImages } from "../libs/atproto/public-image.ts";
+import { createPrivateImages } from "../libs/atproto/pds/space-repo.ts";
+import { atproto, guardedFetch, libraryFetch } from "../libs/egress/index.ts";
+import { createImageConverter } from "../libs/image-worker/index.ts";
+import { createCheckVerdicts } from "../libs/valkey/image-drafts.ts";
 import { MAX_FILE_BYTES } from "../domains/image/image.ts";
 import { checkedRead } from "../domains/image/served.ts";
 import { IMAGE_COLLECTION } from "../domains/page/page-commit.ts";

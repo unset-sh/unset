@@ -1,5 +1,5 @@
 // What the passkey routes call: the member's passkeys and security keys over Better Auth's passkey plugin, implemented
-// by src/adapters/auth/passkeys.ts `createPasskeys`. No Elysia here: the controller (./index.ts) turns each outcome
+// by src/libs/auth/passkeys.ts `createPasskeys`. No Elysia here: the controller (./index.ts) turns each outcome
 // into an HTTP answer. Every call acts for the session its headers carry, and only on that member's own passkeys.
 
 /** A passkey as the member sees it in their settings. Its public key and credential id never leave backend. */

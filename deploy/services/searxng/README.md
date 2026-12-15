@@ -10,7 +10,7 @@ Native `/config` lists loaded engines that the request may access. Its `enabled`
 
 The application uses this runtime catalog and preserves the distinction between default sources and opt-in sources. The existing `/config` hook adds only the registered engine’s non-secret `engine_type`; non-`online` types remain visible as unsupported because Unset currently renders link results, not SearXNG’s specialised answer formats. Native shortcuts, paging, language, SafeSearch and date support describe each source; these capabilities are not promises that every source accepts every filter. For example, DuckDuckGo’s additional categories support paging, while Brave’s media engines do not. An engine failure can produce partial results; it does not establish that no matches exist.
 
-The [API adapter](../../../apps/api/src/adapters/searxng/index.ts) calls native `/search?format=json` with the category and page, or an explicit source selection. It validates result links, attribution and optional metadata. Search requests use a 5-second deadline and a 1 MiB response limit.
+The [API adapter](../../../apps/api/src/libs/searxng/index.ts) calls native `/search?format=json` with the category and page, or an explicit source selection. It validates result links, attribution and optional metadata. Search requests use a 5-second deadline and a 1 MiB response limit.
 
 ## Filter a search
 
@@ -40,7 +40,7 @@ From the repository root, with workspace dependencies installed, run the focused
 
 ```sh
 python3 -m unittest discover -s deploy/services/searxng -p 'test_*.py'
-bun test apps/api/src/adapters/searxng/index.test.ts
+bun test apps/api/src/libs/searxng/index.test.ts
 bun run --cwd apps/api typecheck
 bun run --cwd apps/web check
 ```

@@ -1,8 +1,8 @@
-// What the API does to a member's Matrix account (apps/api adapters/chat-server createChatServer and domains/chat/lifecycle.ts
+// What the API does to a member's Matrix account (apps/api libs/chat-server createChatServer and domains/chat/lifecycle.ts
 // createChatAccountLifecycle), black-box against Synapse from the root compose.yaml's `chat` profile, with
 // SYNAPSE_URL: only the client API, the API's own server ticket and its erase ticket, no admin.
 import { describe, expect, test } from "bun:test";
-import { createChatServer, createTicketSigner, ERASE_KID } from "../../api/src/adapters/chat-server/index.ts";
+import { createChatServer, createTicketSigner, ERASE_KID } from "../../api/src/libs/chat-server/index.ts";
 import {
   type ChatAccount,
   type ChatAccountStore,

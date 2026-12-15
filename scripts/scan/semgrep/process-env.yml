@@ -27,7 +27,7 @@ rules:
         # OpenTelemetry's SDK reads its own OTEL_* keys; main.ts only checks none is set (telemetry.ts).
         - /apps/api/src/main.ts
         # The disposable test database's PG* keys, read by tests and the migration check only.
-        - /apps/api/src/adapters/postgres/test-database.ts
+        - /apps/api/src/libs/postgres/test-database.ts
         # A one-shot tool run by hand and in CI to write the OpenFGA model, outside any service.
         - /packages/authz/src/openfga/write-model.ts
         # A helper only tests import, for REQUIRE_IPV6 in CI.

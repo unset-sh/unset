@@ -23,7 +23,7 @@ export const endSessionsBody = (ref: string, now: Date): EndSessionsBody => ({
 /** Asks the door to end the chat devices of one session reference: true only once the door says it did. */
 export type EndDoorSessions = (sessionRef: string) => Promise<boolean>;
 
-/** The queue of ended sessions (adapters/postgres/chat-session-end-store.ts). */
+/** The queue of ended sessions (libs/postgres/chat-session-end-store.ts). */
 export type SessionEndQueue = {
   /** Up to `limit` queued session ids, oldest first. */
   pending(limit: number): Promise<string[]>;

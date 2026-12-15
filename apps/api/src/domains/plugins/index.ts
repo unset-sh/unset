@@ -38,7 +38,7 @@ export type HeldPlugin = {
   readonly values: Readonly<Record<string, object>>;
 };
 
-/** The authority on installations (adapters/postgres). */
+/** The authority on installations (libs/postgres). */
 export type InstallationStore = {
   list(did: Did): Promise<ReadonlyMap<string, InstallationState>>;
   get(did: Did, plugin: string): Promise<InstallationState | null>;
@@ -93,13 +93,13 @@ export const parsePackageIndex = (text: string): ReadonlyMap<string, string> | n
   return new Map(entries as [string, string][]);
 };
 
-/** Where package files are stored (adapters/plugin-store), each by the SHA-256 of its bytes. */
+/** Where package files are stored (libs/plugin-store), each by the SHA-256 of its bytes. */
 export type PackageStore = {
   /** The file whose SHA-256 is `hash`, checked against it; null when missing, too large or not that content. */
   file(hash: string): Promise<string | null>;
 };
 
-/** Where plugins run (adapters/plugin-sandbox): never in the API's own process or with its credentials. */
+/** Where plugins run (libs/plugin-sandbox): never in the API's own process or with its credentials. */
 export type PluginRunner = {
   /** How long a run may take; the runner stops it then. */
   readonly timeoutMs: number;
@@ -129,7 +129,7 @@ export type RunGrant = {
 };
 
 /**
- * Where run tokens (256 random bits) are kept until the run ends or expires (adapters/valkey/plugin-runs.ts). Each
+ * Where run tokens (256 random bits) are kept until the run ends or expires (libs/valkey/plugin-runs.ts). Each
  * method throws when the store cannot answer.
  */
 export type RunTokens = {
@@ -139,7 +139,7 @@ export type RunTokens = {
   revoke(token: string): Promise<void>;
 };
 
-/** Runs going at once per member (adapters/valkey/plugin-runs.ts). Each method throws when the store cannot answer. */
+/** Runs going at once per member (libs/valkey/plugin-runs.ts). Each method throws when the store cannot answer. */
 export type RunSlots = {
   /** Takes one of the member's MAX_RUNS_PER_MEMBER places, or answers false when all are taken. */
   take(member: Did, ttlMs: number): Promise<boolean>;
@@ -252,7 +252,7 @@ export type PluginNotice = {
 export const NOTICES_PER_HOUR = LIMITS.noticesPerHour;
 
 /**
- * The values one plugin stored for one member (adapters/plugin-data): one object, stored and replaced whole. Both throw
+ * The values one plugin stored for one member (libs/plugin-data): one object, stored and replaced whole. Both throw
  * when the store cannot answer.
  */
 export type PluginData = {

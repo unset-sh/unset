@@ -43,7 +43,7 @@ The protocol pages for [friendships](friendship.md), [profiles](profile.md), [bo
 5. A write to the owner's own space builds on the commit the owner read. `applyWrites` has no compare-and-swap, so two saves racing can both land (see [communities](community.md)).
 6. A grant without a space scope reaches no space. `listSpaces` needs the type and authority named.
 
-Behaviours 1 to 4 are checked against a real PDS by [`spaces.check.ts`](../../apps/api/src/adapters/atproto/spaces.check.ts). It goes through the API's own adapters (`space-repo.ts`, `space-reader.ts`), so it tests what the code relies on, not the PDS in isolation. Behaviours 5 and 6, and the adapters' error mapping, are covered by unit tests against a fake PDS (`space-repo.test.ts`, `space-reader.test.ts`, `scopes.test.ts`). The fake is modelled on `@atproto/pds` 0.6.0.
+Behaviours 1 to 4 are checked against a real PDS by [`spaces.check.ts`](../../apps/api/src/libs/atproto/spaces.check.ts). It goes through the API's own adapters (`space-repo.ts`, `space-reader.ts`), so it tests what the code relies on, not the PDS in isolation. Behaviours 5 and 6, and the adapters' error mapping, are covered by unit tests against a fake PDS (`space-repo.test.ts`, `space-reader.test.ts`, `scopes.test.ts`). The fake is modelled on `@atproto/pds` 0.6.0.
 
 ## Running the check
 
@@ -51,7 +51,7 @@ The check runs against any PDS with spaces and its PLC directory. In the [chat b
 
 ```sh
 SPACES_PDS=http://localhost:2583 SPACES_PLC=http://localhost:2582 SPACES_HANDLE_DOMAIN=.test \
-  SPACES_ADMIN_PASSWORD=... bun test ./apps/api/src/adapters/atproto/spaces.check.ts
+  SPACES_ADMIN_PASSWORD=... bun test ./apps/api/src/libs/atproto/spaces.check.ts
 ```
 
 It creates throwaway accounts and fails, rather than skips, when the PDS cannot be reached. On 2026-12-09 it passed against `@atproto/pds` 0.6.4 with `@did-plc/server` from `@atproto/dev-env` 0.8.3. Run it again before taking a new PDS image.

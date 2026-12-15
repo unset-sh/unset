@@ -22,7 +22,7 @@ with the [access instructions](../../packages/authz/AGENTS.md) for resource acce
 
 ## Identity, authorization and integrations
 
-- Better Auth stays in `src/adapters/auth/`, with `auth.api.*` behind Unset routes. Do not mount its HTTP handler
+- Better Auth stays in `src/libs/auth/`, with `auth.api.*` behind Unset routes. Do not mount its HTTP handler
   wholesale or leak its types or errors to domains.
 - Authentication does not replace object authorization. Use `may()`; refuse deny and unavailable. Test anonymous,
   wrong-member, revoked or expired session and provider-failure paths.
@@ -48,7 +48,7 @@ with the [access instructions](../../packages/authz/AGENTS.md) for resource acce
   `migrate`, and leave applied migrations and `legacy-journal.json` alone.
 - Generating is not applying: verify target and authorization first. Destructive or irreversible changes need approval
   and recovery planning. Review constraints, indexes, query plans, transactions and connection limits. Do not inspect
-  production rows. Regenerate `src/adapters/auth/schema.ts` with `bun run auth:generate`.
+  production rows. Regenerate `src/libs/auth/schema.ts` with `bun run auth:generate`.
 
 ## Verification
 

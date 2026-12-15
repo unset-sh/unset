@@ -45,15 +45,15 @@ export const signInTicket = (localpart: string, fields: Partial<EnvelopeBody> = 
 export const doorEnvelope = (ticket: string, fields: Partial<EnvelopeBody> = {}): Promise<string> =>
   signEnvelope(DOOR_KEY, "door", { ...claims("chat-server"), ticket, ...fields });
 
-/** The API's server ticket (apps/api adapters/chat-server). */
+/** The API's server ticket (apps/api libs/chat-server). */
 export const serverTicket = (localpart: string, fields: Partial<EnvelopeBody> = {}): Promise<string> =>
   signEnvelope(API_KEY, "api", { ...claims("chat-server"), localpart, ...fields });
 
-/** The API's word that `friend` is a friend of the member it signs for (apps/api adapters/chat-server befriend). */
+/** The API's word that `friend` is a friend of the member it signs for (apps/api libs/chat-server befriend). */
 export const friendTicket = (localpart: string, friend: string): Promise<string> =>
   signEnvelope(API_KEY, "api", { ...claims("chat-server"), localpart, cmd: "friend", friend });
 
-/** The API's erase ticket (apps/api adapters/chat-server deactivate). */
+/** The API's erase ticket (apps/api libs/chat-server deactivate). */
 export const eraseTicket = (localpart: string, fields: Partial<EnvelopeBody> = {}): Promise<string> =>
   signEnvelope(ERASE_KEY, "erase", { ...claims("chat-server"), localpart, ...fields });
 

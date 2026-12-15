@@ -96,7 +96,7 @@ export type DoorPasskeyFlags = {
 };
 
 /**
- * What the API does to a member's Matrix user through the homeserver's client API (adapters/chat-server), each safe to
+ * What the API does to a member's Matrix user through the homeserver's client API (libs/chat-server), each safe to
  * repeat and true once the homeserver confirmed it.
  */
 export type ChatServer = {

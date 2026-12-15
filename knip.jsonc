@@ -53,7 +53,7 @@
         // Emits internal/app.d.ts: tsconfig.app-types.json names it, bun scripts/app-types.ts compiles it.
         "scripts/app-type.ts",
         // Better Auth's CLI takes it as --config (package.json auth:generate and auth:check).
-        "src/adapters/auth/cli-config.ts",
+        "src/libs/auth/cli-config.ts",
       ],
     },
     "apps/chat": {

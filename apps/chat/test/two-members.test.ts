@@ -5,7 +5,7 @@
 // container (SYNAPSE_DB_CONTAINER). Not part of `bun run check`. The Rust crypto store is in memory, since Bun has no
 // IndexedDB (initRustCrypto's `useIndexedDB: false`).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createChatServer, createTicketSigner } from "../../api/src/adapters/chat-server/index.ts";
+import { createChatServer, createTicketSigner } from "../../api/src/libs/chat-server/index.ts";
 import type { Localpart } from "../../api/src/domains/chat/account.ts";
 import {
   API_KEY,

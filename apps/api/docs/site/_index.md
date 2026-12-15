@@ -25,7 +25,7 @@ read-only.
 ## How it is shaped
 
 `src/main.ts` builds each dependency once, through the area wiring in `src/wiring/`, and passes it in. Domain code depends on ports it defines. Postgres,
-OpenFGA, Better Auth and AT Protocol stay in `src/adapters/`.
+OpenFGA, Better Auth and AT Protocol stay in `src/libs/`.
 
 HTTP is Elysia, one feature to a folder under `src/modules/`: the controller, its schemas, and the port it calls.
 `src/server/http/internal-api.ts` mounts those groups. A refusal is a problem document on every route, including a body
@@ -38,9 +38,9 @@ and a check that does not answer is refused.
 ## AT Protocol adapter
 
 AT Protocol OAuth, and reads and writes on the member's personal data server, go through
-`src/adapters/atproto/`. Outbound response bodies on that fetch are size-capped. The composition root passes
+`src/libs/atproto/`. Outbound response bodies on that fetch are size-capped. The composition root passes
 the egress guard's `libraryFetch` into `createOAuthClient`, which wraps it with
-[`boundAtprotoFetch`](https://github.com/unset-sh/unset/blob/aa4199e203e10a05b25023df91df2c89128c415a/apps/api/src/adapters/atproto/bounded-fetch.ts).
+[`boundAtprotoFetch`](https://github.com/unset-sh/unset/blob/aa4199e203e10a05b25023df91df2c89128c415a/apps/api/src/libs/atproto/bounded-fetch.ts).
 The wrapper refuses a response larger than 1 MiB (1,048,576 bytes) before `@atproto` parses it, and
 `libraryFetch` asks the guard for the same limit. DID documents and well-known handle documents use the
 identity network, which stops at 64 KiB. This cap is on staging at `aa4199e203e10a05b25023df91df2c89128c415a`,
@@ -60,7 +60,7 @@ upstream ships a release line that does not pull vulnerable Zod 3. These package
 
 Only members whose email is confirmed use unset.sh's member pages. Unset sends no mail and never stores the
 address: the member's own PDS already confirms it, so the API asks it. Sign-in requests the `account:email`
-permission as an optional scope (`src/adapters/atproto/oauth/scopes.ts`); a grant without it still starts a session.
+permission as an optional scope (`src/libs/atproto/oauth/scopes.ts`); a grant without it still starts a session.
 `com.atproto.server.getSession` includes `emailConfirmed` only for a grant that allows `account:email` read, so a
 missing field means the grant cannot say, not that the email is unconfirmed
 ([PDS `getSession.ts`](https://github.com/bluesky-social/atproto/blob/main/packages/pds/src/api/com/atproto/server/getSession.ts)).

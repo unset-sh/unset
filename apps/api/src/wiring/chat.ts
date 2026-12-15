@@ -1,17 +1,17 @@
 // The chat routes: setup, keys and the door's questions, the notices a member gets about their chat, and the names
 // and counts chat shows. The accounts and homeserver they use come from wiring/chat-accounts.ts.
-import { createChatUnlock } from "../adapters/auth/chat-unlock.ts";
-import { createLiveSessions } from "../adapters/auth/live-sessions.ts";
-import { createChatCount, createDoorPasskeys } from "../adapters/chat-door/index.ts";
-import { createDoorAskReader, doorKeys } from "../adapters/chat-server/index.ts";
-import { guardedFetch, internalPolicy } from "../adapters/egress/index.ts";
+import { createChatUnlock } from "../libs/auth/chat-unlock.ts";
+import { createLiveSessions } from "../libs/auth/live-sessions.ts";
+import { createChatCount, createDoorPasskeys } from "../libs/chat-door/index.ts";
+import { createDoorAskReader, doorKeys } from "../libs/chat-server/index.ts";
+import { guardedFetch, internalPolicy } from "../libs/egress/index.ts";
 import {
   createChatHistoryMarks,
   createChatKeyResets,
   createChatSetups,
   createDoorPasskeyFlags,
-} from "../adapters/postgres/chat-account-store.ts";
-import { createChatJtiStore } from "../adapters/postgres/chat-jti-store.ts";
+} from "../libs/postgres/chat-account-store.ts";
+import { createChatJtiStore } from "../libs/postgres/chat-jti-store.ts";
 import { createChatNotice } from "../domains/chat/notice.ts";
 import { areFriends } from "../domains/graph/friendships.ts";
 import { chatNoticeMail } from "../modules/chat/notices.ts";

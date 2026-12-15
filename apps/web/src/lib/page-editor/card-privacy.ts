@@ -40,7 +40,7 @@ export async function setPrivacy(
       : response.type === "opaqueredirect"
         ? "login.session_ended"
         : (await response.text().catch(() => "")).trim();
-  // The sign-in predates the space permission (adapters/atproto/oauth/scopes.ts SPACE_SCOPE).
+  // The sign-in predates the space permission (libs/atproto/oauth/scopes.ts SPACE_SCOPE).
   if (code === "profile.sign_in_again") {
     void announce("Private cards need a fresh sign-in. Sign in again, then choose who sees it.");
     return;

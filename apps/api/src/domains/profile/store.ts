@@ -1,4 +1,4 @@
-// The port to one record in the member's own repo (src/adapters/atproto/pds implements it over their OAuth session):
+// The port to one record in the member's own repo (src/libs/atproto/pds implements it over their OAuth session):
 // read it, and write it back only if it has not changed since the read. The profile and the main page are each one.
 import type { Did } from "../identity/index.ts";
 

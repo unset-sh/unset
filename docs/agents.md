@@ -7,7 +7,7 @@ read tool, so the permission boundaries can be tested before more tools arrive.
 ## How an agent connects
 
 Better Auth's MCP plugin (`@better-auth/mcp` 1.7.30, built on `@better-auth/oauth-provider`) is the authorization
-server, configured in `apps/api/src/adapters/auth/better-auth.ts`.
+server, configured in `apps/api/src/libs/auth/better-auth.ts`.
 
 1. The agent calls `/mcp` without a token. The answer is 401 with a `WWW-Authenticate` header that points at
    `/.well-known/oauth-protected-resource/mcp`, which names the authorization server and the scopes it supports.
@@ -43,7 +43,7 @@ each call, never cached.
 
 A later tool that reads more, such as cards for friends or data in the member's private space, comes with its own
 scope and an OpenFGA grant for the agent that is checked together with the member's own permission, the same way
-plugin installations work. `apps/api/src/adapters/auth/agents.integration.test.ts` holds the boundary tests every
+plugin installations work. `apps/api/src/libs/auth/agents.integration.test.ts` holds the boundary tests every
 new tool extends.
 
 ## Connected agents

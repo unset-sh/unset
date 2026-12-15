@@ -1,6 +1,6 @@
 // Follows, friendships and requests over the members' own spaces; the space host decides who reads what. The API and
 // the graph worker (graph-worker.ts) build the graph here, so both run it with the same ports.
-import { createAudiencePages } from "../adapters/atproto/audience-pages.ts";
+import { createAudiencePages } from "../libs/atproto/audience-pages.ts";
 import {
   createForeignSpaceWrites,
   createMemberLists,
@@ -8,12 +8,12 @@ import {
   createPrivateRecords,
   createPublicRecords,
   newRecordKey,
-} from "../adapters/atproto/pds/space-repo.ts";
-import { createSpaceReader } from "../adapters/atproto/space-reader.ts";
-import { libraryFetch } from "../adapters/egress/index.ts";
-import { createGraphDue } from "../adapters/postgres/graph-due.ts";
-import { LockNamespace, withAdvisoryLock } from "../adapters/postgres/lock.ts";
-import { createMembers } from "../adapters/postgres/members.ts";
+} from "../libs/atproto/pds/space-repo.ts";
+import { createSpaceReader } from "../libs/atproto/space-reader.ts";
+import { libraryFetch } from "../libs/egress/index.ts";
+import { createGraphDue } from "../libs/postgres/graph-due.ts";
+import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { createMembers } from "../libs/postgres/members.ts";
 import type { Did } from "../domains/identity/index.ts";
 import { createGraph } from "../domains/graph/graph.ts";
 import { createSpaceNotify, watchedSpace } from "../domains/graph/space-notify.ts";

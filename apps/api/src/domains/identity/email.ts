@@ -15,7 +15,7 @@ const HOLDS_MAX = 10_000;
 
 /**
  * What the PDS said. `unknown_scope`: the grant lacks `account:email`. `unavailable`: no usable answer in time.
- * `ended`: the grant is dead (adapters/atproto/pds/pds-call.ts `authDead`).
+ * `ended`: the grant is dead (libs/atproto/pds/pds-call.ts `authDead`).
  */
 export type EmailAnswer = "confirmed" | "unconfirmed" | "unknown_scope" | "unavailable" | "ended";
 /** What web is told. `unknown`: never answered, for this member's grants so far. */

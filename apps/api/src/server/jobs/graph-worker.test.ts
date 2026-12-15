@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { GraphDue } from "../../adapters/postgres/graph-due.ts";
+import type { GraphDue } from "../../libs/postgres/graph-due.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { createGraphWorker, RETRY_MAX_MS, type GraphWorkerPorts } from "./graph-worker.ts";
 

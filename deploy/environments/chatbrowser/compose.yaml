@@ -87,7 +87,7 @@ services:
 
   migrate:
     image: unset-chatbrowser-api:dev
-    command: ["src/adapters/postgres/migrate-cli.ts"]
+    command: ["src/libs/postgres/migrate-cli.ts"]
     restart: "no"
     healthcheck: { disable: true }
     user: "65532:65532"

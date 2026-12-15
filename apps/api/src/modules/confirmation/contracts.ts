@@ -1,8 +1,8 @@
 // What the confirmation routes call: the ways a member confirms a sensitive action besides a passkey (an
-// authenticator app, a code by email, a backup code), implemented by src/adapters/auth/confirmations.ts. Every
+// authenticator app, a code by email, a backup code), implemented by src/libs/auth/confirmations.ts. Every
 // method writes the same step-up the passkey assertion writes, so every gated action (a chat ticket, a passkey or
 // method change, deleting the account) takes any of them through `PasskeysPort.stepUp`. Codes go out by `SendMail`,
-// implemented by src/adapters/mail/.
+// implemented by src/libs/mail/.
 
 /** One plain-text message to an address its caller has checked; no line breaks in any header value. */
 export type Mail = { readonly to: string; readonly subject: string; readonly text: string };

@@ -52,7 +52,7 @@ Lexicon and XRPC (`/xrpc/<nsid>`) rather than these REST conventions.
 - **Outside backend, a member is their DID.** Every path, body and answer names a member by DID.
 - **Inside backend, a member is a UUID**, Better Auth's user id (`generateId: "uuid"`), with the DID in a unique
   column beside it. App tables key on the DID; the inbox tables key on the Better Auth user and session ids. Account
-  erasure deletes a member's rows by those keys in one transaction (`adapters/postgres/member-rows.ts`). The UUID
+  erasure deletes a member's rows by those keys in one transaction (`libs/postgres/member-rows.ts`). The UUID
   never leaves backend: no route takes or answers it.
 
 ## Methods
@@ -166,7 +166,7 @@ exists so that:
 - a session is valid only while the member's AT Protocol token set is, which Better Auth alone does not know.
 
 Better Auth keeps the hard parts: the session token's format and signature, its lifetime, and the origin and CSRF
-checks. The AT Protocol sign-in is a Better Auth plugin (`src/adapters/auth/atproto-plugin.ts`), called through
+checks. The AT Protocol sign-in is a Better Auth plugin (`src/libs/auth/atproto-plugin.ts`), called through
 `auth.api.*` like the rest; no route calls Better Auth over HTTP.
 
 The session carries the member's DID as a Better Auth `additionalFields` field. The handle is never stored with it:
@@ -279,7 +279,7 @@ profile; the rest need only a session or are public by design.
 - **Confirmation:** an authenticator app or email code counts five minutes for the session, exactly as a passkey
   assertion does (`POST /me/passkey-assertions`), for every action that asks for one (`passkey_required`): chat
   tickets, passkey and method changes, deleting the account. Each route asks the authorizer first;
-  `src/adapters/auth/confirmations.ts` does the rest through Better Auth.
+  `src/libs/auth/confirmations.ts` does the rest through Better Auth.
 - **Discoverability:** the choices are the caller's own settings, so both routes ask for `update` on the caller's
   profile; reading them is no wider than changing them. The listing names only pages that are public and whose members
   opted in, which robots.txt and the sitemap publish anyway, so it is public to call. Whether a page is public is read

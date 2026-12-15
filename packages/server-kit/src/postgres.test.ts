@@ -1,5 +1,5 @@
 // The shared Postgres keys with their own loopback check and a default user, as the chat door and the indexer read
-// them; the API's own reading, with its egress classifier, is tested in apps/api adapters/postgres/config.test.ts.
+// them; the API's own reading, with its egress classifier, is tested in apps/api libs/postgres/config.test.ts.
 import { expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

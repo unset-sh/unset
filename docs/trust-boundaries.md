@@ -59,7 +59,7 @@ mutual TLS to the runner.
 and database.
 
 **API to PDS and PLC.** The member's AT Protocol OAuth grant; every caller-influenced outbound connection goes
-through the egress guard (`apps/api/src/adapters/egress/`), which vets the resolved address. Link previews and
+through the egress guard (`apps/api/src/libs/egress/`), which vets the resolved address. Link previews and
 agents' client metadata, whose addresses a member or an agent picks, use a guard without the `INTERNAL_HOSTS`
 exception, so they never reach unset's own PDS.
 

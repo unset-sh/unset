@@ -30,8 +30,8 @@ apps/*/Dockerfile*                       @Undefined6799
 eslint.config.js                         @Undefined6799
 .dependency-cruiser.cjs                  @Undefined6799
 packages/authz/model/**                 @Undefined6799
-apps/api/src/adapters/auth/**            @Undefined6799
-apps/api/src/adapters/egress/**          @Undefined6799
-apps/api/src/adapters/seal/**            @Undefined6799
-apps/api/src/adapters/postgres/sealed-columns.ts @Undefined6799
-apps/api/src/adapters/postgres/oauth-stores.ts   @Undefined6799
+apps/api/src/libs/auth/**            @Undefined6799
+apps/api/src/libs/egress/**          @Undefined6799
+apps/api/src/libs/seal/**            @Undefined6799
+apps/api/src/libs/postgres/sealed-columns.ts @Undefined6799
+apps/api/src/libs/postgres/oauth-stores.ts   @Undefined6799

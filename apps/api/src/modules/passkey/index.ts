@@ -1,7 +1,7 @@
 // The caller's own passkeys and security keys: list, add, rename and remove them, and assert one to step up the
 // session before a chat ticket or a passkey change. Each route asks
 // the authorizer before it acts; Better Auth's passkey plugin then does the WebAuthn and
-// keeps the rows (src/adapters/auth/passkeys.ts).
+// keeps the rows (src/libs/auth/passkeys.ts).
 import { Elysia, t } from "elysia";
 import { authz } from "../../server/http/route-guards.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";

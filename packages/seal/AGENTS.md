@@ -20,7 +20,7 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
   header's field order, so that order never changes either.
 - A server process loads only a box's public key; `boxPrivateKey` and `openSealed` are for the offline opener. A new format is a new version prefix or a new JWE `alg`/`enc` pair.
 - A context comes only from `sealContext`, and each app names its columns in its own registry (the API's
-  `adapters/postgres/sealed-columns.json`, which also lists the door's).
+  `libs/postgres/sealed-columns.json`, which also lists the door's).
 - No value, key or context in an error or log line.
 - A JWE (`dir`) encrypts under the key-encryption key itself with a random 96-bit IV, so one key may seal at most
   2^32 values (NIST SP 800-38D); `seal.count_by_kid` shows how close a kid is, and the key is rotated long before.

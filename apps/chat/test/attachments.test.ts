@@ -4,8 +4,8 @@
 // Needs SYNAPSE_URL and RUSTFS_URL; it fails, not skips, without them. Not part of `bun run check`.
 import { afterAll, expect, test } from "bun:test";
 import { S3Client } from "bun";
-import { createChatServer, createTicketSigner, ERASE_KID } from "../../api/src/adapters/chat-server/index.ts";
-import { createMediaBucket } from "../../api/src/adapters/media-bucket/index.ts";
+import { createChatServer, createTicketSigner, ERASE_KID } from "../../api/src/libs/chat-server/index.ts";
+import { createMediaBucket } from "../../api/src/libs/media-bucket/index.ts";
 import type { Localpart, MediaId } from "../../api/src/domains/chat/account.ts";
 import { createDeleteChatMedia } from "../../api/src/domains/chat/media.ts";
 import { stripMetadata } from "@unset-sh/picture-metadata";

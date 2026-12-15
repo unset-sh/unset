@@ -6,17 +6,17 @@ params:
   doc_kind: explanation
 ---
 
-The adapters in `src/adapters/` wrap every SDK and outside service. Each file keeps a short header saying what it is
+The adapters in `src/libs/` wrap every SDK and outside service. Each file keeps a short header saying what it is
 for; this page holds the longer explanations behind four of them, and the rule every queue between services follows.
 
 Only adapters import outside libraries. Routes (`src/modules/`), product rules (`src/domains/`) and the HTTP shell
 (`src/server/`) reach a library through a port an adapter implements, so the library can be swapped in one place. The
 HTTP framework is the one exception: Elysia and its plugins stay in the controllers, schemas and server files the
 `sdk-home:elysia` rule names. Test tools such as fast-check stay in tests. `bun run boundaries` enforces both with the
-`outside-libraries-in-adapters` rule. A port lives with the code that calls it, in a module's `contracts.ts`: the
+`outside-libraries-in-libs` rule. A port lives with the code that calls it, in a module's `contracts.ts`: the
 mail adapter, for one, implements `SendMail` from `modules/confirmation/contracts.ts`.
 
-## Egress guard (`adapters/egress`)
+## Egress guard (`libs/egress`)
 
 Every outbound request that a caller can influence names a policy. The guard resolves the host once, vets every
 answer against the policy (public or private addresses, never a reserved range), and connects to the vetted address
@@ -31,7 +31,7 @@ and decompressed bytes are all capped. Idempotent requests give each address but
 before trying the next; a POST keeps its whole deadline on one address, since a timeout does not prove the request was
 not applied.
 
-## Sign-in lock (`adapters/atproto/oauth/sign-in-lock.ts`)
+## Sign-in lock (`libs/atproto/oauth/sign-in-lock.ts`)
 
 The OAuth library's `callback` revokes the account's stored token set and deletes it before it stores the new one.
 Every unset.sh session rides on its DID's token set and is deleted with it (migration 0006). Without a lock:
@@ -47,7 +47,7 @@ library asks (a second client from the same bounded pool could wait on itself). 
 scope to end and is dropped when a store follows it, so the old set is replaced in place. An `exclusive` scope deletes at
 once, and its lock stays held until its work ends rather than lapsing with the lock's usual idle timeout.
 
-## Founding a community (`adapters/atproto/group-host/provision.ts`)
+## Founding a community (`libs/atproto/group-host/provision.ts`)
 
 The group host starts groups only for its founders and takes unset's word for who one is: an admission unset signs with
 its `#atproto` key. For the signed-in member, unset:
@@ -65,7 +65,7 @@ The DPoP proof and client assertion come from the OAuth library's own `OAuthServ
 XRPC route and answer its nonce challenge. Its token set is checked as `exchangeCode` checks one: the group's DID must
 name this host as its authorization server.
 
-## Chat homeserver (`adapters/chat-server`)
+## Chat homeserver (`libs/chat-server`)
 
 The API signs in to the homeserver with its own server ticket (kid `api`, audience `chat-server`, exactly `localpart`),
 which the policy module (`apps/chat-server-policy` `ticket_login.py`) trades at `/_synapse/client/unset/server-login`
@@ -105,10 +105,10 @@ or event bus. Each follows the same rule, and a new queue follows it too:
 - A daily sweep queues every signed-in member again for `page_change` and `graph_due`, so anything lost outside these
   rules is repaired within a day.
 
-## Chat media bucket (`adapters/media-bucket`)
+## Chat media bucket (`libs/media-bucket`)
 
 The API stores no files. It deletes chat's attachments from Synapse's bucket with a delete-only key
-(`adapters/media-bucket`, `domains/chat/media.ts`). A feature that stores files adds its own object-store port and S3
+(`libs/media-bucket`, `domains/chat/media.ts`). A feature that stores files adds its own object-store port and S3
 adapter, with tests against RustFS (`deploy/services/rustfs`) or the provider chosen by then.
 
 ## Startup and hourly housekeeping (`server/jobs/cleanup.ts`)

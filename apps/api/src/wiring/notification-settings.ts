@@ -1,12 +1,12 @@
 // Each member's notification settings as the API and the graph worker both read them: the record in their private
 // space, delivery's copy in the cache Valkey (or this process without one), and one change at a time per member.
-import { PRIVATE_SPACE } from "../adapters/atproto/oauth/scopes.ts";
-import { createPrivateRecord } from "../adapters/atproto/pds/space-repo.ts";
-import type { createSpaceReader } from "../adapters/atproto/space-reader.ts";
-import type { PdsCall } from "../adapters/atproto/pds/repo-record.ts";
-import { type LockPool, LockNamespace, withAdvisoryLock } from "../adapters/postgres/lock.ts";
-import type { ValkeyOptions } from "../adapters/valkey/client.ts";
-import { createLocalSettingsCache, createSettingsCache } from "../adapters/valkey/notification-settings.ts";
+import { PRIVATE_SPACE } from "../libs/atproto/oauth/scopes.ts";
+import { createPrivateRecord } from "../libs/atproto/pds/space-repo.ts";
+import type { createSpaceReader } from "../libs/atproto/space-reader.ts";
+import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
+import { type LockPool, LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import type { ValkeyOptions } from "../libs/valkey/client.ts";
+import { createLocalSettingsCache, createSettingsCache } from "../libs/valkey/notification-settings.ts";
 import {
   createNotificationSettings,
   SETTINGS_COLLECTION,

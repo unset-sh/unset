@@ -1,19 +1,19 @@
 // Communities on the group host (Atmosphere Groups): founding, the directory, membership, tabs and join forms, the
 // community pictures, and the notices their admins and members get. Without the group host's URL or unset's service
 // identity, each is absent and the routes answer that communities are off.
-import { savedSession } from "../adapters/atproto/oauth/oauth-client.ts";
-import { GROUP_SCOPE } from "../adapters/atproto/oauth/scopes.ts";
-import { createActAsGroup } from "../adapters/atproto/group-host/as-group.ts";
-import { createGroupDirectory } from "../adapters/atproto/group-host/directory.ts";
-import { createGroupAvatars, MAX_GROUP_AVATAR_BYTES } from "../adapters/atproto/group-host/group-avatar.ts";
-import { createJoinForms } from "../adapters/atproto/group-host/join-form.ts";
-import { createGroupMembership } from "../adapters/atproto/group-host/membership.ts";
-import { createGroupFounding } from "../adapters/atproto/group-host/provision.ts";
-import { createTabImages } from "../adapters/atproto/group-host/tab-images.ts";
-import { createTabStore } from "../adapters/atproto/group-host/tab-store.ts";
-import { createCommunityTabs } from "../adapters/atproto/group-host/tabs.ts";
-import { serviceDid } from "../adapters/atproto/service-identity.ts";
-import { atproto, guardedFetch, libraryFetch } from "../adapters/egress/index.ts";
+import { savedSession } from "../libs/atproto/oauth/oauth-client.ts";
+import { GROUP_SCOPE } from "../libs/atproto/oauth/scopes.ts";
+import { createActAsGroup } from "../libs/atproto/group-host/as-group.ts";
+import { createGroupDirectory } from "../libs/atproto/group-host/directory.ts";
+import { createGroupAvatars, MAX_GROUP_AVATAR_BYTES } from "../libs/atproto/group-host/group-avatar.ts";
+import { createJoinForms } from "../libs/atproto/group-host/join-form.ts";
+import { createGroupMembership } from "../libs/atproto/group-host/membership.ts";
+import { createGroupFounding } from "../libs/atproto/group-host/provision.ts";
+import { createTabImages } from "../libs/atproto/group-host/tab-images.ts";
+import { createTabStore } from "../libs/atproto/group-host/tab-store.ts";
+import { createCommunityTabs } from "../libs/atproto/group-host/tabs.ts";
+import { serviceDid } from "../libs/atproto/service-identity.ts";
+import { atproto, guardedFetch, libraryFetch } from "../libs/egress/index.ts";
 import { type CommunityNotices, createCommunityNotices } from "../domains/communities/notices.ts";
 import { parseDid } from "../domains/identity/index.ts";
 import { MAX_FILE_BYTES } from "../domains/image/image.ts";
