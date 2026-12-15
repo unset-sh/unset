@@ -1,9 +1,13 @@
 // The backend process's composition root: load the configuration (refusing to start on a missing or invalid key),
 // build each area once in dependency order (src/wiring/), and hand what they built to the server.
 import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
+import { libsOf } from "./libs/index.ts";
+import { authzSeed } from "./libs/openfga/plugin.ts";
+import { isReady } from "./modules/health/service.ts";
 import { telemetryVariablesSet } from "./libs/auth/index.ts";
 import { backendConfig } from "./config.ts";
-import { serve } from "./server/http/serve.ts";
+import type { InternalApiDeps } from "./server/http/internal-api.ts";
+import { createServer, serve } from "./server/http/serve.ts";
 import { createLogger } from "./shared/log/index.ts";
 import { wireAuth } from "./wiring/auth.ts";
 import { wireBookmarks } from "./wiring/bookmarks.ts";
@@ -44,23 +48,35 @@ const chat = await wireChat(stores, chatAccounts, graph, auth);
 const search = wireSearch(stores);
 const housekeeping = wireHousekeeping(stores, uploads, chatAccounts, auth);
 
+const clients = {
+  db: stores.database,
+  authDatabase: stores.authDatabase,
+  openfga: stores.authz,
+  openfgaSeed: authzSeed(config),
+  valkey: stores.valkeys,
+};
+
+const deps = {
+  libs: libsOf(clients),
+  ...auth.routes,
+  ...graph.routes,
+  ...pages.routes,
+  ...communities.routes,
+  ...plugins.routes,
+  ...moderation.routes,
+  ...chat.routes,
+  ...search.routes,
+  bookmarks,
+  official: (did: string) => config.OFFICIAL_ACCOUNTS.includes(did),
+  officialAccounts: config.OFFICIAL_ACCOUNTS,
+  authorizer: stores.authorizer,
+  webOrigin: config.WEB_ORIGIN,
+} satisfies InternalApiDeps;
+
+const ready = () => isReady(clients);
 serve(
-  {
-    ready: stores.ready,
-    ...auth.routes,
-    ...graph.routes,
-    ...pages.routes,
-    ...communities.routes,
-    ...plugins.routes,
-    ...moderation.routes,
-    ...chat.routes,
-    ...search.routes,
-    bookmarks,
-    official: (did) => config.OFFICIAL_ACCOUNTS.includes(did),
-    officialAccounts: config.OFFICIAL_ACCOUNTS,
-    authorizer: stores.authorizer,
-    webOrigin: config.WEB_ORIGIN,
-  },
+  createServer(deps, log),
+  ready,
   log,
   { api: config.LISTEN_PORT, probe: config.PROBE_PORT },
   stores.tls,
