@@ -5,7 +5,7 @@
 // file's own: the plugin's would go to the user's placeholder address, and it swallows a failed send.
 // Each success keeps the verification row a passkey assertion keeps (`stepUpKey`), so a caller cannot tell which
 // method confirmed.
-import { createHash, randomInt, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, hkdfSync, randomInt, timingSafeEqual } from "node:crypto";
 import { APIError } from "better-auth/api";
 import type { StepUp } from "../../modules/passkey/contracts.ts";
 import type { CodeRefusal, ConfirmationsPort, Gate } from "../../modules/confirmation/contracts.ts";
@@ -175,11 +175,23 @@ const refusal = (error: unknown): string | null => {
 };
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest();
-const sameHash = (hex: string, code: string) => {
-  const stored = Buffer.from(hex, "hex");
-  const given = sha256(code);
-  return stored.length === given.length && timingSafeEqual(stored, given);
-};
+
+/**
+ * An email code as stored: an HMAC under a key derived from Better Auth's current secret, since a six-digit code's bare
+ * hash is reversed by trying all million. A secret rotation leaves the codes sent before it unprovable.
+ */
+function codeHasher(secret: string) {
+  const key = Buffer.from(hkdfSync("sha256", secret, "", "unset:email-code:v1", 32));
+  const hash = (code: string) => createHmac("sha256", key).update(code).digest();
+  return {
+    hash: (code: string) => hash(code).toString("hex"),
+    same: (hex: string, code: string) => {
+      const stored = Buffer.from(hex, "hex");
+      const given = hash(code);
+      return stored.length === given.length && timingSafeEqual(stored, given);
+    },
+  };
+}
 
 /** The authenticator's URI with the member's own label, never the placeholder address the plugin puts there. */
 export const labelled = (uri: string, label: string): string =>
@@ -192,6 +204,7 @@ export function createConfirmations(
   alone: MethodChanges,
 ): ConfirmationsPort {
   const context = auth.$context;
+  const codes = async () => codeHasher((await context).secret);
 
   /**
    * The two-factor plugin swaps the caller's session for a new one when `twoFactorEnabled` is false. Web holds that
@@ -247,7 +260,7 @@ export function createConfirmations(
     if (!(await attempts.spend(sends, EMAIL_CODES_A_DAY, DAY_S))) return "daily_limit" as const;
     const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
     const value: EmailCode = {
-      hash: sha256(code).toString("hex"),
+      hash: (await codes()).hash(code),
       tries: 0,
       purpose,
       email,
@@ -271,7 +284,7 @@ export function createConfirmations(
     if (kept === null || new Date(kept.expiresAt).getTime() <= Date.now()) return "code_expired" as const;
     const value = JSON.parse(kept.value) as EmailCode;
     if (value.purpose !== purpose || value.tries >= EMAIL_CODE_TRIES) return "code_expired" as const;
-    if (sameHash(value.hash, code)) return { email: value.email, first: value.first === true };
+    if ((await codes()).same(value.hash, code)) return { email: value.email, first: value.first === true };
     await adapter.createVerificationValue({
       identifier: emailCodeKey(found.session.id),
       value: JSON.stringify({ ...value, tries: value.tries + 1 }),

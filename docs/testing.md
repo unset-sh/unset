@@ -21,6 +21,17 @@ need `bun run --filter @unset-sh/ui build` and `bun run --filter @unset-sh/web b
 (`bun run --filter @unset-sh/web check` does the second), and the API's need `bun run --filter @unset-sh/rendering build`.
 Without them the tests fail rather than skip.
 
+## Random order
+
+Every suite runs its tests in random order: `randomize = true` in `bunfig.toml` for `bun test` from the root, the
+`--randomize` flag in each workspace's own `bun test` scripts (Bun reads `bunfig.toml` only from the folder it runs
+in), and `sequence.shuffle` in web's Vitest config. `scripts/test-order.test.ts` fails if one of them goes. A test sets
+up everything it needs and never relies on one before it: Postgres tests empty their database before each test
+(`empty` in `apps/api/src/adapters/postgres/test-database.ts`), and a fake's state goes back to its start in
+`beforeEach`. Chat's end-to-end suites against Synapse follow two members through steps that build on each other, so
+each such run is one test: `story` in `apps/chat/test/story.ts` runs its steps in the order written. A failure prints the order's seed: `bun test --randomize --seed=<seed> <file>` or, for web,
+`vitest run --sequence.shuffle --sequence.seed=<seed> <file>` replays it.
+
 ## Coverage
 
 Each workspace's tests run with coverage in CI and write `coverage/lcov.info` in that workspace: the apps' `test`

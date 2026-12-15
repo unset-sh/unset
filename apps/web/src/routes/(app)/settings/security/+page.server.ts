@@ -124,7 +124,11 @@ export const actions = {
     if (name === null) return fail(400, { error: messageOf("security.invalid"), renaming: id });
     const renamed = await services().accounts.renamePasskey(member.token, id, name, locals.deadline);
     if (!renamed.ok && renamed.code === "security.passkey_required") {
-      return fail(403, { error: messageOf("security.rename_needs_passkey"), signInAgain: false, stepUp: true });
+      return fail(403, {
+        error: messageOf("security.rename_needs_passkey"),
+        signInAgain: false,
+        stepUp: true,
+      });
     }
     if (!renamed.ok) return refused(renamed, cookies);
     return { renamed: renamed.passkey.id };
@@ -143,7 +147,11 @@ export const actions = {
   removeChat: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);
     const id = single(await request.formData(), "id");
-    if (id === null) return fail(400, { chatError: messageOf("security.not_found"), stepUp: false });
+    if (id === null)
+      return fail(400, {
+        chatError: messageOf("security.not_found"),
+        stepUp: false,
+      });
     const removed = await services().accounts.removeChatPasskey(member.token, id, locals.deadline);
     if (!removed.ok) {
       return fail(ERROR_CODES[removed.code].status, {
@@ -158,7 +166,11 @@ export const actions = {
   end: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);
     const id = single(await request.formData(), "id");
-    if (id === null) return fail(400, { devicesError: messageOf("devices.not_found"), deviceSignInAgain: false });
+    if (id === null)
+      return fail(400, {
+        devicesError: messageOf("devices.not_found"),
+        deviceSignInAgain: false,
+      });
     const ended = await services().accounts.endDevice(member.token, id, locals.deadline);
     if (!ended.ok) {
       return fail(ERROR_CODES[ended.code].status, {
@@ -168,6 +180,20 @@ export const actions = {
     }
     return { ended: id };
   },
+
+  endOthers: async ({ locals, cookies }) => {
+    const member = memberOf(locals);
+    const ended = await services().accounts.endOtherDevices(member.token, locals.deadline);
+    if (!ended.ok) {
+      return fail(ERROR_CODES[ended.code].status, {
+        devicesError: shown(ended, cookies),
+        deviceSignInAgain: ended.code === "devices.sign_in_again",
+        stepUp: ended.code === "security.passkey_required",
+      });
+    }
+    return { endedOthers: true };
+  },
+
   /** Cuts one connected app off at once; it only removes access, so it asks no passkey step. */
   disconnect: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);
