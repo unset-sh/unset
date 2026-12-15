@@ -145,7 +145,7 @@ describe("accepted changes", () => {
 
 describe("the repository", () => {
   test("every lexicon file is read by its id, the plugin manifest included", () => {
-    const lexicons = readLexicons(join(root, "lexicons"));
+    const lexicons = readLexicons(join(root, "packages", "lexicons", "lexicons"));
     expect(lexicons["sh.unset.card"]?.id).toBe("sh.unset.card");
     expect(lexicons["sh.unset.plugin.manifest"]).toBeDefined();
   });
@@ -157,12 +157,14 @@ describe("the repository", () => {
   test("deleting a field from a copy of sh.unset.card fails the check", () => {
     const copy = mkdtempSync(join(tmpdir(), "lexicon-compat-"));
     try {
-      cpSync(join(root, "lexicons"), join(copy, "lexicons"), { recursive: true });
+      cpSync(join(root, "packages", "lexicons", "lexicons"), join(copy, "packages", "lexicons", "lexicons"), {
+        recursive: true,
+      });
       cpSync(
         join(root, "scripts", "lexicon-compat.baseline.json"),
         join(copy, "scripts", "lexicon-compat.baseline.json"),
       );
-      const card = join(copy, "lexicons", "sh", "unset", "card.json");
+      const card = join(copy, "packages", "lexicons", "lexicons", "sh", "unset", "card.json");
       const doc = JSON.parse(readFileSync(card, "utf8")) as {
         defs: { main: { record: { properties: Record<string, unknown> } } };
       };
