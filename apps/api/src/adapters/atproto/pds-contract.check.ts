@@ -101,7 +101,7 @@ test("Ozone takes a member's report through their PDS and answers the picture ch
   });
 
   const labels = await fetch(
-    `${OZONE_URL}/xrpc/com.atproto.label.queryLabels?${new URLSearchParams({ uriPatterns: subject.did })}`,
+    `${OZONE_URL}/xrpc/com.atproto.label.queryLabels?${new URLSearchParams({ uriPatterns: subject.did }).toString()}`,
   );
   expect(labels.status).toBe(200);
   lexicons.assertValidXrpcOutput("com.atproto.label.queryLabels", await labels.json());
