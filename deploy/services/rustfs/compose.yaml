@@ -1,4 +1,4 @@
-# RustFS 1.0.7, the S3-compatible object store (apps/api/src/adapters/s3/). Image by tag digest
+# RustFS 1.0.7, the S3-compatible object store (apps/api/src/libs/s3/). Image by tag digest
 # (docker.io/rustfs/rustfs:1.0.7, `docker buildx imagetools inspect` on 2026-11-26), the one CI and the root
 # compose.yaml pin.
 #

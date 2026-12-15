@@ -252,7 +252,7 @@ and the application sealing keyring in restricted backups; do not recreate them 
 The Postgres init scripts run only on an empty data volume. They create separate `openfga` and `unset`
 databases; `migrator` owns the latter. Each script reads its role password from the secret file and sends
 PostgreSQL a SCRAM-SHA-256 verifier in the form `scramVerifier()` builds
-(`apps/api/src/adapters/postgres/roles.ts`), so the cleartext is not in the statement. Reusing an old
+(`apps/api/src/libs/postgres/roles.ts`), so the cleartext is not in the statement. Reusing an old
 volume does not run newly added init scripts.
 Inspect an existing deployment and use an explicit reviewed migration procedure; never erase its volume
 to make first-boot instructions apply.
@@ -576,7 +576,7 @@ one ([keyring parser](../../../packages/seal/src/keyring.ts)). The two keyrings 
    the API and the graph worker for `seal-keyring.json`, the chat door for `door-seal-keyring.json`. New values seal
    under the new kid, and every listed kid still opens. Rewrap only once all of them run with the new keyring, or one
    still on the old keyring cannot open what the others seal and keeps sealing under the old kid.
-2. Rewrap: `docker exec <api> bun src/adapters/postgres/rewrap-cli.ts` and `docker exec <chat-door> bun src/rewrap.ts`
+2. Rewrap: `docker exec <api> bun src/libs/postgres/rewrap-cli.ts` and `docker exec <chat-door> bun src/rewrap.ts`
    (the `seal:rewrap` scripts' entry points; package scripts fail with `MissingShell` in the distroless images). Each run
    re-wraps every sealed value's data key under the active kid without decrypting the data, logs
    `seal.rewrap_moved`, `seal.rewrap_failed` and `seal.rewrap_left` per column and kid, and exits 0 only when nothing
@@ -618,7 +618,7 @@ inside `valkey-queue`, authenticated with `valkey-queue-api-password`.
 
 Better Auth's jwt plugin keeps its signing keys in `auth.jwks`, encrypted under the Better Auth secret. A key signs
 for 90 days; the next token after that mints a new one, and the old key stays in the served JWKS for 30 more days
-(`JWKS_ROTATION_S`, `JWKS_GRACE_S` in [better-auth.ts](../../../apps/api/src/adapters/auth/better-auth.ts)). Nothing
+(`JWKS_ROTATION_S`, `JWKS_GRACE_S` in [better-auth.ts](../../../apps/api/src/libs/auth/better-auth.ts)). Nothing
 needs doing by hand, with one exception: keys made before rotation was configured have no `expiresAt` and never
 rotate. Start their rotation once with `UPDATE auth.jwks SET "expiresAt" = now() WHERE "expiresAt" IS NULL;` as the
 migrator. Two API replicas can each mint a key at the same moment; both are published, so tokens from either verify.

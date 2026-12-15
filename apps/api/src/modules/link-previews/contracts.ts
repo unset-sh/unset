@@ -1,4 +1,4 @@
-// What the link preview route calls: one read of an article's page and its picture (adapters/link-preview). No Elysia here.
+// What the link preview route calls: one read of an article's page and its picture (libs/link-preview). No Elysia here.
 
 /** The lexicon's limits for an article card (packages/lexicons/lexicons/sh/unset/card/article.json), which a preview is cut to. */
 export const ARTICLE_TITLE_GRAPHEMES = 200;

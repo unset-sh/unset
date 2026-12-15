@@ -1,10 +1,10 @@
 // GET /users/:actor/chat-contact on real Postgres (as `backend`): any member whose chat is ready is found, whatever
 // their page privacy or blocks; a DID nobody signed in with answers 404. Fails, never skips, without Postgres.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createChatAccountStore } from "../../adapters/postgres/chat-account-store.ts";
-import type { Pool } from "../../adapters/postgres/pool.ts";
-import { startTestPostgres, type TestPostgres } from "../../adapters/postgres/test-database.ts";
-import { placeholderEmail } from "../../adapters/auth/atproto-plugin.ts";
+import { createChatAccountStore } from "../../libs/postgres/chat-account-store.ts";
+import type { Pool } from "../../libs/postgres/pool.ts";
+import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
+import { placeholderEmail } from "../../libs/auth/atproto-plugin.ts";
 import { createChatAccountMaker, newLocalpart } from "../../domains/chat/account.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { createChat } from "../../modules/chat/service.ts";

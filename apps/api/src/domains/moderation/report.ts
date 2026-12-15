@@ -1,6 +1,6 @@
 // A report to unset's moderators (Ozone): what it is about and why. Members file through their own PDS
-// (adapters/atproto/pds/report.ts); visitors and unset's automatic checks file in unset's own name
-// (adapters/ozone/service-report.ts).
+// (libs/atproto/pds/report.ts); visitors and unset's automatic checks file in unset's own name
+// (libs/ozone/service-report.ts).
 import type { Did } from "../identity/index.ts";
 
 /** A whole account, or one public repo record at one version. Ozone refuses space records, so those go as the account. */

@@ -2,18 +2,18 @@
 // stored values sit in the same RustFS behind the API's own key to bucket plugin-data, their events on the queue
 // Valkey, and the runner's calls to Core arrive on their own listener.
 import { type Did, parseDid } from "../domains/identity/index.ts";
-import { guardedFetch, internalPolicy } from "../adapters/egress/index.ts";
-import { createPluginData, pluginDataPolicy } from "../adapters/plugin-data/index.ts";
-import { createPluginRunner } from "../adapters/plugin-sandbox/index.ts";
-import { createWorkerEnvelopeReader, workerKeys } from "../adapters/plugin-worker/envelope.ts";
-import { createPluginCatalog } from "../adapters/plugin-store/catalog.ts";
-import { createPackageStore, MAX_FILE as MAX_PACKAGE_FILE } from "../adapters/plugin-store/index.ts";
-import { LockNamespace, withAdvisoryLock } from "../adapters/postgres/lock.ts";
-import { createPluginInstallations } from "../adapters/postgres/plugin-installations.ts";
-import { createPluginEvents } from "../adapters/valkey/plugin-events.ts";
-import { createNoticeLimit } from "../adapters/valkey/plugin-notices.ts";
-import { createPluginRuns } from "../adapters/valkey/plugin-runs.ts";
-import { createWorkerTokenStore } from "../adapters/valkey/worker-tokens.ts";
+import { guardedFetch, internalPolicy } from "../libs/egress/index.ts";
+import { createPluginData, pluginDataPolicy } from "../libs/plugin-data/index.ts";
+import { createPluginRunner } from "../libs/plugin-sandbox/index.ts";
+import { createWorkerEnvelopeReader, workerKeys } from "../libs/plugin-worker/envelope.ts";
+import { createPluginCatalog } from "../libs/plugin-store/catalog.ts";
+import { createPackageStore, MAX_FILE as MAX_PACKAGE_FILE } from "../libs/plugin-store/index.ts";
+import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
+import { createPluginEvents } from "../libs/valkey/plugin-events.ts";
+import { createNoticeLimit } from "../libs/valkey/plugin-notices.ts";
+import { createPluginRuns } from "../libs/valkey/plugin-runs.ts";
+import { createWorkerTokenStore } from "../libs/valkey/worker-tokens.ts";
 import { pluginSource } from "../domains/notifications/settings.ts";
 import { type MemberEvent, type PluginEvent, raiseFor, schedule } from "../domains/plugins/events.ts";
 import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS } from "../domains/plugins/index.ts";

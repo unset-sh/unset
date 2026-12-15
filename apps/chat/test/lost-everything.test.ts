@@ -4,7 +4,7 @@
 // key alone opens its own era, and once both are in the current backup holds every era. The API's history deletion
 // then leaves the old eras unreadable. Needs SYNAPSE_URL; fails, not skips, without it. Not part of `bun run check`.
 import { afterAll, beforeAll, expect } from "bun:test";
-import { createChatServer, createTicketSigner } from "../../api/src/adapters/chat-server/index.ts";
+import { createChatServer, createTicketSigner } from "../../api/src/libs/chat-server/index.ts";
 import type { Localpart } from "../../api/src/domains/chat/account.ts";
 import {
   API_KEY,

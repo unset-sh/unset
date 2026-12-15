@@ -1,14 +1,14 @@
 // Chat's accounts and homeserver: the homeserver and both keys are configured together or not at all (config.ts); the
-// door's count is signed with the ticket key, and without its URL or that key, or past 300 ms (adapters/chat-door), it
+// door's count is signed with the ticket key, and without its URL or that key, or past 300 ms (libs/chat-door), it
 // is null. Sign-up, the graph and erasure use these before the chat routes are built (wiring/chat.ts).
-import { createChatKeyCopies } from "../adapters/atproto/pds/space-repo.ts";
-import { createEndDoorSessions, createEraseAtDoor } from "../adapters/chat-door/index.ts";
-import { createChatServer, createTicketSigner, ERASE_KID, importSigningKey } from "../adapters/chat-server/index.ts";
-import { guardedFetch, internalPolicy } from "../adapters/egress/index.ts";
-import { createMediaBucket } from "../adapters/media-bucket/index.ts";
-import { createChatAccountStore } from "../adapters/postgres/chat-account-store.ts";
-import { createChatSessionEndStore } from "../adapters/postgres/chat-session-end-store.ts";
-import { LockNamespace, withAdvisoryLock } from "../adapters/postgres/lock.ts";
+import { createChatKeyCopies } from "../libs/atproto/pds/space-repo.ts";
+import { createEndDoorSessions, createEraseAtDoor } from "../libs/chat-door/index.ts";
+import { createChatServer, createTicketSigner, ERASE_KID, importSigningKey } from "../libs/chat-server/index.ts";
+import { guardedFetch, internalPolicy } from "../libs/egress/index.ts";
+import { createMediaBucket } from "../libs/media-bucket/index.ts";
+import { createChatAccountStore } from "../libs/postgres/chat-account-store.ts";
+import { createChatSessionEndStore } from "../libs/postgres/chat-session-end-store.ts";
+import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createChatAccountMaker, createChatBlocks, type Localpart } from "../domains/chat/account.ts";
 import { createChatAccountLifecycle } from "../domains/chat/lifecycle.ts";
 import { createDeleteChatMedia } from "../domains/chat/media.ts";
@@ -28,7 +28,7 @@ export async function wireChatAccounts({ config, log, pool, lockPool, guard, pds
         });
   const ticketSigner = ticketKey ? createTicketSigner(await importSigningKey(ticketKey)) : undefined;
   const chatServerOrigin = chatServerUrl === undefined ? undefined : new URL(chatServerUrl).origin;
-  // The homeserver's client API, signed in by the API's own server tickets (adapters/chat-server). Deactivating an
+  // The homeserver's client API, signed in by the API's own server tickets (libs/chat-server). Deactivating an
   // account is signed with the separate erase key (kid `erase`, Synapse's chat_erase_public_key); without it,
   // deactivate is false and account deletion stops before anything else for a member with chat
   // (domains/account/erasure.ts).

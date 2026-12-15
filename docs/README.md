@@ -77,7 +77,7 @@ Changing a display name crosses the web, API and PDS boundaries. This example de
 1. [`settings/profile/+page.server.ts`](../apps/web/src/routes/%28app%29/settings/profile/+page.server.ts) decodes the form and calls the accounts port. The backend’s `profile.ts` sends `PATCH /me/profile` with Eden.
 2. [`modules/profile/index.ts`](../apps/api/src/modules/profile/index.ts) validates the request and requires the caller’s session and profile-update permission before calling `ProfilesPort.edit`.
 3. [`domains/profile/operations.ts`](../apps/api/src/domains/profile/operations.ts) checks the edit and preserves fields it does not change. If the profile lacks a generated avatar, it attempts to draw and upload one; that failure does not discard the name edit.
-4. [`adapters/atproto/pds/profile-store.ts`](../apps/api/src/adapters/atproto/pds/profile-store.ts) writes `sh.unset.actor.profile/self` with a compare-and-swap. A concurrent change returns `conflict` rather than overwriting it; unavailable authorization or PDS access refuses the operation.
+4. [`libs/atproto/pds/profile-store.ts`](../apps/api/src/libs/atproto/pds/profile-store.ts) writes `sh.unset.actor.profile/self` with a compare-and-swap. A concurrent change returns `conflict` rather than overwriting it; unavailable authorization or PDS access refuses the operation.
 
 A new product operation follows those responsibilities: route and presentation in web, transport validation in API modules, product rules in domains, and external access in adapters. `apps/api/src/wiring/` wires the implementations to their contracts, and `src/main.ts` calls it. The [framework map](stack.md#framework-layout-and-project-conventions) distinguishes upstream conventions from Unset’s own boundaries.
 
@@ -90,7 +90,7 @@ A new feature adds the same folders, named for the concept:
 3. The call to the server in `apps/web/src/lib/server/backend/`, next to the accounts client.
 4. The route in `apps/api/src/modules/<feature>/`.
 5. The rule in `apps/api/src/domains/<feature>/`.
-6. A new outside system only if one is needed, as `apps/api/src/adapters/<system>/`.
+6. A new outside system only if one is needed, as `apps/api/src/libs/<system>/`.
 7. A new record shape in `packages/lexicons/lexicons/sh/unset/<name>.json`, then `bun run generate` in that package.
 
 `src/wiring/` is where the server constructs the domain and passes it into the module. A feature folder does not construct its own database or its own PDS client.

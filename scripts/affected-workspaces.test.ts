@@ -267,16 +267,13 @@ describe("this repository", () => {
     expect(sorted(affectedIds(["apps/chat-server-policy/Dockerfile"], workspaces))).toEqual(["chat"]);
     expect(sorted(affectedIds(["deploy/services/synapse/homeserver.yaml"], workspaces))).toEqual(["chat"]);
     expect(sorted(affectedIds(["compose.yaml"], workspaces))).toEqual(["chat"]);
-    expect(sorted(affectedIds(["apps/api/src/adapters/postgres/migrations-old.ts"], workspaces))).toEqual([
-      "api",
-      "web",
-    ]);
+    expect(sorted(affectedIds(["apps/api/src/libs/postgres/migrations-old.ts"], workspaces))).toEqual(["api", "web"]);
   });
 
   test("a file the chat job's Synapse tests read rechecks chat", () => {
     for (const file of [
-      "apps/api/src/adapters/chat-server/index.ts",
-      "apps/api/src/adapters/media-bucket/index.ts",
+      "apps/api/src/libs/chat-server/index.ts",
+      "apps/api/src/libs/media-bucket/index.ts",
       "apps/api/src/domains/chat/lifecycle.ts",
       "apps/api/src/domains/identity/syntax.ts",
     ]) {

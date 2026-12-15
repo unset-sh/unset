@@ -1,5 +1,5 @@
 // What the account route calls: deleting the caller's unset.sh account over Better Auth, implemented by
-// src/adapters/auth/accounts.ts `createAccounts`. No Elysia here: the controller (./index.ts) answers each outcome.
+// src/libs/auth/accounts.ts `createAccounts`. No Elysia here: the controller (./index.ts) answers each outcome.
 
 import type { MemberExport } from "../../domains/account/export.ts";
 import type { Did } from "../../domains/identity/index.ts";
@@ -15,7 +15,7 @@ export type DeleteOutcome = "ok" | "no_session" | "failed";
 
 /**
  * Deletes every record Unset wrote on the member's own PDS, the requests and notices in others' inboxes included
- * (adapters/atproto/pds/space-repo.ts `createMemberRecordsCleanup`). `session_ended`: their grant is gone, so nothing could be deleted there.
+ * (libs/atproto/pds/space-repo.ts `createMemberRecordsCleanup`). `session_ended`: their grant is gone, so nothing could be deleted there.
  */
 export type MemberRecordsPort = (did: Did) => Promise<"ok" | "session_ended" | "failed">;
 
@@ -43,7 +43,7 @@ export type RequestRefusal = "no_session" | "sign_in_again" | "not_needed";
 export type CheckRefusal = "no_session" | "none" | "waiting" | "sign_in_again";
 
 /**
- * Deleting the account for a member who has a way to confirm and can no longer use it (adapters/auth/deletion-requests.ts).
+ * Deleting the account for a member who has a way to confirm and can no longer use it (libs/auth/deletion-requests.ts).
  * Someone else holding their sign-in could ask too, so the wait, the notice to their other browsers and the cancel are
  * the guard.
  */

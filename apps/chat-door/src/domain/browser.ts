@@ -256,7 +256,7 @@ const API_COMMANDS = {
 } as const;
 
 /**
- * An API command for the door (apps/api adapters/chat-door): the API's key and audience, exactly the fields aud, cmd,
+ * An API command for the door (apps/api libs/chat-door): the API's key and audience, exactly the fields aud, cmd,
  * exp, jti, kid and the command's own, each in its form; its first field's value and all its fields, or null. A
  * sign-in ticket never passes.
  */

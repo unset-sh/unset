@@ -1,12 +1,12 @@
 // Separate process: takes the events plugins run for off the queue and has the API run them (server/jobs/plugin-worker.ts).
 // It holds no secret shared with the API (decision 9): its own signing key opens a short-lived session token
-// (adapters/plugin-worker), its own client certificate reaches the API's internal listener, and the queue Valkey is
+// (libs/plugin-worker), its own client certificate reaches the API's internal listener, and the queue Valkey is
 // the one store it touches. Its configuration (pluginWorkerConfig) holds nothing else.
 import { bootOrExit, heartbeat, onProcessEvents, probeAnswer, watchCertificate } from "@unset-sh/server-kit";
 import { pluginWorkerConfig } from "./config.ts";
-import { importSigningKey } from "./adapters/chat-server/index.ts";
-import { createWorkerApiClient } from "./adapters/plugin-worker/api-client.ts";
-import { createPluginEvents } from "./adapters/valkey/plugin-events.ts";
+import { importSigningKey } from "./libs/chat-server/index.ts";
+import { createWorkerApiClient } from "./libs/plugin-worker/api-client.ts";
+import { createPluginEvents } from "./libs/valkey/plugin-events.ts";
 import { runPluginWorker } from "./server/jobs/plugin-worker.ts";
 import { createLogger } from "./shared/log/index.ts";
 

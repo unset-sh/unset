@@ -19,7 +19,7 @@ bun run db:check
 ```
 
 Edit the app schema in `packages/db/src/schema.ts`. For Better Auth changes, update its configuration and
-run `bun run auth:generate`, then re-apply what the committed `src/adapters/auth/schema.ts` adds to the generated
+run `bun run auth:generate`, then re-apply what the committed `src/libs/auth/schema.ts` adds to the generated
 output (its header lists it: `timestamptz` columns, defaults, constraint and index names, the foreign keys and the
 checks). `bun run auth:check` does not see these; the catalog test below does. Use `--custom` only for SQL that the
 Drizzle schema cannot express.
@@ -99,12 +99,12 @@ explicitly selected disposable server. The test helper creates temporary databas
 role passwords; never point it at a shared or live database. Serialize suites sharing a fixture.
 For the complete API check, select OpenSSL 3 on `PATH` for its disposable TLS fixtures; the macOS
 LibreSSL binary produced EC decoding errors in the verified Bun 1.4.5 test environment.
-The [egress fixtures](../src/adapters/egress/dial.test.ts) require standard IPv4 (`127.0.0.1`) and IPv6 (`::1`)
+The [egress fixtures](../src/libs/egress/dial.test.ts) require standard IPv4 (`127.0.0.1`) and IPv6 (`::1`)
 loopback support. The earlier v1 upgrade and merged runtime OpenAPI contracts passed a complete Linux
 check with Bun 1.4.5: 865 tests, zero failures, including migration and auth regressions.
 Verify deployment backup/recovery separately before a live ledger upgrade.
 
-Implementation: [runner](../src/adapters/postgres/migrate.ts), [regression tests](../src/adapters/postgres/migrate.test.ts),
-[SQL lint](../src/adapters/postgres/sql-lint.ts), [drift check](../scripts/migrations-check.ts).
+Implementation: [runner](../src/libs/postgres/migrate.ts), [regression tests](../src/libs/postgres/migrate.test.ts),
+[SQL lint](../src/libs/postgres/sql-lint.ts), [drift check](../scripts/migrations-check.ts).
 Upstream: [upgrade guide](https://orm.drizzle.team/docs/upgrade-v1) and
 [pinned RC6 migration program](https://github.com/drizzle-team/drizzle-orm/blob/f163324decffcc67b47c6f3dda43ca7bb5aaec49/drizzle-orm/src/up-migrations/pg-program.ts).

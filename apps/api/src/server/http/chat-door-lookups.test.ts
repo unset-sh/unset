@@ -1,10 +1,10 @@
-// The door's lookups through the internal API (modules/chat, adapters/chat-server createDoorAskReader): a signed,
+// The door's lookups through the internal API (modules/chat, libs/chat-server createDoorAskReader): a signed,
 // single-use envelope from the door's key, naming a viewer and the reference of one of their live unset.sh sessions,
 // gets what that viewer would get from GET /users/:actor/chat-contact, the same 404 bytes included, and anything else
 // is door_refused. Its Log out of a browser ends that device of the member it names, with no live session needed.
 import { describe, expect, test } from "bun:test";
 import { signEnvelope } from "@unset-sh/chat-envelope";
-import { createDoorAskReader } from "../../adapters/chat-server/index.ts";
+import { createDoorAskReader } from "../../libs/chat-server/index.ts";
 import type { ChatAccount, ChatAccountStore, Localpart } from "../../domains/chat/account.ts";
 import type { MediaDeletion } from "../../domains/chat/media.ts";
 import type { Did } from "../../domains/identity/index.ts";

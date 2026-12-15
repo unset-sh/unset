@@ -42,8 +42,8 @@ const PATH_READERS: Record<string, string[]> = {
   // expose Synapse.
   "apps/chat-door": ["chat"],
   "apps/chat-server-policy": ["chat"],
-  "apps/api/src/adapters/chat-server": ["chat"],
-  "apps/api/src/adapters/media-bucket": ["chat"],
+  "apps/api/src/libs/chat-server": ["chat"],
+  "apps/api/src/libs/media-bucket": ["chat"],
   "apps/api/src/domains/chat": ["chat"],
   "apps/api/src/domains/identity": ["chat"],
   "packages/chat-envelope": ["chat"],

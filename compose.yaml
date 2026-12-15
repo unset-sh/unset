@@ -19,7 +19,7 @@ services:
     ports: ["127.0.0.1:5432:5432"]
     cpus: 1.0
   # web's shared rate limits (apps/web/src/lib/server/valkey/) and the API's picture drafts
-  # (apps/api/src/adapters/valkey/). Valkey 9.0.9 by digest (docker.io/valkey/valkey, tag
+  # (apps/api/src/libs/valkey/). Valkey 9.0.9 by digest (docker.io/valkey/valkey, tag
   # digest read 2026-12-15), the image CI starts; nothing kept on disk. For the tests:
   # VALKEY_URL=redis://127.0.0.1:6379 VALKEY_PASSWORD=local-only-valkey-password-for-tests
   valkey:

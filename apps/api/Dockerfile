@@ -1,5 +1,5 @@
 # The server image: one image for both processes, the server (the default command, `bun src/main.ts`) and the
-# one-shot migration (`bun src/adapters/postgres/migrate-cli.ts`, which deployment runs as its own service with the
+# one-shot migration (`bun src/libs/postgres/migrate-cli.ts`, which deployment runs as its own service with the
 # migrator's credentials only). Bun runs the TypeScript sources directly, so there is no build step.
 #
 # Built from the repository root, so the workspace's one lockfile applies (Elysia's monorepo guidance,
@@ -96,7 +96,7 @@ COPY packages/lexicons/src /app/packages/lexicons/src
 COPY packages/picture-metadata/src /app/packages/picture-metadata/src
 # The plugin operation registry and manifest rules the API checks plugins against (@unset-sh/plugin-contract).
 COPY packages/plugin-contract/index.ts packages/plugin-contract/generated.ts packages/plugin-contract/manifest.ts packages/plugin-contract/operations.ts packages/plugin-contract/settings.ts /app/packages/plugin-contract/
-# The generated avatar the profile's first save draws (src/adapters/avatar): @unset-sh/avatar's sources, and
+# The generated avatar the profile's first save draws (src/libs/avatar): @unset-sh/avatar's sources, and
 # @unset-sh/rendering's build with the brand files it reads at run time (its colours, fonts and marks). The install
 # above holds rendering's own dependencies, the Takumi renderer's native binary for this platform among them.
 COPY packages/avatar/src /app/packages/avatar/src

@@ -1,0 +1,42 @@
+// The credential is restored in one file under src/. A planted source that calls client.restore or builds an Agent fails.
+
+import { expect, test } from "bun:test";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+
+const ROOT = join(import.meta.dirname, "..", "..", "..");
+/** Session restore stays in pds-call.ts. public-record.ts builds an Agent with no session. */
+const SESSION = "libs/atproto/pds/pds-call.ts";
+const PUBLIC = "libs/atproto/pds/public-record.ts";
+const ALLOWED = new Set([SESSION, PUBLIC]);
+const SKIP = new Set(["node_modules", "dist", ".git", "tests"]);
+
+/** True when `source` restores an OAuth session or constructs the XRPC Agent. */
+export function buildsPdsClient(source: string): boolean {
+  return source.includes("client.restore(") || (source.includes("@atproto/api") && source.includes("new Agent("));
+}
+
+function files(dir: string): string[] {
+  const found: string[] = [];
+  for (const name of readdirSync(dir)) {
+    if (SKIP.has(name) || name.endsWith(".test.ts") || name.endsWith(".check.ts")) continue;
+    const path = join(dir, name);
+    const stat = statSync(path);
+    if (stat.isDirectory()) found.push(...files(path));
+    else if (name.endsWith(".ts") || name.endsWith(".tsx")) found.push(path);
+  }
+  return found;
+}
+
+test("pdsCall.guard", () => {
+  const offenders = files(ROOT)
+    .map((path) => relative(ROOT, path))
+    .filter((path) => !ALLOWED.has(path) && buildsPdsClient(readFileSync(join(ROOT, path), "utf8")));
+  expect(offenders).toEqual([]);
+  expect(buildsPdsClient(readFileSync(join(ROOT, SESSION), "utf8"))).toBe(true);
+  const publicRecord = readFileSync(join(ROOT, PUBLIC), "utf8");
+  expect(publicRecord).not.toContain("client.restore(");
+  expect(buildsPdsClient(publicRecord)).toBe(true);
+  const planted = 'import { Agent } from "@atproto/api";\nclient.restore(did);\nnew Agent(session);\n';
+  expect(buildsPdsClient(planted)).toBe(true);
+});

@@ -5,8 +5,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TELEMETRY_VARIABLES } from "./adapters/auth/index.ts";
-import { startTestPostgres, type TestPostgres } from "./adapters/postgres/test-database.ts";
+import { TELEMETRY_VARIABLES } from "./libs/auth/index.ts";
+import { startTestPostgres, type TestPostgres } from "./libs/postgres/test-database.ts";
 
 const apiDir = `${import.meta.dir}/..`;
 

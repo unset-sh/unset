@@ -122,14 +122,14 @@ services:
       INTERNAL_TLS_CLIENT_CA_FILE: /run/secrets/api_client_ca
       SEARXNG_URL: http://searxng:8080
       # The synthetic known-abuse test list in the API image (domains/text-safety), until the vetted lists arrive.
-      TEXT_SAFETY_LISTS: /app/apps/api/src/adapters/text-lists/test-list.json
+      TEXT_SAFETY_LISTS: /app/apps/api/src/libs/text-lists/test-list.json
       CHAT_SERVER_URL: http://synapse:8008
       CHAT_TICKET_SIGNING_KEY_FILE: /run/secrets/chat_ticket_signing_key
       CHAT_ERASE_SIGNING_KEY_FILE: /run/secrets/chat_erase_signing_key
       CHAT_DOOR_PUBLIC_KEY: ${CHAT_DOOR_PUBLIC_KEY:?Set the door Ed25519 public key}
       # The plugin worker's public key (kid plugin-worker), which opens its sessions (modules/plugin-worker).
       PLUGIN_WORKER_PUBLIC_KEY: ${PLUGIN_WORKER_PUBLIC_KEY:?Set the plugin worker Ed25519 public key}
-      # The chat page's origin: the one an unset.sh passkey may unlock chat at (adapters/auth/chat-unlock.ts).
+      # The chat page's origin: the one an unset.sh passkey may unlock chat at (libs/auth/chat-unlock.ts).
       CHAT_ORIGIN: https://staging.unset.cc
       CHAT_DOOR_COUNT_URL: http://10.250.38.19:8090
       CHAT_MEDIA_URL: http://rustfs:9000
@@ -151,7 +151,7 @@ services:
       PLUGIN_DATA_ACCESS_KEY_FILE: /run/secrets/plugin_data_api_access_key
       PLUGIN_DATA_SECRET_KEY_FILE: /run/secrets/plugin_data_api_secret_key
       SPACE_NOTIFY_KEY_FILE: /run/secrets/space_notify_key
-      # did:web:staging.unset.sh's #atproto key (adapters/atproto/service-identity.ts): signs founders' admissions.
+      # did:web:staging.unset.sh's #atproto key (libs/atproto/service-identity.ts): signs founders' admissions.
       SERVICE_SIGNING_KEY_FILE: /run/secrets/service_signing_key
       GROUP_HOST_URL: https://groups.staging.unset.ac
       # Staging's own PLC directory behind its fall-through (`plc` below), where the groups' DIDs live.
@@ -817,10 +817,10 @@ services:
       PLC_URL: http://plc:2582
       INVITE_REQUIRED: "true"
       # unset's service DID, which signs founders' admissions with SERVICE_SIGNING_KEY_FILE
-      # (apps/api adapters/atproto/service-identity.ts).
+      # (apps/api libs/atproto/service-identity.ts).
       FOUNDER_ISSUERS: did:web:staging.unset.sh
       # unset's service DID as the host's operator, so it can end the founder status each admission gives
-      # (org.atgrp.internal.removeFounder, apps/api adapters/atproto/group-host/provision.ts). Operators are founders too.
+      # (org.atgrp.internal.removeFounder, apps/api libs/atproto/group-host/provision.ts). Operators are founders too.
       HOST_ADMINS: did:web:staging.unset.sh
       PROVISIONING_CLIENTS: https://staging.unset.sh/oauth-client-metadata.json
       PDS_CRAWLERS: ""

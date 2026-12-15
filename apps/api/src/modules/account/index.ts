@@ -1,5 +1,5 @@
 // The caller's unset.sh account: a copy of what unset.sh keeps about them (domains/account/export.ts), and deleting it. The route asks the authorizer, then wraps Better Auth's `deleteUser`
-// (src/adapters/auth/accounts.ts), whose `beforeDelete` erases what unset.sh keeps about the member
+// (src/libs/auth/accounts.ts), whose `beforeDelete` erases what unset.sh keeps about the member
 // (domains/account/erasure.ts). Their AT Protocol account and records stay on their sign-in server.
 import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../domains/authz/index.ts";

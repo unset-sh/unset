@@ -1,4 +1,4 @@
-// Events Core runs plugins for, on a shared queue (adapters/valkey/plugin-events.ts) read by the plugin worker
+// Events Core runs plugins for, on a shared queue (libs/valkey/plugin-events.ts) read by the plugin worker
 // (server/jobs/plugin-worker.ts). Publishing is idempotent by key; an event goes to one worker at a time and is redelivered
 // if unfinished.
 import type { EventName } from "@unset-sh/plugin-contract";

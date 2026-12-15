@@ -55,7 +55,7 @@ export type ErasedMembers = {
   serialize<T>(did: Did, work: () => Promise<T>): Promise<T>;
 };
 
-/** The rows the API's own role keeps about a member, all deleted in one transaction (adapters/postgres). */
+/** The rows the API's own role keeps about a member, all deleted in one transaction (libs/postgres). */
 export type MemberRows = { forget(member: ErasedMember): Promise<void> };
 
 export type ErasurePorts = {
@@ -75,10 +75,10 @@ export type ErasurePorts = {
   readonly rows: MemberRows;
   /** Records the erasure before anything else, so the retry finds it whichever step stops it. */
   readonly erased: Pick<ErasedMembers, "begin">;
-  /** Revokes the AT Protocol grant and deletes its token set (adapters/atproto/oauth/grant.ts `end`). */
+  /** Revokes the AT Protocol grant and deletes its token set (libs/atproto/oauth/grant.ts `end`). */
   readonly endGrant: (did: Did, deadline: AbortSignal) => Promise<void>;
   /**
-   * Revokes unset's grants on communities that came through the member, at each group's host (adapters/atproto/group-
+   * Revokes unset's grants on communities that came through the member, at each group's host (libs/atproto/group-
    * host/revoke.ts); the groups stay theirs.
    */
   readonly endGroupGrants: (did: Did, deadline: AbortSignal) => Promise<void>;

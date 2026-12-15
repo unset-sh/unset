@@ -1,11 +1,11 @@
 // The backend process's configuration: the keys every entrypoint has (UNSET_ENV, UNSET_SERVICE, UNSET_COMMIT,
 // LISTEN_PORT) and those of each dependency it builds. A missing or invalid key refuses boot (exit 78). Secrets come
 // only from `<KEY>_FILE` files, which the operator places.
-import { authSecretsFile } from "./adapters/auth/secrets.ts";
-import { ed25519KeyFile, requiredEd25519KeyFile } from "./adapters/chat-server/index.ts";
-import { LOCAL_PLC_ORIGIN } from "./adapters/egress/index.ts";
-import { openFgaFields } from "./adapters/openfga/index.ts";
-import { poolFields, postgresFields } from "./adapters/postgres/config.ts";
+import { authSecretsFile } from "./libs/auth/secrets.ts";
+import { ed25519KeyFile, requiredEd25519KeyFile } from "./libs/chat-server/index.ts";
+import { LOCAL_PLC_ORIGIN } from "./libs/egress/index.ts";
+import { openFgaFields } from "./libs/openfga/index.ts";
+import { poolFields, postgresFields } from "./libs/postgres/config.ts";
 import { sealFields } from "@unset-sh/seal";
 import {
   type Config,
@@ -25,7 +25,7 @@ import {
   withRule,
 } from "@unset-sh/server-kit";
 
-/** https anywhere, or plain http to exactly the in-stack PLC directory (adapters/egress `localPlc`). */
+/** https anywhere, or plain http to exactly the in-stack PLC directory (libs/egress `localPlc`). */
 const anyPlcUrl = url({ protocols: ["http:", "https:"], default: "https://plc.directory/" });
 const plcUrl: Field<string> = {
   ...anyPlcUrl,
@@ -230,7 +230,7 @@ const chatFields = {
   CHAT_DOOR_PUBLIC_KEY: withRule(rawPublicKey, chatHolds),
   /**
    * The chat page's public origin (https://unset.cc), the only origin a chat unlock with an unset.sh passkey may be
-   * made at (adapters/auth/chat-unlock.ts). Unset, chat unlocks only with its own chat passkeys.
+   * made at (libs/auth/chat-unlock.ts). Unset, chat unlocks only with its own chat passkeys.
    */
   CHAT_ORIGIN: optionalUrl({ protocols: ["https:", "http:"] }),
   /** The door's internal count port; unset, the count is null. */
@@ -257,7 +257,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
   ...sealFields,
   ...openFgaFields,
   /**
-   * Better Auth's versioned secrets, current first (adapters/auth/secrets.ts): the current signs session tokens and
+   * Better Auth's versioned secrets, current first (libs/auth/secrets.ts): the current signs session tokens and
    * encrypts, the rest still decrypt. A new current version signs every member out.
    */
   BETTER_AUTH_SECRETS: withRule(authSecretsFile(), authSecretHolds),
@@ -267,7 +267,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
   /** Private ES256 JWKS, placed by the operator; only API reads it. The adapter validates every key before serving. */
   ATPROTO_OAUTH_KEYSET: withRule(optionalSecretFile({ minBytes: 64 }), oauthHolds),
   /**
-   * unset's own #atproto key, secp256k1 as 64 hex characters (adapters/atproto/service-identity.ts): the key of
+   * unset's own #atproto key, secp256k1 as 64 hex characters (libs/atproto/service-identity.ts): the key of
    * did:web at WEB_ORIGIN's host, which signs the admissions a group host takes to let a member found a community.
    * Unset, unset has no service identity and no one founds a community through it.
    */
@@ -308,7 +308,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
   ...textSafetyFields,
   ...screenFields,
   /**
-   * Where confirmation codes are mailed from: an SMTP URL in a file (it holds the provider's key; adapters/mail
+   * Where confirmation codes are mailed from: an SMTP URL in a file (it holds the provider's key; libs/mail
    * `parseSmtpUrl`) and the From address. Both or neither; unset, email codes answer `mail_unavailable`. In dev and
    * test the URL may be a catcher with no login or TLS, such as Mailpit (`smtp://mailpit:1025`).
    */

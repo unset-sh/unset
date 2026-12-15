@@ -73,13 +73,13 @@ under a policy built from that list that also gives the editing role (`admin`) i
 ## Reading
 
 A member's credential for a group space comes from their own delegation token, as for any space
-(`adapters/atproto/space-reader.ts`); the host answers `SpaceNotFound` to anyone else. A visitor reads only the public
+(`libs/atproto/space-reader.ts`); the host answers `SpaceNotFound` to anyone else. A visitor reads only the public
 repo and a public `meta`.
 
 A picture on a tab is served from unset's own origin, through the image route (`/images/<group DID>/<rkey>/<cid>` on
 web, `GET /users/:actor/images/...` on the API), for a DID that is not a member's. The API finds the group's image record
 in the tab's space by its URI and has the host serve its file (`org.atgrp.internal.getSpaceBlob`,
-`adapters/atproto/group-host/tab-images.ts`), trying each tab widest first: Public as unset, for anyone; Members, then
+`libs/atproto/group-host/tab-images.ts`), trying each tab widest first: Public as unset, for anyone; Members, then
 Admins, with service auth the viewer's PDS signs, so the host decides, and web keeps that answer in the viewer's private
 cache only. A card on one tab may show a picture kept on a wider one, which every reader of that tab can also read. A
 member who signed in before this asked for `getSpaceBlob` is answered `scope_missing` for the Members and Admins tabs and their editors, and the page asks them to

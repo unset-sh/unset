@@ -410,7 +410,7 @@ services:
       SERVICE_SIGNING_KEY_FILE: /run/secrets/service_signing_key
       SIGN_UP_SERVER: https://staging.unset.ac
       SPACE_NOTIFY_KEY_FILE: /run/secrets/space_notify_key
-      TEXT_SAFETY_LISTS: /app/apps/api/src/adapters/text-lists/test-list.json
+      TEXT_SAFETY_LISTS: /app/apps/api/src/libs/text-lists/test-list.json
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       UNSET_ENV: prod
       UNSET_SERVICE: backend
@@ -633,7 +633,7 @@ services:
       SERVICE_SIGNING_KEY_FILE: /run/secrets/service_signing_key
       SIGN_UP_SERVER: https://staging.unset.ac
       SPACE_NOTIFY_KEY_FILE: /run/secrets/space_notify_key
-      TEXT_SAFETY_LISTS: /app/apps/api/src/adapters/text-lists/test-list.json
+      TEXT_SAFETY_LISTS: /app/apps/api/src/libs/text-lists/test-list.json
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       UNSET_ENV: prod
       UNSET_SERVICE: backend
@@ -864,7 +864,7 @@ services:
     cap_drop:
       - ALL
     command:
-      - src/adapters/postgres/migrate-cli.ts
+      - src/libs/postgres/migrate-cli.ts
     cpus: 0.5
     depends_on:
       postgres:

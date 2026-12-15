@@ -85,7 +85,7 @@ const EVENTS = [
   // XRPC error name and status as reason and status. No reporter, subject or text.
   "report.failed",
   // A community the member asked for that was not founded, or founded without unset's grant on it
-  // (adapters/atproto/group-host/provision.ts): the phase, the error's class name as kind, or the host's status. No DID.
+  // (libs/atproto/group-host/provision.ts): the phase, the error's class name as kind, or the host's status. No DID.
   "community.found_failed",
   // A member's founder status on the group host that unset could not end after founding (provision.ts endFounder):
   // the host's status or the error's class name as kind. No DID.
@@ -94,10 +94,10 @@ const EVENTS = [
   // scope_missing or draw_failed. No DID.
   "profile.avatar_skipped",
   "page.audience_unpublished",
-  // A revocation that failed when a grant ended (adapters/atproto/oauth/grant.ts: the last browser's sign-out, a
+  // A revocation that failed when a grant ended (libs/atproto/oauth/grant.ts: the last browser's sign-out, a
   // refused callback's stray grant, or a lock or count that failed). `kind` is the class name. No DID.
   "oauth.revoke_failed",
-  // A fact the API wrote to OpenFGA (adapters/openfga): the fact's kind, and its op (record, retract or forget) as
+  // A fact the API wrote to OpenFGA (libs/openfga): the fact's kind, and its op (record, retract or forget) as
   // phase. No DID, plugin, level or store id.
   "authz.fact_changed",
   // Recording an owner fact failed. `kind` is the error class. No DID, URL or store id.
@@ -116,7 +116,7 @@ const EVENTS = [
   "plugin.event_gone",
   "plugin.events_near_cap",
   "plugin.worker_failed",
-  // The plugin worker's session envelope refused by the API (adapters/plugin-worker): the status only; check the
+  // The plugin worker's session envelope refused by the API (libs/plugin-worker): the status only; check the
   // worker's clock and that PLUGIN_WORKER_PUBLIC_KEY is its key's public half.
   "plugin.worker_session_refused",
   // The API's plugin worker routes (modules/plugin-worker, server/http/route-guards.ts workerAuthz): which step failed as reason
@@ -134,11 +134,11 @@ const EVENTS = [
   // Deleting an account where chat is not configured found a chat row that was not pending (domains/account/
   // erasure.ts): the row goes with the others, since no homeserver is reachable to hold anything. No field.
   "account.erase_chat_unconfigured",
-  // The hourly retry of erasures that stopped part-way (adapters/auth/user-erasure.ts): how many it finished, and a
+  // The hourly retry of erasures that stopped part-way (libs/auth/user-erasure.ts): how many it finished, and a
   // run or one erasure that failed (the step as reason, or the run's phase and reason). No DID or user id.
   "account.erasure_retried",
   "account.erasure_retry_failed",
-  // The hourly removal of sign-ups that never agreed to the terms (adapters/auth/user-erasure.ts): how many went, and a
+  // The hourly removal of sign-ups that never agreed to the terms (libs/auth/user-erasure.ts): how many went, and a
   // run or one removal that failed (the step as reason). No DID or user id.
   "account.signup_abandoned",
   "account.signup_sweep_failed",
@@ -151,11 +151,11 @@ const EVENTS = [
   // Chat is configured without the media bucket's delete-only key (wiring/chat-accounts.ts): deleting a message with a file, a history
   // deletion and erasing a member with chat answer unavailable until it is. No field.
   "chat.media_unconfigured",
-  // Better Auth (src/adapters/auth/): a message from the library at warn or above (its level as kind, never the
+  // Better Auth (src/libs/auth/): a message from the library at warn or above (its level as kind, never the
   // message, which can carry request data), and an idle connection of its pg pool that failed (the class as kind).
   "auth.library",
   "auth.database_error",
-  // The MCP server (src/adapters/auth/agents.ts) failed a request out of band: its error class as kind.
+  // The MCP server (src/libs/auth/agents.ts) failed a request out of band: its error class as kind.
   "agents.mcp_failed",
   // The automatic text checks (domains/text-safety): a flag raised (kind address, term or classifier), a classifier
   // that did not answer, and a flag not filed with the moderators (the answer as reason). No DID, words or address.
@@ -168,7 +168,7 @@ const EVENTS = [
   // A new picture matched the known-abuse list (domains/image/safety.ts): whether its evidence was kept (phase) and
   // its flag filed (kind), never the member, the picture or the match.
   "picture.screen_matched",
-  // Evidence retention (adapters/postgres/evidence-store.ts): packages destroyed, aggregate count only.
+  // Evidence retention (libs/postgres/evidence-store.ts): packages destroyed, aggregate count only.
   "evidence.sweep_done",
   "evidence.sweep_failed",
   // Best-effort work that failed (shared/log/warn.ts), by the error's class name only: a sign-in's side effects, a

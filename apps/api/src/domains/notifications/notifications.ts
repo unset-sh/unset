@@ -23,7 +23,7 @@ export const REASONS = [
   "plugin",
   "community_join_request",
   "community_accepted",
-  // Someone asked to delete the account without a confirmation (adapters/auth/deletion-requests.ts).
+  // Someone asked to delete the account without a confirmation (libs/auth/deletion-requests.ts).
   "account_deletion_requested",
 ] as const;
 export type Reason = (typeof REASONS)[number];

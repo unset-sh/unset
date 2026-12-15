@@ -33,20 +33,20 @@ describe("dependency-cruiser rules", () => {
     expect(found.get("src/modules/demo/service.ts")).toContain("sdk-home:elysia");
     expect(found.get("src/server/http/helpers.ts")).toContain("sdk-home:elysia");
     expect(found.get("src/modules/demo/index.ts")).toContain("sdk-home:@elysia/[^/]+");
-    expect(found.get("src/adapters/demo/db.ts")).toContain("sdk-home:drizzle-orm");
-    expect(found.get("src/adapters/demo/files.ts")).toContain("bun-home");
+    expect(found.get("src/libs/demo/db.ts")).toContain("sdk-home:drizzle-orm");
+    expect(found.get("src/libs/demo/files.ts")).toContain("bun-home");
     // Not listed by the server, so Bun's isolated install cannot resolve it either; listed, its home rule refuses it.
-    expect(found.get("src/adapters/openfga/client.ts")?.some((rule) => /openfga|unresolvable/.test(rule))).toBe(true);
-    expect(found.get("src/domains/demo/vendor.ts")).toEqual(["outside-libraries-in-adapters"]);
-    expect(found.get("src/domains/demo/tool.ts")).toEqual(["outside-libraries-in-adapters"]);
+    expect(found.get("src/libs/openfga/client.ts")?.some((rule) => /openfga|unresolvable/.test(rule))).toBe(true);
+    expect(found.get("src/domains/demo/vendor.ts")).toEqual(["outside-libraries-in-libs"]);
+    expect(found.get("src/domains/demo/tool.ts")).toEqual(["outside-libraries-in-libs"]);
     expect(found.get("src/domains/demo/tool.test.ts")).toBeUndefined();
     expect(found.get("src/modules/other/index.ts")).toContain("modules-meet-through-contracts");
     expect(found.get("src/modules/demo/uses-other.ts")).toBeUndefined();
     expect(found.get("src/modules/demo/model.ts")).toBeUndefined();
     expect(found.get("src/server/jobs/reach-adapter.ts")).toEqual(["server-imports"]);
     expect(found.get("src/server/jobs/page-sync.ts")).toEqual(["server-imports"]);
-    expect(found.get("src/adapters/demo/module-service.ts")).toEqual(["adapters-through-contracts"]);
-    expect(found.get("src/adapters/demo/module-contract.ts")).toBeUndefined();
+    expect(found.get("src/libs/demo/module-service.ts")).toEqual(["libs-through-contracts"]);
+    expect(found.get("src/libs/demo/module-contract.ts")).toBeUndefined();
     expect(found.get("src/cycle/value-first.ts")).toContain("no-circular");
     expect(found.get("src/cycle/type-first.ts")).toBeUndefined();
     expect(found.get("src/cycle/type-second.ts")).toBeUndefined();

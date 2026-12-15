@@ -112,7 +112,7 @@ export const SPACE_COLLECTIONS = {
   "sh.unset.space.chosen": ["sh.unset.actor.page", "sh.unset.card", "sh.unset.embed.image"],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 
-/** Lists the records `repo` wrote in `space` as `viewer` (adapters/atproto/space-reader.ts `list`). */
+/** Lists the records `repo` wrote in `space` as `viewer` (libs/atproto/space-reader.ts `list`). */
 export type SpaceList = (
   viewer: Did,
   space: string,

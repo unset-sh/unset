@@ -1,14 +1,14 @@
 // Keeping members safe: new accounts earn trust (domains/trust), members' reports go to the moderation service, and
 // the automatic text checks (domains/text-safety) flag to Ozone as unset's own reports.
-import { createNetworkHistory } from "../adapters/atproto/network-history.ts";
-import { createAccountReports } from "../adapters/atproto/pds/report.ts";
-import { createMemberJoined, createStrongSignIn } from "../adapters/auth/member-user.ts";
-import { guardedFetch, internalPolicy, networkHistory } from "../adapters/egress/index.ts";
-import { createTrustStore } from "../adapters/postgres/trust-store.ts";
-import { createTextClassifier } from "../adapters/text-classifier/index.ts";
-import { watchListFile } from "../adapters/text-lists/index.ts";
-import { createDailyCounts, createLocalDailyCounts } from "../adapters/valkey/daily-counts.ts";
-import { reportOnce } from "../adapters/valkey/report-once.ts";
+import { createNetworkHistory } from "../libs/atproto/network-history.ts";
+import { createAccountReports } from "../libs/atproto/pds/report.ts";
+import { createMemberJoined, createStrongSignIn } from "../libs/auth/member-user.ts";
+import { guardedFetch, internalPolicy, networkHistory } from "../libs/egress/index.ts";
+import { createTrustStore } from "../libs/postgres/trust-store.ts";
+import { createTextClassifier } from "../libs/text-classifier/index.ts";
+import { watchListFile } from "../libs/text-lists/index.ts";
+import { createDailyCounts, createLocalDailyCounts } from "../libs/valkey/daily-counts.ts";
+import { reportOnce } from "../libs/valkey/report-once.ts";
 import { ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
 import { type Did, parseDid } from "../domains/identity/index.ts";
 import { reportedAccount } from "../domains/moderation/report.ts";

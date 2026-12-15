@@ -7,11 +7,11 @@ Where the folders sit and why is in [README.md](README.md#the-apps-and-their-bou
 1. **Lexicon.** Add or edit `packages/lexicons/lexicons/sh/unset/<area>/<name>.json`. A breaking change to a released schema is a new
    NSID (`packages/lexicons/AGENTS.md`). A record kept in a member's private space must also be listed in that space type's
    `collections` (mute and block are in `packages/lexicons/lexicons/sh/unset/space/private.json`), and in `UNSET_RECORD_COLLECTIONS` in
-   `apps/api/src/adapters/atproto/pds/space-repo.ts`, whose test fails when the two lists differ.
+   `apps/api/src/libs/atproto/pds/space-repo.ts`, whose test fails when the two lists differ.
 2. **Generate.** `bun run generate` in `packages/lexicons`. Both `src/generated/` and `types/` are committed; the package's
    `bun run check` fails when they are stale.
 3. **Rule.** The behaviour goes in `apps/api/src/domains/<area>/` with its test (`graph.ts`, `graph.test.ts`). An
-   outside system (PDS, Postgres) is a port the domain names and an adapter in `apps/api/src/adapters/` implements.
+   outside system (PDS, Postgres) is a port the domain names and an adapter in `apps/api/src/libs/` implements.
 4. **Route.** `apps/api/src/modules/<area>/`: `contracts.ts` (the port the routes call), `index.ts` (the routes) and a
    `routes.test.ts` (or `index.test.ts`). Every route declares exactly one of `public: true`, `caller: true` or
    `authz: { resource, action }` (`apps/api/src/server/http/route-guards.ts`); `apps/api/src/server/http/internal-api.test.ts` fails a route that declares
@@ -23,7 +23,7 @@ Where the folders sit and why is in [README.md](README.md#the-apps-and-their-bou
 7. **Error codes.** A new failure the page may show needs an entry in `apps/web/src/lib/errors/catalog.ts` and its
    words in `messages.ts`; otherwise the page shows a generic error.
 8. **OAuth scope.** A record written to the member's own PDS repo needs a `repo:` scope in
-   `apps/api/src/adapters/atproto/oauth/scopes.ts` (`scopes.test.ts` covers it). Records in a space type already in
+   `apps/api/src/libs/atproto/oauth/scopes.ts` (`scopes.test.ts` covers it). Records in a space type already in
    `packages/lexicons/lexicons/sh/unset/authSpaces.json` are covered by step 1. A missing scope fails only against a real PDS.
 9. **Web call.** `apps/web/src/lib/server/backend/<area>.ts` calls the route through Eden and maps its codes
    (see `relationships.ts`), with a test beside it.

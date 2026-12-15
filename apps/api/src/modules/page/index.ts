@@ -44,7 +44,7 @@ export type PageDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
   readonly pages: PagesPort;
   readonly cards: CardRepo;
-  /** The same over the member's personal space, where their private cards live (adapters/atproto/pds/space-repo.ts). */
+  /** The same over the member's personal space, where their private cards live (libs/atproto/pds/space-repo.ts). */
   readonly privateCards: CardRepo;
   /** The member's uploaded drafts (domains/image/upload.ts), which a content write may publish. */
   readonly images: DraftPictures;

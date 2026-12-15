@@ -1,16 +1,16 @@
-import { createIdentityNetwork } from "../adapters/atproto/identity-network.ts";
-import { createOAuthClient, type SavedSession, type SavedState } from "../adapters/atproto/oauth/oauth-client.ts";
-import { createSignInLock } from "../adapters/atproto/oauth/sign-in-lock.ts";
-import { createPdsCall } from "../adapters/atproto/pds/pds-call.ts";
-import { createNetGuard, libraryFetch } from "../adapters/egress/index.ts";
-import { createRequestLock } from "../adapters/postgres/lock.ts";
+import { createIdentityNetwork } from "../libs/atproto/identity-network.ts";
+import { createOAuthClient, type SavedSession, type SavedState } from "../libs/atproto/oauth/oauth-client.ts";
+import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
+import { createPdsCall } from "../libs/atproto/pds/pds-call.ts";
+import { createNetGuard, libraryFetch } from "../libs/egress/index.ts";
+import { createRequestLock } from "../libs/postgres/lock.ts";
 import {
   createOAuthSessionStore,
   createOAuthStateStore,
   grantsNotRefreshedSince,
   oauthSessionExists,
-} from "../adapters/postgres/oauth-stores.ts";
-import type { Pool } from "../adapters/postgres/pool.ts";
+} from "../libs/postgres/oauth-stores.ts";
+import type { Pool } from "../libs/postgres/pool.ts";
 import { createSealer } from "@unset-sh/seal";
 import { oauthRedirectUri, type BackendConfig } from "../config.ts";
 import { createDidResolver } from "../domains/identity/index.ts";

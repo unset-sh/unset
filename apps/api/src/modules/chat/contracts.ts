@@ -15,7 +15,7 @@ export type ListedChatPasskey = {
   readonly unlocks: boolean;
 };
 
-/** The door's chat passkeys of one member, over its internal listener (adapters/chat-door createDoorPasskeys). */
+/** The door's chat passkeys of one member, over its internal listener (libs/chat-door createDoorPasskeys). */
 export type DoorPasskeysPort = {
   list(localpart: Localpart): Promise<ListedChatPasskey[] | "unavailable">;
   /** Deletes one of the member's passkeys and its wrapped key: how many are left, or not_found when not theirs. */
@@ -25,7 +25,7 @@ export type DoorPasskeysPort = {
 };
 
 /**
- * The member's encrypted key copy in their own atproto space (adapters/atproto/pds/space-repo.ts createChatKeyCopies),
+ * The member's encrypted key copy in their own atproto space (libs/atproto/pds/space-repo.ts createChatKeyCopies),
  * read and written with their own grant. The file is ciphertext only their recovery key opens.
  */
 export type SpaceCopyPort = {

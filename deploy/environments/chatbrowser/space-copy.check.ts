@@ -3,10 +3,10 @@
 // the run command is in deploy/README.md.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { createChatKeyCopies } from "../../../apps/api/src/adapters/atproto/pds/space-repo.ts";
-import type { PdsCall } from "../../../apps/api/src/adapters/atproto/pds/repo-record.ts";
+import { createChatKeyCopies } from "../../../apps/api/src/libs/atproto/pds/space-repo.ts";
+import type { PdsCall } from "../../../apps/api/src/libs/atproto/pds/repo-record.ts";
 import type { Did } from "../../../apps/api/src/domains/identity/index.ts";
-import { SCOPE } from "../../../apps/api/src/adapters/atproto/oauth/scopes.ts";
+import { SCOPE } from "../../../apps/api/src/libs/atproto/oauth/scopes.ts";
 
 const PDS = "https://pds.local.unset.sh";
 const admin = `Basic ${btoa(`admin:${readFileSync("/run/secrets/pds_admin_password", "utf8").trim()}`)}`;

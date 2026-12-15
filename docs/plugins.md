@@ -210,11 +210,11 @@ it, nothing is requested from that site.
 | `apps/api/src/modules/plugin-calls`                           | The listener for the runner's calls back to Core                                     |
 | `apps/api/src/modules/plugin-worker`                          | Routes the plugin worker uses to raise events and run plugins                        |
 | `apps/api/src/plugin-worker.ts`                               | The plugin worker process entry                                                      |
-| `apps/api/src/adapters/plugin-sandbox`                        | The API's connection to the runner                                                   |
-| `apps/api/src/adapters/plugin-store`                          | Reads package files by hash from the store and holds the catalog (`PLUGIN_PACKAGES`) |
-| `apps/api/src/adapters/plugin-data`                           | Plugins' stored values in the `plugin-data` bucket                                   |
-| `apps/api/src/adapters/plugin-worker`                         | The worker's signed session with the API                                             |
-| `apps/api/src/adapters/postgres/plugin-installations.ts`      | Members' installations and grants                                                    |
+| `apps/api/src/libs/plugin-sandbox`                            | The API's connection to the runner                                                   |
+| `apps/api/src/libs/plugin-store`                              | Reads package files by hash from the store and holds the catalog (`PLUGIN_PACKAGES`) |
+| `apps/api/src/libs/plugin-data`                               | Plugins' stored values in the `plugin-data` bucket                                   |
+| `apps/api/src/libs/plugin-worker`                             | The worker's signed session with the API                                             |
+| `apps/api/src/libs/postgres/plugin-installations.ts`          | Members' installations and grants                                                    |
 | `apps/web/src/routes/(app)/plugins`                           | The page that shows an installed plugin's UI                                         |
 | `apps/web/src/routes/(app)/settings/plugins`                  | Settings > Plugins: install, grants, options                                         |
 | `deploy/services/plugin-store`, `deploy/services/plugin-data` | The storage accounts, policies and `publish.ts` for packages and data                |
@@ -222,7 +222,7 @@ it, nothing is requested from that site.
 ## Publishing model
 
 Only the operator publishes plugins. The operator's hash allowlist, `PLUGIN_PACKAGES`, read by
-`apps/api/src/adapters/plugin-store/catalog.ts`, is the model until outside authors exist. There is no submission or
+`apps/api/src/libs/plugin-store/catalog.ts`, is the model until outside authors exist. There is no submission or
 review flow, and manifest signing waits for outside authors.
 
 ## Known limits

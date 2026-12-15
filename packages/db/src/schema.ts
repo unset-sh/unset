@@ -210,7 +210,7 @@ export const erasedMember = app.table("erased_member", {
 
 /**
  * An erasure not yet confirmed finished: recorded before its first step, deleted once the retry finds the member's
- * Better Auth user gone, or when the account signs in again (apps/api adapters/postgres/erased-members.ts). `since` is
+ * Better Auth user gone, or when the account signs in again (apps/api libs/postgres/erased-members.ts). `since` is
  * when it began, so a user created later is never erased; `next_at` and `attempts` space out the retries.
  */
 export const erasurePending = app.table(

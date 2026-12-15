@@ -1,14 +1,14 @@
 // Search: the web, its pictures and media through SearXNG, one origin inside the stack, capped at 5 s and 1 MiB, JSON
 // only; people from the AppView index; and link previews of the open web.
-import { guardedFetch, internalPolicy } from "../adapters/egress/index.ts";
-import { createLinkPreview } from "../adapters/link-preview/index.ts";
+import { guardedFetch, internalPolicy } from "../libs/egress/index.ts";
+import { createLinkPreview } from "../libs/link-preview/index.ts";
 import {
   cacheCapabilities,
   createSearchCapabilities,
   createSearchMedia,
   createWebSearch,
   SEARCH_MEDIA_TYPES,
-} from "../adapters/searxng/index.ts";
+} from "../libs/searxng/index.ts";
 import { personOf } from "../domains/profile/people.ts";
 import {
   MAX_MEDIA_BYTES,

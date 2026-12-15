@@ -2,11 +2,11 @@
 // configured together (config.ts); without them, or without a check, uploads answer `uploads_off`
 // (domains/image/upload.ts). The known-abuse screen comes last before a draft is kept.
 import { boxPublicKey, sealTo } from "@unset-sh/seal";
-import { guardedFetch, internalPolicy } from "../adapters/egress/index.ts";
-import { createServiceReports } from "../adapters/ozone/service-report.ts";
-import { createEvidenceStore } from "../adapters/postgres/evidence-store.ts";
-import { sealedContext } from "../adapters/postgres/sealed-columns.ts";
-import { createDraftStore } from "../adapters/valkey/image-drafts.ts";
+import { guardedFetch, internalPolicy } from "../libs/egress/index.ts";
+import { createServiceReports } from "../libs/ozone/service-report.ts";
+import { createEvidenceStore } from "../libs/postgres/evidence-store.ts";
+import { sealedContext } from "../libs/postgres/sealed-columns.ts";
+import { createDraftStore } from "../libs/valkey/image-drafts.ts";
 import { createEvidenceKeeper } from "../domains/image/evidence.ts";
 import { createPictureScreen, parseHeldList } from "../domains/image/safety.ts";
 import { createImageUploads, uploadsAllowed } from "../domains/image/upload.ts";

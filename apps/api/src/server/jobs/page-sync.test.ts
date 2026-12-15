@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { PageChange } from "../../adapters/postgres/page-changes.ts";
+import type { PageChange } from "../../libs/postgres/page-changes.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import {

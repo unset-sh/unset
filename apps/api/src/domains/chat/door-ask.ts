@@ -1,5 +1,5 @@
 // The chat door's lookups. The door on unset.cc has no unset.sh session, so it asks the API with an envelope signed by
-// its own key (kid `door`, audience `api`, adapters/chat-server); the command set and checks are in docs/domains.md.
+// its own key (kid `door`, audience `api`, libs/chat-server); the command set and checks are in docs/domains.md.
 import { DEVICE_ID, VALUE_43 as SESSION_REF } from "@unset-sh/chat-envelope";
 import { type Did, parseDid } from "../identity/index.ts";
 import { type ChatSetupReport, LOCALPART, type Localpart, MEDIA_ID, type MediaId } from "./account.ts";
@@ -81,7 +81,7 @@ export function parseDoorAsk(body: Readonly<Record<string, string | number>>, cm
 
 /**
  * Whether `assertion`, made on unset.cc for unset.sh's rpId, is of one of `did`'s unset.sh passkeys and answers
- * `challenge`: its credential id, or null (adapters/auth/chat-unlock.ts).
+ * `challenge`: its credential id, or null (libs/auth/chat-unlock.ts).
  */
 export type CheckUnsetPasskey = (
   did: Did,
@@ -89,7 +89,7 @@ export type CheckUnsetPasskey = (
   assertion: Readonly<Record<string, unknown>>,
 ) => Promise<string | null>;
 
-/** A member's unset.sh sessions that have not expired, with when each began (adapters/auth). */
+/** A member's unset.sh sessions that have not expired, with when each began (libs/auth). */
 export type LiveSessions = (did: Did) => Promise<{ readonly id: string; readonly createdAt: Date }[]>;
 
 /** When the ask's session began, or null when it is not one of its viewer's live unset.sh sessions. */

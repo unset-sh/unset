@@ -2,12 +2,12 @@
 // passkeys. Only the authorization server is a stand-in: `grant` plays the OAuth client's part.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
-import { createGrant, type FinishResult, type Grant } from "../../adapters/atproto/oauth/grant.ts";
-import { grantCovers } from "../../adapters/atproto/oauth/scopes.ts";
-import { createSignInLock } from "../../adapters/atproto/oauth/sign-in-lock.ts";
-import { placeholderEmail } from "../../adapters/auth/atproto-plugin.ts";
-import { SESSION_EXPIRES_IN_S, SESSION_UPDATE_AGE_S } from "../../adapters/auth/better-auth.ts";
-import { createAuthExport, createMemberUser } from "../../adapters/auth/member-user.ts";
+import { createGrant, type FinishResult, type Grant } from "../../libs/atproto/oauth/grant.ts";
+import { grantCovers } from "../../libs/atproto/oauth/scopes.ts";
+import { createSignInLock } from "../../libs/atproto/oauth/sign-in-lock.ts";
+import { placeholderEmail } from "../../libs/auth/atproto-plugin.ts";
+import { SESSION_EXPIRES_IN_S, SESSION_UPDATE_AGE_S } from "../../libs/auth/better-auth.ts";
+import { createAuthExport, createMemberUser } from "../../libs/auth/member-user.ts";
 import {
   createAccounts,
   createAuth,
@@ -16,17 +16,17 @@ import {
   createPasskeys,
   createSessions,
   disconnectAllAgents,
-} from "../../adapters/auth/index.ts";
-import { createChatAccountStore } from "../../adapters/postgres/chat-account-store.ts";
-import { createChatSessionEndStore } from "../../adapters/postgres/chat-session-end-store.ts";
-import { createMemberExport } from "../../adapters/postgres/member-export.ts";
-import { createMemberRows } from "../../adapters/postgres/member-rows.ts";
-import { createErasedMembers } from "../../adapters/postgres/erased-members.ts";
-import { createErasureRetry, createSignUpSweep, createUserErasure } from "../../adapters/auth/user-erasure.ts";
-import { createRequestLock } from "../../adapters/postgres/lock.ts";
-import { createOAuthSessionStore, oauthSessionExists } from "../../adapters/postgres/oauth-stores.ts";
-import type { Pool } from "../../adapters/postgres/pool.ts";
-import { startTestPostgres, type TestPostgres } from "../../adapters/postgres/test-database.ts";
+} from "../../libs/auth/index.ts";
+import { createChatAccountStore } from "../../libs/postgres/chat-account-store.ts";
+import { createChatSessionEndStore } from "../../libs/postgres/chat-session-end-store.ts";
+import { createMemberExport } from "../../libs/postgres/member-export.ts";
+import { createMemberRows } from "../../libs/postgres/member-rows.ts";
+import { createErasedMembers } from "../../libs/postgres/erased-members.ts";
+import { createErasureRetry, createSignUpSweep, createUserErasure } from "../../libs/auth/user-erasure.ts";
+import { createRequestLock } from "../../libs/postgres/lock.ts";
+import { createOAuthSessionStore, oauthSessionExists } from "../../libs/postgres/oauth-stores.ts";
+import type { Pool } from "../../libs/postgres/pool.ts";
+import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
 import { createSealer, parseKeyring } from "@unset-sh/seal";
 import { eraseMember } from "../../domains/account/erasure.ts";
 import { exportMember, spacesOf } from "../../domains/account/export.ts";
@@ -92,7 +92,7 @@ const doorEnded: string[] = [];
 let doorDown = false;
 let agentsDown = false;
 let sessionEnds: ReturnType<typeof createSessionEnds>;
-/** What the stand-in PDS answers about the member's email (adapters/atproto/pds/email-check.ts), and how often asked. */
+/** What the stand-in PDS answers about the member's email (libs/atproto/pds/email-check.ts), and how often asked. */
 let pdsEmail: EmailAnswer = "unknown_scope";
 let emailAsks = 0;
 const facts = {

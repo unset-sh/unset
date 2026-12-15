@@ -1,7 +1,7 @@
 // The ticket sign-in (unset_chat_policy/ticket_login.py), black-box against Synapse from the root compose.yaml's
 // `chat` profile, with SYNAPSE_URL: what each login type and the server-login resource take and refuse, the device id,
 // and which tickets pass user-interactive auth. Ending devices and deleting accounts are the API's adapter's
-// (apps/api adapters/chat-server).
+// (apps/api libs/chat-server).
 import { describe, expect, test } from "bun:test";
 import { signEnvelope } from "../../../packages/chat-envelope/src/index.ts";
 import {

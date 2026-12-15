@@ -1,11 +1,11 @@
 // Members' pages: the profile and its avatar, the page's level and the audiences' copies of it, its cards and styles,
 // and whether search and AI may list it. Every write to a page holds that page's lease (domains/page/page-lease.ts).
-import { createProfileStore } from "../adapters/atproto/pds/profile-store.ts";
-import { createPictureUpload, createWebpUpload } from "../adapters/atproto/pds/blob-upload.ts";
-import { createRecordStore } from "../adapters/atproto/pds/record-store.ts";
-import { createPrivatePages, createSpaceCardRepo } from "../adapters/atproto/pds/space-repo.ts";
-import { drawAvatar } from "../adapters/avatar/draw.ts";
-import { createDiscoverabilityStore } from "../adapters/postgres/discoverability-store.ts";
+import { createProfileStore } from "../libs/atproto/pds/profile-store.ts";
+import { createPictureUpload, createWebpUpload } from "../libs/atproto/pds/blob-upload.ts";
+import { createRecordStore } from "../libs/atproto/pds/record-store.ts";
+import { createPrivatePages, createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
+import { drawAvatar } from "../libs/avatar/draw.ts";
+import { createDiscoverabilityStore } from "../libs/postgres/discoverability-store.ts";
 import type { Did } from "../domains/identity/index.ts";
 import { AUDIENCE_SPACES, publishAudience, withdrawAudience } from "../domains/profile/audience.ts";
 import { createDiscoverability } from "../domains/profile/discoverability.ts";

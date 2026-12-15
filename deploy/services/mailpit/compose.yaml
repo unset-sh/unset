@@ -1,4 +1,4 @@
-# Mailpit, a mail catcher for local development only: the API's confirmation codes (apps/api/src/adapters/mail) land
+# Mailpit, a mail catcher for local development only: the API's confirmation codes (apps/api/src/libs/mail) land
 # here instead of anyone's inbox. It accepts SMTP with no login or TLS, which the API allows only when UNSET_ENV is dev
 # or test (MAIL_SMTP_URL=smtp://mailpit:1025). Staging and production use a real provider, Alex's choice.
 # Image by tag digest (docker.io/axllent/mailpit:v1.34.0, read 2026-12-03; v1.34.1 is younger than the 72-hour wait).

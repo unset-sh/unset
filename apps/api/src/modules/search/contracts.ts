@@ -1,7 +1,7 @@
 import type { Person } from "../../domains/profile/people.ts";
 
 // What the web-search route calls (docs/roadmap.md "Search and discovery"): one search of the wider web. The
-// provider behind it is SearXNG today (adapters/searxng); a paid search API could replace it behind the same port.
+// provider behind it is SearXNG today (libs/searxng); a paid search API could replace it behind the same port.
 
 /** A query's longest form, in characters. */
 export const MAX_QUERY = 256;

@@ -1,5 +1,5 @@
 # SearXNG, the web half of the palette's search (docs/roadmap.md "Search and discovery"). Only the API calls it, on the
-# private `search` network, through an internal egress policy (apps/api/src/adapters/searxng). It has no route out: it
+# private `search` network, through an internal egress policy (apps/api/src/libs/searxng). It has no route out: it
 # reaches engines and result pictures only through Smokescreen on `searxng-proxy` (deploy/services/smokescreen), which
 # refuses private addresses. Nothing publishes a port and no route leads to it.
 # Image by tag digest (docker.io/searxng/searxng:2026.12.1-21ec6283b, read 2026-12-02).

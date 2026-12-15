@@ -3,7 +3,7 @@
 // block goes through apps/api's createChatBlocks and chat-server adapter, as the graph's block does; unfriending has no
 // chat step at all. Fails, never skips, without Synapse. Not part of `bun run check`.
 import { describe, expect, test } from "bun:test";
-import { createChatServer, createTicketSigner } from "../../api/src/adapters/chat-server/index.ts";
+import { createChatServer, createTicketSigner } from "../../api/src/libs/chat-server/index.ts";
 import { createChatBlocks, type Localpart } from "../../api/src/domains/chat/account.ts";
 import { type Did, parseDid } from "../../api/src/domains/identity/index.ts";
 import { API_KEY, matrix, signIn } from "../../chat-server-policy/test/ticket.ts";

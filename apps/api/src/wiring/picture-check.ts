@@ -1,8 +1,8 @@
-// The picture check every process that reads or moves pictures shares: our Ozone's labels (adapters/ozone), capped at
+// The picture check every process that reads or moves pictures shares: our Ozone's labels (libs/ozone), capped at
 // 2 s and 1 MiB; without Ozone configured, only loopback and `.test` origins, or a stack configured
 // `PICTURE_CHECK=skip`, skip it.
-import { createOzoneCheck } from "../adapters/ozone/index.ts";
-import { guardedFetch, internalPolicy, type NetGuard } from "../adapters/egress/index.ts";
+import { createOzoneCheck } from "../libs/ozone/index.ts";
+import { guardedFetch, internalPolicy, type NetGuard } from "../libs/egress/index.ts";
 import type { BackendConfig } from "../config.ts";
 import { type PictureCheck, skipCheckForTestAccounts, uploadsAllowed } from "../domains/image/upload.ts";
 
