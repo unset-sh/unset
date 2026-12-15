@@ -70,6 +70,11 @@ by Alex's decision. A failed run keeps the Playwright results and the stack's lo
 staging's signed-out pages nightly in Chrome on an Android emulator and Safari on an iOS Simulator
 (`apps/web/e2e/real-phones/`, run with `bun`, not `bun run e2e`); screenshots are its artifacts.
 
+Playwright files end in `.e2e.ts` and Bun's end in `.test.ts`, so neither runner picks up the other's. In CI a stray
+`test.only` fails the run. A failed test keeps its trace and is not retried: the chat and phone suites run in serial
+mode on accounts set up once, so a retry would replay the whole suite on used accounts (T29 allows one retry, not
+required). `scripts/testing-rules.test.ts` checks these settings and that no Bun test retries.
+
 ## Which tests need which service
 
 | Service  | Tests                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Turned on by                                                                                                               | Start                                                                                                                                                                                                                                                                                      |
