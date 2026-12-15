@@ -25,11 +25,12 @@ function setting(service: string, schema: Schema<Fields>, key: string): number {
 }
 
 /** Most connections each service on the app Postgres can hold (apps/api main.ts: main, lock, graph-lock of 2,
- * bookmark-lock of 2 and auth pools; graph-worker.ts the same without bookmark-lock; one pool elsewhere). */
+ * bookmark-lock of 2, plugin-install-lock of 2 and auth pools; graph-worker.ts the same without bookmark-lock; one pool elsewhere). */
 const POOLS: Record<string, () => number> = {
   api: () =>
     setting("api", backendConfig, "PG_POOL_MAX") +
     setting("api", backendConfig, "LOCK_POOL_MAX") +
+    2 +
     2 +
     2 +
     setting("api", backendConfig, "PG_AUTH_POOL_MAX"),

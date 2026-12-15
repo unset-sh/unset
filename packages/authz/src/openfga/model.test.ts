@@ -16,7 +16,7 @@ type Suite = { tuples?: Tuple[]; tests: Case[] };
 const url = process.env.FGA_URL ?? "http://127.0.0.1:8080";
 const credentials = {
   method: CredentialsMethod.ApiToken,
-  config: { token: process.env.FGA_KEY ?? "local-only-key" },
+  config: { token: process.env.FGA_KEY ?? "local-only-openfga-key" },
 } as const;
 const suite = Bun.YAML.parse(await Bun.file(new URL("../../tests.fga.yaml", import.meta.url)).text()) as Suite;
 const model = await loadModel();

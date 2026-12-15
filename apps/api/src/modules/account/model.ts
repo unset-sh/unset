@@ -10,7 +10,7 @@ import { closed } from "../../server/schema.ts";
  */
 export const DeleteRefused = {
   401: Problem(401, ["no_session"]),
-  403: Problem(403, ["untrusted_origin", "forbidden", "sign_in_again", "passkey_required"]),
+  403: Problem(403, ["untrusted_origin", "forbidden", "sign_in_again", "passkey_required", "deletion_waiting"]),
   503: Problem(503, ["authorization_unavailable", "failed", "records_failed"]),
 } as const;
 
@@ -105,5 +105,41 @@ export const ExportBody = closed({
 export const ExportRefused = {
   401: Problem(401, ["no_session"]),
   403: Problem(403, ["untrusted_origin", "forbidden", "sign_in_again", "passkey_required"]),
+  503: Problem(503, ["authorization_unavailable"]),
+} as const;
+
+const DeletionTimes = {
+  requestedAt: date,
+  deletableFrom: date,
+  expiresAt: date,
+};
+
+/** A pending deletion request's times. */
+export const DeletionRequestBody = closed(DeletionTimes);
+
+/** The caller's pending request, if any, how long a new one would wait and stay usable, and what deletion removes. */
+export const DeletionStateBody = closed({
+  request: maybe(closed(DeletionTimes)),
+  waitS: t.Integer({ minimum: 1 }),
+  windowS: t.Integer({ minimum: 1 }),
+  deleted: t.Array(t.String()),
+  kept: t.Array(t.String()),
+});
+
+/**
+ * No session (401); the origin gate, a denial, no sign-in in the last ten minutes, or a member who can delete now
+ * without a request (403); no decision (503).
+ */
+export const DeletionRequestRefused = {
+  401: Problem(401, ["no_session"]),
+  403: Problem(403, ["untrusted_origin", "forbidden", "sign_in_again", "not_needed"]),
+  503: Problem(503, ["authorization_unavailable"]),
+} as const;
+
+/** No session (401); the origin gate or a denial (403); no pending request (404); no decision (503). */
+export const DeletionCancelRefused = {
+  401: Problem(401, ["no_session"]),
+  403: Problem(403, ["untrusted_origin", "forbidden"]),
+  404: Problem(404, ["not_found"]),
   503: Problem(503, ["authorization_unavailable"]),
 } as const;

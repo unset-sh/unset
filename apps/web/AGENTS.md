@@ -70,8 +70,8 @@ web and API, follow both guides and verify the generated contract and its consum
 
 ## Testing and runtime
 
-From `apps/web`, with root dependencies installed and `@unset-sh/ui` built
-(`bun run --filter @unset-sh/ui build`, [packages/ui](../../packages/ui/README.md)):
+From `apps/web`, with root dependencies installed and `@unset-sh/brand` and `@unset-sh/ui` built
+(`bun run --filter @unset-sh/brand build`, then `bun run --filter @unset-sh/ui build`, [packages/ui](../../packages/ui/README.md)):
 
 ```sh
 bun run check   # Svelte/types, boundaries and production build

@@ -435,7 +435,7 @@ describe("erasing a member's records", () => {
 });
 
 test("the erasure reaches every sh.unset record type the lexicons define", async () => {
-  const lexicons = new URL("../../../../../../lexicons/", import.meta.url).pathname;
+  const lexicons = new URL("../../../../../../packages/lexicons/lexicons/", import.meta.url).pathname;
   const records: string[] = [];
   for await (const file of new Bun.Glob("sh/unset/**/*.json").scan(lexicons)) {
     const lexicon = (await Bun.file(lexicons + file).json()) as { id: string; defs: { main?: { type?: string } } };
@@ -513,4 +513,35 @@ describe("friendship protocol provisioning", () => {
     expect((await bad.own.list(DID, "sh.unset.graph.delivery")).ok).toBe(false);
     expect(bad.queries).toEqual(["", "next"]);
   });
+});
+
+test("the inbox's barred accounts are those listed with neither read nor write, and lists keep only readers", async () => {
+  const BOB = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+  const CAT = "did:plc:cccccccccccccccccccccccc";
+  const space = (type: string) => `at:space/${DID}/${type}/self`;
+  const fetchHandler = async (path: string) => {
+    const url = new URL(path, "https://pds.example");
+    const query = (name: string) => url.searchParams.get(name) ?? "";
+    switch (url.pathname.slice("/xrpc/".length)) {
+      case "com.atproto.space.listSpaces":
+        return Response.json({ spaces: [{ space: space(query("spaceType")) }] });
+      case "com.atproto.memberspace.listMembers":
+        return Response.json({
+          members: [
+            { did: BOB, read: false, write: false },
+            { did: CAT, read: true, write: false },
+          ],
+        });
+      default:
+        return Response.json({ error: "MethodNotImplemented" }, { status: 501 });
+    }
+  };
+  const agent = { fetchHandler } as unknown as Agent;
+  const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: Agent) => Promise<unknown>) => ({
+    kind: "ok",
+    value: await op(agent),
+  })) as never;
+  const members = createMemberLists(pdsCall);
+  expect(await members.barred(DID)).toEqual({ ok: true, value: [BOB] });
+  expect(await members.list(DID, "sh.unset.space.followers")).toEqual({ ok: true, value: [CAT] });
 });

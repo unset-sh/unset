@@ -76,7 +76,7 @@ export default defineConfig(
     // here (2026-11-25), mostly require-await and no-floating-promises in tests; each folder turns them on in its
     // own pull request with its fixes. Everything Biome enforced is enforced above.
     files: ["apps/api/**", "apps/web/**"],
-    ignores: ["apps/api/src/domains/**"],
+    ignores: ["apps/api/src/domains/**", "apps/api/src/modules/**"],
     extends: [ts.configs.disableTypeChecked],
   },
   {
@@ -172,8 +172,8 @@ export default defineConfig(
       "apps/api/internal/**",
       // Better Auth's Drizzle schema, written by `auth generate` and checked by `auth check schema`.
       "apps/api/src/adapters/auth/schema.ts",
-      "packages/lex/src/generated/**",
-      "packages/lex/types/**",
+      "packages/lexicons/src/generated/**",
+      "packages/lexicons/types/**",
       // shadcn-svelte files copied from brand, pinned by hash in packages/ui/src/lib/components/ui/source.json.
       "packages/ui/src/lib/components/ui/**/*.svelte",
       "packages/ui/src/lib/components/ui/**/index.ts",

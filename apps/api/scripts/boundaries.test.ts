@@ -37,6 +37,10 @@ describe("dependency-cruiser rules", () => {
     expect(found.get("src/modules/other/index.ts")).toContain("modules-meet-through-contracts");
     expect(found.get("src/modules/demo/uses-other.ts")).toBeUndefined();
     expect(found.get("src/modules/demo/model.ts")).toBeUndefined();
+    expect(found.get("src/server/reach-adapter.ts")).toEqual(["server-imports"]);
+    expect(found.get("src/server/page-sync.ts")).toBeUndefined();
+    expect(found.get("src/adapters/demo/module-service.ts")).toEqual(["adapters-through-contracts"]);
+    expect(found.get("src/adapters/demo/module-contract.ts")).toBeUndefined();
     expect(found.get("src/cycle/value-first.ts")).toContain("no-circular");
     expect(found.get("src/cycle/type-first.ts")).toBeUndefined();
     expect(found.get("src/cycle/type-second.ts")).toBeUndefined();

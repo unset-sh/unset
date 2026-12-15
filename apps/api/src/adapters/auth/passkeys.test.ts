@@ -11,9 +11,50 @@ import {
   stepUpKey,
   type Auth,
 } from "./better-auth.ts";
+import type { MethodChanges } from "./confirmations.ts";
 import { createPasskeys } from "./passkeys.ts";
 
+/** As adapters/postgres/lock.ts for one process: each member's changes run one after another. */
+const oneAtATime = (): MethodChanges => {
+  const tails = new Map<string, Promise<unknown>>();
+  return (userId, work) => {
+    const run = (tails.get(userId) ?? Promise.resolve()).then(work, work);
+    tails.set(
+      userId,
+      run.catch(() => undefined),
+    );
+    return run;
+  };
+};
+
 describe("finishRegistration", () => {
+  test("two first passkeys at once: one passes", async () => {
+    let stored = 0;
+    const auth = {
+      api: {
+        getSession: () => ({ session: { id: "s1", createdAt: new Date() }, user: { id: "u1" } }),
+        verifyPasskeyRegistration: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          stored += 1;
+          return { id: `p${stored}`, deviceType: "singleDevice", backedUp: false, createdAt: new Date() };
+        },
+      },
+      $context: Promise.resolve({
+        createAuthCookie: () => ({ name: "better-auth-passkey" }),
+        adapter: { count: () => stored, findOne: () => null },
+        internalAdapter: { findVerificationValue: () => null },
+      }),
+    } as unknown as Auth;
+    const passkeys = createPasskeys(auth, oneAtATime());
+    const answer = { ceremony: "c", response: {} };
+    const both = await Promise.all([
+      passkeys.finishRegistration(new Headers(), answer),
+      passkeys.finishRegistration(new Headers(), answer),
+    ]);
+    expect(both.map((r) => (r.ok ? "ok" : r.reason)).sort()).toEqual(["ok", "passkey_required"]);
+    expect(stored).toBe(1);
+  });
+
   test("a metacharacter is refused before the cookie is set", async () => {
     let forwarded: boolean;
     const auth = {
@@ -25,7 +66,7 @@ describe("finishRegistration", () => {
       },
       $context: Promise.resolve({ createAuthCookie: () => ({ name: "better-auth-passkey" }) }),
     } as unknown as Auth;
-    const passkeys = createPasskeys(auth);
+    const passkeys = createPasskeys(auth, (_userId, work) => work());
     for (const ceremony of ["a;b", "a\nb", "a b", "a,b"]) {
       forwarded = false;
       const result = await passkeys.finishRegistration(new Headers(), { ceremony, response: {} });
@@ -85,7 +126,7 @@ function passkeysAged(
       },
     }),
   } as unknown as Auth;
-  return { passkeys: createPasskeys(auth), called: () => ({ updated, deleted }) };
+  return { passkeys: createPasskeys(auth, (_userId, work) => work()), called: () => ({ updated, deleted }) };
 }
 
 const notFresh = (): never => {
@@ -170,7 +211,7 @@ describe("step-up", () => {
       api: { getSession: down, listPasskeys: down },
       $context: Promise.resolve({ createAuthCookie: () => ({ name: "better-auth-passkey" }) }),
     } as unknown as Auth;
-    const passkeys = createPasskeys(auth);
+    const passkeys = createPasskeys(auth, (_userId, work) => work());
     await expect(passkeys.stepUp(new Headers())).rejects.toThrow("db down");
     await expect(passkeys.startAssertion(new Headers())).rejects.toThrow("db down");
   });
@@ -199,7 +240,7 @@ describe("a chat reset's assertion", () => {
         },
       }),
     } as unknown as Auth;
-    const passkeys = createPasskeys(auth);
+    const passkeys = createPasskeys(auth, (_userId, work) => work());
     const state = "S".repeat(43);
     expect(await passkeys.finishAssertion(new Headers(), { ceremony: "c", response: {} })).toBe("ok");
     expect(await passkeys.takeChatReset(new Headers(), state)).toBe(false);

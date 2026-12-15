@@ -1,6 +1,6 @@
 // Runs against a real OpenFGA server (FGA_URL, FGA_KEY) and fails, never skips, without one.
 // Locally: `docker compose up -d openfga` (compose.yaml at the root).
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { CredentialsMethod, OpenFgaClient } from "@openfga/sdk";
 import { GRANTS } from "@unset-sh/plugin-contract";
 import { loadModel } from "./model.ts";
@@ -15,26 +15,32 @@ import {
 } from "./index.ts";
 
 const url = process.env.FGA_URL ?? "http://127.0.0.1:8080";
-const key = process.env.FGA_KEY ?? "local-only-key";
+const key = process.env.FGA_KEY ?? "local-only-openfga-key";
 let access: Authorizer;
 let facts: FactWriter;
 let storeId: string;
 let modelId: string;
 let ready: () => Promise<boolean>;
+let admin: OpenFgaClient;
+let model: Awaited<ReturnType<typeof loadModel>>;
 let client: OpenFgaClient;
 
 beforeAll(async () => {
-  const admin = new OpenFgaClient({
+  admin = new OpenFgaClient({
     apiUrl: url,
     credentials: { method: CredentialsMethod.ApiToken, config: { token: key } },
   });
+  model = await loadModel();
+});
+
+beforeEach(async () => {
   storeId = (await admin.createStore({ name: `test-${crypto.randomUUID()}` })).id;
   const store = new OpenFgaClient({
     apiUrl: url,
     storeId,
     credentials: { method: CredentialsMethod.ApiToken, config: { token: key } },
   });
-  modelId = (await store.writeAuthorizationModel(await loadModel())).authorization_model_id;
+  modelId = (await store.writeAuthorizationModel(model)).authorization_model_id;
   client = openFgaClient({ url, storeId, modelId, key, timeoutMs: 2_000 });
   access = openFgaAuthorizer(client);
   facts = openFgaFactWriter(client);

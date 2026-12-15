@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { gzipSync } from "node:zlib";
 import { atproto, internalPolicy, localPlc, PICTURE_HOP_BYTES, type Policy, plc } from "./policies.ts";
 import { fakeResolver, type Handler, httpServer, httpsServer, loopbackDial, testCertificate } from "./remote.fake.ts";
@@ -9,7 +9,8 @@ const tls = testCertificate();
 const COMMIT = "c".repeat(40);
 const PUBLIC = "93.184.215.14";
 
-let handler: Handler = (_req, res) => res.end("ok");
+const answerOk: Handler = (_req, res) => res.end("ok");
+let handler = answerOk;
 const servers = { https: { port: 0 }, http: { port: 0 } } as { https: { port: number }; http: { port: number } };
 const closers: (() => Promise<void>)[] = [];
 beforeAll(async () => {
@@ -21,6 +22,9 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   for (const close of closers) await close();
+});
+beforeEach(() => {
+  handler = answerOk;
 });
 
 /** A guard whose resolver answers from `answers` and whose sockets land on the fake server. */

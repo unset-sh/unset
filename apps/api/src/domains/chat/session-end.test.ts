@@ -42,14 +42,17 @@ describe("ending an unset.sh session's chat devices", () => {
         viewer: async () => ({ sessionId: ID }),
         signOut: async () => outcome,
         end: async () => outcome,
+        endOthers: async () => (outcome === "ok" ? { ended: ["laptop", "tablet"] } : outcome),
       },
       { now: async (id) => void sent.push(id), sweep: async () => 0 },
     );
     expect(await ending.signOut(new Headers())).toBe("ok");
     expect(await ending.end(new Headers(), "other")).toBe("ok");
+    expect(await ending.endOthers(new Headers())).toEqual({ ended: ["laptop", "tablet"] });
     outcome = "no_session";
     expect(await ending.signOut(new Headers())).toBe("no_session");
     expect(await ending.end(new Headers(), "other")).toBe("no_session");
-    expect(sent).toEqual([ID, "other"]);
+    expect(await ending.endOthers(new Headers())).toBe("no_session");
+    expect(sent).toEqual([ID, "other", "laptop", "tablet"]);
   });
 });
