@@ -254,6 +254,28 @@ describe("client", () => {
     expect(parsed).toBe(0);
   });
 
+  test("community grants take their own lock, apart from the members' sign-in lock", async () => {
+    const taken: string[] = [];
+    const lock =
+      (kind: string) =>
+      async <T>(name: string, fn: () => T | PromiseLike<T>) => {
+        taken.push(`${kind} ${name}`);
+        return fn();
+      };
+    const { client, clientFor } = await createOAuthClient({
+      ...baseOptions(),
+      requestLock: lock("member"),
+      groupLock: lock("group"),
+    });
+    const GROUP = "did:plc:gggggggggggggggggggggggg";
+    await clientFor(memory<SavedSession>()).revoke(GROUP);
+    await client.revoke("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa");
+    expect(taken).toEqual([
+      `group @atproto-oauth-client-${GROUP}`,
+      "member @atproto-oauth-client-did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+    ]);
+  });
+
   test("client_logs_deleted_sessions_by_reason_only", async () => {
     const logged: { event: LogEvent; fields: LogFields }[] = [];
     const record = (event: LogEvent, fields: LogFields = {}) => {

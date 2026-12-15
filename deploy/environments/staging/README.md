@@ -318,7 +318,11 @@ A deployment reuses existing storage and runs the required one-shot migrations/m
 
 The GitHub `Deploy to Staging` workflow does this: it picks the newest staging commit whose ci and all five
 staging image builds passed, verifies each image's attestation for that commit, writes the commit and the five
-digests into Coolify and deploys. The plugin runner and group host stay pinned in `compose.yaml`. Native Coolify
+digests into Coolify and deploys. Before it changes anything, the job summary records a rollback line: the commit and
+image digests Coolify held until then, as the `ref` and five digest inputs of `Deploy to Staging` that put them back. If
+the previous deploy failed, those may not be what was running. After Coolify finishes, it waits up to three minutes for
+`/health` to answer `ok`, for the web build just deployed, and for `oauth-client-metadata.json` to name itself as
+`client_id` (web reaching the API), and fails if any does not. The plugin runner and group host stay pinned in `compose.yaml`. Native Coolify
 does not require a GitHub deployment API token. This setup targets Coolify 4.7.10; successful configuration
 validation still needs the checks in [Verify and recover](#verify-and-recover).
 
@@ -498,18 +502,18 @@ file the container was created with.
 
 ### Seal keyrings
 
-`seal-keyring.json` (API) holds one to four keys and names the `active` one
-([keyring parser](../../../packages/seal/src/keyring.ts)).
+`seal-keyring.json` (API) and `door-seal-keyring.json` (chat door) each hold one to four keys and name the `active`
+one ([keyring parser](../../../packages/seal/src/keyring.ts)). The two keyrings never share a key.
 
 1. Add: write 32 random bytes to a private file, `(umask 077; openssl rand -base64 32 > next-seal-key)`, and put
    them under a new kid beside the existing keys as the `active` one without printing them:
    `(umask 077; jq --arg kid <new-kid> --rawfile key next-seal-key '.keys[$kid] = ($key | rtrimstr("\n")) | .active = $kid' seal-keyring.json > seal-keyring.next.json)`,
    then move the new file over the old one and delete `next-seal-key`. Recreate every service that reads the keyring:
-   the API and the graph worker. New values seal
+   the API and the graph worker for `seal-keyring.json`, the chat door for `door-seal-keyring.json`. New values seal
    under the new kid, and every listed kid still opens. Rewrap only once all of them run with the new keyring, or one
    still on the old keyring cannot open what the others seal and keeps sealing under the old kid.
-2. Rewrap: `docker exec <api> bun src/adapters/postgres/rewrap-cli.ts` (the `seal:rewrap` script's entry point;
-   package scripts fail with `MissingShell` in the distroless image). Each run
+2. Rewrap: `docker exec <api> bun src/adapters/postgres/rewrap-cli.ts` and `docker exec <chat-door> bun src/rewrap.ts`
+   (the `seal:rewrap` scripts' entry points; package scripts fail with `MissingShell` in the distroless images). Each run
    re-wraps every sealed value's data key under the active kid without decrypting the data, logs
    `seal.rewrap_moved`, `seal.rewrap_failed` and `seal.rewrap_left` per column and kid, and exits 0 only when nothing
    is left under another kid. A run can be interrupted and run again.
@@ -519,14 +523,30 @@ What a run does not prove: it does not check the data's AEAD tag, so a value is 
 service later unseals it. Form columns (the API's evidence packages) are skipped: those are sealed to Alex's offline
 box key (`sealTo`), not to the keyring, so no keyring rotation touches them and a run cannot report on them.
 
-### Plugin worker signing key
+### Chat envelope signing keys
 
-The plugin worker signs with `plugin-worker-signing-key` and the API reads its public key from
-`PLUGIN_WORKER_PUBLIC_KEY`, one key at a time. Write the next private key straight to a private file,
-`(umask 077; openssl genpkey -algorithm ed25519 -out next-signing-key)`, and its raw public key as unpadded base64url,
-`openssl pkey -in next-signing-key -pubout -outform DER | tail -c 32 | basenc --base64url | tr -d '=\n' > next-public-key`.
-Replace the private key file, set `PLUGIN_WORKER_PUBLIC_KEY` to the new public key and recreate both services. Plugin
-calls fail between the two recreates.
+Each role signs with one Ed25519 key and its readers accept up to two, so a key can change without a gap. A key's
+kid is `<role>.<first 8 hex of SHA-256 of the raw public key>`, computed from the key itself
+([chat-envelope keys](../../../packages/chat-envelope/src/keys.ts)). Envelopes and tickets live 60 seconds.
+
+| Role (private key file)                       | Signer        | Readers and where they read the public key                                  |
+| --------------------------------------------- | ------------- | --------------------------------------------------------------------------- |
+| `api` (`chat-ticket-signing-key`)             | API           | Chat door `CHAT_TICKET_PUBLIC_KEY`; Synapse config `chat_ticket_public_key` |
+| `erase` (`chat-erase-signing-key`)            | API           | Synapse config `chat_erase_public_key`                                      |
+| `door` (`chat-door-signing-key`)              | Chat door     | API `CHAT_DOOR_PUBLIC_KEY`; Synapse config `chat_door_public_key`           |
+| `plugin-worker` (`plugin-worker-signing-key`) | Plugin worker | API `PLUGIN_WORKER_PUBLIC_KEY`                                              |
+
+1. Add: write the next private key straight to a private file,
+   `(umask 077; openssl genpkey -algorithm ed25519 -out next-signing-key)`, and its raw public key as unpadded
+   base64url to another,
+   `openssl pkey -in next-signing-key -pubout -outform DER | tail -c 32 | basenc --base64url | tr -d '=\n' > next-public-key`.
+   Set each reader to `current,next` (the Coolify variable, or the Synapse config file's content) and recreate the
+   readers.
+2. Switch: replace the signer's private key file with the next key and recreate the signer.
+3. Retire: after at least 60 seconds, set each reader back to one key (`next`) and recreate the readers.
+
+The API holds both the `api` and the `erase` keys, and account and media deletion run in the API. That is accepted
+for staging; moving the erase key out of the API is a separate piece of work.
 
 After rotating or removing the plugin worker's key, delete its open sessions in the queue Valkey, or they keep
 working for up to 10 minutes: `valkey-cli --user api --scan --pattern 'plugin-worker-token:*' | xargs -r valkey-cli --user api del`
@@ -573,7 +593,7 @@ existing upstream sessions. Startup refuses malformed keys, duplicate IDs and a 
 | `image-worker.crt`                         | Image worker                                     | `image-worker-ca.crt` (API only) |
 | `openfga.crt`                              | OpenFGA                                          | `openfga-ca.crt`                 |
 
-The API, plugin worker and image worker show `certDaysLeft` in their loopback `/health` answer, and they
+The API, chat door, plugin worker and image worker show `certDaysLeft` in their loopback `/health` answer, and they
 and web log `tls.cert_expiring` daily from 21 days before expiry (see "Health, metrics and alerts"). A process reads
 its certificate at start only, so a renewed certificate takes effect when the service is recreated.
 

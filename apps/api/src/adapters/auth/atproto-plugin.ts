@@ -120,7 +120,7 @@ const nonceOnly: StandardSchemaV1<{ nonce: string }> = {
 export function atproto(
   grant: Grant,
   facts: Pick<AuthzFacts, "recordProfileOwner" | "recordAccountOwner">,
-  returned: (did: Did) => Promise<void>,
+  returned: (did: Did, signedUp: boolean) => Promise<void>,
 ) {
   return {
     id: "atproto",
@@ -153,26 +153,31 @@ export function atproto(
               if (!finished.ok) return finished;
               const { did } = finished;
               const key = { providerId: PROVIDER_ID, accountId: did };
-              let userId = (await adapter.findAccountByKey(key))?.userId;
-              if (userId === undefined) {
+              let account = await adapter.findAccountByKey(key);
+              const signedUp = account === null;
+              if (account === null) {
                 try {
                   const created = await adapter.createOAuthUser(
                     { name: "", email: placeholderEmail(did), emailVerified: false },
                     { providerId: PROVIDER_ID, accountId: did },
                   );
-                  userId = created.user.id;
+                  account = created.account;
                 } catch (cause) {
                   // A second callback for the same new DID created it first; the unique key (migration 0006) refused ours.
-                  userId = (await adapter.findAccountByKey(key))?.userId;
-                  if (userId === undefined) throw cause;
+                  account = await adapter.findAccountByKey(key);
+                  if (account === null) throw cause;
                 }
               }
+              const { id: accountId, userId } = account;
               // The member owns their profile and account in the authorization engine before any session exists,
-              // so a session never meets either one it cannot reach, and an erasure on record is forgotten, so people
-              // search lists them again and the retry leaves them. Not recorded: no session; the next sign-in records
-              // them. Signing in on a user whose erasure stopped part-way keeps that user and cancels the erasure.
+              // so a session never meets either one it cannot reach. Only then is an erasure on record forgotten, so
+              // people search lists them again and the retry leaves them, and the account's updatedAt marks the
+              // sign-in for the abandoned sign-up sweep, outliving the session. Not recorded: no session, and the
+              // erasure stays; the next sign-in records them.
               try {
-                await Promise.all([facts.recordProfileOwner(did), facts.recordAccountOwner(did), returned(did)]);
+                await Promise.all([facts.recordProfileOwner(did), facts.recordAccountOwner(did)]);
+                await adapter.updateAccount(accountId, { updatedAt: new Date() });
+                await returned(did, signedUp);
               } catch {
                 // The grant is already stored. End it after this scope when no other session rides on it.
                 return { ok: false, reason: "failed", stray: did };
