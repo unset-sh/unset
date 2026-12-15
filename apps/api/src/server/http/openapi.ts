@@ -6,11 +6,6 @@ import { PROBLEM_CONTENT_TYPE } from "./problem.ts";
 type Content = Record<string, { schema?: { properties?: Record<string, unknown> } }>;
 type Document = { paths: Record<string, Record<string, { responses?: Record<string, { content?: Content }> }>> };
 
-/**
- * The pinned plugin's toResponseContent labels every object application/json, and its generated responses override
- * detail.responses. This corrects it until upstream supports response media types.
- * This changes documentation only; the route schemas and HTTP responses remain authoritative.
- */
 function labelProblems(document: Document) {
   for (const operations of Object.values(document.paths)) {
     for (const operation of Object.values(operations)) {
