@@ -8,11 +8,11 @@ export {
   declarations,
   describeConfig,
   exitOnConfigError,
+  fieldValue,
   loadConfig,
   readSecretFile,
 } from "./load.ts";
 export type { Config, Field, Fields, Kind, Rule, Schema } from "./schema.ts";
-export { SECRET_KINDS } from "./schema.ts";
 export {
   bool,
   defineConfig,

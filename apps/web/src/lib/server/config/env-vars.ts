@@ -1,7 +1,7 @@
 // SvelteKit environment variables (src/env.ts) from server-kit fields: each field becomes a validator for one variable,
 // and a secret file is read from the path its `<KEY>_FILE` variable names. A validator's error message is a reason,
 // never a value, because SvelteKit prints it when the app refuses to start.
-import { ConfigError, type Field, type Fields, type Reason, readSecretFile, SECRET_KINDS } from "@unset-sh/server-kit";
+import { ConfigError, type Field, fieldValue, type Fields, type Reason, readSecretFile } from "@unset-sh/server-kit";
 
 type Value<F> = F extends Field<infer T> ? T : never;
 type SecretFileKey<F extends Fields> = {
@@ -15,14 +15,9 @@ export type EnvVars<F extends Fields> = {
 } & { readonly [K in SecretFileKey<F>]: Variable<undefined> };
 
 function valueOf<T>(field: Field<T>, raw: string | undefined): T | undefined {
-  if (raw === undefined || raw.trim() === "") {
-    if (field.optional === true) return undefined;
-    if (field.default === undefined || SECRET_KINDS.has(field.kind)) throw new Error("missing");
-    return Array.isArray(field.default) ? ([...field.default] as T) : field.default;
-  }
-  const value = field.parse(raw);
-  if (value === undefined) throw new Error("invalid");
-  return value;
+  const result = fieldValue(field, raw);
+  if ("problem" in result) throw new Error(result.problem);
+  return result.value;
 }
 
 function fromFile<T>(field: Field<T>, path: string | undefined): T | undefined {
@@ -31,6 +26,8 @@ function fromFile<T>(field: Field<T>, path: string | undefined): T | undefined {
   if ("problem" in read) throw new Error(read.problem);
   return valueOf(field, read.text);
 }
+
+const REASONS: readonly Reason[] = ["missing", "invalid", "unreadable", "forbidden_in_env"];
 
 const whileBuilding = (): undefined => undefined;
 
@@ -82,7 +79,9 @@ export function readVariables<F extends Fields>(
     try {
       values[key] = schema(Object.hasOwn(env, key) ? env[key] : undefined);
     } catch (error) {
-      problems.push({ key, reason: (error as Error).message as Reason });
+      const reason = error instanceof Error ? REASONS.find((known) => known === error.message) : undefined;
+      if (reason === undefined) throw error;
+      problems.push({ key, reason });
     }
   }
   if (problems.length > 0) throw new ConfigError(problems);
