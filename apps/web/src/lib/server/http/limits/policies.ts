@@ -1,5 +1,5 @@
 // The web process's rate-limit policies. Each entry is a
-// token bucket: `capacity` at once, refilled at `refillPerSec`. A page names one of these in its policy.ts; a page that
+// token bucket: `capacity` at once, refilled at `refillPerSec`. A route names one of these in routes.ts; a page that
 // needs a new policy adds it here.
 import { definePolicies, type PolicyTable } from "../index.ts";
 
