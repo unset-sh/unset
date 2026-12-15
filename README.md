@@ -128,7 +128,7 @@ One Bun workspace: apps under `apps/`, the packages they share under `packages/`
 | `apps/web`                                               | The SvelteKit application: routes, server rendering, screens, web sessions and the web image          |
 | `apps/api`                                               | Product operations, the internal API (Elysia), domain rules, database migrations and the server image |
 | `apps/chat`, `apps/chat-door`, `apps/chat-server-policy` | Chat page, its sign-in door on unset.cc and the Synapse policy module                                 |
-| `apps/image-worker`, `apps/indexer`                      | Picture conversion, and the AppView index fed by Tap                                                  |
+| `apps/image-worker`                                      | Picture conversion, and the AppView index fed by Tap                                                  |
 | `apps/plugin-runner`, `packages/plugins/hello`           | The workerd isolate runner for plugin calls, and the Hello plugin                                     |
 | `packages/authz`                                         | Who may do what: the OpenFGA model and the `may()` port the apps ask                                  |
 | `packages/card-grid`                                     | The card board's columns and each kind of card's size limits, which web draws and the API enforces    |

@@ -136,7 +136,6 @@ describe("this repository", () => {
       ["db", []],
       ["hello", ["@unset-sh/plugin-contract", "@unset-sh/plugin-runner", "@unset-sh/plugin-sdk"]],
       ["image-worker", ["@unset-sh/picture-metadata", "@unset-sh/server-kit"]],
-      ["indexer", ["@unset-sh/lexicons", "@unset-sh/server-kit"]],
       ["lexicons", []],
       ["personas", ["@unset-sh/server-kit"]],
       ["picture-metadata", []],
@@ -208,7 +207,6 @@ describe("this repository", () => {
       "api",
       "authz",
       "hello",
-      "indexer",
       "lexicons",
       "plugin-contract",
       "plugin-runner",
@@ -219,7 +217,6 @@ describe("this repository", () => {
       "api",
       "authz",
       "hello",
-      "indexer",
       "lexicons",
       "plugin-contract",
       "plugin-runner",
@@ -243,7 +240,6 @@ describe("this repository", () => {
       "api",
       "authz",
       "hello",
-      "indexer",
       "lexicons",
       "plugin-contract",
       "plugin-runner",
@@ -255,7 +251,7 @@ describe("this repository", () => {
 
   test("a path another workspace reads by file path rechecks that workspace too", () => {
     const migration = "packages/db/migrations/0001/migration.sql";
-    expect(sorted(affectedIds([migration], workspaces))).toEqual(["api", "chat", "chat-door", "db", "indexer", "web"]);
+    expect(sorted(affectedIds([migration], workspaces))).toEqual(["api", "chat", "chat-door", "db", "web"]);
     expect(sorted(affectedIds(["apps/plugin-runner/src/main.ts"], workspaces))).toEqual([
       "api",
       "hello",
