@@ -13,7 +13,9 @@ export function reportOnce(
   return async (did, subject, reason, comment) => {
     const key = `report:${did}:${subject.kind === "account" ? subject.did : subject.uri}`;
     // A cache outage must not stop a report: without the claim it is forwarded, possibly twice.
-    const claimed = await client.send("SET", [key, "1", "NX", "PX", String(windowMs)]).catch(() => "unclaimed");
+    const claimed: unknown = await client
+      .send("SET", [key, "1", "NX", "PX", String(windowMs)])
+      .catch(() => "unclaimed");
     if (claimed === null) return { ok: true };
     try {
       const sent = await report(did, subject, reason, comment);

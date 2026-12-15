@@ -29,11 +29,11 @@
 !packages/ui/package.json
 !apps/api/tsconfig.json
 !apps/api/src/
-!apps/indexer/src/
 !packages/authz/src/
 !packages/authz/model/
 !packages/card-grid/src/
 !packages/db/src/
+!packages/db/migrations/
 !packages/chat-envelope/src/
 !packages/seal/src/
 !packages/server-kit/src/
@@ -74,4 +74,3 @@ packages/avatar/src/**/*.test.ts
 packages/picture-metadata/src/**/*.test.ts
 packages/rendering/src/**/*.test.ts
 packages/rendering/src/test-pictures.ts
-apps/indexer/src/**/*.test.ts

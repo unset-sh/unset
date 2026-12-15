@@ -337,12 +337,12 @@
         "apps/api/src/adapters/postgres/roles.ts",
         "apps/api/src/adapters/postgres/roles.test.ts",
         "apps/api/src/adapters/postgres/schema.test.ts",
-        "apps/api/src/adapters/postgres/migrations/20261125225306_0001_schemas/migration.sql",
-        "apps/api/src/adapters/postgres/migrations/20261125225306_0002_roles_and_grants/migration.sql",
-        "apps/api/src/adapters/postgres/migrations/20261125225306_0005_app_oauth/migration.sql",
-        "apps/api/src/adapters/postgres/migrations/20261125225307_0006_auth/migration.sql",
-        "apps/api/src/adapters/postgres/migrations/20261125225307_0007_auth_uuid_ids/migration.sql",
-        "apps/api/src/adapters/postgres/migrations/20261126053904_0008_auth_passkey/migration.sql"
+        "packages/db/migrations/20261125225306_0001_schemas/migration.sql",
+        "packages/db/migrations/20261125225306_0002_roles_and_grants/migration.sql",
+        "packages/db/migrations/20261125225306_0005_app_oauth/migration.sql",
+        "packages/db/migrations/20261125225307_0006_auth/migration.sql",
+        "packages/db/migrations/20261125225307_0007_auth_uuid_ids/migration.sql",
+        "packages/db/migrations/20261126053904_0008_auth_passkey/migration.sql"
       ]
     },
     {
@@ -361,7 +361,7 @@
         "apps/api/src/adapters/postgres/sql-lint.ts",
         "apps/api/src/adapters/postgres/sql-lint.test.ts",
         "apps/api/scripts/migrations-check.ts",
-        "apps/api/src/adapters/postgres/migrations/legacy-journal.json"
+        "packages/db/migrations/legacy-journal.json"
       ]
     },
     {
@@ -712,7 +712,6 @@
       "parent": "system-overview",
       "files": [
         "deploy/README.md",
-        "deploy/environments/local/compose.yaml",
         "deploy/services/api/compose.yaml",
         "deploy/services/web/compose.yaml",
         "deploy/services/postgres/compose.yaml",
@@ -754,8 +753,7 @@
         "deploy/services/rustfs/compose.yaml",
         "deploy/services/rustfs/healthcheck.sh",
         "deploy/services/rustfs/bootstrap/buckets.json",
-        "deploy/services/rustfs/bootstrap/public-access-block.json",
-        "deploy/environments/local/compose.yaml"
+        "deploy/services/rustfs/bootstrap/public-access-block.json"
       ]
     }
   ]

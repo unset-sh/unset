@@ -80,7 +80,10 @@ export function createActAsGroup(options: ActAsGroupOptions): ActAsGroup {
       };
       // A group token is never refreshed: the session only ever has this one.
       const session = { dpopKey: server.dpopKey, authMethod: server.authMethod, tokenSet };
-      const getter = { getSession: async () => session, delStored: async () => undefined } as unknown as SessionGetter;
+      const getter = {
+        getSession: () => Promise.resolve(session),
+        delStored: () => Promise.resolve(),
+      } as unknown as SessionGetter;
       return { ok: true, value: new OAuthSession(server, group as AtprotoDid, getter, hostFetch) };
     } catch {
       return { ok: false, failure: "host_unreachable" };

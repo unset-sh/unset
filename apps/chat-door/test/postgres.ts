@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { createSealer, type Keyring, parseKeyring } from "@unset-sh/seal";
 import { SQL } from "bun";
 
-const MIGRATIONS = join(import.meta.dir, "../../api/src/adapters/postgres/migrations");
+const MIGRATIONS = join(import.meta.dir, "../../../packages/db/migrations");
 
 function connect(database: string, username: string, password: string, max = 1) {
   const { PGHOST, PGPORT } = process.env;

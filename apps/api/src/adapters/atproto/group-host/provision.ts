@@ -129,7 +129,8 @@ export function createGroupFounding(options: GroupFoundingOptions) {
       });
       if (!response.ok) throw new Error(`describeServer answered ${response.status}`);
       const body = (await response.json()) as { availableUserDomains?: unknown };
-      const [first] = Array.isArray(body.availableUserDomains) ? body.availableUserDomains : [];
+      const domains: unknown[] = Array.isArray(body.availableUserDomains) ? body.availableUserDomains : [];
+      const [first] = domains;
       if (typeof first !== "string" || !first.startsWith(".")) throw new Error("describeServer names no handle domain");
       return first;
     })();
