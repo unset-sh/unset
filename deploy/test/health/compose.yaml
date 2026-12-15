@@ -1,7 +1,7 @@
-# The health-check stack for health.test.ts: the indexer from its own image and the plugin worker from the API image,
+# The health-check stack for health.test.ts: the indexer and the plugin worker, both from the API image,
 # each with the image's own HEALTHCHECK, beside the Postgres, queue Valkey, Tap and API they depend on (Tap and the API as small stand-ins), and
 # OpenFGA with staging's metrics flags. The test owns its lifecycle (`up --wait`, then `down`) and builds the image when
-# it is missing; it needs only Docker. Local-only values, no secrets. After changing the API or the indexer, rebuild first:
+# it is missing; it needs only Docker. Local-only values, no secrets. After changing the API, rebuild first:
 #   docker compose -f deploy/test/health/compose.yaml build indexer plugin-worker
 #   HEALTH_STACK=1 bun test ./deploy/test/health --timeout 900000
 name: unset-health
@@ -41,8 +41,9 @@ services:
     networks: [data]
 
   indexer:
-    build: { context: ../../.., dockerfile: apps/indexer/Dockerfile }
-    image: ${HEALTH_INDEXER_IMAGE:-unset-health-indexer:test}
+    build: { context: ../../.., dockerfile: apps/api/Dockerfile }
+    image: ${HEALTH_API_IMAGE:-unset-health-api:test}
+    command: ["src/indexer.ts"]
     environment:
       UNSET_ENV: test
       UNSET_SERVICE: indexer

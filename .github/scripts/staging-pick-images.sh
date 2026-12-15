@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Picks the staging commit and the digests of the seven images staging runs, pushed for it.
+# Picks the staging commit and the digests of the images staging runs, pushed for it.
 # Inputs (env): REPO, GH_TOKEN, IN_REF, IN_API, IN_WEB, IN_CHAT_DOOR, IN_SYNAPSE, IN_IMAGE_WORKER, IN_INDEXER, IN_PERSONAS.
 # Writes sha/api/web/chat_door/synapse/image_worker/indexer/personas to $GITHUB_OUTPUT.
 set -euo pipefail
@@ -11,7 +11,8 @@ die() {
   exit 1
 }
 
-# Whether a commit builds the indexer image; before it did, the API image ran the indexer and no indexer digest exists.
+# Whether a commit builds the indexer image; before it did and since it stopped, the API image runs the indexer and no
+# indexer digest exists.
 has_indexer_image() {
   gh api "repos/$REPO/contents/apps/indexer/Dockerfile?ref=$1" --silent 2>/dev/null
 }

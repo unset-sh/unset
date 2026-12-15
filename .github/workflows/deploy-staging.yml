@@ -1,7 +1,7 @@
 name: Deploy to Staging
 
 # One-button deploy of the staging branch to the Coolify app unset-staging (project unset.sh, staging
-# environment, staging server). Image publication stays in image-staging-{api,web,chat-door,chat-server-policy,image-worker,indexer,personas}.yml;
+# environment, staging server). Image publication stays in image-staging-{api,web,chat-door,chat-server-policy,image-worker,personas}.yml;
 # this workflow only picks a commit whose push ci passed and the digests pushed for it, writes them into Coolify
 # and asks Coolify to deploy.
 #
@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Commit on staging to deploy (full or short SHA). Empty = newest commit with ci and all seven staging images passed.
+        description: Commit on staging to deploy (full or short SHA). Empty = newest commit with ci and all its staging images passed.
         type: string
         required: false
         default: ""
@@ -43,7 +43,7 @@ on:
         required: false
         default: ""
       indexer_digest:
-        description: Override the indexer image digest (sha256:<64 hex>). Needs the other six digests and ref too; leave it out for a commit from before the indexer had its own image.
+        description: Override the indexer image digest (sha256:<64 hex>). Needs the other six digests and ref too; leave it out for a commit whose API image runs the indexer (before the indexer had its own image, and again since).
         type: string
         required: false
         default: ""
@@ -115,7 +115,7 @@ jobs:
           IN_PERSONAS: ${{ inputs.personas_digest }}
         run: bash .github/scripts/staging-pick-images.sh
 
-      # All seven digests, picked or typed in, must carry the build provenance that tooling's image-staging workflow
+      # Every digest, picked or typed in, must carry the build provenance that tooling's image-staging workflow
       # attested for this repository's staging branch at the chosen commit. Nothing is deployed otherwise.
       # https://cli.github.com/manual/gh_attestation_verify
       - name: Verify the images' attestations and read the web build version

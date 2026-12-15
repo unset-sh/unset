@@ -84,13 +84,14 @@ script and policies that give the API and the publisher their own keys ([RustFS 
 
 Our own deployables. The API's image also runs the other processes; each is one service with its own command.
 
-| Container                       | What it is                                                                                         | Talks to it / data                                                                                           |
-| ------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `api`, `migrate`                | `apps/api`; `migrate` runs once and ends.                                                          | Web and the processes below (`app`, mutual TLS); Postgres, Valkey, OpenFGA, RustFS, SearXNG, PDS and others. |
-| `graph-worker`, `plugin-worker` | The API's image with `src/graph-worker.ts` and `src/plugin-worker.ts`.                             | Postgres, the PDSes and Ozone; the queue Valkey and the API.                                                 |
-| `plugin-runner`                 | `apps/plugin-runner`: each plugin call in a new workerd isolate with no network.                   | Only the API (`plugins`).                                                                                    |
-| `image-worker`, `indexer`       | `apps/image-worker` decodes pictures; `apps/indexer` writes Tap's records into the AppView tables. | The API alone (`images`, mutual TLS); Tap and Postgres (`index`, `data`).                                    |
-| `web`, `chat-door`              | `apps/web`; `apps/chat-door`, unset.cc's door.                                                     | Traefik (`web-edge`, `edge`), the API and Postgres.                                                          |
+| Container                       | What it is                                                                           | Talks to it / data                                                                                           |
+| ------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `api`, `migrate`                | `apps/api`; `migrate` runs once and ends.                                            | Web and the processes below (`app`, mutual TLS); Postgres, Valkey, OpenFGA, RustFS, SearXNG, PDS and others. |
+| `graph-worker`, `plugin-worker` | The API's image with `src/graph-worker.ts` and `src/plugin-worker.ts`.               | Postgres, the PDSes and Ozone; the queue Valkey and the API.                                                 |
+| `indexer`                       | The API's image with `src/indexer.ts`: writes Tap's records into the AppView tables. | Tap and Postgres (`index`, `data`), as role `indexer`.                                                       |
+| `plugin-runner`                 | `apps/plugin-runner`: each plugin call in a new workerd isolate with no network.     | Only the API (`plugins`).                                                                                    |
+| `image-worker`                  | `apps/image-worker` decodes pictures.                                                | The API alone (`images`, mutual TLS).                                                                        |
+| `web`, `chat-door`              | `apps/web`; `apps/chat-door`, unset.cc's door.                                       | Traefik (`web-edge`, `edge`), the API and Postgres.                                                          |
 
 `unset/plugin-store/publish.ts` is described in [Plugin store](#plugin-store). The simulated testers (`personas-*`, from
 `apps/personas`) are staging only and defined in `environments/staging/unset.override.yaml`.

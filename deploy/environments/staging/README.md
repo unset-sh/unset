@@ -59,7 +59,7 @@ staging secrets and certificates by hand, as required by this repository's rules
 
 - Review the environment configuration before merging it. Use the exact app commit that passed Linux CI,
   including HTTPS OAuth support and the session-boundary changes. The staging image workflows run
-  after merge and produce `ghcr.io/unset-sh/staging/{api,web,chat-door,chat-server-policy,image-worker,indexer,personas}` by digest.
+  after merge and produce `ghcr.io/unset-sh/staging/{api,web,chat-door,chat-server-policy,image-worker,personas}` by digest.
 - Complete the registry's first-push repository-link/access/visibility setup described by
   [the pinned image workflow guide](https://github.com/unset-sh/tooling/blob/b779ee50512ff9d93559a664b9d755116171d85c/docs/build-staging-images.md).
   A private package needs a read-only pull credential on the VM, supplied by Alex.
@@ -71,8 +71,8 @@ staging secrets and certificates by hand, as required by this repository's rules
 
 Copy `staging.env.example` to `staging.env` and fill in its non-secret values. The file is ignored by Git.
 `API_IMAGE_DIGEST`, `WEB_IMAGE_DIGEST`, `CHAT_DOOR_IMAGE_DIGEST`, `SYNAPSE_IMAGE_DIGEST`,
-`IMAGE_WORKER_IMAGE_DIGEST`, `INDEXER_IMAGE_DIGEST` and `PERSONAS_IMAGE_DIGEST` contain only the 64 hex characters after `sha256:`. Record the correct service for
-each output; all seven must be built
+`IMAGE_WORKER_IMAGE_DIGEST` and `PERSONAS_IMAGE_DIGEST` contain only the 64 hex characters after `sha256:`. Record the correct service for
+each output; all six must be built
 from the same reviewed source SHA set as `UNSET_COMMIT`. The OpenFGA
 IDs may remain empty while initializing infrastructure; API startup refuses them until populated.
 
@@ -374,8 +374,8 @@ permissions; this change does not move or recreate the existing ACME account, ce
 
 Both `migrate` and `openfga-migrate` set `restart: "no"`. They must exit successfully before their dependent
 services start; a successful exited migration container is expected. Provision `pg-indexer-password` before
-deploying: the product migration synchronizes every role in its roster, and the `indexer` service (run from its
-own image, reading Tap) connects as that role.
+deploying: the product migration synchronizes every role in its roster, and the `indexer` service (the API image
+with `src/indexer.ts`, reading Tap) connects as that role.
 
 Complete these prerequisites:
 
@@ -466,7 +466,7 @@ restart. Confirm requests to `/`, `/robots.txt`, `/sitemap.xml` and `/sharing/un
 noindex behaviour. Test API rejection without web's client certificate and rejection of forged forwarded
 client addresses. Restart the VM to confirm restart policies, data and ACME state persist.
 
-Before an update, record source SHA, all seven app digests (including `IMAGE_WORKER_IMAGE_DIGEST`, `INDEXER_IMAGE_DIGEST` and `PERSONAS_IMAGE_DIGEST`) and store/model IDs,
+Before an update, record source SHA, all six app digests (including `IMAGE_WORKER_IMAGE_DIGEST` and `PERSONAS_IMAGE_DIGEST`) and store/model IDs,
 and run the backup by hand (`/opt/unset-backup/backup.sh`, [backup/README.md](backup/README.md)), which also runs
 nightly. It covers the databases and the PDS, group host and RustFS data; the keys in `STAGING_SECRETS_DIR` stay
 under the operator's own protected procedure. Keep schema, model and app versions
