@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
 import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps, WEB_ORIGIN } from "../../server/http/test-deps.ts";
+import { testDeps, WEB_ORIGIN } from "../../server/http/test-deps/index.ts";
 import type { LinkPreviewPort } from "./contracts.ts";
 import { cut } from "./index.ts";
 

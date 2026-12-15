@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
 import { DEFAULT_STYLE } from "../../domains/profile/style.ts";
 import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps, WEB_ORIGIN } from "../../server/http/test-deps.ts";
+import { testDeps, WEB_ORIGIN } from "../../server/http/test-deps/index.ts";
 
 const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;

@@ -79,12 +79,12 @@ These are the reasons Takumi sits behind one file and a set of tests, and is not
 - **Behaviour its documentation does not state.** The picture checks rely on two things seen in 2.22.1: an
   image given as bytes inside a node is measured from its header alone (an 8000 x 8000 PNG in 3 ms, against
   420 ms to decode it), and an image given by key with the cache off is decoded when measured, and raises if it
-  does not decode. `tests/render.test.ts` holds both in place, so an update that changes either fails CI.
+  does not decode. `src/render.test.ts` holds both in place, so an update that changes either fails CI.
 
 ## Missing letters
 
 Found on 2026-11-21, after the trial, by drawing every character of the first two Unicode planes one at a time
-and comparing what Takumi 2.22.1 reported with what it drew. `tests/coverage.test.ts` repeats that scan on every
+and comparing what Takumi 2.22.1 reported with what it drew. `src/coverage.test.ts` repeats that scan on every
 run.
 
 | What Takumi does                                                                                                                                                                           | Example                  | How the toolkit closes it                                                                                                                                                           |

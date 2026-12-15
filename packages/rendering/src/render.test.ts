@@ -5,8 +5,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { cases } from "../gallery/cases.ts";
-import { HEIGHT, LIMITS, type PreviewInput, renderPreview, version, WIDTH } from "../src/index.ts";
-import { flatPng, hollowPng, isPng, pngSize } from "./pictures.ts";
+import { HEIGHT, LIMITS, type PreviewInput, renderPreview, version, WIDTH } from "./index.ts";
+import { flatPng, hollowPng, isPng, pngSize } from "./test-pictures.ts";
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const profile = { kind: "profile", name: "Mika Rowan", handle: "mika.example" } as const;

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
 import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps } from "../../server/http/test-deps.ts";
+import { testDeps } from "../../server/http/test-deps/index.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";

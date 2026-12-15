@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { fonts as brandFonts, looks } from "../src/brand.ts";
-import { fonts } from "../src/fonts.ts";
+import { fonts as brandFonts, looks } from "./brand.ts";
+import { fonts } from "./fonts.ts";
 
 test("the brand's Space Grotesk file is the latin slice of the build the other slices come from", () => {
   const brand = brandFonts.find((font) => font.family === "Space Grotesk");

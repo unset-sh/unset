@@ -185,9 +185,9 @@ about the renderer. [`render.ts`](src/render.ts) draws that tree with [Takumi](h
 [`docs/renderer-trial.md`](docs/renderer-trial.md) says why Takumi, with the numbers.
 
 `bun run check` runs the type check, the build and the tests; the root lints and formats it. Among the tests,
-[`tests/boundaries.test.ts`](tests/boundaries.test.ts) holds the structure in place: only `render.ts` imports
+[`src/boundaries.test.ts`](src/boundaries.test.ts) holds the structure in place: only `render.ts` imports
 the renderer, only `brand.ts` reads the brand package, only `fonts.ts` reads a font package, and no colour is
-written anywhere in the source. [`tests/coverage.test.ts`](tests/coverage.test.ts) draws every character one at
+written anywhere in the source. [`src/coverage.test.ts`](src/coverage.test.ts) draws every character one at
 a time and fails if one is drawn as an empty box without being reported.
 
 ## Add a template

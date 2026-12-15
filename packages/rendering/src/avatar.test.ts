@@ -6,15 +6,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Renderer } from "@takumi-rs/core";
 import * as unset from "../gallery/unset-avatar.ts";
-import {
-  AVATAR_SIDE,
-  type AvatarGlyph,
-  type AvatarInput,
-  LIMITS,
-  type RenderOptions,
-  renderAvatar,
-} from "../src/index.ts";
-import { isPng, pngSize } from "./pictures.ts";
+import { AVATAR_SIDE, type AvatarGlyph, type AvatarInput, LIMITS, type RenderOptions, renderAvatar } from "./index.ts";
+import { isPng, pngSize } from "./test-pictures.ts";
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const square: AvatarInput = { ink: unset.ink, shape: "square", glyphs: unset.square };

@@ -63,6 +63,7 @@
 apps/api/src/**/*.test.ts
 apps/api/src/**/*.fake.ts
 apps/api/src/**/test-*.ts
+apps/api/src/**/test-deps/**
 packages/authz/src/**/*.test.ts
 packages/card-grid/src/**/*.test.ts
 packages/db/src/**/*.test.ts
@@ -73,3 +74,4 @@ packages/lexicons/src/**/*.test.ts
 packages/avatar/src/**/*.test.ts
 packages/picture-metadata/src/**/*.test.ts
 packages/rendering/src/**/*.test.ts
+packages/rendering/src/test-pictures.ts

@@ -9,5 +9,5 @@
     "erasableSyntaxOnly": true,
     "isolatedModules": true
   },
-  "include": ["src", "gallery", "tests", "scripts"]
+  "include": ["src", "gallery", "scripts"]
 }

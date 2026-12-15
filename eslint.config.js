@@ -94,7 +94,7 @@ export default defineConfig(
   {
     // Test plugins: plain JavaScript the plugin runner runs in its own tests and the API's runner integration test, some
     // hostile on purpose, outside every TypeScript project.
-    files: ["apps/plugin-runner/src/fixtures/**", "apps/api/src/adapters/plugin-sandbox/plugin-fixtures/**"],
+    files: ["apps/plugin-runner/src/fixtures/**"],
     extends: [ts.configs.disableTypeChecked],
   },
   {

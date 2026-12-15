@@ -1,7 +1,7 @@
 // What a template hands to the renderer: boxes, text and images with sizes in pixels on the template's canvas.
 // Templates can only use what is listed here. Every property listed here was compared against a browser render in
 // the renderer trial (docs/renderer-trial.md), except the avatar's weight 600, centring and rotation, which
-// tests/avatar.test.ts holds to.
+// src/avatar.test.ts holds to.
 
 export type Placement = {
   position?: "absolute" | "relative";
