@@ -12,8 +12,7 @@ with the [access instructions](../../packages/authz/AGENTS.md) for resource acce
 
 ## Contracts and layout
 
-- Module layout: [README](README.md#responsibility); `bun run boundaries` enforces it. `src/wiring/` builds the
-  dependencies, one `wire<Area>` per area, and `src/main.ts` calls them in order.
+- Module layout and the `src/wiring/` composition root: [README](README.md#responsibility); `bun run boundaries` enforces it.
 - Route schemas are the contract ([API conventions](docs/api-conventions.md)). Commit no OpenAPI snapshot or generated
   `internal/app.d.ts`. Web imports only `@unset-sh/api/app`, type-only. Internal member UUIDs never become external
   identities.
