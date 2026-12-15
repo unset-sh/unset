@@ -5,6 +5,7 @@ import { isIP } from "node:net";
 import {
   type Config,
   type Field,
+  type Rule,
   defineEntrypointConfig,
   int,
   oneOf,
@@ -74,32 +75,43 @@ const sharedLimitConfig = {
   VALKEY_TIMEOUT_MS: int({ min: 10, max: 2_000, default: 250 }),
 };
 
-/** Chat on unset.cc (apps/chat-door's PUBLIC_ORIGIN). Unset, Messages stays "coming soon" and no frame is allowed. Set, the shell links and frames it; https outside dev and test. */
+/**
+ * Chat on unset.cc (apps/chat-door's PUBLIC_ORIGIN). Unset, Messages stays "coming soon" and no frame is allowed. Set,
+ * the shell links and frames it; https outside dev and test, and never web's own origin, since the dock's frame is
+ * allowed scripts and same-origin.
+ */
 const chatOrigin: Field<string | undefined> = { ...origin({ protocols: ["https:", "http:"] }), optional: true };
+const chatSecure = (config: Readonly<Record<string, unknown>>): boolean =>
+  String(config.CHAT_ORIGIN).startsWith("https:") || config.UNSET_ENV === "dev" || config.UNSET_ENV === "test";
 const chatConfig = {
-  CHAT_ORIGIN: withRule(
-    chatOrigin,
-    (config) =>
-      config.CHAT_ORIGIN === undefined ||
-      String(config.CHAT_ORIGIN).startsWith("https:") ||
-      config.UNSET_ENV === "dev" ||
-      config.UNSET_ENV === "test",
-  ),
+  CHAT_ORIGIN: withRule(chatOrigin, (config) => config.CHAT_ORIGIN === undefined || chatSecure(config)),
+};
+const chatApart: Rule<{ CHAT_ORIGIN: Field<string | undefined>; PUBLIC_ORIGIN: Field<string> }> = {
+  key: "CHAT_ORIGIN",
+  reason: "same_origin",
+  holds: (config) =>
+    config.CHAT_ORIGIN === undefined ||
+    !URL.canParse(config.PUBLIC_ORIGIN) ||
+    new URL(config.CHAT_ORIGIN).origin !== new URL(config.PUBLIC_ORIGIN).origin,
 };
 
-export const schema = defineEntrypointConfig("web", {
-  // Host processes stay on loopback unless deployment explicitly chooses another interface. A literal address
-  // avoids DNS changing the interface at boot; IPv6 zone identifiers are not deployment settings here.
-  LISTEN_HOST: withRule(str({ default: "127.0.0.1" }), (config) => {
-    const host = String(config.LISTEN_HOST);
-    return isIP(host) !== 0 && !host.includes("%");
-  }),
-  ...httpKitConfig,
-  ...searchConfig,
-  ...legalConfig,
-  ...backendConfig,
-  ...sharedLimitConfig,
-  ...chatConfig,
-});
+export const schema = defineEntrypointConfig(
+  "web",
+  {
+    // Host processes stay on loopback unless deployment explicitly chooses another interface. A literal address
+    // avoids DNS changing the interface at boot; IPv6 zone identifiers are not deployment settings here.
+    LISTEN_HOST: withRule(str({ default: "127.0.0.1" }), (config) => {
+      const host = String(config.LISTEN_HOST);
+      return isIP(host) !== 0 && !host.includes("%");
+    }),
+    ...httpKitConfig,
+    ...searchConfig,
+    ...legalConfig,
+    ...backendConfig,
+    ...sharedLimitConfig,
+    ...chatConfig,
+  },
+  { rules: [chatApart] },
+);
 
 export type WebConfig = Config<(typeof schema)["fields"]>;

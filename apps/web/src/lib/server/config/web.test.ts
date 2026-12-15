@@ -142,4 +142,14 @@ describe("chat origin", () => {
       expect.objectContaining({ problems: expect.arrayContaining([{ key: "CHAT_ORIGIN", reason: "invalid" }]) }),
     );
   });
+
+  test("never_web's_own_origin", () => {
+    expect(() => loadConfig(schema, { ...test_env, CHAT_ORIGIN: "https://unset.test" })).toThrow(
+      expect.objectContaining({ problems: [{ key: "CHAT_ORIGIN", reason: "same_origin" }] }),
+    );
+    expect(() => loadConfig(schema, { ...test_env, CHAT_ORIGIN: "https://unset.test:443" })).toThrow(ConfigError);
+    expect(loadConfig(schema, { ...test_env, CHAT_ORIGIN: "https://chat.unset.test" }).CHAT_ORIGIN).toBe(
+      "https://chat.unset.test",
+    );
+  });
 });

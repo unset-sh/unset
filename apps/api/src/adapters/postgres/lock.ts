@@ -17,6 +17,8 @@ export const LockNamespace = {
   notificationSettings: 7,
   bookmarks: 8,
   erasure: 9,
+  confirmationMethods: 10,
+  pluginInstall: 11,
 } as const;
 export type LockNamespace = (typeof LockNamespace)[keyof typeof LockNamespace];
 
@@ -80,8 +82,8 @@ export async function withAdvisoryLock<T>(
           : error;
       }
       await tx`SELECT set_config('statement_timeout', ${String(roleTimeout[0]?.value ?? "0")}, true)`;
-      // Page saves can make many bounded PDS calls, so this opt-in operation disables the idle timeout: the lock lives
-      // until fn finishes or the connection is lost. The watchdog still reports long holds.
+      // Page saves and erasure retries make many bounded calls, so they opt out of the idle timeout: the lock lives until
+      // fn finishes or the connection is lost. The watchdog still reports long holds.
       running = runWatched(lock.log, namespace, fn, holdMs);
       await running;
     });
@@ -97,10 +99,16 @@ export async function withAdvisoryLock<T>(
   return settle(outcome);
 }
 
-/** The OAuth client's `requestLock` (the library's `RuntimeLock`). */
-export function createRequestLock(lock: LockPool) {
-  return <T>(name: string, fn: () => T | PromiseLike<T>): Promise<T> =>
-    withAdvisoryLock(lock, LockNamespace.oauth, name, async () => fn());
+/**
+ * The OAuth client's `requestLock` (the library's `RuntimeLock`); `keepAlive` holds it until `fn` ends, and `onLost`
+ * hears of a lock that went with its connection first.
+ */
+export function createRequestLock(lock: LockPool, options: { keepAlive?: boolean } = {}) {
+  return <T>(name: string, fn: () => T | PromiseLike<T>, onLost?: () => void): Promise<T> =>
+    withAdvisoryLock(lock, LockNamespace.oauth, name, async () => fn(), {
+      ...options,
+      ...(onLost === undefined ? {} : { onLost }),
+    });
 }
 
 /** Runs `fn` to its outcome, logging `lock.hold_exceeded` once if it is still running at `holdMs`. */

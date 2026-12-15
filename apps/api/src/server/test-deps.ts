@@ -89,6 +89,7 @@ export function testDeps(
     signOut: unused("sessions.signOut"),
     list: unused("sessions.list"),
     end: unused("sessions.end"),
+    endOthers: unused("sessions.endOthers"),
     ...overrides.sessions,
   };
   const accounts: AccountsPort = {
@@ -259,6 +260,13 @@ export function testDeps(
     },
     clearRecords: unused("clearRecords"),
     exportOf: unused("exportOf"),
+    deletionRequests: {
+      current: unused("deletionRequests.current"),
+      request: unused("deletionRequests.request"),
+      cancel: unused("deletionRequests.cancel"),
+      check: unused("deletionRequests.check"),
+      tellDeleted: unused("deletionRequests.tellDeleted"),
+    },
     webOrigin: WEB_ORIGIN,
     graphChanged: unused("graphChanged"),
     settingsChanged: unused("settingsChanged"),
@@ -267,10 +275,13 @@ export function testDeps(
       mcp: unused("agents.mcp"),
       describe: unused("agents.describe"),
       consent: unused("agents.consent"),
+      list: unused("agents.list"),
+      disconnect: unused("agents.disconnect"),
     },
     members: { has: unused("members.has"), known: async () => true },
     // No audience space admits a viewer unless a test says so.
     audiencePages: { read: async () => ({ ok: false, reason: "forbidden" }) },
+    pageChanges: { enqueue: unused("pageChanges.enqueue") },
     // Pages are not for an audience unless a test says so: nothing to publish.
     audiences: {
       publish: async () => true,

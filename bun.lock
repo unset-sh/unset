@@ -8,7 +8,8 @@
         "@eslint/js": "10.0.1",
         "@stryker-mutator/core": "10.1.1",
         "@types/bun": "catalog:",
-        "dependency-cruiser": "18.7.2",
+        "@unset-sh/server-kit": "workspace:*",
+        "dependency-cruiser": "catalog:",
         "eslint": "10.15.0",
         "eslint-plugin-svelte": "3.24.1",
         "globals": "17.14.0",
@@ -39,7 +40,7 @@
         "@better-auth/oauth-provider": "1.7.25",
         "@better-auth/passkey": "1.7.25",
         "@elysia/openapi": "2.0.0-rc.1",
-        "@modelcontextprotocol/server": "2.4.0",
+        "@modelcontextprotocol/server": "catalog:",
         "@simplewebauthn/server": "catalog:",
         "@unset-sh/authz": "workspace:*",
         "@unset-sh/avatar": "workspace:*",
@@ -61,14 +62,14 @@
       },
       "devDependencies": {
         "@elysia/eden": "catalog:",
-        "@swc/core": "1.16.18",
+        "@swc/core": "catalog:",
         "@types/bun": "catalog:",
         "@types/pg": "8.23.1",
         "auth": "1.7.25",
         "dependency-cruiser": "catalog:",
         "drizzle-kit": "1.0.0-rc.6",
         "fast-check": "catalog:",
-        "typescript": "7.0.2",
+        "typescript": "catalog:ts7",
       },
     },
     "apps/chat": {
@@ -80,20 +81,21 @@
         "matrix-js-sdk": "catalog:",
       },
       "devDependencies": {
-        "@sveltejs/vite-plugin-svelte": "7.3.1",
-        "@swc/core": "1.16.18",
-        "@tailwindcss/vite": "4.3.5",
+        "@sveltejs/vite-plugin-svelte": "catalog:",
+        "@swc/core": "catalog:",
+        "@tailwindcss/vite": "catalog:",
         "@types/bun": "catalog:",
-        "@typescript/native": "npm:typescript@7.0.2",
+        "@typescript/native": "catalog:ts7",
         "@unset-sh/brand": "workspace:*",
+        "@unset-sh/chat-door": "workspace:*",
         "@unset-sh/ui": "workspace:*",
         "dependency-cruiser": "catalog:",
-        "svelte": "5.57.3",
-        "svelte-check": "4.7.8",
-        "tailwindcss": "4.3.5",
-        "tw-animate-css": "1.4.0",
-        "typescript": "6.0.3",
-        "vite": "8.3.8",
+        "svelte": "catalog:",
+        "svelte-check": "catalog:",
+        "tailwindcss": "catalog:",
+        "tw-animate-css": "catalog:",
+        "typescript": "catalog:",
+        "vite": "catalog:",
       },
     },
     "apps/chat-door": {
@@ -107,10 +109,10 @@
         "elysia": "catalog:",
       },
       "devDependencies": {
-        "@swc/core": "1.16.18",
+        "@swc/core": "catalog:",
         "@types/bun": "catalog:",
         "dependency-cruiser": "catalog:",
-        "typescript": "7.0.2",
+        "typescript": "catalog:ts7",
       },
     },
     "apps/image-worker": {
@@ -121,43 +123,52 @@
         "sharp": "0.35.5",
       },
       "devDependencies": {
+        "@swc/core": "catalog:",
         "@types/bun": "catalog:",
         "@unset-sh/picture-metadata": "workspace:*",
-        "typescript": "7.0.2",
+        "dependency-cruiser": "catalog:",
+        "typescript": "catalog:ts7",
       },
     },
     "apps/indexer": {
       "name": "@unset-sh/indexer",
       "version": "0.0.0",
       "dependencies": {
+        "@unset-sh/lexicons": "workspace:*",
         "@unset-sh/server-kit": "workspace:*",
       },
       "devDependencies": {
+        "@swc/core": "catalog:",
         "@types/bun": "catalog:",
-        "typescript": "7.0.2",
+        "dependency-cruiser": "catalog:",
+        "typescript": "catalog:ts7",
       },
     },
     "apps/personas": {
       "name": "@unset-sh/personas",
       "version": "0.0.0",
       "dependencies": {
-        "@modelcontextprotocol/server": "2.4.0",
+        "@modelcontextprotocol/server": "catalog:",
         "@playwright/test": "catalog:",
         "@unset-sh/server-kit": "workspace:*",
       },
       "devDependencies": {
+        "@swc/core": "catalog:",
         "@types/bun": "catalog:",
-        "typescript": "7.0.2",
+        "dependency-cruiser": "catalog:",
+        "typescript": "catalog:ts7",
       },
     },
     "apps/plugin-hello": {
       "name": "@unset-sh/plugin-hello",
       "version": "2.2.0",
       "devDependencies": {
+        "@swc/core": "catalog:",
         "@types/bun": "catalog:",
         "@unset-sh/plugin-contract": "workspace:*",
         "@unset-sh/plugin-sdk": "workspace:*",
-        "typescript": "7.0.2",
+        "dependency-cruiser": "catalog:",
+        "typescript": "catalog:ts7",
       },
     },
     "apps/plugin-runner": {
@@ -170,8 +181,10 @@
         "workerd": "1.20261202.1",
       },
       "devDependencies": {
+        "@swc/core": "catalog:",
         "@types/bun": "catalog:",
-        "typescript": "7.0.2",
+        "dependency-cruiser": "catalog:",
+        "typescript": "catalog:ts7",
       },
     },
     "apps/web": {
@@ -187,11 +200,11 @@
         "@playwright/test": "catalog:",
         "@sveltejs/adapter-node": "6.0.2",
         "@sveltejs/kit": "3.2.0",
-        "@sveltejs/vite-plugin-svelte": "7.3.1",
-        "@tailwindcss/vite": "4.3.5",
+        "@sveltejs/vite-plugin-svelte": "catalog:",
+        "@tailwindcss/vite": "catalog:",
         "@types/bun": "catalog:",
         "@types/trusted-types": "2.0.7",
-        "@typescript/native": "npm:typescript@7.0.2",
+        "@typescript/native": "catalog:ts7",
         "@unset-sh/api": "workspace:*",
         "@unset-sh/authz": "workspace:*",
         "@unset-sh/avatar": "workspace:*",
@@ -199,22 +212,23 @@
         "@unset-sh/card-grid": "workspace:*",
         "@unset-sh/lexicons": "workspace:*",
         "@unset-sh/picture-metadata": "workspace:*",
+        "@unset-sh/plugin-contract": "workspace:*",
         "@unset-sh/server-kit": "workspace:*",
         "@unset-sh/ui": "workspace:*",
         "@vitest/coverage-v8": "5.1.0",
-        "bits-ui": "2.20.6",
+        "bits-ui": "catalog:",
         "dependency-cruiser": "catalog:",
         "dompurify": "3.5.0",
         "elysia": "catalog:",
         "fast-check": "catalog:",
-        "shiki": "3.20.0",
-        "svelte": "5.57.3",
-        "svelte-check": "4.7.8",
+        "shiki": "catalog:",
+        "svelte": "catalog:",
+        "svelte-check": "catalog:",
         "svelte-streamdown": "5.1.1",
-        "tailwindcss": "4.3.5",
-        "tw-animate-css": "1.4.0",
-        "typescript": "6.0.3",
-        "vite": "8.3.8",
+        "tailwindcss": "catalog:",
+        "tw-animate-css": "catalog:",
+        "typescript": "catalog:",
+        "vite": "catalog:",
         "vitest": "5.1.0",
       },
     },
@@ -245,15 +259,15 @@
       "version": "0.1.1",
       "devDependencies": {
         "@internationalized/date": "3.12.4",
-        "@sveltejs/vite-plugin-svelte": "7.3.1",
-        "@tailwindcss/vite": "4.3.5",
-        "@takumi-rs/core": "2.21.0",
+        "@sveltejs/vite-plugin-svelte": "catalog:",
+        "@tailwindcss/vite": "catalog:",
+        "@takumi-rs/core": "catalog:",
         "@tanstack/svelte-table": "9.0.0",
         "@tanstack/virtual-core": "3.17.10",
         "ajv": "8.17.1",
         "ajv-formats": "3.0.1",
-        "bits-ui": "2.20.6",
-        "cn": "0.5.0",
+        "bits-ui": "catalog:",
+        "cn": "catalog:",
         "d3-scale": "4.0.2",
         "d3-shape": "3.2.0",
         "embla-carousel-svelte": "8.6.0",
@@ -262,15 +276,15 @@
         "mode-watcher": "1.1.0",
         "paneforge": "1.0.2",
         "runed": "0.37.1",
-        "shiki": "3.20.0",
-        "svelte": "5.57.3",
+        "shiki": "catalog:",
+        "svelte": "catalog:",
         "svelte-sonner": "1.2.0",
         "svelte-toolbelt": "0.10.6",
-        "tailwind-variants": "3.3.1",
-        "tailwindcss": "4.3.5",
-        "tw-animate-css": "1.4.0",
+        "tailwind-variants": "catalog:",
+        "tailwindcss": "catalog:",
+        "tw-animate-css": "catalog:",
         "vaul-svelte": "1.0.0-next.7",
-        "vite": "8.3.5",
+        "vite": "catalog:",
       },
     },
     "packages/card-grid": {
@@ -300,7 +314,7 @@
         "typescript": "catalog:",
       },
     },
-    "packages/lex": {
+    "packages/lexicons": {
       "name": "@unset-sh/lexicons",
       "dependencies": {
         "@atproto/lex-cbor": "0.1.11",
@@ -348,12 +362,12 @@
       "dependencies": {
         "@fontsource-variable/jetbrains-mono": "5.3.0",
         "@fontsource-variable/space-grotesk": "5.3.0",
-        "@takumi-rs/core": "2.22.1",
+        "@takumi-rs/core": "catalog:",
         "@unset-sh/brand": "workspace:*",
       },
       "devDependencies": {
         "@types/node": "26.6.5",
-        "typescript": "7.0.2",
+        "typescript": "catalog:ts7",
       },
     },
     "packages/seal": {
@@ -378,20 +392,20 @@
       "name": "@unset-sh/ui",
       "dependencies": {
         "@unset-sh/brand": "workspace:*",
-        "bits-ui": "2.20.6",
-        "cn": "0.5.0",
-        "tailwind-variants": "3.3.1",
+        "bits-ui": "catalog:",
+        "cn": "catalog:",
+        "tailwind-variants": "catalog:",
       },
       "devDependencies": {
         "@sveltejs/package": "catalog:",
         "@types/bun": "catalog:",
-        "@typescript/native": "npm:typescript@7.0.2",
-        "svelte": "5.57.3",
-        "svelte-check": "4.7.8",
-        "typescript": "6.0.3",
+        "@typescript/native": "catalog:ts7",
+        "svelte": "catalog:",
+        "svelte-check": "catalog:",
+        "typescript": "catalog:",
       },
       "peerDependencies": {
-        "svelte": "5.57.3",
+        "svelte": "catalog:",
       },
     },
   },
@@ -402,17 +416,37 @@
   "catalog": {
     "@axe-core/playwright": "4.14.1",
     "@elysia/eden": "2.0.0-rc.1",
+    "@modelcontextprotocol/server": "2.4.0",
     "@openfga/sdk": "0.9.8",
     "@playwright/test": "1.64.1",
     "@simplewebauthn/server": "13.3.3",
     "@sveltejs/package": "3.0.3",
+    "@sveltejs/vite-plugin-svelte": "7.3.1",
+    "@swc/core": "1.16.18",
+    "@tailwindcss/vite": "4.3.5",
+    "@takumi-rs/core": "2.22.1",
     "@types/bun": "1.4.5",
+    "bits-ui": "2.20.6",
+    "cn": "0.5.0",
     "dependency-cruiser": "18.7.2",
     "drizzle-orm": "1.0.0-rc.6",
     "elysia": "2.0.0-rc.6",
     "fast-check": "4.10.2",
     "matrix-js-sdk": "43.0.0",
+    "shiki": "3.20.0",
+    "svelte": "5.57.3",
+    "svelte-check": "4.7.8",
+    "tailwind-variants": "3.3.1",
+    "tailwindcss": "4.3.5",
+    "tw-animate-css": "1.4.0",
     "typescript": "6.0.3",
+    "vite": "8.3.8",
+  },
+  "catalogs": {
+    "ts7": {
+      "@typescript/native": "npm:typescript@7.0.2",
+      "typescript": "7.0.2",
+    },
   },
   "packages": {
     "@atproto-labs/did-resolver": ["@atproto-labs/did-resolver@0.3.13", "", { "dependencies": { "@atproto-labs/fetch": "^0.4.2", "@atproto-labs/pipe": "^0.2.5", "@atproto-labs/simple-store": "^0.5.1", "@atproto-labs/simple-store-memory": "^0.2.6", "@atproto/did": "^0.5.6", "zod": "^3.23.8" } }, "sha512-peNomkIMFcvsrq+1CHXiWv/sAakcYFenIWCB+EI94TPdDezNgRs39R6c8XaU3+UxSbzkfky7R3ywSOiKVVIY1g=="],
@@ -1201,25 +1235,25 @@
 
     "@tailwindcss/vite": ["@tailwindcss/vite@4.3.5", "", { "dependencies": { "@tailwindcss/node": "4.3.5", "@tailwindcss/oxide": "4.3.5", "tailwindcss": "4.3.5" }, "peerDependencies": { "vite": "^5.2.0 || ^6 || ^7 || ^8" } }, "sha512-BCNiY0a1ZjdOHVqw7kyb7U72BwfMF3dfUuN+tQsLWky/J5JOI/r7abibglXfygrZhVO/3u3V+E25kkKTeMkXaQ=="],
 
-    "@takumi-rs/core": ["@takumi-rs/core@2.21.0", "", { "dependencies": { "@takumi-rs/helpers": "2.21.0" }, "optionalDependencies": { "@takumi-rs/core-darwin-arm64": "2.21.0", "@takumi-rs/core-darwin-x64": "2.21.0", "@takumi-rs/core-linux-arm64-gnu": "2.21.0", "@takumi-rs/core-linux-arm64-musl": "2.21.0", "@takumi-rs/core-linux-x64-gnu": "2.21.0", "@takumi-rs/core-linux-x64-musl": "2.21.0", "@takumi-rs/core-win32-arm64-msvc": "2.21.0", "@takumi-rs/core-win32-x64-msvc": "2.21.0" }, "peerDependencies": { "csstype": "*" }, "optionalPeers": ["csstype"] }, "sha512-4HMGKzI16q661azeByFvZSyKPwDHhah2K9lJRuusOh4w1EE7lVXUnJRi+IGxGzH06D+0UK2+N/owxYekRBg0JA=="],
+    "@takumi-rs/core": ["@takumi-rs/core@2.22.1", "", { "dependencies": { "@takumi-rs/helpers": "2.22.1" }, "optionalDependencies": { "@takumi-rs/core-darwin-arm64": "2.22.1", "@takumi-rs/core-darwin-x64": "2.22.1", "@takumi-rs/core-linux-arm64-gnu": "2.22.1", "@takumi-rs/core-linux-arm64-musl": "2.22.1", "@takumi-rs/core-linux-x64-gnu": "2.22.1", "@takumi-rs/core-linux-x64-musl": "2.22.1", "@takumi-rs/core-win32-arm64-msvc": "2.22.1", "@takumi-rs/core-win32-x64-msvc": "2.22.1" }, "peerDependencies": { "csstype": "*" }, "optionalPeers": ["csstype"] }, "sha512-/NT+uGosCmoTWzkZtZYQR5a+zUlLJtLDB56ogssPzJpEfvPW+giIeqT+cCJY1qKf5IG2+l9wJKEavQNIVZRsmQ=="],
 
-    "@takumi-rs/core-darwin-arm64": ["@takumi-rs/core-darwin-arm64@2.21.0", "", { "os": "darwin", "cpu": "arm64" }, "sha512-vsLMTjwaiF1xx0JMvJqg1iEusmqIbzOT76EAePRkThcaSjEo/zATYl+osPH/PqxrmgZMnAxmSIZTrl52eMAQxA=="],
+    "@takumi-rs/core-darwin-arm64": ["@takumi-rs/core-darwin-arm64@2.22.1", "", { "os": "darwin", "cpu": "arm64" }, "sha512-cFVSNjAMbgOv0AC+acAt6E/VPaZowfzQjDG06s9GBaBx4riZs2onoDpYP4OrJ2qpaTBAsI8wQVfLVWjYhU/Bzg=="],
 
-    "@takumi-rs/core-darwin-x64": ["@takumi-rs/core-darwin-x64@2.21.0", "", { "os": "darwin", "cpu": "x64" }, "sha512-MOBJW/H6NJ+rqPZrGJWNzdCU2wIqzrX152wXHvzF2CUVsLtdqG5nfe8p3gWyfTQjcMqOO1dPua0ekxPiihdzrA=="],
+    "@takumi-rs/core-darwin-x64": ["@takumi-rs/core-darwin-x64@2.22.1", "", { "os": "darwin", "cpu": "x64" }, "sha512-4hhz+gy7hSKQpntHHv7LOijJQuAHKPsInOtnu05BtKivCEi2LOwt99oMW3j9c6gkocbGaFEdIxGDSGAAnC5Fwg=="],
 
-    "@takumi-rs/core-linux-arm64-gnu": ["@takumi-rs/core-linux-arm64-gnu@2.21.0", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-nar7stNR6F8acwd1AldIj6s1Pcr8veHg9pgGUov/nBCeEZlIuh/yprBrPvpFDrqQSeQn9FbFIR7mfal2tdom8A=="],
+    "@takumi-rs/core-linux-arm64-gnu": ["@takumi-rs/core-linux-arm64-gnu@2.22.1", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-+YqJihKLMboNTse/ooADkwtL6spHi6JlI7Ql8tgxAAJJQ6arUSYh5z7e5oUKQbaVBFQTipRMFIhkneEcHkcPoA=="],
 
-    "@takumi-rs/core-linux-arm64-musl": ["@takumi-rs/core-linux-arm64-musl@2.21.0", "", { "os": "linux", "cpu": "arm64", "libc": "musl" }, "sha512-YsvqB/mISANqzbfSCoVHVcG5LZY2BJ4bYkcjnXbgH6nhZFgCtec/eNkjmQybrULwPgiqxylTHpggOfJrVSN8VQ=="],
+    "@takumi-rs/core-linux-arm64-musl": ["@takumi-rs/core-linux-arm64-musl@2.22.1", "", { "os": "linux", "cpu": "arm64", "libc": "musl" }, "sha512-2OGab+DWKrkfEyQm+VCZXkEnCnJVF58a6bP00vzVkQuxiBG+RNrHfRx798RSo5uihT3/OmuLvOv2dAOtbHh0cQ=="],
 
-    "@takumi-rs/core-linux-x64-gnu": ["@takumi-rs/core-linux-x64-gnu@2.21.0", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-meP24V5C4NveZ07MGLoGhd6NsKWew4/YM9F8+5wT5ta+uzaoBMq864Msn82WWpKHgmeZhSWCrnU24QKgADw4Mg=="],
+    "@takumi-rs/core-linux-x64-gnu": ["@takumi-rs/core-linux-x64-gnu@2.22.1", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-UCYXrbE1oFn2HvOYqGMTAzhcFlWdvH7q3viMdbmTlAzxb5Z+rsN9vGauL6MV01YLtWa/+erPYjbIxv44NkJgPQ=="],
 
-    "@takumi-rs/core-linux-x64-musl": ["@takumi-rs/core-linux-x64-musl@2.21.0", "", { "os": "linux", "cpu": "x64", "libc": "musl" }, "sha512-+kgXTmq6mQq//QVP/l9JQwt4K7MtftqFS8zIVDhUszTF0LS5a32o/KW9X2qqgEMEk3PsFJDxFvtdlCWpWlBzGw=="],
+    "@takumi-rs/core-linux-x64-musl": ["@takumi-rs/core-linux-x64-musl@2.22.1", "", { "os": "linux", "cpu": "x64", "libc": "musl" }, "sha512-Cel/JcQKM8RgjPUlCwc7idzse902wCLi0DleOPdlIynNvofvC7nRXjxPUh7kuDppXPoFxa/UFlDfUMCKhdztwQ=="],
 
-    "@takumi-rs/core-win32-arm64-msvc": ["@takumi-rs/core-win32-arm64-msvc@2.21.0", "", { "os": "win32", "cpu": "arm64" }, "sha512-c6groqQIy8jBkb6u++NMTds7CmfDccubrOc/ylHJxeN73YlvED6PVHnFEfg6JQSSVayxnMhZafbvrSpOFSXkVA=="],
+    "@takumi-rs/core-win32-arm64-msvc": ["@takumi-rs/core-win32-arm64-msvc@2.22.1", "", { "os": "win32", "cpu": "arm64" }, "sha512-XFyL6ZtlkIj/cKctEKS5uve020zNKNdLPfwqo/mHTbZbRIyOIrSO42E+YoIIiuAPay7fIiswIW9gOuF5Gquf5g=="],
 
-    "@takumi-rs/core-win32-x64-msvc": ["@takumi-rs/core-win32-x64-msvc@2.21.0", "", { "os": "win32", "cpu": "x64" }, "sha512-CLzwtPuo43CbqLQUgOtbw55uycrfro6xRDJP1579y18KHHqBR2KRh4oI537O+l6kZ5gph1J2zJ3uBTymEfvzQQ=="],
+    "@takumi-rs/core-win32-x64-msvc": ["@takumi-rs/core-win32-x64-msvc@2.22.1", "", { "os": "win32", "cpu": "x64" }, "sha512-cFFeThvOh4ZoP9TDvmlzSbHr7//YDZWh6tJDZljctCc+fiJpJJyerUNH7+0QEFWHfrOEAByOllcNVfzkyddcVQ=="],
 
-    "@takumi-rs/helpers": ["@takumi-rs/helpers@2.21.0", "", { "peerDependencies": { "preact": "^10.0.0 || ^11.0.0", "react": "^18.0.0 || ^19.0.0" }, "optionalPeers": ["preact", "react"] }, "sha512-/WvyBehLrDB4RTcmkuR+4FzidFvGYY0FAkG881QMHegjXvCkIvzV30Oiek3T82bTVx5CyIqNTRmSb+XHT94jQw=="],
+    "@takumi-rs/helpers": ["@takumi-rs/helpers@2.22.1", "", { "peerDependencies": { "preact": "^10.0.0 || ^11.0.0", "react": "^18.0.0 || ^19.0.0" }, "optionalPeers": ["preact", "react"] }, "sha512-VYJj5sKV3DSDV9Rasl0Jwh3hN+S3j0aSlCabvf3xxIatXHokSM1q4/A9/xTZZ9+s6LDyp0D1Sdn17H8v2syS+g=="],
 
     "@tanstack/highlight": ["@tanstack/highlight@1.2.12", "", {}, "sha512-5QTL7DhqmzcVFVZhQmdrZyywI2L6hy0MX/lU1BJJarDrs7lARJnmt10MkZ9qHiPri8FSiHOtfjRSGnHOd6xnpw=="],
 
@@ -1369,7 +1403,7 @@
 
     "@unset-sh/indexer": ["@unset-sh/indexer@workspace:apps/indexer"],
 
-    "@unset-sh/lexicons": ["@unset-sh/lexicons@workspace:packages/lex"],
+    "@unset-sh/lexicons": ["@unset-sh/lexicons@workspace:packages/lexicons"],
 
     "@unset-sh/personas": ["@unset-sh/personas@workspace:apps/personas"],
 
@@ -2487,7 +2521,7 @@
 
     "vfile-message": ["vfile-message@4.0.4", "", { "dependencies": { "@types/unist": "^3.0.0", "unist-util-stringify-position": "^4.0.0" } }, "sha512-66ycRswIkNmHH9PHku7ADtv5RVwgIrOcuv3J8Svz6h4qgGRrKVa+9/neuKyJZUXyOpYwLTvS+whZ4R2urHHgQg=="],
 
-    "vite": ["vite@8.3.5", "", { "dependencies": { "lightningcss": "^1.33.0", "picomatch": "^4.0.7", "postcss": "^8.5.30", "rolldown": "~1.2.14", "tinyglobby": "^0.2.17" }, "optionalDependencies": { "fsevents": "~2.3.3" }, "peerDependencies": { "@types/node": "^20.19.0 || >=22.12.0", "@vitejs/devtools": "^0.7.1 || ^0.8.0", "esbuild": "^0.27.0 || ^0.28.0", "jiti": ">=1.21.0", "less": "^4.0.0", "sass": "^1.70.0", "sass-embedded": "^1.70.0", "stylus": ">=0.54.8", "sugarss": "^5.0.0", "terser": "^5.16.0", "tsx": "^4.8.1", "yaml": "^2.4.2" }, "optionalPeers": ["@types/node", "@vitejs/devtools", "esbuild", "jiti", "less", "sass", "sass-embedded", "stylus", "sugarss", "terser", "tsx", "yaml"], "bin": { "vite": "bin/vite.js" } }, "sha512-z1YpjieJ9g0ebTmQpLBv/oq9E3F9EIlOe+7LahW8SrE3LTiG3udBRUXQOlYXP9b+IC2q2phHeVxj9xGlw34OEQ=="],
+    "vite": ["vite@8.3.8", "", { "dependencies": { "lightningcss": "^1.33.0", "picomatch": "^4.0.7", "postcss": "^8.5.32", "rolldown": "~1.2.18", "tinyglobby": "^0.2.17" }, "optionalDependencies": { "fsevents": "~2.3.3" }, "peerDependencies": { "@types/node": "^20.19.0 || >=22.12.0", "@vitejs/devtools": "^0.7.1 || ^0.8.0", "esbuild": "^0.27.0 || ^0.28.0", "jiti": ">=1.21.0", "less": "^4.0.0", "sass": "^1.70.0", "sass-embedded": "^1.70.0", "stylus": ">=0.54.8", "sugarss": "^5.0.0", "terser": "^5.16.0", "tsx": "^4.8.1", "yaml": "^2.4.2" }, "optionalPeers": ["@types/node", "@vitejs/devtools", "esbuild", "jiti", "less", "sass", "sass-embedded", "stylus", "sugarss", "terser", "tsx", "yaml"], "bin": { "vite": "bin/vite.js" } }, "sha512-LzOn3h9rG/0vhLdXrV4yJ4QFA9eEoqCl+Yx+kGJd7aB9w6nfNgVHKSYwLPZUHrz4ZGa+t+kXjV9itvcHDLQouA=="],
 
     "vitefu": ["vitefu@1.1.4", "", { "peerDependencies": { "vite": "^3.0.0 || ^4.0.0 || ^5.0.0 || ^6.0.0 || ^7.0.0 || ^8.0.0" }, "optionalPeers": ["vite"] }, "sha512-qbEIDswfXH3x3IYRMScl/bf1AVW0dn7Z8qkr7g7nohkusfuC7tcFa7t5EoTOz60AunosLM9sDrDjHxsX+Up+CQ=="],
 
@@ -2801,8 +2835,6 @@
 
     "@unset-sh/api/typescript": ["typescript@7.0.2", "", { "optionalDependencies": { "@typescript/typescript-aix-ppc64": "7.0.2", "@typescript/typescript-darwin-arm64": "7.0.2", "@typescript/typescript-darwin-x64": "7.0.2", "@typescript/typescript-freebsd-arm64": "7.0.2", "@typescript/typescript-freebsd-x64": "7.0.2", "@typescript/typescript-linux-arm": "7.0.2", "@typescript/typescript-linux-arm64": "7.0.2", "@typescript/typescript-linux-loong64": "7.0.2", "@typescript/typescript-linux-mips64el": "7.0.2", "@typescript/typescript-linux-ppc64": "7.0.2", "@typescript/typescript-linux-riscv64": "7.0.2", "@typescript/typescript-linux-s390x": "7.0.2", "@typescript/typescript-linux-x64": "7.0.2", "@typescript/typescript-netbsd-arm64": "7.0.2", "@typescript/typescript-netbsd-x64": "7.0.2", "@typescript/typescript-openbsd-arm64": "7.0.2", "@typescript/typescript-openbsd-x64": "7.0.2", "@typescript/typescript-sunos-x64": "7.0.2", "@typescript/typescript-win32-arm64": "7.0.2", "@typescript/typescript-win32-x64": "7.0.2" }, "bin": { "tsc": "bin/tsc" } }, "sha512-8FYau96o3NKOhbjKi/qNvG/W5jhzxkbdm5sj9AbZ/5T5sWqn3hJgLfGx27sRKZWTvyzCP8dLRBTf5tBTSRVUNA=="],
 
-    "@unset-sh/chat/vite": ["vite@8.3.8", "", { "dependencies": { "lightningcss": "^1.33.0", "picomatch": "^4.0.7", "postcss": "^8.5.32", "rolldown": "~1.2.18", "tinyglobby": "^0.2.17" }, "optionalDependencies": { "fsevents": "~2.3.3" }, "peerDependencies": { "@types/node": "^20.19.0 || >=22.12.0", "@vitejs/devtools": "^0.7.1 || ^0.8.0", "esbuild": "^0.27.0 || ^0.28.0", "jiti": ">=1.21.0", "less": "^4.0.0", "sass": "^1.70.0", "sass-embedded": "^1.70.0", "stylus": ">=0.54.8", "sugarss": "^5.0.0", "terser": "^5.16.0", "tsx": "^4.8.1", "yaml": "^2.4.2" }, "optionalPeers": ["@types/node", "@vitejs/devtools", "esbuild", "jiti", "less", "sass", "sass-embedded", "stylus", "sugarss", "terser", "tsx", "yaml"], "bin": { "vite": "bin/vite.js" } }, "sha512-LzOn3h9rG/0vhLdXrV4yJ4QFA9eEoqCl+Yx+kGJd7aB9w6nfNgVHKSYwLPZUHrz4ZGa+t+kXjV9itvcHDLQouA=="],
-
     "@unset-sh/chat-door/typescript": ["typescript@7.0.2", "", { "optionalDependencies": { "@typescript/typescript-aix-ppc64": "7.0.2", "@typescript/typescript-darwin-arm64": "7.0.2", "@typescript/typescript-darwin-x64": "7.0.2", "@typescript/typescript-freebsd-arm64": "7.0.2", "@typescript/typescript-freebsd-x64": "7.0.2", "@typescript/typescript-linux-arm": "7.0.2", "@typescript/typescript-linux-arm64": "7.0.2", "@typescript/typescript-linux-loong64": "7.0.2", "@typescript/typescript-linux-mips64el": "7.0.2", "@typescript/typescript-linux-ppc64": "7.0.2", "@typescript/typescript-linux-riscv64": "7.0.2", "@typescript/typescript-linux-s390x": "7.0.2", "@typescript/typescript-linux-x64": "7.0.2", "@typescript/typescript-netbsd-arm64": "7.0.2", "@typescript/typescript-netbsd-x64": "7.0.2", "@typescript/typescript-openbsd-arm64": "7.0.2", "@typescript/typescript-openbsd-x64": "7.0.2", "@typescript/typescript-sunos-x64": "7.0.2", "@typescript/typescript-win32-arm64": "7.0.2", "@typescript/typescript-win32-x64": "7.0.2" }, "bin": { "tsc": "bin/tsc" } }, "sha512-8FYau96o3NKOhbjKi/qNvG/W5jhzxkbdm5sj9AbZ/5T5sWqn3hJgLfGx27sRKZWTvyzCP8dLRBTf5tBTSRVUNA=="],
 
     "@unset-sh/image-worker/typescript": ["typescript@7.0.2", "", { "optionalDependencies": { "@typescript/typescript-aix-ppc64": "7.0.2", "@typescript/typescript-darwin-arm64": "7.0.2", "@typescript/typescript-darwin-x64": "7.0.2", "@typescript/typescript-freebsd-arm64": "7.0.2", "@typescript/typescript-freebsd-x64": "7.0.2", "@typescript/typescript-linux-arm": "7.0.2", "@typescript/typescript-linux-arm64": "7.0.2", "@typescript/typescript-linux-loong64": "7.0.2", "@typescript/typescript-linux-mips64el": "7.0.2", "@typescript/typescript-linux-ppc64": "7.0.2", "@typescript/typescript-linux-riscv64": "7.0.2", "@typescript/typescript-linux-s390x": "7.0.2", "@typescript/typescript-linux-x64": "7.0.2", "@typescript/typescript-netbsd-arm64": "7.0.2", "@typescript/typescript-netbsd-x64": "7.0.2", "@typescript/typescript-openbsd-arm64": "7.0.2", "@typescript/typescript-openbsd-x64": "7.0.2", "@typescript/typescript-sunos-x64": "7.0.2", "@typescript/typescript-win32-arm64": "7.0.2", "@typescript/typescript-win32-x64": "7.0.2" }, "bin": { "tsc": "bin/tsc" } }, "sha512-8FYau96o3NKOhbjKi/qNvG/W5jhzxkbdm5sj9AbZ/5T5sWqn3hJgLfGx27sRKZWTvyzCP8dLRBTf5tBTSRVUNA=="],
@@ -2815,11 +2847,7 @@
 
     "@unset-sh/plugin-runner/typescript": ["typescript@7.0.2", "", { "optionalDependencies": { "@typescript/typescript-aix-ppc64": "7.0.2", "@typescript/typescript-darwin-arm64": "7.0.2", "@typescript/typescript-darwin-x64": "7.0.2", "@typescript/typescript-freebsd-arm64": "7.0.2", "@typescript/typescript-freebsd-x64": "7.0.2", "@typescript/typescript-linux-arm": "7.0.2", "@typescript/typescript-linux-arm64": "7.0.2", "@typescript/typescript-linux-loong64": "7.0.2", "@typescript/typescript-linux-mips64el": "7.0.2", "@typescript/typescript-linux-ppc64": "7.0.2", "@typescript/typescript-linux-riscv64": "7.0.2", "@typescript/typescript-linux-s390x": "7.0.2", "@typescript/typescript-linux-x64": "7.0.2", "@typescript/typescript-netbsd-arm64": "7.0.2", "@typescript/typescript-netbsd-x64": "7.0.2", "@typescript/typescript-openbsd-arm64": "7.0.2", "@typescript/typescript-openbsd-x64": "7.0.2", "@typescript/typescript-sunos-x64": "7.0.2", "@typescript/typescript-win32-arm64": "7.0.2", "@typescript/typescript-win32-x64": "7.0.2" }, "bin": { "tsc": "bin/tsc" } }, "sha512-8FYau96o3NKOhbjKi/qNvG/W5jhzxkbdm5sj9AbZ/5T5sWqn3hJgLfGx27sRKZWTvyzCP8dLRBTf5tBTSRVUNA=="],
 
-    "@unset-sh/rendering/@takumi-rs/core": ["@takumi-rs/core@2.22.1", "", { "dependencies": { "@takumi-rs/helpers": "2.22.1" }, "optionalDependencies": { "@takumi-rs/core-darwin-arm64": "2.22.1", "@takumi-rs/core-darwin-x64": "2.22.1", "@takumi-rs/core-linux-arm64-gnu": "2.22.1", "@takumi-rs/core-linux-arm64-musl": "2.22.1", "@takumi-rs/core-linux-x64-gnu": "2.22.1", "@takumi-rs/core-linux-x64-musl": "2.22.1", "@takumi-rs/core-win32-arm64-msvc": "2.22.1", "@takumi-rs/core-win32-x64-msvc": "2.22.1" }, "peerDependencies": { "csstype": "*" }, "optionalPeers": ["csstype"] }, "sha512-/NT+uGosCmoTWzkZtZYQR5a+zUlLJtLDB56ogssPzJpEfvPW+giIeqT+cCJY1qKf5IG2+l9wJKEavQNIVZRsmQ=="],
-
     "@unset-sh/rendering/typescript": ["typescript@7.0.2", "", { "optionalDependencies": { "@typescript/typescript-aix-ppc64": "7.0.2", "@typescript/typescript-darwin-arm64": "7.0.2", "@typescript/typescript-darwin-x64": "7.0.2", "@typescript/typescript-freebsd-arm64": "7.0.2", "@typescript/typescript-freebsd-x64": "7.0.2", "@typescript/typescript-linux-arm": "7.0.2", "@typescript/typescript-linux-arm64": "7.0.2", "@typescript/typescript-linux-loong64": "7.0.2", "@typescript/typescript-linux-mips64el": "7.0.2", "@typescript/typescript-linux-ppc64": "7.0.2", "@typescript/typescript-linux-riscv64": "7.0.2", "@typescript/typescript-linux-s390x": "7.0.2", "@typescript/typescript-linux-x64": "7.0.2", "@typescript/typescript-netbsd-arm64": "7.0.2", "@typescript/typescript-netbsd-x64": "7.0.2", "@typescript/typescript-openbsd-arm64": "7.0.2", "@typescript/typescript-openbsd-x64": "7.0.2", "@typescript/typescript-sunos-x64": "7.0.2", "@typescript/typescript-win32-arm64": "7.0.2", "@typescript/typescript-win32-x64": "7.0.2" }, "bin": { "tsc": "bin/tsc" } }, "sha512-8FYau96o3NKOhbjKi/qNvG/W5jhzxkbdm5sj9AbZ/5T5sWqn3hJgLfGx27sRKZWTvyzCP8dLRBTf5tBTSRVUNA=="],
-
-    "@unset-sh/web/vite": ["vite@8.3.8", "", { "dependencies": { "lightningcss": "^1.33.0", "picomatch": "^4.0.7", "postcss": "^8.5.32", "rolldown": "~1.2.18", "tinyglobby": "^0.2.17" }, "optionalDependencies": { "fsevents": "~2.3.3" }, "peerDependencies": { "@types/node": "^20.19.0 || >=22.12.0", "@vitejs/devtools": "^0.7.1 || ^0.8.0", "esbuild": "^0.27.0 || ^0.28.0", "jiti": ">=1.21.0", "less": "^4.0.0", "sass": "^1.70.0", "sass-embedded": "^1.70.0", "stylus": ">=0.54.8", "sugarss": "^5.0.0", "terser": "^5.16.0", "tsx": "^4.8.1", "yaml": "^2.4.2" }, "optionalPeers": ["@types/node", "@vitejs/devtools", "esbuild", "jiti", "less", "sass", "sass-embedded", "stylus", "sugarss", "terser", "tsx", "yaml"], "bin": { "vite": "bin/vite.js" } }, "sha512-LzOn3h9rG/0vhLdXrV4yJ4QFA9eEoqCl+Yx+kGJd7aB9w6nfNgVHKSYwLPZUHrz4ZGa+t+kXjV9itvcHDLQouA=="],
 
     "@vitest/coverage-v8/obug": ["obug@3.0.0", "", {}, "sha512-5vvB5+W7ePv+p3uqxi+RcW1XAzLW0/hxt3/4X4Lc4qHudzOhmBiBwOY6DRob4WnanAEGvNcLjF+KNOufrUoEQw=="],
 
@@ -3096,24 +3124,6 @@
     "@stryker-mutator/instrumenter/@babel/preset-typescript/@babel/plugin-transform-typescript": ["@babel/plugin-transform-typescript@8.1.7", "", { "dependencies": { "@babel/helper-annotate-as-pure": "^8.1.5", "@babel/helper-create-class-features-plugin": "^8.1.6", "@babel/helper-plugin-utils": "^8.1.5", "@babel/helper-skip-transparent-expression-wrappers": "^8.1.5", "@babel/plugin-syntax-typescript": "^8.1.5" }, "peerDependencies": { "@babel/core": "^8.0.0" } }, "sha512-Ikq9be/AyxF6LyP96dGUqntBHBY75rsyw21MHeNe71gu7YI2Z6MnGWISzsABS/rmadOjkYOUohUtIuR0Ei98JQ=="],
 
     "@sveltejs/package/chokidar/readdirp": ["readdirp@5.1.1", "", {}, "sha512-Kko+Y5XQ6fM+Ce3dq3m9YGxnacYZYl9cA1wZjaF3Vbry2L3i1qVg8+CAgNPsXRArPMUMCaOR7oa9Nqntc43JKA=="],
-
-    "@unset-sh/rendering/@takumi-rs/core/@takumi-rs/core-darwin-arm64": ["@takumi-rs/core-darwin-arm64@2.22.1", "", { "os": "darwin", "cpu": "arm64" }, "sha512-cFVSNjAMbgOv0AC+acAt6E/VPaZowfzQjDG06s9GBaBx4riZs2onoDpYP4OrJ2qpaTBAsI8wQVfLVWjYhU/Bzg=="],
-
-    "@unset-sh/rendering/@takumi-rs/core/@takumi-rs/core-darwin-x64": ["@takumi-rs/core-darwin-x64@2.22.1", "", { "os": "darwin", "cpu": "x64" }, "sha512-4hhz+gy7hSKQpntHHv7LOijJQuAHKPsInOtnu05BtKivCEi2LOwt99oMW3j9c6gkocbGaFEdIxGDSGAAnC5Fwg=="],
-
-    "@unset-sh/rendering/@takumi-rs/core/@takumi-rs/core-linux-arm64-gnu": ["@takumi-rs/core-linux-arm64-gnu@2.22.1", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-+YqJihKLMboNTse/ooADkwtL6spHi6JlI7Ql8tgxAAJJQ6arUSYh5z7e5oUKQbaVBFQTipRMFIhkneEcHkcPoA=="],
-
-    "@unset-sh/rendering/@takumi-rs/core/@takumi-rs/core-linux-arm64-musl": ["@takumi-rs/core-linux-arm64-musl@2.22.1", "", { "os": "linux", "cpu": "arm64", "libc": "musl" }, "sha512-2OGab+DWKrkfEyQm+VCZXkEnCnJVF58a6bP00vzVkQuxiBG+RNrHfRx798RSo5uihT3/OmuLvOv2dAOtbHh0cQ=="],
-
-    "@unset-sh/rendering/@takumi-rs/core/@takumi-rs/core-linux-x64-gnu": ["@takumi-rs/core-linux-x64-gnu@2.22.1", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-UCYXrbE1oFn2HvOYqGMTAzhcFlWdvH7q3viMdbmTlAzxb5Z+rsN9vGauL6MV01YLtWa/+erPYjbIxv44NkJgPQ=="],
-
-    "@unset-sh/rendering/@takumi-rs/core/@takumi-rs/core-linux-x64-musl": ["@takumi-rs/core-linux-x64-musl@2.22.1", "", { "os": "linux", "cpu": "x64", "libc": "musl" }, "sha512-Cel/JcQKM8RgjPUlCwc7idzse902wCLi0DleOPdlIynNvofvC7nRXjxPUh7kuDppXPoFxa/UFlDfUMCKhdztwQ=="],
-
-    "@unset-sh/rendering/@takumi-rs/core/@takumi-rs/core-win32-arm64-msvc": ["@takumi-rs/core-win32-arm64-msvc@2.22.1", "", { "os": "win32", "cpu": "arm64" }, "sha512-XFyL6ZtlkIj/cKctEKS5uve020zNKNdLPfwqo/mHTbZbRIyOIrSO42E+YoIIiuAPay7fIiswIW9gOuF5Gquf5g=="],
-
-    "@unset-sh/rendering/@takumi-rs/core/@takumi-rs/core-win32-x64-msvc": ["@takumi-rs/core-win32-x64-msvc@2.22.1", "", { "os": "win32", "cpu": "x64" }, "sha512-cFFeThvOh4ZoP9TDvmlzSbHr7//YDZWh6tJDZljctCc+fiJpJJyerUNH7+0QEFWHfrOEAByOllcNVfzkyddcVQ=="],
-
-    "@unset-sh/rendering/@takumi-rs/core/@takumi-rs/helpers": ["@takumi-rs/helpers@2.22.1", "", { "peerDependencies": { "preact": "^10.0.0 || ^11.0.0", "react": "^18.0.0 || ^19.0.0" }, "optionalPeers": ["preact", "react"] }, "sha512-VYJj5sKV3DSDV9Rasl0Jwh3hN+S3j0aSlCabvf3xxIatXHokSM1q4/A9/xTZZ9+s6LDyp0D1Sdn17H8v2syS+g=="],
 
     "d3-sankey/d3-shape/d3-path": ["d3-path@1.0.9", "", {}, "sha512-VLaYcn81dtHVTjEHd8B+pbe9yHWpXKZUC87PzoFmsFrJqgFwDe/qxfp5MlfsfM1V5E/iVt0MmEbWQ7FVIXh/bg=="],
 

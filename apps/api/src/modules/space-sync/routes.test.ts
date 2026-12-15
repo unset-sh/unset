@@ -19,7 +19,7 @@ function app(overrides: Record<string, unknown> = {}) {
       graphChanged: async (did: Did) => void changed.push(did),
       settingsChanged: async (did: Did) => void settingsChanged.push(did),
       ...overrides,
-    } as never),
+    }),
   );
   return { api, changed, settingsChanged };
 }

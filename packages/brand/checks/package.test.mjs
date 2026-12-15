@@ -17,7 +17,7 @@ test('consumers install no runtime dependencies or lifecycle hooks', () => {
   for (const hook of ['preinstall', 'install', 'postinstall', 'prepare', 'prepack', 'postpack', 'prepublish', 'prepublishOnly']) {
     assert.equal(pkg.scripts[hook], undefined, hook);
   }
-  for (const version of Object.values(pkg.devDependencies)) assert.match(version, /^\d+\.\d+\.\d+(?:-[\w.]+)?$/);
+  for (const version of Object.values(pkg.devDependencies)) assert.match(version, /^(?:\d+\.\d+\.\d+(?:-[\w.]+)?|catalog:)$/);
 });
 test('public exports resolve without any website or tooling imports', async () => {
   for (const [name, path] of Object.entries(pkg.exports)) {

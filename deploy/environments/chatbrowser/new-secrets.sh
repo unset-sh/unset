@@ -34,10 +34,10 @@ process.stdout.write(JSON.stringify({ keys: [{ ...k, kid: "chatbrowser-1", alg: 
 }
 create atproto-oauth-keyset.json oauth_keyset
 
-# The edge's certificate, from the PDS's local CA, for both sites and the PDS names the browser visits.
+# The edge's certificate, from the PDS's local CA, for both sites, the PDS names the browser visits and Ozone's.
 create edge.key openssl ecparam -name prime256v1 -genkey -noout
 edge_cert() {
-  local names="DNS:local.unset.sh,DNS:local.unset.cc,DNS:pds.local.unset.sh,DNS:plc.local.unset.sh"
+  local names="DNS:local.unset.sh,DNS:local.unset.cc,DNS:pds.local.unset.sh,DNS:plc.local.unset.sh,DNS:ozone.local.unset.sh"
   for n in 1 2 3 4 5; do names="$names,DNS:tester-0$n.pds.local.unset.sh"; done
   openssl req -new -key secrets/edge.key -subj "/CN=local.unset.sh" |
     openssl x509 -req -sha256 -CA "$local_secrets/pds-ca.crt" -CAkey "$local_secrets/pds-ca.key" \
@@ -46,8 +46,9 @@ edge_cert() {
 }
 create edge.crt edge_cert
 
-# Mutual TLS between web, the door and the API (the API listens beyond loopback only with it): one CA here that signs
-# the API's server certificate and the two client certificates.
+# Mutual TLS between web, the door, the API and the image worker (each listens beyond loopback only with it): one CA here
+# that signs the API's and the worker's server certificates and the client certificates. The API's also serves as its
+# client certificate to the worker; delete secrets/api.crt to reissue one made before that.
 p256() { openssl ecparam -name prime256v1 -genkey -noout; }
 create internal-ca.key p256
 internal_ca() {
@@ -63,7 +64,9 @@ internal_cert() {
       -extfile <(printf 'extendedKeyUsage=%s\n%s' "$2" "${3:+subjectAltName=$3}")
 }
 create api.key p256
-create api.crt internal_cert api serverAuth DNS:api
+create api.crt internal_cert api serverAuth,clientAuth DNS:api
+create image-worker.key p256
+create image-worker.crt internal_cert image-worker serverAuth DNS:image-worker
 for client in web door; do
   create "$client.key" p256
   create "$client.crt" internal_cert "$client" clientAuth

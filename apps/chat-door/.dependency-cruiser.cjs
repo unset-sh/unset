@@ -1,8 +1,11 @@
 // Module boundaries for the chat door (dependency-cruiser 18.7.2, doc/rules-reference.md). Elysia stays in the two
 // HTTP shells; the domain imports no framework, database or network code; Postgres is only in the store and the
 // composition root; the internal callers are only in upstream.ts and the root.
+const sharedRules = require("../../.dependency-cruiser.shared.cjs");
+
 module.exports = {
   forbidden: [
+    ...sharedRules(),
     {
       name: "elysia-only-in-listeners",
       severity: "error",
@@ -25,7 +28,7 @@ module.exports = {
     {
       name: "store-only-from-root",
       severity: "error",
-      from: { path: "^src/", pathNot: "^src/(main|store)(\\.test)?\\.ts$" },
+      from: { path: "^src/", pathNot: "^src/(main|rewrap|store)(\\.test)?\\.ts$" },
       to: { path: "^src/store\\.ts$" },
     },
     {
@@ -33,12 +36,6 @@ module.exports = {
       severity: "error",
       from: { path: "^src/", pathNot: "^src/(main|upstream)(\\.test)?\\.ts$" },
       to: { path: "^src/upstream\\.ts$", dependencyTypesNot: ["type-only"] },
-    },
-    {
-      name: "not-to-unresolvable",
-      severity: "error",
-      from: {},
-      to: { couldNotResolve: true },
     },
   ],
   options: {

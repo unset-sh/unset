@@ -1,4 +1,4 @@
-// Follows, friendships and the requests between them, kept where atproto keeps them (lexicons/sh/unset/graph/*):
+// Follows, friendships and the requests between them, kept where atproto keeps them (packages/lexicons/lexicons/sh/unset/graph/*):
 // - each account's own side in its private space: `follow` and `friend` records with a state, and its `answer` to
 //   each request it received;
 // - a request or notice in the other account's inbox (sh.unset.space.inbox, anyone writes, only the owner reads),
@@ -6,7 +6,7 @@
 // - who may read a page for followers, friends or the people chosen: the member list of that space, which the space
 //   host enforces;
 // - blocks and mutes: `block` and `mute` records in the member's private space, keyed by the other account's DID; a
-//   blocked account is also barred from the inbox (lexicons/sh/unset/graph/block.json) and ignored in chat.
+//   blocked account is also barred from the inbox (packages/lexicons/lexicons/sh/unset/graph/block.json) and ignored in chat.
 // Nothing here is stored by unset: the inbox is read when the member opens it, and the notices in it bring the
 // member's own records up to date then. Every step is safe to repeat, so a failure part way is finished by the next.
 // This file composes the steps, each in its own file, behind the member's lock and the public copies.
@@ -53,7 +53,7 @@ export function createGraph(ports: GraphPorts) {
      * once, `other`'s followers list included, with `other`'s own grant, unless `other` blocked the member. A
      * friendship is asked for, and holds once `other` approves: the member's side waits as pending.
      */
-    async ask(me: Did, other: Did, kind: Kind): Promise<Outcome<State>> {
+    ask: async (me: Did, other: Did, kind: Kind): Promise<Outcome<State>> => {
       if (me === other) return fail("self");
       return kind === "follow" ? follows.follow(me, other) : friendships.ask(me, other);
     },
@@ -63,10 +63,12 @@ export function createGraph(ports: GraphPorts) {
       kind === "friend" ? friendships.end(me, other) : follows.end(me, other),
 
     /** Answers a request the member received: approving admits the asker to the matching space and tells them. */
-    async answer(me: Did, other: Did, kind: Kind, approved: boolean): Promise<Outcome> {
+    answer: async (me: Did, other: Did, kind: Kind, approved: boolean): Promise<Outcome> => {
       if (kind === "follow") return follows.answer(me, other, approved);
       const answered = await friendships.answer(me, other, approved, inbox.sync);
       // The request is no longer waiting, so its pointer goes too; a new request from them is announced again.
+      // The port logs its own failure.
+      // ast-grep-ignore: no-silent-catch
       if (answered.ok) await ports.untell?.(me, "friend_request", other).catch(() => undefined);
       return answered;
     },
@@ -103,7 +105,11 @@ export function createGraph(ports: GraphPorts) {
         const space = await locked(graph.ensureInbox)(me);
         if (!space.ok) return space;
         const fetched = await graph.fetchInbox(me, space.value, true);
-        return fetched.ok ? await locked(publishing(graph.settleInbox))(me, fetched.value) : fetched;
+        if (!fetched.ok) return fetched;
+        const settled = await locked(publishing(graph.settleInbox))(me, fetched.value);
+        return settled.ok
+          ? { ok: true, value: { requests: settled.value.requests, notices: settled.value.notices } }
+          : settled;
       } catch {
         return fail("failed");
       }

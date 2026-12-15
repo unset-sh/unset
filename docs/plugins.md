@@ -37,7 +37,7 @@ newer Core fails loudly instead of losing options. A refusal names only the firs
 
 ## Operations
 
-Each one is a lexicon in `lexicons/sh/unset/plugin/` and has a plain-words line the member agrees to
+Each one is a lexicon in `packages/lexicons/lexicons/sh/unset/plugin/` and has a plain-words line the member agrees to
 (`packages/plugin-contract/operations.ts`):
 
 | Operation                              | The member agrees to                                 |
@@ -141,16 +141,29 @@ Bundle it with `bun build backend.ts --format=esm --outfile=backend.js`. One fil
 
 ## The page
 
-`ui.html` runs in an iframe with `sandbox="allow-scripts"`: no network, no cookies, an opaque origin. It talks to your
-backend through its parent:
+`ui.html` runs in an iframe with `sandbox="allow-scripts"`: no network, no cookies, an opaque origin. Once the frame
+has loaded, its parent sends one `{ type: "port" }` message carrying a `MessagePort` and no data. Wait for it, then talk
+to your backend only over that port:
 
 ```js
-parent.postMessage({ type: "invoke", id: 1, input: { action: "get" } }, "*");
-addEventListener("message", (event) => {
-  if (event.source !== parent || event.data?.type !== "result") return;
-  const outcome = event.data.outcome; // { ok: true, value } or { ok: false, error }
+const core = new Promise((resolve) => {
+  const take = (event) => {
+    if (event.source !== parent || event.data?.type !== "port" || event.ports.length !== 1) return;
+    removeEventListener("message", take);
+    resolve(event.ports[0]);
+  };
+  addEventListener("message", take);
+});
+core.then((port) => {
+  port.onmessage = (event) => {
+    if (event.data?.type !== "result") return;
+    const outcome = event.data.outcome; // { ok: true, value } or { ok: false, error }
+  };
+  port.postMessage({ type: "invoke", id: 1, input: { action: "get" } });
 });
 ```
+
+Messages posted to the parent window are ignored.
 
 Every `invoke` is a full backend run (see limits). The page has no shared styling and needs JavaScript.
 

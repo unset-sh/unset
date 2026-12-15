@@ -17,9 +17,10 @@
     "plugin:worker": "bun src/plugin-worker.ts",
     "typecheck": "bun run app-types && tsc -p tsconfig.json",
     "boundaries": "bun --bun depcruise --config .dependency-cruiser.cjs src scripts",
-    "test": "bun test --coverage --coverage-reporter=text --coverage-reporter=lcov",
+    "test": "bun test --randomize --coverage --coverage-reporter=text --coverage-reporter=lcov",
     "check": "bun run typecheck && bun run boundaries && bun run auth:check && bun run db:check && bun run test",
     "migrate": "bun src/adapters/postgres/migrate-cli.ts",
+    "seal:rewrap": "bun src/adapters/postgres/rewrap-cli.ts",
     "app-types": "bun scripts/app-types.ts",
     "auth:generate": "bun --bun x auth generate --config src/adapters/auth/cli-config.ts --output src/adapters/auth/schema.ts -y",
     "auth:check": "bun --bun x auth check schema --config src/adapters/auth/cli-config.ts",
@@ -45,7 +46,7 @@
     "@better-auth/oauth-provider": "1.7.25",
     "@better-auth/passkey": "1.7.25",
     "@elysia/openapi": "2.0.0-rc.1",
-    "@modelcontextprotocol/server": "2.4.0",
+    "@modelcontextprotocol/server": "catalog:",
     "@simplewebauthn/server": "catalog:",
     "@unset-sh/authz": "workspace:*",
     "@unset-sh/avatar": "workspace:*",
@@ -67,13 +68,13 @@
   },
   "devDependencies": {
     "@elysia/eden": "catalog:",
-    "@swc/core": "1.16.18",
+    "@swc/core": "catalog:",
     "@types/bun": "catalog:",
     "@types/pg": "8.23.1",
     "auth": "1.7.25",
     "dependency-cruiser": "catalog:",
     "drizzle-kit": "1.0.0-rc.6",
     "fast-check": "catalog:",
-    "typescript": "7.0.2"
+    "typescript": "catalog:ts7"
   }
 }

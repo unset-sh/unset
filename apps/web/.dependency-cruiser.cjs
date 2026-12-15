@@ -33,8 +33,16 @@ const SDK_HOMES = [
  */
 const BUN_HOME = "^src/lib/server/valkey/";
 
+const sharedRules = require("../../.dependency-cruiser.shared.cjs");
+
 module.exports = {
   forbidden: [
+    ...sharedRules({
+      unresolvable: [
+        { path: "^\\$app/", reason: "SvelteKit's virtual modules, resolved by Vite only." },
+        { path: "^\\./\\$types$", reason: "SvelteKit generates ./$types beside each route at sync." },
+      ],
+    }),
     // Bun's isolated install resolves a package to the workspace root's node_modules/.bun/<name>@<version>/node_modules/
     // <name>/, so each rule matches the package's own folder wherever it sits. A workspace link (@unset-sh/api)
     // resolves to the app's folder, matched by the second path.
@@ -49,6 +57,16 @@ module.exports = {
       },
     })),
     {
+      name: "api-type-only",
+      severity: "error",
+      comment: "Web takes only the API's published App type for Eden; no API code runs in web (decision 0002).",
+      from: { path: "^(src|scripts)/" },
+      to: {
+        path: "(^|/)node_modules/@unset-sh/api/|(^|/)\\.\\./api/",
+        dependencyTypesNot: ["type-only"],
+      },
+    },
+    {
       name: "bun-home",
       severity: "error",
       comment: `Bun's own modules are imported only from ${BUN_HOME}.`,
@@ -61,8 +79,9 @@ module.exports = {
     doNotFollow: { path: "node_modules" },
     tsPreCompilationDeps: true,
     tsConfig: { fileName: "tsconfig.json" },
-    // Imports these rules must refuse; scripts/boundaries.test.ts cruises them on their own.
-    exclude: { path: "(\\.svelte-kit|/build/|^build/|^scripts/boundary-fixtures/)" },
+    // Imports these rules must refuse (scripts/boundaries.test.ts cruises them on their own), and the lexicons'
+    // generated declarations, whose `.ts` specifiers dependency-cruiser cannot resolve.
+    exclude: { path: "(\\.svelte-kit|/build/|^build/|^scripts/boundary-fixtures/|/packages/lexicons/types/)" },
     enhancedResolveOptions: { exportsFields: ["exports"], conditionNames: ["import", "types", "default"] },
   },
 };

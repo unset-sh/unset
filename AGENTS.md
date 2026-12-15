@@ -97,7 +97,7 @@ with [writing-for-agents](.agents/skills/writing-for-agents/SKILL.md).
 | [packages/card-grid](packages/card-grid/AGENTS.md)               | Card board columns and per-kind card size limits                      |
 | [packages/chat-envelope](packages/chat-envelope/AGENTS.md)       | Signed, single-use envelopes between the chat services                |
 | [packages/db](packages/db/AGENTS.md)                             | Shared Drizzle schema and database helpers                            |
-| [packages/lex](packages/lex/AGENTS.md)                           | `sh.unset.*` schemas and generated AT Protocol code                   |
+| [packages/lexicons](packages/lexicons/AGENTS.md)                 | `sh.unset.*` schemas and generated AT Protocol code                   |
 | [packages/picture-metadata](packages/picture-metadata/AGENTS.md) | Stripping a picture's metadata on the device before upload            |
 | [packages/plugin-contract](packages/plugin-contract/AGENTS.md)   | Core operations a plugin may call, and the manifest Core reads        |
 | [packages/plugin-sdk](packages/plugin-sdk/AGENTS.md)             | What a plugin's backend is given, and how a run ends                  |
@@ -204,7 +204,8 @@ hour cutoff (`uv --exclude-newer`, or `bun install --minimum-release-age=259200`
 ## Complete and verify the change
 
 Use each affected folder's completion checks. Root `bun run check` covers format, lint, boundaries, unused files, exports and dependencies (Knip, `knip.jsonc`; `bun run unused`),
-dependency advisories, workspace checks, tests, organisation-kit integrity, recorded agent-asset hashes and MCP client export drift. Format with
+dependency advisories, workspace checks and tests. `bun run check:agents` covers organisation-kit integrity, recorded agent-asset
+hashes, MCP client export drift and the tests in `scripts/agents/`; CI runs it in its own advisory workflow, `.github/workflows/agents.yml`, when agent files change. Format with
 `bun run format`; a script named `fmt` would shadow Bun's command. Brand retains its own formatting/check
 ownership.
 

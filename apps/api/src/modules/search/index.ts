@@ -53,7 +53,9 @@ export function searchRoutes({
     return read?.ok !== true || read.value.blocked;
   };
   const unblocked = async <P extends { readonly did: string }>(people: readonly P[], viewer: Did) => {
-    const blocked = await Promise.all(people.map((person) => person.did !== viewer && blockedBy(person.did, viewer)));
+    const blocked = await Promise.all(
+      people.map(async (person) => person.did !== viewer && (await blockedBy(person.did, viewer))),
+    );
     return people.filter((_, at) => !blocked[at]);
   };
   const proxied = (source: string | undefined, size: "thumb" | "full") =>

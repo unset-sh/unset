@@ -2,7 +2,7 @@
 // stay, and running it twice is harmless. The catalog check fails when a table in any schema gains a column that names
 // a member (a DID, a user id or a session id) that erasure neither covers nor names as an exception. Evidence packages
 // name no member by column and stay outside deletion by decision.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
 import { createMemberRows } from "./member-rows.ts";
 import type { Pool } from "./pool.ts";
@@ -18,6 +18,7 @@ beforeAll(async () => {
   backend = await postgres.connectAs(database, "backend");
 });
 afterAll(() => postgres.stop());
+beforeEach(() => postgres.empty(database));
 
 const admin = (text: string) => postgres.sql(database, text);
 

@@ -28,4 +28,7 @@ test("the fixture breaks each rule and the allowed import breaks none", async ()
     "matrix-sdk-only-in-matrix",
   ]);
   expect(found.get("src/matrix/client.ts")).toBeUndefined();
+  expect(found.get("src/cycle/value-first.ts")).toContain("no-circular");
+  expect(found.get("src/cycle/type-first.ts")).toBeUndefined();
+  expect(found.get("src/cycle/type-second.ts")).toBeUndefined();
 });

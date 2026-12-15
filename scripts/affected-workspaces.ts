@@ -33,15 +33,13 @@ const ALWAYS_JOBS = ["changes", "root", "scan"] as const;
 const WORKSPACES_JOB = "workspaces";
 /** Paths that workspaces read by file path, which no package.json records: a change there also rechecks these. */
 const PATH_READERS: Record<string, string[]> = {
-  // The schemas sit at the root, and packages/lex generates their code.
-  lexicons: ["lex"],
-  "lexicons.json": ["lex"],
   // The door's, the indexer's and chat's store tests apply the API's migrations from their SQL files.
   "apps/api/src/adapters/postgres/migrations": ["chat", "chat-door", "indexer"],
   // The API's runner integration test starts the runner.
   "apps/plugin-runner": ["api"],
-  // chat's job runs the Synapse black-box tests: the real door, the policy image, the API's chat-server code and the
-  // envelope that signs its tickets, and the compose files and Traefik routes that start and expose Synapse.
+  // chat brings its chat-synapse row, the Synapse black-box tests: the real door, the policy image, the API's
+  // chat-server code and the envelope that signs its tickets, and the compose files and Traefik routes that start and
+  // expose Synapse.
   "apps/chat-door": ["chat"],
   "apps/chat-server-policy": ["chat"],
   "apps/api/src/adapters/chat-server": ["chat"],

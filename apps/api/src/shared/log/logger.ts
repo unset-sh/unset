@@ -1,6 +1,6 @@
 // This app's log events, on the shared structured logger (@unset-sh/server-kit).
 import { defineLogger, type LogFields as Fields, type Logger as AnyLogger } from "@unset-sh/server-kit";
-import { AppError, type ErrorCode } from "../errors/index.ts";
+import { StoreError, type StoreErrorCode } from "../../adapters/postgres/store-error.ts";
 
 /** This app's events; the shared logger adds its own and logs anything else as `log.unknown_event`. */
 const EVENTS = [
@@ -10,11 +10,15 @@ const EVENTS = [
   "page.sync_done",
   "page.sync_failed",
   "page.sync_dropped",
-  // The HTTP server kit: one line per response, a fired deadline, a failed listen, and the shutdown drain.
+  // Queuing a page whose cards a level change left in the wrong place for the graph worker failed (main.ts). No DID.
+  "page.retry_unqueued",
+  // The graph worker's move of a page's cards threw or lost the page lock (server/page-sync.ts syncPage). No DID.
+  "page.rehome_failed",
+  // The HTTP server kit: one line per response, a failed listen, and the shutdown drain.
   "http.request",
-  "http.deadline",
   "http.listen_failed",
   "http.drain",
+  "tls.cert_expiring",
   // A response that failed its own schema. The route template and the word `response` only.
   "http.response_schema",
   // The migration runner: the database is ahead of this code (a rollback deploy), a migration failed (its
@@ -24,6 +28,14 @@ const EVENTS = [
   "migrate.done",
   // The runtime roles' passwords set from their secret files after the migrations (the count of roles, never a name).
   "migrate.passwords_set",
+  // `seal:rewrap`: per column, values moved to the active key and values that did not open (both by key id, the
+  // `kind`), values a concurrent write replaced, values still on an old key, and a skipped `form` column.
+  "seal.rewrap_moved",
+  "seal.rewrap_failed",
+  "seal.rewrap_raced",
+  "seal.rewrap_left",
+  "seal.rewrap_skipped",
+  "seal.rewrap_done",
   // The advisory lock: work still running past its hold time, and a session lost while holding a lock (both
   // with the namespace as kind, never the key, which is usually a DID).
   "lock.hold_exceeded",
@@ -95,10 +107,14 @@ const EVENTS = [
   // A plugin package's manifest that Core refused (domains/plugins parseManifest): which field, as reason. No name.
   "plugin.package_refused",
   // The plugin worker (server/plugin-worker.ts): events queued (count), a run that failed (the run's error as reason),
-  // one given up after its tries, and a loop turn that failed (attempt). No member, plugin or token.
+  // one given up after its tries, an entry that did not parse, a delivery the queue no longer holds, the stream nearing
+  // its cap (its length as count), and a loop turn that failed (attempt). No member, plugin or token.
   "plugin.events_queued",
   "plugin.event_failed",
   "plugin.event_dropped",
+  "plugin.event_unreadable",
+  "plugin.event_gone",
+  "plugin.events_near_cap",
   "plugin.worker_failed",
   // The plugin worker's session envelope refused by the API (adapters/plugin-worker): the status only; check the
   // worker's clock and that PLUGIN_WORKER_PUBLIC_KEY is its key's public half.
@@ -109,6 +125,9 @@ const EVENTS = [
   "plugin.worker_check_failed",
   // The API could not queue an event about a member for their plugins (domains/plugins/events.ts raiseFor). No member.
   "plugin.event_raise_failed",
+  // A failed install whose earlier record or its tuples could not be put back (domains/plugins install). No member or
+  // plugin.
+  "plugin.install_rollback_failed",
   // Deleting an account stopped part-way (domains/account/erasure.ts): the step that did not finish as reason (chat,
   // rows, grant or facts) only. No DID, user id or localpart.
   "account.erase_incomplete",
@@ -156,12 +175,33 @@ const EVENTS = [
   // Evidence retention (adapters/postgres/evidence-store.ts): packages destroyed, aggregate count only.
   "evidence.sweep_done",
   "evidence.sweep_failed",
+  // Best-effort work that failed (shared/log/warn.ts), by the error's class name only: a sign-in's side effects, a
+  // graph pointer or requeue, a cache copy or watch, an allowance refund, a chat block sync, a lookup a step can do
+  // without.
+  "sign_in.inbox_failed",
+  "sign_in.page_sync_failed",
+  "sign_in.plugin_sync_failed",
+  "graph.untell_failed",
+  "graph.pending_failed",
+  "graph.requeue_failed",
+  "notification.settings_cache_failed",
+  "notification.settings_watch_failed",
+  "image.verdict_cache_failed",
+  "evidence.handle_failed",
+  "trust.refund_failed",
+  "chat.block_sync_failed",
+  "community.domain_failed",
+  "community.notice_failed",
+  "export.chat_server_failed",
   // Evidence packages kept over 7 days ago that no moderator has notified or dismissed: the count only.
   "evidence.review_stale",
 ] as const;
 
+/** The code a logged error carries: a store failure's own, or `internal.error` for anything else. */
+type ErrorCode = StoreErrorCode | "internal.error";
+
 export const createLogger = defineLogger(EVENTS, (error): ErrorCode =>
-  error instanceof AppError ? error.code : "internal.error",
+  error instanceof StoreError ? error.code : "internal.error",
 );
 export type Logger = ReturnType<typeof createLogger>;
 export type LogEvent = Logger extends AnyLogger<infer E, ErrorCode> ? E : never;

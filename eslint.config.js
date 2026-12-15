@@ -39,6 +39,15 @@ export default defineConfig(
       "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/no-non-null-assertion": "error",
       "no-console": "error",
+      "@typescript-eslint/prefer-promise-reject-errors": ["error", { allowThrowingUnknown: true }],
+      "@typescript-eslint/no-floating-promises": [
+        "error",
+        {
+          allowForKnownSafeCalls: [
+            { from: "package", name: ["describe", "it", "suite", "test"], package: "node:test" },
+          ],
+        },
+      ],
       // Biome's noUnusedVariables skips names that start with an underscore; so does this.
       "@typescript-eslint/no-unused-vars": [
         "error",
@@ -53,6 +62,10 @@ export default defineConfig(
     },
   },
   {
+    files: ["**/*.test.ts", "**/test/**/*.ts", "**/e2e/**/*.ts"],
+    rules: { "@typescript-eslint/require-await": "off", "@typescript-eslint/await-thenable": "off" },
+  },
+  {
     files: ["**/*.svelte", "**/*.svelte.ts", "**/*.svelte.js"],
     languageOptions: { parserOptions: { projectService: true, parser: ts.parser } },
     // Svelte 5 declares props with `let { data } = $props()`; Biome's Svelte override turned useConst off too.
@@ -62,12 +75,13 @@ export default defineConfig(
     // Moved in with Biome, which has no type-aware rules. typescript-eslint's type-checked rules find 384 issues
     // here (2026-11-25), mostly require-await and no-floating-promises in tests; each folder turns them on in its
     // own pull request with its fixes. Everything Biome enforced is enforced above.
-    files: ["apps/api/**", "apps/web/**", "packages/rendering/**"],
+    files: ["apps/api/**", "apps/web/**"],
+    ignores: ["apps/api/src/domains/**", "apps/api/src/modules/**"],
     extends: [ts.configs.disableTypeChecked],
   },
   {
     // dependency-cruiser fixtures: imports a rule must refuse, outside every TypeScript project on purpose.
-    files: ["apps/chat/scripts/boundary-fixtures/**"],
+    files: ["apps/chat/scripts/boundary-fixtures/**", "scripts/boundary-fixtures/**"],
     extends: [ts.configs.disableTypeChecked],
   },
   {
@@ -144,7 +158,7 @@ export default defineConfig(
       ".agents/templates/**",
       ".agents/data/**",
       "**/*.config.*",
-      "**/.dependency-cruiser.cjs",
+      "**/.dependency-cruiser*.cjs",
       // rendering's build output, named in its own .gitignore, which the root's includeIgnoreFile does not read.
       "packages/rendering/dist/**",
       "packages/rendering/packed/**",
@@ -158,8 +172,8 @@ export default defineConfig(
       "apps/api/internal/**",
       // Better Auth's Drizzle schema, written by `auth generate` and checked by `auth check schema`.
       "apps/api/src/adapters/auth/schema.ts",
-      "packages/lex/src/generated/**",
-      "packages/lex/types/**",
+      "packages/lexicons/src/generated/**",
+      "packages/lexicons/types/**",
       // shadcn-svelte files copied from brand, pinned by hash in packages/ui/src/lib/components/ui/source.json.
       "packages/ui/src/lib/components/ui/**/*.svelte",
       "packages/ui/src/lib/components/ui/**/index.ts",

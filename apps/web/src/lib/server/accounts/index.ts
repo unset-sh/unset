@@ -5,6 +5,7 @@ import type { SearchCategory, SearchFilters, SearchCapabilities } from "#lib/sea
 import type { ReportReason } from "../../profile/report.ts";
 import type { ErrorCode } from "../../errors/index.ts";
 import type { Surface } from "@unset-sh/card-grid";
+import type { Setting } from "@unset-sh/plugin-contract";
 import type { OwnedCard, PublicCard } from "../../card-board/cards.ts";
 import type { LibraryImageAddress } from "../../image-library/library-image.ts";
 import type { ItemContent } from "../../card-board/content.ts";
@@ -286,6 +287,16 @@ export type Device = {
   readonly address: string | null;
 };
 
+/** An agent that can act for the member, as Settings › Security lists it. */
+export type ConnectedAgent = {
+  readonly clientId: string;
+  readonly name?: string;
+  readonly scopes: readonly string[];
+  readonly connectedAt?: string;
+  /** When it last got a token; absent before its first. */
+  readonly lastUsedAt?: string;
+};
+
 /** The profile fields a member edits. */
 export type ProfileField = "displayName" | "description";
 
@@ -340,24 +351,6 @@ export type EmailStatus = "confirmed" | "unconfirmed" | "unknown";
 export type LegalVersions = { readonly terms: string; readonly privacy: string };
 
 /** A plugin Core offers, and what the member installed and granted (absent: not installed). */
-/** One of a plugin's options (its manifest's `settings`), drawn by Core. */
-export type PluginSetting =
-  | { readonly key: string; readonly label: string; readonly description?: string; readonly kind: "toggle" }
-  | {
-      readonly key: string;
-      readonly label: string;
-      readonly description?: string;
-      readonly kind: "text";
-      readonly maxLength: number;
-    }
-  | {
-      readonly key: string;
-      readonly label: string;
-      readonly description?: string;
-      readonly kind: "choice";
-      readonly choices: readonly string[];
-    };
-
 export type Plugin = {
   readonly name: string;
   readonly version: string;
@@ -428,6 +421,10 @@ export type Accounts = {
     oauthQuery: string,
     accept: boolean,
   ): Promise<{ ok: true; url: string } | Refusal>;
+  /** The agents that can act for the member, newest first. */
+  agents(token: string, deadline: AbortSignal): Promise<{ ok: true; agents: ConnectedAgent[] } | Refusal>;
+  /** Cuts one agent off at once: its consent and every token it holds. */
+  disconnectAgent(token: string, clientId: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** The authorization server's next address for an agent's authorize `search`, as the member if signed in. */
   agentAuthorize(
     token: string | undefined,
@@ -896,9 +893,7 @@ export type Accounts = {
     token: string,
     name: string,
     deadline: AbortSignal,
-  ): Promise<
-    { ok: true; settings: readonly PluginSetting[]; values: Readonly<Record<string, boolean | string>> } | Refusal
-  >;
+  ): Promise<{ ok: true; settings: readonly Setting[]; values: Readonly<Record<string, boolean | string>> } | Refusal>;
   savePluginSettings(
     token: string,
     name: string,
@@ -909,6 +904,8 @@ export type Accounts = {
   devices(token: string, deadline: AbortSignal): Promise<{ ok: true; devices: Device[] } | Refusal>;
   /** Signs out another of the member's browsers; this one signs out with `signOut` instead. */
   endDevice(token: string, id: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** Signs out every other browser and, for now, disconnects every agent; needs a confirmation in the last five minutes. */
+  endOtherDevices(token: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** The member's chat passkeys; none when chat is not configured or they have no chat account. */
   chatPasskeys(token: string, deadline: AbortSignal): Promise<{ ok: true; passkeys: ChatPasskey[] } | Refusal>;
   /** Deletes one and its copy of the recovery key; needs a passkey step-up in the last five minutes. */
@@ -924,6 +921,15 @@ export type Accounts = {
    */
   /** With `records`, every record unset wrote on the member's PDS goes first; if that fails, nothing is deleted. */
   deleteAccount(token: string, deadline: AbortSignal, records: boolean): Promise<{ ok: true } | Refusal>;
+  /** The pending deletion request, how long a new one waits and stays usable, and what deletion removes and keeps. */
+  deletionState(token: string, deadline: AbortSignal): Promise<{ ok: true; state: DeletionState } | Refusal>;
+  /**
+   * Asks to delete the account without a confirmation, for a member who cannot use theirs. Refused with
+   * `account.request_sign_in_again` past ten minutes from sign-in, and `account.not_needed` when they can delete now.
+   */
+  requestDeletion(token: string, deadline: AbortSignal): Promise<{ ok: true; request: DeletionRequest } | Refusal>;
+  /** Cancels the pending deletion request; `account.no_request` when none is pending. */
+  cancelDeletion(token: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /**
    * Everything unset.sh keeps about the member, as one JSON object to download as it is. Refused with
    * `export.sign_in_again` when the sign-in is more than a day old.
@@ -1041,4 +1047,19 @@ export type CommunityMember = {
   readonly did: string;
   readonly handle?: string;
   readonly roles: readonly string[];
+};
+
+/** A request to delete the account without a confirmation: made, usable from, and lapsing at (ISO times). */
+export type DeletionRequest = {
+  readonly requestedAt: string;
+  readonly deletableFrom: string;
+  readonly expiresAt: string;
+};
+
+export type DeletionState = {
+  readonly request: DeletionRequest | null;
+  readonly waitS: number;
+  readonly windowS: number;
+  readonly deleted: readonly string[];
+  readonly kept: readonly string[];
 };
