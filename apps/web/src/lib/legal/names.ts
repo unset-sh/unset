@@ -1,4 +1,4 @@
-// The legal documents' names, apart from their Markdown: the route matcher (params/legal.ts) runs where Vite's `?raw`
+// The legal documents' names, apart from their Markdown: the route matcher (`src/params.ts`) runs where Vite's `?raw`
 // imports do not, at build time under Node, so it imports only this file.
 export const LEGAL_DOCUMENTS = ["terms", "privacy", "domains"] as const;
 export type LegalDocumentName = (typeof LEGAL_DOCUMENTS)[number];
