@@ -48,7 +48,12 @@ export const SaveSettingsBody = closed({ values: SettingValues });
 export const SettingsRefused = Problem(400, ["invalid_request", "setting_invalid", "settings_too_large"]);
 export const SettingsUnavailable = Problem(503, ["plugin_data_unavailable"]);
 
-export const InstallBody = closed({ operations: t.Array(Operation, { maxItems: 16 }) });
+/** `author`: the author's DID the member was shown; another author is `author_changed`. */
+export const InstallBody = closed({
+  operations: t.Array(Operation, { maxItems: 16 }),
+  author: t.String({ maxLength: 2048 }),
+});
+export const AuthorChanged = Problem(409, ["author_changed"]);
 /** The plugin's own UI page and its SHA-256, served by web in a sandboxed frame with no origin and no network. */
 export const UiBody = closed({ html: t.String({ maxLength: 1 << 20 }), hash: t.String({ pattern: "^[0-9a-f]{64}$" }) });
 export const InvokeBody = closed({ input: t.Unknown() });

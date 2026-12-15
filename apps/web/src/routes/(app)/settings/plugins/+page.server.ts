@@ -41,8 +41,10 @@ export const actions: Actions = {
     const form = await request.formData();
     const name = form.get("name");
     const operations = form.getAll("operation").filter((o): o is string => typeof o === "string");
-    if (typeof name !== "string" || !NAME.test(name)) return fail(400, { pluginError: messageOf("http.bad_request") });
-    const done = await services().accounts.installPlugin(member.token, name, operations, locals.deadline);
+    const author = form.get("author");
+    if (typeof name !== "string" || !NAME.test(name) || typeof author !== "string")
+      return fail(400, { pluginError: messageOf("http.bad_request") });
+    const done = await services().accounts.installPlugin(member.token, name, operations, author, locals.deadline);
     if (!done.ok) {
       const code = refusalCode(done, cookies);
       return fail(ERROR_CODES[code].status, {

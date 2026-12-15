@@ -883,11 +883,12 @@ export type Accounts = {
   chatSetup(token: string, deadline: AbortSignal): Promise<ChatSetup | null>;
   /** The plugins Core offers and the member's installations of them. */
   plugins(token: string, deadline: AbortSignal): Promise<{ ok: true; plugins: Plugin[] } | Refusal>;
-  /** Installs a plugin, or changes its grants, to exactly `operations`. */
+  /** Installs a plugin, or changes its grants, to exactly `operations`, consenting to `author`, the DID the member saw. */
   installPlugin(
     token: string,
     name: string,
     operations: readonly string[],
+    author: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true } | Refusal>;
   removePlugin(token: string, name: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;

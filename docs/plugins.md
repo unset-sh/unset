@@ -190,8 +190,10 @@ it, nothing is requested from that site.
   new operations are not granted until the member ticks them in Settings > Plugins.
 - **Author.** Settings > Plugins shows each plugin's author beside its name: the handle when it resolves back to the
   `author` DID, the DID otherwise. An installation keeps the author the member consented to; a version by another
-  author runs nothing, and its page does not open, until the member adds it again with a fresh confirmation.
-  Installations from before the author was kept count as consented until the next install records it.
+  author runs nothing, and its page does not open, until the member adds it again with a fresh confirmation. Settings
+  sends the author the member was shown, and Core records it only if the plugin offered is still by that author, checked
+  under the install lock. Installations from before the author was kept keep running; recording an author for one also
+  needs a fresh confirmation.
 
 ## Known limits
 

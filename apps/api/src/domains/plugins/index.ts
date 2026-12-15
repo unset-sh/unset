@@ -572,22 +572,25 @@ export function createPlugins(ports: PluginPorts) {
     },
 
     /**
-     * Installs or changes the plugin with exactly these grants. The record is written first, so a failed projection
-     * write never grants more than chosen; the earlier record is then put back, so the sign-in sync never projects
-     * an install the member was told had failed. Installs and removals of one plugin for one member run one at a time,
-     * so a rollback never undoes another tab's change.
+     * Installs or changes the plugin with exactly these grants, consenting to `author`, the one the member was shown:
+     * it is compared with the catalogue inside the lock, so a package swapped since is `author_changed`. The record is
+     * written first, so a failed projection write never grants more than chosen; the earlier record is then put back,
+     * so the sign-in sync never projects an install the member was told had failed. Installs and removals of one plugin
+     * for one member run one at a time, so a rollback never undoes another tab's change.
      */
     async install(
       did: Did,
       name: string,
       operations: readonly OperationName[],
-    ): Promise<{ ok: true } | Unknown | { ok: false; reason: "not_requested" | "unavailable" }> {
-      const found = await entry(name);
-      if (found === undefined) return { ok: false, reason: "unknown" };
-      if (!operations.every((op) => found.manifest.operations.includes(op)))
-        return { ok: false, reason: "not_requested" };
-      const state = { enabled: true, operations: [...new Set(operations)], author: found.manifest.author };
+      author: string,
+    ): Promise<{ ok: true } | Unknown | { ok: false; reason: "not_requested" | "author_changed" | "unavailable" }> {
       return oneChange(did, name, async () => {
+        const found = await entry(name);
+        if (found === undefined) return { ok: false, reason: "unknown" } as const;
+        if (found.manifest.author !== author) return { ok: false, reason: "author_changed" } as const;
+        if (!operations.every((op) => found.manifest.operations.includes(op)))
+          return { ok: false, reason: "not_requested" } as const;
+        const state = { enabled: true, operations: [...new Set(operations)], author };
         const previous = await ports.store.get(did, name);
         await ports.store.save(did, name, state);
         try {

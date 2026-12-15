@@ -97,6 +97,7 @@
         {/if}
         <form method="POST" action="?/install" use:enhance={saving} class="flex flex-col gap-3">
           <input type="hidden" name="name" value={plugin.name} />
+          <input type="hidden" name="author" value={plugin.author} />
           <Field.Set>
             <Field.Legend variant="label">It may</Field.Legend>
             {#if plugin.operations.length === 0}
