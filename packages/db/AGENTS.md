@@ -1,8 +1,9 @@
 # Shared database package
 
-Apply the [root instructions](../../AGENTS.md). This package owns shared schema/helpers; the
-[API](../../apps/api/AGENTS.md) owns auth schema and migration execution. The migration files live in
-`migrations/` here, and `@unset-sh/db/migrations-dir` exports their path.
+Apply the [root instructions](../../AGENTS.md). This package owns the schema (the app's in
+`src/schema.ts`, Better Auth's in `src/auth-schema.ts`), the Drizzle Kit config, `db:generate` and the `db:check`
+drift check; the [API](../../apps/api/AGENTS.md) owns Better Auth's configuration and migration execution. The
+migration files live in `migrations/` here, and `@unset-sh/db/migrations-dir` exports their path.
 
 Use `data-engineer` for delegated schema, query or migration-mechanics work. The API retains its
 migration-runner ownership; coordinate the affected files through the
@@ -27,5 +28,5 @@ migration-runner ownership; coordinate the affected files through the
 
 ## Completion checks
 
-Run `bun run check` here for types, then the affected API migration/integration checks linked above.
+Run `bun run check` and `bun run db:check` here, then the affected API migration/integration checks linked above.
 Use explicitly selected disposable services; tests fail rather than skip when unavailable. Report executed checks and gaps.

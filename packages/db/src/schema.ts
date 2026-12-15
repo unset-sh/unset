@@ -1,5 +1,5 @@
 // The `app` schema's tables, as migrations 0005 and later create them, and the chat door's `door` schema. Drizzle Kit reads this file through
-// apps/api/drizzle.config.ts and writes each change's migration into apps/api, which still applies them.
+// drizzle.config.ts and writes each change's migration into migrations/, which the API's migrate process applies.
 import { sql } from "drizzle-orm";
 import {
   bigint,

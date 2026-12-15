@@ -12,7 +12,7 @@ import type { Logger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
 import type { AuthDatabase } from "./database.ts";
 import { createGrantChecks, type LiveGrants } from "./grant-checks.ts";
-import { session } from "./schema.ts";
+import { session } from "@unset-sh/db/auth-schema";
 
 /** How long a session keeps the address it signed in from. */
 const ADDRESS_KEPT = "30 days";

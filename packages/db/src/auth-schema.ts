@@ -1,11 +1,11 @@
-// Better Auth's tables as the migrations build them (0006 to 0008, and agent_oauth for the MCP server's). `bun run auth:generate` writes the columns, and
+// Better Auth's tables as the migrations build them (0006 to 0008, and agent_oauth for the MCP server's). `bun run auth:generate` (apps/api) writes the columns, and
 // `bun run auth:check` checks them, but its output differs from the database in ways that matter, so the generated
 // file is edited here and must be re-edited after a regeneration: `timestamp` columns are `timestamptz` with
 // `withTimezone` (the no-time-zone codec ignores the offset), defaults and NOT NULL follow the migrations, and
 // constraint and index names, the foreign keys (including `session.did` to `app.oauth_session`) and the checks are
-// declared. src/libs/postgres/schema-catalog.integration.test.ts compares this file with the migrated database
+// declared. apps/api/src/libs/postgres/schema-catalog.integration.test.ts compares this file with the migrated database
 // and fails when they drift, in either direction.
-import { oauthSession } from "@unset-sh/db";
+import { oauthSession } from "./schema.ts";
 import { defineRelationsPart, sql } from "drizzle-orm";
 import {
   boolean,
@@ -166,9 +166,7 @@ export const oauthClient = authSchema.table(
     enableEndSession: boolean("enableEndSession"),
     subjectType: text("subjectType"),
     scopes: text("scopes").array(),
-    clientCredentialsScopes: text("clientCredentialsScopes")
-      .array()
-      .default([]),
+    clientCredentialsScopes: text("clientCredentialsScopes").array().default([]),
     userId: uuid("userId").references(() => user.id, { name: "oauthClient_userId_user_id_fkey", onDelete: "cascade" }),
     createdAt: tz("createdAt"),
     updatedAt: tz("updatedAt"),
@@ -184,9 +182,7 @@ export const oauthClient = authSchema.table(
     redirectUris: text("redirectUris").array().notNull(),
     postLogoutRedirectUris: text("postLogoutRedirectUris").array(),
     backchannelLogoutUri: text("backchannelLogoutUri"),
-    backchannelLogoutSessionRequired: boolean(
-      "backchannelLogoutSessionRequired",
-    ),
+    backchannelLogoutSessionRequired: boolean("backchannelLogoutSessionRequired"),
     tokenEndpointAuthMethod: text("tokenEndpointAuthMethod"),
     applicationType: text("applicationType"),
     jwks: text("jwks"),
@@ -198,31 +194,32 @@ export const oauthClient = authSchema.table(
     referenceId: text("referenceId"),
     metadata: jsonb("metadata"),
   },
-  (table) => [
-    unique("oauthClient_clientId_key").on(table.clientId),index("oauthClient_userId_idx").on(table.userId)],
+  (table) => [unique("oauthClient_clientId_key").on(table.clientId), index("oauthClient_userId_idx").on(table.userId)],
 );
 
-export const oauthResource = authSchema.table("oauthResource", {
-  id: uuid("id")
-    .default(sql`pg_catalog.gen_random_uuid()`)
-    .primaryKey(),
-  identifier: text("identifier").notNull(),
-  name: text("name").notNull(),
-  accessTokenTtl: integer("accessTokenTtl"),
-  refreshTokenTtl: integer("refreshTokenTtl"),
-  signingAlgorithm: text("signingAlgorithm"),
-  signingKeyId: text("signingKeyId"),
-  allowedScopes: text("allowedScopes").array(),
-  customClaims: jsonb("customClaims"),
-  dpopBoundAccessTokensRequired: boolean(
-    "dpopBoundAccessTokensRequired",
-  ).default(false),
-  disabled: boolean("disabled").default(false),
-  createdAt: tz("createdAt"),
-  updatedAt: tz("updatedAt"),
-  policyVersion: integer("policyVersion").default(1),
-  metadata: jsonb("metadata"),
-}, (table) => [unique("oauthResource_identifier_key").on(table.identifier)]);
+export const oauthResource = authSchema.table(
+  "oauthResource",
+  {
+    id: uuid("id")
+      .default(sql`pg_catalog.gen_random_uuid()`)
+      .primaryKey(),
+    identifier: text("identifier").notNull(),
+    name: text("name").notNull(),
+    accessTokenTtl: integer("accessTokenTtl"),
+    refreshTokenTtl: integer("refreshTokenTtl"),
+    signingAlgorithm: text("signingAlgorithm"),
+    signingKeyId: text("signingKeyId"),
+    allowedScopes: text("allowedScopes").array(),
+    customClaims: jsonb("customClaims"),
+    dpopBoundAccessTokensRequired: boolean("dpopBoundAccessTokensRequired").default(false),
+    disabled: boolean("disabled").default(false),
+    createdAt: tz("createdAt"),
+    updatedAt: tz("updatedAt"),
+    policyVersion: integer("policyVersion").default(1),
+    metadata: jsonb("metadata"),
+  },
+  (table) => [unique("oauthResource_identifier_key").on(table.identifier)],
+);
 
 export const oauthClientResource = authSchema.table(
   "oauthClientResource",
@@ -232,18 +229,21 @@ export const oauthClientResource = authSchema.table(
       .primaryKey(),
     clientId: text("clientId")
       .notNull()
-      .references(() => oauthClient.clientId, { name: "oauthClientResource_clientId_oauthClient_clientId_fkey", onDelete: "cascade" }),
+      .references(() => oauthClient.clientId, {
+        name: "oauthClientResource_clientId_oauthClient_clientId_fkey",
+        onDelete: "cascade",
+      }),
     resourceId: text("resourceId")
       .notNull()
-      .references(() => oauthResource.identifier, { name: "oauthClientResource_resourceId_oauthResource_identifier_fkey", onDelete: "cascade" }),
+      .references(() => oauthResource.identifier, {
+        name: "oauthClientResource_resourceId_oauthResource_identifier_fkey",
+        onDelete: "cascade",
+      }),
     metadata: jsonb("metadata"),
     createdAt: tz("createdAt"),
   },
   (table) => [
-    uniqueIndex("oauthClientResource_clientId_resourceId_uidx").on(
-      table.clientId,
-      table.resourceId,
-    ),
+    uniqueIndex("oauthClientResource_clientId_resourceId_uidx").on(table.clientId, table.resourceId),
     index("oauthClientResource_clientId_idx").on(table.clientId),
     index("oauthClientResource_resourceId_idx").on(table.resourceId),
   ],
@@ -258,8 +258,12 @@ export const oauthRefreshToken = authSchema.table(
     token: text("token").notNull(),
     clientId: text("clientId")
       .notNull()
-      .references(() => oauthClient.clientId, { name: "oauthRefreshToken_clientId_oauthClient_clientId_fkey", onDelete: "cascade" }),
-    sessionId: uuid("sessionId").references(() => session.id, { name: "oauthRefreshToken_sessionId_session_id_fkey",
+      .references(() => oauthClient.clientId, {
+        name: "oauthRefreshToken_clientId_oauthClient_clientId_fkey",
+        onDelete: "cascade",
+      }),
+    sessionId: uuid("sessionId").references(() => session.id, {
+      name: "oauthRefreshToken_sessionId_session_id_fkey",
       onDelete: "set null",
     }),
     userId: uuid("userId")
@@ -284,9 +288,7 @@ export const oauthRefreshToken = authSchema.table(
     index("oauthRefreshToken_clientId_idx").on(table.clientId),
     index("oauthRefreshToken_sessionId_idx").on(table.sessionId),
     index("oauthRefreshToken_userId_idx").on(table.userId),
-    index("oauthRefreshToken_authorizationCodeId_idx").on(
-      table.authorizationCodeId,
-    ),
+    index("oauthRefreshToken_authorizationCodeId_idx").on(table.authorizationCodeId),
   ],
 );
 
@@ -299,16 +301,24 @@ export const oauthAccessToken = authSchema.table(
     token: text("token"),
     clientId: text("clientId")
       .notNull()
-      .references(() => oauthClient.clientId, { name: "oauthAccessToken_clientId_oauthClient_clientId_fkey", onDelete: "cascade" }),
-    sessionId: uuid("sessionId").references(() => session.id, { name: "oauthAccessToken_sessionId_session_id_fkey",
+      .references(() => oauthClient.clientId, {
+        name: "oauthAccessToken_clientId_oauthClient_clientId_fkey",
+        onDelete: "cascade",
+      }),
+    sessionId: uuid("sessionId").references(() => session.id, {
+      name: "oauthAccessToken_sessionId_session_id_fkey",
       onDelete: "set null",
     }),
-    userId: uuid("userId").references(() => user.id, { name: "oauthAccessToken_userId_user_id_fkey", onDelete: "cascade" }),
+    userId: uuid("userId").references(() => user.id, {
+      name: "oauthAccessToken_userId_user_id_fkey",
+      onDelete: "cascade",
+    }),
     referenceId: text("referenceId"),
     authorizationCodeId: text("authorizationCodeId"),
     resources: text("resources").array(),
     requestedUserInfoClaims: text("requestedUserInfoClaims").array(),
-    refreshId: uuid("refreshId").references(() => oauthRefreshToken.id, { name: "oauthAccessToken_refreshId_oauthRefreshToken_id_fkey",
+    refreshId: uuid("refreshId").references(() => oauthRefreshToken.id, {
+      name: "oauthAccessToken_refreshId_oauthRefreshToken_id_fkey",
       onDelete: "cascade",
     }),
     expiresAt: tz("expiresAt"),
@@ -322,9 +332,7 @@ export const oauthAccessToken = authSchema.table(
     index("oauthAccessToken_clientId_idx").on(table.clientId),
     index("oauthAccessToken_sessionId_idx").on(table.sessionId),
     index("oauthAccessToken_userId_idx").on(table.userId),
-    index("oauthAccessToken_authorizationCodeId_idx").on(
-      table.authorizationCodeId,
-    ),
+    index("oauthAccessToken_authorizationCodeId_idx").on(table.authorizationCodeId),
     index("oauthAccessToken_refreshId_idx").on(table.refreshId),
   ],
 );
@@ -337,7 +345,10 @@ export const oauthConsent = authSchema.table(
       .primaryKey(),
     clientId: text("clientId")
       .notNull()
-      .references(() => oauthClient.clientId, { name: "oauthConsent_clientId_oauthClient_clientId_fkey", onDelete: "cascade" }),
+      .references(() => oauthClient.clientId, {
+        name: "oauthConsent_clientId_oauthClient_clientId_fkey",
+        onDelete: "cascade",
+      }),
     userId: uuid("userId").references(() => user.id, { name: "oauthConsent_userId_user_id_fkey", onDelete: "cascade" }),
     referenceId: text("referenceId"),
     resources: text("resources").array(),
@@ -346,10 +357,7 @@ export const oauthConsent = authSchema.table(
     createdAt: tz("createdAt"),
     updatedAt: tz("updatedAt"),
   },
-  (table) => [
-    index("oauthConsent_clientId_idx").on(table.clientId),
-    index("oauthConsent_userId_idx").on(table.userId),
-  ],
+  (table) => [index("oauthConsent_clientId_idx").on(table.clientId), index("oauthConsent_userId_idx").on(table.userId)],
 );
 
 export const oauthClientAssertion = authSchema.table("oauthClientAssertion", {

@@ -3,7 +3,7 @@
 import { and, eq, gt, sql } from "drizzle-orm";
 import type { LiveSessions } from "../../domains/chat/door-ask.ts";
 import type { AuthDatabase } from "./database.ts";
-import { session } from "./schema.ts";
+import { session } from "@unset-sh/db/auth-schema";
 
 export function createLiveSessions(database: AuthDatabase): LiveSessions {
   return async (did) => {

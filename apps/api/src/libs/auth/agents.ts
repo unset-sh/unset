@@ -23,7 +23,7 @@ import type { Logger } from "../../shared/log/index.ts";
 import { PROVIDER_ID } from "./atproto-plugin.ts";
 import { agentResource, type Auth } from "./better-auth.ts";
 import type { AuthDatabase } from "./database.ts";
-import * as schema from "./schema.ts";
+import * as schema from "@unset-sh/db/auth-schema";
 
 export type AgentsOptions = {
   readonly auth: Auth;

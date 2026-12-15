@@ -8,7 +8,7 @@ import { and, eq } from "drizzle-orm";
 import type { CheckUnsetPasskey } from "../../domains/chat/door-ask.ts";
 import { PROVIDER_ID } from "./atproto-plugin.ts";
 import type { AuthDatabase } from "./database.ts";
-import { account, passkey } from "./schema.ts";
+import { account, passkey } from "@unset-sh/db/auth-schema";
 
 export function createChatUnlock(database: AuthDatabase, rp: { chatOrigin: string; rpId: string }): CheckUnsetPasskey {
   return async (did, challenge, assertion) => {

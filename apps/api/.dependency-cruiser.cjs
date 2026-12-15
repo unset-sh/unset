@@ -63,13 +63,19 @@ module.exports = {
       name: "db-home",
       severity: "error",
       comment:
-        "packages/db (the app schema and Drizzle helpers) is reached through the Postgres adapter and the stores wiring's ping. " +
-        "The auth schema file also names app.oauth_session, the table its session.did foreign key points at, and nothing else.",
+        "packages/db (the app schema and Drizzle helpers) is reached through the Postgres adapter and the stores wiring's ping.",
       from: {
         path: "^(src|scripts)/",
-        pathNot: "^src/(libs/postgres/|libs/auth/schema\\.ts$|wiring/stores\\.ts$)",
+        pathNot: "^src/(libs/postgres/|libs/auth/|wiring/stores\\.ts$)",
       },
       to: { path: "^\\.\\./\\.\\./packages/db/" },
+    },
+    {
+      name: "auth-schema-home",
+      severity: "error",
+      comment: "The auth adapter reaches packages/db only for Better Auth's tables (src/auth-schema.ts).",
+      from: { path: "^src/libs/auth/" },
+      to: { path: "^\\.\\./\\.\\./packages/db/", pathNot: "^\\.\\./\\.\\./packages/db/src/auth-schema\\.ts$" },
     },
     {
       name: "avatar-home",

@@ -78,7 +78,7 @@ bun run check     # generate Eden types, type check, dependency-cruiser boundari
 bun run app-types # write internal/app.d.ts (not committed), web's Eden type
 bun run migrate   # apply the migrations as migrator (Drizzle's migrate(), under our lock and checks)
 bun run db:generate --name <what> # write the migration for a Drizzle schema change (Drizzle Kit)
-bun run auth:generate # rewrite src/libs/auth/schema.ts with Better Auth's CLI; auth:check verifies it
+bun run auth:generate # rewrite packages/db/src/auth-schema.ts with Better Auth's CLI; auth:check verifies it
 ```
 
 Postgres tests need a server and fail without one. From the repository root, `docker compose up -d`, then

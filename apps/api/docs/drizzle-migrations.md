@@ -19,7 +19,7 @@ bun run db:check
 ```
 
 Edit the app schema in `packages/db/src/schema.ts`. For Better Auth changes, update its configuration and
-run `bun run auth:generate`, then re-apply what the committed `src/libs/auth/schema.ts` adds to the generated
+run `bun run auth:generate`, then re-apply what the committed `packages/db/src/auth-schema.ts` adds to the generated
 output (its header lists it: `timestamptz` columns, defaults, constraint and index names, the foreign keys and the
 checks). `bun run auth:check` does not see these; the catalog test below does. Use `--custom` only for SQL that the
 Drizzle schema cannot express.
@@ -105,6 +105,6 @@ check with Bun 1.4.5: 865 tests, zero failures, including migration and auth reg
 Verify deployment backup/recovery separately before a live ledger upgrade.
 
 Implementation: [runner](../src/libs/postgres/migrate.ts), [regression tests](../src/libs/postgres/migrate.test.ts),
-[SQL lint](../src/libs/postgres/sql-lint.ts), [drift check](../scripts/migrations-check.ts).
+[SQL lint](../src/libs/postgres/sql-lint.ts), [drift check](../../../packages/db/scripts/migrations-check.ts).
 Upstream: [upgrade guide](https://orm.drizzle.team/docs/upgrade-v1) and
 [pinned RC6 migration program](https://github.com/drizzle-team/drizzle-orm/blob/f163324decffcc67b47c6f3dda43ca7bb5aaec49/drizzle-orm/src/up-migrations/pg-program.ts).

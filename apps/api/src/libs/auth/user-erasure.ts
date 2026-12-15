@@ -18,7 +18,7 @@ import {
 } from "./better-auth.ts";
 import { PROVIDER_ID } from "./atproto-plugin.ts";
 import type { AuthDatabase } from "./database.ts";
-import * as schema from "./schema.ts";
+import * as schema from "@unset-sh/db/auth-schema";
 
 /** How long an erasure may take: chat-admin's 5 s, the grant's revoke and the authorization engine, with room. */
 const ERASE_DEADLINE_MS = 20_000;

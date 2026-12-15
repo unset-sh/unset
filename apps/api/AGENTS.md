@@ -48,7 +48,7 @@ with the [access instructions](../../packages/authz/AGENTS.md) for resource acce
   `migrate`, and leave applied migrations and `legacy-journal.json` alone.
 - Generating is not applying: verify target and authorization first. Destructive or irreversible changes need approval
   and recovery planning. Review constraints, indexes, query plans, transactions and connection limits. Do not inspect
-  production rows. Regenerate `src/libs/auth/schema.ts` with `bun run auth:generate`.
+  production rows. Regenerate `packages/db/src/auth-schema.ts` with `bun run auth:generate`.
 
 ## Verification
 
