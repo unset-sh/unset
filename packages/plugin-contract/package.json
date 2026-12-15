@@ -19,9 +19,6 @@
   "dependencies": {
     "@unset-sh/lexicons": "workspace:*"
   },
-  "files": [
-    "dist"
-  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/unset-sh/unset.git",
