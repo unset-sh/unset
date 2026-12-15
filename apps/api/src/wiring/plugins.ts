@@ -21,7 +21,7 @@ import { createWorkerSessions } from "../domains/plugins/worker-session.ts";
 import { createNotificationSettingsService } from "../modules/notification-settings/service.ts";
 import { pluginNotices } from "../server/jobs/plugin-notices.ts";
 import { servePluginCalls } from "../server/http/serve.ts";
-import type { Bookmarks } from "./bookmarks.ts";
+import type { Bookmarks } from "../modules/bookmarks/service.ts";
 import type { Communities } from "./communities.ts";
 import type { GraphWiring } from "./graph.ts";
 import type { Stores } from "./stores.ts";
