@@ -4,10 +4,13 @@
   import touchIcon from "@unset-sh/brand/icons/unset-apple-touch-icon.png?url";
   import Seo from "#lib/components/seo.svelte";
   import { page } from "$app/state";
+  import { setPageActions } from "#lib/shell/commands.ts";
   import { mirrorPopoverState } from "#lib/shell/popover-expanded.ts";
   import type { LayoutProps } from "./$types";
 
   let { children }: LayoutProps = $props();
+
+  setPageActions();
 
   $effect(mirrorPopoverState);
 </script>

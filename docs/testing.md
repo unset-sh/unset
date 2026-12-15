@@ -115,10 +115,11 @@ since it runs no Bluesky app view. OpenFGA has no fake: its tests use a real Ope
 ## In CI
 
 `bun run check` is `bun run check:repo`, then each workspace's own `check`, then every test (`bun run test --strict`).
-The `root` job runs `bun run check:repo`, the repository-wide half: format, brand drift, the root typecheck (`tsc -p tsconfig.json` over `scripts/`, `deploy/` and the chat policy tests), lint, boundaries, unused
-code, advisories, release age, lexicon compatibility, generated tables and contracts, the staging Coolify copy and the
-root `scripts/` tests (`bun test ./scripts`, a path; a bare `scripts` is a substring filter that also matches
-`apps/*/scripts`). The other half runs per workspace:
+The `root` job runs `bun run check:repo`, the repository-wide half: format, brand drift, the root typecheck (`tsc -p
+tsconfig.json` over `scripts/`, `deploy/` and the chat policy tests), lint, boundaries, unused code, advisories, release
+age, lexicon compatibility, generated tables and contracts, the staging Coolify copy and the root `scripts/` tests (`bun
+test ./scripts`, a path; a bare `scripts` is a substring filter that also matches `apps/*/scripts`). The other half runs
+per workspace:
 
 Each workspace is one row of the `workspaces` matrix job in `ci.yml`, built from its entry in
 `.github/ci-workspaces.json`: the services it starts, the packages it builds before its command, its command, its time

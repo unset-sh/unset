@@ -1,10 +1,12 @@
-# 0001 — Own the brand contract and its guide
+# 0005. Own the brand contract and its guide
 
-Status: accepted direction, implementation pending review. Date: 2026-11-22.
+Status: accepted direction, implementation pending review. Date: 2026-11-22. Brand decision 0001 until it moved here.
 
 Release numbering for the initial transition is superseded by
-[decision 0002](0002-initial-contract-version.md). The other boundaries and the
+[decision 0006](0006-brand-initial-contract-version.md). The other boundaries and the
 requirement to document the breaking token-format change remain in force.
+
+## Context
 
 The owner selected this repository as the source of the shared brand for app,
 chat, renderer and documentation, replacing the design-sheet-copy workflow.
@@ -13,7 +15,9 @@ is Graphite neutrals, Pacific/lavender content links, coordinated feedback
 colours, Space Grotesk, JetBrains Mono, Tabler icons and Moss & clay syntax.
 Artwork is excluded. Provisional choices remain labelled in the contract.
 
-## Boundaries
+## Decision
+
+### Boundaries
 
 `src/contract.json` is the editable, queryable source. Build tools validate its
 schema, references and contrast pairs and produce static files in `dist/`.
@@ -36,20 +40,22 @@ dependency updates, CI and deployment roll it out. Publishing alone cannot
 update previously built applications. Coordinated updates belong in consumer
 repositories; this change does not mutate those repositories.
 
-## Structure
+### Structure
 
-| Path | Owner and purpose |
-| --- | --- |
-| `src/` | Editable contract, schema and shared style adapters |
-| `dist/` | Deterministic generated CSS, JSON, syntax and manifest |
-| `fonts/`, `logo/`, `icons/` | Pinned reusable assets and their licences |
-| `scripts/` | Build, query, provenance and website assembly tooling |
-| `checks/` | Contract, package, provenance and boundary verification |
-| `site/guide/` | Hugo content, layouts and guide-only interaction |
-| `site/gallery/` | Private Svelte examples of the shared contract |
-| `guidelines/`, `docs/` | Usage rules, architecture and migration notes |
-| `provenance/` | Original sheet manifest and upstream records |
-| `.changeset/` | Reviewed release notes and versioning configuration |
+| Path                        | Owner and purpose                                       |
+| --------------------------- | ------------------------------------------------------- |
+| `src/`                      | Editable contract, schema and shared style adapters     |
+| `dist/`                     | Deterministic generated CSS, JSON, syntax and manifest  |
+| `fonts/`, `logo/`, `icons/` | Pinned reusable assets and their licences               |
+| `scripts/`                  | Build, query, provenance and website assembly tooling   |
+| `checks/`                   | Contract, package, provenance and boundary verification |
+| `site/guide/`               | Hugo content, layouts and guide-only interaction        |
+| `site/gallery/`             | Private Svelte examples of the shared contract          |
+| `guidelines/`, `docs/`      | Usage rules, architecture and migration notes           |
+| `provenance/`               | Original sheet manifest and upstream records            |
+| `.changeset/`               | Reviewed release notes and versioning configuration     |
+
+## Consequences
 
 The old token shape is a breaking API change and requires a breaking changeset.
 No release is implied by this source replacement. The org map is updated in a

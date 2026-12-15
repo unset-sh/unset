@@ -1,7 +1,6 @@
 // GET /communities/<actor>/pictures?tab=public|members|admins: the community card editor's "From this community" chooser
 // (lib/image-library/library-picker.svelte). Lists the tab's pictures as JSON for an admin the group host
 // lets edit it, each drawn through /images with the community's DID. The browser never calls backend.
-import { json } from "@sveltejs/kit";
 import { tabOf } from "#lib/community-tabs.ts";
 import { AppError } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
@@ -27,5 +26,5 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
     height,
     private: false,
   }));
-  return json({ did: read.did, pictures }, { headers: { "cache-control": "private, no-store" } });
+  return Response.json({ did: read.did, pictures }, { headers: { "cache-control": "private, no-store" } });
 };

@@ -23,7 +23,7 @@ table features. These routes do not select additional libraries.
 
 ## Contract and UI boundaries
 
-- `src/contract.json` is editable source; generate `dist/` and consume it in the guide/gallery. Preserve status and provenance instead of duplicating palettes. [Decision 0001](docs/decisions/0001-contract-and-guide.md) supersedes the sheet-copy-only workflow.
+- `src/contract.json` is editable source; generate `dist/` and consume it in the guide/gallery. Preserve status and provenance instead of duplicating palettes. [Decision 0005](../../docs/decisions/0005-brand-contract-and-guide.md) supersedes the sheet-copy-only workflow.
 - Alex selected the official shadcn-svelte workflow for the brand rework and approved the UI SDK beta; neither is implemented yet. Change the pinned-gallery pipeline, provenance, checks and docs together.
 - Business rules, auth, data fetching and app state belong to consumers. Interaction behavior stays in shadcn-svelte/Bits UI or the consumer; brand adapters style documented markup/states. Data-driven images belong to `packages/rendering`; shared automation belongs to `unset-sh/tooling`.
 - Public imports use package exports. The archive excludes website/tooling files and has no runtime dependencies or install hooks.

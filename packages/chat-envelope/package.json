@@ -14,6 +14,6 @@
   },
   "license": "AGPL-3.0-only",
   "dependencies": {
-    "jose": "6.2.17"
+    "jose": "catalog:"
   }
 }

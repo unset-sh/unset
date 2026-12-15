@@ -6,6 +6,7 @@
     "#lib/*": "./src/lib/*"
   },
   "exports": {
+    "./theme.css": "./src/styles/theme.css",
     "./*": {
       "types": "./dist/*",
       "svelte": "./dist/*"
@@ -22,7 +23,9 @@
     "tailwind-variants": "catalog:"
   },
   "peerDependencies": {
-    "svelte": "catalog:"
+    "svelte": "catalog:",
+    "tailwindcss": "catalog:",
+    "tw-animate-css": "catalog:"
   },
   "devDependencies": {
     "@sveltejs/package": "catalog:",
@@ -30,6 +33,8 @@
     "@typescript/native": "catalog:ts7",
     "svelte": "catalog:",
     "svelte-check": "catalog:",
+    "tailwindcss": "catalog:",
+    "tw-animate-css": "catalog:",
     "typescript": "catalog:"
   },
   "license": "AGPL-3.0-only"

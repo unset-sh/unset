@@ -9,7 +9,8 @@
     "check": "tsc -p ."
   },
   "dependencies": {
-    "@unset-sh/server-kit": "workspace:*"
+    "@unset-sh/server-kit": "workspace:*",
+    "jose": "catalog:"
   },
   "devDependencies": {
     "@types/bun": "catalog:",

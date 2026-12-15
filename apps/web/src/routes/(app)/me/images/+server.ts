@@ -4,7 +4,6 @@
 // An endpoint, not a form action: the editor's forms sit inside the page's save <form> and cannot nest, and an
 // action would share the owner page's policy, raising Save's body limit to 30 MB. The gate's refusals are plain text,
 // which `deserialize` cannot read, so the page reads plain-text codes.
-import { text } from "@sveltejs/kit";
 import { services } from "#lib/server/compose.ts";
 import { uploadOrigin } from "#lib/server/upload-origin.ts";
 import type { RequestHandler } from "./$types";
@@ -17,7 +16,10 @@ export const POST: RequestHandler = async ({ request, url, locals }) => {
   // The policy requires a session, so the gate sent a visitor to sign in already; this stays closed if that changes.
   const member = locals.member;
   if (member === undefined)
-    return text("login.session_ended\n", { status: 401, headers: { "content-type": "text/plain; charset=utf-8" } });
+    return new Response("login.session_ended\n", {
+      status: 401,
+      headers: { "content-type": "text/plain; charset=utf-8" },
+    });
   const origin = uploadOrigin(request, locals.clientIp);
   const received = {
     request,

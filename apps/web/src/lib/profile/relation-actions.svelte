@@ -29,7 +29,7 @@
       const restore = holdFocus(formElement);
       return async ({ result, update }) => {
         // Only the page's own load reruns (it declares app:relations), not the shell's bell, counts and setup.
-        await update({ invalidateAll: false });
+        await update({ refreshAll: false });
         if (result.type === "success") await invalidate("app:relations");
         await restore();
         busy = null;

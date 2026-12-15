@@ -1,0 +1,8 @@
+/* brand's README order for Tailwind v4 and shadcn-svelte; shadcn.css also sets the dark variant to follow data-theme.
+   No colour or font is written here: every value is brand's. */
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@unset-sh/brand/tokens.css";
+@import "@unset-sh/brand/shadcn.css";
+@import "@unset-sh/brand/tailwind.css";
+@import "@unset-sh/brand/recipes.css";

@@ -10,11 +10,12 @@ through the [specialist guide](../../.agents/specialists/README.md).
 
 ## Local rules
 
-- A token is a JWS compact token signed by `jose` (its one runtime dependency, the version better-auth already
-  brings) with WebCrypto Ed25519 keys, `alg` `Ed25519` (RFC 9864). The protected header is exactly `{alg, kid}`,
-  so the key id is signed.
+- A token is a JWT signed with `jose`'s `SignJWT` and checked with its `jwtVerify` (its one runtime dependency, the
+  version better-auth already brings) with WebCrypto Ed25519 keys, `alg` `Ed25519` (RFC 9864). The protected header
+  is exactly `{alg, kid}`, so the key id is signed. No claim check is written by hand where `jwtVerify` has an option.
 - A body is flat: strings and safe integers, and no `kid` of its own.
-- `verifyEnvelope` checks the key, signature, audience and a lifetime of at most 60 s. Single use (`jti`) is the
+- `verifyEnvelope` checks the key, signature, audience, `exp` and `nbf` through `jwtVerify`, then the flat shape and
+  a lifetime of at most 60 s, which `jwtVerify` cannot check without `iat`. Single use (`jti`) is the
   receiver's job, recorded before it acts.
 
 ## Completion checks

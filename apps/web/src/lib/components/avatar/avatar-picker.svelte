@@ -8,7 +8,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import type { Attachment } from "svelte/attachments";
-  import { invalidateAll } from "$app/navigation";
+  import { refreshAll } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Dialog from "@unset-sh/ui/components/ui/dialog/index.js";
@@ -63,7 +63,7 @@
           : draft === null
             ? `${community.name}'s generated avatar is back.`
             : `The new picture is ${community.name}'s avatar.`;
-      await invalidateAll();
+      await refreshAll();
       return true;
     }
     // Without a session the gate redirects to /login, which a manual-redirect fetch sees as an opaque redirect.
