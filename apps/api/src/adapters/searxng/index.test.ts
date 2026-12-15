@@ -66,7 +66,7 @@ describe("SearXNG web search", () => {
     const search = createWebSearch({
       origin: "http://searxng:8080",
       fetch: async (input) => {
-        asked.push(String(input));
+        asked.push(input instanceof Request ? input.url : input.toString());
         return answer({ results: [] })();
       },
     });
@@ -143,7 +143,7 @@ describe("SearXNG web search", () => {
     const search = createWebSearch({
       origin: "http://searxng:8080",
       fetch: async (input) => {
-        asked = String(input);
+        asked = input instanceof Request ? input.url : input.toString();
         return answer({ results: [] })();
       },
     });
@@ -209,7 +209,7 @@ describe("SearXNG web search", () => {
 });
 
 const nativePath = (url = "https://images.example/photo.png") =>
-  `/image?${new URLSearchParams({ url, h: "a".repeat(64) })}`;
+  `/image?${new URLSearchParams({ url, h: "a".repeat(64) }).toString()}`;
 const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 
 describe("SearXNG native categories and media", () => {
@@ -218,7 +218,7 @@ describe("SearXNG native categories and media", () => {
     await createWebSearch({
       origin: "http://searxng:8080",
       fetch: async (input) => {
-        asked = String(input);
+        asked = input instanceof Request ? input.url : input.toString();
         return answer({ results: [] })();
       },
     })("garden", 2, "images");
@@ -317,7 +317,7 @@ describe("SearXNG native categories and media", () => {
       const media = createSearchMedia({
         origin: "http://searxng:8080",
         fetch: async (input) => {
-          expect(new URL(String(input)).origin).toBe("http://searxng:8080");
+          expect(new URL(input instanceof Request ? input.url : input).origin).toBe("http://searxng:8080");
           return new Response(bytes, { status: item.status, headers: { "content-type": item.type } });
         },
       });
@@ -332,7 +332,7 @@ describe("SearXNG search filters", () => {
     const search = createWebSearch({
       origin: "http://searxng:8080",
       fetch: async (input) => {
-        asked = String(input);
+        asked = input instanceof Request ? input.url : input.toString();
         return answer({ results: [], unresponsive_engines: [] })();
       },
     });
@@ -357,7 +357,7 @@ describe("SearXNG search filters", () => {
     const search = createWebSearch({
       origin: "http://searxng:8080",
       fetch: async (input) => {
-        asked = String(input);
+        asked = input instanceof Request ? input.url : input.toString();
         return answer({ results: [] })();
       },
     });
@@ -380,7 +380,7 @@ describe("SearXNG search filters", () => {
     const search = createWebSearch({
       origin: "http://searxng:8080",
       fetch: async (input) => {
-        asked = String(input);
+        asked = input instanceof Request ? input.url : input.toString();
         return answer({ results: [] })();
       },
     });
@@ -392,7 +392,7 @@ describe("SearXNG search filters", () => {
     const search = createWebSearch({
       origin: "http://searxng:8080",
       fetch: async (input) => {
-        asked.push(new URL(String(input)));
+        asked.push(new URL(input instanceof Request ? input.url : input));
         return answer({ results: [] })();
       },
     });

@@ -25,7 +25,6 @@ export const allowed = (method: string, path: string): boolean =>
 
 /** Each environment's generated file, and the Host its edge serves unset.cc on (none: every host). */
 export const GENERATED = [
-  { file: "deploy/environments/local/traefik/chat-matrix.yaml", host: null },
   { file: "deploy/environments/chatbrowser/traefik/matrix.yaml", host: "local.unset.cc" },
   { file: "deploy/environments/staging/traefik/chat-matrix.yaml", host: "staging.unset.cc" },
 ] as const;

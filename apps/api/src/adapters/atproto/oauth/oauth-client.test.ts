@@ -151,7 +151,7 @@ describe("client", () => {
     const key = await runtime.createKey(["ES256"]);
     expect(key.algorithms).toContain("ES256");
     // A DPoP key survives the store's JWK round trip.
-    const back = await JoseKey.fromJWK(JSON.parse(JSON.stringify(key.privateJwk)));
+    const back = await JoseKey.fromJWK(JSON.parse(JSON.stringify(key.privateJwk)) as Record<string, unknown>);
     expect(back.publicJwk).toEqual(key.publicJwk);
   });
 
@@ -232,7 +232,7 @@ describe("client", () => {
     const original = JSON.parse;
     JSON.parse = ((text: string, reviver?: (key: string, value: unknown) => unknown) => {
       if (text.length > 1024 * 1024) parsed += 1;
-      return original(text, reviver);
+      return original(text, reviver) as unknown;
     }) as typeof JSON.parse;
     let thrown: unknown;
     try {

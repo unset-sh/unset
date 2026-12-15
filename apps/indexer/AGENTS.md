@@ -5,6 +5,7 @@ Apply the [root instructions](../../AGENTS.md). This app is the write side of un
 it is added and delivers each event until it is acknowledged) and keeps `appview.record` and `appview.account` in step
 with members' public `sh.unset.*` records. Alex chose Tap over Jetstream on 2026-12-02 (verified, backfilled, acked).
 The API reads the index; this app never answers a request.
+It runs from its own image (`Dockerfile`, built by `.github/workflows/image-staging-indexer.yml`), not the API's.
 
 ## Local rules
 

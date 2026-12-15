@@ -186,9 +186,9 @@ async function setUpChat(member: Member, name: string) {
   await shot(page, `${name}-recovery-key`);
   await page.getByRole("button", { name: "I've saved my recovery key" }).click();
   // Its explanation opens in place: the passkey stays offered.
-  await page.getByText("Why a separate passkey?").click();
+  await page.getByText("Which passkey?").click();
   await expect(page.getByText("does not replace your recovery key")).toBeVisible();
-  await page.getByRole("button", { name: "Add a Messages passkey" }).click();
+  await page.getByRole("button", { name: "Use your passkey" }).click();
   await expect(page.getByRole("link", { name: "Back to home" })).toBeVisible();
   await shot(page, `${name}-chat-passkey-added`);
 
@@ -254,15 +254,32 @@ const signCount = async (member: Member) =>
 /** Settings › Privacy: `level` (its label), chosen and saved. */
 async function choosePrivacy(member: Member, level: string) {
   await member.page.goto(`${WEB}/settings/privacy`);
-  await member.page.getByLabel(level).check();
-  await member.page.getByRole("region", { name: "Who sees your page" }).getByRole("button", { name: "Save" }).click();
-  await expect(member.page.getByLabel(level)).toBeChecked();
+  const page = member.page.getByRole("region", { name: "Page audience" });
+  await page.getByLabel(level).check();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByLabel(level)).toBeChecked();
+}
+
+/** `member` follows `other` from their profile: a new member may start a conversation only with someone who follows them. */
+async function follow(member: Member, other: Member) {
+  await member.page.goto(`${WEB}/@${other.handle}`);
+  await member.page.getByRole("button", { name: /^Follow / }).click();
+  await expect(member.page.getByRole("button", { name: /^Following / })).toBeVisible();
+}
+
+/** Presses Load older messages, as a member would, until `text` shows: a new browser opens at the latest page. */
+async function seeInHistory(frame: FrameLocator, text: string) {
+  const older = frame.getByRole("button", { name: "Load older messages" });
+  await expect(async () => {
+    if (await older.isVisible()) await older.click();
+    await expect(frame.getByRole("list", { name: "Messages" })).toContainText(text, { timeout: 2_000 });
+  }).toPass();
 }
 
 /** Presses Message on the open profile; the box opens that chat's window, signing in first on a fresh page. */
 async function openChatWith(member: Member) {
   const before = await signCount(member);
-  await member.page.getByRole("link", { name: "Message", exact: true }).click();
+  await member.page.getByRole("link", { name: /^Message / }).click();
   await expect(box(member.page).getByRole("button", { name: "Minimise conversation" })).toBeVisible();
   expect(await signCount(member)).toBe(before);
 }
@@ -274,6 +291,7 @@ test("3. A messages B from B's profile; B accepts; they talk; the badge on unset
   a.context.on("response", (r) => {
     if (r.request().method() === "PUT" && r.url().includes("/room_keys/keys") && r.ok()) backedUp.push(r.url());
   });
+  await follow(b, a);
   // B has never saved a profile or chosen who sees their page: the page and its Message button are there anyway.
   await a.page.goto(`${WEB}/@${b.handle}`);
   await openChatWith(a);
@@ -419,7 +437,7 @@ test("4. A's new browser with the same passkeys: one prompt unlocks and history 
   await readyBox(a.page, "desktop");
   // The one conversation, with B; B never saved a name, so it reads "Unset member".
   await frame.getByRole("listitem").getByRole("button").first().click();
-  await expect(frame.getByRole("list", { name: "Messages" })).toContainText("Hello A, request accepted.");
+  await seeInHistory(frame, "Hello A, request accepted.");
   expect(await signCount(a)).toBe(before + 1);
   await shot(a.page, "4-a-unlocked-history");
 });
@@ -445,7 +463,7 @@ test("5. A fresh browser unlocks with the recovery key instead", async () => {
   await expect(rowsOf(frame)).toBeVisible();
   // The one conversation, with B; B never saved a name, so it reads "Unset member".
   await frame.getByRole("listitem").getByRole("button").first().click();
-  await expect(frame.getByRole("list", { name: "Messages" })).toContainText("Hello B, nice to meet you.");
+  await seeInHistory(frame, "Hello B, nice to meet you.");
   await shot(a.page, "5-a-unlocked-history");
 });
 
@@ -464,10 +482,10 @@ async function noViolations(page: Page, name: string) {
       .analyze();
     const found = violations
       .flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target.join(" >> ")} ${n.failureSummary}`))
-      // shortcut: the shell's account button (.rounded-full) shows the generated avatar's glyphs, random per DID, and
+      // shortcut: the shell's account button shows the generated avatar's glyphs, random per DID, and
       // axe reads some of them as visible text that its name ("Account menu") lacks. Drop this once packages/avatar
       // (generated-avatar.svelte) draws its glyphs so axe no longer counts them as text.
-      .filter((f) => !f.startsWith("label-content-name-mismatch: .rounded-full "));
+      .filter((f) => !f.startsWith('label-content-name-mismatch: button[aria-labelledby="account-menu-name"] '));
     expect.soft(found, `${name}, ${theme}`).toEqual([]);
   }
 }
@@ -664,11 +682,12 @@ test("6. Logging out of unset.sh with the box open ends the chat device", async 
 test("9. A member whose page is only theirs, who never opened chat, can be sent a request", async ({ browser }) => {
   await openBrowser(browser, c);
   await signIn(c);
+  await follow(c, b);
   await choosePrivacy(c, "Only me");
   await forgetBrowser(b);
   await signIn(b);
   await b.page.goto(`${WEB}/@${c.handle}`);
-  await b.page.getByRole("link", { name: "Message", exact: true }).click();
+  await b.page.getByRole("link", { name: /^Message / }).click();
   await expect(b.page.locator(IFRAME)).toBeVisible();
   // The box is locked: its window shows the unlock at once, and then the link is answered with the request.
   const frame = box(b.page);
@@ -714,7 +733,7 @@ test("12. Settings › Security: Remove closes its dialog and removes only the p
     /Added \w{3} \d{1,2}, \d{4}, \d{1,2}:\d{2}\s[AP]M UTC/,
   );
   await chat
-    .getByRole("button", { name: /^Remove the chat passkey/ })
+    .getByRole("button", { name: /^Remove the Messages passkey/ })
     .first()
     .click();
   await dialog.getByRole("button", { name: "Remove" }).click();
