@@ -5,9 +5,29 @@ import { describe, expect, test } from "bun:test";
 import { APIError } from "better-auth/api";
 import type { Mail } from "../mail/index.ts";
 import { type Auth, confirmedBy, FIRST_PASSKEY_SIGN_IN_S, STEP_UP_S, stepUpKey } from "./better-auth.ts";
-import { changeGate, confirmationState, createConfirmations, labelled, takeConfirmation } from "./confirmations.ts";
+import {
+  changeGate,
+  confirmationState,
+  createConfirmations,
+  labelled,
+  type MethodChanges,
+  takeConfirmation,
+} from "./confirmations.ts";
 
 const TOTP = "123456";
+
+/** As adapters/postgres/lock.ts for one process: each member's changes run one after another. */
+function oneAtATime(): MethodChanges {
+  const tails = new Map<string, Promise<unknown>>();
+  return (userId, work) => {
+    const run = (tails.get(userId) ?? Promise.resolve()).then(work, work);
+    tails.set(
+      userId,
+      run.catch(() => undefined),
+    );
+    return run;
+  };
+}
 
 function world(
   options: {
@@ -91,6 +111,7 @@ function world(
       return "sent";
     },
     attempts,
+    oneAtATime(),
   );
   const lastCode = () => /\b([0-9]{6})\b/.exec(sent.at(-1)?.subject ?? "")?.[1] ?? "";
   const state = async () => (await confirmationState(auth, new Headers())).state;
@@ -128,6 +149,15 @@ describe("confirming by email", () => {
     expect(await confirmations.sendCode(h)).toBe("sent");
     await expect(confirmations.confirm(h, { method: "email", code: lastCode() })).rejects.toThrow("verification row");
     expect(await state()).toBe("passkey_required");
+  });
+
+  test("a code sent as the first way to confirm expires once another way exists", async () => {
+    const options: { signedInS: number; passkeys: number } = { signedInS: 1, passkeys: 0 };
+    const { confirmations, lastCode, user } = world(options);
+    expect(await confirmations.startEmail(h, "new@example.com")).toBe("sent");
+    options.passkeys = 1;
+    expect(await confirmations.verifyEmail(h, lastCode())).toBe("code_expired");
+    expect(user["securityEmail"]).toBeUndefined();
   });
 
   test("a second code waits a minute after the first", async () => {

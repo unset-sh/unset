@@ -12,6 +12,7 @@ import {
   createAccounts,
   createAuth,
   createAuthDatabase,
+  createDeletionRequests,
   createPasskeys,
   createSessions,
 } from "../adapters/auth/index.ts";
@@ -110,6 +111,7 @@ const facts = {
 const forgotten: Did[] = [];
 /** Whose PDS records `DELETE /me/account?records=delete` cleared: a stand-in, as no PDS runs here. */
 const recordsCleared: Did[] = [];
+const announced: string[] = [];
 const deactivated: Localpart[] = [];
 let chatDown = false;
 /** Whether this stack has chat: only then does a sign-up draw a chat row (main.ts `drawChatAccount`). */
@@ -242,6 +244,7 @@ beforeAll(async () => {
     log,
   });
   const sessions = createSessions(auth, {
+    serializeErasure: (did, work) => erasedMembers.serialize(did, work),
     askEmail: async (did) => {
       emailAsks += 1;
       // A dead grant: pdsCall deletes the token set, which ends every session on it (migration 0006).
@@ -250,7 +253,7 @@ beforeAll(async () => {
     },
     log,
   });
-  const passkeys = createPasskeys(auth);
+  const passkeys = createPasskeys(auth, (_userId, work) => work());
   // The door's side is its own test (apps/chat-door); here it answers yes, or nothing while `doorDown`.
   sessionEnds = createSessionEnds(createChatSessionEndStore(backend), async (ref) => {
     if (doorDown) return false;
@@ -268,6 +271,10 @@ beforeAll(async () => {
       sessions: { ...sessions, ...endingChatDevices(sessions, sessionEnds) },
       passkeys,
       accounts: createAccounts(auth, log),
+      deletionRequests: createDeletionRequests(auth, {
+        announce: async (userId) => void announced.push(userId),
+        sendMail: undefined,
+      }),
       clearRecords: async (did) => {
         recordsCleared.push(did);
         return "ok";
@@ -1146,6 +1153,29 @@ describe("deleting the account", () => {
     await signOutEverywhere(DID_C);
   });
 
+  test("a member who cannot use their way to confirm deletes after the wait, with a fresh sign-in", async () => {
+    announced.length = 0;
+    const token = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await withMethod(userId);
+    const asked = await call("POST", "/me/account/deletion-request", { headers: bearer(token) });
+    expect(asked.status).toBe(201);
+    expect(announced).toEqual([userId]);
+    expect(await remove(token)).toEqual([403, "deletion_waiting"]);
+    await admin(`UPDATE auth.verification SET value = to_char((now() - interval '73 hours') AT TIME ZONE 'UTC',
+      'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') WHERE identifier = 'account-delete-request:${userId}'`);
+    await aged(token, "11 minutes");
+    expect(await remove(token)).toEqual([403, "sign_in_again"]);
+    const fresh = await signIn(DID_C);
+    expect(await remove(fresh)).toEqual([204]);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("0");
+    expect(await admin(`SELECT count(*) FROM auth.verification WHERE identifier LIKE 'account-delete-request:%'`)).toBe(
+      "0",
+    );
+    forgotten.length = 0;
+    ended.length = 0;
+  });
+
   test("a confirmation kept for another member does not count", async () => {
     recordsCleared.length = 0;
     const token = await signIn(DID_C);
@@ -1329,6 +1359,30 @@ describe("deleting the account", () => {
     );
   });
 
+  test("a retry whose lock went with its connection stops and keeps the user for the next try", async () => {
+    await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await admin(
+      `INSERT INTO app.erasure_pending (did, since, next_at, kind) VALUES ('${DID_C}', now(), now() - interval '1 hour', 'deletion')`,
+    );
+    const retry = createErasureRetry({
+      database: authDatabaseOf(),
+      eraseUser,
+      erased: {
+        ...erasedMembers,
+        retry: (did, at, work) =>
+          erasedMembers.retry(did, at, (erasure) => work({ ...erasure, held: AbortSignal.abort() })),
+      },
+      log,
+    });
+    expect(await retry()).toBe(0);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("1");
+    expect(await pendingRow(DID_C)).toBe("1");
+    await admin(`UPDATE app.erasure_pending SET next_at = now() - interval '1 hour' WHERE did = '${DID_C}'`);
+    expect(await retryErasures()).toBe(1);
+    await erasedMembers.returned(DID_C, false);
+  });
+
   test("a sign-in waits for a retry already running on the account, and a retry after it finds nothing due", async () => {
     await admin(
       `INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour')`,
@@ -1405,6 +1459,29 @@ describe("deleting the account", () => {
       await admin(`SELECT kind, since < now() - interval '1 hour' FROM app.erasure_pending WHERE did = '${DID_C}'`),
     ).toBe("abandoned|t");
     await signIn(DID_C);
+    expect(await pendingRow(DID_C)).toBe("0");
+    await signOutEverywhere(DID_C);
+  });
+
+  test("agreeing to the terms waits for a retry holding the erasure lock, and then keeps the account", async () => {
+    const token = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await admin(`
+      UPDATE auth."user" SET "createdAt" = now() - interval '31 days', "legalAcceptedAt" = NULL WHERE id = '${userId}';
+      UPDATE auth.account SET "updatedAt" = now() - interval '31 days' WHERE "userId" = '${userId}';
+      INSERT INTO app.erasure_pending (did, since, next_at, kind) VALUES ('${DID_C}', now() - interval '2 hours', now() - interval '1 hour', 'abandoned');`);
+    let agreed: Promise<Response> | undefined;
+    await erasedMembers.serialize(DID_C as Did, async () => {
+      agreed = call("PUT", "/me/legal", {
+        headers: bearer(token),
+        body: { terms: "2026-12-01", privacy: "2026-12-01" },
+      });
+      await Bun.sleep(200);
+      expect(await admin(`SELECT "legalAcceptedAt" IS NULL FROM auth."user" WHERE id = '${userId}'`)).toBe("t");
+    });
+    expect((await agreed)?.status).toBe(204);
+    expect(await retryErasures()).toBe(0);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("1");
     expect(await pendingRow(DID_C)).toBe("0");
     await signOutEverywhere(DID_C);
   });
@@ -1508,6 +1585,7 @@ describe("deleting the account", () => {
     expect(retried.map((line) => JSON.parse(line) as { reason: string; attempt: number })).toEqual([
       expect.objectContaining({ reason: "facts", attempt: 1 }),
       expect.objectContaining({ reason: "queue" }),
+      expect.objectContaining({ reason: "chat", attempt: 1 }),
       expect.objectContaining({ reason: "facts", attempt: 1 }),
     ]);
     const incomplete = lines.filter((line) => line.includes("account.erase_incomplete"));

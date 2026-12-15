@@ -1,0 +1,51 @@
+name: agents
+
+# The agent checks (`bun run check:agents`): organisation-kit integrity, agent-asset hashes, MCP client exports and the
+# scripts/agents/ tests. Advisory and kept out of ci.yml: staging deploys pick a commit whose whole ci.yml push run
+# succeeded (.github/scripts/staging-pick-images.sh), and a required check must also report on merge_group.
+# The paths filter runs it only when agent files change (docs.github.com, "Workflow syntax", on.<event>.paths).
+
+on:
+  pull_request:
+    branches: [staging, main]
+    paths:
+      - ".agents/**"
+      - ".claude/**"
+      - ".codex/**"
+      - ".cursor/**"
+      - "scripts/agents/**"
+      - "scripts/verify-agent-assets.ts"
+      - "scripts/handbacks.ts"
+      - "skills-lock.json"
+      - "**/AGENTS.md"
+      - "**/CLAUDE.md"
+  push:
+    branches: [staging, main]
+    paths:
+      - ".agents/**"
+      - ".claude/**"
+      - ".codex/**"
+      - ".cursor/**"
+      - "scripts/agents/**"
+      - "scripts/verify-agent-assets.ts"
+      - "scripts/handbacks.ts"
+      - "skills-lock.json"
+      - "**/AGENTS.md"
+      - "**/CLAUDE.md"
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  agents:
+    name: agents (advisory, not a required check)
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
+    permissions:
+      contents: read
+      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
+    with:
+      install: true
+      command: bun run check:agents

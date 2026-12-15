@@ -21,7 +21,8 @@ export { createAuthDatabase } from "./database.ts";
 export { createAccounts } from "./accounts.ts";
 export { createAgents } from "./agents.ts";
 export { createCodeAttempts } from "./code-attempts.ts";
-export { createConfirmations } from "./confirmations.ts";
+export { createConfirmations, type MethodChanges } from "./confirmations.ts";
+export { createDeletionRequests } from "./deletion-requests.ts";
 export { createPasskeys } from "./passkeys.ts";
 export { createSessionSweep } from "./session-sweep.ts";
 export { createErasureRetry, createSignUpSweep, createUserErasure } from "./user-erasure.ts";
@@ -102,6 +103,8 @@ function emailMemberOf(found: NonNullable<Awaited<ReturnType<Auth["api"]["getSes
 export type SessionsOptions = {
   /** Asks the member's PDS whether their email is confirmed (adapters/atproto/pds/email-check.ts). */
   readonly askEmail: (did: Did) => Promise<EmailAnswer>;
+  /** Runs `work` holding the DID's erasure lock (erased-members.ts), so agreeing never races the retry's erasure. */
+  readonly serializeErasure: <T>(did: Did, work: () => Promise<T>) => Promise<T>;
   readonly log: Logger;
 };
 
@@ -145,15 +148,21 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
   }
   async function acceptLegal(headers: Headers, versions: LegalVersions): Promise<boolean> {
     const found = await get(headers);
-    if (found === null) return false;
-    // Better Auth's own user write, as the email answer's above; the three are additional fields (better-auth.ts).
+    const did = found === null ? null : parseDid(found.session.did);
+    if (found === null || did === null) return false;
     const context = await auth.$context;
-    await context.internalAdapter.updateUser(found.user.id, {
-      legalTerms: versions.terms,
-      legalPrivacy: versions.privacy,
-      legalAcceptedAt: new Date(),
+    // An abandoned sign-up's retry rechecks the agreement and erases under the same lock: agreeing first keeps the
+    // account, and an account erased first has no user left to agree.
+    return options.serializeErasure(did, async () => {
+      if ((await context.internalAdapter.findUserById(found.user.id)) === null) return false;
+      // Better Auth's own user write, as the email answer's above; the three are additional fields (better-auth.ts).
+      await context.internalAdapter.updateUser(found.user.id, {
+        legalTerms: versions.terms,
+        legalPrivacy: versions.privacy,
+        legalAcceptedAt: new Date(),
+      });
+      return true;
     });
-    return true;
   }
   return {
     legal,

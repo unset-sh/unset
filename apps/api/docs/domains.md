@@ -245,6 +245,18 @@ stays on their sign-in server. Its records, the private space on their PDS inclu
 asks for `DELETE /me/account?records=delete`: then every record unset.sh wrote on their PDS is deleted first, while the
 grant still allows it, and if that does not finish nothing on unset.sh is deleted.
 
+A member who has a way to confirm must use it to delete. One who can no longer use it asks instead
+(`POST /me/account/deletion-request`, from a session signed in within ten minutes). The request is one verification row,
+`account-delete-request:<userId>`, holding when it was made. It can be used by `DELETE /me/account` from a session
+signed in within ten minutes once `DELETE_WAIT_S` (72 hours) has passed and for `DELETE_WINDOW_S` (seven days) after,
+and stays until the erasure deletes it with the account, so a deletion that fails can be tried again. Asking sends
+`account_deletion_requested` to every session but the asking one, sessions signed in later included, and the asking
+session cannot hide it for 24 hours; with mail configured, it also goes to their security email. When the notice cannot
+be stored the request is removed again and the call fails, so no request waits unannounced. Any session can cancel it, and the security email is told again once the account is gone. Whoever
+holds the member's PDS sign-in can ask too, so the wait, the notice and the cancel are the guard. Changes to the ways to
+confirm run under a per-member advisory lock (`LockNamespace.confirmationMethods`), so a member with none cannot get two
+first methods past the ten-minute sign-in at once.
+
 No step spans the systems, so each step is safe to repeat and an erasure that fails part-way is run again from the
 start. The order keeps that retry open as long as possible: chat, what plugins stored and the application rows first,
 which leave the session and its permission in place; then the AT Protocol grant, whose token set takes every session of
@@ -268,7 +280,8 @@ queued for the same retry by an hourly sweep (`createSignUpSweep`). Each sign-in
 `updatedAt`, which outlives the session that sign-out or the session sweep deletes, so it is the last sign-in the sweep
 reads. Only users created from 2026-12-15 are swept: the agreement column came with no backfill, so an older user without
 one may be a member from before the terms step. The sweep queuing a DID already queued changes nothing, so a failing
-erasure keeps its spacing between tries; a member's own deletion restarts it.
+erasure keeps its spacing between tries; a member's own deletion restarts it. Agreeing to the terms (`PUT /me/legal`) takes the DID's
+erasure lock, so it never races a retry that rechecks and erases an abandoned sign-up.
 
 A sign-in deletes the DID's `app.erased_member` and `app.erasure_pending` rows (`atproto-plugin.ts` `atprotoCallback`)
 only after it has recorded the member's facts, so people search lists them again; a failure there fails the sign-in and
@@ -276,7 +289,9 @@ leaves both rows. A deletion that began under a minute ago may still be running 
 sign-in on the old user leaves both rows: a member who signs in within that minute of a deletion that then stalls is
 still erased by the retry about 15 minutes later. A sign-up after the old user is gone forgets the erasure at once.
 Storing a grant does not touch either row. A retry holds the account's OAuth sign-in lock, then the per-DID erasure lock;
-a sign-in holds the same sign-in lock from its callback to its session, so the two never interleave. The retry rechecks
+a sign-in holds the same sign-in lock from its callback to its session, so the two never interleave. Both locks stay held
+until the retry's work ends, and each erasure step starts only within the erasure's deadline. A lock that goes with its
+connection ends that deadline, so the retry stops before its next step and leaves the user for the next try. The retry rechecks
 under the lock: a user created after the erasure began, or an abandoned sign-up that has since signed in or agreed, means
 the member is back and both rows go; no user at all means the erasure finished and the DID stays in
 `app.erased_member`. A failed try is logged with its step and attempt number.

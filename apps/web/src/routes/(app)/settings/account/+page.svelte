@@ -22,6 +22,7 @@
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import NewMemberLimits from "#lib/components/settings/new-member-limits.svelte";
+  import DeletionRequest from "#lib/components/settings/deletion-request.svelte";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
@@ -65,6 +66,10 @@
         }
       : null,
   );
+  const canConfirm = $derived(
+    data.confirm !== null && (data.confirm.passkeys > 0 || data.confirm.authenticator || data.confirm.email !== null),
+  );
+  const requestError = $derived(form !== null && "requestError" in form ? String(form.requestError) : null);
   const serverHost = $derived(data.server === null ? null : new URL(data.server).host);
   // A second `stepUp` in a row is shown as the refusal it is, never another prompt.
   let stepping = false;
@@ -236,30 +241,28 @@
     </Card.Description>
   </Card.Header>
   <Card.Content class="flex flex-col gap-4">
-    <div class="grid gap-4 text-sm sm:grid-cols-2">
-      <div>
-        <h3 class="font-medium">Deleted from unset</h3>
-        <ul class="mt-1 list-disc ps-5 text-muted-foreground">
-          <li>Your unset account, passkeys and signed-in browsers</li>
-          <li>Your notifications</li>
-          <li>Your Messages account, which is closed for good</li>
-          <li>unset's permission to use your account</li>
-          <li>Your page on unset and our copy of your public page</li>
-        </ul>
+    {#if data.deletion !== null}
+      <div class="grid gap-4 text-sm sm:grid-cols-2">
+        <div>
+          <h3 class="font-medium">Deleted from unset</h3>
+          <ul class="mt-1 list-disc ps-5 text-muted-foreground">
+            {#each data.deletion.deleted as item (item)}
+              <li>{item}</li>
+            {/each}
+          </ul>
+        </div>
+        <div>
+          <h3 class="font-medium">Kept with your account provider</h3>
+          <ul class="mt-1 list-disc ps-5 text-muted-foreground">
+            {#each data.deletion.kept as item (item)}
+              <li>{item}</li>
+            {/each}
+          </ul>
+        </div>
       </div>
-      <div>
-        <h3 class="font-medium">Kept with your account provider</h3>
-        <ul class="mt-1 list-disc ps-5 text-muted-foreground">
-          <li>Your main account, handle and password</li>
-          {#if clearRecords}
-            <li>Anything other apps saved there</li>
-          {:else}
-            <li>Your page, cards and pictures, public and private</li>
-            <li>Your pictures, follows and friends</li>
-          {/if}
-        </ul>
-      </div>
-    </div>
+    {:else}
+      <LoadProblem title="The list of what deleting removes couldn't be loaded" />
+    {/if}
     <p class="m-0 text-sm text-muted-foreground">
       This cannot be undone. Signing in again later starts a new, empty unset account. Other apps and services on the
       network that copied your public page drop it on their own schedule; unset cannot remove those copies.
@@ -313,6 +316,9 @@
           >
         </div>
       </form>
+      {#if data.deletion !== null}
+        <DeletionRequest deletion={data.deletion} {canConfirm} now={data.now} error={requestError} />
+      {/if}
       {#if form?.signInAgain}
         <form method="POST" action="/logout">
           <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out to sign in again</Button>

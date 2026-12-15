@@ -11,6 +11,7 @@ import {
   codeDayKey,
   codeFailuresKey,
   chatResetKey,
+  deletionRequestKey,
   emailCodeKey,
   forgetVerifications,
   stepUpKey,
@@ -56,6 +57,7 @@ export function createUserErasure(database: AuthDatabase, eraseRest: EraseRest) 
       ...member.sessionIds.flatMap((id) => [stepUpKey(id), chatResetKey(id), emailCodeKey(id)]),
       codeFailuresKey(userId),
       codeDayKey(userId),
+      deletionRequestKey(userId),
     ];
     await forgetVerifications(db, userId, keys);
   };
@@ -106,12 +108,13 @@ export function createErasureRetry({ database, eraseUser, erased, log, now = () 
     for (const did of await erased.due(at, RETRIES_PER_RUN)) {
       if (signal.aborted) break;
       await erased
-        .retry(did, at, async ({ since, kind, attempt }) => {
+        .retry(did, at, async ({ since, kind, attempt, held }) => {
           const user = await userOf(did, since, kind);
           if (user === null) return "done";
           if (user.back) return "returned";
           try {
-            await eraseUser(user.id, signal, true);
+            await eraseUser(user.id, AbortSignal.any([signal, held]), true);
+            held.throwIfAborted();
             await db.delete(schema.user).where(eq(schema.user.id, user.id));
             finished += 1;
             return "done";
