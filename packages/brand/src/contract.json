@@ -3214,11 +3214,11 @@
     }
   ],
   "consumption": {
-    "authority": "packages/brand/src/contract.json in unset-sh/unset is the editable source. Generated exports are the public interface. The sheet-copy authority is superseded by docs/decisions/0001-contract-and-guide.md.",
+    "authority": "packages/brand/src/contract.json in unset-sh/unset is the editable source. Generated exports are the public interface. The sheet-copy authority is superseded by the repository's docs/decisions/0005-brand-contract-and-guide.md.",
     "references": "ref inherits a token; values selects light or dark; value applies to both. Source paths are relative to packages/brand.",
     "cssNames": "cssVariable is the public CSS name. Consumers use semantic or component roles, not primitive palette tokens.",
     "statusFiltering": "Provisional records are working defaults subject to review; do not treat them as a settled brand decision.",
-    "versioning": "Exact versions. Breaking role/ID/type/export changes require a major release; intentional visual value/default changes and additive roles a minor; documentation or fixes without changed meaning a patch. Use Changesets. Owner-approved initial exception: 0.1.1 introduces the contract and guide with an incompatible migration from 0.1.0; see docs/decisions/0002-initial-contract-version.md and docs/migration.md.",
+    "versioning": "Exact versions. Breaking role/ID/type/export changes require a major release; intentional visual value/default changes and additive roles a minor; documentation or fixes without changed meaning a patch. Use Changesets. Owner-approved initial exception: 0.1.1 introduces the contract and guide with an incompatible migration from 0.1.0; see the repository's docs/decisions/0006-brand-initial-contract-version.md and this package's docs/migration.md.",
     "query": "Import contract.json for metadata, resolved.json for theme-specific resolved values, or run bun run query <id-or-prefix> [light|dark] from packages/brand.",
     "generation": "From the repository root, bun run --filter @unset-sh/brand build validates and generates packages/brand/dist; bun run --filter @unset-sh/brand check rejects generated drift. No consumer runs this repository build tooling.",
     "publication": "Static npm package on GitHub Packages; Hugo guide and Svelte gallery on GitHub Pages. Publication still runs in unset-sh/brand until its release moves into the monorepo. External consumers adopt, rebuild and deploy each published version.",
@@ -3259,57 +3259,57 @@
     {
       "id": "direction",
       "kind": "repository-record",
-      "path": "provenance/selection.md"
+      "path": "packages/brand/provenance/selection.md"
     },
     {
       "id": "baseline",
       "kind": "repository-record",
-      "path": "provenance/selection.md"
+      "path": "packages/brand/provenance/selection.md"
     },
     {
       "id": "link-decision",
       "kind": "repository-record",
-      "path": "provenance/selection.md"
+      "path": "packages/brand/provenance/selection.md"
     },
     {
       "id": "colour-feedback",
       "kind": "repository-record",
-      "path": "provenance/selection.md"
+      "path": "packages/brand/provenance/selection.md"
     },
     {
       "id": "theme",
       "kind": "repository-record",
-      "path": "provenance/selection.md"
+      "path": "packages/brand/provenance/selection.md"
     },
     {
       "id": "extensions",
       "kind": "repository-record",
-      "path": "provenance/selection.md"
+      "path": "packages/brand/provenance/selection.md"
     },
     {
       "id": "component-rules",
       "kind": "repository-record",
-      "path": "provenance/selection.md"
+      "path": "packages/brand/provenance/selection.md"
     },
     {
       "id": "typography-sample",
       "kind": "repository-record",
-      "path": "provenance/selection.md"
+      "path": "packages/brand/provenance/selection.md"
     },
     {
       "id": "icon-contract",
       "kind": "repository-record",
-      "path": "provenance/selection.md"
+      "path": "packages/brand/provenance/selection.md"
     },
     {
       "id": "icon-adapter",
       "kind": "repository-record",
-      "path": "provenance/selection.md"
+      "path": "packages/brand/provenance/selection.md"
     },
     {
       "id": "syntax",
       "kind": "repository-record",
-      "path": "provenance/selection.md"
+      "path": "packages/brand/provenance/selection.md"
     },
     {
       "id": "mark",
@@ -3320,22 +3320,22 @@
     {
       "id": "registry",
       "kind": "repository-record",
-      "path": "provenance/selection.md"
+      "path": "packages/brand/provenance/selection.md"
     },
     {
       "id": "registry-draft",
       "kind": "repository-record",
-      "path": "provenance/selection.md"
+      "path": "packages/brand/provenance/selection.md"
     },
     {
       "id": "catalogue",
       "kind": "repository-record",
-      "path": "provenance/selection.md"
+      "path": "packages/brand/provenance/selection.md"
     },
     {
       "id": "manifest",
       "kind": "repository-record",
-      "path": "provenance/selection.md"
+      "path": "packages/brand/provenance/selection.md"
     },
     {
       "id": "space-grotesk",
@@ -3394,17 +3394,17 @@
     {
       "id": "brand-repo-policy",
       "kind": "repository-record",
-      "path": "docs/decisions/0001-contract-and-guide.md"
+      "path": "docs/decisions/0005-brand-contract-and-guide.md"
     },
     {
       "id": "brand-repo-readme",
       "kind": "repository-record",
-      "path": "docs/decisions/0001-contract-and-guide.md"
+      "path": "docs/decisions/0005-brand-contract-and-guide.md"
     },
     {
       "id": "design-system-2026-12",
       "kind": "repository-record",
-      "path": "docs/decisions/0003-design-system-carry-back.md"
+      "path": "docs/decisions/0007-brand-design-system-carry-back.md"
     }
   ]
 }
