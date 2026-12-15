@@ -13,11 +13,11 @@
     "boundaries": "bun --bun depcruise --config .dependency-cruiser.cjs backend.js backend.test.ts"
   },
   "devDependencies": {
-    "@swc/core": "1.16.18",
+    "@swc/core": "catalog:",
     "@types/bun": "catalog:",
     "@unset-sh/plugin-contract": "workspace:*",
     "@unset-sh/plugin-sdk": "workspace:*",
     "dependency-cruiser": "catalog:",
-    "typescript": "7.0.2"
+    "typescript": "catalog:ts7"
   }
 }

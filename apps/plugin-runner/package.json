@@ -13,10 +13,10 @@
     "boundaries": "bun --bun depcruise --config .dependency-cruiser.cjs src"
   },
   "devDependencies": {
-    "@swc/core": "1.16.18",
+    "@swc/core": "catalog:",
     "@types/bun": "catalog:",
     "dependency-cruiser": "catalog:",
-    "typescript": "7.0.2"
+    "typescript": "catalog:ts7"
   },
   "dependencies": {
     "@unset-sh/plugin-contract": "workspace:*",
