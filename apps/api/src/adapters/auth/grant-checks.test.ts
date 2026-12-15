@@ -1,5 +1,6 @@
-// The daily grant checks over a stand-in store and PDS: unreachable servers wait longer each time and leave their
-// places to others, and one run stops at its time budget without counting the cut-off check against its PDS.
+// The daily grant checks over a stand-in store and PDS: unreachable servers wait a day and leave their places to
+// others, a hanging one is cut at the check's timeout, and one run stops at its budget without counting the cut-off
+// check against its PDS.
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
 import { createLogger } from "../../shared/log/index.ts";
@@ -39,19 +40,42 @@ describe("checking live grants", () => {
     expect(asked).toEqual([reachable]);
   });
 
-  test("a server that keeps failing waits a day, then two, then four, never more than a week", async () => {
+  test("a server that keeps failing is asked once a day, never less often", async () => {
     const { grants, asked } = world(async () => "unavailable");
     let clock = 0;
     const check = createGrantChecks(grants, log, { now: () => clock });
     const askedAt: number[] = [];
-    for (let hour = 0; hour <= 40 * 24; hour += 1) {
+    for (let hour = 0; hour <= 4 * 24; hour += 1) {
       clock = hour * HOUR;
       asked.length = 0;
       await check([did(1)], new AbortController().signal);
       if (asked.length > 0) askedAt.push(hour);
     }
-    expect(askedAt.slice(0, 6)).toEqual([0, 24, 72, 168, 336, 504]);
-    expect(askedAt[6]).toBe(672);
+    expect(askedAt).toEqual([0, 24, 48, 72, 96]);
+  });
+
+  test("only an unreachable server waits; a lock timeout or an unexpected answer is asked again next run", async () => {
+    const answers: GrantCheck[] = ["lock_timeout", "unexpected"];
+    for (const answer of answers) {
+      const { grants, asked } = world(async () => answer);
+      let clock = 0;
+      const check = createGrantChecks(grants, log, { now: () => clock });
+      await check([did(1)], new AbortController().signal);
+      clock = HOUR;
+      await check([did(1)], new AbortController().signal);
+      expect(asked).toEqual([did(1), did(1)]);
+    }
+  });
+
+  test("a hanging server is cut at the check's timeout and the next grant is still checked", async () => {
+    const { grants, asked } = world((one, signal) =>
+      one === did(1)
+        ? new Promise((resolve) => signal.addEventListener("abort", () => resolve("unavailable"), { once: true }))
+        : Promise.resolve("live"),
+    );
+    const check = createGrantChecks(grants, log, { checkTimeoutMs: 20 });
+    await check([did(1), did(2)], new AbortController().signal);
+    expect(asked).toEqual([did(1), did(2)]);
   });
 
   test("a server that answers again is checked daily as before, and a refused grant counts", async () => {
@@ -74,7 +98,7 @@ describe("checking live grants", () => {
       (_one, signal) =>
         new Promise((resolve) => signal.addEventListener("abort", () => resolve("unavailable"), { once: true })),
     );
-    const check = createGrantChecks(grants, log, { budgetMs: 20 });
+    const check = createGrantChecks(grants, log, { budgetMs: 20, checkTimeoutMs: 10_000 });
     const started = performance.now();
     await check([did(1), did(2)], new AbortController().signal);
     expect(performance.now() - started).toBeLessThan(1000);
