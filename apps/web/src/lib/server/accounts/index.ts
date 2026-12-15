@@ -923,6 +923,8 @@ export type Accounts = {
   devices(token: string, deadline: AbortSignal): Promise<{ ok: true; devices: Device[] } | Refusal>;
   /** Signs out another of the member's browsers; this one signs out with `signOut` instead. */
   endDevice(token: string, id: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** Signs out every other browser and, for now, disconnects every agent; needs a confirmation in the last five minutes. */
+  endOtherDevices(token: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** The member's chat passkeys; none when chat is not configured or they have no chat account. */
   chatPasskeys(token: string, deadline: AbortSignal): Promise<{ ok: true; passkeys: ChatPasskey[] } | Refusal>;
   /** Deletes one and its copy of the recovery key; needs a passkey step-up in the last five minutes. */

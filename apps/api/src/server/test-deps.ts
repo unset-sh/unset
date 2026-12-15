@@ -89,6 +89,7 @@ export function testDeps(
     signOut: unused("sessions.signOut"),
     list: unused("sessions.list"),
     end: unused("sessions.end"),
+    endOthers: unused("sessions.endOthers"),
     ...overrides.sessions,
   };
   const accounts: AccountsPort = {
