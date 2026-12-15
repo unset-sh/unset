@@ -59,6 +59,7 @@
       checked={action.on ?? false}
       aria-label={action.ariaLabel}
       disabled={action.disabled ?? false}
+      closeOnSelect
       onSelect={() => run(action)}
     >
       {action.label}
