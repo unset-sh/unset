@@ -31,5 +31,6 @@ test('the standard link card records its source artwork, font and current brand 
   for (const input of card.inputs) assert.equal(sha256(input.path), input.sha256, input.path);
   const colours = readJson('dist/resolved.json').themes[card.theme];
   for (const [token, value] of Object.entries(card.tokens)) assert.equal(colours[token], value, token);
-  assert.equal(card.renderer, `@takumi-rs/core@${readJson('package.json').devDependencies['@takumi-rs/core']}`);
+  const takumi = readJson('../../package.json').workspaces.catalog['@takumi-rs/core'];
+  assert.equal(card.renderer, `@takumi-rs/core@${takumi}`);
 });

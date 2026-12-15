@@ -1,7 +1,7 @@
 // The door's store (src/store.ts) against real Postgres, as role `door`: a redeemed browser's row holds its lock key
 // sealed to the row, Log out deletes it with its claim and pushkey, the jti and the setup claim hold under a race, and
 // `door` reaches nothing outside its schema.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { signEnvelope } from "@unset-sh/chat-envelope";
 import { createSealer, type Keyring, parseKeyring, sealContext } from "@unset-sh/seal";
 import { createCountDoor } from "../src/count.ts";
@@ -16,6 +16,11 @@ beforeAll(async () => {
   db = await startDoorDatabase();
 });
 afterAll(() => db.stop());
+beforeEach(async () => {
+  const tables = await db.asSuperuser(`SELECT tablename FROM pg_tables WHERE schemaname = 'door'`);
+  await db.asSuperuser(`TRUNCATE ${tables.map(({ tablename }) => `door.${tablename}`).join(", ")} CASCADE`);
+  ended.length = 0;
+});
 
 const ORIGIN = "https://unset.cc";
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";

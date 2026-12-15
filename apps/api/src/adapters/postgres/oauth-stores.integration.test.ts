@@ -117,7 +117,7 @@ describe("oauth stores", () => {
     const { state } = setup();
     await state.set("sweep-aborted", { verifier: "old" });
     await admin("UPDATE app.oauth_state SET expires_at = now() - interval '1 second' WHERE key = 'sweep-aborted'");
-    await expect(state.sweep({ signal: AbortSignal.abort() })).rejects.toMatchObject({ code: "http.deadline" });
+    await expect(state.sweep({ signal: AbortSignal.abort() })).rejects.toMatchObject({ code: "store.deadline" });
     expect(await admin("SELECT key FROM app.oauth_state WHERE key = 'sweep-aborted'")).toBe("sweep-aborted");
     await state.del("sweep-aborted");
   });
@@ -132,7 +132,7 @@ describe("oauth stores", () => {
     // Release even on the old implementation, which ignores the signal, so a failed test cannot strand a lock.
     const unlocked = Bun.sleep(250).then(() => locker.unsafe("ROLLBACK"));
     try {
-      await expect(state.sweep({ signal: AbortSignal.timeout(50) })).rejects.toMatchObject({ code: "http.deadline" });
+      await expect(state.sweep({ signal: AbortSignal.timeout(50) })).rejects.toMatchObject({ code: "store.deadline" });
     } finally {
       await unlocked;
       await locker.release();

@@ -118,4 +118,5 @@ export type SessionsPort = {
    * grant ends with the account's last session. `not_found`: no live session of this member has that id.
    */
   end(headers: Headers, id: string): Promise<"ok" | "no_session" | "sign_in_again" | "current" | "not_found">;
+  endOthers(headers: Headers): Promise<{ readonly ended: readonly string[] } | "no_session">;
 };
