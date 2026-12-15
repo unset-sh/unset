@@ -262,7 +262,7 @@ async function choosePrivacy(member: Member, level: string) {
 /** Presses Message on the open profile; the box opens that chat's window, signing in first on a fresh page. */
 async function openChatWith(member: Member) {
   const before = await signCount(member);
-  await member.page.getByRole("link", { name: "Message", exact: true }).click();
+  await member.page.getByRole("link", { name: /^Message / }).click();
   await expect(box(member.page).getByRole("button", { name: "Minimise conversation" })).toBeVisible();
   expect(await signCount(member)).toBe(before);
 }
@@ -668,7 +668,7 @@ test("9. A member whose page is only theirs, who never opened chat, can be sent 
   await forgetBrowser(b);
   await signIn(b);
   await b.page.goto(`${WEB}/@${c.handle}`);
-  await b.page.getByRole("link", { name: "Message", exact: true }).click();
+  await b.page.getByRole("link", { name: /^Message / }).click();
   await expect(b.page.locator(IFRAME)).toBeVisible();
   // The box is locked: its window shows the unlock at once, and then the link is answered with the request.
   const frame = box(b.page);
