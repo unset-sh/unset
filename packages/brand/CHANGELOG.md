@@ -133,7 +133,7 @@ workspace apps read it directly. These are the changes since v0.1.1, gathered fr
 - 6a072f9: **Migration required from 0.1.0.** At the owner's request, the first contract and
   guide release is 0.1.1. This initial 0.x transition is incompatible with the old
   token format despite its patch version. Pin an exact version and follow
-  `docs/migration.md`; see `docs/decisions/0002-initial-contract-version.md`.
+  `docs/migration.md`; see `docs/decisions/0006-brand-initial-contract-version.md` at the repository root.
 
   Replace the sheet-only token format with a versioned brand contract, resolved
   theme data, generated CSS and optional Tailwind/shadcn style adapters. The

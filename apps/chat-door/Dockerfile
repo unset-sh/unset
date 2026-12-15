@@ -47,7 +47,7 @@ COPY packages/brand/src /app/packages/brand/src
 COPY packages/brand/scripts/build.mjs /app/packages/brand/scripts/
 COPY packages/brand/scripts/lib /app/packages/brand/scripts/lib
 COPY packages/brand/provenance/assets.json packages/brand/provenance/selection.md /app/packages/brand/provenance/
-COPY packages/brand/docs/decisions/0001-contract-and-guide.md packages/brand/docs/decisions/0003-design-system-carry-back.md /app/packages/brand/docs/decisions/
+COPY docs/decisions/0005-brand-contract-and-guide.md docs/decisions/0007-brand-design-system-carry-back.md /app/docs/decisions/
 COPY packages/brand/fonts /app/packages/brand/fonts
 COPY packages/brand/icons /app/packages/brand/icons
 COPY packages/brand/logo /app/packages/brand/logo

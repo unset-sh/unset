@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createResolver, checkContrast } from './lib/contract.mjs';
 
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const repository = resolve(root, '../..');
 const read = path => readFile(resolve(root, path), 'utf8');
 const json = value => JSON.stringify(value, null, 2) + '\n';
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -24,8 +25,9 @@ export async function generate() {
     }
   }
   for (const source of contract.sources.filter(s => s.path)) {
-    const path = resolve(root, source.path);
-    if (!path.startsWith(root + '/')) throw new Error(`Source outside repository: ${source.path}`);
+    const base = source.kind === 'repository-record' ? repository : root;
+    const path = resolve(base, source.path);
+    if (!path.startsWith(base + '/')) throw new Error(`Source outside ${base}: ${source.path}`);
     const bytes = await readFile(path);
     if (source.sha256 && hash(bytes) !== source.sha256) throw new Error(`Source hash mismatch: ${source.path}`);
   }
