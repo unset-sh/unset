@@ -5,7 +5,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createWorkerdRunner } from "./workerd.ts";
+import workerdBinary from "workerd";
+import { config, createWorkerdRunner } from "./workerd.ts";
 
 const source = (path: string) => Bun.file(join(import.meta.dirname, path)).text();
 let runner: Awaited<ReturnType<typeof createWorkerdRunner>>;
@@ -135,5 +136,47 @@ describe("a plugin in a workerd isolate", () => {
       .stdout.toString()
       .trim();
     expect(left.split("\n").filter(Boolean)).toHaveLength(runner.processes());
+  });
+});
+
+describe("the host's call back to the runner", () => {
+  test("refuses a redirect instead of following it", async () => {
+    const dir = await mkdtemp(join(tmp, "redirect-"));
+    const paths: string[] = [];
+    const callbacks = Bun.serve({
+      unix: join(dir, "r.sock"),
+      fetch(request) {
+        const { pathname } = new URL(request.url);
+        paths.push(pathname);
+        if (pathname === "/call") return new Response(null, { status: 307, headers: { location: "/elsewhere" } });
+        return Response.json({ ok: true, value: "followed" });
+      },
+    });
+    const file = join(dir, "c.capnp");
+    await Bun.write(file, config(join(dir, "h.sock"), join(dir, "r.sock"), false));
+    await Bun.write(join(dir, "host.js"), Bun.file(join(import.meta.dirname, "workerd/host.js")));
+    const child = Bun.spawn([workerdBinary, "serve", file, "--experimental"], { stdout: "ignore", stderr: "ignore" });
+    try {
+      let answer: Response | undefined;
+      for (let tries = 0; answer === undefined && tries < 500; tries += 1) {
+        answer = await fetch("http://host/", {
+          unix: join(dir, "h.sock"),
+          method: "POST",
+          body: JSON.stringify({
+            run: "r1",
+            entry: await source("workerd/entry.js"),
+            backend: "export default (input, core) => core.call('sh.unset.plugin.profile.read', {});",
+            input: {},
+          }),
+        } as RequestInit).catch(() => undefined);
+        if (answer === undefined) await Bun.sleep(10);
+      }
+      expect(await answer?.json()).toEqual({ type: "failed" });
+      expect(paths).toEqual(["/call"]);
+    } finally {
+      child.kill("SIGKILL");
+      await child.exited;
+      await callbacks.stop(true);
+    }
   });
 });

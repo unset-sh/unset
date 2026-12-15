@@ -49,7 +49,8 @@ type PluginProcess = {
   readonly runs: Set<(outcome: RunOutcome) => void>;
 };
 
-const config = (
+/** The config of one plugin's workerd process: the trusted host worker, and the runner's callback socket as its only outbound. */
+export const config = (
   hostSocket: string,
   callbackSocket: string,
   debug: boolean,
@@ -64,6 +65,7 @@ const config :Workerd.Config = (
 const host :Workerd.Worker = (
   modules = [(name = "host.js", esModule = embed "host.js")],
   compatibilityDate = "2026-11-01",
+  compatibilityFlags = ["fetch_redirect_error"],
   bindings = [
     (name = "LOADER", workerLoader = ()),
     (name = "RUNNER", service = "runner"),

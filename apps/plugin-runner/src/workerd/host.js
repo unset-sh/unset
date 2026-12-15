@@ -18,6 +18,7 @@ class Core extends RpcTarget {
   async call(operation, input) {
     const answer = await this.#runner.fetch("http://runner/call", {
       method: "POST",
+      redirect: "error",
       headers: { "content-type": "application/json", "x-run": this.#run },
       body: JSON.stringify({ operation, input }),
     });
