@@ -6,21 +6,11 @@ services:
   # Fresh public staging PDS. Keep public PLC discovery and the upstream SSRF guard; no fixture aliases or CA.
   pds:
     image: ghcr.io/bluesky-social/pds@sha256:56a265473c54e76aa69902f73a6ec6eb44d90b49a40526a725bcf69ec3e22f93
-    entrypoint:
-      - /bin/sh
-      - -c
-      - >-
-        PDS_JWT_SECRET="$$(cat /run/secrets/pds_jwt_secret)"
-        PDS_ADMIN_PASSWORD="$$(cat /run/secrets/pds_admin_password)"
-        PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX="$$(cat /run/secrets/pds_plc_rotation_key)"
-        exec dumb-init -- node --enable-source-maps index.ts
     restart: unless-stopped
     user: "1000:1000"
     # Data and blob temp files (blobstore default <location>/tempt) live on pds-data.
     read_only: true
     tmpfs: [/tmp]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
     environment:
       PDS_HOSTNAME: staging.unset.ac
       # PDS 0.6.0 requires a leading dot; identity issuer and offered handle suffix are separate.
@@ -34,8 +24,6 @@ services:
       # Our Ozone: the PDS accepts its takedowns. Reports reach it at the labeler endpoint in its DID document.
       PDS_MOD_SERVICE_DID: did:web:ozone.staging.unset.ac
       PDS_MOD_SERVICE_URL: http://ozone:3000
-    secrets: [pds_jwt_secret, pds_admin_password, pds_plc_rotation_key]
-    volumes: [pds-data:/home/node]
     networks: [pds, pds-egress]
     healthcheck:
       test:
@@ -83,12 +71,8 @@ services:
 
   group-host-console:
     image: ghcr.io/bluesky-social/group-host@sha256:9d16c0e1245e305000f61be137b8e4901bf24ce0079f7ecf930491494f2b5e5b
-    command: ["node", "/app/build"]
     restart: unless-stopped
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
     read_only: true
-    tmpfs: [/tmp]
     environment:
       HOST: 0.0.0.0
       PORT: "2601"
@@ -96,7 +80,6 @@ services:
       ORIGIN: https://groups.staging.unset.ac
       BODY_SIZE_LIMIT: "52428800"
     networks: [groups]
-    depends_on: [group-host]
     stop_grace_period: 35s
     mem_limit: 512m
     cpus: 0.5
@@ -112,21 +95,11 @@ services:
     platform: linux/amd64
     # The server has no *_FILE settings, so the shell reads the password into its own environment (as the local stack's
     # plc does): never in a file Compose records, a command line or `docker inspect`.
-    entrypoint:
-      - /bin/sh
-      - -c
-      - >-
-        DB_CREDS_JSON="{\"host\":\"plc-db\",\"username\":\"plc\",\"database\":\"plc\",\"password\":\"$$(cat /run/secrets/plc_db_password)\"}"
-        DB_MIGRATE_CREDS_JSON="$$DB_CREDS_JSON"
-        exec dumb-init -- node --enable-source-maps --import=@did-plc/server/telemetry index.js
-    secrets: [plc_db_password]
     environment:
       ENABLE_MIGRATIONS: "true"
       PORT: "2582"
     read_only: true
     tmpfs: [/tmp]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
     healthcheck:
       test:
@@ -149,17 +122,11 @@ services:
   # deploy/services/postgres. Back up plc-data: it is the only copy of the groups' DID histories.
   plc-db:
     image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
-    security_opt: ["no-new-privileges:true"]
-    cap_drop: [ALL]
-    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
     restart: unless-stopped
     environment:
       POSTGRES_USER: plc
       POSTGRES_DB: plc
       POSTGRES_PASSWORD_FILE: /run/secrets/plc_db_password
-    secrets: [plc_db_password]
-    volumes:
-      - plc-data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U plc"]
       interval: 5s
@@ -209,16 +176,10 @@ services:
   tap-data-owner:
     # ghcr.io/bluesky-social/indigo/tap:latest, multi-arch index digest read 2026-12-07.
     image: &tap-image ghcr.io/bluesky-social/indigo/tap@sha256:5e20bfe416d29fcd215ed8bf99f10b2ab825a6de4e5599846dd33967ade2abeb
-    entrypoint: ["chown", "-R", "65532:65532", "/data"]
     user: "0:0"
     read_only: true
-    cap_drop: [ALL]
-    cap_add: [CHOWN]
-    security_opt: ["no-new-privileges:true"]
     network_mode: none
     restart: "no"
-    volumes: &tap-data
-      - { type: volume, source: tap-data, target: /data, volume: { nocopy: true } }
     cpus: 0.25
     logging: *logging
 
@@ -231,7 +192,6 @@ services:
       TAP_COLLECTION_FILTERS: sh.unset.*
       # The relay is the one PDS, which has no listReposByCollection, so enumerate every repo it hosts.
       TAP_FULL_NETWORK: "true"
-    volumes: *tap-data
     networks: [index, pds, tap-egress]
     depends_on:
       tap-data-owner:
