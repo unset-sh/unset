@@ -5,7 +5,7 @@ import { hostAllowed, httpKitConfig, loopbackAlias } from "./config.ts";
 
 const ENV = {
   UNSET_ENV: "prod",
-  PUBLIC_ORIGIN: "https://unset.sh",
+  ORIGIN: "https://unset.sh",
   HTTP_ALLOWED_HOSTS: "unset.sh,.0x40.me",
   TRUSTED_PROXY_MODE: "header",
   TRUSTED_PROXY_HEADER: "x-forwarded-for",
@@ -32,7 +32,7 @@ describe("httpKitConfig", () => {
       { key: "REQUEST_DEADLINE_MS", reason: "invalid" },
     ]);
     expect(load(ENV)).toEqual({
-      PUBLIC_ORIGIN: "https://unset.sh",
+      ORIGIN: "https://unset.sh",
       HTTP_ALLOWED_HOSTS: ["unset.sh", ".0x40.me"],
       SHUTDOWN_GRACE_MS: 10000,
       REQUEST_DEADLINE_MS: 30000,
@@ -59,11 +59,11 @@ describe("httpKitConfig", () => {
   });
 
   test("plain_http_only_in_dev", () => {
-    const http = { ...ENV, PUBLIC_ORIGIN: "http://localhost:8080", HTTP_ALLOWED_HOSTS: "localhost" };
-    expect(problems(http)).toEqual([{ key: "PUBLIC_ORIGIN", reason: "invalid" }]);
+    const http = { ...ENV, ORIGIN: "http://localhost:8080", HTTP_ALLOWED_HOSTS: "localhost" };
+    expect(problems(http)).toEqual([{ key: "ORIGIN", reason: "invalid" }]);
     expect(problems({ ...http, UNSET_ENV: "dev" })).toEqual([]);
     // The fragment alone has no UNSET_ENV, so the rule fails closed.
-    expect(problems({ ...http, UNSET_ENV: "dev" }, load)).toEqual([{ key: "PUBLIC_ORIGIN", reason: "invalid" }]);
+    expect(problems({ ...http, UNSET_ENV: "dev" }, load)).toEqual([{ key: "ORIGIN", reason: "invalid" }]);
   });
 
   test("public_host_must_be_allowed", () => {

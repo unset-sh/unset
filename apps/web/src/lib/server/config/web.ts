@@ -89,13 +89,13 @@ const chatSecure = (config: Readonly<Record<string, unknown>>): boolean =>
 const chatConfig = {
   CHAT_ORIGIN: withRule(chatOrigin, (config) => config.CHAT_ORIGIN === undefined || chatSecure(config)),
 };
-const chatApart: Rule<{ CHAT_ORIGIN: Field<string | undefined>; PUBLIC_ORIGIN: Field<string> }> = {
+const chatApart: Rule<{ CHAT_ORIGIN: Field<string | undefined>; ORIGIN: Field<string> }> = {
   key: "CHAT_ORIGIN",
   reason: "same_origin",
   holds: (config) =>
     config.CHAT_ORIGIN === undefined ||
-    !URL.canParse(config.PUBLIC_ORIGIN) ||
-    new URL(config.CHAT_ORIGIN).origin !== new URL(config.PUBLIC_ORIGIN).origin,
+    !URL.canParse(config.ORIGIN) ||
+    new URL(config.CHAT_ORIGIN).origin !== new URL(config.ORIGIN).origin,
 };
 
 export const schema = defineEntrypointConfig(

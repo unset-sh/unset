@@ -11,8 +11,6 @@ import type { SharedBuckets } from "./http/limits/shared-limit.ts";
 export type RequestNote = {
   route?: string;
   reqId: string;
-  /** The page decision, retained when Kit filters its headers on a conditional response. */
-  searchVisible?: boolean;
   /** How long each named step took (timing.ts), for Server-Timing and the log line. */
   steps?: StepTime[];
   /** Backend reads this GET or HEAD request shares (shared-reads.ts); absent for any other method. */

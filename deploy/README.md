@@ -84,7 +84,7 @@ It reads through `gh api`, so `GH_TOKEN` must hold a token with `actions: read` 
 Web binds to `127.0.0.1` by default. For local server development, build web and use its direct loopback URL:
 
 ```sh
-UNSET_ENV=dev PUBLIC_ORIGIN=http://localhost:3000 HTTP_ALLOWED_HOSTS=localhost,127.0.0.1 LISTEN_PORT=3000 \
+UNSET_ENV=dev ORIGIN=http://localhost:3000 HTTP_ALLOWED_HOSTS=localhost,127.0.0.1 LISTEN_PORT=3000 \
 TRUSTED_PROXY_MODE=socket \
 bun apps/web/server.ts   # plus web's other settings (apps/web/docs/site/running.md)
 ```

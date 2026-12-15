@@ -3,7 +3,7 @@ import { jsonLd } from "../seo.ts";
 import { robots, sitemap } from "./crawlers.ts";
 import { HOME, homeSeo, publicPageSeo, siteSharing } from "./seo.ts";
 
-const off = { PUBLIC_ORIGIN: "https://unset.test", SEARCH_LISTING: "off" } as const;
+const off = { ORIGIN: "https://unset.test", SEARCH_LISTING: "off" } as const;
 const on = { ...off, SEARCH_LISTING: "on" } as const;
 
 describe("public page SEO", () => {
@@ -30,7 +30,7 @@ describe("public page SEO", () => {
       expect(() => publicPageSeo({ ...HOME, path }, on), path).toThrow();
     }
     for (const origin of ["javascript:alert(1)", "https://user:pass@unset.test", "https://unset.test/a"]) {
-      expect(() => homeSeo({ ...on, PUBLIC_ORIGIN: origin })).toThrow();
+      expect(() => homeSeo({ ...on, ORIGIN: origin })).toThrow();
     }
     expect(homeSeo(on).canonical).toBe("https://unset.test/");
   });

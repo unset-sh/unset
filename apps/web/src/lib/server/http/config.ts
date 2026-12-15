@@ -32,12 +32,10 @@ export function hostAllowed(host: string, entries: readonly string[]): boolean {
 
 export const httpKitConfig = {
   /** This process's public origin. Plain http only in dev (fail closed when UNSET_ENV is absent). */
-  PUBLIC_ORIGIN: withRule(origin({ protocols: ["https:", "http:"] }), (config) =>
-    secureOrDev(config.PUBLIC_ORIGIN, config),
-  ),
+  ORIGIN: withRule(origin({ protocols: ["https:", "http:"] }), (config) => secureOrDev(config.ORIGIN, config)),
   /** Hosts this process answers for; anything else is 421. The public origin's own host must be one of them. */
   HTTP_ALLOWED_HOSTS: withRule(list(str({ pattern: HOST_ENTRY })), (config) =>
-    hostAllowed(new URL(String(config.PUBLIC_ORIGIN)).hostname, config.HTTP_ALLOWED_HOSTS as readonly string[]),
+    hostAllowed(new URL(String(config.ORIGIN)).hostname, config.HTTP_ALLOWED_HOSTS as readonly string[]),
   ),
   SHUTDOWN_GRACE_MS: int({ min: 1000, max: 30000, default: 10000 }),
   /** At least 5 s, so a route's last step, such as logout's token drop, keeps its reserve. */
@@ -68,7 +66,7 @@ export type HttpKitConfig = Readonly<{
   UNSET_SERVICE: string;
   UNSET_COMMIT: string;
   LISTEN_PORT: number;
-  PUBLIC_ORIGIN: string;
+  ORIGIN: string;
   HTTP_ALLOWED_HOSTS: readonly string[];
   SHUTDOWN_GRACE_MS: number;
   REQUEST_DEADLINE_MS: number;

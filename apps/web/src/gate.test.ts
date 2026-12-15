@@ -72,7 +72,7 @@ async function startWeb() {
       UNSET_SERVICE: "web",
       UNSET_COMMIT: "c".repeat(40),
       LISTEN_PORT: String(listen),
-      PUBLIC_ORIGIN: ORIGIN,
+      ORIGIN: ORIGIN,
       HTTP_ALLOWED_HOSTS: HOST,
       TRUSTED_PROXY_MODE: "header",
       TRUSTED_PROXY_HEADER: "x-forwarded-for",
@@ -149,6 +149,21 @@ describe("hosts and headers", () => {
       expect(answer.headers["content-security-policy"]).toContain("frame-ancestors 'none'");
       expect(answer.headers["x-sveltekit-page"]).toBeUndefined();
     }
+  });
+
+  test("a_page_answered_304_keeps_every_header_of_its_200", async () => {
+    const page = await call("/signed-out");
+    expect(page.status).toBe(200);
+    const etag = page.headers.etag;
+    if (typeof etag !== "string") throw new Error("/signed-out has no ETag for a conditional GET");
+    const unchanged = await call("/signed-out", { headers: { "if-none-match": etag } });
+    expect(unchanged.status).toBe(304);
+    expect(unchanged.body).toBe("");
+    for (const name of ["content-security-policy", "x-robots-tag", "cache-control", "etag", ...Object.keys(SECURITY)]) {
+      expect(unchanged.headers[name], name).toBe(page.headers[name]);
+    }
+    expect(unchanged.headers["content-type"]).toBeUndefined();
+    expect(unchanged.headers["x-sveltekit-page"]).toBeUndefined();
   });
 });
 

@@ -29,7 +29,7 @@ no setting is read, so the build needs no runtime values and never sees a secret
 | `UNSET_COMMIT`          | yes              | The full commit the image was built from. All zeros is allowed only in `dev`.                                                                                                                                                                                                             |
 | `LISTEN_HOST`           | no               | Literal IPv4 or IPv6 address to bind. Default `127.0.0.1`; the container image explicitly sets `0.0.0.0`. Hostnames, ports and IPv6 zone identifiers are refused.                                                                                                                         |
 | `LISTEN_PORT`           | yes              | The port to listen on, 1024 to 65535.                                                                                                                                                                                                                                                     |
-| `PUBLIC_ORIGIN`         | yes              | The site's public origin, such as `https://unset.sh`.                                                                                                                                                                                                                                     |
+| `ORIGIN`                | yes              | The site's public origin, such as `https://unset.sh`. adapter-node reads it too, for the request URL and SvelteKit's Origin check.                                                                                                                                                        |
 | `HTTP_ALLOWED_HOSTS`    | yes              | Comma-separated hosts the server answers for. It must include the public origin's host. A leading dot (`.example.sh`) allows exactly one label below it.                                                                                                                                  |
 | `TRUSTED_PROXY_MODE`    | yes              | `header` only when the network admits forwarded claims exclusively from the trusted edge; `socket` ignores all forwarded address headers.                                                                                                                                                 |
 | `TRUSTED_PROXY_HEADER`  | in `header` mode | The one header the edge sets, such as `x-forwarded-for`.                                                                                                                                                                                                                                  |
@@ -60,7 +60,7 @@ certificate settings are set or none is: a partial set refuses to start.
 
 ## OAuth discovery on HTTPS
 
-For an HTTPS deployment, API's `WEB_ORIGIN` must match web's `PUBLIC_ORIGIN`, without a nondefault port. Alex mounts
+For an HTTPS deployment, API's `WEB_ORIGIN` must match web's `ORIGIN`, without a nondefault port. Alex mounts
 a private ES256 JSON Web Key Set into API and sets `ATPROTO_OAUTH_KEYSET_FILE` to its path. Every key must have a
 unique `kid`, and at least one key must currently permit signing. API validates the keyset before listening; a
 missing, invalid or unusable keyset stops startup. Web never receives the private file. Development and tests may
@@ -87,8 +87,9 @@ reviewed on 2026-11-25 against adapter-bun 1.0.1 and its guide (SvelteKit docs "
 `@sveltejs/adapter-bun@1.0.1`), not a leftover.
 
 adapter-node documents a custom server: its build exports a `handler` that `server.ts` wraps, so the host check, the
-security headers, the 304 header fix, the log line, the request context and the drain happen around every response,
-static files and SvelteKit's own refusals included. adapter-bun has no such entry point. Its generated server owns
+security headers every response carries, the log line, the request context and the drain happen around every response,
+static files and SvelteKit's own refusals included. Headers that depend on the route (CSP, indexing, caching) are set
+in the `handle` hook, which also answers a page's conditional GET itself so its 304 keeps every header of the 200. adapter-bun has no such entry point. Its generated server owns
 `Bun.serve`'s `fetch` and `routes`, and immutable files are answered by Bun's static routes before any code runs, so
 those responses would carry no CSP, `nosniff` or host check, and `src/gate.test.ts` would fail. Its drain also stops
 the listener before it tells the app, so `/health` could not report 503 while draining, and its settings (`PORT`,
@@ -229,12 +230,12 @@ member's click so the popup is allowed) and `blocked` (the shell reloads its dat
 the shell: on `sign_in` it only points the frame at web's `GET /chat/sign-in`.
 
 The frame is allowed scripts and same-origin, which is safe only because unset.cc is another origin: web refuses to
-start when `CHAT_ORIGIN` names its own `PUBLIC_ORIGIN`.
+start when `CHAT_ORIGIN` names its own `ORIGIN`.
 
 ## Search and sharing
 
 The welcome page's title, description, canonical URL, sharing tags and WebSite structured data are present in its
-initial HTML. The canonical origin comes from `PUBLIC_ORIGIN`, never a request header or query parameter.
+initial HTML. The canonical origin comes from `ORIGIN`, never a request header or query parameter.
 `/sharing/unset.png` is the standard 1200 × 630 Unset card when there is no specialised image.
 
 Keep `SEARCH_LISTING=off` for local development and staging. `/robots.txt` disallows crawling and `/sitemap.xml`

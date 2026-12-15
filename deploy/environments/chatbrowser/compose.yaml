@@ -187,7 +187,7 @@ services:
       UNSET_SERVICE: web
       LISTEN_HOST: 0.0.0.0
       LISTEN_PORT: "3000"
-      PUBLIC_ORIGIN: https://local.unset.sh
+      ORIGIN: https://local.unset.sh
       HTTP_ALLOWED_HOSTS: local.unset.sh
       TRUSTED_PROXY_MODE: socket
       BACKEND_URL: https://api:8080
