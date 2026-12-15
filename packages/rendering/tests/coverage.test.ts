@@ -67,7 +67,7 @@ function pixels(value: string, fontFamily: string): Promise<Buffer> {
 /** What Takumi draws for a character no font holds: the first font's empty box. It prints a warning as it does. */
 async function emptyBox(fontFamily: string): Promise<Buffer> {
   const output = globalThis.console;
-  const warn = output.warn;
+  const warn = output.warn.bind(output);
   output.warn = () => {
     // The warning names the character; it is expected here and says nothing new.
   };

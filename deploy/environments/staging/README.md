@@ -168,9 +168,7 @@ Chat and PDS additionally require these files in the same restricted directory:
 | `service-signing-key`                                                               | unset's own `#atproto` key (`did:web:staging.unset.sh`): secp256k1 scalar, 64 hex characters; API only |
 | `space-notify-key`                                                                  | At least 32 random bytes as text: the API and graph worker derive members' inbox notification tokens   |
 
-After rotating or removing the plugin worker's key, delete its open sessions in the queue Valkey, or they keep
-working for up to 10 minutes: `valkey-cli --user api --scan --pattern 'plugin-worker-token:*' | xargs -r valkey-cli --user api del`
-inside `valkey-queue`, authenticated with `valkey-queue-api-password`.
+How to rotate each of these is in "Rotate keys and certificates" below.
 
 The public ticket and door key values also populate `CHAT_TICKET_PUBLIC_KEY` and `CHAT_DOOR_PUBLIC_KEY`
 in Coolify. These are public settings, never private keys. The Synapse database file has this shape, with
@@ -227,24 +225,6 @@ Traefik's Let's Encrypt certificate does not replace these mTLS and internal-ser
 `NODE_EXTRA_CA_CERTS` adds the OpenFGA CA to API's process-wide default trust; keep that CA dedicated and
 verify both its expected certificate and rejection of an unrelated one. The explicit web/API mTLS CA
 configuration retains its separate trust roots.
-
-The OAuth file is a private JWKS object with a `keys` array. Keep it mounted only in API. With the pinned SDK,
-new authorization flows select the first active ES256 key in array order. Optional `nbf` and `exp` use Unix
-seconds; a key must be active and unrevoked. Existing OAuth state/sessions remember their selected `kid`, so
-retain the old private key and its advertised public key while those sessions need it. To rotate, Alex places
-a new unique-`kid` key before retained keys and restarts API. Publish the new public key before relying on it
-for assertions; a future `nbf` can stage this transition. Verify discovery and a new sign-in before retiring
-anything. There is no assumed fixed safe overlap period, and deleting or expiring an old key can invalidate
-existing upstream sessions. Startup refuses malformed keys, duplicate IDs and a keyset with no active signer.
-
-Better Auth's secret (API only) can be versioned: `BETTER_AUTH_SECRETS_FILE` holds `<version>:<secret>` entries,
-comma-separated, the current first (1 to 4, each at least 32 bytes; `docs/env/api.md`). The current version signs
-session tokens and encrypts authenticator secrets, backup codes and the agent signing keys; every listed version
-still decrypts, and `better-auth-secret` opens what was encrypted before versioning. To move to it without signing
-anyone out, Alex places `better-auth-secrets` as `1:` followed by the value of `better-auth-secret`, mounts it beside
-the old file and sets `BETTER_AUTH_SECRETS_FILE`. To rotate, he puts a new version first and keeps the old ones;
-every member is then signed out, since Better Auth 1.7.25 checks session signatures against the current version only.
-Drop a version only once nothing encrypted under it remains.
 
 Create `openfga-config.yaml` privately, following this structure. Replace the placeholders locally; the
 URI password is URL-encoded and matches `openfga-db-password`, while `keys` contains `openfga-key`:
@@ -338,7 +318,11 @@ A deployment reuses existing storage and runs the required one-shot migrations/m
 
 The GitHub `Deploy to Staging` workflow does this: it picks the newest staging commit whose ci and all five
 staging image builds passed, verifies each image's attestation for that commit, writes the commit and the five
-digests into Coolify and deploys. The plugin runner and group host stay pinned in `compose.yaml`. Native Coolify
+digests into Coolify and deploys. Before it changes anything, the job summary records a rollback line: the commit and
+image digests Coolify held until then, as the `ref` and five digest inputs of `Deploy to Staging` that put them back. If
+the previous deploy failed, those may not be what was running. After Coolify finishes, it waits up to three minutes for
+`/health` to answer `ok`, for the web build just deployed, and for `oauth-client-metadata.json` to name itself as
+`client_id` (web reaching the API), and fails if any does not. The plugin runner and group host stay pinned in `compose.yaml`. Native Coolify
 does not require a GitHub deployment API token. This setup targets Coolify 4.7.10; successful configuration
 validation still needs the checks in [Verify and recover](#verify-and-recover).
 
@@ -396,6 +380,32 @@ Complete these prerequisites:
   directory. New chat/PDS named volumes are separate from the existing application database and VM315.
 - **Edge:** retain the old chat/PDS routes until the new services pass readiness and trusted-TLS checks.
   Switch the two resources deliberately; do not move or delete the old storage during cutover.
+
+## Invite codes
+
+The staging PDS keeps `PDS_INVITE_REQUIRED: "true"`, so every sign-up needs a code. Traefik never routes
+`createInviteCode` (see [traefik/pds.yaml](traefik/pds.yaml)), so issue one from inside the `pds` container on the
+staging VM, with `dc` from [Before first boot](#before-first-boot). The admin password is read there from the
+container's own secret file, so it never reaches the host's screen, shell history or process list:
+
+```sh
+dc exec -T pds node -e '
+const password = require("fs").readFileSync("/run/secrets/pds_admin_password", "utf8").replace(/\n+$/, "");
+fetch("http://127.0.0.1:2583/xrpc/com.atproto.server.createInviteCode", {
+  method: "POST",
+  headers: {
+    "content-type": "application/json",
+    authorization: "Basic " + Buffer.from("admin:" + password).toString("base64"),
+  },
+  body: JSON.stringify({ useCount: 1 }),
+}).then(async (response) => {
+  console.log(await response.text());
+  process.exitCode = response.ok ? 0 : 1;
+});
+'
+```
+
+The answer is `{"code":"..."}`; give that code to one tester. Raise `useCount` for a code several testers share.
 
 ## Moderation (Ozone)
 
@@ -503,6 +513,125 @@ These instructions and configuration require live verification on the target VM.
 DNS changes, credentials, registry publication and an end-to-end OAuth login were not performed while
 preparing the environment.
 
+## Rotate keys and certificates
+
+Every key and certificate below lives in the staging secrets directory (the file names are in "Prepare secret files
+and certificates") unless the entry says otherwise. Rotation is the same three steps each time: add the next one
+beside the current one, switch to it (and rewrap or wait), then retire the old one only once nothing still needs it.
+Never print a key while doing this; name files by path. Every secret is rotated again at the first production deploy.
+
+Two rules hold for every step below. A replacement file keeps the old file's owner and mode
+(`chown --reference=<old> <new> && chmod --reference=<old> <new>` before moving it into place), since file-backed
+secrets keep host permissions and each service reads as its own UID. And "recreate" means a Coolify redeploy of that
+service (or `docker compose up -d --force-recreate <service>`): a plain restart keeps the old environment values and the
+file the container was created with.
+
+### Seal keyrings
+
+`seal-keyring.json` (API) and `door-seal-keyring.json` (chat door) each hold one to four keys and name the `active`
+one ([keyring parser](../../../packages/seal/src/keyring.ts)). The two keyrings never share a key.
+
+1. Add: write 32 random bytes to a private file, `(umask 077; openssl rand -base64 32 > next-seal-key)`, and put
+   them under a new kid beside the existing keys as the `active` one without printing them:
+   `(umask 077; jq --arg kid <new-kid> --rawfile key next-seal-key '.keys[$kid] = ($key | rtrimstr("\n")) | .active = $kid' seal-keyring.json > seal-keyring.next.json)`,
+   then move the new file over the old one and delete `next-seal-key`. Recreate every service that reads the keyring:
+   the API and the graph worker for `seal-keyring.json`, the chat door for `door-seal-keyring.json`. New values seal
+   under the new kid, and every listed kid still opens. Rewrap only once all of them run with the new keyring, or one
+   still on the old keyring cannot open what the others seal and keeps sealing under the old kid.
+2. Rewrap: `docker exec <api> bun src/adapters/postgres/rewrap-cli.ts` and `docker exec <chat-door> bun src/rewrap.ts`
+   (the `seal:rewrap` scripts' entry points; package scripts fail with `MissingShell` in the distroless images). Each run
+   re-wraps every sealed value's data key under the active kid without decrypting the data, logs
+   `seal.rewrap_moved`, `seal.rewrap_failed` and `seal.rewrap_left` per column and kid, and exits 0 only when nothing
+   is left under another kid. A run can be interrupted and run again.
+3. Retire: remove the old kid only after a run reports zero left. Removing it earlier makes those values unreadable.
+
+What a run does not prove: it does not check the data's AEAD tag, so a value is shown readable only when the
+service later unseals it. Form columns (the API's evidence packages) are skipped: those are sealed to Alex's offline
+box key (`sealTo`), not to the keyring, so no keyring rotation touches them and a run cannot report on them.
+
+### Chat envelope signing keys
+
+Each role signs with one Ed25519 key and its readers accept up to two, so a key can change without a gap. A key's
+kid is `<role>.<first 8 hex of SHA-256 of the raw public key>`, computed from the key itself
+([chat-envelope keys](../../../packages/chat-envelope/src/keys.ts)). Envelopes and tickets live 60 seconds.
+
+| Role (private key file)                       | Signer        | Readers and where they read the public key                                  |
+| --------------------------------------------- | ------------- | --------------------------------------------------------------------------- |
+| `api` (`chat-ticket-signing-key`)             | API           | Chat door `CHAT_TICKET_PUBLIC_KEY`; Synapse config `chat_ticket_public_key` |
+| `erase` (`chat-erase-signing-key`)            | API           | Synapse config `chat_erase_public_key`                                      |
+| `door` (`chat-door-signing-key`)              | Chat door     | API `CHAT_DOOR_PUBLIC_KEY`; Synapse config `chat_door_public_key`           |
+| `plugin-worker` (`plugin-worker-signing-key`) | Plugin worker | API `PLUGIN_WORKER_PUBLIC_KEY`                                              |
+
+1. Add: write the next private key straight to a private file,
+   `(umask 077; openssl genpkey -algorithm ed25519 -out next-signing-key)`, and its raw public key as unpadded
+   base64url to another,
+   `openssl pkey -in next-signing-key -pubout -outform DER | tail -c 32 | basenc --base64url | tr -d '=\n' > next-public-key`.
+   Set each reader to `current,next` (the Coolify variable, or the Synapse config file's content) and recreate the
+   readers.
+2. Switch: replace the signer's private key file with the next key and recreate the signer.
+3. Retire: after at least 60 seconds, set each reader back to one key (`next`) and recreate the readers.
+
+The API holds both the `api` and the `erase` keys, and account and media deletion run in the API. That is accepted
+for staging; moving the erase key out of the API is a separate piece of work.
+
+After rotating or removing the plugin worker's key, delete its open sessions in the queue Valkey, or they keep
+working for up to 10 minutes: `valkey-cli --user api --scan --pattern 'plugin-worker-token:*' | xargs -r valkey-cli --user api del`
+inside `valkey-queue`, authenticated with `valkey-queue-api-password`.
+
+### Agent token signing key (JWKS)
+
+Better Auth's jwt plugin keeps its signing keys in `auth.jwks`, encrypted under the Better Auth secret. A key signs
+for 90 days; the next token after that mints a new one, and the old key stays in the served JWKS for 30 more days
+(`JWKS_ROTATION_S`, `JWKS_GRACE_S` in [better-auth.ts](../../../apps/api/src/adapters/auth/better-auth.ts)). Nothing
+needs doing by hand, with one exception: keys made before rotation was configured have no `expiresAt` and never
+rotate. Start their rotation once with `UPDATE auth.jwks SET "expiresAt" = now() WHERE "expiresAt" IS NULL;` as the
+migrator. Two API replicas can each mint a key at the same moment; both are published, so tokens from either verify.
+A token held past the grace period stops working and the agent authorizes again.
+
+### Better Auth secret
+
+Better Auth's secret (API only) can be versioned: `BETTER_AUTH_SECRETS_FILE` holds `<version>:<secret>` entries,
+comma-separated, the current first (1 to 4, each at least 32 bytes; `docs/env/api.md`). The current version signs
+session tokens and encrypts authenticator secrets, backup codes and the agent signing keys; every listed version
+still decrypts, and `better-auth-secret` opens what was encrypted before versioning. To move to it without signing
+anyone out, Alex places `better-auth-secrets` as `1:` followed by the value of `better-auth-secret`, mounts it beside
+the old file and sets `BETTER_AUTH_SECRETS_FILE`. To rotate, he puts a new version first and keeps the old ones;
+every member is then signed out, since Better Auth 1.7.25 checks session signatures against the current version only.
+Drop a version only once nothing encrypted under it remains.
+
+### atproto OAuth keyset
+
+The OAuth file is a private JWKS object with a `keys` array. Keep it mounted only in API. With the pinned SDK,
+new authorization flows select the first active ES256 key in array order. Optional `nbf` and `exp` use Unix
+seconds; a key must be active and unrevoked. Existing OAuth state/sessions remember their selected `kid`, so
+retain the old private key and its advertised public key while those sessions need it. To rotate, Alex places
+a new unique-`kid` key before retained keys and restarts API. Publish the new public key before relying on it
+for assertions; a future `nbf` can stage this transition. Verify discovery and a new sign-in before retiring
+anything. There is no assumed fixed safe overlap period, and deleting or expiring an old key can invalidate
+existing upstream sessions. Startup refuses malformed keys, duplicate IDs and a keyset with no active signer.
+
+### Certificates
+
+| Certificate                                | Presented by                                     | Trusted through                  |
+| ------------------------------------------ | ------------------------------------------------ | -------------------------------- |
+| `api.crt`                                  | API, as server and as client to the image worker | `server-ca.crt`                  |
+| `web.crt`, `door.crt`, `plugin-worker.crt` | Web, chat door, plugin worker as API clients     | `client-ca.crt`                  |
+| `image-worker.crt`                         | Image worker                                     | `image-worker-ca.crt` (API only) |
+| `openfga.crt`                              | OpenFGA                                          | `openfga-ca.crt`                 |
+
+The API, chat door, plugin worker and image worker show `certDaysLeft` in their loopback `/health` answer, and they
+and web log `tls.cert_expiring` daily from 21 days before expiry (see "Health, metrics and alerts"). A process reads
+its certificate at start only, so a renewed certificate takes effect when the service is recreated.
+
+1. Add: issue the next leaf from the same CA with the same SAN and key usage as the table in "Prepare secret files
+   and certificates".
+2. Switch: replace the `.crt` and `.key` files together and recreate that service. Check `certDaysLeft` went up.
+3. Retire: nothing to remove for a leaf under the same CA.
+
+A new CA is a longer change: first add the new CA to every trust file beside the old one, recreate every service that
+trusts it, then move leaves to the new CA one by one, and remove the old CA last. Whether Bun 1.4.5 accepts two CA
+certificates in one file is unverified here; check a handshake from each client before retiring the old CA.
+
 ## Group host
 
 Communities run on Atmosphere Groups' group host (`group-host` and `group-host-console`, one image pinned by digest),
@@ -516,8 +645,8 @@ covers it. Community handles need:
   ([traefik/groups.yaml](traefik/groups.yaml)).
 - Pangolin's hand-written SNI passthrough (`dynamic_config.yml`, router `unset-staging-pds-handles`) also matching
   `*.c.staging.unset.name`, sent to Traefik `:8444`. Pangolin's UI cannot express SNI passthrough.
-- `GROUP_HOST_FOUNDER_ISSUERS` in Coolify: unset's DID, once unset signs founders' admissions. Until then no one can found
-  a group (`INVITE_REQUIRED`).
+- `FOUNDER_ISSUERS` (in compose.yaml): unset's DID, `did:web:staging.unset.sh`, which signs founders' admissions with
+  the API's `SERVICE_SIGNING_KEY_FILE`. Only a member founding through unset gets an admission the host accepts.
 - `HOST_ADMINS` (in compose.yaml): unset's DID, so after each founding unset ends the founder status the admission gave
   (`removeFounder`); a member founds only through unset. Without it the host refuses that call and the API logs
   `community.founder_kept`.

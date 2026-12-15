@@ -274,6 +274,7 @@ export function testDeps(
     members: { has: unused("members.has"), known: async () => true },
     // No audience space admits a viewer unless a test says so.
     audiencePages: { read: async () => ({ ok: false, reason: "forbidden" }) },
+    pageChanges: { enqueue: unused("pageChanges.enqueue") },
     // Pages are not for an audience unless a test says so: nothing to publish.
     audiences: {
       publish: async () => true,

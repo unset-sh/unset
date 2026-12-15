@@ -561,12 +561,17 @@
               <Icon name="apps" size={24} class="mt-0.5 shrink-0 text-muted-foreground" />
               <div class="flex flex-col gap-1">
                 <span class="font-medium">{name}</span>
-                <span class="text-sm text-muted-foreground">
-                  Connected <time datetime={agent.connectedAt}>{moment(agent.connectedAt)}</time>
-                  {#if agent.lastUsedAt}
-                    · Last used <time datetime={agent.lastUsedAt}>{moment(agent.lastUsedAt)}</time>
-                  {/if}
-                </span>
+                {#if agent.connectedAt || agent.lastUsedAt}
+                  <span class="text-sm text-muted-foreground">
+                    {#if agent.connectedAt}
+                      Connected <time datetime={agent.connectedAt}>{moment(agent.connectedAt)}</time>
+                    {/if}
+                    {#if agent.connectedAt && agent.lastUsedAt}·{/if}
+                    {#if agent.lastUsedAt}
+                      Last used <time datetime={agent.lastUsedAt}>{moment(agent.lastUsedAt)}</time>
+                    {/if}
+                  </span>
+                {/if}
                 <span class="text-sm text-muted-foreground">{allowed(agent.scopes)}</span>
               </div>
             </div>

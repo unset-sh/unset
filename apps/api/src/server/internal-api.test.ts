@@ -1919,6 +1919,29 @@ describe("who sees the caller's profile", () => {
     ]);
   });
 
+  test("a level that left a card where it was answers how many and queues the page for the graph worker", async () => {
+    const queued: Did[] = [];
+    const settled = (unread: boolean) =>
+      internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: allowed,
+          // An unreadable page moves nothing and counts one card left (card-visibility.ts rehomeCards).
+          cards: {
+            loadPage: async () => (unread ? { ok: false, failure: "pds_unreachable" } : { ok: true, value: null }),
+          },
+          pages: { set: async (_did, visibility) => ({ ok: true, visibility }) },
+          pageChanges: { enqueue: async (did) => void queued.push(did) },
+        }),
+      );
+    const left = await patch(settled(true), { visibility: "owner-only" });
+    expect(await left.json()).toEqual({ visibility: "owner-only", unmoved: 1 });
+    expect(queued).toEqual([ME]);
+    const moved = await patch(settled(false), { visibility: "owner-only" });
+    expect(await moved.json()).toEqual({ visibility: "owner-only" });
+    expect(queued).toEqual([ME]);
+  });
+
   test("a level the lexicon does not know, or none, never reaches the operation", async () => {
     const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed }));
     for (const body of [{}, { visibility: "acquaintances" }, { visibility: null }]) {
