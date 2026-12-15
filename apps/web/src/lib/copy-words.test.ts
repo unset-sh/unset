@@ -14,7 +14,7 @@ const SKIPPED = new Set(["brandName", "brandSuffix", "id", "href", "route", "ico
 function texts(value: unknown, key = ""): string[] {
   if (SKIPPED.has(key)) return [];
   if (typeof value === "string") return [value];
-  if (typeof value === "function") return texts(value("x"), key);
+  if (typeof value === "function") return texts((value as (word: string) => unknown)("x"), key);
   if (typeof value !== "object" || value === null) return [];
   return Object.entries(value).flatMap(([name, inner]) => texts(inner, name));
 }

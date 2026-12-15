@@ -150,6 +150,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "devices.unavailable": "Your devices could not be read or signed out right now. Try again.",
   "plugins.not_found": "That plugin is not installed, or is no longer offered.",
   "plugins.not_requested": "That plugin did not ask for that permission.",
+  "plugins.author_changed": "That plugin now comes from another author. Check what it may do, then add it again.",
   "plugins.forbidden": "You can't change plugins from this session.",
   "plugins.unavailable": "Plugins can't be reached right now. Try again.",
   "agents.expired": "This request has expired or was already answered. Start connecting again from the app.",

@@ -27,7 +27,7 @@ function over(status: number, body?: unknown) {
   const seen: Seen[] = [];
   const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
     seen.push({
-      url: String(input),
+      url: input instanceof Request ? input.url : input.toString(),
       method: init?.method ?? "GET",
       headers: new Headers(init?.headers),
       body: typeof init?.body === "string" ? JSON.parse(init.body) : init?.body,
@@ -231,9 +231,13 @@ describe("backend accounts", () => {
     for (const [status, code, expected] of [
       [403, "passkey_required", "security.passkey_required"],
       [403, "sign_in_again", "plugins.sign_in_again"],
+      [409, "author_changed", "plugins.author_changed"],
     ] as const) {
       const refused = over(status, problem(status, code)).accounts;
-      expect(await refused.installPlugin(TOKEN, "hello", [], deadline())).toEqual({ ok: false, code: expected });
+      expect(await refused.installPlugin(TOKEN, "hello", [], "did:web:unset.sh", deadline())).toEqual({
+        ok: false,
+        code: expected,
+      });
     }
   });
 
@@ -535,7 +539,7 @@ describe("backend accounts", () => {
     };
     const seen: string[] = [];
     const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      seen.push(String(input));
+      seen.push(input instanceof Request ? input.url : input.toString());
       expect(new Headers(init?.headers).has("authorization")).toBe(false);
       return new Response(file, { headers: { "content-type": "application/octet-stream" } });
     }) as typeof fetch;
@@ -747,7 +751,7 @@ describe("backend accounts", () => {
     const fetcher = Object.assign(
       async (_input: RequestInfo | URL, init?: RequestInit) => {
         received = init?.signal;
-        return Promise.reject(init?.signal?.reason);
+        return Promise.reject(init?.signal?.reason as unknown);
       },
       { preconnect: fetch.preconnect },
     );
@@ -765,14 +769,14 @@ describe("backend accounts", () => {
     const fetcher = Object.assign(
       async (input: RequestInfo | URL, init?: BunFetchRequestInit) => {
         seen.push({
-          url: String(input),
+          url: input instanceof Request ? input.url : input.toString(),
           method: init?.method ?? "GET",
           headers: new Headers(init?.headers),
           body: init?.body,
           signal: init?.signal,
           tls: init?.tls,
         });
-        return String(input).endsWith("/me/images")
+        return (input instanceof Request ? input.url : input.toString()).endsWith("/me/images")
           ? Response.json(draft, { status: 201 })
           : Response.json({ data: [], count: 0 });
       },
@@ -965,7 +969,7 @@ describe("backend accounts", () => {
     const accounts = createBackendAccounts({
       url: "http://backend.internal:3000",
       fetcher: (async (input, init) => {
-        expect(new URL(String(input)).searchParams.get("path")).toBe(path);
+        expect(new URL(input instanceof Request ? input.url : input).searchParams.get("path")).toBe(path);
         expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${TOKEN}`);
         return new Response(bytes, {
           headers: { "content-type": "application/octet-stream", "x-image-content-type": "image/png" },
