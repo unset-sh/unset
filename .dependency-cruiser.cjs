@@ -13,7 +13,7 @@ const PACKAGE_EDGES = [
   },
   { from: "authz", to: "plugin-contract", reason: "Plugin grants are OpenFGA relations; the contract names them." },
   { from: "plugin-sdk", to: "plugin-contract", reason: "The SDK hands a plugin the operations the contract lists." },
-  { from: "plugin-contract", to: "lex", reason: "Operations carry the sh.unset.* records they read and write." },
+  { from: "plugin-contract", to: "lexicons", reason: "Operations carry the sh.unset.* records they read and write." },
   { from: "ui", to: "brand", reason: "The shared components draw with brand's tokens and icons." },
   { from: "rendering", to: "brand", reason: "Images use brand's colours, fonts and mark." },
 ];
