@@ -2,7 +2,7 @@
 // listener on the one internal address Synapse may push to, and GET /health in plain HTTP on loopback for the image.
 import { randomBytes } from "node:crypto";
 import { createSealer } from "@unset-sh/seal";
-import { bootOrExit, connectionOf, onProcessEvents } from "@unset-sh/server-kit";
+import { bootOrExit, connectionOf, hstsHeader, onProcessEvents } from "@unset-sh/server-kit";
 import { SQL } from "bun";
 import { configSchema } from "./config.ts";
 import { createCountDoor, NOTIFY_PATH } from "./count.ts";
@@ -49,6 +49,7 @@ const door = createDoor({
   webOrigin: config.WEB_ORIGIN,
   serverName: config.CHAT_SERVER_NAME,
   notifyUrl: `http://${config.COUNT_HOST}:${config.COUNT_PORT}${NOTIFY_PATH}`,
+  hsts: hstsHeader(config),
   page: loadChatPage(config.CHAT_PAGE_DIR, config.UNSET_ENV === "prod", config.WEB_ORIGIN),
   apiKeys,
   ...store,

@@ -21,6 +21,7 @@ export {
   withRule,
 } from "./schema.ts";
 export { Secret } from "./secret.ts";
+export { type HstsConfig, hstsFields, hstsHeader } from "./hsts.ts";
 export {
   connectionOf,
   type Connection,

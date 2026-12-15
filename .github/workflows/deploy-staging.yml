@@ -166,3 +166,6 @@ jobs:
           PERSONAS: ${{ steps.pick.outputs.personas }}
           WEB_VERSION: ${{ steps.verify.outputs.web_version }}
         run: bash .github/scripts/staging-coolify-deploy.sh
+
+      - name: Check staging's HSTS and robots.txt at the edge
+        run: bash .github/scripts/staging-edge-check.sh

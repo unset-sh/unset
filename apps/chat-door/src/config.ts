@@ -2,6 +2,7 @@
 import { sealFields } from "@unset-sh/seal";
 import {
   defineEntrypointConfig,
+  hstsFields,
   int,
   optionalSecretFile,
   origin,
@@ -51,4 +52,5 @@ export const configSchema = defineEntrypointConfig("chat-door", {
   ...postgresFields({ user: "door" }),
   ...poolFields({ max: 10, default: 5 }),
   ...sealFields,
+  ...hstsFields,
 });
