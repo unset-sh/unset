@@ -31,9 +31,9 @@ test("T28: no test sets its own retry count", () => {
   expect(retried).toEqual([]);
 });
 
-test("T29: Playwright forbids test.only in CI and retries once there, keeping a trace", () => {
+test("T29: Playwright forbids test.only in CI and keeps the trace of a failure without retrying", () => {
   const config = read("apps/web/playwright.config.ts");
   expect(config).toContain("forbidOnly: process.env.CI !== undefined");
-  expect(config).toContain("retries: process.env.CI === undefined ? 0 : 1");
-  expect(config).toContain('trace: "on-first-retry"');
+  expect(config).not.toContain("retries:");
+  expect(config).toContain('trace: "retain-on-failure"');
 });

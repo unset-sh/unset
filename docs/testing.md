@@ -55,8 +55,9 @@ by Alex's decision. A failed run keeps the Playwright results and the stack's lo
 [apps/web/AGENTS.md](../apps/web/AGENTS.md).
 
 Playwright files end in `.e2e.ts` and Bun's end in `.test.ts`, so neither runner picks up the other's. In CI a stray
-`test.only` fails the run, and a failed test retries once to record a trace; a test that passes only on the retry is
-reported as flaky. `scripts/testing-rules.test.ts` checks these settings and that no Bun test retries.
+`test.only` fails the run. A failed test keeps its trace and is not retried: the chat and phone suites run in serial
+mode on accounts set up once, so a retry would replay the whole suite on used accounts (T29 allows one retry, not
+required). `scripts/testing-rules.test.ts` checks these settings and that no Bun test retries.
 
 ## Which tests need which service
 
