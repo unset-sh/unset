@@ -733,7 +733,7 @@ test("12. Settings › Security: Remove closes its dialog and removes only the p
     /Added \w{3} \d{1,2}, \d{4}, \d{1,2}:\d{2}\s[AP]M UTC/,
   );
   await chat
-    .getByRole("button", { name: /^Remove the chat passkey/ })
+    .getByRole("button", { name: /^Remove the Messages passkey/ })
     .first()
     .click();
   await dialog.getByRole("button", { name: "Remove" }).click();
