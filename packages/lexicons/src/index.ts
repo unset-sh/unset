@@ -1,13 +1,13 @@
 // The sh.unset.* lexicons as code: `sh.unset.actor.profile.$safeParse(...)`, `$build(...)` and the `Main` type, generated
-// by `lex build` into ./generated from the schemas in ../lexicons (README.md). This package is the
+// by `lex build` into ./gen from the schemas in ../lexicons (README.md). This package is the
 // only place that imports @atproto/lex-*, so replacing the generator touches this folder alone.
 import { cidForLex } from "@atproto/lex-cbor";
 import { type BlobRef, isCidForBytes, parseCidSafe } from "@atproto/lex-data";
 import { jsonToLex } from "@atproto/lex-json";
 
-import * as generated from "./generated/sh.ts";
+import * as generated from "./gen/sh.ts";
 
-export * as sh from "./generated/sh.ts";
+export * as sh from "./gen/sh.ts";
 
 /** A generated record lexicon, as `recordSchema` finds it by its collection NSID. */
 export type RecordLexicon = {

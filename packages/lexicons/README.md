@@ -22,9 +22,9 @@ type Profile = sh.unset.actor.profile.Main;
   them (the `@atproto/lex` per-package layout). The package, its generated code and the `sh.unset`
   documents are MIT (`LICENSE`; `lexicons/LICENSE` covers the documents where they are copied on their own), except
   the upstream `com.atproto` document below, which keeps its own licence.
-- `src/generated/`: types and validators written by `lex build` (<https://www.npmjs.com/package/@atproto/lex>), with the export
+- `src/gen/`: git-ignored types and validators written by `lex build` (<https://www.npmjs.com/package/@atproto/lex>), with the export
   lines of each namespace file sorted by `scripts/sort-exports.ts`. They import only `@atproto/lex-schema` at run time.
-- `types/`: declarations for `src/`, which other workspaces type-check against , written by `tsc -p tsconfig.types.json`. The generated
+- `types/`: git-ignored declarations for `src/`, which other workspaces type-check against, written by `tsc -p tsconfig.types.json`. The generated
   sources assume `exactOptionalPropertyTypes` is off, which every workspace here turns on; declarations carry the same
   types without the failing call.
 - `src/index.ts`: the one entry point, plus `fromJson` for records that arrive as JSON.
@@ -41,8 +41,7 @@ after running it (`lex install --ci` deletes them too).
 
 Decisions about the shape of these records are in the repository's [decision records](../../docs/decisions/README.md).
 
-Edit `lexicons/sh/unset/<name>.json` here, then run `bun run generate` and commit the schema and the generated code
-together. `bun run check` fails while the generated code is out of date.
+Edit `lexicons/sh/unset/<name>.json` here, then run `bun run generate`; the generated code is not committed, so commit the schema alone.
 
 Nothing is published to the network yet. `bun run publish-network --did <did>` prints the
 `com.atproto.lexicon.schema` records and the `_lexicon.<authority>` DNS TXT records (`did=<did>`) that publishing would

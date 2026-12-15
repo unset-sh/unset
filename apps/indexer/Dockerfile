@@ -32,6 +32,18 @@ COPY packages/server-kit/package.json packages/server-kit/
 COPY packages/ui/package.json packages/ui/
 RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/indexer
 
+# The lexicon code, generated from the schemas with the package's devDependencies (@atproto/lex, TypeScript) that the
+# production tree above leaves out. Only src/gen/ moves on.
+FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS lexicons
+WORKDIR /app
+COPY --from=deps /app /app
+RUN bun install --frozen-lockfile --ignore-scripts --filter @unset-sh/lexicons
+COPY packages/lexicons/lexicons.json packages/lexicons/tsconfig.types.json packages/lexicons/
+COPY packages/lexicons/lexicons packages/lexicons/lexicons
+COPY packages/lexicons/scripts/sort-exports.ts packages/lexicons/scripts/
+COPY packages/lexicons/src packages/lexicons/src
+RUN bun run --cwd packages/lexicons generate
+
 FROM oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a AS runtime
 LABEL org.opencontainers.image.source="https://github.com/unset-sh/unset"
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
@@ -39,8 +51,9 @@ ENV NODE_ENV=production
 COPY --from=deps /app /app
 # The config loader and log scrubber the entrypoint imports (@unset-sh/server-kit).
 COPY packages/server-kit/src /app/packages/server-kit/src
-# The generated lexicon code the records are read with (@unset-sh/lexicons, linked into node_modules by the install).
+# The lexicon code the records are read with, generated in the lexicons stage (@unset-sh/lexicons, linked into node_modules by the install).
 COPY packages/lexicons/src /app/packages/lexicons/src
+COPY --from=lexicons /app/packages/lexicons/src/gen /app/packages/lexicons/src/gen
 WORKDIR /app/apps/indexer
 # The sources; Dockerfile.dockerignore keeps the tests out.
 COPY apps/indexer/src src

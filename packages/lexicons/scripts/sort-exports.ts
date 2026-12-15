@@ -5,7 +5,7 @@ import { Glob } from "bun";
 import { join } from "node:path";
 
 const target = (line: string) => line.slice(line.indexOf("from"));
-const out = join(import.meta.dirname, "..", "src", "generated");
+const out = join(import.meta.dirname, "..", "src", "gen");
 for await (const name of new Glob("**/*.ts").scan(out)) {
   const path = join(out, name);
   const lines = (await Bun.file(path).text()).split("\n");

@@ -19,9 +19,11 @@
   "workspaces": {
     "api": {
       "services": ["openfga", "postgres", "valkey"],
-      "build": ["@unset-sh/brand", "@unset-sh/rendering"],
+      "build": ["@unset-sh/lexicons", "@unset-sh/brand", "@unset-sh/rendering"],
       "command": "bun run --filter @unset-sh/api check",
-      "set": { "REQUIRE_IPV6": "1" },
+      "set": {
+        "REQUIRE_IPV6": "1"
+      },
       "timeoutMinutes": 10,
       "coverageFloor": 90
     },
@@ -29,7 +31,8 @@
       "services": ["openfga"],
       "command": "bun run --filter @unset-sh/authz check && bun test --coverage --coverage-dir packages/authz/coverage packages/authz",
       "timeoutMinutes": 10,
-      "coverageFloor": 85
+      "coverageFloor": 85,
+      "build": ["@unset-sh/lexicons"]
     },
     "avatar": {
       "command": "bun run --filter @unset-sh/avatar check && bun test --coverage --coverage-dir packages/avatar/coverage packages/avatar",
@@ -84,7 +87,8 @@
       "services": ["postgres"],
       "command": "bun run --filter @unset-sh/indexer check",
       "timeoutMinutes": 10,
-      "coverageFloor": 80
+      "coverageFloor": 80,
+      "build": ["@unset-sh/lexicons"]
     },
     "lexicons": {
       "command": "bun run --filter @unset-sh/lexicons check && bun run --filter @unset-sh/lexicons pack:check && bun test --coverage --coverage-dir packages/lexicons/coverage packages/lexicons",
@@ -104,22 +108,26 @@
     "plugin-contract": {
       "command": "bun run --filter @unset-sh/plugin-contract check && bun run --filter @unset-sh/plugin-contract pack:check",
       "timeoutMinutes": 10,
-      "coverageFloor": 80
+      "coverageFloor": 80,
+      "build": ["@unset-sh/lexicons"]
     },
     "plugin-hello": {
       "command": "bun run --filter @unset-sh/plugin-hello check",
       "timeoutMinutes": 10,
-      "coverageFloor": 100
+      "coverageFloor": 100,
+      "build": ["@unset-sh/lexicons"]
     },
     "plugin-runner": {
       "command": "bun run --filter @unset-sh/plugin-runner check",
       "timeoutMinutes": 10,
-      "coverageFloor": 95
+      "coverageFloor": 95,
+      "build": ["@unset-sh/lexicons"]
     },
     "plugin-sdk": {
       "command": "bun run --filter @unset-sh/plugin-sdk check && bun run --filter @unset-sh/plugin-sdk pack:check",
       "timeoutMinutes": 10,
-      "coverageFloor": 75
+      "coverageFloor": 75,
+      "build": ["@unset-sh/lexicons"]
     },
     "rendering": {
       "build": ["@unset-sh/brand"],
@@ -144,9 +152,11 @@
     },
     "web": {
       "services": ["valkey"],
-      "build": ["@unset-sh/brand", "@unset-sh/ui"],
+      "build": ["@unset-sh/lexicons", "@unset-sh/brand", "@unset-sh/ui"],
       "command": "bun run --filter @unset-sh/web check && bun run --filter @unset-sh/web test && bun run --filter @unset-sh/web test:bun",
-      "set": { "REQUIRE_IPV6": "1" },
+      "set": {
+        "REQUIRE_IPV6": "1"
+      },
       "timeoutMinutes": 10,
       "coverageFloor": 45
     }

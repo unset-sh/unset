@@ -39,6 +39,10 @@
 !packages/seal/src/
 !packages/server-kit/src/
 !packages/lexicons/src/
+!packages/lexicons/lexicons/
+!packages/lexicons/lexicons.json
+!packages/lexicons/tsconfig.types.json
+!packages/lexicons/scripts/sort-exports.ts
 !packages/avatar/src/
 !packages/picture-metadata/src/
 !packages/plugin-contract/index.ts
@@ -71,6 +75,7 @@ packages/chat-envelope/src/**/*.test.ts
 packages/seal/src/**/*.test.ts
 packages/server-kit/src/**/*.test.ts
 packages/lexicons/src/**/*.test.ts
+packages/lexicons/src/gen/**
 packages/avatar/src/**/*.test.ts
 packages/picture-metadata/src/**/*.test.ts
 packages/rendering/src/**/*.test.ts

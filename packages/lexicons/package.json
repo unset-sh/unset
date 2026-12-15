@@ -13,10 +13,10 @@
     }
   },
   "scripts": {
-    "build": "rm -rf dist && tsc -p tsconfig.build.json && bun ../../scripts/stage-package.ts",
+    "build": "bun run generate && rm -rf dist && tsc -p tsconfig.build.json && bun ../../scripts/stage-package.ts",
     "pack:check": "bun run build && cd dist && bun pm pack --dry-run",
-    "check": "tsc -p . && bun run generate && git diff --exit-code -- src/generated types && test -z \"$(git ls-files --others --exclude-standard src/generated types)\"",
-    "generate": "lex build --lexicons lexicons --out src/generated --clear --pretty --lib @atproto/lex-schema --import-ext .ts --file-ext .ts --no-default-export && bun scripts/sort-exports.ts && rm -rf types && tsc -p tsconfig.types.json",
+    "check": "bun run generate && tsc -p .",
+    "generate": "lex build --lexicons lexicons --out src/gen --clear --pretty --lib @atproto/lex-schema --import-ext .ts --file-ext .ts --no-default-export && bun scripts/sort-exports.ts && rm -rf types && tsc -p tsconfig.types.json",
     "publish-network": "bun scripts/publish-network.ts"
   },
   "dependencies": {
