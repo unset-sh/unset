@@ -45,5 +45,5 @@ bun run check
 bun run site:build
 ```
 
-`check` verifies generated files, syntax examples and tests; `site:build` needs Hugo 0.168.0.
+`check` verifies `source.json` against a fresh build, builds `dist/` (git-ignored), and runs the syntax examples and tests; `site:build` needs Hugo 0.168.0.
 Inspect changed assets and gallery interactions. Report unavailable prerequisites and unperformed checks.

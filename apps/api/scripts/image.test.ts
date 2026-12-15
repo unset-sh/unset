@@ -42,15 +42,15 @@ describe("the build context", () => {
       "!bunfig.toml",
       `!${APP}/tsconfig.json`,
       `!${APP}/src/`,
-      "!apps/indexer/src/",
       "!packages/authz/src/",
       "!packages/authz/model/",
       "!packages/card-grid/src/",
       "!packages/db/src/",
+      "!packages/db/migrations/",
       "!packages/chat-envelope/src/",
       "!packages/seal/src/",
       "!packages/server-kit/src/",
-      "!packages/lex/src/",
+      "!packages/lexicons/src/",
       "!packages/avatar/src/",
       "!packages/picture-metadata/src/",
       "!packages/plugin-contract/index.ts",
@@ -62,8 +62,15 @@ describe("the build context", () => {
       "!packages/rendering/tsconfig.build.json",
       "!packages/rendering/scripts/clean.ts",
       "!packages/rendering/src/",
-      "!packages/brand/dist/",
+      "!packages/brand/src/",
+      "!packages/brand/scripts/build.mjs",
+      "!packages/brand/scripts/lib/",
+      "!packages/brand/provenance/assets.json",
+      "!packages/brand/provenance/selection.md",
+      "!packages/brand/docs/decisions/0001-contract-and-guide.md",
+      "!packages/brand/docs/decisions/0003-design-system-carry-back.md",
       "!packages/brand/fonts/",
+      "!packages/brand/icons/",
       "!packages/brand/logo/",
     ]);
   });
@@ -81,17 +88,10 @@ describe("the build context", () => {
   });
 
   test("holds the generated lexicon code the domains import, but not its tests", () => {
-    expect(dockerfile).toContain("COPY packages/lex/src /app/packages/lex/src");
-    expect(included("packages/lex/src/index.ts")).toBe(true);
-    expect(included("packages/lex/src/generated/sh/unset/profile.defs.ts")).toBe(true);
-    expect(included("packages/lex/src/index.test.ts")).toBe(false);
-  });
-
-  test("holds the indexer the staging indexer service runs, but not its tests", () => {
-    expect(dockerfile).toContain("COPY apps/indexer/src /app/apps/indexer/src");
-    expect(included("apps/indexer/src/main.ts")).toBe(true);
-    expect(included("apps/indexer/src/event.test.ts")).toBe(false);
-    expect(included("apps/indexer/src/store.integration.test.ts")).toBe(false);
+    expect(dockerfile).toContain("COPY packages/lexicons/src /app/packages/lexicons/src");
+    expect(included("packages/lexicons/src/index.ts")).toBe(true);
+    expect(included("packages/lexicons/src/generated/sh/unset/profile.defs.ts")).toBe(true);
+    expect(included("packages/lexicons/src/index.test.ts")).toBe(false);
   });
 
   test("holds packages/authz and its model, but not its tests", () => {
@@ -112,7 +112,7 @@ describe("the build context", () => {
     expect(included("packages/server-kit/src/load.test.ts")).toBe(false);
   });
 
-  test("holds the generated avatar: packages/avatar, rendering's build and the brand files it reads", () => {
+  test("holds the generated avatar: packages/avatar, rendering's and brand's builds and the brand files it reads", () => {
     expect(dockerfile).toContain("COPY packages/avatar/src /app/packages/avatar/src");
     expect(included("packages/avatar/src/ascii-framed.ts")).toBe(true);
     expect(included("packages/avatar/src/ascii-framed.test.ts")).toBe(false);
@@ -121,10 +121,11 @@ describe("the build context", () => {
     expect(dockerfile).toContain("COPY --from=rendering /app/packages/rendering/dist /app/packages/rendering/dist");
     expect(included("packages/rendering/src/index.ts")).toBe(true);
     expect(included("packages/rendering/src/contract/parse.test.ts")).toBe(false);
-    for (const folder of ["dist", "fonts", "logo"]) {
+    expect(dockerfile).toContain("COPY --from=rendering /app/packages/brand/dist /app/packages/brand/dist");
+    for (const folder of ["fonts", "logo"]) {
       expect(dockerfile).toContain(`COPY packages/brand/${folder} /app/packages/brand/${folder}`);
     }
-    expect(included("packages/brand/dist/resolved.json")).toBe(true);
+    expect(ignore).not.toContain("!packages/brand/dist/");
     expect(included("packages/brand/fonts/JetBrainsMono-Variable.woff2")).toBe(true);
     expect(included("packages/brand/logo/unset-mark-onyx.svg")).toBe(true);
   });

@@ -107,7 +107,6 @@ async function environment(dir: string) {
 }
 
 const ENVIRONMENTS = [
-  { dir: "deploy/environments/local/traefik", host: "chat.localhost" },
   { dir: "deploy/environments/chatbrowser/traefik", host: "local.unset.cc" },
   { dir: "deploy/environments/staging/traefik", host: "staging.unset.cc" },
 ] as const;

@@ -166,7 +166,7 @@ describe("applyRecordWrites", () => {
             applyWrites: async (params: { swapCommit?: string }) => {
               calls += 1;
               // The repo has moved past the head the save read.
-              if (params.swapCommit !== NEXT) throw { error: "InvalidSwap" };
+              if (params.swapCommit !== NEXT) throw Object.assign(new Error("InvalidSwap"), { error: "InvalidSwap" });
               return { data: {} };
             },
           },

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Pins the source commit and six image digests in the Coolify app, triggers its deploy and waits.
-# Inputs (env): COOLIFY_URL, COOLIFY_TOKEN, APP_UUID, SHA, API, WEB, CHAT_DOOR, SYNAPSE, IMAGE_WORKER, PERSONAS (digests as 64 hex, no prefix),
+# Pins the source commit and seven image digests in the Coolify app, triggers its deploy and waits.
+# Inputs (env): COOLIFY_URL, COOLIFY_TOKEN, APP_UUID, SHA, API, WEB, CHAT_DOOR, SYNAPSE, IMAGE_WORKER, INDEXER, PERSONAS (digests as 64 hex, no prefix),
 # WEB_VERSION (the web image's _app/version.json version).
 set -euo pipefail
 api_call() { # <method> <path> [json body] -> body in $out, status in $code
@@ -20,18 +20,18 @@ api_call GET "/applications/$APP_UUID"
 previous="$(jq -r '.git_commit_sha // empty | select(test("^[0-9a-f]{40}$"))' <<<"$out")"
 api_call GET "/applications/$APP_UUID/envs"
 [ "${code:0:1}" = 2 ] || fail "Coolify refused to read the env"
-digests="$(jq -r 'if type != "array" then "unreadable" else [.[] | select((.is_preview // false) | not) | select(.key | endswith("_IMAGE_DIGEST"))
-  | "\(.key | sub("_IMAGE_DIGEST$"; "") | ascii_downcase)_digest=sha256:\(.value | ltrimstr("sha256:"))"] | sort | join(" ") end' <<<"$out")"
+digests="$(jq -r 'if type != "array" then "unreadable" else [.[] | select((.is_preview // false) | not) | select(.key | strings | endswith("_IMAGE_DIGEST"))
+  | "\(.key | sub("_IMAGE_DIGEST$"; "") | ascii_downcase)_digest=\((.value | strings | select(test("^(sha256:)?[0-9a-f]{64}$")) | "sha256:" + ltrimstr("sha256:")) // "unknown")"] | sort | join(" ") end' <<<"$out")"
 echo "Rollback to what Coolify held before this deploy: run Deploy to Staging with \`ref=${previous:-unknown} ${digests:-}\`." >> "$GITHUB_STEP_SUMMARY"
 
 body="$(jq -n --arg c "$SHA" '{git_commit_sha:$c}')"
 api_call PATCH "/applications/$APP_UUID" "$body"
 [ "${code:0:1}" = 2 ] || fail "Coolify refused the source commit update"
 
-body="$(jq -n --arg c "$SHA" --arg a "$API" --arg w "$WEB" --arg d "$CHAT_DOOR" --arg s "$SYNAPSE" --arg i "$IMAGE_WORKER" --arg p "$PERSONAS" \
+body="$(jq -n --arg c "$SHA" --arg a "$API" --arg w "$WEB" --arg d "$CHAT_DOOR" --arg s "$SYNAPSE" --arg i "$IMAGE_WORKER" --arg x "$INDEXER" --arg p "$PERSONAS" \
   '{data: [{key:"UNSET_COMMIT",value:$c},{key:"API_IMAGE_DIGEST",value:$a},{key:"WEB_IMAGE_DIGEST",value:$w},
     {key:"CHAT_DOOR_IMAGE_DIGEST",value:$d},{key:"SYNAPSE_IMAGE_DIGEST",value:$s},
-    {key:"IMAGE_WORKER_IMAGE_DIGEST",value:$i},{key:"PERSONAS_IMAGE_DIGEST",value:$p}]}')"
+    {key:"IMAGE_WORKER_IMAGE_DIGEST",value:$i},{key:"INDEXER_IMAGE_DIGEST",value:$x},{key:"PERSONAS_IMAGE_DIGEST",value:$p}]}')"
 api_call PATCH "/applications/$APP_UUID/envs/bulk" "$body"
 [ "${code:0:1}" = 2 ] || fail "Coolify refused the env update"
 

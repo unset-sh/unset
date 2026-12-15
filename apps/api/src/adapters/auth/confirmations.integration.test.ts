@@ -1,0 +1,124 @@
+// Two requests at once cannot both spend one step-up confirmation, on one auth instance and on two with their own
+// database pools (two API replicas), against the migrated database.
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { Secret } from "@unset-sh/server-kit";
+import { makeSignature } from "better-auth/crypto";
+import type { Did } from "../../domains/identity/index.ts";
+import { createLogger } from "../../shared/log/index.ts";
+import type { Grant } from "../atproto/oauth/grant.ts";
+import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
+import { confirmedBy, stepUpKey } from "./better-auth.ts";
+import { takeConfirmation } from "./confirmations.ts";
+import { createAuth, createAuthDatabase } from "./index.ts";
+
+const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
+const WEB = "http://127.0.0.1:5173";
+const SECRET = "s".repeat(48);
+const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
+const ROUNDS = 10;
+
+let postgres: TestPostgres;
+let database: string;
+const closers: Array<() => Promise<void>> = [];
+let first: ReturnType<typeof createAuth>;
+let second: ReturnType<typeof createAuth>;
+let headers: Headers;
+let sessionId: string;
+let userId: string;
+const admin = (sql: string) => postgres.sql(database, sql);
+
+async function replica(): Promise<ReturnType<typeof createAuth>> {
+  const authDatabase = createAuthDatabase({
+    connection: await postgres.connectionAs(database, "backend_auth"),
+    max: 4,
+    connectTimeoutS: 5,
+    log,
+  });
+  closers.push(authDatabase.close);
+  return createAuth({
+    database: authDatabase,
+    secret: new Secret(SECRET),
+    webOrigin: WEB,
+    grant: {} as Grant,
+    facts: { recordProfileOwner: async () => undefined, recordAccountOwner: async () => undefined },
+    erase: async () => undefined,
+    returned: async () => undefined,
+    clientMetadataFetch: async () => new Response(null, { status: 404 }),
+    log,
+  });
+}
+
+async function member(did: Did, name: string): Promise<Headers> {
+  const email = createHash("sha256").update(did).digest("hex");
+  await admin(
+    `INSERT INTO auth."user" (name, email, "emailVerified", "securityEmailVerifiedAt")
+     VALUES ('${name}', '${email}@did.invalid', false, now())`,
+  );
+  await admin(`INSERT INTO auth.account ("accountId", "providerId", "userId", "updatedAt")
+    SELECT '${did}', 'atproto', id, now() FROM auth."user" WHERE name = '${name}'`);
+  await admin(
+    `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now())`,
+  );
+  const token = `token-${name}`;
+  await admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
+    SELECT now() + interval '1 day', '${token}', now(), id, '${did}' FROM auth."user" WHERE name = '${name}'`);
+  const row = (await admin(`SELECT id, "userId" FROM auth."session" WHERE token = '${token}'`)).split("|");
+  sessionId = row[0] ?? "";
+  userId = row[1] ?? "";
+  return new Headers({ authorization: `Bearer ${token}.${await makeSignature(token, SECRET)}` });
+}
+
+async function confirm(method: "passkey" | "code"): Promise<void> {
+  await admin(`DELETE FROM auth.verification WHERE identifier = '${stepUpKey(sessionId)}'`);
+  await admin(`INSERT INTO auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
+    VALUES (gen_random_uuid(), '${stepUpKey(sessionId)}', '${confirmedBy(userId, method)}', now() + interval '5 minutes', now(), now())`);
+}
+
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+  first = await replica();
+  second = await replica();
+  headers = await member(DID, "a");
+});
+
+afterAll(async () => {
+  await Promise.all(closers.map((close) => close()));
+  await postgres?.stop();
+});
+
+async function race(
+  left: ReturnType<typeof createAuth>,
+  right: ReturnType<typeof createAuth>,
+  method: "passkey" | "code",
+) {
+  for (let round = 0; round < ROUNDS; round++) {
+    await confirm(method);
+    const results = await Promise.all([takeConfirmation(left, headers), takeConfirmation(right, headers)]);
+    expect(results.filter((result) => result === null)).toHaveLength(1);
+    expect(results.filter((result) => result === "passkey_required")).toHaveLength(1);
+  }
+}
+
+test("two simultaneous requests on one auth instance spend a passkey confirmation once", async () => {
+  await race(first, first, "passkey");
+});
+
+test("two simultaneous requests on one auth instance spend a code confirmation once", async () => {
+  await race(first, first, "code");
+});
+
+test("two simultaneous requests on two replicas spend a passkey confirmation once", async () => {
+  await race(first, second, "passkey");
+});
+
+test("two simultaneous requests on two replicas spend a code confirmation once", async () => {
+  await race(first, second, "code");
+});
+
+test("a spent confirmation is not there for the next request", async () => {
+  await confirm("passkey");
+  expect(await takeConfirmation(first, headers)).toBeNull();
+  expect(await takeConfirmation(second, headers)).toBe("passkey_required");
+});

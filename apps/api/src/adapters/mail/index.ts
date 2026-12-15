@@ -1,6 +1,7 @@
 // Outbound mail over SMTP (nodemailer): `secure` opens TLS before the greeting and `requireTLS` forces STARTTLS. The
 // server is a fixed host from config, never from a request.
 import { createTransport } from "nodemailer";
+import type { SendMail } from "../../modules/confirmation/contracts.ts";
 
 /** Where mail goes: an SMTP URL's parts. `tls: "none"` only for a dev catcher such as Mailpit. */
 export type MailServer = {
@@ -32,11 +33,6 @@ export function parseSmtpUrl(raw: string, devCatcher = false): MailServer | null
     return null;
   }
 }
-
-/** One plain-text message to an address its caller has checked; no line breaks in any header value. */
-export type Mail = { readonly to: string; readonly subject: string; readonly text: string };
-/** `sent` once the server accepted it; `failed` on any refusal, error or the deadline. Never throws. */
-export type SendMail = (mail: Mail, deadline: AbortSignal) => Promise<"sent" | "failed">;
 
 export function createSmtpMailer(options: {
   readonly server: MailServer;

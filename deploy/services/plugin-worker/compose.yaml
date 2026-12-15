@@ -1,0 +1,12 @@
+# The API's image (apps/api src/plugin-worker.ts) with its own configuration: takes the events plugins run for off the
+# queue Valkey and has the API raise and run them. It holds no secret shared with the API (decision 9): its own
+# Ed25519 signing key, whose public half the API holds, opens a 10-minute session token, and its own client
+# certificate reaches the API's internal listener. It reaches the queue Valkey on `data` and the API on `app`.
+services:
+  plugin-worker:
+    extends:
+      file: ../api/compose.yaml
+      service: api
+    command: ["src/plugin-worker.ts"]
+    mem_limit: 256m
+    pids_limit: 64

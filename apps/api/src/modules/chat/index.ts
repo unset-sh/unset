@@ -391,7 +391,7 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report, trust }:
         const verified = await chat.doorVerifyPasskey(body.envelope, body.assertion);
         if (verified === "unavailable") return status(503, problem(503, "chat_unavailable"));
         if (verified === null) return status(401, problem(401, "passkey_refused"));
-        return { credentialId: verified };
+        return { credentialId: verified.credentialId };
       },
     )
     .post(

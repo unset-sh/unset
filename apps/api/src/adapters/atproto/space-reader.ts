@@ -12,7 +12,8 @@ import { createSpaceSigHeaders, encapsulate, formatMacRequest, RECORD_MAC_PROFIL
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../../domains/identity/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
-import { AtprotoResponseTooLargeError, boundAtprotoFetch } from "./bounded-fetch.ts";
+import { BodyTooLargeError } from "@unset-sh/server-kit";
+import { boundAtprotoFetch } from "./bounded-fetch.ts";
 import type { PdsContext } from "./pds/pds-call.ts";
 import type { PdsCall } from "./pds/repo-record.ts";
 import { readPublicRecord } from "./pds/public-record.ts";
@@ -78,7 +79,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       viewer,
       async (agent) => {
         const response = await agent.fetchHandler(
-          `/xrpc/com.atproto.space.getDelegationToken?${new URLSearchParams({ space })}`,
+          `/xrpc/com.atproto.space.getDelegationToken?${new URLSearchParams({ space }).toString()}`,
           { method: "GET" },
         );
         const body = (await response.json().catch(() => ({}))) as Json;
@@ -154,7 +155,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
    */
   const thrown = (error: unknown) => ({
     ok: false as const,
-    reason: error instanceof AtprotoResponseTooLargeError ? ("not_found" as const) : ("unavailable" as const),
+    reason: error instanceof BodyTooLargeError ? ("not_found" as const) : ("unavailable" as const),
   });
 
   const failed = (response: Response, body: Json) =>
@@ -206,7 +207,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       try {
         const response = await guarded(
           new URL(
-            `/xrpc/com.atproto.space.getRecord?${new URLSearchParams({ space, repo, collection, rkey })}`,
+            `/xrpc/com.atproto.space.getRecord?${new URLSearchParams({ space, repo, collection, rkey }).toString()}`,
             auth.repoHost,
           ),
           { headers: auth.headers },
@@ -239,7 +240,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
         for (let page = 0; page < 100; page++) {
           const response = await guarded(
             new URL(
-              `/xrpc/com.atproto.space.listRecords?${new URLSearchParams({ space, repo, collection, limit: "100", ...(cursor === undefined ? {} : { cursor }) })}`,
+              `/xrpc/com.atproto.space.listRecords?${new URLSearchParams({ space, repo, collection, limit: "100", ...(cursor === undefined ? {} : { cursor }) }).toString()}`,
               auth.repoHost,
             ),
             { headers: auth.headers, signal },
@@ -282,7 +283,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       // At most WRITER_PAGES pages: an inbox past that many writers is read only that far.
       for (let page = 0; page < WRITER_PAGES; page++) {
         const query = new URLSearchParams({ space, limit: "100", ...(cursor === undefined ? {} : { cursor }) });
-        const response = await guarded(new URL(`/xrpc/com.atproto.space.listWriters?${query}`, auth.host), {
+        const response = await guarded(new URL(`/xrpc/com.atproto.space.listWriters?${query.toString()}`, auth.host), {
           headers: auth.headers,
           signal,
         });

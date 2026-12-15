@@ -14,8 +14,8 @@ const core = createCoreClient({ url, ...(caFile === undefined ? {} : { ca: await
 const debug = config.PLUGIN_RUNNER_DEBUG === "1";
 const log = defineLogger(["run.done"], (error) => (error instanceof Error ? error.name : "unknown"))({
   service: "plugin-runner",
-  commit: config.UNSET_COMMIT ?? "0".repeat(40),
-  env: config.UNSET_ENV ?? "prod",
+  commit: config.UNSET_COMMIT,
+  env: config.UNSET_ENV,
 });
 const report = (fields: Parameters<typeof log.info>[1]) => log.info("run.done", fields);
 const runner = await createWorkerdRunner({ debug });

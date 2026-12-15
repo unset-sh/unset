@@ -50,7 +50,7 @@ describe("createServiceReports", () => {
     expect(new Headers(init?.headers).get("authorization")).toBe(
       `Bearer signed:${MOD}:com.atproto.moderation.createReport`,
     );
-    expect(JSON.parse(String(init?.body))).toEqual({
+    expect(JSON.parse(init?.body as string)).toEqual({
       reasonType: "com.atproto.moderation.defs#reasonSpam",
       subject: {
         $type: "com.atproto.repo.strongRef",
@@ -69,7 +69,7 @@ describe("createServiceReports", () => {
       reasonType: REASON_TYPES.childSafetyCsam,
       automated: true,
     });
-    expect(JSON.parse(String(asked[0]?.init?.body))).toEqual({
+    expect(JSON.parse(asked[0]?.init?.body as string)).toEqual({
       reasonType: "tools.ozone.report.defs#reasonChildSafetyCSAM",
       subject: { $type: "com.atproto.admin.defs#repoRef", did: OWNER },
       modTool: { name: "unset", meta: { isAutomated: true } },
@@ -87,7 +87,7 @@ describe("createServiceReports", () => {
       origin: "http://ozone:3000",
       moderationDid: MOD,
       identity,
-      fetch: (() => Promise.reject(new Error("down"))) as never,
+      fetch: () => Promise.reject(new Error("down")),
     });
     expect(await down({ ...account, automated: false })).toBe("unavailable");
   });

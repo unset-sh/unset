@@ -1,5 +1,5 @@
-// Fixed identity artwork, not a data-driven preview. Takumi 2.21.0's local API is
-// documented in node_modules/@takumi-rs/core/README.md and dist/export.d.mts.
+// Fixed identity artwork, not a data-driven preview. Takumi's local API is documented in
+// node_modules/@takumi-rs/core/README.md and dist/export.d.mts.
 import { readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { Renderer } from '@takumi-rs/core';
@@ -9,6 +9,7 @@ const root = new URL('../', import.meta.url);
 const read = path => readFile(new URL(path, root));
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const contract = JSON.parse(await read('src/contract.json'));
+const takumi = JSON.parse(await read('../../package.json')).workspaces.catalog['@takumi-rs/core'];
 const value = createResolver(contract, JSON.parse(await read('src/contract.schema.json')));
 const family = contract.typography.families[0];
 const font = contract.sources.find(source => source.id === family.assetSourceId);
@@ -47,7 +48,7 @@ assets.files.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 await writeFile(new URL('provenance/assets.json', root), JSON.stringify(assets, null, 2) + '\n');
 await writeFile(new URL('provenance/unset-link-card.json', root), JSON.stringify({
   path, width: 1200, height: 630, theme: 'dark', text: 'unset.sh',
-  renderer: '@takumi-rs/core@2.21.0',
+  renderer: `@takumi-rs/core@${takumi}`,
   inputs: await Promise.all(['scripts/build-link-card.mjs', markPath, font.path].map(async path => ({ path, sha256: hash(await read(path)) }))),
   tokens: { 'color.ground': value('color.ground', 'dark'), 'color.ink': value('color.ink', 'dark') },
 }, null, 2) + '\n');

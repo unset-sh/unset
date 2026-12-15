@@ -15,7 +15,7 @@ function app(answer: "filed" | "unavailable" | "refused" = "filed", overrides: R
       serviceReports: async (report: ServiceReport) => (filed.push(report), answer),
       recordVersion: async () => "bafyreicid",
       ...overrides,
-    } as never),
+    }),
   );
   return { filed, api };
 }

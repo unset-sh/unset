@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createWorkerdRunner } from "./workerd.ts";
+import { answerCall, createWorkerdRunner, MAX_CALL } from "./workerd.ts";
 
 const source = (path: string) => Bun.file(join(import.meta.dirname, path)).text();
 let runner: Awaited<ReturnType<typeof createWorkerdRunner>>;
@@ -20,6 +20,8 @@ beforeAll(async () => {
   for (const fixture of ["escape", "forge", "hog", "state"])
     backends[fixture] = await source(`fixtures/${fixture}/backend.js`);
   backends.nothing = "export default () => {};";
+  backends.call = 'export default ({ size }, core) => core.call("sh.unset.plugin.profile.read", "x".repeat(size));';
+  backends.answer = 'export default ({ size }) => "x".repeat(size);';
 });
 afterAll(async () => {
   await runner?.close();
@@ -103,6 +105,36 @@ describe("a plugin in a workerd isolate", () => {
 
   test("a plugin that returns nothing answers null, so every success carries a value", async () => {
     expect(await run("nothing").outcome).toEqual({ ok: true, value: null });
+  });
+
+  test("refuses a call over MAX_CALL with 413 before Core sees it, and passes one at the cap", async () => {
+    const overhead = JSON.stringify({ operation: "sh.unset.plugin.profile.read", input: "" }).length;
+    const atCap = run("call", { size: MAX_CALL - overhead });
+    expect(await atCap.outcome).toMatchObject({ ok: true, value: { ok: true } });
+    expect(atCap.calls).toHaveLength(1);
+    const over = run("call", { size: MAX_CALL - overhead + 1 });
+    expect(await over.outcome).toEqual({ ok: true, value: { ok: false, error: "unavailable" } });
+    expect(over.calls).toHaveLength(0);
+  });
+
+  test("refuses a call that is not JSON with 400 before Core sees it", async () => {
+    const reports: string[] = [];
+    let reached = false;
+    const handler = () => ((reached = true), Promise.resolve({}));
+    const bad = await answerCall(
+      new Request("http://runner/call", { method: "POST", body: "{nope" }),
+      handler,
+      (line) => reports.push(line),
+    );
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toEqual({ ok: false, error: "unavailable" });
+    expect(reports).toEqual(["plugin call refused: not JSON"]);
+    expect(reached).toBe(false);
+  });
+
+  test("answers protocol when the isolate's answer is over MAX_ANSWER", async () => {
+    expect(await run("answer", { size: 1 << 20 }).outcome).toEqual({ ok: false, error: "protocol" });
+    expect(await run("answer", { size: 16 }).outcome).toEqual({ ok: true, value: "x".repeat(16) });
   });
 
   test("is stopped at its deadline, and a spinning plugin holds up no other plugin", async () => {

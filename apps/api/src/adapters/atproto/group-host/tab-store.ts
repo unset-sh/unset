@@ -105,15 +105,16 @@ export function createTabStore(options: TabStoreOptions): TabStore {
 
     const repo: CardRepo = {
       // Space writes take no swap: each card's CID, read here, is what a save is checked against.
-      latestCommit: async () => ({ ok: true, cid: "space" }),
-      loadPage: async () => ({ ok: true, value: records.get(`${PAGE_COLLECTION}/${MAIN_PAGE}`)?.value ?? null }),
-      async loadCard(_did, rkey) {
+      latestCommit: () => Promise.resolve({ ok: true, cid: "space" }),
+      loadPage: () =>
+        Promise.resolve({ ok: true, value: records.get(`${PAGE_COLLECTION}/${MAIN_PAGE}`)?.value ?? null }),
+      loadCard(_did, rkey) {
         const card = records.get(`${CARD_COLLECTION}/${rkey}`);
-        return card === undefined
-          ? { ok: false, failure: "not_found" }
-          : { ok: true, value: card.value, cid: card.cid };
+        return Promise.resolve(
+          card === undefined ? { ok: false, failure: "not_found" } : { ok: true, value: card.value, cid: card.cid },
+        );
       },
-      listRecords: async (_did, collection) => ({ ok: true, records: listed(collection) }),
+      listRecords: (_did, collection) => Promise.resolve({ ok: true, records: listed(collection) }),
       allocateRkey: newRecordKey,
       async uploadPicture(_did, webp) {
         if (!agent.ok) return { ok: false, failure: storeFailure(agent.failure) };

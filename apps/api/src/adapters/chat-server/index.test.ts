@@ -19,9 +19,7 @@ describe("ed25519KeyFile", () => {
     const field = ed25519KeyFile();
     const pem = await pemOf((await pair()).privateKey);
     expect(field.parse(pem)?.reveal()).toBe(pem);
-    const p256 = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
-      "sign",
-    ])) as CryptoKeyPair;
+    const p256 = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
     expect(field.parse(await pemOf(p256.privateKey))).toBeUndefined();
     expect(field.parse("not a key")).toBeUndefined();
   });
@@ -61,8 +59,8 @@ describe("createChatServer", () => {
       sign: createTicketSigner(privateKey),
       now: () => NOW,
       fetch: async (url, init) => {
-        const path = new URL(String(url)).pathname;
-        const body = init?.body === undefined ? {} : (JSON.parse(String(init.body)) as Record<string, unknown>);
+        const path = new URL(url instanceof Request ? url.url : url).pathname;
+        const body = init?.body === undefined ? {} : (JSON.parse(init.body as string) as Record<string, unknown>);
         sent.push({ path, body });
         return answer(path, body);
       },
@@ -137,8 +135,8 @@ describe("createChatServer", () => {
       signErase: createTicketSigner(erase.privateKey, ERASE_KID),
       now: () => NOW,
       fetch: async (url, init) => {
-        const path = new URL(String(url)).pathname;
-        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        const path = new URL(url instanceof Request ? url.url : url).pathname;
+        const body = JSON.parse((init?.body as string | undefined) ?? "{}") as Record<string, unknown>;
         sent.push({ path, body });
         return path.endsWith("/deactivate") ? deactivate(body.auth) : signsIn(() => Response.json({}))(path);
       },
@@ -186,7 +184,7 @@ describe("createChatServer", () => {
       sign: createTicketSigner((await pair()).privateKey),
       now: () => NOW,
       fetch: async (url, init) => {
-        const path = new URL(String(url)).pathname;
+        const path = new URL(url instanceof Request ? url.url : url).pathname;
         methods.push(`${init?.method} ${path.replace("/_matrix/client/v3", "")}`);
         return signsIn((p) => answer(p, String(init?.method)))(path);
       },
@@ -212,7 +210,7 @@ describe("createChatServer", () => {
       sign: createTicketSigner((await pair()).privateKey),
       now: () => NOW,
       fetch: async (url, init) => {
-        const path = new URL(String(url)).pathname;
+        const path = new URL(url instanceof Request ? url.url : url).pathname;
         methods.push(`${init?.method} ${path.replace("/_matrix/client/v3", "")}`);
         return signsIn((p) => {
           if (p.endsWith("/whoami")) return Response.json({ user_id: `@${LOCAL}:unset.test` });
@@ -240,9 +238,9 @@ describe("createChatServer", () => {
       sign: createTicketSigner((await pair()).privateKey),
       now: () => NOW,
       fetch: async (url, init) => {
-        const path = new URL(String(url)).pathname;
+        const path = new URL(url instanceof Request ? url.url : url).pathname;
         if (path === "/_matrix/client/v3/login")
-          own = String((JSON.parse(String(init?.body)) as { device_id: string }).device_id);
+          own = String((JSON.parse(init?.body as string) as { device_id: string }).device_id);
         return signsIn((p) => {
           if (p.endsWith("/devices"))
             return Response.json({
@@ -275,8 +273,8 @@ describe("createChatServer", () => {
       sign: createTicketSigner((await pair()).privateKey),
       now: () => NOW,
       fetch: async (url, init) => {
-        const path = new URL(String(url)).pathname;
-        if (init?.method === "PUT") written.push(JSON.parse(String(init.body)));
+        const path = new URL(url instanceof Request ? url.url : url).pathname;
+        if (init?.method === "PUT") written.push(JSON.parse(init.body as string));
         return signsIn((p) => {
           if (p.endsWith("/whoami")) return Response.json({ user_id: `@${LOCAL}:unset.test` });
           if (p.endsWith("/m.ignored_user_list") && init?.method !== "PUT")
@@ -307,7 +305,7 @@ describe("createChatServer", () => {
         sign: createTicketSigner((await pair()).privateKey),
         now: () => NOW,
         fetch: async (url) => {
-          const path = new URL(String(url)).pathname;
+          const path = new URL(url instanceof Request ? url.url : url).pathname;
           paths.push(path);
           if (path.endsWith("/m.ignored_user_list")) return fail();
           return signsIn((p) =>
@@ -332,7 +330,10 @@ describe("createChatServer", () => {
       signErase: createTicketSigner(erase.privateKey, ERASE_KID),
       now: () => NOW,
       fetch: async (url, init) => {
-        sent.push({ path: new URL(String(url)).pathname, ticket: JSON.parse(String(init?.body)).ticket });
+        sent.push({
+          path: new URL(url instanceof Request ? url.url : url).pathname,
+          ticket: (JSON.parse(init?.body as string) as { ticket: string }).ticket,
+        });
         return answer();
       },
     });
@@ -340,7 +341,7 @@ describe("createChatServer", () => {
       { mediaId: ID as MediaId, key: `local_content/Ab/Cd/${ID.slice(4)}` },
     ]);
     expect(await chat.forgetMedia(LOCAL, [ID as MediaId])).toBe(true);
-    expect(sent.map((s) => s.path)).toEqual(Array(2).fill("/_synapse/client/unset/media/delete"));
+    expect(sent.map((s) => s.path)).toEqual(Array<string>(2).fill("/_synapse/client/unset/media/delete"));
     const keys = new Map([["erase", erase.publicKey]]);
     const [listed, forgot] = await Promise.all(sent.map((s) => verifyEnvelope(keys, s.ticket, "chat-server", NOW)));
     expect(listed).toMatchObject({ kid: "erase", localpart: LOCAL, cmd: "list_media", media: "*" });
@@ -368,7 +369,7 @@ describe("createChatServer", () => {
       sign: createTicketSigner((await pair()).privateKey),
       now: () => NOW,
       fetch: async (url, init) => {
-        const path = new URL(String(url)).pathname;
+        const path = new URL(url instanceof Request ? url.url : url).pathname;
         methods.push(`${init?.method} ${path.replace("/_matrix/client/v3", "")}`);
         return signsIn((p) => {
           if (p.endsWith("/whoami")) return Response.json({ user_id: `@${LOCAL}:unset.test` });
