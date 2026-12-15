@@ -122,9 +122,10 @@ takes a confirmation from 1 to 3 when the member has one. Today any confirmation
    API stores a new code for that session, calls `getSession` once, and sends the code only if `emailConfirmed` is
    `true`.
 4. A right code starts the 72-hour wait. During it, any of the member's sessions, or a link in the security-email
-   notice, can cancel. When it ends, the session that asked (or a new one signed in at the PDS, if it lapsed) adds one
-   new passkey. That is the only thing an email-only recovery does: nothing is removed or reissued, and no session is
-   ended. The member then removes an unwanted passkey (FA-003), makes a recovery key, or signs out other browsers and
+   notice, can cancel. When it ends, the session that asked adds one new passkey. If that session lapsed, a new session
+   signed in at the PDS must first prove the mailbox again with a fresh code to the same address; the wait does not
+   restart, but a PDS sign-in alone never inherits it. That is the only thing an email-only recovery does: nothing is
+   removed or reissued, and no session is ended. The member then removes an unwanted passkey (FA-003), makes a recovery key, or signs out other browsers and
    agents themselves, confirming with the new passkey.
 5. Notices go out when a code is sent, when the wait starts, and when the passkey is added. A pending P11 deletion
    request ends when a recovery succeeds, with its own notice.
@@ -171,8 +172,8 @@ derived from it is its keyed hash, kept one day for the daily send cap.**
 - Email codes: six digits, valid 10 minutes and 5 tries, bound to the session that asked, one send a minute: the
   existing `EMAIL_CODE_S`, `EMAIL_RESEND_S` and `EMAIL_CODE_TRIES` (`confirmations.ts:33-36`).
 - Email codes are an HMAC-SHA256 over session, purpose and code, under a key derived with HKDF from Better Auth's
-  current secret, as they are since #921 and #932 (`codeHasher` in `confirmations.ts`). A rotation leaves live codes
-  unprovable, which costs a ten-minute code nothing.
+  current secret, as they are on staging since #921 and #932 (`codeHasher` in `confirmations.ts`). A rotation leaves
+  live codes unprovable, which costs a ten-minute code nothing.
 - The recovery key's verifier and the send cap's address hash use a pepper, as the OWASP Password Storage Cheat Sheet
   recommends: a dedicated server-side secret kept apart from the other app secrets and from the database, versioned so
   it can be rotated. Each verifier records its pepper version; older versions are kept until every verifier made with
