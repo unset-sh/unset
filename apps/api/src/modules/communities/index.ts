@@ -565,6 +565,8 @@ export function communityRoutes({
         const joined = await group.membership.join(session.did, group.did, message);
         if (!joined.ok) return refuseMember(status, joined.failure);
         if (joined.value === "pending")
+          // The join stands whether or not admins hear of it; main.ts logs a failed notice.
+          // ast-grep-ignore: no-silent-catch
           void notices?.requested(group.did, group.handle, session.did).catch(() => undefined);
         const after = await group.membership.standing(session.did, group.did);
         if (after.ok) return standingBody(group.did, after.value);
@@ -593,6 +595,8 @@ export function communityRoutes({
             : refuseMember(status, group.failure);
         const left = await group.membership.leave(session.did, group.did);
         if (!left.ok) return refuseMember(status, left.failure);
+        // The member has left whether or not their notices are cleared; main.ts logs a failure.
+        // ast-grep-ignore: no-silent-catch
         void notices?.left(group.did, session.did).catch(() => undefined);
         return status(204, undefined);
       },
@@ -622,6 +626,8 @@ export function communityRoutes({
             : refuseMember(status, group.failure);
         const admitted = await group.membership.answer(session.did, group.did, requester, true);
         if (!admitted.ok) return refuseMember(status, admitted.failure);
+        // The member is in whether or not they hear of it; main.ts logs a failed notice.
+        // ast-grep-ignore: no-silent-catch
         void notices?.admitted(group.did, group.handle, requester).catch(() => undefined);
         return status(204, undefined);
       },
