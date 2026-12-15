@@ -8,6 +8,8 @@ import { dirname, join, relative } from "node:path";
 const ROOT = join(import.meta.dirname, "..");
 const CONTEXT = join(ROOT, "../..");
 const APP = relative(CONTEXT, ROOT);
+// Written by the Dockerfile's lexicons stage, so never in the build context.
+const GENERATED = "packages/lexicons/src/gen/";
 const dockerfile = readFileSync(join(ROOT, "Dockerfile"), "utf8");
 const instructions = dockerfile
   .replace(/\\\n/g, " ")
@@ -50,6 +52,10 @@ describe("the build context", () => {
       `!${APP}/src/`,
       "!packages/server-kit/src/",
       "!packages/lexicons/src/",
+      "!packages/lexicons/lexicons/",
+      "!packages/lexicons/lexicons.json",
+      "!packages/lexicons/tsconfig.types.json",
+      "!packages/lexicons/scripts/sort-exports.ts",
     ]);
   });
 
@@ -82,6 +88,7 @@ describe("the build context", () => {
     expect(dockerfile).toContain("COPY packages/lexicons/src /app/packages/lexicons/src");
     expect(included("packages/lexicons/src/index.ts")).toBe(true);
     expect(included("packages/lexicons/src/index.test.ts")).toBe(false);
+    expect(included("packages/lexicons/src/gen/sh/unset/profile.defs.ts")).toBe(false);
   });
 
   const sources = (readdirSync(join(ROOT, "src"), { recursive: true }) as string[])
@@ -112,6 +119,7 @@ describe("the build context", () => {
         const target = Bun.resolveSync(path, dirname(file));
         const at = relative(CONTEXT, target);
         if (at.startsWith("..") || at.includes("node_modules/") || seen.has(target)) continue;
+        if (at.startsWith(GENERATED)) continue;
         seen.add(target);
         if (!inImage(at)) {
           missing.push(`${relative(CONTEXT, file)} -> ${at}`);

@@ -66,13 +66,13 @@ describe(".github/ci-workspaces.json", () => {
   });
 
   test("builds the packages a workspace imports from their dist before its command", () => {
-    expect(config.workspaces.api?.build).toEqual(["@unset-sh/brand", "@unset-sh/rendering"]);
-    expect(config.workspaces.web?.build).toEqual(["@unset-sh/brand", "@unset-sh/ui"]);
+    expect(config.workspaces.api?.build).toEqual(["@unset-sh/lexicons", "@unset-sh/brand", "@unset-sh/rendering"]);
+    expect(config.workspaces.web?.build).toEqual(["@unset-sh/lexicons", "@unset-sh/brand", "@unset-sh/ui"]);
     expect(config.workspaces.chat?.build).toEqual(["@unset-sh/brand", "@unset-sh/ui"]);
     const api = config.workspaces.api;
     if (api === undefined) throw new Error("no api entry");
     expect(jobCommand("api", api)).toBe(
-      "export REQUIRE_IPV6='1' && bun run --filter @unset-sh/brand build && bun run --filter @unset-sh/rendering build && bun run --filter @unset-sh/api check && bun scripts/coverage-floor.ts api",
+      "export REQUIRE_IPV6='1' && bun run --filter @unset-sh/lexicons build && bun run --filter @unset-sh/brand build && bun run --filter @unset-sh/rendering build && bun run --filter @unset-sh/api check && bun scripts/coverage-floor.ts api",
     );
   });
 

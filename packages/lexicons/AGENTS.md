@@ -7,12 +7,12 @@ See the [specialist guide](../../.agents/specialists/README.md) for ownership an
 
 ## Task routing
 
-| When                                                            | Read                                                   | Tools when needed                                                                            |
-| --------------------------------------------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| Changing generation, manifests or resolvers                     | [lex-setup](../../.agents/skills/lex-setup/SKILL.md)   | Installed package generator through `bun run generate`; `bun run check` detects drift.       |
-| Defining schemas or validating/consuming generated schema types | [lex-schema](../../.agents/skills/lex-schema/SKILL.md) | Package schema/type checks and API consumer tests; Serena research for uses.                 |
-| Encoding CIDs, blobs, bytes, CBOR, DIDs, AT URIs or dates       | [lex-data](../../.agents/skills/lex-data/SKILL.md)     | Package validation tests and official protocol references; no AT Protocol MCP is configured. |
-| Implementing or reviewing an XRPC client                        | [lex-client](../../.agents/skills/lex-client/SKILL.md) | Existing API adapter tests and official XRPC references. No client migration is automatic.   |
+| When                                                            | Read                                                   | Tools when needed                                                                                  |
+| --------------------------------------------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| Changing generation, manifests or resolvers                     | [lex-setup](../../.agents/skills/lex-setup/SKILL.md)   | Installed package generator through `bun run generate`; `bun run check` generates and type-checks. |
+| Defining schemas or validating/consuming generated schema types | [lex-schema](../../.agents/skills/lex-schema/SKILL.md) | Package schema/type checks and API consumer tests; Serena research for uses.                       |
+| Encoding CIDs, blobs, bytes, CBOR, DIDs, AT URIs or dates       | [lex-data](../../.agents/skills/lex-data/SKILL.md)     | Package validation tests and official protocol references; no AT Protocol MCP is configured.       |
+| Implementing or reviewing an XRPC client                        | [lex-client](../../.agents/skills/lex-client/SKILL.md) | Existing API adapter tests and official XRPC references. No client migration is automatic.         |
 
 Map upstream repository paths/scripts to this package's installed versions and Bun commands.
 Resolve missing upstream style-guide/sibling references in the pinned upstream repository.
@@ -21,7 +21,7 @@ The API currently uses `@atproto/api`; installing client guidance does not autho
 ## Local rules
 
 - AT Protocol contracts use Lexicon and XRPC. Apps consume `@unset-sh/lexicons`; the dependency boundary keeps `@atproto/lex-*` imports here.
-- Change source schemas and regenerate `src/generated/` and `types/` through the existing generator. Keep generated output committed and drift-checked, never hand-edited.
+- Change source schemas and regenerate `src/gen/` and `types/` through the existing generator. Generated output is git-ignored, written by `bun run generate` (root, `check`, `build` and the app images) and never hand-edited.
 - A breaking schema change needs a new NSID. Check PDS/client consumers and record compatibility and data-portability implications.
   `bun scripts/lexicon-compat.ts` (root check and CI) fails one against `scripts/lexicon-compat.baseline.json`; after an
   allowed change, `bun scripts/lexicon-compat.ts --update` records the new shapes. A break that must ship anyway (a
@@ -32,5 +32,5 @@ The API currently uses `@atproto/api`; installing client guidance does not autho
 
 ## Completion checks
 
-Run `bun run generate` here after schema edits, then `bun run check` for types and generated-file drift.
+Run `bun run generate` here after schema edits, then `bun run check` for types.
 Run affected API consumers and contract tests before completing a contract change.

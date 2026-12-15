@@ -30,7 +30,12 @@
 !apps/indexer/src/
 !packages/server-kit/src/
 !packages/lexicons/src/
+!packages/lexicons/lexicons/
+!packages/lexicons/lexicons.json
+!packages/lexicons/tsconfig.types.json
+!packages/lexicons/scripts/sort-exports.ts
 apps/indexer/src/**/*.test.ts
 packages/server-kit/src/**/*.test.ts
 packages/lexicons/src/**/*.test.ts
+packages/lexicons/src/gen/**
 packages/server-kit/src/test-pki.ts

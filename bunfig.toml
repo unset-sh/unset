@@ -40,7 +40,7 @@ pathIgnorePatterns = [
 # that workspace's floor. Test files and the generated lexicon code are not counted.
 coverageReporter = ["text", "lcov"]
 coverageSkipTestFiles = true
-coveragePathIgnorePatterns = ["packages/lexicons/src/generated/**"]
+coveragePathIgnorePatterns = ["packages/lexicons/src/gen/**"]
 
 # bun fmt: Prettier's output and options (docs/format/index.mdx, bun-v1.4.5). One width for the whole repository.
 [fmt]
@@ -77,6 +77,6 @@ ignorePatterns = [
   "packages/ui/src/lib/utils.ts",
   "apps/api/src/libs/auth/schema.ts",
   "packages/db/migrations/*/snapshot.json",
-  "packages/lexicons/src/generated/",
+  "packages/lexicons/src/gen/",
   "packages/lexicons/types/",
 ]

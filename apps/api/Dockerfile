@@ -43,6 +43,18 @@ COPY packages/server-kit/package.json packages/server-kit/
 COPY packages/ui/package.json packages/ui/
 RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/api
 
+# The lexicon code, generated from the schemas with the package's devDependencies (@atproto/lex, TypeScript) that the
+# production tree above leaves out. Only src/gen/ moves on.
+FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS lexicons
+WORKDIR /app
+COPY --from=deps /app /app
+RUN bun install --frozen-lockfile --ignore-scripts --filter @unset-sh/lexicons
+COPY packages/lexicons/lexicons.json packages/lexicons/tsconfig.types.json packages/lexicons/
+COPY packages/lexicons/lexicons packages/lexicons/lexicons
+COPY packages/lexicons/scripts/sort-exports.ts packages/lexicons/scripts/
+COPY packages/lexicons/src packages/lexicons/src
+RUN bun run --cwd packages/lexicons generate
+
 # @unset-sh/rendering exports its compiled dist/ (its package.json `exports`), which this stage builds from its sources
 # with the package's own pinned TypeScript, a dev dependency the production tree above leaves out. Only dist/ moves on.
 FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS rendering
@@ -90,8 +102,9 @@ COPY packages/db/migrations /app/packages/db/migrations
 # The chat envelopes the API signs and checks (@unset-sh/chat-envelope), and seal for stored secrets (@unset-sh/seal).
 COPY packages/chat-envelope/src /app/packages/chat-envelope/src
 COPY packages/seal/src /app/packages/seal/src
-# The generated lexicon code the domains import (@unset-sh/lexicons, linked into node_modules by the install).
+# The lexicon code the domains import, generated in the lexicons stage (@unset-sh/lexicons, linked into node_modules by the install).
 COPY packages/lexicons/src /app/packages/lexicons/src
+COPY --from=lexicons /app/packages/lexicons/src/gen /app/packages/lexicons/src/gen
 # The metadata check a picture reused from the library passes (@unset-sh/picture-metadata).
 COPY packages/picture-metadata/src /app/packages/picture-metadata/src
 # The plugin operation registry and manifest rules the API checks plugins against (@unset-sh/plugin-contract).

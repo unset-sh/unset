@@ -9,6 +9,8 @@ const ROOT = join(import.meta.dirname, "..");
 // The build context: the repository root, two levels above this app.
 const CONTEXT = join(ROOT, "../..");
 const APP = relative(CONTEXT, ROOT);
+// Written by the Dockerfile's lexicons stage, so never in the build context.
+const GENERATED = "packages/lexicons/src/gen/";
 const dockerfile = readFileSync(join(ROOT, "Dockerfile"), "utf8");
 const instructions = dockerfile
   .replace(/\\\n/g, " ")
@@ -52,6 +54,10 @@ describe("the build context", () => {
       "!packages/seal/src/",
       "!packages/server-kit/src/",
       "!packages/lexicons/src/",
+      "!packages/lexicons/lexicons/",
+      "!packages/lexicons/lexicons.json",
+      "!packages/lexicons/tsconfig.types.json",
+      "!packages/lexicons/scripts/sort-exports.ts",
       "!packages/avatar/src/",
       "!packages/picture-metadata/src/",
       "!packages/plugin-contract/index.ts",
@@ -88,10 +94,10 @@ describe("the build context", () => {
     }
   });
 
-  test("holds the generated lexicon code the domains import, but not its tests", () => {
+  test("holds the lexicon sources the domains import, but neither its tests nor local generated output", () => {
     expect(dockerfile).toContain("COPY packages/lexicons/src /app/packages/lexicons/src");
     expect(included("packages/lexicons/src/index.ts")).toBe(true);
-    expect(included("packages/lexicons/src/generated/sh/unset/profile.defs.ts")).toBe(true);
+    expect(included("packages/lexicons/src/gen/sh/unset/profile.defs.ts")).toBe(false);
     expect(included("packages/lexicons/src/index.test.ts")).toBe(false);
   });
 
@@ -171,6 +177,7 @@ describe("the build context", () => {
         const target = Bun.resolveSync(path, dirname(file));
         const at = relative(CONTEXT, target);
         if (at.startsWith("..") || at.includes("node_modules/") || seen.has(target)) continue;
+        if (at.startsWith(GENERATED)) continue;
         seen.add(target);
         if (!inImage(at)) {
           missing.push(`${relative(CONTEXT, file)} -> ${at}`);

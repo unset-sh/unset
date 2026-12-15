@@ -2,16 +2,11 @@
 // from `bun run check`. A line here is a reason Knip cannot see a use; give the reason beside it.
 {
   "$schema": "https://unpkg.com/knip@6.48.0/schema.json",
-  // Brand keeps its own checks and its gallery. Agent knowledge, vendored skills and the generated lexicon code
-  // are verified by hash or by their generators, and the shadcn-svelte files are pinned by hash in packages/ui's
+  // Brand keeps its own checks and its gallery. Agent knowledge and vendored skills
+  // are verified by hash, and the shadcn-svelte files are pinned by hash in packages/ui's
   // ui/source.json, so none of them is application source.
   "ignoreWorkspaces": ["packages/brand"],
-  "ignore": [
-    ".agents/**",
-    "**/boundary-fixtures/**",
-    "packages/lexicons/src/generated/**",
-    "packages/lexicons/types/**",
-  ],
+  "ignore": [".agents/**", "**/boundary-fixtures/**"],
   // Tests run by `bun test` are entries; Knip's Bun plugin does not find them without a `bun test` script.
   // An export used only inside its own file is still read; the check is for exports nothing uses.
   "ignoreExportsUsedInFile": true,
@@ -117,6 +112,8 @@
     },
     "packages/lexicons": {
       "entry": ["src/**/*.test.ts"],
+      // The generated code in git-ignored src/gen imports it.
+      "ignoreDependencies": ["@atproto/lex-schema"],
     },
     "packages/picture-metadata": { "entry": ["src/**/*.test.ts"] },
     "packages/plugin-contract": { "entry": ["*.test.ts"] },

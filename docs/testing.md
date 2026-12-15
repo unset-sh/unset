@@ -34,7 +34,7 @@ answers. The rest are listed under `NOT RUN` in the summary with the command tha
 any `NOT RUN` into a failing exit code, so a run that skipped a service cannot pass for a full one. Not every
 `NOT RUN` line is a service: the Node tests in `.agents/tools/` appear there too until the runtime is installed.
 
-Build first: brand's `dist/` is built, not committed, so start with `bun run --filter @unset-sh/brand build`. Web's tests
+Build first: lexicons' `src/gen/` and `types/` are generated, not committed (`bun run generate` at the root writes them), and brand's `dist/` is built, not committed, so start with `bun run --filter @unset-sh/brand build`. Web's tests
 need `bun run --filter @unset-sh/ui build` and `bun run --filter @unset-sh/web build`
 (`bun run --filter @unset-sh/web check` does the second), and the API's need `bun run --filter @unset-sh/rendering build`.
 Without them the tests fail rather than skip.
@@ -145,8 +145,8 @@ limit and its coverage floor. Services are named once there, each image pinned b
 changed files and prints the affected rows (`scripts/affected-workspaces.ts`); the `ci` gate requires `changes`, `root`,
 `scan` and `workspaces`. To match CI locally, start the same services and build the same packages first:
 
-- `api`: services `openfga`, `postgres`, `valkey`; builds first `@unset-sh/brand`, `@unset-sh/rendering`
-- `authz`: services `openfga`; builds first none
+- `api`: services `openfga`, `postgres`, `valkey`; builds first `@unset-sh/lexicons`, `@unset-sh/brand`, `@unset-sh/rendering`
+- `authz`: services `openfga`; builds first `@unset-sh/lexicons`
 - `avatar`: services none; builds first none
 - `brand`: services none; builds first none
 - `card-grid`: services none; builds first none
@@ -156,19 +156,19 @@ changed files and prints the affected rows (`scripts/affected-workspaces.ts`); t
 - `chat-envelope`: services none; builds first none
 - `db`: services none; builds first none
 - `image-worker`: services none; builds first none
-- `indexer`: services `postgres`; builds first none
+- `indexer`: services `postgres`; builds first `@unset-sh/lexicons`
 - `lexicons`: services none; builds first none
 - `personas`: services none; builds first none
 - `picture-metadata`: services none; builds first none
-- `plugin-contract`: services none; builds first none
-- `plugin-hello`: services none; builds first none
-- `plugin-runner`: services none; builds first none
-- `plugin-sdk`: services none; builds first none
+- `plugin-contract`: services none; builds first `@unset-sh/lexicons`
+- `plugin-hello`: services none; builds first `@unset-sh/lexicons`
+- `plugin-runner`: services none; builds first `@unset-sh/lexicons`
+- `plugin-sdk`: services none; builds first `@unset-sh/lexicons`
 - `rendering`: services none; builds first `@unset-sh/brand`
 - `seal`: services none; builds first none
 - `server-kit`: services none; builds first none
 - `ui`: services none; builds first none
-- `web`: services `valkey`; builds first `@unset-sh/brand`, `@unset-sh/ui`
+- `web`: services `valkey`; builds first `@unset-sh/lexicons`, `@unset-sh/brand`, `@unset-sh/ui`
 
 An entry's `alongside` jobs are rows of their own that run whenever that workspace's row runs, in parallel with it.
 `chat-synapse` runs the Synapse tests (40 minutes), so a pull request runs them only when it selects `chat`: a change in
