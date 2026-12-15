@@ -5,6 +5,9 @@
   "description": "Runs plugin calls for the API, each in its own workerd isolate.",
   "license": "AGPL-3.0-only",
   "type": "module",
+  "bin": {
+    "unset-plugin-dev": "./src/dev.ts"
+  },
   "scripts": {
     "start": "bun src/main.ts",
     "typecheck": "tsc -p tsconfig.json",
