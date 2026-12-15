@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { Secret } from "@unset-sh/server-kit";
 import { Elysia } from "elysia";
-import { createValkeys, valkey } from "./plugin.ts";
+import { createValkeys } from "./create.ts";
+import { valkey } from "./plugin.ts";
 
 const base = {
   VALKEY_URL: undefined,

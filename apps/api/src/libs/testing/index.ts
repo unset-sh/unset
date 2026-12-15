@@ -1,5 +1,5 @@
 // Test support: the shared clients as fakes, registered through the same named plugins main.ts uses
-// (https://elysiajs.com/patterns/unit-test). A fake that is never given fails the test the moment it is used.
+// (https://elysiajs.com/patterns/unit-test). A client the test did not give throws when called.
 import { type Clients, type Libs, libsOf } from "../index.ts";
 
 /** A stand-in that throws when called, so a test names only the clients it reaches; reading a member gives another. */

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { Elysia } from "elysia";
-import { type Authz, openfga } from "./plugin.ts";
+import type { Authz } from "./create.ts";
+import { openfga } from "./plugin.ts";
 
 const first = { tag: "first" } as unknown as Authz;
 const second = { tag: "second" } as unknown as Authz;

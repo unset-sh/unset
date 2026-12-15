@@ -1,46 +1,7 @@
-// The API's Postgres pools, built once from the configuration and shared with every module as `db`.
-import { ping } from "@unset-sh/db";
+// The API's Postgres, shared with every module as `db`. Routes get the readiness probe only: a pool's options hold
+// the database password.
 import { Elysia } from "elysia";
-import type { BackendConfig } from "../../config.ts";
-import { connectionOf } from "./config.ts";
-import type { PostgresConfig } from "@unset-sh/server-kit";
-import { createPool, type Pool } from "./pool.ts";
+import type { Database } from "./create.ts";
 
-type PoolConfig = PostgresConfig & Pick<BackendConfig, "PG_POOL_MAX" | "LOCK_POOL_MAX" | "PG_CONNECT_TIMEOUT_S">;
-
-/** The main pool, the OAuth lock pool and one small pool for each lock taken while another pool's lock is held. */
-export function createDatabase(config: PoolConfig) {
-  const connection = connectionOf(config);
-  const pool = (service: string, max: number) =>
-    createPool({ connection, service, max, connectTimeoutS: config.PG_CONNECT_TIMEOUT_S });
-  const main = pool("backend", config.PG_POOL_MAX);
-  const pools = {
-    pool: main,
-    lockPool: pool("backend-lock", config.LOCK_POOL_MAX),
-    // Graph and notification-settings writes may restore OAuth while holding their lock.
-    graphLockPool: pool("graph-lock", 2),
-    // Bookmark writes call the PDS, which may take the OAuth lock from lockPool, while holding their member lock.
-    bookmarkLockPool: pool("bookmark-lock", 2),
-    // unset's grants on communities are revoked while an erasure holds the member's OAuth lock from lockPool.
-    groupLockPool: pool("group-lock", 2),
-    // A plugin removal takes its pluginData lock from lockPool while holding its install lock.
-    pluginInstallLockPool: pool("plugin-install-lock", 2),
-    // The erasure lock is taken while a sign-in or the erasure retry holds the account's OAuth lock from lockPool.
-    erasureLockPool: pool("erasure-lock", 2),
-    // A request-path deletion holds its member lock across the PDS calls, which may take the OAuth lock from lockPool.
-    deletionLockPool: pool("deletion-lock", 2),
-  } satisfies Record<string, Pool>;
-  /** Whether the main pool can run a query now; never throws. */
-  const ready = () =>
-    ping(main).then(
-      () => true,
-      () => false,
-    );
-  return { ...pools, ready };
-}
-
-export type Database = ReturnType<typeof createDatabase>;
-
-/** Routes get the readiness probe only: a pool's options hold the database password. */
 export const postgres = (database: Database) =>
   new Elysia({ name: "libs.postgres" }).decorate("db", { ready: database.ready });
