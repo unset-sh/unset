@@ -56,6 +56,12 @@ export const policies = definePolicies({
     { capacity: 5, refillPerSec: 10 / 3600, scope: "ip" },
     { capacity: 60, refillPerSec: 1 / 10, scope: "global" },
   ],
+  // A browser's error reports (routes/client-errors): a page sends at most 5, so 10 at once and 10 a minute for one
+  // address, and 600 at once and 10 a second for the whole site, so a broken release never floods the log.
+  clientErrors: [
+    { capacity: 10, refillPerSec: 10 / 60, scope: "ip" },
+    { capacity: 600, refillPerSec: 10, scope: "global" },
+  ],
   // Dismissing and marking the inbox seen: the page limits, and 120 a minute for one member.
   notifications: [PAGE_IP, SITE_CEILING, { capacity: 120, refillPerSec: 120 / 60, scope: "did" }],
   // Web search: each one reaches SearXNG and the engines behind it, which block an address that asks too often. 20 at

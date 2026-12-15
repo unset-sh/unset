@@ -31,6 +31,8 @@ const EVENTS = [
   "auth.account_deleted",
   // A sign-in replaced this browser's earlier session, and ending that one failed: it stays until it expires. No field.
   "auth.replaced_session_kept",
+  // A browser reported an error no page handled (routes/client-errors): its route id, class and status only.
+  "client.error",
 ] as const;
 
 export const createLogger = defineLogger(EVENTS, (error): ErrorCode =>
