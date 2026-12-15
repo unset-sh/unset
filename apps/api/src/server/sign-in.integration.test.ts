@@ -155,7 +155,7 @@ function standInGrant(
       const did = parseDid(query.get("sub") ?? "");
       if (did === null) return { ok: false, reason: "expired" };
       await lock.tokenSets.del(did);
-      await lock.tokenSets.set(did, { authMethod: { method: "none" }, tokenSet: { sub: did } } as never);
+      await lock.tokenSets.set(did, { authMethod: { method: "none" }, tokenSet: { sub: did } });
       // The real grant compares the sealed nonce and DID with this browser's (grant.test.ts); the library has stored
       // the server's grant by then, so a refusal names it. `scope` stands in for the token's scope: a grant that
       // does not cover what sign-in requires is the same kind of refusal, named for endIfLast rather than revoked.
@@ -1467,8 +1467,8 @@ describe("deleting the account", () => {
     );
     const order: string[] = [];
     let signedIn: Promise<void> | undefined;
-    const outcome = await erasedMembers.retry(DID_C as Did, new Date(), async () => {
-      signedIn = erasedMembers.returned(DID_C as Did, false).then(() => void order.push("returned"));
+    const outcome = await erasedMembers.retry(DID_C, new Date(), async () => {
+      signedIn = erasedMembers.returned(DID_C, false).then(() => void order.push("returned"));
       await Bun.sleep(200);
       order.push("retry");
       return "failed";
@@ -1480,8 +1480,8 @@ describe("deleting the account", () => {
     await admin(
       `INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour')`,
     );
-    await erasedMembers.returned(DID_C as Did, false);
-    expect(await erasedMembers.retry(DID_C as Did, new Date(), async () => "done")).toBe("skipped");
+    await erasedMembers.returned(DID_C, false);
+    expect(await erasedMembers.retry(DID_C, new Date(), async () => "done")).toBe("skipped");
   });
 
   test("a sign-up that never agreed to the terms and has not signed in for 30 days goes; an agreed one stays", async () => {
@@ -1549,7 +1549,7 @@ describe("deleting the account", () => {
       UPDATE auth.account SET "updatedAt" = now() - interval '31 days' WHERE "userId" = '${userId}';
       INSERT INTO app.erasure_pending (did, since, next_at, kind) VALUES ('${DID_C}', now() - interval '2 hours', now() - interval '1 hour', 'abandoned');`);
     let agreed: Promise<Response> | undefined;
-    await erasedMembers.serialize(DID_C as Did, async () => {
+    await erasedMembers.serialize(DID_C, async () => {
       agreed = call("PUT", "/me/legal", {
         headers: bearer(token),
         body: { terms: "2026-12-01", privacy: "2026-12-01" },
@@ -1567,9 +1567,9 @@ describe("deleting the account", () => {
   test("a sign-in while the member's own deletion is running does not cancel it", async () => {
     await signIn(DID_C);
     await signOutEverywhere(DID_C);
-    await erasedMembers.begin(DID_C as Did);
+    await erasedMembers.begin(DID_C);
     await admin(`INSERT INTO app.erased_member (did) VALUES ('${DID_C}')`);
-    await erasedMembers.returned(DID_C as Did, false);
+    await erasedMembers.returned(DID_C, false);
     expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["1", "1"]);
     expect(await retryErasures()).toBe(1);
     expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "1"]);
@@ -1600,7 +1600,7 @@ describe("deleting the account", () => {
     expect(await sweepSignUps()).toBe(0);
     await admin(`UPDATE auth.account SET "updatedAt" = now() - interval '31 days' WHERE "userId" = '${userId}'`);
     expect(await sweepSignUps()).toBe(1);
-    await erasedMembers.returned(DID_C as Did, false);
+    await erasedMembers.returned(DID_C, false);
     expect(await pendingRow(DID_C)).toBe("0");
   });
 
@@ -1608,13 +1608,13 @@ describe("deleting the account", () => {
     await admin(
       `INSERT INTO app.erasure_pending (did, since, next_at, attempts, kind) VALUES ('${DID_C}', now() - interval '2 days', now() + interval '20 hours', 5, 'abandoned')`,
     );
-    await erasedMembers.begin(DID_C as Did, "abandoned");
+    await erasedMembers.begin(DID_C, "abandoned");
     expect(
       await admin(
         `SELECT next_at > now() + interval '19 hours', since < now() - interval '1 day' FROM app.erasure_pending WHERE did = '${DID_C}'`,
       ),
     ).toBe("t|t");
-    await erasedMembers.begin(DID_C as Did);
+    await erasedMembers.begin(DID_C);
     expect(
       await admin(
         `SELECT next_at < now() + interval '16 minutes', since > now() - interval '1 minute', kind FROM app.erasure_pending WHERE did = '${DID_C}'`,
@@ -1649,7 +1649,7 @@ describe("deleting the account", () => {
     const order: string[] = [];
     let retried: Promise<unknown> | undefined;
     await signInLockOf().exclusive(DID_C, async () => {
-      retried = erasedMembers.retry(DID_C as Did, new Date(), async () => {
+      retried = erasedMembers.retry(DID_C, new Date(), async () => {
         order.push("retry");
         return "returned";
       });
