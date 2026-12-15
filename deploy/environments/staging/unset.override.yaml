@@ -380,7 +380,7 @@ services:
     logging: *logging
 
   indexer:
-    image: ghcr.io/unset-sh/staging/indexer@sha256:${INDEXER_IMAGE_DIGEST:?Set the reviewed indexer digest (64 hex characters)}
+    image: *api-image
     platform: linux/amd64
     restart: unless-stopped
     stop_grace_period: 30s

@@ -1,5 +1,5 @@
-# Unset's own deployables: the API and the processes its image runs, the image worker, the indexer, the plugin runner,
-# the web app and the chat door. Each service here holds only what every environment shares (the unprivileged user, a
+# Unset's own deployables: the API and the processes its image runs (the indexer among them), the image worker, the
+# plugin runner, the web app and the chat door. Each service here holds only what every environment shares (the unprivileged user, a
 # read-only root, no capabilities). An environment's override gives the image (staging pins digests of the images
 # image-staging-*.yml builds, the chat browser stack builds its own), configuration, secrets, networks and limits, and
 # resets a service it does not run.
@@ -54,14 +54,12 @@ services:
     tmpfs: [/tmp]
     networks: [images]
 
-  # The AppView indexer (apps/indexer): reads Tap's channel and writes members' public records into appview. It serves
-  # no requests. The environment owns configuration, secrets and networks.
+  # The API's image (apps/api src/indexer.ts) with its own configuration: reads Tap's channel and writes members' public
+  # records into appview as Postgres role `indexer`. It serves no requests and holds none of the API's secrets. The
+  # environment owns configuration, secrets and networks.
   indexer:
-    user: "65532:65532"
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    tmpfs: [/tmp]
+    <<: *api
+    command: ["src/indexer.ts"]
 
   # Runs plugin calls for the API (apps/plugin-runner), each in a new workerd isolate with no network and no bindings,
   # one workerd process per plugin, from the module the API sends. It has no Docker socket, holds no secret, and only
