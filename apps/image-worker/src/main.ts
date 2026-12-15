@@ -3,13 +3,14 @@ import { bootOrExit, defineLogger, onProcessEvents, probeAnswer, watchCertificat
 import { configSchema, listenOf } from "./listen.ts";
 import { createWorker } from "./worker.ts";
 
-const { hostname, port, probePort, tls, commit, env } = listenOf(bootOrExit(configSchema));
+const config = bootOrExit(configSchema);
+const { hostname, port, probePort, tls } = listenOf(config);
 const log = defineLogger(["convert.done", "tls.cert_expiring"], (error) =>
   error instanceof Error ? error.name : "unknown",
 )({
   service: "image-worker",
-  commit,
-  env,
+  commit: config.UNSET_COMMIT,
+  env: config.UNSET_ENV,
 });
 const worker = createWorker(undefined, (fields) => log.info("convert.done", fields));
 const server = Bun.serve({ hostname, port, ...(tls === undefined ? {} : { tls }), ...worker });
