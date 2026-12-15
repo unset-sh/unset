@@ -1,16 +1,20 @@
 // Separate process: synchronizes private relationship state without a browser or inbox visit, and brings the
 // authorizer in line with each main page whose visibility the index saw change.
-import { bootOrExit, exitOnConfigError, heartbeat, onProcessEvents, serveProbe } from "@unset-sh/server-kit";
+import { bootOrExit, exitOnConfigError, heartbeat, onProcessEvents, probeAnswer } from "@unset-sh/server-kit";
 import { backendConfig } from "./config.ts";
 import { createAtprotoRuntime } from "./server/atproto-runtime.ts";
 import { NOTIFIED_SWEEP_MS, runGraphWorker, UNNOTIFIED_SWEEP_MS } from "./server/graph-worker.ts";
-import { createLogger } from "./shared/log/index.ts";
+import { createLogger, warnOf, warnOnFailure } from "./shared/log/index.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { createPool } from "./adapters/postgres/pool.ts";
 import { createGraphDue } from "./adapters/postgres/graph-due.ts";
 import { createSpaceNotify, watchedSpace } from "./domains/graph/space-notify.ts";
 import { oauthSessionExists } from "./adapters/postgres/oauth-stores.ts";
 import { LockNamespace, withAdvisoryLock } from "./adapters/postgres/lock.ts";
+import { createCheckVerdicts } from "./adapters/valkey/image-drafts.ts";
+import { checkedRead } from "./domains/image/served.ts";
+import { createPageLock } from "./server/page-lock.ts";
+import { createPictureCheck } from "./server/picture-check.ts";
 import { createMembers } from "./adapters/postgres/members.ts";
 import { createAuthDatabase } from "./adapters/auth/database.ts";
 import { createMemberUser } from "./adapters/auth/member-user.ts";
@@ -18,11 +22,19 @@ import { createNotificationStore } from "./adapters/postgres/notification-store.
 import {
   createForeignSpaceWrites,
   createMemberLists,
+  createPrivateImages,
   createPrivateRecords,
+  createSpaceCardRepo,
   newRecordKey,
 } from "./adapters/atproto/pds/space-repo.ts";
+import { createCardRepo } from "./adapters/atproto/pds/card-repo.ts";
+import { createPublicImages } from "./adapters/atproto/public-image.ts";
+import { MAX_FILE_BYTES } from "./domains/image/image.ts";
+import { IMAGE_COLLECTION } from "./domains/profile/page-commit.ts";
+import { pictureFiles, rehomeCards } from "./domains/profile/card-visibility.ts";
+import { readOwnedDocuments } from "./domains/profile/own-documents.ts";
 import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
-import { libraryFetch } from "./adapters/egress/index.ts";
+import { atproto, guardedFetch, libraryFetch } from "./adapters/egress/index.ts";
 import { createGraph } from "./domains/graph/graph.ts";
 import { notify } from "./domains/notifications/notifications.ts";
 import { memberNotificationSettings } from "./server/notification-settings.ts";
@@ -30,7 +42,7 @@ import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createPageChanges } from "./adapters/postgres/page-changes.ts";
 import { createProfileVisibility } from "./domains/profile/operations.ts";
-import { runPageSync } from "./server/page-sync.ts";
+import { reportPageSync, runPageSync, syncPage } from "./server/page-sync.ts";
 
 const config = bootOrExit(backendConfig);
 const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
@@ -81,13 +93,13 @@ const spaceReader = createSpaceReader({
         notify: spaceNotify.registration,
         unconfirmed: (did, space) => {
           if (watchedSpace(space)?.kind === "inbox")
-            void graphDue.later(did, 0, UNNOTIFIED_SWEEP_MS).catch(() => undefined);
+            void graphDue.later(did, 0, UNNOTIFIED_SWEEP_MS).catch(warnOf(log, "graph.requeue_failed"));
         },
       }),
 });
-// The cache Valkey the API uses, so a save there reaches this worker's delivery at once.
-const notificationSettings = memberNotificationSettings(
-  pdsCall,
+// The cache Valkey the API uses, so a save there reaches this worker's delivery at once, and a picture check's
+// verdict is shared with the API.
+const valkey =
   config.VALKEY_URL === undefined
     ? undefined
     : {
@@ -95,10 +107,8 @@ const notificationSettings = memberNotificationSettings(
         timeoutMs: config.VALKEY_TIMEOUT_MS,
         ...(config.VALKEY_PASSWORD ? { password: config.VALKEY_PASSWORD.reveal() } : {}),
         ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
-      },
-  { pool: graphLockPool, log },
-  spaceReader,
-);
+      };
+const notificationSettings = memberNotificationSettings(pdsCall, valkey, { pool: graphLockPool, log }, spaceReader);
 const graph = createGraph({
   own: createPrivateRecords(pdsCall),
   foreign: createForeignSpaceWrites(pdsCall),
@@ -107,7 +117,7 @@ const graph = createGraph({
   isMember: (did) => createMembers(pool).has(did),
   serialize: (did, fn) =>
     withAdvisoryLock({ pool: graphLockPool, log }, LockNamespace.graph, did, fn, { keepAlive: true }),
-  tell: async (to, reason, about) => {
+  tell: warnOnFailure(log, "graph.tell_failed", async (to, reason, about) => {
     const userId = await memberUser(to);
     if (userId === null) return;
     await notify(
@@ -121,8 +131,8 @@ const graph = createGraph({
       },
       { reason, topic: about },
     );
-  },
-  pending: graphDue.changed,
+  }),
+  pending: warnOnFailure(log, "graph.pending_failed", graphDue.changed),
   newKey: newRecordKey,
   now: () => new Date().toISOString(),
 });
@@ -140,10 +150,47 @@ const pages = createProfileVisibility({
   now: () => new Date().toISOString(),
 });
 const pageChanges = createPageChanges(pool);
+// Moving a page's cards as main.ts does: the same guarded stores, page lock and checked picture reads, so a picture
+// Ozone refused stays where it is and the change is tried again.
+// shortcut: copies main.ts's card stores and picture readers; P20 gives both one wiring.
+const pageLock = createPageLock({ pool: lockPool, log });
+const pageCards = {
+  public: pageLock.guard(createCardRepo(pdsCall)),
+  private: pageLock.guard(createSpaceCardRepo(pdsCall)),
+};
+const publicImages = createPublicImages({
+  fetch: libraryFetch(guard, plcUrl),
+  fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_FILE_BYTES }),
+  plcUrl,
+});
+const pageFiles = pictureFiles({
+  public: checkedRead(
+    publicImages.read,
+    createPictureCheck(config, guard),
+    valkey === undefined ? undefined : createCheckVerdicts(valkey),
+    (did, rkey) => `at://${did}/${IMAGE_COLLECTION}/${rkey}`,
+  ),
+  private: createPrivateImages(pdsCall).read,
+});
+const syncPageChange = syncPage({
+  sync: (did) => pages.sync(did),
+  rehome: (did) => rehomeCards(pageCards, did, new Date().toISOString(), pageFiles, readOwnedDocuments),
+  locked: (did, work) =>
+    pageLock.run(did, async () => {
+      const value = await work();
+      if (!pageLock.held()) throw new Error("page lock lost");
+      return value;
+    }),
+  failed: () => log.warn("page.rehome_failed"),
+});
 // Above the graph loop's longest backoff (300 s) and page sync's (160 s), so only a loop that stopped turning reads as down.
 const graphPulse = heartbeat(6 * 60_000);
 const pagePulse = heartbeat(3 * 60_000);
-const probe = serveProbe(async () => graphPulse.fresh() && pagePulse.fresh(), config.PROBE_PORT);
+const probe = Bun.serve({
+  hostname: "127.0.0.1",
+  port: config.PROBE_PORT,
+  fetch: probeAnswer(async () => graphPulse.fresh() && pagePulse.fresh()),
+});
 const shutdown = new AbortController();
 const running = (async () => {
   try {
@@ -151,7 +198,7 @@ const running = (async () => {
       runGraphWorker(
         {
           take: graphDue.take,
-          later: graphDue.later,
+          later: warnOnFailure(log, "graph.requeue_failed", graphDue.later),
           sweep: graphDue.sweep,
           authorized: (did) => oauthSessionExists(pool, did),
           reconcile: (did) => graph.reconcile(did),
@@ -167,12 +214,11 @@ const running = (async () => {
       runPageSync(
         {
           take: pageChanges.take,
+          done: pageChanges.done,
           later: pageChanges.later,
-          sync: (did) => pages.sync(did),
-          report: ({ count, failed }) => {
-            log.info("page.sync_done", { count });
-            if (failed > 0) log.warn("page.sync_failed", { count: failed });
-          },
+          sweep: pageChanges.sweep,
+          sync: syncPageChange,
+          report: reportPageSync(log),
           beat: pagePulse.beat,
         },
         shutdown.signal,

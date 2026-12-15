@@ -120,6 +120,13 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
 - A deadline. Past it the visitor gets 503.
 - One log line per response, naming the route template, the method, the status and the time taken. It never holds
   the path, a query, an address or an account.
+- Browser errors. An error no page handled in the browser (`hooks.client.ts`: the `handleError` hook and the window's
+  `error` and `unhandledrejection` events) is sent to `POST /client-errors` with `sendBeacon`, at most five a page
+  load, as a form of exactly `route` (the SvelteKit route id), `kind` (the error's class) and `status` (the page's
+  status, or 0 outside a navigation). Its message and the URL are never sent. The route takes at most 512 bytes, refuses
+  an unknown route id, a kind that is not one word or any other field with 400, logs `client.error` and answers 204.
+  Its limit, `clientErrors`, is 10 a minute for one address under a site-wide ceiling; in `socket` mode only the
+  ceiling applies.
 - Step times. The route limit, the session read, the member's limit, every call to backend (named after the account
   method, such as `notifications` or `chat-count`) and the page's own render (`resolve`) are timed. The response
   carries them as a `Server-Timing` header (`session;dur=42.1`), so a browser's network panel shows them, and the log
@@ -215,6 +222,9 @@ window }`, `count { unread }`, `close`, `logged_out { done }`, `setup` (the box'
 member's click so the popup is allowed) and `blocked` (the shell reloads its data). The shell sends `unset.dock.open
 { did }`, `menu { open }`, `shown { shown }`, `theme { theme }` and `log_out`. The sign-in ticket never passes through
 the shell: on `sign_in` it only points the frame at web's `GET /chat/sign-in`.
+
+The frame is allowed scripts and same-origin, which is safe only because unset.cc is another origin: web refuses to
+start when `CHAT_ORIGIN` names its own `PUBLIC_ORIGIN`.
 
 ## Search and sharing
 

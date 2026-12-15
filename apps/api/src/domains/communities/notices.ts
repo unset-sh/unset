@@ -39,7 +39,9 @@ export function createCommunityNotices({ holders, admits, tell, forget }: Commun
         if (page.length < HOLDERS_PAGE) break;
       }
       const topic = topicOf(handle);
+      // One admin's failed notice never stops the others'; `tell` logs its own failures.
       await Promise.all(
+        // ast-grep-ignore: no-silent-catch
         admins.map((admin) => tell(admin, "community_join_request", group, topic).catch(() => undefined)),
       );
     },

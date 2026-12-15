@@ -11,7 +11,7 @@ export type LintProblem = { readonly line: number; readonly rule: string };
 
 /**
  * Where an index's `-- query:` file is looked up. Repository callers check it against the checkout; the migrate
- * image's CLI passes `checkQueryFiles: false`, since the image holds only infrastructure/postgres.
+ * image's CLI passes `checkQueryFiles: false`, since the image holds only the API's sources.
  */
 export type QueryFiles = { readonly root: string; readonly checkQueryFiles: boolean };
 

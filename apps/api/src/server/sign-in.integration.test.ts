@@ -12,6 +12,7 @@ import {
   createAccounts,
   createAuth,
   createAuthDatabase,
+  createDeletionRequests,
   createPasskeys,
   createSessions,
 } from "../adapters/auth/index.ts";
@@ -20,7 +21,7 @@ import { createChatSessionEndStore } from "../adapters/postgres/chat-session-end
 import { createMemberExport } from "../adapters/postgres/member-export.ts";
 import { createMemberRows } from "../adapters/postgres/member-rows.ts";
 import { createErasedMembers } from "../adapters/postgres/erased-members.ts";
-import { createErasureRetry, createUserErasure } from "../adapters/auth/user-erasure.ts";
+import { createErasureRetry, createSignUpSweep, createUserErasure } from "../adapters/auth/user-erasure.ts";
 import { createRequestLock } from "../adapters/postgres/lock.ts";
 import { createOAuthSessionStore, oauthSessionExists } from "../adapters/postgres/oauth-stores.ts";
 import type { Pool } from "../adapters/postgres/pool.ts";
@@ -64,10 +65,12 @@ const log = createLogger({
 let app: ReturnType<typeof createServer>;
 let closeAuth: () => Promise<void>;
 let authDatabaseOf: () => ReturnType<typeof createAuthDatabase>;
+let signInLockOf: () => ReturnType<typeof createSignInLock>;
 let erasedMembers: ReturnType<typeof createErasedMembers>;
 let eraseUser: ReturnType<typeof createUserErasure>;
 /** The hourly retry, run as if 16 minutes had passed, so a failure just now is past its 15-minute wait. */
 let retryErasures: ReturnType<typeof createErasureRetry>;
+let sweepSignUps: ReturnType<typeof createSignUpSweep>;
 /** The hourly retry run `minutes` from now. */
 let retryIn: (minutes: number) => ReturnType<typeof createErasureRetry>;
 /** The nonce the signing-in browser holds, and another browser's. */
@@ -108,6 +111,7 @@ const facts = {
 const forgotten: Did[] = [];
 /** Whose PDS records `DELETE /me/account?records=delete` cleared: a stand-in, as no PDS runs here. */
 const recordsCleared: Did[] = [];
+const announced: string[] = [];
 const deactivated: Localpart[] = [];
 let chatDown = false;
 /** Whether this stack has chat: only then does a sign-up draw a chat row (main.ts `drawChatAccount`). */
@@ -118,8 +122,10 @@ let chatConfigured = true;
  * it, then does what the OAuth client's `callback` does with the store: deletes the account's old token set,
  * then stores the new one. Everything else is the real grant; its revoke deletes the set, as the library's does.
  */
-function standInGrant(store: ReturnType<typeof createOAuthSessionStore>, lockPool: Pool): Grant {
-  const lock = createSignInLock({ store, lock: createRequestLock({ pool: lockPool, log }) });
+function standInGrant(
+  store: ReturnType<typeof createOAuthSessionStore>,
+  lock: ReturnType<typeof createSignInLock>,
+): Grant {
   const client = {
     revoke: async (did: string) => {
       if (grantDown) throw new Error("authorization server down");
@@ -172,8 +178,11 @@ beforeAll(async () => {
   closeAuth = authDatabase.close;
   authDatabaseOf = () => authDatabase;
   const store = createOAuthSessionStore({ pool: backend, sealer: createSealer(keyring), log });
-  const grant = standInGrant(store, await postgres.connectAs(database, "backend"));
-  erasedMembers = createErasedMembers(backend, { pool: await postgres.connectAs(database, "backend"), log });
+  const lockPool = await postgres.connectAs(database, "backend");
+  const signInLock = createSignInLock({ store, lock: createRequestLock({ pool: lockPool, log }) });
+  signInLockOf = () => signInLock;
+  const grant = standInGrant(store, signInLock);
+  erasedMembers = createErasedMembers(backend, { pool: lockPool, log }, signInLock.exclusive);
   eraseUser = createUserErasure(authDatabase, (member, deadline) =>
     eraseMember(
       {
@@ -211,6 +220,12 @@ beforeAll(async () => {
       now: () => new Date(Date.now() + minutes * 60 * 1000),
     });
   retryErasures = retryIn(16);
+  // As if the terms step had shipped 60 days ago.
+  sweepSignUps = createSignUpSweep({
+    database: authDatabase,
+    erased: erasedMembers,
+    sweptFrom: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000),
+  });
   const auth = createAuth({
     database: authDatabase,
     secret: new Secret(AUTH_SECRET),
@@ -221,7 +236,7 @@ beforeAll(async () => {
     // The real erasure over the real rows, grant and chat lifecycle; only the homeserver, the door and the
     // authorization engine stand in.
     erase: (userId) => eraseUser(userId),
-    returned: (did) => erasedMembers.returned(did),
+    returned: (did, signedUp) => erasedMembers.returned(did, signedUp),
     drawChatAccount: async (did) => {
       if (chatConfigured)
         await createChatAccountMaker(createChatAccountStore(backend), { create: async () => false }).draw(did);
@@ -229,6 +244,7 @@ beforeAll(async () => {
     log,
   });
   const sessions = createSessions(auth, {
+    serializeErasure: (did, work) => erasedMembers.serialize(did, work),
     askEmail: async (did) => {
       emailAsks += 1;
       // A dead grant: pdsCall deletes the token set, which ends every session on it (migration 0006).
@@ -237,7 +253,7 @@ beforeAll(async () => {
     },
     log,
   });
-  const passkeys = createPasskeys(auth);
+  const passkeys = createPasskeys(auth, (_userId, work) => work());
   // The door's side is its own test (apps/chat-door); here it answers yes, or nothing while `doorDown`.
   sessionEnds = createSessionEnds(createChatSessionEndStore(backend), async (ref) => {
     if (doorDown) return false;
@@ -255,6 +271,10 @@ beforeAll(async () => {
       sessions: { ...sessions, ...endingChatDevices(sessions, sessionEnds) },
       passkeys,
       accounts: createAccounts(auth, log),
+      deletionRequests: createDeletionRequests(auth, {
+        announce: async (userId) => void announced.push(userId),
+        sendMail: undefined,
+      }),
       clearRecords: async (did) => {
         recordsCleared.push(did);
         return "ok";
@@ -944,6 +964,41 @@ describe("devices", () => {
     await signOutEverywhere(DID_A);
   });
 
+  test("a member with a way to confirm exports once per fresh confirmation of their own session", async () => {
+    const token = await signIn(DID_A);
+    const other = await signIn(DID_A);
+    const userId = await admin(`SELECT "userId" FROM auth.account WHERE "accountId" = '${DID_A}'`);
+    const idOf = async (t: string) => admin(`SELECT id FROM auth.session WHERE token = '${String(t.split(".")[0])}'`);
+    const sessionId = await idOf(token);
+    const otherSessionId = await idOf(other);
+    await admin(`UPDATE auth."user" SET "securityEmail" = 'member@example.invalid', "securityEmailVerifiedAt" = now()
+      WHERE id = '${userId}'`);
+    const confirm = (forSession: string, value: string, expires: string) =>
+      admin(`DELETE FROM auth.verification WHERE identifier LIKE 'passkey-step-up:%';
+        INSERT INTO auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
+        VALUES (gen_random_uuid(), 'passkey-step-up:${forSession}', '${value}', ${expires}, now(), now())`);
+    const download = async () => {
+      const response = await call("GET", "/me/export", { headers: bearer(token) });
+      return response.status === 200 ? 200 : [response.status, ((await response.json()) as { code: string }).code];
+    };
+    const refused = [403, "passkey_required"];
+    expect(await download()).toEqual(refused);
+    await confirm(sessionId, userId, "now() - interval '1 second'");
+    expect(await download()).toEqual(refused);
+    await confirm(otherSessionId, userId, "now() + interval '5 minutes'");
+    expect(await download()).toEqual(refused);
+    await confirm(sessionId, "00000000-0000-4000-8000-000000000000", "now() + interval '5 minutes'");
+    expect(await download()).toEqual(refused);
+    await confirm(sessionId, userId, "now() + interval '5 minutes'");
+    expect(await download()).toBe(200);
+    expect(await download()).toEqual(refused);
+    await admin(`DELETE FROM auth.verification WHERE identifier LIKE 'passkey-step-up:%'`);
+    await admin(
+      `UPDATE auth."user" SET "securityEmail" = NULL, "securityEmailVerifiedAt" = NULL WHERE id = '${userId}'`,
+    );
+    await signOutEverywhere(DID_A);
+  });
+
   test("seeing or ending them needs a sign-in within the day (Better Auth's session list)", async () => {
     const laptop = await signIn(DID_A);
     const phone = await signIn(DID_A);
@@ -1091,6 +1146,29 @@ describe("deleting the account", () => {
     expect(await whoami(token)).toBe(DID_C);
     expect(await oauthSessionExists(backend, DID_C)).toBe(true);
     await signOutEverywhere(DID_C);
+  });
+
+  test("a member who cannot use their way to confirm deletes after the wait, with a fresh sign-in", async () => {
+    announced.length = 0;
+    const token = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await withMethod(userId);
+    const asked = await call("POST", "/me/account/deletion-request", { headers: bearer(token) });
+    expect(asked.status).toBe(201);
+    expect(announced).toEqual([userId]);
+    expect(await remove(token)).toEqual([403, "deletion_waiting"]);
+    await admin(`UPDATE auth.verification SET value = to_char((now() - interval '73 hours') AT TIME ZONE 'UTC',
+      'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') WHERE identifier = 'account-delete-request:${userId}'`);
+    await aged(token, "11 minutes");
+    expect(await remove(token)).toEqual([403, "sign_in_again"]);
+    const fresh = await signIn(DID_C);
+    expect(await remove(fresh)).toEqual([204]);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("0");
+    expect(await admin(`SELECT count(*) FROM auth.verification WHERE identifier LIKE 'account-delete-request:%'`)).toBe(
+      "0",
+    );
+    forgotten.length = 0;
+    ended.length = 0;
   });
 
   test("a confirmation kept for another member does not count", async () => {
@@ -1250,7 +1328,54 @@ describe("deleting the account", () => {
     expect(await retryErasures()).toBe(1);
     expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("0");
     expect(await admin("SELECT count(*) FROM app.erasure_pending")).toBe("0");
-    await erasedMembers.returned(DID_C);
+    await erasedMembers.returned(DID_C, false);
+  });
+
+  test("a retry that cannot take one DID's lock logs it and goes on to the next", async () => {
+    const [busy, next] = ["did:plc:ffffffffffffffffffffffff", "did:plc:gggggggggggggggggggggggg"];
+    await admin(
+      `INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${busy}', now() - interval '2 days', now() - interval '2 days'), ('${next}', now() - interval '1 day', now() - interval '1 day')`,
+    );
+    const retry = createErasureRetry({
+      database: authDatabaseOf(),
+      eraseUser,
+      erased: {
+        ...erasedMembers,
+        retry: (did, at, work) =>
+          did === busy ? Promise.reject(new Error("lock wait")) : erasedMembers.retry(did, at, work),
+      },
+      log,
+    });
+    expect(await retry()).toBe(0);
+    expect([await pendingRow(busy), await pendingRow(next)]).toEqual(["1", "0"]);
+    expect(lines.filter((line) => line.includes('"reason":"queue"'))).toHaveLength(1);
+    await admin(
+      `DELETE FROM app.erasure_pending WHERE did = '${busy}'; DELETE FROM app.erased_member WHERE did = '${next}'`,
+    );
+  });
+
+  test("a retry whose lock went with its connection stops and keeps the user for the next try", async () => {
+    await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await admin(
+      `INSERT INTO app.erasure_pending (did, since, next_at, kind) VALUES ('${DID_C}', now(), now() - interval '1 hour', 'deletion')`,
+    );
+    const retry = createErasureRetry({
+      database: authDatabaseOf(),
+      eraseUser,
+      erased: {
+        ...erasedMembers,
+        retry: (did, at, work) =>
+          erasedMembers.retry(did, at, (erasure) => work({ ...erasure, held: AbortSignal.abort() })),
+      },
+      log,
+    });
+    expect(await retry()).toBe(0);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("1");
+    expect(await pendingRow(DID_C)).toBe("1");
+    await admin(`UPDATE app.erasure_pending SET next_at = now() - interval '1 hour' WHERE did = '${DID_C}'`);
+    expect(await retryErasures()).toBe(1);
+    await erasedMembers.returned(DID_C, false);
   });
 
   test("a sign-in waits for a retry already running on the account, and a retry after it finds nothing due", async () => {
@@ -1260,7 +1385,7 @@ describe("deleting the account", () => {
     const order: string[] = [];
     let signedIn: Promise<void> | undefined;
     const outcome = await erasedMembers.retry(DID_C as Did, new Date(), async () => {
-      signedIn = erasedMembers.returned(DID_C as Did).then(() => void order.push("returned"));
+      signedIn = erasedMembers.returned(DID_C as Did, false).then(() => void order.push("returned"));
       await Bun.sleep(200);
       order.push("retry");
       return "failed";
@@ -1272,13 +1397,192 @@ describe("deleting the account", () => {
     await admin(
       `INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour')`,
     );
-    await erasedMembers.returned(DID_C as Did);
+    await erasedMembers.returned(DID_C as Did, false);
     expect(await erasedMembers.retry(DID_C as Did, new Date(), async () => "done")).toBe("skipped");
+  });
+
+  test("a sign-up that never agreed to the terms and has not signed in for 30 days goes; an agreed one stays", async () => {
+    const AGREED = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee" as Did;
+    await signIn(DID_C);
+    await signIn(AGREED);
+    const [abandoned, agreed] = [await userIdOf(DID_C), await userIdOf(AGREED)];
+    await admin(`
+      UPDATE auth."user" SET "createdAt" = now() - interval '31 days', "legalAcceptedAt" = NULL
+        WHERE id IN ('${abandoned}', '${agreed}');
+      UPDATE auth."user" SET "legalAcceptedAt" = now() - interval '31 days', "legalTerms" = 't', "legalPrivacy" = 'p'
+        WHERE id = '${agreed}';
+      UPDATE auth.account SET "updatedAt" = now() - interval '31 days' WHERE "userId" IN ('${abandoned}', '${agreed}');`);
+    expect(await sweepSignUps()).toBe(1);
+    expect(await pendingRow(AGREED)).toBe("0");
+    expect(await retryErasures()).toBe(1);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${abandoned}'`)).toBe("0");
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${agreed}'`)).toBe("1");
+    expect(await sweepSignUps()).toBe(0);
+    await erasedMembers.returned(DID_C, false);
+    await signOutEverywhere(AGREED);
+  });
+
+  test("a sign-up queued by the sweep who signs in before the retry is not erased", async () => {
+    await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await admin(`
+      UPDATE auth."user" SET "createdAt" = now() - interval '31 days', "legalAcceptedAt" = NULL WHERE id = '${userId}';
+      UPDATE auth.account SET "updatedAt" = now() - interval '31 days' WHERE "userId" = '${userId}';`);
+    expect(await sweepSignUps()).toBe(1);
+    await admin(`UPDATE auth.account SET "updatedAt" = now() WHERE "userId" = '${userId}'`);
+    expect(await retryErasures()).toBe(0);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("1");
+    expect(await pendingRow(DID_C)).toBe("0");
+    expect(await erasedRow()).toBe("0");
+    await signOutEverywhere(DID_C);
+  });
+
+  test("a retry of an abandoned sign-up that stops part-way stays an abandoned one from its first start", async () => {
+    await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await admin(`
+      UPDATE auth."user" SET "createdAt" = now() - interval '31 days', "legalAcceptedAt" = NULL WHERE id = '${userId}';
+      UPDATE auth.account SET "updatedAt" = now() - interval '31 days' WHERE "userId" = '${userId}';
+      INSERT INTO app.erasure_pending (did, since, next_at, kind) VALUES ('${DID_C}', now() - interval '2 hours', now() - interval '1 hour', 'abandoned');`);
+    engineDown = true;
+    try {
+      expect(await retryErasures()).toBe(0);
+    } finally {
+      engineDown = false;
+    }
+    expect(
+      await admin(`SELECT kind, since < now() - interval '1 hour' FROM app.erasure_pending WHERE did = '${DID_C}'`),
+    ).toBe("abandoned|t");
+    await signIn(DID_C);
+    expect(await pendingRow(DID_C)).toBe("0");
+    await signOutEverywhere(DID_C);
+  });
+
+  test("agreeing to the terms waits for a retry holding the erasure lock, and then keeps the account", async () => {
+    const token = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await admin(`
+      UPDATE auth."user" SET "createdAt" = now() - interval '31 days', "legalAcceptedAt" = NULL WHERE id = '${userId}';
+      UPDATE auth.account SET "updatedAt" = now() - interval '31 days' WHERE "userId" = '${userId}';
+      INSERT INTO app.erasure_pending (did, since, next_at, kind) VALUES ('${DID_C}', now() - interval '2 hours', now() - interval '1 hour', 'abandoned');`);
+    let agreed: Promise<Response> | undefined;
+    await erasedMembers.serialize(DID_C as Did, async () => {
+      agreed = call("PUT", "/me/legal", {
+        headers: bearer(token),
+        body: { terms: "2026-12-01", privacy: "2026-12-01" },
+      });
+      await Bun.sleep(200);
+      expect(await admin(`SELECT "legalAcceptedAt" IS NULL FROM auth."user" WHERE id = '${userId}'`)).toBe("t");
+    });
+    expect((await agreed)?.status).toBe(204);
+    expect(await retryErasures()).toBe(0);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("1");
+    expect(await pendingRow(DID_C)).toBe("0");
+    await signOutEverywhere(DID_C);
+  });
+
+  test("a sign-in while the member's own deletion is running does not cancel it", async () => {
+    await erasedMembers.begin(DID_C as Did);
+    await admin(`INSERT INTO app.erased_member (did) VALUES ('${DID_C}')`);
+    await erasedMembers.returned(DID_C as Did, false);
+    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["1", "1"]);
+    expect(await retryErasures()).toBe(1);
+    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "1"]);
+    await admin(`DELETE FROM app.erased_member WHERE did = '${DID_C}'`);
+  });
+
+  test("a sign-up made before the terms step, or with a sign-in in the last 30 days, stays", async () => {
+    await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await admin(`UPDATE auth."user" SET "createdAt" = now() - interval '40 days' WHERE id = '${userId}'`);
+    expect(await sweepSignUps()).toBe(0);
+    await admin(`
+      UPDATE auth."user" SET "createdAt" = now() - interval '61 days', "legalAcceptedAt" = NULL WHERE id = '${userId}';
+      UPDATE auth.account SET "updatedAt" = now() - interval '61 days' WHERE "userId" = '${userId}';`);
+    expect(await sweepSignUps()).toBe(0);
+    expect(await pendingRow(DID_C)).toBe("0");
+    await signOutEverywhere(DID_C);
+  });
+
+  test("a sign-up who signed in lately and signed out is not abandoned, though no session is left", async () => {
+    await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await admin(
+      `UPDATE auth."user" SET "createdAt" = now() - interval '31 days', "legalAcceptedAt" = NULL WHERE id = '${userId}'`,
+    );
+    await signOutEverywhere(DID_C);
+    expect(await admin(`SELECT count(*) FROM auth.session WHERE "userId" = '${userId}'`)).toBe("0");
+    expect(await sweepSignUps()).toBe(0);
+    await admin(`UPDATE auth.account SET "updatedAt" = now() - interval '31 days' WHERE "userId" = '${userId}'`);
+    expect(await sweepSignUps()).toBe(1);
+    await erasedMembers.returned(DID_C as Did, false);
+    expect(await pendingRow(DID_C)).toBe("0");
+  });
+
+  test("the sweep queuing a failing erasure again keeps its spacing between tries", async () => {
+    await admin(
+      `INSERT INTO app.erasure_pending (did, since, next_at, attempts, kind) VALUES ('${DID_C}', now() - interval '2 days', now() + interval '20 hours', 5, 'abandoned')`,
+    );
+    await erasedMembers.begin(DID_C as Did, "abandoned");
+    expect(
+      await admin(
+        `SELECT next_at > now() + interval '19 hours', since < now() - interval '1 day' FROM app.erasure_pending WHERE did = '${DID_C}'`,
+      ),
+    ).toBe("t|t");
+    await erasedMembers.begin(DID_C as Did);
+    expect(
+      await admin(
+        `SELECT next_at < now() + interval '16 minutes', since > now() - interval '1 minute', kind FROM app.erasure_pending WHERE did = '${DID_C}'`,
+      ),
+    ).toBe("t|t|deletion");
+    await admin(`DELETE FROM app.erasure_pending WHERE did = '${DID_C}'`);
+  });
+
+  test("a sign-in the authorization engine cannot record leaves the erasure queued and the member unlisted", async () => {
+    await admin(`
+      INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() + interval '1 hour');
+      INSERT INTO app.erased_member (did) VALUES ('${DID_C}');`);
+    engineDown = true;
+    try {
+      const response = await call("POST", "/auth/sign-in/atproto/callback", {
+        body: { query: `code=c&state=s&sub=${DID_C}`, nonce: NONCE },
+      });
+      expect(response.status).toBe(502);
+    } finally {
+      engineDown = false;
+    }
+    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["1", "1"]);
+    await signIn(DID_C);
+    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "0"]);
+    await signOutEverywhere(DID_C);
+  });
+
+  test("a retry waits for a sign-in already running on the account", async () => {
+    await admin(
+      `INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour')`,
+    );
+    const order: string[] = [];
+    let retried: Promise<unknown> | undefined;
+    await signInLockOf().exclusive(DID_C, async () => {
+      retried = erasedMembers.retry(DID_C as Did, new Date(), async () => {
+        order.push("retry");
+        return "returned";
+      });
+      await Bun.sleep(200);
+      order.push("sign-in");
+    });
+    expect(await retried).toBe("returned");
+    expect(order).toEqual(["sign-in", "retry"]);
   });
 
   test("its log names the step that failed and nothing about the member", () => {
     const retried = lines.filter((line) => line.includes("account.erasure_retry_failed"));
-    expect(retried.map((line) => (JSON.parse(line) as { reason: string }).reason)).toEqual(["facts"]);
+    expect(retried.map((line) => JSON.parse(line) as { reason: string; attempt: number })).toEqual([
+      expect.objectContaining({ reason: "facts", attempt: 1 }),
+      expect.objectContaining({ reason: "queue" }),
+      expect.objectContaining({ reason: "chat", attempt: 1 }),
+      expect.objectContaining({ reason: "facts", attempt: 1 }),
+    ]);
     const incomplete = lines.filter((line) => line.includes("account.erase_incomplete"));
     expect(incomplete.map((line) => (JSON.parse(line) as { reason: string }).reason)).toEqual([
       "chat",
