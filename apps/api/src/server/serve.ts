@@ -119,7 +119,10 @@ export function createServer(deps: InternalApiDeps, log: Logger) {
   return app;
 }
 
-/** PEM text for the internal API's mutual TLS: backend's certificate and key, and the CA web's certificate is from. */
+/**
+ * PEM text for the internal API's mutual TLS: backend's certificate and key, and the CA that signs every caller's
+ * certificate (web, chat-door, plugin worker).
+ */
 export type InternalTls = { readonly cert: string; readonly key: string; readonly clientCa: string };
 
 /**

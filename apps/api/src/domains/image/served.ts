@@ -32,11 +32,14 @@ export function checkedRead<A extends [did: string, ...rest: unknown[]], R exten
     if (check === undefined) return { ok: false, reason: "unavailable" };
     const record = recordOf(...args);
     const hash = `${record} ${createHash("sha256").update(result.bytes).digest("hex")}`;
+    // The cache logs its own failures; a miss only checks the picture again.
+    // ast-grep-ignore: no-silent-catch
     let verdict = await verdicts?.get(hash).catch(() => undefined);
     if (verdict === undefined) {
       const checked = await check(did, result.bytes, record).catch(() => "unavailable" as const);
       if (checked === "unavailable") return { ok: false, reason: "unavailable" };
       verdict = checked;
+      // ast-grep-ignore: no-silent-catch
       await verdicts?.set(hash, verdict).catch(() => undefined);
     }
     return verdict === "clear" ? result : { ok: false, reason: "not_found" };

@@ -23,6 +23,9 @@ The API currently uses `@atproto/api`; installing client guidance does not autho
 - AT Protocol contracts use Lexicon and XRPC. Apps consume `@unset-sh/lexicons`; the dependency boundary keeps `@atproto/lex-*` imports here.
 - Change source schemas and regenerate `src/generated/` and `types/` through the existing generator. Keep generated output committed and drift-checked, never hand-edited.
 - A breaking schema change needs a new NSID. Check PDS/client consumers and record compatibility and data-portability implications.
+  `bun scripts/lexicon-compat.ts` (root check and CI) fails one against `scripts/lexicon-compat.baseline.json`; after an
+  allowed change, `bun scripts/lexicon-compat.ts --update` records the new shapes. A break that must ship anyway (a
+  lexicon never published) needs an `accepted` entry there with its reason.
 - Preserve schema licences and upstream notices; organisation policy identifies Lexicon schemas as MIT.
 - Keep public records separate from private app state. Specify realistic bounds and validation; fixtures contain synthetic data.
 - Generation is local. Network publication/mirroring retains its separate approval gate; report pending publication accurately.

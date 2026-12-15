@@ -24,6 +24,14 @@ const EVENTS = [
   "migrate.done",
   // The runtime roles' passwords set from their secret files after the migrations (the count of roles, never a name).
   "migrate.passwords_set",
+  // `seal:rewrap`: per column, values moved to the active key and values that did not open (both by key id, the
+  // `kind`), values a concurrent write replaced, values still on an old key, and a skipped `form` column.
+  "seal.rewrap_moved",
+  "seal.rewrap_failed",
+  "seal.rewrap_raced",
+  "seal.rewrap_left",
+  "seal.rewrap_skipped",
+  "seal.rewrap_done",
   // The advisory lock: work still running past its hold time, and a session lost while holding a lock (both
   // with the namespace as kind, never the key, which is usually a DID).
   "lock.hold_exceeded",
@@ -95,10 +103,14 @@ const EVENTS = [
   // A plugin package's manifest that Core refused (domains/plugins parseManifest): which field, as reason. No name.
   "plugin.package_refused",
   // The plugin worker (server/plugin-worker.ts): events queued (count), a run that failed (the run's error as reason),
-  // one given up after its tries, and a loop turn that failed (attempt). No member, plugin or token.
+  // one given up after its tries, an entry that did not parse, a delivery the queue no longer holds, the stream nearing
+  // its cap (its length as count), and a loop turn that failed (attempt). No member, plugin or token.
   "plugin.events_queued",
   "plugin.event_failed",
   "plugin.event_dropped",
+  "plugin.event_unreadable",
+  "plugin.event_gone",
+  "plugin.events_near_cap",
   "plugin.worker_failed",
   // The plugin worker's session envelope refused by the API (adapters/plugin-worker): the status only; check the
   // worker's clock and that PLUGIN_WORKER_PUBLIC_KEY is its key's public half.
@@ -156,6 +168,24 @@ const EVENTS = [
   // Evidence retention (adapters/postgres/evidence-store.ts): packages destroyed, aggregate count only.
   "evidence.sweep_done",
   "evidence.sweep_failed",
+  // Best-effort work that failed (shared/log/warn.ts), by the error's class name only: a sign-in's side effects, a
+  // graph pointer or requeue, a cache copy or watch, an allowance refund, a chat block sync, a lookup a step can do
+  // without.
+  "sign_in.inbox_failed",
+  "sign_in.page_sync_failed",
+  "sign_in.plugin_sync_failed",
+  "graph.untell_failed",
+  "graph.pending_failed",
+  "graph.requeue_failed",
+  "notification.settings_cache_failed",
+  "notification.settings_watch_failed",
+  "image.verdict_cache_failed",
+  "evidence.handle_failed",
+  "trust.refund_failed",
+  "chat.block_sync_failed",
+  "community.domain_failed",
+  "community.notice_failed",
+  "export.chat_server_failed",
   // Evidence packages kept over 7 days ago that no moderator has notified or dismissed: the count only.
   "evidence.review_stale",
 ] as const;

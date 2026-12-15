@@ -1,15 +1,6 @@
 // Where and how the worker listens: mutual TLS from deployment's <KEY>_FILE paths, loopback-only without them in dev
 // and test. See docs/design.md.
-import {
-  ConfigError,
-  defineConfig,
-  int,
-  loadConfig,
-  oneOf,
-  optionalSecretFile,
-  str,
-  withRule,
-} from "@unset-sh/server-kit";
+import { type Config, defineConfig, int, oneOf, optionalSecretFile, str, withRule } from "@unset-sh/server-kit";
 
 const TLS_KEYS = ["INTERNAL_TLS_CERT", "INTERNAL_TLS_KEY", "INTERNAL_TLS_CLIENT_CA"] as const;
 
@@ -30,52 +21,36 @@ export const configSchema = defineConfig({
   INTERNAL_TLS_CLIENT_CA: tlsFile(),
 });
 
-export type Listen =
-  | {
-      readonly ok: true;
-      readonly hostname: string;
-      readonly port: number;
-      readonly probePort: number;
-      readonly commit: string;
-      readonly env: "dev" | "test" | "prod";
-      readonly tls?: {
-        readonly cert: string;
-        readonly key: string;
-        readonly ca: string;
-        readonly requestCert: true;
-        readonly rejectUnauthorized: true;
-      };
-    }
-  | { readonly ok: false; readonly reason: string };
+export type Listen = {
+  readonly hostname: string;
+  readonly port: number;
+  readonly probePort: number;
+  readonly commit: string;
+  readonly env: "dev" | "test" | "prod";
+  readonly tls?: {
+    readonly cert: string;
+    readonly key: string;
+    readonly ca: string;
+    readonly requestCert: true;
+    readonly rejectUnauthorized: true;
+  };
+};
 
-export function listenFrom(env: Readonly<Record<string, string | undefined>>): Listen {
-  let config;
-  try {
-    config = loadConfig(configSchema, env, { onUnknownKeys: () => undefined });
-  } catch (error) {
-    if (error instanceof ConfigError) return { ok: false, reason: error.message };
-    throw error;
-  }
+/** The listen settings a loaded config gives: mutual TLS on every interface, or loopback alone in dev and test. */
+export function listenOf(config: Config<(typeof configSchema)["fields"]>): Listen {
   const { PORT: port, PROBE_PORT: probePort } = config;
   const commit = config.UNSET_COMMIT ?? "0".repeat(40);
-  const unsetEnv = config.UNSET_ENV ?? "prod";
+  const env = config.UNSET_ENV ?? "prod";
   const [cert, key, ca] = [config.INTERNAL_TLS_CERT, config.INTERNAL_TLS_KEY, config.INTERNAL_TLS_CLIENT_CA];
   if (cert === undefined || key === undefined || ca === undefined) {
-    return { ok: true, hostname: "127.0.0.1", port, probePort, commit, env: unsetEnv };
+    return { hostname: "127.0.0.1", port, probePort, commit, env };
   }
   return {
-    ok: true,
     hostname: "0.0.0.0",
     port,
     probePort,
     commit,
-    env: unsetEnv,
-    tls: {
-      cert: cert.reveal(),
-      key: key.reveal(),
-      ca: ca.reveal(),
-      requestCert: true,
-      rejectUnauthorized: true,
-    },
+    env,
+    tls: { cert: cert.reveal(), key: key.reveal(), ca: ca.reveal(), requestCert: true, rejectUnauthorized: true },
   };
 }

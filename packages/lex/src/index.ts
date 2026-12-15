@@ -5,7 +5,37 @@ import { cidForLex } from "@atproto/lex-cbor";
 import { type BlobRef, isCidForBytes, parseCidSafe } from "@atproto/lex-data";
 import { jsonToLex } from "@atproto/lex-json";
 
+import * as generated from "./generated/sh.ts";
+
 export * as sh from "./generated/sh.ts";
+
+/** A generated record lexicon, as `recordSchema` finds it by its collection NSID. */
+export type RecordLexicon = {
+  readonly $nsid: string;
+  $safeParse(value: unknown): { readonly success: boolean };
+};
+
+const isModule = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && Object.prototype.toString.call(value) === "[object Module]";
+
+function recordsIn(namespace: Record<string, unknown>, found: Map<string, RecordLexicon>): Map<string, RecordLexicon> {
+  for (const value of Object.values(namespace)) {
+    if (!isModule(value)) continue;
+    const main = value.main as { readonly type?: unknown } | undefined;
+    if (typeof value.$nsid === "string" && main?.type === "record" && typeof value.$safeParse === "function")
+      found.set(value.$nsid, value as unknown as RecordLexicon);
+    recordsIn(value, found);
+  }
+  return found;
+}
+
+let records: Map<string, RecordLexicon> | undefined;
+
+/** The generated lexicon of the record collection `nsid`, or undefined when no sh.unset.* record has that NSID. */
+export function recordSchema(nsid: string): RecordLexicon | undefined {
+  records ??= recordsIn({ sh: generated }, new Map());
+  return records.get(nsid);
+}
 
 /**
  * A record as an XRPC response carries it (JSON), in the data model the generated validators read: a blob's
