@@ -28,7 +28,7 @@ async function setup(username = "migrator", password = postgres.migratorPassword
     service: "migrate",
     commit: "0".repeat(40),
     env: "test",
-    write: (line) => lines.push(JSON.parse(line)),
+    write: (line) => lines.push(JSON.parse(line) as Record<string, unknown>),
   });
   const options: MigrateOptions = {
     connection: { hostname: postgres.host, port: postgres.port, database, username, password, tls: false },
@@ -243,7 +243,10 @@ describe("migrate", () => {
     expect(await t.query("SELECT to_regclass('b') IS NULL AND to_regclass('c') IS NULL")).toBe("t");
     // The log carries the SQLSTATE (42601 syntax_error), never the driver's message.
     expect(t.lines.at(-1)).toEqual(
-      expect.objectContaining({ event: "migrate.failed", reason: "sql_error", sqlstate: "42601" }),
+      expect.objectContaining({ event: "migrate.failed", reason: "sql_error", sqlstate: "42601" }) as Record<
+        string,
+        unknown
+      >,
     );
     expect(JSON.stringify(t.lines)).not.toContain("SELEC");
   });

@@ -42,7 +42,7 @@ export function createGroupAvatars(options: GroupAvatarOptions): GroupAvatars {
   const hostFetch = boundAtprotoFetch(options.fetch);
   const call = async (send: Fetch, lxm: string, query: Record<string, string>) => {
     const token = await options.identity.signServiceJwt({ aud: options.did, lxm, ttlS: AUTH_TTL_S });
-    return send(new URL(`/xrpc/${lxm}?${new URLSearchParams(query)}`, options.url), {
+    return send(new URL(`/xrpc/${lxm}?${new URLSearchParams(query).toString()}`, options.url), {
       headers: { authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
     });

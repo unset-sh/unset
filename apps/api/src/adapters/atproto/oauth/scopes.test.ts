@@ -136,7 +136,10 @@ describe("scopes", () => {
     // A member who signed in when only the profile was asked for consents again for the page and the cards.
     expect(grantCovers("atproto repo:sh.unset.actor.profile")).toMatchObject({
       ok: false,
-      missing: expect.arrayContaining(["repo:sh.unset.actor.page?action=update", "repo:sh.unset.card?action=create"]),
+      missing: expect.arrayContaining([
+        "repo:sh.unset.actor.page?action=update",
+        "repo:sh.unset.card?action=create",
+      ]) as string[],
     });
   });
 

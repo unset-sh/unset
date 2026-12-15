@@ -19,6 +19,8 @@ export type DeletionRequestOptions = {
   /** Tells the member's sessions, all but `sessionId`, that a deletion was asked for (domains/notifications). */
   readonly announce: (userId: string, sessionId: string) => Promise<void>;
   readonly sendMail: SendMail | undefined;
+  /** Runs `work` while no other deletion or cancel for `userId` runs (a per-member advisory lock). */
+  readonly alone: <T>(userId: string, work: () => Promise<T>) => Promise<T>;
   readonly now?: () => Date;
 };
 
@@ -37,7 +39,7 @@ const when = (at: Date) => `${at.toISOString().slice(0, 16).replace("T", " ")} U
 
 export function createDeletionRequests(
   auth: Auth,
-  { announce, sendMail, now = () => new Date() }: DeletionRequestOptions,
+  { announce, sendMail, alone, now = () => new Date() }: DeletionRequestOptions,
 ): DeletionRequestsPort {
   const sessionOf = (headers: Headers) => auth.api.getSession({ headers, query: { disableCookieCache: true } });
   type Found = NonNullable<Awaited<ReturnType<typeof sessionOf>>>;
@@ -120,20 +122,25 @@ export function createDeletionRequests(
     async cancel(headers) {
       const found = await sessionOf(headers);
       if (found === null) return "no_session";
-      const kept = await (
-        await auth.$context
-      ).internalAdapter.consumeVerificationValue(deletionRequestKey(found.user.id));
-      return kept !== null && new Date(kept.expiresAt).getTime() > now().getTime() ? "ok" : "not_found";
+      const userId = found.user.id;
+      return alone(userId, async () => {
+        const kept = await (await auth.$context).internalAdapter.consumeVerificationValue(deletionRequestKey(userId));
+        return kept !== null && new Date(kept.expiresAt).getTime() > now().getTime() ? "ok" : "not_found";
+      });
     },
 
-    async check(headers) {
-      const found = await sessionOf(headers);
-      if (found === null) return { ok: false, reason: "no_session" };
-      const row = await pending(found.user.id);
-      if (row === null) return { ok: false, reason: "none" };
-      if (now().getTime() < requestOf(row).deletableFrom.getTime()) return { ok: false, reason: "waiting" };
-      if (!signedInLately(found)) return { ok: false, reason: "sign_in_again" };
-      return { ok: true, email: emailOf(found) };
+    async deleteWith(headers, work) {
+      const first = await sessionOf(headers);
+      if (first === null) return { ok: false, reason: "no_session" };
+      return alone(first.user.id, async () => {
+        const found = await sessionOf(headers);
+        if (found === null) return { ok: false, reason: "no_session" } as const;
+        const row = await pending(found.user.id);
+        if (row === null) return { ok: false, reason: "none" } as const;
+        if (now().getTime() < requestOf(row).deletableFrom.getTime()) return { ok: false, reason: "waiting" } as const;
+        if (!signedInLately(found)) return { ok: false, reason: "sign_in_again" } as const;
+        return { ok: true, email: emailOf(found), result: await work() } as const;
+      });
     },
 
     async tellDeleted(email) {

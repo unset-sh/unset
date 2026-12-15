@@ -9,7 +9,8 @@ import type { Logger } from "../../shared/log/index.ts";
 import { SealError, type Sealer } from "@unset-sh/seal";
 import { compile, createDb, type Db, oauthSession, oauthState } from "@unset-sh/db";
 import type { Pool } from "./pool.ts";
-import { StoreError, untilAbort } from "./store-error.ts";
+import { StoreError } from "../../shared/store-error.ts";
+import { untilAbort } from "./until-abort.ts";
 import { sealedContext } from "./sealed-columns.ts";
 
 /**
