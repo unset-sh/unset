@@ -131,9 +131,9 @@ test("3. A picture added with the plain form is warned about and kept without it
   await chooser.locator("xpath=ancestor::form").locator("button[type=submit], input[type=submit]").first().click();
   await expect(page.getByRole("status").filter({ hasText: "Added to your pictures" })).toBeVisible();
 
-  const src = await page.locator("main img[src^='/images/']").first().getAttribute("src");
+  const src = await page.locator("main li img[src*='images/']").first().getAttribute("src");
   expect(src).not.toBeNull();
-  const kept = await page.goto(`${WEB}${src}`);
+  const kept = await page.goto(new URL(src ?? "", page.url()).href);
   expect(kept?.status()).toBe(200);
   const bytes = (await kept?.body()) ?? Buffer.alloc(0);
   expect(bytes.includes(METADATA_MARK)).toBe(false);
