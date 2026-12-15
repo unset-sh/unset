@@ -140,7 +140,7 @@ describe("this repository", () => {
       ["personas", ["@unset-sh/server-kit"]],
       ["picture-metadata", []],
       ["plugin-contract", ["@unset-sh/lexicons"]],
-      ["plugin-hello", ["@unset-sh/plugin-contract", "@unset-sh/plugin-sdk"]],
+      ["plugin-hello", ["@unset-sh/plugin-contract", "@unset-sh/plugin-runner", "@unset-sh/plugin-sdk"]],
       ["plugin-runner", ["@unset-sh/plugin-contract", "@unset-sh/plugin-sdk", "@unset-sh/server-kit"]],
       ["plugin-sdk", ["@unset-sh/plugin-contract"]],
       ["rendering", ["@unset-sh/brand"]],
@@ -258,6 +258,7 @@ describe("this repository", () => {
     expect(sorted(affectedIds([migration], workspaces))).toEqual(["api", "chat", "chat-door", "db", "indexer", "web"]);
     expect(sorted(affectedIds(["apps/plugin-runner/src/main.ts"], workspaces))).toEqual([
       "api",
+      "plugin-hello",
       "plugin-runner",
       "web",
     ]);
