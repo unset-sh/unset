@@ -81,7 +81,7 @@ module.exports = {
     tsConfig: { fileName: "tsconfig.json" },
     // Imports these rules must refuse (scripts/boundaries.test.ts cruises them on their own), and the lexicons'
     // generated declarations, whose `.ts` specifiers dependency-cruiser cannot resolve.
-    exclude: { path: "(\\.svelte-kit|/build/|^build/|^scripts/boundary-fixtures/|/packages/lex/types/)" },
+    exclude: { path: "(\\.svelte-kit|/build/|^build/|^scripts/boundary-fixtures/|/packages/lexicons/types/)" },
     enhancedResolveOptions: { exportsFields: ["exports"], conditionNames: ["import", "types", "default"] },
   },
 };

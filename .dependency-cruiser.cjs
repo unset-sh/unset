@@ -13,7 +13,7 @@ const PACKAGE_EDGES = [
   },
   { from: "authz", to: "plugin-contract", reason: "Plugin grants are OpenFGA relations; the contract names them." },
   { from: "plugin-sdk", to: "plugin-contract", reason: "The SDK hands a plugin the operations the contract lists." },
-  { from: "plugin-contract", to: "lex", reason: "Operations carry the sh.unset.* records they read and write." },
+  { from: "plugin-contract", to: "lexicons", reason: "Operations carry the sh.unset.* records they read and write." },
   { from: "ui", to: "brand", reason: "The shared components draw with brand's tokens and icons." },
   { from: "rendering", to: "brand", reason: "Images use brand's colours, fonts and mark." },
 ];
@@ -77,7 +77,7 @@ module.exports = {
     }),
     ...packageEdges(),
     only("openfga-only-in-its-adapter", "@openfga/[^/]+", "^packages/authz/src/openfga/"),
-    only("lex-only-in-lexicons", "@atproto/lex-[^/]+", "^packages/lex/"),
+    only("lex-only-in-lexicons", "@atproto/lex-[^/]+", "^packages/lexicons/"),
     {
       name: "packages-know-no-http-framework",
       severity: "error",
@@ -90,10 +90,10 @@ module.exports = {
     tsPreCompilationDeps: true,
     tsConfig: { fileName: "tsconfig.base.json" },
     // Build output, generated files, the kit copy, and brand's private gallery site, which resolves Vite aliases
-    // ($lib, $brand-*) of its own and ships in no package (packages/brand package.json "files"). packages/lex/types
+    // ($lib, $brand-*) of its own and ships in no package (packages/brand package.json "files"). packages/lexicons/types
     // holds generated declarations whose `.ts` specifiers dependency-cruiser cannot resolve.
     exclude: {
-      path: "(\\.svelte-kit|/build/|/dist/|^\\.claude/|^packages/brand/site/|^packages/lex/types/|^scripts/boundary-fixtures/)",
+      path: "(\\.svelte-kit|/build/|/dist/|^\\.claude/|^packages/brand/site/|^packages/lexicons/types/|^scripts/boundary-fixtures/)",
     },
     enhancedResolveOptions: { exportsFields: ["exports"], conditionNames: ["import", "types", "default"] },
   },

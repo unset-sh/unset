@@ -16,6 +16,7 @@
 <script lang="ts">
   import { afterNavigate, invalidate } from "$app/navigation";
   import { page } from "$app/state";
+  import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import DeletionBanner from "#lib/components/shell/deletion-banner.svelte";
   import ShellFrame from "#lib/components/shell/shell-frame.svelte";
   import type { LayoutProps } from "./$types";
@@ -49,7 +50,11 @@
   {bell}
   chatUnread={data.chatUnread}
   chatSetup={data.chatSetup}
-  >{#if data.deletionRequest !== null}<DeletionBanner
-      request={data.deletionRequest}
-    />{/if}{@render children()}</ShellFrame
 >
+  {#if data.deletionRequest === "unavailable"}
+    <LoadProblem title="We couldn't check whether someone asked to delete your account" class="mb-6" />
+  {:else if data.deletionRequest !== null}
+    <DeletionBanner request={data.deletionRequest} />
+  {/if}
+  {@render children()}
+</ShellFrame>

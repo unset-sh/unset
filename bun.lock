@@ -314,7 +314,7 @@
         "typescript": "catalog:",
       },
     },
-    "packages/lex": {
+    "packages/lexicons": {
       "name": "@unset-sh/lexicons",
       "dependencies": {
         "@atproto/lex-cbor": "0.1.11",
@@ -1403,7 +1403,7 @@
 
     "@unset-sh/indexer": ["@unset-sh/indexer@workspace:apps/indexer"],
 
-    "@unset-sh/lexicons": ["@unset-sh/lexicons@workspace:packages/lex"],
+    "@unset-sh/lexicons": ["@unset-sh/lexicons@workspace:packages/lexicons"],
 
     "@unset-sh/personas": ["@unset-sh/personas@workspace:apps/personas"],
 

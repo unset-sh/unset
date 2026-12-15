@@ -1,4 +1,4 @@
-// Compares every lexicon under lexicons/ with the published shapes in lexicon-compat.baseline.json and fails on a
+// Compares every lexicon under packages/lexicons/lexicons/ with the published shapes in lexicon-compat.baseline.json and fails on a
 // change the atproto Lexicon evolution rules forbid (https://atproto.com/specs/lexicon): a removed lexicon, def or
 // field, a field made required, a changed type, ref or format, any changed size or length limit, or a changed closed
 // set (enum, closed union, blob accept). New optional fields, defs, lexicons and open-union refs pass. `--update` rewrites the shapes once every breaking change
@@ -173,7 +173,7 @@ const describe = (b: Break) => `${b.kind} ${b.path}: ${b.detail}`;
 export function run(root: string, update: boolean, report = (line: string) => process.stderr.write(line)): number {
   const baselineFile = join(root, "scripts", BASELINE_NAME);
   const baseline = loadBaseline(readFileSync(baselineFile, "utf8"));
-  const current = readLexicons(join(root, "lexicons"));
+  const current = readLexicons(join(root, "packages", "lexicons", "lexicons"));
   const open = unaccepted(breakingChanges(baseline.lexicons, current), baseline.accepted);
   if (open.length > 0) {
     for (const b of open) report(`::error::Breaking lexicon change ${describe(b)}\n`);
