@@ -11,7 +11,7 @@ import { createBackendClient } from "./backend/client.ts";
 import { createClientIpResolver, createHealth, createRateLimiter } from "./http/index.ts";
 import { ceilingsOf, createLimiter, type Limiter, type SharedBuckets } from "./http/limits/shared-limit.ts";
 import { policiesFor } from "./http/limits/policies.ts";
-import { ROUTES } from "./http/route-table.ts";
+import { ROUTES } from "./http/routes.ts";
 import { createLogger, type Logger } from "./log/index.ts";
 import { sharedReads } from "./shared-reads.ts";
 import { timedCalls } from "./timing.ts";
