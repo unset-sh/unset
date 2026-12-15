@@ -1,8 +1,6 @@
 import { expect, test } from "bun:test";
 import { Secret } from "@unset-sh/server-kit";
-import { Elysia } from "elysia";
 import { createValkeys } from "./create.ts";
-import { valkey } from "./plugin.ts";
 
 const base = {
   VALKEY_URL: undefined,
@@ -74,17 +72,4 @@ test("a queue without a password or CA omits them", () => {
     timeoutMs: 250,
     username: "queue",
   });
-});
-
-test("a route sees the readiness probe, never the options that hold the passwords", async () => {
-  const valkeys = createValkeys({
-    ...base,
-    VALKEY_URL: "redis://cache.test:6379",
-    VALKEY_PASSWORD: new Secret("cache-password-for-test"),
-    VALKEY_QUEUE_URL: "redis://queue.test:6379",
-    VALKEY_QUEUE_PASSWORD: new Secret("queue-password-for-test"),
-  });
-  const app = new Elysia().use(valkey(valkeys)).get("/", ({ valkey: seen }) => JSON.stringify(Object.keys(seen)));
-  const body = await (await app.handle(new Request("http://api/"))).text();
-  expect(body).toBe(JSON.stringify(["ready"]));
 });

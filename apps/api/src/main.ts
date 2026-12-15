@@ -1,7 +1,6 @@
 // The backend process's composition root: load the configuration (refusing to start on a missing or invalid key),
 // build each area once in dependency order (src/wiring/), and hand what they built to the server.
 import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
-import { libsOf } from "./libs/index.ts";
 import { authzSeed } from "./libs/openfga/create.ts";
 import { isReady } from "./modules/health/service.ts";
 import { telemetryVariablesSet } from "./libs/auth/index.ts";
@@ -57,7 +56,7 @@ const clients = {
 };
 
 const deps = {
-  libs: libsOf(clients),
+  probes: clients,
   ...auth.routes,
   ...graph.routes,
   ...pages.routes,

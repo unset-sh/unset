@@ -1,6 +1,6 @@
 ---
 title: "How the API's libs talk to the outside"
-description: "What src/libs holds, how shared clients are registered as named Elysia plugins, and design notes for the egress guard, the sign-in lock, community founding, the chat homeserver client and the work-queue rule."
+description: "What src/libs holds, how shared clients are handed to features, and design notes for the egress guard, the sign-in lock, community founding, the chat homeserver client and the work-queue rule."
 weight: 30
 params:
   doc_kind: explanation
@@ -18,38 +18,25 @@ HTTP framework is the one exception: Elysia and its plugins stay in the controll
 `outside-libraries-in-libs` rule. A port lives with the code that calls it, in a module's `contracts.ts`: the
 mail lib, for one, implements `SendMail` from `modules/confirmation/contracts.ts`.
 
-## Shared clients as named Elysia plugins
+## Shared clients, handed to features
 
-Each client that modules share gets one plugin in `libs/<system>/plugin.ts`. A plugin decorates the client onto
-the app under a fixed name, so every request handler reads it from its context. The client itself is built from the
-configuration in `libs/<system>/create.ts`, which `main.ts` calls. A module may import a lib's plugin, never its
-`create.ts` or config (`modules-through-ports`), and a plugin never reads the configuration
-(`plugins-take-built-clients`):
+`main.ts` is the composition root. It builds each shared client once from the configuration, through the factory in
+`libs/<system>/create.ts` (`createDatabase`, `createValkeys`, `createAuthz`) or the lib's own file
+(`createAuthDatabase`), and hands each feature the clients it uses as plain parameters: a feature's plugin is a
+function of its clients that returns a named `new Elysia({ name })`. `libs/index.ts` names the record of shared
+clients (`Clients`).
 
-| Plugin     | Decorates                                                          |
-| ---------- | ------------------------------------------------------------------ |
-| `postgres` | `db`: whether the main pool answers (`ready`)                      |
-| `auth`     | `authDatabase`: whether Better Auth's connection answers (`ready`) |
-| `openfga`  | `openfga`: the authorizer, the fact writer and plugin projection   |
-| `valkey`   | `valkey`: whether the queue answers (`ready`)                      |
+Nothing decorates a service client onto the request context. Elysia merges a plugin's decorators into every app that
+uses it, so a decorated client would reach every sibling route, and a decorator can't be swapped for a fake in a test.
+Elysia's own advice is to decorate only request-dependent properties
+([best practice](https://elysiajs.com/essential/best-practice)); here that is the session, through the route guards.
+A feature module never imports a lib, its config or the wiring (`modules-through-ports`).
 
-Elysia shares a plugin's decorators with every route of the app that uses it, not only the module that asked. So a
-decorator holds ready-made operations only, never a secret or an object that holds one: the Postgres pools and the
-Valkey options carry passwords, so their plugins expose only `ready`, and the pools stay with the composition root.
-Each plugin has a test that a route sees nothing more.
+`modules/health` shows the shape: `index.ts` takes `probes` (the shared clients' `ready` answers) as a parameter, and
+`service.ts` decides readiness from them. `main.ts` passes the real clients.
 
-`libs/index.ts` builds the record of plugins from the clients (`libsOf`); `main.ts` builds the real clients from the
-configuration. No code registers them app-wide: a module `.use()`s the ones it reads, and its sibling routes still see
-them, which is why a plugin exposes no secret. The `openfga` plugin is seeded with the OpenFGA URL, store and model, so
-an app that holds two models (a test against a second one) keeps both. The others are singletons: registering a plugin
-again under the same name does not build a second client. Other shared clients (the mailer, the image worker, the AT
-Protocol runtime) get a plugin with the first module that reads them; until then `src/wiring/` passes them in.
-
-A module `.use()`s the plugins it reads, so its dependencies show in its own file. `modules/health` does this:
-`index.ts` uses `db`, `authDatabase`, `openfga` and `valkey`, and `service.ts` decides readiness from them.
-
-Tests build the app through the same plugins. `testApp(fakes, deps)` in `server/http/test-deps/app.ts` registers fakes
-from `libs/testing` and the test calls `app.handle(new Request(...))`, as Elysia's
+Tests build the app the same way. `testApp(fakes, deps)` in `server/http/test-deps/app.ts` passes fakes from
+`libs/testing` (`testClients`) and the test calls `app.handle(new Request(...))`, as Elysia's
 [unit test guide](https://elysiajs.com/patterns/unit-test) shows. A client the test does not give is a stand-in that
 throws when called, naming the member, so a test lists only what it reaches.
 

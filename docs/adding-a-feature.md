@@ -19,9 +19,9 @@ Where the folders sit and why is in [README.md](README.md#the-apps-and-their-bou
    none. A new relation or permission also changes the OpenFGA model and `packages/authz/tests.fga.yaml`.
 
    A feature converted to the module layout has three files: `model.ts` (the schemas), `service.ts` (the rules, with
-   no HTTP, SQL or outside libraries) and `index.ts` (the routes, which `.use()` the
-   [libs plugins](../apps/api/docs/libs.md#shared-clients-as-named-elysia-plugins) they read and declare the authz
-   macro). Test it through the test app, `testApp(fakes, deps)` in `apps/api/src/server/http/test-deps/app.ts`, which
+   no HTTP, SQL or outside libraries) and `index.ts` (the routes, a function of the
+   [shared clients](../apps/api/docs/libs.md#shared-clients-handed-to-features) it uses that returns a named Elysia
+   instance and declares the authz macro). Test it through the test app, `testApp(fakes, deps)` in `apps/api/src/server/http/test-deps/app.ts`, which
    calls `app.handle()`. `modules/health` is the converted example; steps 3 and 5 (domain, port, wiring) stay the path
    for features not yet converted.
 
