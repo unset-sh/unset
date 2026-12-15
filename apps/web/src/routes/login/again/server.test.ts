@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { POST } from "./+server.ts";
-import { policy } from "./policy.ts";
+import { policyOf } from "#lib/server/http/routes.ts";
 
 const { startSignIn, signOut } = vi.hoisted(() => ({ startSignIn: vi.fn(), signOut: vi.fn() }));
 vi.mock("#lib/server/runtime.ts", () => ({ config: { UNSET_ENV: "test" } }));
@@ -80,7 +80,7 @@ describe("POST /login/again", () => {
   });
 
   test("counts per member, so it needs no sign-in key cookie, which expires sooner than a session", () => {
-    expect(policy.writeLimit).toBe("signInAgain");
-    expect(policy.session).toBe("required");
+    expect(policyOf("/login/again")?.writeLimit).toBe("signInAgain");
+    expect(policyOf("/login/again")?.session).toBe("required");
   });
 });
