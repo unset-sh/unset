@@ -7,7 +7,12 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { FRAME_SOURCES } from "#lib/embeds/providers.ts";
-import { policy as searchSettingsPolicy } from "./routes/(app)/settings/search/policy.ts";
+import { ROUTES } from "#lib/server/http/routes.ts";
+
+const SEARCH_SETTINGS_MAX_BODY = ROUTES["/(app)/settings/search"]?.maxBody ?? 0;
+
+/** "(app)/settings/" → "/(app)/settings", as SvelteKit names the route; the routes root "" → "/". */
+const routeIdOfFolder = (folder: string): string => `/${folder.replace(/\/$/, "")}`;
 
 const WEB = join(import.meta.dirname, "..");
 const HOST = "unset.test";
@@ -377,7 +382,7 @@ describe("requests", () => {
     const body = fields.toString();
     const length = Buffer.byteLength(body);
     expect(length).toBeGreaterThan(1024 * 1024);
-    expect(length).toBeLessThan(searchSettingsPolicy.maxBody ?? 0);
+    expect(length).toBeLessThan(SEARCH_SETTINGS_MAX_BODY);
     const headers = {
       origin: ORIGIN,
       accept: "text/html",
@@ -393,7 +398,7 @@ describe("requests", () => {
       (
         await call("/settings/search?/save", {
           method: "POST",
-          headers: { ...headers, "content-length": String((searchSettingsPolicy.maxBody ?? 0) + 1) },
+          headers: { ...headers, "content-length": String(SEARCH_SETTINGS_MAX_BODY + 1) },
         })
       ).status,
     ).toBe(413);
@@ -619,7 +624,7 @@ describe("policies and logs", () => {
       if (/^\+(page|server)\./.test(name)) folders.add(file.slice(0, -name.length));
     }
     expect(folders.size).toBeGreaterThan(0);
-    for (const folder of folders) expect(existsSync(join(routes, folder, "policy.ts")), folder).toBe(true);
+    for (const folder of folders) expect(Object.hasOwn(ROUTES, routeIdOfFolder(folder)), folder).toBe(true);
   });
 
   test("every_route_with_form_actions_takes_a_body", async () => {
@@ -631,8 +636,7 @@ describe("policies and logs", () => {
       if (!file.endsWith("+page.server.ts")) continue;
       if (!/export const actions\b/.test(readFileSync(join(routes, file), "utf8"))) continue;
       const folder = file.slice(0, -"+page.server.ts".length);
-      const { policy } = (await import(join(routes, folder, "policy.ts"))) as { policy: { maxBody?: number } };
-      if (policy.maxBody === undefined) missing.push(folder);
+      if (ROUTES[routeIdOfFolder(folder)]?.maxBody === undefined) missing.push(folder);
     }
     expect(missing).toEqual([]);
   });

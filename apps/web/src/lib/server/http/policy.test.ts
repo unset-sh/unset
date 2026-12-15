@@ -1,7 +1,9 @@
 // policy.ts `limitFor`: which limit a request counts against.
 import { describe, expect, test } from "vitest";
-import { definePolicy, limitFor } from "./policy.ts";
-import { policy as security } from "../../../routes/(app)/settings/security/policy.ts";
+import { definePolicy, limitFor, type RoutePolicy } from "./policy.ts";
+import { policyOf } from "./routes.ts";
+
+const security = policyOf("/(app)/settings/security") as RoutePolicy;
 
 const url = (search: string) => new URL(`https://unset.test/settings/security${search}`);
 
