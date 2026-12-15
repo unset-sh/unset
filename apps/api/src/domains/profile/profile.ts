@@ -1,5 +1,5 @@
 // What a member writes about themselves, kept as their own sh.unset.actor.profile record. Shape and limits come from
-// the generated lexicon (packages/lex); an emptied display name removes the field rather than being refused.
+// the generated lexicon (packages/lexicons); an emptied display name removes the field rather than being refused.
 import { sh } from "@unset-sh/lexicons";
 import { isReservedName } from "../identity/index.ts";
 import type { GeneratedAvatar, StoredBlob } from "./generated-avatar.ts";

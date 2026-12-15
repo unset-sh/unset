@@ -136,7 +136,7 @@ describe("this repository", () => {
       ["db", []],
       ["image-worker", ["@unset-sh/picture-metadata", "@unset-sh/server-kit"]],
       ["indexer", ["@unset-sh/lexicons", "@unset-sh/server-kit"]],
-      ["lex", []],
+      ["lexicons", []],
       ["personas", ["@unset-sh/server-kit"]],
       ["picture-metadata", []],
       ["plugin-contract", ["@unset-sh/lexicons"]],
@@ -204,22 +204,22 @@ describe("this repository", () => {
       "card-grid",
       "web",
     ]);
-    expect(sorted(affectedIds(["packages/lex/src/index.ts"], workspaces))).toEqual([
+    expect(sorted(affectedIds(["packages/lexicons/src/index.ts"], workspaces))).toEqual([
       "api",
       "authz",
       "indexer",
-      "lex",
+      "lexicons",
       "plugin-contract",
       "plugin-hello",
       "plugin-runner",
       "plugin-sdk",
       "web",
     ]);
-    expect(sorted(affectedIds(["lexicons/sh/unset/card.json"], workspaces))).toEqual([
+    expect(sorted(affectedIds(["packages/lexicons/lexicons/sh/unset/card.json"], workspaces))).toEqual([
       "api",
       "authz",
       "indexer",
-      "lex",
+      "lexicons",
       "plugin-contract",
       "plugin-hello",
       "plugin-runner",
@@ -237,11 +237,13 @@ describe("this repository", () => {
     ]);
     expect(sorted(affectedIds(["apps/web/src/app.css"], workspaces))).toEqual(["web"]);
     expect(sorted(affectedIds(["README.md", "scripts/affected-workspaces.ts"], workspaces))).toEqual([]);
-    expect(sorted(affectedIds(["packages/rendering/src/render.ts", "packages/lex/src/index.ts"], workspaces))).toEqual([
+    expect(
+      sorted(affectedIds(["packages/rendering/src/render.ts", "packages/lexicons/src/index.ts"], workspaces)),
+    ).toEqual([
       "api",
       "authz",
       "indexer",
-      "lex",
+      "lexicons",
       "plugin-contract",
       "plugin-hello",
       "plugin-runner",

@@ -27,9 +27,11 @@ Every suite runs its tests in random order: `randomize = true` in `bunfig.toml` 
 `--randomize` flag in each workspace's own `bun test` scripts (Bun reads `bunfig.toml` only from the folder it runs
 in), and `sequence.shuffle` in web's Vitest config. `scripts/test-order.test.ts` fails if one of them goes. A test sets
 up everything it needs and never relies on one before it: Postgres tests empty their database before each test
-(`empty` in `apps/api/src/adapters/postgres/test-database.ts`), and a fake's state goes back to its start in
+(`empty` in `apps/api/src/adapters/postgres/test-database.ts`, which truncates every table outside the `drizzle`
+schema, so rows a migration seeds go too; no migration seeds any today), and a fake's state goes back to its start in
 `beforeEach`. Chat's end-to-end suites against Synapse follow two members through steps that build on each other, so
-each such run is one test: `story` in `apps/chat/test/story.ts` runs its steps in the order written. A failure prints the order's seed: `bun test --randomize --seed=<seed> <file>` or, for web,
+each such run is one test: `story` in `apps/chat/test/story.ts` runs its steps in the order written. A failure prints
+the order's seed: `bun test --randomize --seed=<seed> <file>` or, for web,
 `vitest run --sequence.shuffle --sequence.seed=<seed> <file>` replays it.
 
 ## Coverage
@@ -80,7 +82,7 @@ changed files and prints the affected rows (`scripts/affected-workspaces.ts`); t
 - `db`: services none; builds first none
 - `image-worker`: services none; builds first none
 - `indexer`: services `postgres`; builds first none
-- `lex`: services none; builds first none
+- `lexicons`: services none; builds first none
 - `personas`: services none; builds first none
 - `picture-metadata`: services none; builds first none
 - `plugin-contract`: services none; builds first none

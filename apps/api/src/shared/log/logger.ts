@@ -1,6 +1,6 @@
 // This app's log events, on the shared structured logger (@unset-sh/server-kit).
 import { defineLogger, type LogFields as Fields, type Logger as AnyLogger } from "@unset-sh/server-kit";
-import { StoreError, type StoreErrorCode } from "../../adapters/postgres/store-error.ts";
+import { StoreError, type StoreErrorCode } from "../store-error.ts";
 
 /** This app's events; the shared logger adds its own and logs anything else as `log.unknown_event`. */
 const EVENTS = [

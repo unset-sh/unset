@@ -133,7 +133,7 @@ One Bun workspace: apps under `apps/`, the packages they share under `packages/`
 | `packages/authz`                                         | Who may do what: the OpenFGA model and the `may()` port the apps ask                                  |
 | `packages/card-grid`                                     | The card board's columns and each kind of card's size limits, which web draws and the API enforces    |
 | `packages/db`                                            | The `app` schema's tables and the Drizzle helpers the apps query Postgres with                        |
-| `packages/lex`                                           | The `sh.unset.*` schemas and the code generated from them                                             |
+| `packages/lexicons`                                      | The `sh.unset.*` schemas and the code generated from them                                             |
 | `packages/plugin-contract`, `packages/plugin-sdk`        | What Core and a plugin agree on, and the kit a plugin is written with                                 |
 | `packages/server-kit`, `packages/seal`                   | Config, logging and request ids every server shares; envelope encryption for stored secrets           |
 | `packages/chat-envelope`                                 | The signed envelope the chat services pass each other                                                 |

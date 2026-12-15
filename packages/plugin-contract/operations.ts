@@ -1,5 +1,5 @@
 // What a plugin may ask its member to grant: the Core operations it calls, and the events Core runs it for, each a
-// lexicon in lexicons/sh/unset/plugin. generated.ts holds what the lexicons decide (names, grants, inputs, types);
+// lexicon in packages/lexicons/lexicons/sh/unset/plugin. generated.ts holds what the lexicons decide (names, grants, inputs, types);
 // this file adds the sentence the member is asked to agree to.
 import { sh } from "@unset-sh/lexicons";
 import { CALLS, EVENTS, GRANTS, type OperationTypes } from "./generated.ts";
