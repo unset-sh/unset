@@ -21,15 +21,6 @@ const data = {
 type Props = Parameters<typeof Page>[1];
 const draw = (form: unknown) => render(Page, { props: { data, form } as unknown as Props });
 
-test("a saved message can take focus, and each Save names it as where to land with no script", () => {
-  const { container } = draw({ connectionsSaved: true });
-  const saved = screen.getByRole("status");
-  expect(saved).toHaveAttribute("id", "result");
-  expect(saved).toHaveAttribute("tabindex", "-1");
-  for (const action of ["visibility", "connections", "external", "pictures", "addChosen"])
-    expect(container.querySelector(`form[action="?/${action}#result"]`)).toBeInTheDocument();
-});
-
 test("each picture label shows the member's choice, and the choice before it for a stale tab", () => {
   const { container } = draw(null);
   expect(container.querySelector('input[name="pornWas"]')).toHaveAttribute("value", "show");

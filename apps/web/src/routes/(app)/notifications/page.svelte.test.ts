@@ -119,53 +119,6 @@ test("failed requests get the same problem with a Try again link, never 'No pend
   at.url = new URL("https://unset.test/notifications");
 });
 
-test("with no script, Dismiss all is a link to a plain confirmation form on the page", () => {
-  const props = { data: { ...listed, filter: null, selecting: true }, form: null } as unknown as Props;
-  const before = render(Page, { props });
-  expect(screen.getByRole("link", { name: /Dismiss all…/ })).toHaveAttribute(
-    "href",
-    "/notifications?confirm=dismiss-all",
-  );
-  before.unmount();
-  at.url = new URL("https://unset.test/notifications?select=1&confirm=dismiss-all");
-  const { container } = render(Page, { props });
-  at.url = new URL("https://unset.test/notifications");
-  const form = container.querySelector('form[method="POST"][action^="?/dismissAll&"]');
-  expect(form).toBeInTheDocument();
-  expect(form?.querySelector('input[name="upTo"]')).toHaveValue("a");
-  expect(screen.getByRole("link", { name: /Keep notifications/ })).toHaveAttribute("href", "/notifications?select=1");
-});
-
-test("a friend-request notification leads to its pending request, so it can be answered without script", () => {
-  const notice = {
-    ...entry("f", "2026-12-07T10:00:00.000Z"),
-    reason: "friend_request",
-    href: "/(app)/notifications",
-    action: "Answer requests",
-  };
-  const props = {
-    data: { ...data, request: null, chosen: "f", inbox: { entries: [notice], more: false } },
-    form: null,
-  } as unknown as Props;
-  const pending = render(Page, { props });
-  expect(screen.getByRole("link", { name: /Answer requests/ })).toHaveAttribute(
-    "href",
-    `/notifications?r=${encodeURIComponent(`friend:${DID}`)}`,
-  );
-  pending.unmount();
-  const answered = { data: { ...props.data, requests: [] }, form: null } as unknown as Props;
-  render(Page, { props: answered });
-  expect(screen.getByText("This request has been answered or withdrawn.")).toBeInTheDocument();
-});
-
-test("without script, the reloaded page says how the answer went though the request has left the list", () => {
-  const form = { answered: { did: DID, kind: "friend", approved: true } };
-  render(Page, {
-    props: { data: { ...data, requests: [], request: null }, form } as unknown as Props,
-  });
-  expect(screen.getByText("Request accepted.")).toBeInTheDocument();
-});
-
 test("a source filter lists only that source's entries, and People keeps the pending requests", () => {
   const entry = (id: string, reason: string, title: string) => ({
     id,

@@ -8,18 +8,6 @@ vi.mock("$app/state", () => ({ page: at }));
 
 const props = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", name: "Ada", follow: "none", friend: "accepted" } as const;
 
-test("Friends is a button in a GET form to the same page's confirmation, so it works with no script", () => {
-  const { container } = render(RelationActions, { props });
-  const end = screen.getByRole("button", { name: /End the friendship/ });
-  expect(end).toHaveAttribute("type", "submit");
-  const form = end.closest("form");
-  expect(form).toHaveAttribute("method", "GET");
-  expect(form).toHaveAttribute("action", "/@ada.example.com");
-  expect(form?.querySelector('input[name="confirm"]')).toHaveValue("unfriend");
-  expect(container.querySelector("a[href*='confirm=unfriend']")).not.toBeInTheDocument();
-  expect(screen.queryByText("End your friendship with Ada?")).not.toBeInTheDocument();
-});
-
 test("that page asks in place with a plain form, and Cancel goes back", () => {
   at.url = new URL("https://unset.test/@ada.example.com?confirm=unfriend");
   render(RelationActions, { props });

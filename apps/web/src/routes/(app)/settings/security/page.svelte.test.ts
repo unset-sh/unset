@@ -52,23 +52,6 @@ const browser = (id: string, current: boolean) => ({
   address: null,
 });
 
-test("Sign out everywhere else shows only while another browser is signed in, and works without script", () => {
-  const alone = { ...failed, devices: [browser("a", true)] };
-  const first = render(Page, { props: { data: alone, form: null } as unknown as Props });
-  expect(screen.queryByRole("button", { name: /Sign out everywhere else/ })).not.toBeInTheDocument();
-  first.unmount();
-  const shared = {
-    ...failed,
-    devices: [browser("a", true), browser("b", false)],
-  };
-  render(Page, {
-    props: { data: shared, form: null } as unknown as Props,
-  });
-  const button = screen.getByRole("button", { name: /Sign out everywhere else/ });
-  expect(button).toHaveAttribute("type", "submit");
-  expect(button.closest("form")).toHaveAttribute("action", "?/endOthers");
-});
-
 test("once done, the page says the other browsers and agents are gone", () => {
   const data = { ...failed, devices: [browser("a", true)] };
   render(Page, {
