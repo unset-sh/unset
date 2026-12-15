@@ -26,7 +26,7 @@ WebP's (`src/loaders.ts`), so the hasher never reads the member's original bytes
 
 Each conversion, and then its hash, runs in its own process, so a decoder that crashes, hangs or is exploited takes only that process and
 the bytes it was sent. The parent starts it with `Bun.spawn`: an empty environment, a time limit after which it is
-killed, and Bun's IPC channel with structured clone (`advanced` serialization), which carries the bytes in and the
+killed (20 s for the conversion, 5 s for the hash, so both fit the API's 30 s), and Bun's IPC channel with structured clone (`advanced` serialization), which carries the bytes in and the
 result out with no format of our own.
 
 ## Listening (`src/listen.ts`)

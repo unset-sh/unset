@@ -21,6 +21,7 @@ export default defineConfig({
   ssr: { noExternal: ["tw-animate-css"] },
   // Line coverage of src/ with --coverage; scripts/coverage-floor.ts totals coverage/lcov.info against web's floor.
   test: {
+    sequence: { shuffle: true },
     coverage: {
       provider: "v8",
       reporter: ["text", "lcov"],

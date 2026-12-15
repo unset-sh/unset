@@ -23,6 +23,7 @@ type SecurityMethods =
   | "checkCode"
   | "devices"
   | "endDevice"
+  | "endOtherDevices"
   | "deleteAccount"
   | "deletionState"
   | "requestDeletion"
@@ -48,7 +49,10 @@ type ConfirmCodes =
   | CodesOf<Api["me"]["security-email"]["delete"]>
   | CodesOf<Api["me"]["confirmation-codes"]["post"]>
   | CodesOf<Api["me"]["confirmations"]["post"]>;
-type DeviceCodes = CodesOf<Api["me"]["sessions"]["get"]> | CodesOf<Api["me"]["sessions"][":id"]["delete"]>;
+type DeviceCodes =
+  | CodesOf<Api["me"]["sessions"]["get"]>
+  | CodesOf<Api["me"]["sessions"][":id"]["delete"]>
+  | CodesOf<Api["me"]["sessions"]["delete"]>;
 type AccountDeleteCodes = CodesOf<Api["me"]["account"]["delete"]>;
 type DeletionRequestCodes =
   | CodesOf<Api["me"]["account"]["deletion-request"]["get"]>
@@ -94,6 +98,7 @@ const DEVICE = {
   authorization_unavailable: "devices.unavailable",
   sign_in_again: "devices.sign_in_again",
   current_session: "devices.current",
+  passkey_required: "security.passkey_required",
   not_found: "devices.not_found",
   invalid_request: "devices.not_found",
   failed: "devices.unavailable",
@@ -271,6 +276,13 @@ export function createSecurity(client: BackendClient): Pick<Accounts, SecurityMe
     endDevice: (token, id, deadline) =>
       call(async () => {
         const result = await api.me.sessions({ id }).delete(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, DEVICE);
+        return { ok: true };
+      }),
+
+    endOtherDevices: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.sessions.delete(undefined, as(token, deadline));
         if (result.error) return mapped(result.error, DEVICE);
         return { ok: true };
       }),

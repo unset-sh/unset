@@ -1,5 +1,6 @@
 // Moving a card between the repo and the personal space when its level changes, over two in-memory stores.
 import { describe, expect, test } from "bun:test";
+import { checkedRead } from "../image/served.ts";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
 import { type PictureFiles, pictureFiles, rehomeCards, setCardVisibility } from "./card-visibility.ts";
@@ -212,6 +213,31 @@ describe("a page sync after a level change", () => {
     expect(await rehomeCards(w.stores, DID, NOW, FILES, readOwnedDocuments)).toBe(0);
     expect(w.open.has(`card/${PICTURES}`)).toBe(false);
     expect(w.closed.get(`card/${PICTURES}`)).toEqual(PICTURE_CARD("space-new", "space-image-cid"));
+  });
+
+  test("leaves a picture card where it is while the picture check refuses or cannot answer", async () => {
+    for (const verdict of ["refused", "unavailable"] as const) {
+      const w = world("owner-only");
+      const PICTURES = "3jzfcijpj2z2b";
+      const page = w.open.get("page/self") as { cards: unknown[] };
+      w.open.set("page/self", {
+        ...page,
+        cards: [...page.cards, { uri: `at://${DID}/sh.unset.card/${PICTURES}`, layout: { x: 2, y: 0, w: 2, h: 1 } }],
+      });
+      w.open.set(`card/${PICTURES}`, PICTURE_CARD("pic", "repo-image/pic"));
+      w.open.set("image/pic", IMAGE);
+      const files = pictureFiles({
+        public: checkedRead(
+          async () => ({ ok: true as const, bytes: FILE_BYTES }),
+          async () => verdict,
+          undefined,
+        ),
+        private: async () => ({ ok: false }),
+      });
+      expect(await rehomeCards(w.stores, DID, NOW, files, readOwnedDocuments)).toBe(1);
+      expect(w.open.has(`card/${PICTURES}`)).toBe(true);
+      expect(w.closed.has(`card/${PICTURES}`)).toBe(false);
+    }
   });
 
   test("reads each picture from its own store's reader, and an unreadable one as missing", async () => {

@@ -4,8 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { JoseKey } from "@atproto/jwk-jose";
 import { createDidResolver, type IdentityNetwork } from "../../../domains/identity/index.ts";
 import type { LogEvent, LogFields, Logger } from "../../../shared/log/index.ts";
-import { ConfigError, Secret } from "@unset-sh/server-kit";
-import { AtprotoResponseTooLargeError } from "../bounded-fetch.ts";
+import { BodyTooLargeError, ConfigError, Secret } from "@unset-sh/server-kit";
 import {
   clientMetadata,
   createOAuthClient,
@@ -249,7 +248,7 @@ describe("client", () => {
       chain.push(current);
       current = current.cause;
     }
-    expect(chain.some((error) => error instanceof AtprotoResponseTooLargeError)).toBe(true);
+    expect(chain.some((error) => error instanceof BodyTooLargeError)).toBe(true);
     expect(fetches).toBeGreaterThan(0);
     expect(parsed).toBe(0);
   });

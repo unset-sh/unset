@@ -51,6 +51,7 @@ export type TestPostgres = {
   readonly connectAs: (database: string, role: RuntimeRole, max?: number) => Promise<Pool>;
   /** The connection settings `connectAs` uses, for a client that is not Bun.sql (Better Auth's pg pool). */
   readonly connectionAs: (database: string, role: RuntimeRole) => Promise<Connection>;
+  readonly empty: (database: string) => Promise<void>;
   readonly stop: () => Promise<void>;
 };
 
@@ -125,6 +126,13 @@ export async function startTestPostgres(): Promise<TestPostgres> {
       const pool = createPool({ connection, service: "test", max, connectTimeoutS: 5 });
       pools.push(pool);
       return pool;
+    },
+    empty: async (database) => {
+      const tables = await sql(
+        database,
+        `SELECT format('%I.%I', schemaname, tablename) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema', 'drizzle')`,
+      );
+      await sql(database, `TRUNCATE ${tables.split("\n").join(", ")} RESTART IDENTITY CASCADE`);
     },
     stop: async () => {
       for (const pool of pools) await pool.close();

@@ -5,6 +5,7 @@ import type { SearchCategory, SearchFilters, SearchCapabilities } from "#lib/sea
 import type { ReportReason } from "../../profile/report.ts";
 import type { ErrorCode } from "../../errors/index.ts";
 import type { Surface } from "@unset-sh/card-grid";
+import type { Setting } from "@unset-sh/plugin-contract";
 import type { OwnedCard, PublicCard } from "../../card-board/cards.ts";
 import type { LibraryImageAddress } from "../../image-library/library-image.ts";
 import type { ItemContent } from "../../card-board/content.ts";
@@ -350,24 +351,6 @@ export type EmailStatus = "confirmed" | "unconfirmed" | "unknown";
 export type LegalVersions = { readonly terms: string; readonly privacy: string };
 
 /** A plugin Core offers, and what the member installed and granted (absent: not installed). */
-/** One of a plugin's options (its manifest's `settings`), drawn by Core. */
-export type PluginSetting =
-  | { readonly key: string; readonly label: string; readonly description?: string; readonly kind: "toggle" }
-  | {
-      readonly key: string;
-      readonly label: string;
-      readonly description?: string;
-      readonly kind: "text";
-      readonly maxLength: number;
-    }
-  | {
-      readonly key: string;
-      readonly label: string;
-      readonly description?: string;
-      readonly kind: "choice";
-      readonly choices: readonly string[];
-    };
-
 export type Plugin = {
   readonly name: string;
   readonly version: string;
@@ -910,9 +893,7 @@ export type Accounts = {
     token: string,
     name: string,
     deadline: AbortSignal,
-  ): Promise<
-    { ok: true; settings: readonly PluginSetting[]; values: Readonly<Record<string, boolean | string>> } | Refusal
-  >;
+  ): Promise<{ ok: true; settings: readonly Setting[]; values: Readonly<Record<string, boolean | string>> } | Refusal>;
   savePluginSettings(
     token: string,
     name: string,
@@ -923,6 +904,8 @@ export type Accounts = {
   devices(token: string, deadline: AbortSignal): Promise<{ ok: true; devices: Device[] } | Refusal>;
   /** Signs out another of the member's browsers; this one signs out with `signOut` instead. */
   endDevice(token: string, id: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** Signs out every other browser and, for now, disconnects every agent; needs a confirmation in the last five minutes. */
+  endOtherDevices(token: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** The member's chat passkeys; none when chat is not configured or they have no chat account. */
   chatPasskeys(token: string, deadline: AbortSignal): Promise<{ ok: true; passkeys: ChatPasskey[] } | Refusal>;
   /** Deletes one and its copy of the recovery key; needs a passkey step-up in the last five minutes. */

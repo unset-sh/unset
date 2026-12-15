@@ -1,6 +1,6 @@
 // unset's grants on communities against real Postgres, connected as `backend`: one per group and member, sealed to
 // their row, and never read across members.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Logger } from "../../shared/log/index.ts";
 import { createSealer, parseKeyring } from "@unset-sh/seal";
 import { createGroupGrantStores } from "./group-grants.ts";
@@ -17,6 +17,7 @@ beforeAll(async () => {
   backend = await postgres.connectAs(database, "backend");
 });
 afterAll(() => postgres.stop());
+beforeEach(() => postgres.empty(database));
 
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
 if (keyring === undefined) throw new Error("test keyring did not parse");
