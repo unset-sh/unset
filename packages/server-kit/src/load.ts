@@ -1,9 +1,9 @@
 // The typed config loader: each process reads its configuration once at boot, refuses to start on any
 // missing or invalid key, and never prints a value; problems name keys and reasons only.
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
-import { type Config, type Field, type Fields, type Kind, type Schema, SECRET_KINDS } from "./schema.ts";
+import { type Config, type Field, type Fields, type Kind, type Reason, type Schema, SECRET_KINDS } from "./schema.ts";
 
-export type Reason = "missing" | "invalid" | "unreadable" | "forbidden_in_env";
+export type { Reason };
 export type Problem = { readonly key: string; readonly reason: Reason };
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -125,8 +125,12 @@ export function loadConfig<F extends Fields>(
   }
   if (problems.length > 0) throw new ConfigError(problems);
   const config = values as Config<F>;
-  const broken = schema.rules.filter((rule) => !rule.holds(config)).map((rule) => rule.key);
-  if (broken.length > 0) throw new ConfigError([...new Set(broken)].map((key) => ({ key, reason: "invalid" })));
+  const broken = new Map<string, Problem>();
+  for (const rule of schema.rules) {
+    const reason = rule.reason ?? "invalid";
+    if (!rule.holds(config)) broken.set(`${rule.key} ${reason}`, { key: rule.key, reason });
+  }
+  if (broken.size > 0) throw new ConfigError([...broken.values()]);
   const unknown = unknownKeys(schema, env);
   if (unknown.length > 0) {
     (options.onUnknownKeys ?? ((keys) => writeLine({ event: "config.unknown_keys", keys })))(unknown);
