@@ -187,6 +187,14 @@ describe("parseContent", () => {
     }
   });
 
+  test("reads a card's self-labels on the kinds with pictures, and refuses unknown or repeated ones", () => {
+    const labelled = { kind: "pictures", images: [], labels: ["nudity", "porn"] };
+    expect(parseContent(JSON.stringify(labelled))).toEqual(labelled);
+    expect(parseContent(JSON.stringify({ ...labelled, labels: ["spoiler"] }))).toBeNull();
+    expect(parseContent(JSON.stringify({ ...labelled, labels: ["porn", "porn"] }))).toBeNull();
+    expect(parseContent(JSON.stringify({ ...links, labels: ["porn"] }))).toBeNull();
+  });
+
   test("leaves the lexicon's grapheme limits to the API, card by card", () => {
     expect(parseContent(JSON.stringify({ kind: "links", title: "x".repeat(150), items: [] }))).not.toBeNull();
   });

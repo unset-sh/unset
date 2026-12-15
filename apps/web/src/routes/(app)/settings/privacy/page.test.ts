@@ -13,6 +13,7 @@ const data = {
   people: [],
   connections: { friendRequests: "anyone", followerCount: "public" },
   externalContent: "click",
+  sensitivePictures: { nudity: "blur", sexual: "blur", porn: "show", graphicMedia: "hide" },
   search: null,
   searchError: null,
   siteListed: true,
@@ -23,8 +24,14 @@ const draw = (form: unknown) => render(Page, { props: { data, form } as unknown 
 test("a saved message can take focus, and each Save names it as where to land with no script", () => {
   const body = draw({ connectionsSaved: true });
   expect(body).toMatch(/<p id="result" role="status" tabindex="-1">/);
-  for (const action of ["visibility", "connections", "external", "addChosen"])
+  for (const action of ["visibility", "connections", "external", "pictures", "addChosen"])
     expect(body).toContain(`action="?/${action}#result"`);
+});
+
+test("each picture label shows the member's choice, and the choice before it for a stale tab", () => {
+  const body = draw(null);
+  expect(body).toMatch(/name="pornWas" value="show"/);
+  expect(body).toMatch(/<input[^>]*name="graphicMedia"[^>]*value="hide"[^>]*checked/);
 });
 
 test("a refused save is the focus target too", () => {

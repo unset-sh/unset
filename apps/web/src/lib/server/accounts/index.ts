@@ -1,3 +1,4 @@
+import type { PictureChoice, SensitivePictures } from "#lib/image-library/sensitive.ts";
 import type { SearchCategory, SearchFilters, SearchCapabilities } from "#lib/search.ts";
 // What web needs from the member's account: signing in and out, who a session belongs to, and the profile. Routes see
 // this contract only; backend/accounts.ts is its one adapter, over backend's internal API. Every refusal is a catalog code a
@@ -142,7 +143,14 @@ export type Preferences = {
   readonly followerCount: "public" | "followers" | "friends" | "chosen" | "only-me";
   readonly publicFollows: boolean;
   readonly publicFriends: boolean;
-  /** When another site's player in an embed card loads: at once, on a click, or never. */
+  /** What happens to a picture carrying each self-label: shown, blurred behind a button, or left out. */
+  readonly sensitivePictures: SensitivePictures;
+};
+
+export type { PictureChoice, SensitivePictures };
+/** A preferences edit: for pictures, only the labels it names change. */
+export type PreferencesEdit = Partial<Omit<Preferences, "sensitivePictures">> & {
+  readonly sensitivePictures?: Partial<SensitivePictures>;
 };
 
 export type Passkey = {
@@ -586,7 +594,7 @@ export type Accounts = {
   /** Sets the preferences given and keeps the rest; answers them all as stored. */
   setPreferences(
     token: string,
-    edit: Partial<Preferences>,
+    edit: PreferencesEdit,
     deadline: AbortSignal,
   ): Promise<{ ok: true; preferences: Preferences } | Refusal>;
   /** The look the member chose for their pages; no choice reads as `default`. */

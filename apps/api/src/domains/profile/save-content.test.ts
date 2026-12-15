@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { saveContent } from "./save-content.ts";
+import { cardBody } from "../page/card-kinds.ts";
+import { createContent, saveContent } from "./save-content.ts";
 
 const links = {
   $type: "sh.unset.card",
@@ -430,6 +431,47 @@ describe("saveContent for code, skills, projects, articles and pictures", () => 
       $type: "sh.unset.card.projects",
       items: [{ title: "Boat", tag: "Wood", image: tagged, "com.example.year": 2026 }],
     });
+  });
+
+  test("labels: a save writes the card's labels, sending them back unchanged writes nothing, and none removes them", () => {
+    const stored = cardOf({ $type: "sh.unset.card.pictures", images: [use("3jzfcijpj2z2i")] });
+    const images = [use("3jzfcijpj2z2i")];
+    const labelled = saveContent(stored, { kind: "pictures", images, labels: ["sexual", "nudity"] });
+    expect(labelled).toEqual({ ok: true, changed: true, record: { ...stored, labels: ["nudity", "sexual"] } });
+    if (!labelled.ok) throw new Error("not saved");
+    expect(saveContent(labelled.record, { kind: "pictures", images, labels: ["nudity", "sexual"] })).toEqual({
+      ok: true,
+      changed: false,
+      record: labelled.record,
+    });
+    expect(saveContent(labelled.record, { kind: "pictures", images })).toEqual({
+      ok: true,
+      changed: true,
+      record: stored,
+    });
+  });
+
+  test("labels: a reader gets the known ones, each once, and a new card is written with them", () => {
+    const record = {
+      content: { $type: "sh.unset.card.article" as const, uri: "https://example.com/a" as const, title: "A" },
+      labels: ["graphic-media", "spoiler", "porn", "porn"],
+    };
+    expect(cardBody(record)).toEqual({
+      kind: "article",
+      uri: "https://example.com/a",
+      title: "A",
+      labels: ["porn", "graphic-media"],
+    });
+    expect(cardBody({ ...record, labels: ["spoiler"] })).toEqual({
+      kind: "article",
+      uri: "https://example.com/a",
+      title: "A",
+    });
+    const created = createContent(
+      { kind: "projects", items: [{ title: "Shore" }], labels: ["graphic-media"] },
+      "2026-12-15T07:00:00.000Z",
+    );
+    expect(created.ok && created.record.labels).toEqual(["graphic-media"]);
   });
 
   test("pictures: images are reordered, removed or given a new alt and crop; a new or repeated one is refused", () => {

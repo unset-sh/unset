@@ -10,7 +10,7 @@ import { savePage, type SaveCodes } from "#lib/server/page-save.ts";
 import { refusalCode } from "#lib/server/route.ts";
 import { bookmarkAction, bookmarkOf } from "#lib/server/bookmarks.ts";
 import { pageSubject } from "#lib/bookmarks/subject.ts";
-import { outsideAction, outsideChoiceOf } from "#lib/server/outside-content.ts";
+import { outsideAction, viewerChoicesOf } from "#lib/server/outside-content.ts";
 import { tabOf as cardTabOf, type CommunityTab } from "#lib/community-tabs.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
@@ -26,10 +26,10 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
   const accounts = services().accounts;
   const did = read.community.did;
   const member = locals.member;
-  const [standing, bookmark, externalContent] = await Promise.all([
+  const [standing, bookmark, choices] = await Promise.all([
     member === undefined ? null : accounts.communityStanding(member.token, did, "read", locals.deadline),
     bookmarkOf(member, pageSubject(did), locals.deadline),
-    outsideChoiceOf(member, locals.deadline),
+    viewerChoicesOf(member, locals.deadline),
   ]);
   const isMember = standing?.ok === true && standing.standing.status === "member";
   const shown: readonly CommunityTab[] = ["members", ...(standing?.ok === true ? standing.standing.tabs : [])];
@@ -68,7 +68,9 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
     signInAgain: [cards, owned].some((read) => read?.ok === false && read.code === "community.tab_sign_in_again"),
     bookmark,
     /** When another site's content in the tab's cards loads for this viewer (Core's outside content gate). */
-    externalContent,
+    externalContent: choices.externalContent,
+    /** How a labelled card's pictures show for this viewer: shown, blurred or hidden. */
+    sensitivePictures: choices.sensitivePictures,
   };
 };
 

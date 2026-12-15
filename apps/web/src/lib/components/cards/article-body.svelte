@@ -44,6 +44,7 @@
       alt={card.cover.alt}
       src={drawingOf(card.cover, owner)}
       crop={card.cover.crop}
+      labels={card.labels}
       label="Cover"
       data-article-cover
     />{/if}
