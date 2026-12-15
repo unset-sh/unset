@@ -29,7 +29,8 @@ Where the folders sit and why is in [README.md](README.md#the-apps-and-their-bou
    (see `relationships.ts`), with a test beside it.
 10. **Web page.** `apps/web/src/routes/(app)/<path>/` with `+page.server.ts` and `+page.svelte`, using the
     shadcn-svelte components from `packages/ui` and the brand tokens. The page must work without JavaScript: a form
-    posting to an action, not a fetch.
+    posting to an action, not a fetch. Give the route a row in `apps/web/src/lib/server/http/routes.ts`: its session,
+    rate limits and largest form body (`maxBody`); the web type check fails until it has one.
 11. **Check.** `bun run check` in each package you touched (`packages/lexicons`, `apps/api`, `apps/web`), then
     `bun run check` at the root with `docker compose up -d` running.
 

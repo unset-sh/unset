@@ -220,7 +220,7 @@ A save can fail or finish only partly. Your unsaved changes stay on the page.
 | Path                                                             | What it holds                                                                                                             |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `src/routes/(app)/me/@[actor=actor]/+page.svelte`                | The member's page: wires the shared editor to the profile's data, save action and preview.                                |
-| `…/+page.server.ts`, `policy.ts`                                 | The load, the `save` action, and the route's body limit.                                                                  |
+| `…/+page.server.ts`                                              | The load and the `save` action; the route's body limit is its row in `src/lib/server/http/routes.ts`.                     |
 | `src/lib/page-editor/`                                           | The shared editor's state: board, drag, keys, save flow, `drafts.ts`, `save-form.ts`, refusals, limits and selection.     |
 | `src/lib/card-board/`                                            | Pure board logic: `layout.ts`, `packing.ts`, `placement.ts`, `drag.ts`, and the `content.ts` entry point described below. |
 | `src/lib/image-library/upload.ts`, `src/routes/(app)/me/images/` | Adding a picture: the page's call and its messages, and web's `POST /me/images`, which sends the file on to the API.      |

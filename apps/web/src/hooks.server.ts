@@ -97,7 +97,7 @@ async function limited(
 const gate: Handle = async ({ event, resolve }) => {
   const policy = policyOf(event.route.id);
   if (policy === undefined) {
-    services().log.error("error", { code: "internal.error", route: "/unlisted" }); // a route with no policy.ts: refuse, never guess
+    services().log.error("error", { code: "internal.error", route: "/unlisted" }); // a route with no policy: refuse, never guess
     return plain(500, "internal.error");
   }
   const problem = requestProblem(event.request, policy);

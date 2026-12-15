@@ -19,7 +19,7 @@ receive `noindex` by default.
    Supply a canonical local `path`, visible `title` and `description`, and explicit `searchVisible` consent.
    The launch setting and this consent must both permit indexing. Queries and fragments are not canonical paths.
 3. Return `{ seo }` from the load and set `locals.searchVisible = seo.indexable`. Add `search: true` to the route's
-   `policy.ts` only when the route is intended for public search. The hook also requires a successful HTML response;
+   row in `src/lib/server/http/routes.ts` only when the route is intended for public search. The hook also requires a successful HTML response;
    a missing flag, error or data request remains excluded. See `src/routes/+page.server.ts` for the current example.
 4. Include eligible canonical pages in the sitemap using the same `isSearchVisible` predicate. `PUBLIC_PAGES`
    contains the fixed homepage; `src/lib/server/crawlers.ts` adds the members' pages from the API's listing of

@@ -16,8 +16,8 @@ and [svelte-core-bestpractices](../../.agents/skills/svelte-core-bestpractices/S
 - Use installed Svelte 5 and SvelteKit 3 APIs and version-matched documentation. Prefer framework routing, forms, load
   functions, state and error handling. Explain substantial custom integration before replacing defaults.
 - Configure SvelteKit in `vite.config.ts`. Source layout and import rules: [README](README.md#what-it-is-built-with).
-- Routes decode requests and present results. Only the backend adapter calls API. Never ship private API adapters,
-  database clients or server credentials to the browser.
+- Routes decode requests and present results; each route's gate policy is its row in `src/lib/server/http/routes.ts`.
+  Only the backend adapter calls API. Never ship private API adapters, database clients or server secrets to browsers.
 - Consume `@unset-sh/api/app` as a type-only workspace contract. Map every declared problem code in the backend
   adapter and keep exhaustive checks.
 - Preserve shadcn-svelte's keyboard, selection and filtering behaviour. Styles, colours, fonts, icons and the default

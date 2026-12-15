@@ -97,8 +97,6 @@
         // The code block's highlighter and hook came with the component (#251); no page renders highlighted code yet.
         "src/lib/highlight/highlighter.ts",
         "src/lib/hooks/use-highlighted-code.svelte.ts",
-        // route-table.ts's exhaustive glob reaches dot folders; knip's reading of it does not.
-        "src/routes/.well-known/**/policy.ts",
         // SvelteKit loads it by its fixed name to declare the environment variables (kit 3.2.0 src/core/env.js).
         "src/env.ts",
       ],

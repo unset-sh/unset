@@ -1,12 +1,13 @@
-// Every route's policy by SvelteKit route id: the table below, and the policy.ts files still beside the routes not yet
-// moved into it. A route with no policy is refused (fail closed), and src/gate.test.ts checks every route folder has one.
+// Every route's policy by SvelteKit route id, which the request gate (hooks.server.ts) reads before anything else runs.
+// The type lists every page and endpoint route Kit generates, so a route without a policy, or a policy for a route
+// that no longer exists, fails the type check.
 import { MAX_REPORT_BYTES } from "#lib/client-errors/report.ts";
 import { MAX_SAVE_BYTES } from "#lib/page-editor/limits.ts";
 import { MAX_UPLOAD_BODY, UPLOAD_DEADLINE_MS } from "../../../routes/(app)/me/images/limits.ts";
 import type { EndpointRouteId, PageRouteId } from "$app/types";
 import type { RoutePolicy } from "./policy.ts";
 
-const TABLE = {
+export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>> = Object.freeze({
   // The welcome page is public, and reads the session only to offer a signed-in member their home instead of Sign in
   // and Preview the early app. The app shell starts at /home.
   "/": {
@@ -450,30 +451,13 @@ const TABLE = {
   // Agreeing to the terms and the privacy notice. `onboarding`: the terms gate sends members here, so it is not gated.
   "/setup/terms": { group: "app", limit: "default", maxBody: 1024, session: "onboarding" },
   "/sitemap.xml": { group: "static", limit: "default" },
-} satisfies Partial<Record<PageRouteId | EndpointRouteId, RoutePolicy>>;
-
-// `exhaustive` so dot folders (/.well-known) are searched too (Vite 8 import.meta.glob).
-const files = import.meta.glob<{ policy: RoutePolicy }>("/src/routes/**/policy.ts", { eager: true, exhaustive: true });
-
-/** "/src/routes/(app)/profile/policy.ts" → "/(app)/profile", as SvelteKit names the route (groups included); the routes root → "/". */
-export function routeIdOf(file: string): string {
-  const id = file.slice("/src/routes".length, -"/policy.ts".length);
-  return id === "" ? "/" : id;
-}
-
-const FILES: Readonly<Record<string, RoutePolicy>> = Object.fromEntries(
-  Object.entries(files).map(([file, mod]) => [routeIdOf(file), mod.policy]),
-);
-
-const twice = Object.keys(FILES).filter((id) => Object.hasOwn(TABLE, id));
-if (twice.length > 0) throw new Error(`route policy in both the table and a policy.ts: ${twice.join(", ")}`);
-
-export const ROUTES: Readonly<Record<string, RoutePolicy>> = Object.freeze({ ...FILES, ...TABLE });
+});
 
 /** A path no route matches (a 404): it passes the host check and default limit, runs no script, and reads the session for the member's own bar. */
 export const UNMATCHED: RoutePolicy = { group: "public", limit: "default", session: "optional" };
 
 /** The policy of a request's route: the route's row, UNMATCHED for no route, undefined for a route with no row. */
 export function policyOf(routeId: string | null): RoutePolicy | undefined {
-  return routeId === null ? UNMATCHED : ROUTES[routeId];
+  if (routeId === null) return UNMATCHED;
+  return Object.hasOwn(ROUTES, routeId) ? ROUTES[routeId as keyof typeof ROUTES] : undefined;
 }
