@@ -151,7 +151,7 @@ module.exports = {
       name: "wiring-from-entrypoints",
       severity: "error",
       comment: "The wiring (src/wiring/) builds each process's dependencies; only the processes' entry points call it.",
-      from: { path: "^src/", pathNot: "^src/(wiring/|[^/]+\\.ts$)" },
+      from: { path: "^src/", pathNot: "^src/(wiring/|(main|graph-worker|picture-proxy|plugin-worker)\\.ts$)" },
       to: { path: "^src/wiring/" },
     },
     {
