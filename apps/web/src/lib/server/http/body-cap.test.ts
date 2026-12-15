@@ -1,5 +1,5 @@
 // body-cap.ts: adapter-node's cap is the largest maxBody in the real route table. The test reads every policy.ts the
-// build globs (route-table.ts), so a route whose limit sits above the cap, or a cap above every route, fails here.
+// build globs (routes.ts), so a route whose limit sits above the cap, or a cap above every route, fails here.
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";

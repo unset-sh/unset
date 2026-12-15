@@ -1,5 +1,5 @@
 // What each route needs from the request gate (hooks.server.ts). Every route folder holds a policy.ts beside its
-// +page/+server file: `export const policy = definePolicy({ ... })`. route-table.ts gathers them by route id, so a
+// +page/+server file: `export const policy = definePolicy({ ... })`. routes.ts gathers them by route id, so a
 // page and its rules live together and no shared table needs editing. This file imports nothing that imports it.
 import type { PolicyName } from "./limits/policies.ts";
 

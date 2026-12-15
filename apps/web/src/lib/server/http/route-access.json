@@ -1,0 +1,446 @@
+{
+  "/": {
+    "group": "app",
+    "limit": "default",
+    "maxBody": 1024,
+    "search": true,
+    "session": "optional"
+  },
+  "/(app)/@[actor=actor]": {
+    "group": "app",
+    "limit": "default",
+    "search": true,
+    "session": "optional",
+    "writeLimit": "profile",
+    "maxBody": 20480,
+    "visitorCacheSeconds": 60
+  },
+  "/(app)/communities": {
+    "group": "app",
+    "limit": "default",
+    "session": "optional"
+  },
+  "/(app)/communities/[actor=actor]": {
+    "group": "app",
+    "limit": "default",
+    "session": "optional",
+    "writeLimit": "profile",
+    "maxBody": 65536
+  },
+  "/(app)/communities/[actor=actor]/avatar": {
+    "group": "static",
+    "limit": "default",
+    "writeLimit": "profile",
+    "maxBody": 256,
+    "session": "required"
+  },
+  "/(app)/communities/[actor=actor]/join": {
+    "group": "app",
+    "limit": "default",
+    "writeLimit": "communities",
+    "session": "required",
+    "maxBody": 16384
+  },
+  "/(app)/communities/[actor=actor]/pictures": {
+    "group": "static",
+    "limit": "default",
+    "session": "required"
+  },
+  "/(app)/communities/[actor=actor]/settings": {
+    "group": "app",
+    "limit": "default",
+    "writeLimit": "communities",
+    "session": "required",
+    "maxBody": 65536
+  },
+  "/(app)/communities/new": {
+    "group": "app",
+    "limit": "default",
+    "writeLimit": "communities",
+    "session": "required",
+    "maxBody": 8192
+  },
+  "/(app)/explore": {
+    "group": "app",
+    "limit": "default",
+    "session": "optional"
+  },
+  "/(app)/help": {
+    "group": "app",
+    "limit": "default",
+    "session": "optional"
+  },
+  "/(app)/home": {
+    "group": "app",
+    "limit": "default",
+    "maxBody": 1024,
+    "session": "optional"
+  },
+  "/(app)/me/@[actor=actor]": {
+    "group": "app",
+    "limit": "default",
+    "writeLimit": "profile",
+    "maxBody": 24576,
+    "session": "required"
+  },
+  "/(app)/me/avatar": {
+    "group": "static",
+    "limit": "default",
+    "writeLimit": "profile",
+    "maxBody": 256,
+    "session": "required"
+  },
+  "/(app)/me/bookmarks": {
+    "group": "app",
+    "limit": "default",
+    "writeLimit": "profile",
+    "maxBody": 1024,
+    "session": "required"
+  },
+  "/(app)/me/cards/[rkey]/visibility": {
+    "group": "static",
+    "limit": "default",
+    "writeLimit": "profile",
+    "maxBody": 512,
+    "session": "required"
+  },
+  "/(app)/me/images": {
+    "group": "static",
+    "limit": "default",
+    "writeLimit": "profile",
+    "maxBody": 30065536,
+    "deadlineMs": 111000,
+    "session": "required"
+  },
+  "/(app)/me/link-previews": {
+    "group": "static",
+    "limit": "default",
+    "writeLimit": "profile",
+    "maxBody": 4096,
+    "session": "required"
+  },
+  "/(app)/me/pictures": {
+    "group": "app",
+    "limit": "default",
+    "maxBody": 1024,
+    "session": "required"
+  },
+  "/(app)/me/pictures/library": {
+    "group": "static",
+    "limit": "default",
+    "writeLimit": "profile",
+    "maxBody": 1024,
+    "session": "required"
+  },
+  "/(app)/notifications": {
+    "group": "app",
+    "limit": "default",
+    "writeLimit": "notifications",
+    "maxBody": 4096,
+    "session": "required"
+  },
+  "/(app)/plugins/[name]": {
+    "group": "app",
+    "limit": "default",
+    "writeLimit": "plugins",
+    "maxBody": 16384,
+    "session": "required"
+  },
+  "/(app)/plugins/[name]/frame/[ui]": {
+    "group": "static",
+    "limit": "default",
+    "session": "required",
+    "pluginFrame": true
+  },
+  "/(app)/search": {
+    "group": "app",
+    "limit": "search",
+    "session": "required"
+  },
+  "/(app)/search/media": {
+    "group": "static",
+    "limit": "images",
+    "session": "required"
+  },
+  "/(app)/search/people": {
+    "group": "app",
+    "limit": "default",
+    "session": "required"
+  },
+  "/(app)/settings": {
+    "group": "app",
+    "limit": "default",
+    "session": "required"
+  },
+  "/(app)/settings/accessibility": {
+    "group": "app",
+    "limit": "default",
+    "maxBody": 1024,
+    "session": "required"
+  },
+  "/(app)/settings/account": {
+    "group": "app",
+    "limit": "default",
+    "writeLimit": "codes",
+    "maxBody": 1024,
+    "deadlineMs": 90000,
+    "session": "onboarding"
+  },
+  "/(app)/settings/account/export": {
+    "group": "static",
+    "limit": "default",
+    "session": "required"
+  },
+  "/(app)/settings/appearance": {
+    "group": "app",
+    "limit": "default",
+    "maxBody": 1024,
+    "session": "required"
+  },
+  "/(app)/settings/blocked": {
+    "group": "app",
+    "limit": "default",
+    "writeLimit": "profile",
+    "maxBody": 4096,
+    "session": "required"
+  },
+  "/(app)/settings/notifications": {
+    "group": "app",
+    "limit": "default",
+    "writeLimit": "profile",
+    "maxBody": 32768,
+    "session": "required"
+  },
+  "/(app)/settings/plugins": {
+    "group": "app",
+    "limit": "default",
+    "maxBody": 4096,
+    "session": "required"
+  },
+  "/(app)/settings/privacy": {
+    "group": "app",
+    "limit": "default",
+    "writeLimit": "profile",
+    "maxBody": 8192,
+    "session": "required"
+  },
+  "/(app)/settings/profile": {
+    "group": "app",
+    "limit": "default",
+    "writeLimit": "profile",
+    "maxBody": 12288,
+    "session": "required"
+  },
+  "/(app)/settings/search": {
+    "group": "app",
+    "limit": "default",
+    "writeLimit": "profile",
+    "maxBody": 2097152,
+    "session": "required"
+  },
+  "/(app)/settings/security": {
+    "group": "app",
+    "limit": "default",
+    "writeLimit": "security",
+    "actionLimits": {
+      "passkeyOptions": "codes",
+      "passkeyCheck": "codes",
+      "confirmCodeSend": "codes",
+      "codeCheck": "codes",
+      "authStart": "codes",
+      "authFinish": "codes",
+      "emailStart": "codes",
+      "emailVerify": "codes"
+    },
+    "maxBody": 8192,
+    "session": "required"
+  },
+  "/(app)/settings/security/message-history": {
+    "group": "app",
+    "limit": "default",
+    "maxBody": 8192,
+    "session": "required"
+  },
+  "/(app)/signed-out": {
+    "group": "app",
+    "limit": "default",
+    "session": "optional"
+  },
+  "/.well-known/did.json": {
+    "group": "static",
+    "limit": "default"
+  },
+  "/.well-known/webauthn": {
+    "group": "static",
+    "limit": "default"
+  },
+  "/api/auth/oauth2/authorize": {
+    "group": "static",
+    "limit": "default",
+    "session": "optional"
+  },
+  "/auth/callback": {
+    "group": "public",
+    "limit": "login"
+  },
+  "/avatars/[did]": {
+    "group": "static",
+    "limit": "images"
+  },
+  "/chat/confirm": {
+    "group": "app",
+    "limit": "default",
+    "writeLimit": "codes",
+    "maxBody": 8192,
+    "session": "optional",
+    "framable": true
+  },
+  "/chat/sign-in": {
+    "group": "public",
+    "limit": "default",
+    "session": "optional"
+  },
+  "/client-errors": {
+    "group": "static",
+    "limit": "clientErrors",
+    "maxBody": 512
+  },
+  "/connect": {
+    "group": "public",
+    "limit": "default",
+    "writeLimit": "security",
+    "maxBody": 12288,
+    "session": "optional"
+  },
+  "/health": {
+    "group": "static",
+    "limit": "default",
+    "probe": true
+  },
+  "/images/[did]/[rkey]/[cid]": {
+    "group": "static",
+    "limit": "images",
+    "session": "optional"
+  },
+  "/legal/[document=legal]": {
+    "group": "public",
+    "limit": "default"
+  },
+  "/login": {
+    "group": "public",
+    "limit": "default",
+    "writeLimit": "login",
+    "maxBody": 2048,
+    "session": "optional"
+  },
+  "/login/again": {
+    "group": "public",
+    "limit": "default",
+    "writeLimit": "signInAgain",
+    "maxBody": 1024,
+    "session": "required"
+  },
+  "/login/continue": {
+    "group": "public",
+    "limit": "default"
+  },
+  "/login/create": {
+    "group": "public",
+    "limit": "default",
+    "writeLimit": "login",
+    "maxBody": 256,
+    "session": "optional"
+  },
+  "/logout": {
+    "group": "public",
+    "limit": "default",
+    "maxBody": 1024
+  },
+  "/oauth-client-metadata.json": {
+    "group": "static",
+    "limit": "default"
+  },
+  "/report": {
+    "group": "public",
+    "limit": "default",
+    "writeLimit": "visitorReport",
+    "maxBody": 16384,
+    "session": "optional"
+  },
+  "/robots.txt": {
+    "group": "static",
+    "limit": "default"
+  },
+  "/setup": {
+    "group": "app",
+    "limit": "default",
+    "session": "required"
+  },
+  "/setup/authenticator": {
+    "group": "app",
+    "limit": "default",
+    "writeLimit": "codes",
+    "maxBody": 1024,
+    "session": "required"
+  },
+  "/setup/confirm": {
+    "group": "app",
+    "limit": "default",
+    "maxBody": 1024,
+    "session": "required"
+  },
+  "/setup/continue": {
+    "group": "static",
+    "limit": "default",
+    "session": "required"
+  },
+  "/setup/email": {
+    "group": "app",
+    "limit": "default",
+    "writeLimit": "profile",
+    "maxBody": 256,
+    "session": "onboarding"
+  },
+  "/setup/messages": {
+    "group": "app",
+    "limit": "default",
+    "session": "required"
+  },
+  "/setup/passkey": {
+    "group": "app",
+    "limit": "default",
+    "maxBody": 8192,
+    "session": "required"
+  },
+  "/setup/privacy": {
+    "group": "app",
+    "limit": "default",
+    "writeLimit": "profile",
+    "maxBody": 1024,
+    "session": "required"
+  },
+  "/setup/profile": {
+    "group": "app",
+    "limit": "default",
+    "writeLimit": "profile",
+    "maxBody": 12288,
+    "session": "required"
+  },
+  "/setup/security-email": {
+    "group": "app",
+    "limit": "default",
+    "writeLimit": "codes",
+    "maxBody": 1024,
+    "session": "required"
+  },
+  "/setup/terms": {
+    "group": "app",
+    "limit": "default",
+    "maxBody": 1024,
+    "session": "onboarding"
+  },
+  "/sitemap.xml": {
+    "group": "static",
+    "limit": "default"
+  }
+}

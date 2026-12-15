@@ -2,7 +2,7 @@
 import { error } from "@sveltejs/kit";
 import { reportFrom } from "#lib/client-errors/report.ts";
 import { services } from "#lib/server/compose.ts";
-import { ROUTES } from "#lib/server/http/route-table.ts";
+import { ROUTES } from "#lib/server/http/routes.ts";
 import type { RequestHandler } from "./$types";
 
 const KNOWN_ROUTES: ReadonlySet<string> = new Set(Object.keys(ROUTES));
