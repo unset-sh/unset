@@ -142,7 +142,7 @@ export function createDoorPasskeys(options: {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ envelope }),
     });
-    return { status: response.status, body: response.status === 200 ? ((await response.json()) as unknown) : null };
+    return { status: response.status, body: response.status === 200 ? await response.json() : null };
   };
   return {
     async list(localpart) {

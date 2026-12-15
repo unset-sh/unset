@@ -12,9 +12,9 @@ function fakeApi(valid: (token: string) => boolean, expiresInMs = 600_000, now =
   const calls: { path: string; auth: string | null; body: unknown }[] = [];
   let issued = 0;
   const fetcher = (async (input: URL | string | Request, init?: RequestInit) => {
-    const path = new URL(String(input)).pathname;
+    const path = new URL(input instanceof Request ? input.url : input).pathname;
     const auth = new Headers(init?.headers).get("authorization");
-    calls.push({ path, auth, body: JSON.parse(String(init?.body)) });
+    calls.push({ path, auth, body: JSON.parse(init?.body as string) });
     if (path === "/internal/plugin-worker/session") {
       issued += 1;
       return Response.json({ token: tok(issued), expiresAt: new Date(now() + expiresInMs).toISOString() });
@@ -54,7 +54,7 @@ describe("the plugin worker's API client", () => {
     const fetcher = (async () => Response.json({ code: "worker_refused" }, { status: 401 })) as unknown as typeof fetch;
     const api = createWorkerApiClient({ origin: "http://api:8080", key, fetcher, log });
     await expect(api.schedule()).rejects.toThrow();
-    expect(lines.map((l) => JSON.parse(l).event)).toEqual(["plugin.worker_session_refused"]);
+    expect(lines.map((l) => (JSON.parse(l) as { event: string }).event)).toEqual(["plugin.worker_session_refused"]);
   });
 
   test("a 401 opens a new session and tries once more", async () => {

@@ -82,7 +82,7 @@ export function createPluginRuns(
     },
     slots: {
       async take(member, ttlMs) {
-        const took = await client.send("EVAL", [
+        const took: unknown = await client.send("EVAL", [
           TAKE,
           "1",
           placesKey(member),

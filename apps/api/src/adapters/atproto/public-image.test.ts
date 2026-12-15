@@ -62,7 +62,7 @@ describe("a library image read", () => {
   test("answers_the_file_the_record_version_names", async () => {
     const { images, asked } = network();
     const result = await images.read(DID, RKEY, VERSION);
-    expect(result).toEqual({ ok: true, bytes: expect.any(Uint8Array), pixels: { width: 1, height: 1 } });
+    expect(result).toEqual({ ok: true, bytes: expect.any(Uint8Array) as Uint8Array, pixels: { width: 1, height: 1 } });
     const served = new TextDecoder().decode(result.ok ? result.bytes : undefined);
     expect(served).toStartWith("RIFF");
     expect(served).toContain("pixels");

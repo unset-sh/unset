@@ -132,6 +132,7 @@ export async function startTestPostgres(): Promise<TestPostgres> {
         database,
         `SELECT format('%I.%I', schemaname, tablename) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema', 'drizzle')`,
       );
+      if (tables === "") return;
       await sql(database, `TRUNCATE ${tables.split("\n").join(", ")} RESTART IDENTITY CASCADE`);
     },
     stop: async () => {

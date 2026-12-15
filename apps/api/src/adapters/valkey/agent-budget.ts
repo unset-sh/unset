@@ -32,13 +32,13 @@ export function createAgentBudget(options: ValkeyOptions, limit: number): AgentB
 /** The same budget in this process alone, for a deployment without Valkey: one API process, counts lost on restart. */
 export function createLocalAgentBudget(limit: number, now: () => number = Date.now): AgentBudget {
   const windows = new Map<string, { used: number; endsAt: number }>();
-  return async (userId, clientId) => {
+  return (userId, clientId) => {
     const at = now();
     for (const [key, window] of windows) if (window.endsAt <= at) windows.delete(key);
     const key = keyOf(userId, clientId);
     const window = windows.get(key) ?? { used: 0, endsAt: at + HOUR_MS };
     window.used += 1;
     windows.set(key, window);
-    return answer(window.used, window.endsAt - at, limit);
+    return Promise.resolve(answer(window.used, window.endsAt - at, limit));
   };
 }
