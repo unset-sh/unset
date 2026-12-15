@@ -19,7 +19,7 @@ function checkEntry(name: PolicyName, entry: PolicyEntry): void {
 }
 
 /** The table, checked: it has `default`, and every policy has at least one entry with a positive capacity and rate. */
-export function definePolicies(table: PolicyTable): PolicyTable {
+export function definePolicies<const Table extends PolicyTable>(table: Table): Readonly<Table> {
   if (!Object.hasOwn(table, "default")) throw new Error("policy table has no default policy");
   for (const [name, policy] of Object.entries(table)) {
     if (!Array.isArray(policy) || policy.length === 0) throw new Error(`policy ${name} has no entries`);
