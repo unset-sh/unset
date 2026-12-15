@@ -3,10 +3,9 @@ import type { Accounts } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
 import { call, type CodesOf, mapped } from "./responses.ts";
 
-type BookmarkCodes =
-  | CodesOf<Api["me"]["bookmarks"]["get"]>
-  | CodesOf<Api["me"]["bookmarks"]["post"]>
-  | CodesOf<Api["me"]["bookmarks"][":key"]["delete"]>;
+type BookmarkCodes = CodesOf<
+  Api["me"]["bookmarks"]["get"] | Api["me"]["bookmarks"]["post"] | Api["me"]["bookmarks"][":key"]["delete"]
+>;
 
 const BOOKMARKS = {
   no_session: "login.session_ended",

@@ -3849,7 +3849,7 @@ describe("route access", () => {
     "POST /visitor-reports": { subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", reason: "spam" },
     "POST /communities": { name: "riders", displayName: "Riders" },
     "PUT /me/discoverability": { searchEngines: true, aiSearch: false },
-    "PUT /me/plugins/:name": { operations: [] },
+    "PUT /me/plugins/:name": { operations: [], author: "did:web:unset.sh" },
     "PUT /me/plugins/:name/settings": { values: {} },
     "POST /me/plugins/:name/invoke": { input: null },
     "PATCH /me/page/documents": { documents: [] },
@@ -3966,7 +3966,7 @@ describe("route access", () => {
       expect({
         route,
         status: response.status,
-        body: JSON.parse(text),
+        body: JSON.parse(text) as unknown,
       }).toEqual({
         route,
         status: 503,
@@ -4039,7 +4039,7 @@ describe("route access", () => {
             ? "?" +
                 new URLSearchParams({
                   path: "/image?url=https://example.com/a&h=" + "a".repeat(64),
-                })
+                }).toString()
             : "",
         )
         .concat(route === "GET /discoverable-profiles" ? "?for=ai-search" : "")
@@ -4684,7 +4684,7 @@ describe("web search", () => {
     current: async () => ({ did: ME, expiresAt: new Date() }),
   };
   const search = (app: ReturnType<typeof internalApi>, q: string) =>
-    app.handle(new Request(`http://backend/search/web?${new URLSearchParams({ q })}`));
+    app.handle(new Request(`http://backend/search/web?${new URLSearchParams({ q }).toString()}`));
   const RESULT = {
     title: "Bun",
     url: "https://bun.sh/",
@@ -4844,7 +4844,9 @@ describe("search capabilities and media", () => {
           },
         }),
       );
-      const response = await app.handle(new Request("http://backend/search/media?" + new URLSearchParams({ path })));
+      const response = await app.handle(
+        new Request("http://backend/search/media?" + new URLSearchParams({ path }).toString()),
+      );
       expect(response.status).toBe(ok ? 200 : 503);
       if (ok) {
         expect(response.headers.get("x-image-content-type")).toBe("image/png");

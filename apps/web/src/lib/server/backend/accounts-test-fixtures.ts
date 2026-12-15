@@ -18,7 +18,7 @@ export function respondWith(reply: () => Response | Promise<Response>) {
   const fetcher = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       seen.push({
-        url: String(input),
+        url: input instanceof Request ? input.url : input.toString(),
         method: init?.method ?? "GET",
         headers: new Headers(init?.headers),
         body: typeof init?.body === "string" ? JSON.parse(init.body) : init?.body,

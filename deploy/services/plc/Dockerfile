@@ -28,7 +28,7 @@ RUN pnpm install --prod --shamefully-hoist --frozen-lockfile --prefer-offline \
 
 FROM node:24.22-alpine3.23@sha256:3946fb783fdce8a2812136ea694bc95c698c4f4096f3fd18568dc27a8ac389dc
 
-RUN apk add --update dumb-init
+RUN apk add --no-cache dumb-init
 
 # Avoid zombie processes, handle signal forwarding
 ENTRYPOINT ["dumb-init", "--"]

@@ -34,7 +34,7 @@ const pulse = heartbeat(3 * 60_000);
 const probe = Bun.serve({
   hostname: "127.0.0.1",
   port: config.PROBE_PORT,
-  fetch: probeAnswer(async () => pulse.fresh(), cert?.reveal()),
+  fetch: probeAnswer(() => Promise.resolve(pulse.fresh()), cert?.reveal()),
 });
 const unwatch = cert && watchCertificate(cert.reveal(), (count) => log.warn("tls.cert_expiring", { count }));
 const shutdown = new AbortController();

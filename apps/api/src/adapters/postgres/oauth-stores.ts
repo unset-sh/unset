@@ -48,7 +48,7 @@ function opened<V>(log: Logger, kind: "state" | "session", open: () => unknown):
 
 /** The state store, plus API housekeeping's sweep: an abandoned login never reaches `del`. */
 export type OAuthStateStore<V> = SealedStore<V> & {
-  sweep(options?: { readonly signal?: AbortSignal }): Promise<number>;
+  readonly sweep: (options?: { readonly signal?: AbortSignal }) => Promise<number>;
 };
 
 export function createOAuthStateStore<V>(options: Options): OAuthStateStore<V> {

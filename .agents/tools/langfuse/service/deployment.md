@@ -38,7 +38,7 @@ The verified private tunnels currently provide:
 Both listeners bind only to laptop `127.0.0.1`. There is no VM host listener,
 public DNS route, Pangolin route or public TLS certificate. The MCP adapter uses
 its own private Unix-domain SSH tunnel and does not depend on these browser
-listeners; see [agent tool setup](../../../.agents/tools/README.md).
+listeners; see [agent tool setup](../../README.md).
 
 The current browser tunnel control socket is
 `/tmp/unset-tool-setup-20261127/langfuse-browser-ssh.sock`. It is temporary and

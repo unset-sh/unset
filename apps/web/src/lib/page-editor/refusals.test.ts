@@ -30,7 +30,7 @@ describe("problemsOf", () => {
       },
       sent,
     );
-    expect(found.get("c")).toEqual({ reason: expect.stringMatching(/changed somewhere else/) });
+    expect(found.get("c")).toEqual({ reason: expect.stringMatching(/changed somewhere else/) as string });
     expect(found.get("c")?.reason).not.toMatch(/words/);
     expect(found.get("d")).toEqual({ reason: reasonOf("surface_invalid", false) });
     expect(found.get("d")?.reason).toMatch(/style/);
@@ -66,7 +66,7 @@ describe("problemsOf", () => {
       field: "items/0/uri",
     });
     expect(found.get("g")).toEqual({
-      reason: expect.stringMatching(/changed somewhere else/),
+      reason: expect.stringMatching(/changed somewhere else/) as string,
       content: JSON.stringify(content),
     });
   });

@@ -28,7 +28,7 @@ describe("reportItems", () => {
     expect(reportItems(card, OWNER)).toEqual([
       { label: "Report the picture", uri: `at://${OWNER}/sh.unset.embed.image/a` },
     ]);
-    expect(reportItems({ kind: "text", text: "hi" } as PublicCard, OWNER)).toEqual([]);
+    expect(reportItems({ kind: "text", text: "hi" }, OWNER)).toEqual([]);
   });
 
   test("the form's address carries the item and the way back", () => {

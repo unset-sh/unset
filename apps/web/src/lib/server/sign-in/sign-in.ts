@@ -75,11 +75,7 @@ export async function startSignInAgain(
   return go(started, nonce, cookies);
 }
 
-async function go(
-  started: Awaited<ReturnType<Accounts["startSignIn"]>>,
-  nonce: string,
-  cookies: Cookies,
-): Promise<never> {
+function go(started: Awaited<ReturnType<Accounts["startSignIn"]>>, nonce: string, cookies: Cookies): never {
   if (!started.ok) back(started.code);
   const target = allowed(started.url);
   if (target === null) {

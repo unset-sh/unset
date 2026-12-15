@@ -35,6 +35,14 @@ describe("plugin installations", () => {
     expect(await store.list(ALICE)).toEqual(new Map());
   });
 
+  test("keeps the author consented to, and reads a row without one as from before it was kept", async () => {
+    const store = createPluginInstallations(backend);
+    await store.save(ALICE, "hello", { enabled: true, operations: [], author: "did:web:unset.sh" });
+    expect(await store.get(ALICE, "hello")).toEqual({ enabled: true, operations: [], author: "did:web:unset.sh" });
+    await postgres.sql(database, `UPDATE app.plugin_installation SET author = NULL`);
+    expect(await store.get(ALICE, "hello")).toEqual({ enabled: true, operations: [] });
+  });
+
   test("an operation the build no longer offers is not read as granted", async () => {
     await postgres.sql(
       database,

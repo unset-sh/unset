@@ -2,7 +2,7 @@ name: full-stack
 
 # The browser suites (chat, no-js with axe, iphone, pixel) and the real-PDS checks against the whole chatbrowser stack
 # (deploy/environments/chatbrowser), built from this commit, and the Synapse black-box suites, which ci.yml runs only
-# when a change selects chat. Decision 8: on every push to staging and nightly, never on
+# when a change selects chat. Alex chose to run it on every push to staging and nightly, never on
 # a pull request or in the merge queue. It uses no secret: up.sh makes throwaway local ones on the runner, which are
 # never uploaded.
 
@@ -25,6 +25,8 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+    env:
+      UNSET_COMMIT: ${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,15 +49,16 @@ jobs:
       - name: Browser suites (chat, no-js, iphone, pixel)
         working-directory: apps/web
         run: bun run e2e
-      - name: Real-PDS checks (space copy, spaces)
+      - name: Real-PDS checks (space copy, spaces, PDS contract)
         if: ${{ !cancelled() }}
         working-directory: deploy/environments/chatbrowser
         run: |
-          UNSET_COMMIT="$(git rev-parse HEAD)" docker compose run --rm -T --entrypoint bun \
+          docker compose -p chatbrowser run --rm -T --entrypoint bun \
             -v "$PWD/space-copy.check.ts:/app/deploy/environments/chatbrowser/space-copy.check.ts:ro" \
             -w /app pds-setup test ./deploy/environments/chatbrowser/space-copy.check.ts
-          UNSET_COMMIT="$(git rev-parse HEAD)" docker compose run --rm -T --entrypoint bun \
-            -w /app pds-setup test ./apps/api/src/adapters/atproto/spaces.check.ts
+          docker compose -p chatbrowser run --rm -T --entrypoint bun \
+            -w /app pds-setup test ./apps/api/src/adapters/atproto/spaces.check.ts \
+              ./apps/api/src/adapters/atproto/pds-contract.check.ts
       - name: Service logs on failure
         if: failure()
         working-directory: deploy/environments/chatbrowser

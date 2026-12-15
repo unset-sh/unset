@@ -4,23 +4,23 @@ import { holdFocus } from "#lib/components/keep-focus.ts";
 
 export interface FocusReturn {
   /** Remember where to come back to: `element`, or what has focus now. Call as the question opens. */
-  from(element?: HTMLElement | null): void;
+  readonly from: (element?: HTMLElement | null) => void;
   /** A dialog's `onCloseAutoFocus`. */
-  restore(event: Event): void;
+  readonly restore: (event: Event) => void;
   /** After the answer redraws the page: focus the nearest control if the redraw took the opener away. */
-  settle(): Promise<void>;
+  readonly settle: () => Promise<void>;
 }
 
 export function focusReturn(): FocusReturn {
   let opener: HTMLElement | null = null;
   let fallback: ((moving?: boolean) => Promise<void>) | null = null;
   return {
-    from(element) {
+    from: (element) => {
       const focused = document.activeElement;
       opener = element ?? (focused instanceof HTMLElement && focused !== document.body ? focused : null);
       fallback = opener === null ? null : holdFocus(opener);
     },
-    restore(event) {
+    restore: (event) => {
       if (opener === null) return;
       event.preventDefault();
       if (opener.isConnected && opener.getClientRects().length > 0) opener.focus();
@@ -28,7 +28,7 @@ export function focusReturn(): FocusReturn {
       else void fallback?.(true);
       opener = null;
     },
-    async settle() {
+    settle: async () => {
       const nearest = fallback;
       fallback = null;
       await nearest?.();
