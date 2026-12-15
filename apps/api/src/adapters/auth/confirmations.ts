@@ -76,6 +76,16 @@ async function hasMethod(context: Context, found: Found): Promise<boolean> {
 const hasPasskey = async (context: Context, found: Found): Promise<boolean> =>
   (await context.adapter.count({ model: "passkey", where: [{ field: "userId", value: found.user.id }] })) > 0;
 
+/** Whether `kept` is this member's unexpired confirmation, by a passkey or, unless `passkeyOnly`, by a code. */
+function freshFor(
+  kept: { readonly value: string; readonly expiresAt: Date | string } | null,
+  found: Found,
+  passkeyOnly = false,
+): boolean {
+  const by = [confirmedBy(found.user.id, "passkey"), ...(passkeyOnly ? [] : [confirmedBy(found.user.id, "code")])];
+  return kept !== null && by.includes(kept.value) && new Date(kept.expiresAt).getTime() > Date.now();
+}
+
 /**
  * The step-up state of the caller's session, the one check every gated action makes. `passkey_missing` (its name
  * predates the other methods): the member has no way to confirm at all. `passkey_required`: they have one and
@@ -93,9 +103,7 @@ export async function confirmationState(
   const has = passkeyOnly ? await hasPasskey(context, found) : await hasMethod(context, found);
   if (!has) return { state: "passkey_missing", found };
   const kept = await context.internalAdapter.findVerificationValue(stepUpKey(found.session.id));
-  const by = [confirmedBy(found.user.id, "passkey"), ...(passkeyOnly ? [] : [confirmedBy(found.user.id, "code")])];
-  const fresh = kept !== null && by.includes(kept.value) && new Date(kept.expiresAt).getTime() > Date.now();
-  return { state: fresh ? "fresh" : "passkey_required", found };
+  return { state: freshFor(kept, found, passkeyOnly) ? "fresh" : "passkey_required", found };
 }
 
 /**
@@ -139,9 +147,7 @@ export async function takeConfirmation(
   const context = await auth.$context;
   if (!(await hasMethod(context, found))) return null;
   const kept = await context.internalAdapter.consumeVerificationValue(stepUpKey(found.session.id));
-  const by = [confirmedBy(found.user.id, "passkey"), confirmedBy(found.user.id, "code")];
-  const fresh = kept !== null && by.includes(kept.value) && new Date(kept.expiresAt).getTime() > Date.now();
-  return fresh ? null : "passkey_required";
+  return freshFor(kept, found) ? null : "passkey_required";
 }
 
 /**
