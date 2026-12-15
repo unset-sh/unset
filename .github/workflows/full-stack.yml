@@ -49,7 +49,7 @@ jobs:
       - name: Browser suites (chat, no-js, iphone, pixel)
         working-directory: apps/web
         run: bun run e2e
-      - name: Real-PDS checks (space copy, spaces)
+      - name: Real-PDS checks (space copy, spaces, PDS contract)
         if: ${{ !cancelled() }}
         working-directory: deploy/environments/chatbrowser
         run: |
@@ -57,7 +57,8 @@ jobs:
             -v "$PWD/space-copy.check.ts:/app/deploy/environments/chatbrowser/space-copy.check.ts:ro" \
             -w /app pds-setup test ./deploy/environments/chatbrowser/space-copy.check.ts
           docker compose -p chatbrowser run --rm -T --entrypoint bun \
-            -w /app pds-setup test ./apps/api/src/adapters/atproto/spaces.check.ts
+            -w /app pds-setup test ./apps/api/src/adapters/atproto/spaces.check.ts \
+              ./apps/api/src/adapters/atproto/pds-contract.check.ts
       - name: Service logs on failure
         if: failure()
         working-directory: deploy/environments/chatbrowser
