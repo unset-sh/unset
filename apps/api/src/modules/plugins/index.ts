@@ -9,6 +9,7 @@ import { ALWAYS, problem } from "../../server/http/problem.ts";
 import type { PasskeysPort } from "../passkey/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
+  AuthorChanged,
   InstallBody,
   InstallRefused,
   InvokeBody,
@@ -51,31 +52,37 @@ export function pluginRoutes({ sessions, authorizer, passkeys, plugins }: Plugin
         },
         detail: {
           summary: "The plugins Core offers and the caller's installations",
-          description: "Each plugin with the operations it asks for, and what the caller installed and granted.",
+          description:
+            "Each plugin with its author and the operations it asks for, and what the caller installed and granted. " +
+            "An installation whose author changed since the caller consented runs nothing until they install it again.",
           tags: ["plugins"],
         },
       },
       async ({ session }) => ({
-        data: (plugins === undefined ? [] : await plugins.list(session.did)).map(({ manifest, ui, installation }) => ({
-          name: manifest.name,
-          version: manifest.version,
-          title: manifest.title,
-          description: manifest.description,
-          author: manifest.author,
-          operations: manifest.operations.map((id) => ({
-            id,
-            consent: consentOf(id),
-          })),
-          ui,
-          ...(installation === null
-            ? {}
-            : {
-                installation: {
-                  enabled: installation.enabled,
-                  operations: [...installation.operations],
-                },
-              }),
-        })),
+        data: (plugins === undefined ? [] : await plugins.list(session.did)).map(
+          ({ manifest, ui, installation, authorChanged, authorHandle }) => ({
+            name: manifest.name,
+            version: manifest.version,
+            title: manifest.title,
+            description: manifest.description,
+            author: manifest.author,
+            ...(authorHandle === null ? {} : { authorHandle }),
+            operations: manifest.operations.map((id) => ({
+              id,
+              consent: consentOf(id),
+            })),
+            ui,
+            ...(installation === null
+              ? {}
+              : {
+                  installation: {
+                    enabled: installation.enabled,
+                    operations: [...installation.operations],
+                    authorChanged,
+                  },
+                }),
+          }),
+        ),
       }),
     )
     .put(
@@ -93,32 +100,40 @@ export function pluginRoutes({ sessions, authorizer, passkeys, plugins }: Plugin
           503: Refused[503],
           ...ALWAYS,
           400: NotRequested,
+          409: AuthorChanged,
         },
         detail: {
           summary: "Install a plugin, or change its grants",
           description:
-            "Enables the plugin with exactly the operations given, each one it asks for (`not_requested` otherwise). " +
-            "An operation left out is revoked. A plugin added since is `not_found`. Installing, enabling or granting " +
-            "an operation it did not hold needs a confirmation from the last five minutes, as deleting the account " +
-            "does (`passkey_required`, or `sign_in_again` for a member with no way to confirm); revoking alone does not.",
+            "Enables the plugin with exactly the operations given, each one it asks for (`not_requested` otherwise), " +
+            "by the author the member was shown (`author_changed` once the plugin offered is by another). An " +
+            "operation left out is revoked. A plugin added since is `not_found`. Installing, enabling, granting an " +
+            "operation it did not hold, or consenting to an author not yet recorded needs a confirmation from the last " +
+            "five minutes, as deleting the account does (`passkey_required`, or `sign_in_again` for a member with no " +
+            "way to confirm); revoking alone does not.",
           tags: ["plugins"],
         },
       },
       async ({ request, session, params, body, status }) => {
         if (plugins === undefined) return status(404, problem(404, "not_found"));
         if (!body.operations.every(isOperation)) return status(400, problem(400, "not_requested"));
-        const held = (await plugins.list(session.did)).find(
-          ({ manifest }) => manifest.name === params.name,
-        )?.installation;
-        const widens = !held?.enabled || body.operations.some((operation) => !held.operations.includes(operation));
+        const listed = (await plugins.list(session.did)).find(({ manifest }) => manifest.name === params.name);
+        if (listed === undefined) return status(404, problem(404, "not_found"));
+        if (listed.manifest.author !== body.author) return status(409, problem(409, "author_changed"));
+        const held = listed.installation;
+        const widens =
+          !held?.enabled ||
+          held.author !== body.author ||
+          body.operations.some((operation) => !held.operations.includes(operation));
         if (widens) {
           const gate = await passkeys.gate(request.headers);
           if (gate === "no_session") return status(401, problem(401, "no_session"));
           if (gate !== null) return status(403, problem(403, gate));
         }
-        const result = await plugins.install(session.did, params.name, body.operations);
+        const result = await plugins.install(session.did, params.name, body.operations, body.author);
         if (result.ok) return status(204, undefined);
         if (result.reason === "unknown") return status(404, problem(404, "not_found"));
+        if (result.reason === "author_changed") return status(409, problem(409, "author_changed"));
         if (result.reason === "not_requested") return status(400, problem(400, "not_requested"));
         return status(503, problem(503, "authorization_unavailable"));
       },

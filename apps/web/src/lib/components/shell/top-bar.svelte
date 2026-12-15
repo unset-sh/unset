@@ -82,7 +82,9 @@
   const chatBadge = $derived(setupDue ? "!" : chatCount !== null && chatCount > 0 ? badgeText(chatCount) : null);
   // Your profile opens in viewing mode; the page's pencil starts editing.
   const onOwnPage = $derived(
-    ownActor !== null && page.data.profile?.did === ownActor && page.route.id?.endsWith("@[actor=actor]") === true,
+    ownActor !== null &&
+      (page.data.profile as { readonly did?: unknown } | null | undefined)?.did === ownActor &&
+      page.route.id?.endsWith("@[actor=actor]") === true,
   );
 
   const serverCount = $derived(bell?.state === "ready" && !hideCounts ? bell.count : 0);
@@ -478,7 +480,7 @@
             hidden
             {@attach holdForm}
             use:enhance={() => {
-              return async ({ result }) => {
+              return ({ result }) => {
                 if (result.type !== "success") hidden = null;
               };
             }}

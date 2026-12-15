@@ -18,7 +18,7 @@ export function sharedReads<T extends object>(
       if (typeof value !== "function" || typeof key !== "string" || !shared.has(key)) return value;
       return (...args: unknown[]) => {
         const reads = note()?.reads;
-        if (reads === undefined || typeof args[0] !== "string") return Reflect.apply(value, object, args);
+        if (reads === undefined || typeof args[0] !== "string") return Reflect.apply(value, object, args) as unknown;
         const id = `${key} ${args[0]}`;
         const held = reads.get(id);
         if (held !== undefined) return held;

@@ -16,6 +16,7 @@ const noBookmarks = {
   clearBookmarkPlaces: async () => {},
 };
 
+const AUTHOR = "did:web:unset.sh";
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const HELLO: Manifest = {
   $type: "sh.unset.plugin.manifest",
@@ -120,61 +121,108 @@ describe("/me/plugins", () => {
     });
     expect((await call("GET", "/me/plugins/hello/ui")).status).toBe(404);
     expect((await call("POST", "/me/plugins/hello/invoke", { input: 1 })).status).toBe(404);
-    expect((await call("PUT", "/me/plugins/hello", { operations: ["sh.unset.plugin.profile.read"] })).status).toBe(204);
-    expect(records.get("hello")).toEqual({ enabled: true, operations: ["sh.unset.plugin.profile.read"] });
+    expect(
+      (await call("PUT", "/me/plugins/hello", { operations: ["sh.unset.plugin.profile.read"], author: AUTHOR })).status,
+    ).toBe(204);
+    expect(records.get("hello")).toEqual({
+      enabled: true,
+      operations: ["sh.unset.plugin.profile.read"],
+      author: "did:web:unset.sh",
+    });
     expect(await (await call("GET", "/me/plugins/hello/ui")).json()).toEqual({ html: UI, hash: UI_HASH });
     expect(await (await call("POST", "/me/plugins/hello/invoke", { input: 1 })).json()).toEqual({
       ok: true,
       value: { echoed: 1 },
     });
-    expect((await call("PUT", "/me/plugins/hello", { operations: [] })).status).toBe(204);
-    expect(records.get("hello")).toEqual({ enabled: true, operations: [] });
+    expect((await call("PUT", "/me/plugins/hello", { operations: [], author: AUTHOR })).status).toBe(204);
+    expect(records.get("hello")).toEqual({ enabled: true, operations: [], author: "did:web:unset.sh" });
     expect((await call("DELETE", "/me/plugins/hello")).status).toBe(204);
     expect(records.size).toBe(0);
   });
 
   test("refusals: unknown plugin, operation not asked for, projection down, no session, not allowed", async () => {
-    expect((await app().call("PUT", "/me/plugins/nope", { operations: [] })).status).toBe(404);
-    const notAsked = await app().call("PUT", "/me/plugins/hello", { operations: ["account.delete@1"] });
+    expect((await app().call("PUT", "/me/plugins/nope", { operations: [], author: AUTHOR })).status).toBe(404);
+    const notAsked = await app().call("PUT", "/me/plugins/hello", { operations: ["account.delete@1"], author: AUTHOR });
     expect(notAsked.status).toBe(400);
     expect(await notAsked.json()).toMatchObject({ code: "not_requested" });
     const down = app({ projectionFails: true });
-    expect((await down.call("PUT", "/me/plugins/hello", { operations: ["sh.unset.plugin.profile.read"] })).status).toBe(
-      503,
-    );
+    expect(
+      (await down.call("PUT", "/me/plugins/hello", { operations: ["sh.unset.plugin.profile.read"], author: AUTHOR }))
+        .status,
+    ).toBe(503);
     expect(down.records.has("hello")).toBe(false);
     expect((await app({ signedIn: false }).call("GET", "/me/plugins")).status).toBe(401);
-    expect((await app({ routeDecision: "deny" }).call("PUT", "/me/plugins/hello", { operations: [] })).status).toBe(
-      403,
-    );
+    expect(
+      (await app({ routeDecision: "deny" }).call("PUT", "/me/plugins/hello", { operations: [], author: AUTHOR }))
+        .status,
+    ).toBe(403);
     expect((await app({ routeDecision: "unavailable" }).call("GET", "/me/plugins")).status).toBe(503);
-    expect((await app().call("PUT", "/me/plugins/Bad!", { operations: [] })).status).toBe(422);
+    expect((await app().call("PUT", "/me/plugins/Bad!", { operations: [], author: AUTHOR })).status).toBe(422);
   });
 
   test("installing or granting more needs a fresh confirmation, revoking does not", async () => {
     const READ = "sh.unset.plugin.profile.read";
     let answer: Gate = "passkey_required";
     const { call, records, gated } = app({ gate: () => answer });
-    const refused = await call("PUT", "/me/plugins/hello", { operations: [READ] });
+    const refused = await call("PUT", "/me/plugins/hello", { operations: [READ], author: AUTHOR });
     expect(refused.status).toBe(403);
     expect(await refused.json()).toMatchObject({ code: "passkey_required" });
     expect(records.size).toBe(0);
     answer = "sign_in_again";
-    expect(await (await call("PUT", "/me/plugins/hello", { operations: [] })).json()).toMatchObject({
+    expect(await (await call("PUT", "/me/plugins/hello", { operations: [], author: AUTHOR })).json()).toMatchObject({
       code: "sign_in_again",
     });
     answer = "no_session";
-    expect((await call("PUT", "/me/plugins/hello", { operations: [READ] })).status).toBe(401);
+    expect((await call("PUT", "/me/plugins/hello", { operations: [READ], author: AUTHOR })).status).toBe(401);
     answer = null;
-    expect((await call("PUT", "/me/plugins/hello", { operations: [READ] })).status).toBe(204);
+    expect((await call("PUT", "/me/plugins/hello", { operations: [READ], author: AUTHOR })).status).toBe(204);
     answer = "passkey_required";
     const before = gated();
-    expect((await call("PUT", "/me/plugins/hello", { operations: [READ] })).status).toBe(204);
-    expect((await call("PUT", "/me/plugins/hello", { operations: [] })).status).toBe(204);
+    expect((await call("PUT", "/me/plugins/hello", { operations: [READ], author: AUTHOR })).status).toBe(204);
+    expect((await call("PUT", "/me/plugins/hello", { operations: [], author: AUTHOR })).status).toBe(204);
     expect(gated()).toBe(before);
-    expect(records.get("hello")).toEqual({ enabled: true, operations: [] });
-    expect((await call("PUT", "/me/plugins/hello", { operations: [READ] })).status).toBe(403);
-    expect(records.get("hello")).toEqual({ enabled: true, operations: [] });
+    expect(records.get("hello")).toEqual({ enabled: true, operations: [], author: "did:web:unset.sh" });
+    expect((await call("PUT", "/me/plugins/hello", { operations: [READ], author: AUTHOR })).status).toBe(403);
+    expect(records.get("hello")).toEqual({ enabled: true, operations: [], author: "did:web:unset.sh" });
+  });
+
+  test("an author change: refused without a fresh confirmation or for another author, the record kept", async () => {
+    let answer: Gate = "passkey_required";
+    const { call, records } = app({ gate: () => answer });
+    const changed = { enabled: true, operations: [], author: "did:web:someone-else.example" } as const;
+    records.set("hello", changed);
+    const refused = await call("PUT", "/me/plugins/hello", { operations: [], author: AUTHOR });
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: "passkey_required" });
+    expect(records.get("hello")).toEqual(changed);
+    answer = null;
+    const other = await call("PUT", "/me/plugins/hello", { operations: [], author: changed.author });
+    expect(other.status).toBe(409);
+    expect(await other.json()).toMatchObject({ code: "author_changed" });
+    expect(records.get("hello")).toEqual(changed);
+  });
+
+  test("a record from before authors were kept needs a fresh confirmation to record one, even to revoke", async () => {
+    const { call, records, gated } = app({ gate: () => "passkey_required" });
+    records.set("hello", { enabled: true, operations: ["sh.unset.plugin.profile.read"] });
+    expect((await call("GET", "/me/plugins/hello/ui")).status).toBe(200);
+    const before = gated();
+    expect((await call("PUT", "/me/plugins/hello", { operations: [], author: AUTHOR })).status).toBe(403);
+    expect(gated()).toBe(before + 1);
+    expect(records.get("hello")).toEqual({ enabled: true, operations: ["sh.unset.plugin.profile.read"] });
+  });
+
+  test("a plugin whose author changed is off until the member confirms it again", async () => {
+    const { call, records, gated } = app({ gate: () => null });
+    records.set("hello", { enabled: true, operations: [], author: "did:web:someone-else.example" });
+    const listed = (await (await call("GET", "/me/plugins")).json()) as { data: { installation: unknown }[] };
+    expect(listed.data[0]?.installation).toEqual({ enabled: true, operations: [], authorChanged: true });
+    expect((await call("GET", "/me/plugins/hello/ui")).status).toBe(404);
+    const before = gated();
+    expect((await call("PUT", "/me/plugins/hello", { operations: [], author: AUTHOR })).status).toBe(204);
+    expect(gated()).toBe(before + 1);
+    expect(records.get("hello")?.author).toBe("did:web:unset.sh");
+    expect((await call("GET", "/me/plugins/hello/ui")).status).toBe(200);
   });
 
   test("an installed plugin's options: read with defaults, set, refused when a value does not fit", async () => {
@@ -184,7 +232,7 @@ describe("/me/plugins", () => {
     ] as const;
     const { call, stored } = app({ manifest: { ...HELLO, settings } });
     expect((await call("GET", "/me/plugins/hello/settings")).status).toBe(404);
-    expect((await call("PUT", "/me/plugins/hello", { operations: [] })).status).toBe(204);
+    expect((await call("PUT", "/me/plugins/hello", { operations: [], author: AUTHOR })).status).toBe(204);
     expect(await (await call("GET", "/me/plugins/hello/settings")).json()).toEqual({
       settings,
       values: { digest: false, tone: "Warm" },
@@ -199,7 +247,7 @@ describe("/me/plugins", () => {
 
   test("a plugin with no options answers an empty form, and setting one is not_found", async () => {
     const { call } = app();
-    expect((await call("PUT", "/me/plugins/hello", { operations: [] })).status).toBe(204);
+    expect((await call("PUT", "/me/plugins/hello", { operations: [], author: AUTHOR })).status).toBe(204);
     expect(await (await call("GET", "/me/plugins/hello/settings")).json()).toEqual({ settings: [], values: {} });
     expect((await call("PUT", "/me/plugins/hello/settings", { values: {} })).status).toBe(404);
   });
