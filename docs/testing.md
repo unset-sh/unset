@@ -9,7 +9,11 @@ an error for any test whose service is not running. `bun run check` calls `bun r
 
 1. `bun test` across every workspace and the root `scripts/`.
 2. Web's Vitest suite (`bun run --filter @unset-sh/web test`), which Bun's runner cannot run because Vite compiles the
-   `.svelte` files. Vitest runs on Node ([Vitest guide](https://vitest.dev/guide/)); `bun run` only starts it.
+   `.svelte` files. Vitest runs on Node ([Vitest guide](https://vitest.dev/guide/)); `bun run` only starts it. Component
+   tests are named `*.svelte.test.ts` and run in the `client` project: jsdom, rendered with
+   [Testing Library](https://testing-library.com/docs/svelte-testing-library/intro/), so they can click and type, as
+   [Svelte's testing docs](https://svelte.dev/docs/svelte/testing#Unit-and-component-tests-with-Vitest-Component-testing)
+   show. Every other web test runs in the `server` project on Node.
 3. Web's tests that need Bun's runtime APIs (Bun's Redis client, `fetch` with `tls`, `Bun.file`), named
    `*.bun.test.ts`, with `bun test` (`bun run --filter @unset-sh/web test:bun`). Vitest skips them.
 4. The Python tests under `.agents/tools/` (`python3 <file>`), and the Node tests there (`node --test <file>`) when the

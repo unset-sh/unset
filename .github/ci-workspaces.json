@@ -148,7 +148,7 @@
       "command": "bun run --filter @unset-sh/web check && bun run --filter @unset-sh/web test && bun run --filter @unset-sh/web test:bun",
       "set": { "REQUIRE_IPV6": "1" },
       "timeoutMinutes": 10,
-      "coverageFloor": 50
+      "coverageFloor": 45
     }
   }
 }

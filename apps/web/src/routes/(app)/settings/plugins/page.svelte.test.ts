@@ -1,0 +1,75 @@
+// Settings › Plugins, for an installed plugin whose newer version asks for more.
+import { render, screen } from "@testing-library/svelte";
+import { expect, test } from "vitest";
+import Page from "./+page.svelte";
+
+const plugin = {
+  name: "hello",
+  title: "Hello",
+  version: "2.1.0",
+  description: "Says hello.",
+  ui: "a".repeat(64),
+  operations: [
+    { id: "sh.unset.plugin.profile.read", consent: "Read your profile" },
+    { id: "sh.unset.plugin.notify", consent: "Send you notices" },
+  ],
+  installation: { enabled: true, operations: ["sh.unset.plugin.profile.read"], authorChanged: false },
+  notAllowed: ["Send you notices"],
+  by: "@unset.sh",
+  openable: true,
+};
+
+test("an installed plugin that asks for a permission the member has not allowed says so and leaves it unticked", () => {
+  render(Page, { props: { data: { plugins: [plugin] } as never, params: {}, form: null } });
+  expect(screen.getByText(/asks for 1 permission you have not allowed/)).toBeInTheDocument();
+  expect(screen.getByRole("checkbox", { name: "Send you notices" })).not.toBeChecked();
+});
+
+test("a plugin with everything allowed shows no notice", () => {
+  render(Page, {
+    props: { data: { plugins: [{ ...plugin, notAllowed: [] }] } as never, params: {}, form: null },
+  });
+  expect(screen.queryByText(/not allowed/)).not.toBeInTheDocument();
+});
+
+test("a refusal that asks to confirm shows the confirm step as plain forms, and the refusal", () => {
+  const { unmount } = render(Page, {
+    props: {
+      data: { plugins: [plugin], confirm: { authenticator: true, email: null, backupCodes: 0 } } as never,
+      params: {},
+      form: { pluginError: "Confirm it's you first.", stepUp: true } as never,
+    },
+  });
+  expect(screen.getByLabelText("Code from your authenticator app")).toBeInTheDocument();
+  expect(screen.getByText("Confirm it's you first.")).toBeInTheDocument();
+  unmount();
+  render(Page, {
+    props: {
+      data: { plugins: [plugin], confirm: null } as never,
+      params: {},
+      form: { checked: true },
+    },
+  });
+  expect(
+    screen.getByText("Confirmed for the next five minutes. Then save the plugin's permissions again."),
+  ).toBeInTheDocument();
+});
+
+test("shows who wrote each plugin", () => {
+  render(Page, { props: { data: { plugins: [plugin] } as never, params: {}, form: null } });
+  expect(screen.getByText("by @unset.sh")).toBeInTheDocument();
+});
+
+test("a plugin whose author changed says so, cannot be opened, and is added again rather than saved", () => {
+  const changed = {
+    ...plugin,
+    by: "did:plc:newauthornewauthornewau",
+    openable: false,
+    installation: { ...plugin.installation, authorChanged: true },
+  };
+  render(Page, { props: { data: { plugins: [changed] } as never, params: {}, form: null } });
+  expect(screen.getByText(/now comes from did:plc:newauthornewauthornewau/)).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Open" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Add Hello" })).toBeInTheDocument();
+  expect(screen.queryByText(/asks for 1 permission/)).not.toBeInTheDocument();
+});

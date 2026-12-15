@@ -9,6 +9,7 @@
 import adapter from "@sveltejs/adapter-node";
 import { sveltekit } from "@sveltejs/kit/vite";
 import tailwindcss from "@tailwindcss/vite";
+import { svelteTesting } from "@testing-library/svelte/vite";
 import { defineConfig } from "vite";
 import { configDefaults } from "vitest/config";
 import { STYLE_ATTR_HASHES } from "./src/lib/server/http/style-attr-hashes.ts";
@@ -22,9 +23,26 @@ export default defineConfig({
   ssr: { noExternal: ["tw-animate-css"] },
   // Line coverage of src/ with --coverage; scripts/coverage-floor.ts totals coverage/lcov.info against web's floor.
   // Tests named *.bun.test.ts need Bun's runtime APIs, so `bun run test:bun` runs them with bun test instead.
+  // Component tests are named *.svelte.test.ts and render with Testing Library in jsdom; the rest run in Node.
   test: {
     exclude: [...configDefaults.exclude, "e2e/**", "**/*.bun.test.ts"],
     sequence: { shuffle: true },
+    projects: [
+      {
+        extends: true,
+        plugins: [svelteTesting()],
+        test: {
+          name: "client",
+          environment: "jsdom",
+          include: ["src/**/*.svelte.test.ts"],
+          setupFiles: ["./vitest-setup-client.ts"],
+        },
+      },
+      {
+        extends: true,
+        test: { name: "server", environment: "node", exclude: ["**/*.svelte.test.ts"] },
+      },
+    ],
     coverage: {
       provider: "v8",
       reporter: ["text", "lcov"],
