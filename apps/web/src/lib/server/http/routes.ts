@@ -1,11 +1,21 @@
 // Every route's policy by SvelteKit route id: the table below, and the policy.ts files still beside the routes not yet
 // moved into it. A route with no policy is refused (fail closed), and src/gate.test.ts checks every route folder has one.
+import { MAX_REPORT_BYTES } from "#lib/client-errors/report.ts";
 import { MAX_SAVE_BYTES } from "#lib/page-editor/limits.ts";
 import { MAX_UPLOAD_BODY, UPLOAD_DEADLINE_MS } from "../../../routes/(app)/me/images/limits.ts";
 import type { EndpointRouteId, PageRouteId } from "$app/types";
 import type { RoutePolicy } from "./policy.ts";
 
 const TABLE = {
+  // The welcome page is public, and reads the session only to offer a signed-in member their home instead of Sign in
+  // and Preview the early app. The app shell starts at /home.
+  "/": {
+    group: "app",
+    limit: "default",
+    maxBody: 1024,
+    search: true,
+    session: "optional",
+  },
   // A public profile: anyone may read it, and a member sees it inside their own shell, so the page reads the session.
   // It may be indexed when its load says so: the member's page is public and they let search engines list it.
   "/(app)/@[actor=actor]": {
@@ -286,6 +296,160 @@ const TABLE = {
   // Anyone may read it. Like every page in the shell it runs the shell's script (group `app`) and reads the session, so
   // the shell shows the right controls.
   "/(app)/signed-out": { group: "app", limit: "default", session: "optional" },
+  "/.well-known/did.json": { group: "static", limit: "default" },
+  "/.well-known/webauthn": { group: "static", limit: "default" },
+  // An agent sends the member's browser here to start connecting (docs/agents.md). It reads the session, so the
+  // authorization server knows who is asking, and answers only with a redirect.
+  "/api/auth/oauth2/authorize": { group: "static", limit: "default", session: "optional" },
+  // A GET that changes state, bound to the browser by its nonce cookie, not by the Origin check; at the sign-in limit.
+  // Backend's redirect URI (WEB_ORIGIN/auth/callback). The answer is a redirect and runs no script.
+  "/auth/callback": { group: "public", limit: "login" },
+  // A member's chosen avatar, for anyone: never a page, so the static CSP, and the images limit, as a library image has.
+  "/avatars/[did]": { group: "static", limit: "images" },
+  // What the chat hop could not do, and the passkey step it may need first. It runs script (the passkey prompt), and
+  // unset.sh's own chat box frame may show it, since the hop it follows ran in that frame. The biggest post is an
+  // authenticator's AuthenticationResponseJSON, form-encoded, well under 8 kB.
+  "/chat/confirm": {
+    group: "app",
+    limit: "default",
+    writeLimit: "codes",
+    maxBody: 8192,
+    session: "optional",
+    framable: true,
+  },
+  // The chat door's sign-in hop: GET only, answered with a redirect and no page. A visitor is not refused here: the tab
+  // goes to sign in with its way back kept, and the chat box's frame, which cannot show the sign-in page, is told why.
+  "/chat/sign-in": { group: "public", limit: "default", session: "optional" },
+  // A browser's error report (hooks.client.ts): a small form body, no session, at the client error limit.
+  "/client-errors": { group: "static", limit: "clientErrors", maxBody: MAX_REPORT_BYTES },
+  // The consent page an agent's authorization sends the member to. No script: a form with two buttons. Answering counts
+  // against the security limits, as it changes what may read the member's account.
+  "/connect": {
+    group: "public",
+    limit: "default",
+    writeLimit: "security",
+    maxBody: 12_288,
+    session: "optional",
+  },
+  "/health": { group: "static", limit: "default", probe: true },
+  // A library image's file, for anyone: never a page, so the static CSP, and its own limit, since a page of pictures
+  // asks for many at once (http/limits/policies.ts `images`).
+  // It reads the session, if any, for a private card's picture.
+  "/images/[did]/[rkey]/[cid]": { group: "static", limit: "images", session: "optional" },
+  // The terms, the privacy notice and our domains: public documents with no script and no session, kept out of search.
+  "/legal/[document=legal]": { group: "public", limit: "default" },
+  // The sign-in form: reads at the page limit, the POST at the sign-in limit. It reads the session, so a member who is
+  // already signed in goes to their profile.
+  "/login": {
+    // The form is a document with no script (routes/+layout.ts sets csr = false; this page does not turn it on).
+    group: "public",
+    limit: "default",
+    writeLimit: "login",
+    maxBody: 2048,
+    session: "optional",
+  },
+  // POST only, from our own form (SvelteKit's Origin check). It reads the session it replaces, and counts per member, as
+  // the sign-in limit's key cookie expires sooner than a session.
+  "/login/again": {
+    group: "public",
+    limit: "default",
+    writeLimit: "signInAgain",
+    maxBody: 1024,
+    session: "required",
+  },
+  // Reads this browser's own Strict cookie, so it is private and never stored. No script: a meta refresh and a link.
+  // The load sets the private cache header, because a public group does not.
+  "/login/continue": { group: "public", limit: "default" },
+  // "Create an account" on the sign-in form: a POST at the sign-in limit, like the form's own.
+  "/login/create": {
+    group: "public",
+    limit: "default",
+    writeLimit: "login",
+    maxBody: 256,
+    session: "optional",
+  },
+  // POST only, from our own form: SvelteKit's Origin check, so neither a link nor another site signs a member out.
+  // The answer is a redirect and runs no script.
+  "/logout": { group: "public", limit: "default", maxBody: 1024 },
+  "/oauth-client-metadata.json": { group: "static", limit: "default" },
+  // The report form anyone can use, signed in or not: reads at the page limit, a report at the visitor report limit. A
+  // report's 1500 characters of details take up to 9 bytes each URL-encoded, with a contact address beside them.
+  "/report": {
+    group: "public",
+    limit: "default",
+    writeLimit: "visitorReport",
+    maxBody: 16_384,
+    session: "optional",
+  },
+  "/robots.txt": { group: "static", limit: "default" },
+  // The setup roadmap: what a member has left to set up, read from their profile and passkeys.
+  "/setup": { group: "app", limit: "default", session: "required" },
+  // A way to confirm besides a passkey (Setup › Confirmations); the biggest post is an email address or a code.
+  "/setup/authenticator": {
+    group: "app",
+    limit: "default",
+    writeLimit: "codes",
+    maxBody: 1024,
+    session: "required",
+  },
+  // A way to confirm besides a passkey (Setup › Confirmations); the biggest post is an email address or a code.
+  "/setup/confirm": {
+    group: "app",
+    limit: "default",
+    maxBody: 1024,
+    session: "required",
+  },
+  // Where a sign-in lands: a redirect only, after reading the member's profile and passkeys.
+  "/setup/continue": { group: "static", limit: "default", session: "required" },
+  // A setup page (group `app`, as the setup layout runs the client). It needs a member, and is where the confirmed-email
+  // gate sends one, so the gate does not apply here (`onboarding`). A check asks the member's sign-in server, so it counts against the
+  // member's own budget, as a profile save does.
+  "/setup/email": {
+    group: "app",
+    limit: "default",
+    writeLimit: "profile",
+    maxBody: 256,
+    session: "onboarding",
+  },
+  // Setup › Messages: an optional step that only links to the chat page, which runs its own setup.
+  "/setup/messages": { group: "app", limit: "default", session: "required" },
+  // The member's passkeys and security keys. The biggest post is an authenticator's answer, form-encoded: WebAuthn's
+  // RegistrationResponseJSON with "none" attestation, about 1.2 kB from Chromium (measured 2026-11-26), so 8 kB is ample.
+  "/setup/passkey": {
+    group: "app",
+    limit: "default",
+    maxBody: 8192,
+    session: "required",
+  },
+  // Who sees the member's profile. A save writes to their PDS, so it counts against the profile limit, per member too.
+  "/setup/privacy": {
+    group: "app",
+    limit: "default",
+    writeLimit: "profile",
+    maxBody: 1024,
+    session: "required",
+  },
+  // The member's own profile. A save writes to their PDS, so it counts against the profile limit, per member too.
+  // The largest form the lexicon allows: a name of 640 UTF-8 bytes and a description of 2560, each byte sent as up to
+  // three characters (%XX) in application/x-www-form-urlencoded, so 9,600 bytes plus the field names.
+  "/setup/profile": {
+    group: "app",
+    limit: "default",
+    writeLimit: "profile",
+    maxBody: 12_288,
+    session: "required",
+  },
+  // A way to confirm besides a passkey (Setup › Confirmations); the biggest post is an email address or a code.
+  "/setup/security-email": {
+    group: "app",
+    limit: "default",
+    writeLimit: "codes",
+    maxBody: 1024,
+    session: "required",
+  },
+  // Agreeing to the terms and the privacy notice. `onboarding`: the terms gate sends members here, so it is not gated.
+  "/setup/terms": { group: "app", limit: "default", maxBody: 1024, session: "onboarding" },
+  "/sitemap.xml": { group: "static", limit: "default" },
 } satisfies Partial<Record<PageRouteId | EndpointRouteId, RoutePolicy>>;
 
 // `exhaustive` so dot folders (/.well-known) are searched too (Vite 8 import.meta.glob).
