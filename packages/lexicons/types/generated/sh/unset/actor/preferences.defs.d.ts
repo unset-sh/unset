@@ -61,6 +61,10 @@ type Main = {
      * Canonical search engine names disabled from the search instance's defaults. Absent or empty adds no overrides. A disabled name takes precedence over the same name in searchEnabledEngines.
      */
     searchDisabledEngines?: string[];
+    /**
+     * What apps do with a picture carrying one of the self-labels other apps already know (com.atproto.label.defs#selfLabels): show it, blur it behind a button, or leave it out. Absent means blur for every label.
+     */
+    sensitivePictures?: SensitivePictures;
 };
 export type { Main };
 /** The account's choices that every app acting for it should honour. Kept in the account's private space. A field left out means its default. */
@@ -115,7 +119,12 @@ export declare const $build: {
          */
          | undefined;
         externalContent?: ("never" | "click" | "always" | l.UnknownString) | undefined;
-        searchDisabledEngines?: string[] | undefined;
+        searchDisabledEngines?: string[]
+        /**
+         * What apps do with a picture carrying one of the self-labels other apps already know (com.atproto.label.defs#selfLabels): show it, blur it behind a button, or leave it out. Absent means blur for every label.
+         */
+         | undefined;
+        sensitivePictures?: SensitivePictures | undefined;
         $type: "sh.unset.actor.preferences";
     };
     (input: Omit<Omit<Main, "$type">, "$type">): {
@@ -160,7 +169,12 @@ export declare const $build: {
          */
          | undefined;
         externalContent?: ("never" | "click" | "always" | l.UnknownString) | undefined;
-        searchDisabledEngines?: string[] | undefined;
+        searchDisabledEngines?: string[]
+        /**
+         * What apps do with a picture carrying one of the self-labels other apps already know (com.atproto.label.defs#selfLabels): show it, blur it behind a button, or leave it out. Absent means blur for every label.
+         */
+         | undefined;
+        sensitivePictures?: SensitivePictures | undefined;
         $type: "sh.unset.actor.preferences";
     };
 };
@@ -206,7 +220,12 @@ export declare const $assert: (input: unknown, options?: l.ValidateOptions) => a
      */
      | undefined;
     externalContent?: ("never" | "click" | "always" | l.UnknownString) | undefined;
-    searchDisabledEngines?: string[] | undefined;
+    searchDisabledEngines?: string[]
+    /**
+     * What apps do with a picture carrying one of the self-labels other apps already know (com.atproto.label.defs#selfLabels): show it, blur it behind a button, or leave it out. Absent means blur for every label.
+     */
+     | undefined;
+    sensitivePictures?: SensitivePictures | undefined;
     $type: "sh.unset.actor.preferences";
 };
 export declare const $check: (input: unknown, options?: l.ValidateOptions) => void;
@@ -252,7 +271,12 @@ export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
      */
      | undefined;
     externalContent?: ("never" | "click" | "always" | l.UnknownString) | undefined;
-    searchDisabledEngines?: string[] | undefined;
+    searchDisabledEngines?: string[]
+    /**
+     * What apps do with a picture carrying one of the self-labels other apps already know (com.atproto.label.defs#selfLabels): show it, blur it behind a button, or leave it out. Absent means blur for every label.
+     */
+     | undefined;
+    sensitivePictures?: SensitivePictures | undefined;
     $type: "sh.unset.actor.preferences";
 };
 export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (I & {
@@ -297,7 +321,12 @@ export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (
      */
      | undefined;
     externalContent?: ("never" | "click" | "always" | l.UnknownString) | undefined;
-    searchDisabledEngines?: string[] | undefined;
+    searchDisabledEngines?: string[]
+    /**
+     * What apps do with a picture carrying one of the self-labels other apps already know (com.atproto.label.defs#selfLabels): show it, blur it behind a button, or leave it out. Absent means blur for every label.
+     */
+     | undefined;
+    sensitivePictures?: SensitivePictures | undefined;
     $type: "sh.unset.actor.preferences";
 }) | undefined;
 export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => input is I & {
@@ -342,7 +371,12 @@ export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => inp
      */
      | undefined;
     externalContent?: ("never" | "click" | "always" | l.UnknownString) | undefined;
-    searchDisabledEngines?: string[] | undefined;
+    searchDisabledEngines?: string[]
+    /**
+     * What apps do with a picture carrying one of the self-labels other apps already know (com.atproto.label.defs#selfLabels): show it, blur it behind a button, or leave it out. Absent means blur for every label.
+     */
+     | undefined;
+    sensitivePictures?: SensitivePictures | undefined;
     $type: "sh.unset.actor.preferences";
 };
 export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
@@ -387,7 +421,12 @@ export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
      */
      | undefined;
     externalContent?: ("never" | "click" | "always" | l.UnknownString) | undefined;
-    searchDisabledEngines?: string[] | undefined;
+    searchDisabledEngines?: string[]
+    /**
+     * What apps do with a picture carrying one of the self-labels other apps already know (com.atproto.label.defs#selfLabels): show it, blur it behind a button, or leave it out. Absent means blur for every label.
+     */
+     | undefined;
+    sensitivePictures?: SensitivePictures | undefined;
     $type: "sh.unset.actor.preferences";
 };
 export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l.ValidationResult<{
@@ -432,7 +471,12 @@ export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l
      */
      | undefined;
     externalContent?: ("never" | "click" | "always" | l.UnknownString) | undefined;
-    searchDisabledEngines?: string[] | undefined;
+    searchDisabledEngines?: string[]
+    /**
+     * What apps do with a picture carrying one of the self-labels other apps already know (com.atproto.label.defs#selfLabels): show it, blur it behind a button, or leave it out. Absent means blur for every label.
+     */
+     | undefined;
+    sensitivePictures?: SensitivePictures | undefined;
     $type: "sh.unset.actor.preferences";
 }>;
 export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I & {
@@ -477,7 +521,12 @@ export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I 
      */
      | undefined;
     externalContent?: ("never" | "click" | "always" | l.UnknownString) | undefined;
-    searchDisabledEngines?: string[] | undefined;
+    searchDisabledEngines?: string[]
+    /**
+     * What apps do with a picture carrying one of the self-labels other apps already know (com.atproto.label.defs#selfLabels): show it, blur it behind a button, or leave it out. Absent means blur for every label.
+     */
+     | undefined;
+    sensitivePictures?: SensitivePictures | undefined;
     $type: "sh.unset.actor.preferences";
 };
 export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) => l.ValidationResult<I & {
@@ -522,7 +571,12 @@ export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) =
      */
      | undefined;
     externalContent?: ("never" | "click" | "always" | l.UnknownString) | undefined;
-    searchDisabledEngines?: string[] | undefined;
+    searchDisabledEngines?: string[]
+    /**
+     * What apps do with a picture carrying one of the self-labels other apps already know (com.atproto.label.defs#selfLabels): show it, blur it behind a button, or leave it out. Absent means blur for every label.
+     */
+     | undefined;
+    sensitivePictures?: SensitivePictures | undefined;
     $type: "sh.unset.actor.preferences";
 }>;
 /** A word or phrase the account does not want to see. */
@@ -541,3 +595,27 @@ export type { MutedWord };
 /** A word or phrase the account does not want to see. */
 declare const mutedWord: l.TypedObjectSchema<"sh.unset.actor.preferences#mutedWord", l.Validator<MutedWord, MutedWord>>;
 export { mutedWord };
+/** The account's choice for each label a picture may carry. */
+type SensitivePictures = {
+    $type?: 'sh.unset.actor.preferences#sensitivePictures';
+    /**
+     * For pictures labelled nudity. Absent, or an unknown value, means blur.
+     */
+    nudity?: 'show' | 'blur' | 'hide' | l.UnknownString;
+    /**
+     * For pictures labelled sexual. Absent, or an unknown value, means blur.
+     */
+    sexual?: 'show' | 'blur' | 'hide' | l.UnknownString;
+    /**
+     * For pictures labelled porn. Absent, or an unknown value, means blur.
+     */
+    porn?: 'show' | 'blur' | 'hide' | l.UnknownString;
+    /**
+     * For pictures labelled graphic-media. Absent, or an unknown value, means blur.
+     */
+    graphicMedia?: 'show' | 'blur' | 'hide' | l.UnknownString;
+};
+export type { SensitivePictures };
+/** The account's choice for each label a picture may carry. */
+declare const sensitivePictures: l.TypedObjectSchema<"sh.unset.actor.preferences#sensitivePictures", l.Validator<SensitivePictures, SensitivePictures>>;
+export { sensitivePictures };

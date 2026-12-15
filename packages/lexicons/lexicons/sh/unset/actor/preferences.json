@@ -109,6 +109,11 @@
               "maxLength": 100
             },
             "description": "Canonical search engine names disabled from the search instance's defaults. Absent or empty adds no overrides. A disabled name takes precedence over the same name in searchEnabledEngines."
+          },
+          "sensitivePictures": {
+            "type": "ref",
+            "ref": "#sensitivePictures",
+            "description": "What apps do with a picture carrying one of the self-labels other apps already know (com.atproto.label.defs#selfLabels): show it, blur it behind a button, or leave it out. Absent means blur for every label."
           }
         }
       }
@@ -128,6 +133,36 @@
           "type": "string",
           "format": "datetime",
           "description": "When the mute ends. Absent means never."
+        }
+      }
+    },
+    "sensitivePictures": {
+      "type": "object",
+      "description": "The account's choice for each label a picture may carry.",
+      "properties": {
+        "nudity": {
+          "type": "string",
+          "maxLength": 32,
+          "knownValues": ["show", "blur", "hide"],
+          "description": "For pictures labelled nudity. Absent, or an unknown value, means blur."
+        },
+        "sexual": {
+          "type": "string",
+          "maxLength": 32,
+          "knownValues": ["show", "blur", "hide"],
+          "description": "For pictures labelled sexual. Absent, or an unknown value, means blur."
+        },
+        "porn": {
+          "type": "string",
+          "maxLength": 32,
+          "knownValues": ["show", "blur", "hide"],
+          "description": "For pictures labelled porn. Absent, or an unknown value, means blur."
+        },
+        "graphicMedia": {
+          "type": "string",
+          "maxLength": 32,
+          "knownValues": ["show", "blur", "hide"],
+          "description": "For pictures labelled graphic-media. Absent, or an unknown value, means blur."
         }
       }
     }
