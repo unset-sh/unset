@@ -58,3 +58,43 @@ describe("authorize", () => {
     expect(sent[0]?.headers.get("authorization")).toBeNull();
   });
 });
+
+describe("connected agents", () => {
+  test("lists with the member's session and disconnects by client id", async () => {
+    const agent = {
+      clientId: "https://agent.example/c.json",
+      scopes: ["profile.read"],
+      connectedAt: "2026-12-14T00:00:00.000Z",
+    };
+    const { sent, client } = recording(() => Response.json({ data: [agent] }));
+    expect(await createAgents(client).agents("s".repeat(32), deadline())).toEqual({ ok: true, agents: [agent] });
+    expect(sent[0]?.url).toBe("http://backend/me/agents");
+    const gone = recording(() => new Response(null, { status: 204 }));
+    expect(await createAgents(gone.client).disconnectAgent("s".repeat(32), agent.clientId, deadline())).toEqual({
+      ok: true,
+    });
+    expect(gone.sent[0]?.method).toBe("DELETE");
+    expect(gone.sent[0]?.url).toBe(`http://backend/me/agents/${encodeURIComponent(agent.clientId)}`);
+  });
+
+  test("an agent already gone is agents.not_found", async () => {
+    const { client } = recording(() =>
+      Response.json(
+        {
+          type: "about:blank",
+          title: "Not Found",
+          status: 404,
+          code: "not_found",
+        },
+        {
+          status: 404,
+          headers: { "content-type": "application/problem+json" },
+        },
+      ),
+    );
+    expect(await createAgents(client).disconnectAgent("s".repeat(32), "c", deadline())).toEqual({
+      ok: false,
+      code: "agents.not_found",
+    });
+  });
+});

@@ -130,6 +130,10 @@ mapper in `src/server/`:
   ([RFC 6265 §6.1](https://www.rfc-editor.org/rfc/rfc6265.html#section-6.1)). Transport validity does not prove
   authenticity: the API still verifies the signature and live session.
 - A session ends seven days after its last renewal; a use at least a day after the last renewal renews it.
+  It also ends when its AT Protocol grant can no longer be refreshed: unset keeps no lifetime of its own beyond the
+  PDS's. The hourly session sweep refreshes, through the member's PDS, up to 50 grants a run whose token set was
+  last stored more than a day ago and that still carry a live session; a refused refresh deletes the grant, and its
+  sessions go with it.
   The callback returns `{sessionToken, expiresAt}` using the created session's expiry. `/me/session` returns
   `{did, expiresAt, email}` after reading the current session. Both expiry values are UTC ISO date-times with four-digit
   years in `Date.toISOString()` form. Web uses this expiry for its initial cookie and subsequent renewal, without

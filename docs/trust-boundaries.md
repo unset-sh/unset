@@ -48,6 +48,9 @@ live (401) and answers 503 when the token store cannot.
 **API to plugin runner, runner to Core.** The API starts each run; the runner calls Core over HTTPS on its own
 listener with that run's token, which names the plugin, the member and the operations granted, and carries a call
 budget (`apps/api/src/modules/plugin-calls/index.ts`). The runner holds no session or secret.
+The runner itself accepts any caller that reaches it: only the API and the runner join the internal `plugins` network,
+which `scripts/staging-networks.test.ts` pins. That is an accepted risk until k3s or outside plugin authors bring
+mutual TLS to the runner.
 
 **Plugin frames.** A plugin's UI loads in an iframe with `sandbox="allow-scripts"` and no same-origin access
 (`apps/web/src/routes/(app)/plugins/[name]/+page.svelte`), from content-hashed files.
@@ -56,7 +59,9 @@ budget (`apps/api/src/modules/plugin-calls/index.ts`). The runner holds no sessi
 and database.
 
 **API to PDS and PLC.** The member's AT Protocol OAuth grant; every caller-influenced outbound connection goes
-through the egress guard (`apps/api/src/adapters/egress/`), which vets the resolved address.
+through the egress guard (`apps/api/src/adapters/egress/`), which vets the resolved address. Link previews and
+agents' client metadata, whose addresses a member or an agent picks, use a guard without the `INTERNAL_HOSTS`
+exception, so they never reach unset's own PDS.
 
 **PDS to indexer.** Tap delivers public record events; the indexer writes only the AppView projection, and the PDS
 stays authoritative.

@@ -1,0 +1,1939 @@
+{
+  "accepted": [],
+  "lexicons": {
+    "com.atproto.repo.strongRef": {
+      "id": "com.atproto.repo.strongRef",
+      "defs": {
+        "main": {
+          "type": "object",
+          "required": ["uri", "cid"],
+          "properties": {
+            "cid": { "type": "string", "format": "cid" },
+            "uri": { "type": "string", "format": "at-uri" }
+          }
+        }
+      },
+      "$type": "com.atproto.lexicon.schema",
+      "lexicon": 1,
+      "description": "A URI with a content-hash fingerprint."
+    },
+    "sh.unset.actor.page": {
+      "lexicon": 1,
+      "id": "sh.unset.actor.page",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "any",
+          "description": "One page of an account on unset.sh: the cards it shows, in order, under the account's profile (sh.unset.actor.profile). The page under the record key self is the account's main page, shown at its profile's address. An account may hold other pages under other keys; readers show none of them until they know where it goes, except in a community (an Atmosphere Group, org.atgrp.*), where every page is one of its pages: self is its Overview, the others its named pages, in the order of `position`. A community's page in its repo is public; one in a space the group keeps for members is for members. Deleting self leaves the profile shown to everyone, with no cards.",
+          "record": {
+            "type": "object",
+            "properties": {
+              "cards": {
+                "type": "array",
+                "maxLength": 100,
+                "items": { "type": "ref", "ref": "#cardRef" },
+                "description": "The cards shown on the page, in reading order; each entry's layout places it on the page's grid. Writers should list the cards in the order the grid shows them, top row first and then left to right, so the reading order and the grid agree. Only the cards named here are shown: a card not named here is not shown on this page, a reference to a missing card is skipped, and a card named more than once is shown once, at its first place. A card may be named on more than one page."
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 200,
+                "maxGraphemes": 64,
+                "description": "The page's name in a community's navigation. Readers name a community page without one by its record key; an account's main page is not named."
+              },
+              "position": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Where a community's page sits in its navigation: lower first, then by record key. The Overview (self) always comes first."
+              },
+              "visibility": {
+                "type": "string",
+                "maxLength": 32,
+                "knownValues": ["public", "followers", "friends", "chosen", "only-me", "signed-in", "owner-only"],
+                "description": "Who apps should show this page to: everyone, the account's followers, its friends, the people it picked by hand (`chosen`, from anyone on the network), or only the account (`only-me`). `signed-in` and `owner-only` are earlier values; `owner-only` means the same as `only-me`. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. For what is in the account's repo this is a request to apps, not access control: repo records are public. A card whose own level is narrower than public is not kept in the repo: its source copy is in the account's private space and readable copies are in the matching audience spaces (sh.unset.space.followers, friends, chosen), whose hosts admit only their members. Narrowing a card writes the protected copy before deleting the public record, so a failure part way can leave both until it is retried; copies others already took from the repo are not withdrawn. Deleting the page record removes the page, and a missing page is public with no cards."
+              },
+              "createdAt": { "type": "string", "format": "datetime", "description": "When the page was first created." }
+            }
+          }
+        },
+        "cardRef": {
+          "type": "object",
+          "required": ["uri"],
+          "description": "One place in the page order, and where the card sits on the page's grid.",
+          "properties": {
+            "uri": {
+              "type": "string",
+              "format": "at-uri",
+              "description": "at:// address of an sh.unset.card record, written with the DID. Readers accept only a card record in this page's own repository, named by that DID, and skip any other entry (a handle-form address, another account, another kind of record)."
+            },
+            "layout": {
+              "type": "ref",
+              "ref": "#gridPlace",
+              "description": "Where the card sits on the page's grid. A layout hint: other apps may ignore it and lay the cards out their own way. Absent, or a card that overlaps one placed before it, means readers place the card in the next free full-width row, in reading order."
+            },
+            "visibility": {
+              "type": "string",
+              "maxLength": 32,
+              "knownValues": ["public", "followers", "friends", "chosen", "only-me", "signed-in", "owner-only"],
+              "description": "Who this card is shown to, within the page's own visibility: readers show it only to viewers both allow, so the stricter one wins. Absent means the same as the page; an unknown value means owner-only."
+            }
+          }
+        },
+        "gridPlace": {
+          "type": "object",
+          "required": ["x", "y", "w", "h"],
+          "description": "A card's cell on the page's grid, as laid out 5 columns wide. Readers clamp a card that runs past the last column or is taller than they draw, and on narrower screens lay the cards out their own way, in the order of cards. Rows are as tall as readers choose. How large each kind of card may be is the app's rule, not the record's.",
+          "properties": {
+            "x": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 999,
+              "description": "The first column the card covers, counted from 0 at the left."
+            },
+            "y": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 999,
+              "description": "The first row the card covers, counted from 0 at the top."
+            },
+            "w": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 999,
+              "description": "How many columns the card covers."
+            },
+            "h": { "type": "integer", "minimum": 1, "maximum": 999, "description": "How many rows the card covers." }
+          }
+        }
+      }
+    },
+    "sh.unset.actor.preferences": {
+      "lexicon": 1,
+      "id": "sh.unset.actor.preferences",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "literal:self",
+          "description": "The account's choices that every app acting for it should honour. Kept in the account's private space. A field left out means its default.",
+          "record": {
+            "type": "object",
+            "properties": {
+              "friendRequests": {
+                "type": "string",
+                "maxLength": 32,
+                "knownValues": ["anyone", "followers", "nobody"],
+                "description": "Who may send a friend request, as chat.bsky.actor.declaration words who may start a chat. Absent means anyone; an unknown value means nobody."
+              },
+              "followerCount": {
+                "type": "string",
+                "maxLength": 32,
+                "knownValues": ["public", "followers", "friends", "chosen", "only-me"],
+                "description": "Who apps may show the account's follower count to: everyone, its followers, its friends, the people it picked by hand from anyone on the network (sh.unset.space.chosen), or only the account. Absent, or an unknown value, means only-me."
+              },
+              "publicFollows": {
+                "type": "boolean",
+                "description": "Whether the account also puts a public copy of each follow in its repo, as app.bsky.graph.follow is, so other apps can show whom it follows. Absent means no: follows stay in the private space."
+              },
+              "publicFriends": {
+                "type": "boolean",
+                "description": "Whether the account also puts a public copy of each accepted friendship in its repo. Absent means no."
+              },
+              "theme": {
+                "type": "string",
+                "maxLength": 32,
+                "knownValues": ["system", "light", "dark"],
+                "description": "The account's appearance in unset.sh. Absent means dark."
+              },
+              "mutedWords": {
+                "type": "array",
+                "maxLength": 1000,
+                "items": { "type": "ref", "ref": "#mutedWord" },
+                "description": "Words hidden from what apps show the account, as app.bsky.actor.defs#mutedWord."
+              },
+              "updatedAt": {
+                "type": "string",
+                "format": "datetime",
+                "description": "When the record was last written."
+              },
+              "searchCategory": {
+                "type": "string",
+                "maxLength": 32,
+                "knownValues": [
+                  "web",
+                  "images",
+                  "videos",
+                  "news",
+                  "map",
+                  "music",
+                  "it",
+                  "science",
+                  "files",
+                  "social media",
+                  "other"
+                ],
+                "description": "The default search category. Absent or unknown means web. Availability depends on the configured search instance."
+              },
+              "searchLanguage": {
+                "type": "string",
+                "maxLength": 35,
+                "description": "The default search language tag, or default to use the search instance language. Absent or malformed means default; an unavailable language requires the member to choose another."
+              },
+              "searchFreshness": {
+                "type": "string",
+                "maxLength": 32,
+                "knownValues": ["anytime", "day", "week", "month", "year"],
+                "description": "The default search time range. Absent or unknown means anytime. Engine support varies."
+              },
+              "searchSafeSearch": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2,
+                "description": "Default search filtering: 0 off, 1 moderate, 2 strict. Absent means 1. Readers treat an invalid present value as 2 rather than weakening filtering. Explicit request options override this preference."
+              },
+              "searchEnabledEngines": {
+                "type": "array",
+                "maxLength": 500,
+                "items": { "type": "string", "minLength": 1, "maxLength": 100 },
+                "description": "Canonical search engine names enabled in addition to the search instance's defaults. Absent or empty adds no overrides. Only engines available from the instance may be selected. A name also listed in searchDisabledEngines remains disabled."
+              },
+              "externalContent": {
+                "type": "string",
+                "maxLength": 32,
+                "knownValues": ["never", "click", "always"],
+                "description": "Whether apps load content served by other sites, such as pictures in search results or a video player from another site: never, only after the account asks for it each time, or always. Loading it tells that site the account's address. Absent, or an unknown value, means click. Content an app serves itself, including through its own proxy, is not covered."
+              },
+              "searchDisabledEngines": {
+                "type": "array",
+                "maxLength": 500,
+                "items": { "type": "string", "minLength": 1, "maxLength": 100 },
+                "description": "Canonical search engine names disabled from the search instance's defaults. Absent or empty adds no overrides. A disabled name takes precedence over the same name in searchEnabledEngines."
+              }
+            }
+          }
+        },
+        "mutedWord": {
+          "type": "object",
+          "required": ["value"],
+          "description": "A word or phrase the account does not want to see.",
+          "properties": {
+            "value": { "type": "string", "maxLength": 10000, "maxGraphemes": 1000, "description": "The word itself." },
+            "expiresAt": {
+              "type": "string",
+              "format": "datetime",
+              "description": "When the mute ends. Absent means never."
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.actor.profile": {
+      "lexicon": 1,
+      "id": "sh.unset.actor.profile",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "literal:self",
+          "description": "Who an account is on unset.sh: the name, picture and description shown at the top of its pages. One per account; its presence means the account uses unset.sh, and deleting it removes the account's pages from readers. How the profile looks is not part of it. The cards shown are in sh.unset.actor.page.",
+          "record": {
+            "type": "object",
+            "properties": {
+              "displayName": {
+                "type": "string",
+                "maxGraphemes": 64,
+                "maxLength": 640,
+                "description": "Name shown at the top of the page. Absent means readers show the handle."
+              },
+              "avatar": {
+                "type": "blob",
+                "accept": ["image/png", "image/jpeg", "image/webp"],
+                "maxSize": 1500000,
+                "description": "Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong. When it is not generatedAvatar's dark circle, it is a picture the account chose, and readers show it in every frame, round or square, in place of the generated avatar."
+              },
+              "generatedAvatar": {
+                "type": "ref",
+                "ref": "#generatedAvatar",
+                "description": "The account's generated avatar, drawn from its DID, in both shapes and both themes. unset.sh writes it when the profile is created and puts the dark circle in avatar too, for readers that know only that field."
+              },
+              "description": {
+                "type": "string",
+                "maxGraphemes": 256,
+                "maxLength": 2560,
+                "description": "A few lines about the account, as plain text. Line breaks are kept; nothing else in it is formatted or turned into a link."
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "datetime",
+                "description": "When the profile was first created."
+              }
+            }
+          }
+        },
+        "generatedAvatar": {
+          "type": "object",
+          "description": "One generated avatar as four square PNG pictures. A reader picks the shape its frame has and the theme it shows.",
+          "required": ["scheme", "circleDark", "circleLight", "squareDark", "squareLight"],
+          "properties": {
+            "scheme": {
+              "type": "string",
+              "maxLength": 64,
+              "knownValues": ["ascii-framed-v1"],
+              "description": "How the pictures were drawn from the DID. The same scheme and DID always give the same pictures."
+            },
+            "circleDark": {
+              "type": "blob",
+              "accept": ["image/png"],
+              "maxSize": 1000000,
+              "description": "The circle on the dark theme's ground; outside the circle is transparent."
+            },
+            "circleLight": {
+              "type": "blob",
+              "accept": ["image/png"],
+              "maxSize": 1000000,
+              "description": "The circle on the light theme's ground; outside the circle is transparent."
+            },
+            "squareDark": {
+              "type": "blob",
+              "accept": ["image/png"],
+              "maxSize": 1000000,
+              "description": "The framed square on the dark theme's ground."
+            },
+            "squareLight": {
+              "type": "blob",
+              "accept": ["image/png"],
+              "maxSize": 1000000,
+              "description": "The framed square on the light theme's ground."
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.actor.style": {
+      "lexicon": 1,
+      "id": "sh.unset.actor.style",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "literal:self",
+          "description": "How an account's pages look, chosen by the account: an accent colour and a pairing of typefaces, each a name from a fixed list that readers map to their own checked colours and fonts. Never CSS: a reader draws only choices it knows. Public in the account's repo, so the look travels with the account to any app that honours it. Absent means each reader's default look.",
+          "record": {
+            "type": "object",
+            "properties": {
+              "accent": {
+                "type": "string",
+                "maxLength": 32,
+                "knownValues": ["default", "blue", "violet", "rose", "orange", "green"],
+                "description": "The colour of links, focus rings and the main button on the account's pages. Absent, or a value the reader does not know, means default."
+              },
+              "typography": {
+                "type": "string",
+                "maxLength": 32,
+                "knownValues": ["default", "editorial", "classic", "mono", "system"],
+                "description": "The typefaces of the account's pages, as a pairing for headings and text: default (the reader's own), editorial (serif headings, sans-serif text), classic (serif throughout), mono (monospaced headings) or system (the device's own typeface). Absent, or a value the reader does not know, means default."
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "datetime",
+                "description": "When the account first chose a look."
+              }
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.authProfile": {
+      "lexicon": 1,
+      "id": "sh.unset.authProfile",
+      "defs": {
+        "main": {
+          "type": "permission-set",
+          "title": "unset.sh profile page",
+          "title:lang": { "en": "unset.sh profile page" },
+          "detail": "Create and edit your unset.sh profile, its pages, their cards and the images they show. Nothing else in your account.",
+          "detail:lang": {
+            "en": "Create and edit your unset.sh profile, its pages, their cards and the images they show. Nothing else in your account."
+          },
+          "description": "What an app needs to write an account's unset.sh profile and pages, and the records a page writes: its cards (sh.unset.card) and the library images they show (sh.unset.embed.image). Other features get their own permission set.",
+          "permissions": [
+            {
+              "type": "permission",
+              "resource": "repo",
+              "collection": ["sh.unset.actor.profile", "sh.unset.actor.page", "sh.unset.card", "sh.unset.embed.image"]
+            }
+          ]
+        }
+      }
+    },
+    "sh.unset.authSpaces": {
+      "lexicon": 1,
+      "id": "sh.unset.authSpaces",
+      "defs": {
+        "main": {
+          "type": "permission-set",
+          "title": "unset.sh private pages and connections",
+          "detail": "Keep your drafts, private pages, follows, friends, the people you chose, blocks and settings in your unset.sh spaces, send follow and friend requests, and read the pages people share with you.",
+          "description": "What an app needs for an account's unset.sh spaces (atproto permissioned spaces, @atproto/oauth-scopes 0.6.0 space permissions). The PDS resolves this set when it issues each token, so a space type added here later is covered at the member's next token refresh with no new consent. Sits at sh.unset so it may name every sh.unset.space.* type (a set only covers NSIDs under its own group).",
+          "permissions": [
+            {
+              "type": "permission",
+              "resource": "space",
+              "spaceType": "sh.unset.space.private",
+              "authority": "self",
+              "manage": ["create"]
+            },
+            {
+              "type": "permission",
+              "resource": "space",
+              "spaceType": "sh.unset.space.followers",
+              "authority": "self",
+              "manage": ["create", "update"]
+            },
+            {
+              "type": "permission",
+              "resource": "space",
+              "spaceType": "sh.unset.space.friends",
+              "authority": "self",
+              "manage": ["create", "update"]
+            },
+            {
+              "type": "permission",
+              "resource": "space",
+              "spaceType": "sh.unset.space.chosen",
+              "authority": "self",
+              "manage": ["create", "update"]
+            },
+            {
+              "type": "permission",
+              "resource": "space",
+              "spaceType": "sh.unset.space.inbox",
+              "authority": "self",
+              "action": ["read", "delete"],
+              "collection": ["sh.unset.graph.followRequest", "sh.unset.graph.friendRequest", "sh.unset.graph.notice"],
+              "manage": ["create", "update"]
+            },
+            {
+              "type": "permission",
+              "resource": "space",
+              "spaceType": "sh.unset.space.inbox",
+              "authority": "*",
+              "action": ["create", "update", "delete"],
+              "collection": ["sh.unset.graph.followRequest", "sh.unset.graph.friendRequest", "sh.unset.graph.notice"]
+            },
+            {
+              "type": "permission",
+              "resource": "space",
+              "spaceType": "sh.unset.space.followers",
+              "authority": "*",
+              "action": ["read"]
+            },
+            {
+              "type": "permission",
+              "resource": "space",
+              "spaceType": "sh.unset.space.friends",
+              "authority": "*",
+              "action": ["read"]
+            },
+            {
+              "type": "permission",
+              "resource": "space",
+              "spaceType": "sh.unset.space.chosen",
+              "authority": "*",
+              "action": ["read"]
+            }
+          ]
+        }
+      }
+    },
+    "sh.unset.bookmark": {
+      "lexicon": 1,
+      "id": "sh.unset.bookmark",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "any",
+          "description": "Something the writer saved to find again. It holds exactly one of `subject`, any record's at:// address, or `place`, a place in a plugin's page. Kept in the writer's private space, so only the writer and the apps it allows see it; the owner of what was saved is never told. The record key is the lowercase base32 (RFC 4648, no padding) of the first 20 bytes of the SHA-256 of `subject`, or of `<plugin>#<href>` for a place, so there is at most one per subject or place. Readers show a page (sh.unset.actor.page) or card (sh.unset.card) as such, any other record as a plain link, and one they can no longer reach as gone.",
+          "record": {
+            "type": "object",
+            "required": ["createdAt"],
+            "properties": {
+              "subject": {
+                "type": "string",
+                "format": "at-uri",
+                "maxLength": 2048,
+                "description": "at:// address of what was saved, written with the DID: a page (`at://<did>/sh.unset.actor.page/self` is an account's main page or a community's Overview), a card (`at://<did>/sh.unset.card/<rkey>`) or any other record, such as a Bluesky post."
+              },
+              "place": {
+                "type": "ref",
+                "ref": "#place",
+                "description": "A place in a plugin's page, which opens with `href` as its location hash."
+              },
+              "via": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "The name of the plugin that saved it, as its manifest gives it. Left out when the writer saved it themselves."
+              },
+              "createdAt": { "type": "string", "format": "datetime", "description": "When it was saved." }
+            }
+          }
+        },
+        "place": {
+          "type": "object",
+          "required": ["plugin", "href"],
+          "properties": {
+            "plugin": {
+              "type": "string",
+              "maxLength": 40,
+              "description": "The plugin's name, as its manifest gives it."
+            },
+            "href": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "1 to 200 of A-Z, a-z, 0-9 and -._~/?=&%, as sh.unset.plugin.notify's href."
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.card": {
+      "lexicon": 1,
+      "id": "sh.unset.card",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "tid",
+          "description": "One card, listed by any page: an account's profile page (sh.unset.actor.page) or a community's tab page, which is an sh.unset.actor.page in one of the group's spaces. It is not tied to the profile. It is shown only on a page whose cards list names it, in that order, and a card with nothing to show (an empty list, for example) is hidden. Readers apply the listing page's visibility to it.",
+          "record": {
+            "type": "object",
+            "required": ["content"],
+            "properties": {
+              "content": {
+                "type": "union",
+                "refs": [
+                  "sh.unset.md.defs#document",
+                  "sh.unset.card.pictures",
+                  "sh.unset.card.links",
+                  "sh.unset.card.contact",
+                  "sh.unset.card.code",
+                  "sh.unset.card.projects",
+                  "sh.unset.card.skills",
+                  "sh.unset.card.article",
+                  "sh.unset.card.embed"
+                ],
+                "description": "What the card holds: a markdown document, pictures, links, contact buttons, a code snippet, projects, skills, an article, or another site's player. Readers hide a card whose kind they do not know."
+              },
+              "surface": {
+                "type": "string",
+                "maxLength": 32,
+                "knownValues": ["filled", "outlined", "plain"],
+                "description": "How the card's outer surface is drawn, on every page that shows it. Absent or unknown means filled. Pictures, code and embeds have no filled surface: readers draw filled as outlined."
+              },
+              "createdAt": { "type": "string", "format": "datetime", "description": "When the card was first created." }
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.card.article": {
+      "lexicon": 1,
+      "id": "sh.unset.card.article",
+      "defs": {
+        "main": {
+          "type": "object",
+          "required": ["uri", "title"],
+          "description": "A card body: one article or post published elsewhere, with what to show for it stored here. Readers never fetch the linked page.",
+          "properties": {
+            "uri": {
+              "type": "string",
+              "format": "uri",
+              "maxLength": 2000,
+              "description": "Where the article is. An http or https URL; readers ignore any other scheme."
+            },
+            "title": {
+              "type": "string",
+              "maxGraphemes": 200,
+              "maxLength": 2000,
+              "description": "The article's title."
+            },
+            "description": {
+              "type": "string",
+              "maxGraphemes": 300,
+              "maxLength": 3000,
+              "description": "A line or two about the article."
+            },
+            "cover": {
+              "type": "ref",
+              "ref": "sh.unset.embed.defs#imageRef",
+              "description": "A library image shown as the article's cover, with its alt text."
+            },
+            "publishedAt": { "type": "string", "format": "datetime", "description": "When the article was published." }
+          }
+        }
+      }
+    },
+    "sh.unset.card.code": {
+      "lexicon": 1,
+      "id": "sh.unset.card.code",
+      "defs": {
+        "main": {
+          "type": "object",
+          "required": ["text"],
+          "description": "A card body: a code snippet, shown as text with a copy button. Readers never run it.",
+          "properties": {
+            "fileName": {
+              "type": "string",
+              "maxGraphemes": 100,
+              "maxLength": 400,
+              "description": "Name shown above the code, such as headline.css."
+            },
+            "language": {
+              "type": "string",
+              "maxLength": 32,
+              "description": "Lowercase name of the code's language for highlighting, such as css or typescript. Absent means readers guess from the file name; a name they do not know means no highlighting."
+            },
+            "text": { "type": "string", "maxGraphemes": 10000, "maxLength": 40000, "description": "The code." }
+          }
+        }
+      }
+    },
+    "sh.unset.card.contact": {
+      "lexicon": 1,
+      "id": "sh.unset.card.contact",
+      "defs": {
+        "main": {
+          "type": "object",
+          "required": ["buttons"],
+          "description": "A card body: a short pitch with buttons to reach the account. The first button is the main one.",
+          "properties": {
+            "heading": {
+              "type": "string",
+              "maxGraphemes": 120,
+              "maxLength": 1200,
+              "description": "The pitch's heading."
+            },
+            "text": {
+              "type": "string",
+              "maxGraphemes": 400,
+              "maxLength": 4000,
+              "description": "A few lines under the heading."
+            },
+            "buttons": {
+              "type": "array",
+              "maxLength": 5,
+              "items": { "type": "union", "refs": ["#email", "#link"] },
+              "description": "In display order. Readers skip kinds they do not know."
+            }
+          }
+        },
+        "email": {
+          "type": "object",
+          "required": ["address"],
+          "description": "Opens an email to a published address.",
+          "properties": {
+            "address": {
+              "type": "string",
+              "maxLength": 254,
+              "description": "An email address. Readers check that it is a single plain address before building a mailto link from it."
+            },
+            "label": {
+              "type": "string",
+              "maxGraphemes": 40,
+              "maxLength": 400,
+              "description": "Button text. Without a label, readers show the address."
+            }
+          }
+        },
+        "link": {
+          "type": "object",
+          "required": ["uri"],
+          "description": "Opens a link.",
+          "properties": {
+            "uri": {
+              "type": "string",
+              "format": "uri",
+              "maxLength": 2000,
+              "description": "An http or https URL. Readers ignore any other scheme."
+            },
+            "preset": {
+              "type": "string",
+              "maxLength": 32,
+              "knownValues": ["book-call", "hire", "subscribe"],
+              "description": "What the button is for; readers word it in the viewer's language. Absent or unknown means readers show the label."
+            },
+            "label": {
+              "type": "string",
+              "maxGraphemes": 40,
+              "maxLength": 400,
+              "description": "Button text, used when the preset is absent or unknown. Without a label, readers show the link's site name."
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.card.embed": {
+      "lexicon": 1,
+      "id": "sh.unset.card.embed",
+      "defs": {
+        "main": {
+          "type": "object",
+          "required": ["uri"],
+          "description": "A card body: one video, song or pen from another site, played in a frame that site serves. Readers load the frame only from a site they know, and only as the viewer chose (always, on a click, or never); otherwise they show a link to the address.",
+          "properties": {
+            "uri": {
+              "type": "string",
+              "format": "uri",
+              "maxLength": 2000,
+              "description": "The page on the other site, as its own share link gives it. An http or https URL; readers ignore any other scheme and show a plain link for a site or address they cannot frame."
+            },
+            "title": {
+              "type": "string",
+              "maxGraphemes": 200,
+              "maxLength": 2000,
+              "description": "What the frame holds, shown before it loads and given to the frame as its accessible name. Absent means readers name the site."
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.card.links": {
+      "lexicon": 1,
+      "id": "sh.unset.card.links",
+      "defs": {
+        "main": {
+          "type": "object",
+          "required": ["items"],
+          "description": "A card body: a set of links, such as accounts on other sites. Readers never fetch the linked site to find an icon or a name: they draw the link's named icon, else their own icon for a known site.",
+          "properties": {
+            "title": {
+              "type": "string",
+              "maxGraphemes": 100,
+              "maxLength": 1000,
+              "description": "Heading shown above the links."
+            },
+            "show": {
+              "type": "string",
+              "maxLength": 32,
+              "knownValues": ["list", "icons"],
+              "description": "How readers show the links: a list of icons with labels, or icons only. Absent or unknown means list."
+            },
+            "items": {
+              "type": "array",
+              "maxLength": 20,
+              "items": { "type": "ref", "ref": "#link" },
+              "description": "In display order."
+            }
+          }
+        },
+        "link": {
+          "type": "object",
+          "required": ["uri"],
+          "description": "One link.",
+          "properties": {
+            "uri": {
+              "type": "string",
+              "format": "uri",
+              "maxLength": 2000,
+              "description": "An http or https URL. Readers ignore any other scheme."
+            },
+            "label": {
+              "type": "string",
+              "maxGraphemes": 100,
+              "maxLength": 1000,
+              "description": "Text shown for the link. When present it is shown, even if the URL names an account; when absent, readers show the account or site name."
+            },
+            "description": {
+              "type": "string",
+              "maxGraphemes": 200,
+              "maxLength": 2000,
+              "description": "One line about the link."
+            },
+            "icon": {
+              "type": "string",
+              "maxLength": 32,
+              "knownValues": [
+                "website",
+                "email",
+                "link",
+                "bluesky",
+                "github",
+                "tangled",
+                "leaflet",
+                "mastodon",
+                "matrix"
+              ],
+              "description": "Which icon readers draw for the link, from their own set. Absent means readers choose one from the link's address; an unknown value means a plain link icon."
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.card.pictures": {
+      "lexicon": 1,
+      "id": "sh.unset.card.pictures",
+      "defs": {
+        "main": {
+          "type": "object",
+          "required": ["images"],
+          "description": "A card body: pictures from the account's library (sh.unset.embed.image), shown together. They are uses of the library images, not copies: a crop is a window on the stored image, and a deleted image record leaves a reference that shows nothing.",
+          "properties": {
+            "images": {
+              "type": "array",
+              "maxLength": 100,
+              "items": { "type": "ref", "ref": "sh.unset.embed.defs#imageRef" },
+              "description": "The pictures, in the order they are shown."
+            },
+            "show": {
+              "type": "string",
+              "maxLength": 32,
+              "knownValues": ["one", "carousel", "mosaic"],
+              "description": "How readers show the pictures: the first one alone, one at a time with arrows, or a mosaic. Absent or unknown means carousel. Readers may show one picture when the card is too small for more."
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.card.projects": {
+      "lexicon": 1,
+      "id": "sh.unset.card.projects",
+      "defs": {
+        "main": {
+          "type": "object",
+          "required": ["items"],
+          "description": "A card body: titled items such as projects, writing or talks.",
+          "properties": {
+            "title": {
+              "type": "string",
+              "maxGraphemes": 100,
+              "maxLength": 1000,
+              "description": "Heading shown above the items."
+            },
+            "show": {
+              "type": "string",
+              "maxLength": 32,
+              "knownValues": ["full", "titles"],
+              "description": "How much of each item readers show: its description too, or titles only. Absent or unknown means full."
+            },
+            "items": {
+              "type": "array",
+              "maxLength": 15,
+              "items": { "type": "ref", "ref": "#item" },
+              "description": "In display order."
+            }
+          }
+        },
+        "item": {
+          "type": "object",
+          "required": ["title"],
+          "description": "One item.",
+          "properties": {
+            "title": { "type": "string", "maxGraphemes": 120, "maxLength": 1200, "description": "The item's title." },
+            "tag": {
+              "type": "string",
+              "maxGraphemes": 40,
+              "maxLength": 400,
+              "description": "Short label shown above the title, such as a year or a kind."
+            },
+            "description": {
+              "type": "string",
+              "maxGraphemes": 300,
+              "maxLength": 3000,
+              "description": "A few lines about the item."
+            },
+            "uri": {
+              "type": "string",
+              "format": "uri",
+              "maxLength": 2000,
+              "description": "Where the item leads. An http or https URL; readers ignore any other scheme."
+            },
+            "image": {
+              "type": "ref",
+              "ref": "sh.unset.embed.defs#imageRef",
+              "description": "A library image for this item, with alt text and an optional crop. Not a blob."
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.card.skills": {
+      "lexicon": 1,
+      "id": "sh.unset.card.skills",
+      "defs": {
+        "main": {
+          "type": "object",
+          "required": ["items"],
+          "description": "A card body: short tags naming skills or topics. Readers may fold the ones that do not fit into a count.",
+          "properties": {
+            "items": {
+              "type": "array",
+              "maxLength": 30,
+              "items": { "type": "string", "maxGraphemes": 40, "maxLength": 400 },
+              "description": "The tags, in display order."
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.chat.keyBackup": {
+      "lexicon": 1,
+      "id": "sh.unset.chat.keyBackup",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "literal:self",
+          "description": "The account's own copy of its chat message keys, kept in its private space (sh.unset.space.private) and replaced by each new copy. The file is encrypted in the account's browser: only its chat recovery key opens it, so neither the account's host nor unset.sh can read it.",
+          "record": {
+            "type": "object",
+            "required": ["backup", "version", "createdAt"],
+            "properties": {
+              "backup": {
+                "type": "blob",
+                "accept": ["application/json"],
+                "maxSize": 5242880,
+                "description": "The encrypted keys, as the chat page writes them. 5 MiB is a stock PDS's upload limit."
+              },
+              "version": {
+                "type": "integer",
+                "const": 1,
+                "description": "The file's format, so a later one can be told apart."
+              },
+              "keyCount": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "How many message keys the file holds, so a browser holding fewer does not replace it."
+              },
+              "createdAt": { "type": "string", "format": "datetime", "description": "When the copy was made." }
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.community.joinForm": {
+      "lexicon": 1,
+      "id": "sh.unset.community.joinForm",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "literal:self",
+          "description": "What a community shows people who ask to join it: its rules, and the questions they answer on the request. Written by the group in its public space of type sh.unset.community (skey public), so anyone may read it. The answers travel in the request's message (org.atgrp.requestJoin), which only the person asking and those who admit people see.",
+          "record": {
+            "type": "object",
+            "required": ["rules", "questions"],
+            "properties": {
+              "rules": {
+                "type": "array",
+                "maxLength": 10,
+                "items": { "type": "ref", "ref": "#rule" },
+                "description": "In the order they are shown."
+              },
+              "questions": {
+                "type": "array",
+                "maxLength": 5,
+                "items": { "type": "string", "minLength": 1, "maxLength": 1200, "maxGraphemes": 120 },
+                "description": "In the order they are asked."
+              }
+            }
+          }
+        },
+        "rule": {
+          "type": "object",
+          "required": ["title"],
+          "properties": {
+            "title": { "type": "string", "minLength": 1, "maxLength": 640, "maxGraphemes": 64 },
+            "text": { "type": "string", "maxLength": 5000, "maxGraphemes": 500 }
+          }
+        }
+      }
+    },
+    "sh.unset.embed.defs": {
+      "lexicon": 1,
+      "id": "sh.unset.embed.defs",
+      "description": "Definitions for using a library image (sh.unset.embed.image) wherever a record shows one.",
+      "defs": {
+        "aspectRatio": {
+          "type": "object",
+          "required": ["width", "height"],
+          "description": "The exact pixel width and height of the stored image file. Same fields as app.bsky.embed.defs#aspectRatio.",
+          "properties": { "width": { "type": "integer", "minimum": 1 }, "height": { "type": "integer", "minimum": 1 } }
+        },
+        "crop": {
+          "type": "object",
+          "required": ["aspect", "x", "y", "width", "height"],
+          "description": "A window on the stored image, in parts of 10000 per axis: x and width are parts of the image width, y and height are parts of the image height, and 0,0 is the top-left. The window must fit (x + width and y + height at most 10000) and keep its aspect in pixels to within one pixel per aspect unit: with the image's aspectRatio Aw by Ah and the aspect across:down, |down * width * Aw - across * height * Ah| is at most (across + down) * 10000. Readers show the full frame when a window fails either rule.",
+          "properties": {
+            "aspect": {
+              "type": "string",
+              "enum": ["1:1", "2:1", "1:2"],
+              "description": "Shape of the window as width:height."
+            },
+            "x": { "type": "integer", "minimum": 0, "maximum": 9999 },
+            "y": { "type": "integer", "minimum": 0, "maximum": 9999 },
+            "width": { "type": "integer", "minimum": 1, "maximum": 10000 },
+            "height": { "type": "integer", "minimum": 1, "maximum": 10000 }
+          }
+        },
+        "imageRef": {
+          "type": "object",
+          "required": ["image", "alt"],
+          "description": "One use of a library image: which record, its alt text here, and an optional window. Readers show nothing for a use whose image record is missing.",
+          "properties": {
+            "image": {
+              "type": "ref",
+              "ref": "com.atproto.repo.strongRef",
+              "description": "The sh.unset.embed.image record and the version of it this use was made with."
+            },
+            "alt": {
+              "type": "string",
+              "maxGraphemes": 2000,
+              "maxLength": 6000,
+              "description": "Alt text for people who cannot see the image, for this use. An empty string means the image is decorative here."
+            },
+            "crop": {
+              "type": "ref",
+              "ref": "#crop",
+              "description": "The part of the image to show. Absent, or a window that fails the crop rules, means the full frame."
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.embed.image": {
+      "lexicon": 1,
+      "id": "sh.unset.embed.image",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "tid",
+          "description": "One image in an account's library: a single processed file and its pixel size. Records that show it point at this record with sh.unset.embed.defs#imageRef, which carries the alt text and any crop for that use.",
+          "record": {
+            "type": "object",
+            "required": ["image", "aspectRatio", "createdAt"],
+            "properties": {
+              "image": {
+                "type": "blob",
+                "accept": ["image/webp"],
+                "maxSize": 1500000,
+                "description": "The image file. Readers never hand it to a browser without checking its type; the declared type may be wrong."
+              },
+              "aspectRatio": {
+                "type": "ref",
+                "ref": "sh.unset.embed.defs#aspectRatio",
+                "description": "The file's exact pixel size."
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "datetime",
+                "description": "When the image was added to the library."
+              }
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.gallery": {
+      "lexicon": 1,
+      "id": "sh.unset.gallery",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "tid",
+          "description": "An ordered set of library images, each with its own alt text and optional crop.",
+          "record": {
+            "type": "object",
+            "required": ["images", "createdAt"],
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxGraphemes": 100,
+                "maxLength": 1000,
+                "description": "Name of the gallery, where the reader shows one."
+              },
+              "images": {
+                "type": "array",
+                "maxLength": 100,
+                "items": { "type": "ref", "ref": "sh.unset.embed.defs#imageRef" },
+                "description": "The images, in the order they are shown."
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "datetime",
+                "description": "When the gallery was first created."
+              }
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.graph.answer": {
+      "lexicon": 1,
+      "id": "sh.unset.graph.answer",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "any",
+          "description": "The writer's answer to a follow or friend request someone left in its inbox, kept in the writer's private space so a request already answered is not shown again. The record key is `<kind>:<the requester's DID>`, so there is one answer per requester and kind; a request written after the answer is a new request.",
+          "record": {
+            "type": "object",
+            "required": ["subject", "kind", "answer", "createdAt"],
+            "properties": {
+              "subject": { "type": "string", "format": "did", "description": "The account that asked." },
+              "kind": {
+                "type": "string",
+                "maxLength": 32,
+                "knownValues": ["follow", "friend"],
+                "description": "What it asked for."
+              },
+              "answer": {
+                "type": "string",
+                "maxLength": 32,
+                "knownValues": ["approved", "denied"],
+                "description": "The writer's answer. An unknown value is treated as denied."
+              },
+              "createdAt": { "type": "string", "format": "datetime", "description": "When the writer answered." },
+              "requestId": {
+                "type": "string",
+                "maxLength": 128,
+                "description": "Identity chosen once for a friendship request; retries reuse it. When two identified requests cross and are explicitly accepted, their canonical accepted requestId is the lexicographically smaller identity. Answers retain the incoming request identity. Notices correlate the original pending request through peerRequestId when canonicalization changes its identity. Timestamps are a legacy fallback only when both sides omit requestId."
+              }
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.graph.block": {
+      "lexicon": 1,
+      "id": "sh.unset.graph.block",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "any",
+          "description": "The writer blocks another account. Private, unlike app.bsky.graph.block: kept in the writer's private space. Apps acting for the writer remove the account from the writer's followers and friends lists, list it in the inbox with neither read nor write so the space host refuses its writes, and hide it from the writer. Public records stay public. The record key is the subject's DID, so there is at most one per account.",
+          "record": {
+            "type": "object",
+            "required": ["subject", "createdAt"],
+            "properties": {
+              "subject": { "type": "string", "format": "did", "description": "The account blocked." },
+              "createdAt": { "type": "string", "format": "datetime", "description": "When the record was written." }
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.graph.declaration": {
+      "lexicon": 1,
+      "id": "sh.unset.graph.declaration",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "literal:self",
+          "description": "Public declaration that this account accepts the friendship protocol, independent of application registration. Written only after the private inbox exists. Does not publish any relationships.",
+          "record": {
+            "type": "object",
+            "required": ["version", "inbox"],
+            "properties": {
+              "version": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Protocol version. Version 1 uses request identities and replay-safe notices. Readers must explicitly support the declared version."
+              },
+              "inbox": {
+                "type": "string",
+                "format": "uri",
+                "maxLength": 2048,
+                "description": "The declaring account's at:space/<DID>/sh.unset.space.inbox/self address. The authority must match the public record author."
+              }
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.graph.delivery": {
+      "lexicon": 1,
+      "id": "sh.unset.graph.delivery",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "tid",
+          "description": "A notice awaiting delivery, kept in the sender's private space. The record key is reused for the recipient's sh.unset.graph.notice record, making retries idempotent. Remove only after delivery succeeds; local withdrawal does not wait for delivery.",
+          "record": {
+            "type": "object",
+            "required": ["subject", "kind", "createdAt"],
+            "properties": {
+              "subject": { "type": "string", "format": "did", "description": "The recipient: the inbox's owner." },
+              "kind": {
+                "type": "string",
+                "maxLength": 64,
+                "knownValues": [
+                  "follow-accepted",
+                  "follow-ended",
+                  "friend-accepted",
+                  "friend-ended",
+                  "follower-removed",
+                  "friend-declined"
+                ],
+                "description": "The queued friendship transition. This implementation emits friend-accepted, friend-ended, or friend-declined. Unknown and non-friend kinds are ignored and retained, never silently discarded."
+              },
+              "createdAt": { "type": "string", "format": "datetime", "description": "When the record was written." },
+              "requestId": {
+                "type": "string",
+                "maxLength": 128,
+                "description": "Identity chosen once for a friendship request; retries reuse it. When two identified requests cross and are explicitly accepted, their canonical accepted requestId is the lexicographically smaller identity. Answers retain the incoming request identity. Notices correlate the original pending request through peerRequestId when canonicalization changes its identity. Timestamps are a legacy fallback only when both sides omit requestId."
+              },
+              "peerRequestId": {
+                "type": "string",
+                "maxLength": 128,
+                "description": "The peer's original pending request identity. Correlates a notice with that exact request when requestId is the canonical identity selected from crossing requests; it must not match an unrelated or newer attempt."
+              },
+              "responseTo": {
+                "type": "string",
+                "maxLength": 128,
+                "description": "The original incoming request identity being answered. Persist the answer under this identity before applying grants or delivering the notice; requestId may instead be the canonical identity of crossing requests."
+              }
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.graph.follow": {
+      "lexicon": 1,
+      "id": "sh.unset.graph.follow",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "any",
+          "description": "The writer follows another account. Kept in the writer's private space (sh.unset.space.private), where only the writer and the apps they allow can read it; a writer who wants their follows public may also put the same record in their public repo. Shaped like app.bsky.graph.follow. Anyone may follow anyone: the follow holds as soon as it is written, and the followed account lists the writer among its followers. The record key is the subject's DID, so there is at most one per account.",
+          "record": {
+            "type": "object",
+            "required": ["subject", "createdAt"],
+            "properties": {
+              "subject": { "type": "string", "format": "did", "description": "The account followed." },
+              "state": {
+                "type": "string",
+                "maxLength": 32,
+                "knownValues": ["pending", "accepted"],
+                "description": "`pending`: the writer asked and the account has not answered yet. `accepted`: the writer follows. Absent means accepted, as a follow copied from app.bsky.graph.follow is; an unknown value is treated as pending."
+              },
+              "createdAt": { "type": "string", "format": "datetime", "description": "When the record was written." }
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.graph.followRequest": {
+      "lexicon": 1,
+      "id": "sh.unset.graph.followRequest",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "literal:self",
+          "description": "Earlier versions asked to follow; a follow now needs no answer, and a request found in an inbox is approved. A request to follow the owner of an inbox, written by the requester into their own part of that owner's inbox space (sh.unset.space.inbox). Only the inbox owner can read it. One per requester and inbox: writing it again replaces it, and deleting it withdraws the request.",
+          "record": {
+            "type": "object",
+            "required": ["subject", "createdAt"],
+            "properties": {
+              "subject": { "type": "string", "format": "did", "description": "The account asked: the inbox's owner." },
+              "createdAt": { "type": "string", "format": "datetime", "description": "When the record was written." }
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.graph.friend": {
+      "lexicon": 1,
+      "id": "sh.unset.graph.friend",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "any",
+          "description": "The writer's side of a friendship, kept in the writer's private space. Each friend keeps their own record on their own PDS; a friendship holds while both do. `pending` is a request the writer sent and is waiting on. The record key is the subject's DID, so there is at most one per account.",
+          "record": {
+            "type": "object",
+            "required": ["subject", "state", "createdAt"],
+            "properties": {
+              "subject": { "type": "string", "format": "did", "description": "The other account." },
+              "state": {
+                "type": "string",
+                "maxLength": 32,
+                "knownValues": ["pending", "accepted", "ended"],
+                "description": "`pending`: waiting on the recipient. `accepted`: both agreed. `ended`: a local tombstone that prevents delayed notices from restoring access while delivery is retried. An unknown value is treated as pending."
+              },
+              "createdAt": { "type": "string", "format": "datetime", "description": "When the record was written." },
+              "requestId": {
+                "type": "string",
+                "maxLength": 128,
+                "description": "Identity chosen once for a friendship request; retries reuse it. When two identified requests cross and are explicitly accepted, their canonical accepted requestId is the lexicographically smaller identity. Answers retain the incoming request identity. Notices correlate the original pending request through peerRequestId when canonicalization changes its identity. Timestamps are a legacy fallback only when both sides omit requestId."
+              },
+              "peerRequestId": {
+                "type": "string",
+                "maxLength": 128,
+                "description": "The peer's original pending request identity. Correlates a notice with that exact request when requestId is the canonical identity selected from crossing requests; it must not match an unrelated or newer attempt."
+              }
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.graph.friendRequest": {
+      "lexicon": 1,
+      "id": "sh.unset.graph.friendRequest",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "literal:self",
+          "description": "A request to become friends with the owner of an inbox, written by the requester into their own part of that owner's inbox space. Only the inbox owner can read it. The requester also keeps an sh.unset.graph.friend record with `state` pending in their own private space, so an acceptance can be matched to a request they really made.",
+          "record": {
+            "type": "object",
+            "required": ["subject", "createdAt"],
+            "properties": {
+              "subject": { "type": "string", "format": "did", "description": "The account asked: the inbox's owner." },
+              "createdAt": { "type": "string", "format": "datetime", "description": "When the record was written." },
+              "requestId": {
+                "type": "string",
+                "maxLength": 128,
+                "description": "Identity chosen once for a friendship request; retries reuse it. When two identified requests cross and are explicitly accepted, their canonical accepted requestId is the lexicographically smaller identity. Answers retain the incoming request identity. Notices correlate the original pending request through peerRequestId when canonicalization changes its identity. Timestamps are a legacy fallback only when both sides omit requestId."
+              }
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.graph.mute": {
+      "lexicon": 1,
+      "id": "sh.unset.graph.mute",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "any",
+          "description": "The writer mutes another account: apps hide it from what they show the writer and nothing else changes. Kept in the writer's private space. The record key is the subject's DID, so there is at most one per account.",
+          "record": {
+            "type": "object",
+            "required": ["subject", "createdAt"],
+            "properties": {
+              "subject": { "type": "string", "format": "did", "description": "The account muted." },
+              "createdAt": { "type": "string", "format": "datetime", "description": "When the record was written." }
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.graph.notice": {
+      "lexicon": 1,
+      "id": "sh.unset.graph.notice",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "tid",
+          "description": "A notice about a relationship, written by the sender into their own part of the recipient's inbox space so the recipient's side can catch up: a request accepted, or a relationship ended. Only the recipient can read it. A notice that matches nothing the recipient expects (an acceptance of a request they never sent) is ignored.",
+          "record": {
+            "type": "object",
+            "required": ["subject", "kind", "createdAt"],
+            "properties": {
+              "subject": { "type": "string", "format": "did", "description": "The recipient: the inbox's owner." },
+              "kind": {
+                "type": "string",
+                "maxLength": 64,
+                "knownValues": [
+                  "follow-accepted",
+                  "follow-ended",
+                  "friend-accepted",
+                  "friend-ended",
+                  "follower-removed",
+                  "friend-declined"
+                ],
+                "description": "What happened. An unknown value is ignored. `friend-declined` lets the sender's side drop a friend request that was turned down; an app shows the request as never sent, not as refused."
+              },
+              "createdAt": { "type": "string", "format": "datetime", "description": "When the record was written." },
+              "requestId": {
+                "type": "string",
+                "maxLength": 128,
+                "description": "Identity chosen once for a friendship request; retries reuse it. When two identified requests cross and are explicitly accepted, their canonical accepted requestId is the lexicographically smaller identity. Answers retain the incoming request identity. Notices correlate the original pending request through peerRequestId when canonicalization changes its identity. Timestamps are a legacy fallback only when both sides omit requestId."
+              },
+              "peerRequestId": {
+                "type": "string",
+                "maxLength": 128,
+                "description": "The peer's original pending request identity. Correlates a notice with that exact request when requestId is the canonical identity selected from crossing requests; it must not match an unrelated or newer attempt."
+              }
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.md.defs": {
+      "lexicon": 1,
+      "id": "sh.unset.md.defs",
+      "description": "Definitions for markdown text held inside other records.",
+      "defs": {
+        "document": {
+          "type": "object",
+          "required": ["text"],
+          "description": "A markdown document, embedded in a parent record. The text is CommonMark; readers may also honor GFM tables, task lists and strikethrough. Raw HTML is not rendered. A picture destination is an at:// URI equal to one images[].image.uri; an http or https image address is not allowed. Table borders, column widths, paragraph alignment and line fingerprints are not fields of a document.",
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxGraphemes": 20000,
+              "maxLength": 80000,
+              "description": "The markdown source."
+            },
+            "images": {
+              "type": "array",
+              "maxLength": 100,
+              "items": { "type": "ref", "ref": "sh.unset.embed.defs#imageRef" },
+              "description": "The library images the text shows, each listed once, with alt text and optional crop."
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.notification.settings": {
+      "lexicon": 1,
+      "id": "sh.unset.notification.settings",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "literal:self",
+          "description": "Which senders of notifications the account wants shown, and counted on the badge. Kept in the account's private space with its other preferences. A sender with no entry is shown and counted. Alerts about the account's own security are always shown, whatever an entry says.",
+          "record": {
+            "type": "object",
+            "properties": {
+              "sources": {
+                "type": "array",
+                "maxLength": 500,
+                "items": { "type": "ref", "ref": "#source" },
+                "description": "One entry per sender the account changed. Readers keep the first entry for a sender and ignore the rest."
+              },
+              "updatedAt": {
+                "type": "string",
+                "format": "datetime",
+                "description": "When the record was last written."
+              }
+            }
+          }
+        },
+        "source": {
+          "type": "object",
+          "required": ["source"],
+          "description": "The account's choice for one sender.",
+          "properties": {
+            "source": {
+              "type": "string",
+              "maxLength": 64,
+              "knownValues": ["people", "messages", "communities"],
+              "description": "The sender: `people` (follows and friendships), `messages`, `communities` (every community the account is in, unless it has its own entry), `community:<did>` for one community by its group DID, or `plugin:<name>` for a plugin the account installed, by its manifest name."
+            },
+            "show": {
+              "type": "boolean",
+              "description": "Whether the sender's notifications are kept and listed. Absent means yes. A sender that is not shown is never told."
+            },
+            "badge": {
+              "type": "boolean",
+              "description": "Whether the sender's notifications count on the badge. Absent means yes; listed notifications that do not count are still shown."
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.plugin.bookmark.add": {
+      "lexicon": 1,
+      "id": "sh.unset.plugin.bookmark.add",
+      "description": "A Core operation for plugins: save something to the member's bookmarks, marked as saved by this plugin. Give exactly one of `subject` or `href`. Saving what the member already keeps answers the same key and changes nothing.",
+      "defs": {
+        "main": {
+          "type": "procedure",
+          "input": {
+            "encoding": "application/json",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "subject": {
+                  "type": "string",
+                  "format": "at-uri",
+                  "maxLength": 2048,
+                  "description": "at:// address of any record, written with the DID, such as a Bluesky post."
+                },
+                "href": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "A place in this plugin's own page, opened with it as its location hash, as sh.unset.plugin.notify's href. 1 to 200 of A-Z, a-z, 0-9 and -._~/?=&%."
+                }
+              }
+            }
+          },
+          "output": {
+            "encoding": "application/json",
+            "schema": {
+              "type": "object",
+              "required": ["key"],
+              "properties": {
+                "key": { "type": "string", "maxLength": 32, "description": "The bookmark's record key." }
+              }
+            }
+          },
+          "errors": [
+            { "name": "BookmarksFull", "description": "The member keeps as many bookmarks as Core allows." },
+            { "name": "RateLimited", "description": "The plugin saved too many bookmarks for this member recently." }
+          ]
+        }
+      }
+    },
+    "sh.unset.plugin.bookmark.list": {
+      "lexicon": 1,
+      "id": "sh.unset.plugin.bookmark.list",
+      "description": "A Core operation for plugins: list the member's bookmarks that this plugin saved, newest first. Bookmarks the member or another plugin saved are never listed.",
+      "defs": {
+        "main": {
+          "type": "query",
+          "parameters": {
+            "type": "params",
+            "properties": {
+              "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 },
+              "cursor": { "type": "string", "maxLength": 8, "description": "From the previous page's answer." }
+            }
+          },
+          "output": {
+            "encoding": "application/json",
+            "schema": {
+              "type": "object",
+              "required": ["bookmarks"],
+              "properties": {
+                "bookmarks": { "type": "array", "maxLength": 100, "items": { "type": "ref", "ref": "#view" } },
+                "cursor": { "type": "string", "maxLength": 8, "description": "Left out on the last page." }
+              }
+            }
+          }
+        },
+        "view": {
+          "type": "object",
+          "description": "One bookmark: exactly one of `subject` or `href`.",
+          "required": ["key", "createdAt"],
+          "properties": {
+            "key": { "type": "string", "maxLength": 32 },
+            "subject": { "type": "string", "format": "at-uri", "maxLength": 2048 },
+            "href": { "type": "string", "maxLength": 200 },
+            "createdAt": { "type": "string", "format": "datetime" }
+          }
+        }
+      }
+    },
+    "sh.unset.plugin.bookmark.remove": {
+      "lexicon": 1,
+      "id": "sh.unset.plugin.bookmark.remove",
+      "description": "A Core operation for plugins: remove one of the member's bookmarks that this plugin saved. Any other key answers not found.",
+      "defs": {
+        "main": {
+          "type": "procedure",
+          "input": {
+            "encoding": "application/json",
+            "schema": {
+              "type": "object",
+              "required": ["key"],
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 32,
+                  "description": "The bookmark's record key, as add or list gave it."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.plugin.event.daily": {
+      "lexicon": 1,
+      "id": "sh.unset.plugin.event.daily",
+      "description": "An event Core runs a plugin for: about once a day, with no member present. A plugin asks for it in its manifest's operations, the member grants it like an operation, and the plugin's backend is given this object as its input. A plugin cannot call it.",
+      "defs": {
+        "main": {
+          "type": "object",
+          "required": ["at"],
+          "properties": {
+            "at": {
+              "type": "string",
+              "format": "datetime",
+              "description": "The start of the UTC day this run is for. Core raises it once for each day, at some point within it; a run that did not finish may be retried, so the same day can arrive more than once."
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.plugin.event.hourly": {
+      "lexicon": 1,
+      "id": "sh.unset.plugin.event.hourly",
+      "description": "An event Core runs a plugin for: about once an hour, with no member present. A plugin asks for it in its manifest's operations, the member grants it like an operation, and the plugin's backend is given this object as its input. A plugin cannot call it.",
+      "defs": {
+        "main": {
+          "type": "object",
+          "required": ["at"],
+          "properties": {
+            "at": {
+              "type": "string",
+              "format": "datetime",
+              "description": "The start of the hour this run is for. Core raises it once for each hour, at some point within it; a run that did not finish may be retried, so the same hour can arrive more than once."
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.plugin.event.profileChanged": {
+      "lexicon": 1,
+      "id": "sh.unset.plugin.event.profileChanged",
+      "description": "An event Core runs a plugin for: the member changed their profile on Unset. It says only when; a plugin that may read profiles reads the new one. A plugin asks for it in its manifest's operations, the member grants it like an operation, and the plugin's backend is given this object as its input. A plugin cannot call it.",
+      "defs": {
+        "main": {
+          "type": "object",
+          "required": ["at"],
+          "properties": {
+            "at": {
+              "type": "string",
+              "format": "datetime",
+              "description": "When the change was saved. A run that did not finish may be retried, so the same change can arrive more than once."
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.plugin.manifest": {
+      "lexicon": 1,
+      "id": "sh.unset.plugin.manifest",
+      "description": "A plugin package's manifest.json: what the plugin is, who made it, which Unset Core versions it runs on, the Core operations it may ask its member to grant, its two files and the options Core shows its member. Not stored in any repository; Core reads it from the package.",
+      "defs": {
+        "main": {
+          "type": "object",
+          "required": ["name", "version", "author", "core", "title", "description", "operations", "backend", "ui"],
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 40,
+              "description": "The plugin's name, unique on an Unset instance: 2 to 40 of a-z, 0-9 and '-', starting with a letter."
+            },
+            "version": {
+              "type": "string",
+              "maxLength": 20,
+              "description": "The package's exact version, MAJOR.MINOR.PATCH."
+            },
+            "author": { "type": "string", "format": "did", "description": "The DID of the plugin's author." },
+            "core": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "The Core versions the plugin runs on, as a semver range such as '^2.0.0'."
+            },
+            "title": { "type": "string", "maxLength": 400, "maxGraphemes": 40, "description": "The name members see." },
+            "description": {
+              "type": "string",
+              "maxLength": 2000,
+              "maxGraphemes": 200,
+              "description": "What the plugin does, in a sentence or two."
+            },
+            "operations": {
+              "type": "array",
+              "maxLength": 16,
+              "items": { "type": "string", "format": "nsid" },
+              "description": "The Core operations, by lexicon NSID, the plugin may ask its member to grant. Any other is refused unasked."
+            },
+            "backend": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "The backend's entry file, one bundled ES module, relative to the package root."
+            },
+            "ui": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "The plugin's page, an HTML file relative to the package root."
+            },
+            "settings": {
+              "type": "array",
+              "maxLength": 16,
+              "items": { "type": "ref", "ref": "#setting" },
+              "description": "Options the member sets for the plugin, in a form Core draws on the plugin's page. The plugin reads them with sh.unset.plugin.settings.read."
+            }
+          }
+        },
+        "setting": {
+          "type": "object",
+          "required": ["key", "label", "kind"],
+          "properties": {
+            "key": {
+              "type": "string",
+              "maxLength": 40,
+              "description": "The option's name in the values the plugin reads: a lowercase letter, then up to 39 of a-z, A-Z and 0-9."
+            },
+            "label": {
+              "type": "string",
+              "maxLength": 600,
+              "maxGraphemes": 60,
+              "description": "What the member sees beside it. Plain text, one line."
+            },
+            "description": {
+              "type": "string",
+              "maxLength": 2000,
+              "maxGraphemes": 200,
+              "description": "A sentence under it, if it needs one. Plain text, one line."
+            },
+            "kind": {
+              "type": "string",
+              "knownValues": ["toggle", "text", "choice"],
+              "description": "toggle: on or off, off until set. text: one line, empty until set. choice: one of `choices`, the first until set."
+            },
+            "choices": {
+              "type": "array",
+              "maxLength": 12,
+              "items": { "type": "string", "maxLength": 400, "maxGraphemes": 40 },
+              "description": "For a choice only: 2 to 12 distinct options, each what the member sees and the value the plugin reads."
+            },
+            "maxLength": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "description": "For text only: the most characters it takes. 200 when left out."
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.plugin.notify": {
+      "lexicon": 1,
+      "id": "sh.unset.plugin.notify",
+      "description": "A Core operation for plugins: send the member a notification from the plugin. It appears in their inbox under the plugin's title, with the text given, and opens the plugin's page.",
+      "defs": {
+        "main": {
+          "type": "procedure",
+          "input": {
+            "encoding": "application/json",
+            "schema": {
+              "type": "object",
+              "required": ["text"],
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "maxLength": 1400,
+                  "maxGraphemes": 140,
+                  "description": "Plain text, one line."
+                },
+                "topic": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "maxGraphemes": 20,
+                  "description": "What the notice is about, shown after the plugin's title, such as 'Reminders'. Plain text, one line."
+                },
+                "href": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "A place in the plugin's page to open: the page is loaded with it as its location hash. 1 to 200 of A-Z, a-z, 0-9 and -._~/?=&%."
+                },
+                "dedupeKey": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "description": "A notice sent with the same key replaces the member's earlier one from this plugin, which moves to the top as unseen. 1 to 64 of A-Z, a-z, 0-9 and -._:."
+                }
+              }
+            }
+          },
+          "errors": [
+            { "name": "RateLimited", "description": "The plugin sent this member too many notifications recently." }
+          ]
+        }
+      }
+    },
+    "sh.unset.plugin.profile.read": {
+      "lexicon": 1,
+      "id": "sh.unset.plugin.profile.read",
+      "description": "A Core operation for plugins: read a profile the member can see, their own by default. Answers only what the member may read themselves.",
+      "defs": {
+        "main": {
+          "type": "query",
+          "parameters": {
+            "type": "params",
+            "properties": {
+              "did": {
+                "type": "string",
+                "format": "did",
+                "description": "Whose profile. Leave out for the member's own."
+              }
+            }
+          },
+          "output": {
+            "encoding": "application/json",
+            "schema": {
+              "type": "object",
+              "required": ["did"],
+              "properties": {
+                "did": { "type": "string", "format": "did" },
+                "displayName": { "type": "string", "maxLength": 640, "maxGraphemes": 64 },
+                "handle": {
+                  "type": "string",
+                  "format": "handle",
+                  "description": "Left out when the handle does not resolve to the DID."
+                }
+              }
+            }
+          },
+          "errors": [{ "name": "NotFound", "description": "There is no profile at that DID that Core can read." }]
+        }
+      }
+    },
+    "sh.unset.plugin.settings.read": {
+      "lexicon": 1,
+      "id": "sh.unset.plugin.settings.read",
+      "description": "A Core operation for plugins: read the options the member set for the plugin, as its manifest's settings declare them. An option the member never set has its default.",
+      "defs": {
+        "main": {
+          "type": "query",
+          "output": {
+            "encoding": "application/json",
+            "schema": {
+              "type": "object",
+              "required": ["values"],
+              "properties": {
+                "values": {
+                  "type": "unknown",
+                  "description": "An object of each setting's key to its value: a boolean for a toggle, a string for text and choice."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.plugin.storage.read": {
+      "lexicon": 1,
+      "id": "sh.unset.plugin.storage.read",
+      "description": "A Core operation for plugins: read one value the plugin stored for this member. Each plugin sees only its own values, and only for the member it runs for.",
+      "defs": {
+        "main": {
+          "type": "query",
+          "parameters": {
+            "type": "params",
+            "required": ["key"],
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 128,
+                "description": "The value's key: 1 to 128 of a-z, A-Z, 0-9 and '.', '_', '-', ':'."
+              }
+            }
+          },
+          "output": {
+            "encoding": "application/json",
+            "schema": {
+              "type": "object",
+              "required": ["key"],
+              "properties": {
+                "key": { "type": "string", "maxLength": 128 },
+                "value": {
+                  "type": "unknown",
+                  "description": "The stored value, an object. Left out when nothing is stored under the key."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "sh.unset.plugin.storage.write": {
+      "lexicon": 1,
+      "id": "sh.unset.plugin.storage.write",
+      "description": "A Core operation for plugins: store one value for this member under a key, replacing what was there. Each plugin writes only its own values, and only for the member it runs for.",
+      "defs": {
+        "main": {
+          "type": "procedure",
+          "input": {
+            "encoding": "application/json",
+            "schema": {
+              "type": "object",
+              "required": ["key", "value"],
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 128,
+                  "description": "The value's key: 1 to 128 of a-z, A-Z, 0-9 and '.', '_', '-', ':'."
+                },
+                "value": { "type": "unknown", "description": "The value, an object." }
+              }
+            }
+          },
+          "errors": [
+            {
+              "name": "TooLarge",
+              "description": "The value, or the plugin's values for this member together, are over Core's limit."
+            }
+          ]
+        }
+      }
+    },
+    "sh.unset.space.chosen": {
+      "lexicon": 1,
+      "id": "sh.unset.space.chosen",
+      "defs": {
+        "main": {
+          "type": "space",
+          "key": "literal:self",
+          "title": "Pages for the people you chose",
+          "collections": ["sh.unset.card", "sh.unset.actor.page", "sh.unset.embed.image"],
+          "description": "A member space whose member list is the people the owner picked by hand, from anyone on the network (shown as \"People I choose\"), each with read only. Holds the owner's page for them."
+        }
+      }
+    },
+    "sh.unset.space.followers": {
+      "lexicon": 1,
+      "id": "sh.unset.space.followers",
+      "defs": {
+        "main": {
+          "type": "space",
+          "key": "literal:self",
+          "title": "Pages for your followers",
+          "collections": ["sh.unset.card", "sh.unset.actor.page", "sh.unset.embed.image"],
+          "description": "A member space whose member list is the owner's accepted followers, each with read only. Holds the owner's followers-only page."
+        }
+      }
+    },
+    "sh.unset.space.friends": {
+      "lexicon": 1,
+      "id": "sh.unset.space.friends",
+      "defs": {
+        "main": {
+          "type": "space",
+          "key": "literal:self",
+          "title": "Pages for your friends",
+          "collections": ["sh.unset.card", "sh.unset.actor.page", "sh.unset.embed.image"],
+          "description": "A member space whose member list is the owner's friends, each with read only. Holds the owner's friends-only page."
+        }
+      }
+    },
+    "sh.unset.space.inbox": {
+      "lexicon": 1,
+      "id": "sh.unset.space.inbox",
+      "defs": {
+        "main": {
+          "type": "space",
+          "key": "literal:self",
+          "title": "Requests and notices sent to you",
+          "collections": ["sh.unset.graph.followRequest", "sh.unset.graph.friendRequest", "sh.unset.graph.notice"],
+          "description": "A member space where anyone signed in may write (publicWrite) and only the owner reads (publicRead off). Each writer's records stay in their own repo in the space. Blocked accounts are listed as members with neither read nor write, which shuts them out."
+        }
+      }
+    },
+    "sh.unset.space.private": {
+      "lexicon": 1,
+      "id": "sh.unset.space.private",
+      "defs": {
+        "main": {
+          "type": "space",
+          "key": "literal:self",
+          "title": "Your private unset.sh data",
+          "collections": [
+            "sh.unset.card",
+            "sh.unset.actor.page",
+            "sh.unset.embed.image",
+            "sh.unset.actor.preferences",
+            "sh.unset.graph.follow",
+            "sh.unset.graph.friend",
+            "sh.unset.graph.block",
+            "sh.unset.graph.answer",
+            "sh.unset.graph.mute",
+            "sh.unset.chat.keyBackup",
+            "sh.unset.graph.delivery",
+            "sh.unset.bookmark",
+            "sh.unset.notification.settings"
+          ],
+          "description": "The account's private space, under the personal policy: only the account and the apps it allows read or write it. Drafts and \"Only me\" pages, preferences, notification settings, and the account's own side of its relationships, its encrypted copy of its chat keys, and its bookmarks."
+        }
+      }
+    }
+  }
+}

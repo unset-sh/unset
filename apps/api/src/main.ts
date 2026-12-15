@@ -45,7 +45,7 @@ import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
 import { createBookmarks, PLUGIN_BOOKMARKS_PER_HOUR } from "./domains/bookmarks/bookmarks.ts";
 import { createGraph, INBOX } from "./domains/graph/graph.ts";
 import { notify } from "./domains/notifications/notifications.ts";
-import { createCommunityNotices } from "./domains/communities/notices.ts";
+import { type CommunityNotices, createCommunityNotices } from "./domains/communities/notices.ts";
 import { communitySource, pluginSource } from "./domains/notifications/settings.ts";
 import { createNotificationSettingsService } from "./modules/notification-settings/service.ts";
 import { memberNotificationSettings } from "./server/notification-settings.ts";
@@ -120,6 +120,7 @@ import { drawAvatar } from "./adapters/avatar/draw.ts";
 import {
   agentClientMetadata,
   atproto,
+  createNetGuard,
   guardedFetch,
   internalPolicy,
   libraryFetch,
@@ -208,7 +209,7 @@ import { serve, servePluginCalls } from "./server/serve.ts";
 import { createAtprotoRuntime } from "./server/atproto-runtime.ts";
 import { startCleanup } from "./server/cleanup.ts";
 import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
-import { createLogger } from "./shared/log/index.ts";
+import { createLogger, warnOf, warnOnFailure } from "./shared/log/index.ts";
 import { timedStep } from "./shared/log/steps.ts";
 
 // Better Auth sends telemetry once both of these are set, whatever its config says (better-auth.ts). Checked first, so
@@ -250,6 +251,20 @@ const bookmarkLockPool = createPool({
   max: 2,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
 });
+// unset's grants on communities are revoked while an erasure holds the member's OAuth lock from lockPool.
+const groupLockPool = createPool({
+  connection,
+  service: "group-lock",
+  max: 2,
+  connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
+});
+// The erasure lock is taken while a sign-in or the erasure retry holds the account's OAuth lock from lockPool.
+const erasureLockPool = createPool({
+  connection,
+  service: "erasure-lock",
+  max: 2,
+  connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
+});
 const authDatabase = createAuthDatabase({
   connection: {
     ...connection,
@@ -274,10 +289,12 @@ const {
   clientFor,
   oauthClientMetadata,
   pdsCall,
-} = await createAtprotoRuntime(config, pool, lockPool, log).catch(exitOnConfigError);
+  liveGrants,
+} = await createAtprotoRuntime(config, pool, lockPool, log, groupLockPool).catch(exitOnConfigError);
 const serviceIdentity = await loadServiceIdentity(config.WEB_ORIGIN, config.SERVICE_SIGNING_KEY).catch(
   exitOnConfigError,
 );
+const publicGuard = createNetGuard({ internalHosts: [], allowLoopback: false, commit: config.UNSET_COMMIT });
 const groupGrants = createGroupGrantStores<SavedSession>({ pool, sealer, log });
 const groupHostDid = config.GROUP_HOST_URL === undefined ? undefined : serviceDid(config.GROUP_HOST_URL);
 const foundCommunity =
@@ -381,7 +398,7 @@ const {
   log,
 });
 
-const erasedMembers = createErasedMembers(pool, { pool: lockPool, log });
+const erasedMembers = createErasedMembers(pool, { pool: erasureLockPool, log }, signInLock.exclusive);
 // Their chat goes through the chat lifecycle (domains/chat/lifecycle.ts), set up with the homeserver below; the caches
 // are the handle verifier's and the DID resolver's below.
 const eraseUser = createUserErasure(authDatabase, (member, deadline) =>
@@ -417,10 +434,10 @@ const auth = createAuth({
   facts,
   // A member who deletes their account (domains/account/erasure.ts), and the hourly retry of one that stopped part-way.
   erase: (userId) => eraseUser(userId),
-  returned: (did) => erasedMembers.returned(did),
+  returned: (did, signedUp) => erasedMembers.returned(did, signedUp),
   // Only where chat is configured (chatAccountMaker below), so a stack without chat keeps no chat rows.
   drawChatAccount: async (did) => chatAccountMaker?.draw(did),
-  clientMetadataFetch: guardedFetch(guard, agentClientMetadata, {
+  clientMetadataFetch: guardedFetch(publicGuard, agentClientMetadata, {
     timeoutMs: 5_000,
     maxBytes: 64 * 1024,
     accept: ["application/json"],
@@ -562,10 +579,10 @@ const pictureScreen =
             return sealTo(evidenceKey, bytes, sealedContext("evidence.package.sealed", id));
           },
           store: evidenceStore.keep,
-          handleOf: async (did) => {
+          handleOf: warnOnFailure(log, "evidence.handle_failed", async (did) => {
             const verdict = await handles.verifyHandle(did);
             return verdict.status === "verified" ? verdict.handle : undefined;
-          },
+          }),
         }),
         flag:
           serviceReports === undefined
@@ -603,7 +620,15 @@ const publicImages = createPublicImages({
   plcUrl,
   convert: imageConverter,
 });
-const verdicts = valkey === undefined ? undefined : createCheckVerdicts(valkey);
+const cachedVerdicts = valkey === undefined ? undefined : createCheckVerdicts(valkey);
+// A cache miss or a lost write only means the picture is checked again.
+const verdicts =
+  cachedVerdicts === undefined
+    ? undefined
+    : {
+        get: warnOnFailure(log, "image.verdict_cache_failed", cachedVerdicts.get),
+        set: warnOnFailure(log, "image.verdict_cache_failed", cachedVerdicts.set),
+      };
 const communityImages =
   config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
     ? undefined
@@ -814,7 +839,7 @@ const spaceReader = createSpaceReader({
         notify: spaceNotify.registration,
         unconfirmed: (did, space) => {
           if (watchedSpace(space)?.kind === "inbox")
-            void graphDue.later(did, 0, UNNOTIFIED_SWEEP_MS).catch(() => undefined);
+            void graphDue.later(did, 0, UNNOTIFIED_SWEEP_MS).catch(warnOf(log, "graph.requeue_failed"));
         },
       }),
 });
@@ -854,23 +879,24 @@ const graph = createGraph({
       log.warn("graph.tell_failed", { reason });
     }
   },
-  untell: async (to, reason, about) => {
+  untell: warnOnFailure(log, "graph.untell_failed", async (to, reason, about) => {
     const userId = await memberUser(to);
     if (userId === null) return;
     const verdict = await handles.verifyHandle(about);
     await notificationStore.retract(userId, reason, verdict.status === "verified" ? [verdict.handle, about] : [about]);
-  },
+  }),
   chat: (me, other, on) => chatBlocks.keep(me, other, on),
-  pending: graphDue.changed,
+  pending: warnOnFailure(log, "graph.pending_failed", graphDue.changed),
   newKey: newRecordKey,
   now: () => new Date().toISOString(),
 });
+const dailyCounts = queueValkey === undefined ? createLocalDailyCounts() : createDailyCounts(queueValkey);
 // New accounts earn trust (domains/trust): the standing in Postgres, today's allowances in the queue Valkey (or this
 // process without it), and the ways to lift the limits early, looked at again on each review and never stored.
 const trust = createTrust({
   store: createTrustStore(pool),
   joinedAt: createMemberJoined(authDatabase),
-  counter: queueValkey === undefined ? createLocalDailyCounts() : createDailyCounts(queueValkey),
+  counter: { ...dailyCounts, refund: warnOnFailure(log, "trust.refund_failed", dailyCounts.refund) },
   signals: {
     strongSignIn: createStrongSignIn(authDatabase),
     networkHistory: createNetworkHistory(
@@ -900,7 +926,7 @@ const trust = createTrust({
   now: () => new Date(),
 });
 const linkPreview = createLinkPreview({
-  guard,
+  guard: publicGuard,
   timeoutMs: 8_000,
   pageBytes: 4 * 1024 * 1024,
   pictureBytes: 10 * 1024 * 1024,
@@ -1063,10 +1089,10 @@ const chat = createChat({
     const sides = await Promise.all([graph.side(one, other, "friend"), graph.side(other, one, "friend")]);
     return sides.every((side) => side.ok && side.value === "accepted");
   },
-  syncBlocks: async (did) => {
+  syncBlocks: warnOnFailure(log, "chat.block_sync_failed", async (did) => {
     const hidden = await graph.hidden(did);
     if (hidden.ok) await chatBlocks.sync(did, hidden.value.blocked);
-  },
+  }),
   ...(doorKey
     ? {
         doorAsk: {
@@ -1180,10 +1206,19 @@ const textLists =
       );
 const textClassifierOrigin =
   config.TEXT_CLASSIFIER_URL === undefined ? undefined : new URL(config.TEXT_CLASSIFIER_URL).origin;
+/** Community notices whose failures, which the routes pass over, are logged. */
+const warnedNotices = (ports: Parameters<typeof createCommunityNotices>[0]): CommunityNotices => {
+  const notices = createCommunityNotices(ports);
+  return {
+    requested: warnOnFailure(log, "community.notice_failed", notices.requested),
+    admitted: warnOnFailure(log, "community.notice_failed", notices.admitted),
+    left: warnOnFailure(log, "community.notice_failed", notices.left),
+  };
+};
 const communityNotices =
   communityMembership === undefined
     ? undefined
-    : createCommunityNotices({
+    : warnedNotices({
         holders: async (group, limit, after) =>
           (await groupGrants.holdersOf(group, limit, after)).flatMap((held) => parseDid(held) ?? []),
         admits: async (member, group) => {
@@ -1253,6 +1288,7 @@ const plugins =
     ? undefined
     : createPlugins({
         catalog: createPluginCatalog(pluginStore, config.PLUGIN_PACKAGES, log),
+        log,
         packages: pluginStore,
         store: pluginInstallations,
         projection: pluginProjection,
@@ -1318,7 +1354,8 @@ const plugins =
       });
 // The events about a member that Core raises for their plugins, on the plugin worker's queue. A raise that fails is
 // logged and dropped: the member's own action has already succeeded.
-const pluginEvents = plugins === undefined || queueValkey === undefined ? undefined : createPluginEvents(queueValkey);
+const pluginEvents =
+  plugins === undefined || queueValkey === undefined ? undefined : createPluginEvents(queueValkey, { log });
 const raisePluginEvent = (did: Did, event: MemberEvent, input: object, key: string): void => {
   if (pluginEvents === undefined) return;
   raiseFor({ installations: pluginInstallations, queue: pluginEvents }, did, event, input, key).catch(() =>
@@ -1363,7 +1400,7 @@ const noteCleanup = startCleanup({
   },
 });
 // Each grant it ends is a revoke call to the member's PDS, so a run may take longer than a single statement.
-const sessionSweep = createSessionSweep(authDatabase, grant);
+const sessionSweep = createSessionSweep(authDatabase, grant, liveGrants, log);
 const erasureRetry = startCleanup({
   sweep: createErasureRetry({ database: authDatabase, eraseUser, erased: erasedMembers, log }),
   log,
@@ -1415,15 +1452,15 @@ serve(
             void chatAccountMaker?.now(viewer.did);
             // The member's inbox, so a follow or friend request reaches them from their first sign-in; not awaited,
             // and the next sign-in or their first visit to Notifications makes it if this fails.
-            void memberLists.ensure(viewer.did, INBOX).catch(() => undefined);
+            void memberLists.ensure(viewer.did, INBOX).catch(warnOf(log, "sign_in.inbox_failed"));
             // The authorizer's tuples reconciled with the page record, so a level that failed to land or one another
             // app wrote reaches them; then a page for an audience made before pages were copied to its space gets
             // copied. Not awaited.
             void runPageMutation(viewer.did, async () => {
               await pages.sync(viewer.did);
               return publishAudiences(viewer.did);
-            }).catch(() => undefined);
-            void plugins?.sync(viewer.did).catch(() => undefined);
+            }).catch(warnOf(log, "sign_in.page_sync_failed"));
+            void plugins?.sync(viewer.did).catch(warnOf(log, "sign_in.plugin_sync_failed"));
             await notifications.recordSignIn(viewer, userAgent);
           }
         } catch {
@@ -1446,11 +1483,11 @@ serve(
           app: createMemberExport(pool),
           plugins: async (member) => (plugins === undefined ? [] : plugins.held(member)),
           spaces: (member) => spacesOf(createSpaceFinder(pdsCall), spaceReader.list, member),
-          chatServer: async (member) => {
+          chatServer: warnOnFailure(log, "export.chat_server_failed", async (member: Did) => {
             const account = await chatAccounts.find(member);
             if (chatServer === undefined || account === null || account.state !== "ready") return null;
             return (await chatServer.held(account.localpart)) ?? undefined;
-          },
+          }),
         },
         did,
         headers,
