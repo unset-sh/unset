@@ -58,7 +58,9 @@ COPY packages/picture-metadata/src packages/picture-metadata/src
 RUN bun run --filter @unset-sh/ui build
 COPY apps/chat/index.html apps/chat/vite.config.ts apps/chat/
 COPY apps/chat/src apps/chat/src
-RUN cd apps/chat && bun run build
+WORKDIR /app/apps/chat
+RUN bun run build
+WORKDIR /app
 
 FROM oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a AS runtime
 LABEL org.opencontainers.image.source="https://github.com/unset-sh/unset"
@@ -78,5 +80,5 @@ EXPOSE 8080 8090
 # GET /health on the plain loopback probe (src/main.ts, PROBE_PORT, default 8092).
 HEALTHCHECK --interval=5s --timeout=3s --start-period=5s --retries=3 \
   CMD ["bun", "-e", "fetch(`http://127.0.0.1:${process.env.PROBE_PORT ?? 8092}/health`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
-ENTRYPOINT ["bun"]
+ENTRYPOINT ["bun", "--no-env-file"]
 CMD ["src/main.ts"]
