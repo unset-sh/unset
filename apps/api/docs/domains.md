@@ -12,6 +12,15 @@ source files carry a one-line header and point here for the longer contract.
 
 `own-documents.ts`, `page-commit.ts`, `save-content.ts` and `card-visibility.ts` implement the owner's editor save.
 
+### Visibility levels
+
+Profile visibility (`public`, `signed-in`, `owner-only`) has two levels (Alex, 2026-12-02): the main page's, and each
+card's own (`sh.unset.actor.page#cardRef` `visibility`). The stricter wins. Public cards stay in the member's repo.
+Private ones live in their personal space (`sh.unset.space.private`, `adapters/atproto/pds/space-repo.ts`), read with the
+member's own grant. `GET /users/:actor/profile` stays public to call and decides per caller through `may()`: `read` for
+a page that is not public, `read_signed_in` for a card marked for signed-in members. The name, avatar and description
+stay public on the network.
+
 ### One save is one commit
 
 The signed-in member's cards are listed whatever their visibility. Every kind this version knows (`card-kinds.ts`) can
