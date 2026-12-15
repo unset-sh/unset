@@ -156,8 +156,12 @@ describe("search page load", () => {
       partial: false,
     });
     const found = await load(event());
-    expect(found?.results?.[0]?.thumbnailPath).toBe("/search/media?" + new URLSearchParams({ path: nativePath }));
-    expect(found?.results?.[0]?.previewPath).toBe("/search/media?" + new URLSearchParams({ path: nativePath }));
+    expect(found?.results?.[0]?.thumbnailPath).toBe(
+      "/search/media?" + new URLSearchParams({ path: nativePath }).toString(),
+    );
+    expect(found?.results?.[0]?.previewPath).toBe(
+      "/search/media?" + new URLSearchParams({ path: nativePath }).toString(),
+    );
     expect(found?.results?.[0]).not.toHaveProperty("thumbnailPicture");
   });
   test("canonicalizes omitted options before search and preserves explicit zero", async () => {
