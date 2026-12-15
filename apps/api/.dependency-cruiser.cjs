@@ -21,12 +21,11 @@ const SDK_HOMES = [
   { sdk: "@openfga/[^/]+", home: "^$" },
   // The atproto OAuth client and its key, scope and metadata packages: the atproto adapter.
   { sdk: "@atproto(-labs)?/[^/]+", home: "^src/libs/atproto/" },
-  // Better Auth: the auth adapter. Its database driver and query builder: the file that opens its pool.
+  // Better Auth: the auth adapter.
   { sdk: "better-auth", home: "^src/libs/auth/" },
   { sdk: "@better-auth/[^/]+", home: "^src/libs/auth/" },
   // The MCP server SDK: the agents adapter, which serves it behind Better Auth's token check.
   { sdk: "@modelcontextprotocol/[^/]+", home: "^src/libs/auth/agents\\.ts$" },
-  { sdk: "pg", home: "^src/libs/auth/database\\.ts$" },
   { sdk: "drizzle-orm", home: "^src/libs/(auth|postgres)/" },
   // Outbound mail over SMTP: the mail adapter.
   { sdk: "nodemailer", home: "^src/libs/mail/" },

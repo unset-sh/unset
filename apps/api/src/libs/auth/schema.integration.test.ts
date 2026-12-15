@@ -134,10 +134,10 @@ describe("an insert through Better Auth's adapter", () => {
     try {
       await insert;
     } catch (error) {
-      // Drizzle wraps the driver's error (`DrizzleQueryError`, `cause`); pg's carries the names.
+      // Drizzle wraps the driver's error (`DrizzleQueryError`, `cause`); Bun.sql's carries the SQLSTATE in `errno`.
       const driver = (error as { cause?: unknown }).cause ?? error;
-      const { code, constraint } = driver as { code?: string; constraint?: string };
-      return code === "23514" ? (constraint ?? "?") : `not a check violation: ${code}`;
+      const { errno, constraint } = driver as { errno?: string; constraint?: string };
+      return errno === "23514" ? (constraint ?? "?") : `not a check violation: ${errno}`;
     }
     return "accepted";
   };
@@ -158,7 +158,7 @@ describe("an insert through Better Auth's adapter", () => {
     try {
       await create("passkey", passkey);
     } catch (error) {
-      code = ((error as { cause?: { code?: string } }).cause as { code?: string } | undefined)?.code;
+      code = (error as { cause?: { errno?: string } }).cause?.errno;
     }
     expect(code).toBe("23505");
   });
@@ -212,9 +212,8 @@ describe("the session time zone", () => {
       log,
     });
     try {
-      const result = await other.db.$client.query(`SELECT current_setting('timezone') AS zone,
-        TIMESTAMPTZ '2026-11-30 12:00:00+00' AS at`);
-      const [row] = result.rows as { zone: string; at: Date }[];
+      const [row] = (await other.db.$client`SELECT current_setting('timezone') AS zone,
+        TIMESTAMPTZ '2026-11-30 12:00:00+00' AS at`) as { zone: string; at: Date }[];
       expect(row?.zone).toBe("UTC");
       expect(row?.at.toISOString()).toBe("2026-11-30T12:00:00.000Z");
     } finally {

@@ -65,22 +65,26 @@ export function createSessionSweep(
       refused = await checkGrants(members, signal);
     }
     const withLive = alias(session, "live");
-    const deleted = await db.delete(session).where(
-      and(
-        lte(session.expiresAt, live),
-        exists(
-          db
-            .select({ one: sql`1` })
-            .from(withLive)
-            .where(and(eq(withLive.did, session.did), gt(withLive.expiresAt, live))),
+    const deleted = await db
+      .delete(session)
+      .where(
+        and(
+          lte(session.expiresAt, live),
+          exists(
+            db
+              .select({ one: sql`1` })
+              .from(withLive)
+              .where(and(eq(withLive.did, session.did), gt(withLive.expiresAt, live))),
+          ),
         ),
-      ),
-    );
+      )
+      .returning({ id: session.id });
     const cleared = await db
       .update(session)
       .set({ ipAddress: "" })
-      .where(and(lte(session.createdAt, sql`now() - ${ADDRESS_KEPT}::interval`), ne(session.ipAddress, "")));
+      .where(and(lte(session.createdAt, sql`now() - ${ADDRESS_KEPT}::interval`), ne(session.ipAddress, "")))
+      .returning({ id: session.id });
     if (failed.length > 0) throw new AggregateError(failed, `${failed.length} grants not ended`);
-    return ended + refused + (deleted.rowCount ?? 0) + (cleared.rowCount ?? 0);
+    return ended + refused + deleted.length + cleared.length;
   };
 }

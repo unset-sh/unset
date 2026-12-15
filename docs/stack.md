@@ -43,7 +43,7 @@ Elysia v2 is an explicitly approved release-candidate migration. The matching Op
 scope follow the installed v2 types/source. Existing HTTP contracts and fail-closed authorization remain
 requirements, including removal of undeclared JSON fields before handlers and generated Eden type checks.
 
-**API Postgres clients.** Product queries use Bun's `SQL` client (`apps/api/src/libs/postgres/pool.ts`). The constructor is given the adapter and the connection fields, which [take precedence over `PG*` and `DATABASE_URL`](https://bun.com/docs/runtime/sql). Better Auth's tables use a separate `pg` pool, also through Drizzle, logged in as its own role (`apps/api/src/libs/auth/database.ts`). Better Auth's HTTP handler is not mounted; the internal routes call `auth.api`.
+**API Postgres clients.** Product queries use Bun's `SQL` client (`apps/api/src/libs/postgres/pool.ts`). The constructor is given the adapter and the connection fields, which [take precedence over `PG*` and `DATABASE_URL`](https://bun.com/docs/runtime/sql). Better Auth's tables use their own pool of the same client, also through Drizzle, logged in as its own role (`apps/api/src/libs/auth/database.ts`). Better Auth's HTTP handler is not mounted; the internal routes call `auth.api`.
 
 **OpenFGA** decides the product resource permissions exposed through `may()`; Synapse separately enforces Matrix room and device policy. `packages/authz` defines `may()` and hides the SDK in `src/openfga/`. A check that does not answer is `unavailable`, and the caller refuses. `compose.yaml` runs OpenFGA v1.23.0 and Postgres 18 on localhost for development and tests.
 

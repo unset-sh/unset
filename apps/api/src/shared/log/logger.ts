@@ -152,9 +152,8 @@ const EVENTS = [
   // deletion and erasing a member with chat answer unavailable until it is. No field.
   "chat.media_unconfigured",
   // Better Auth (src/libs/auth/): a message from the library at warn or above (its level as kind, never the
-  // message, which can carry request data), and an idle connection of its pg pool that failed (the class as kind).
+  // message, which can carry request data).
   "auth.library",
-  "auth.database_error",
   // The MCP server (src/libs/auth/agents.ts) failed a request out of band: its error class as kind.
   "agents.mcp_failed",
   // The automatic text checks (domains/text-safety): a flag raised (kind address, term or classifier), a classifier

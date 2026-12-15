@@ -42,7 +42,7 @@ with the [access instructions](../../packages/authz/AGENTS.md) for resource acce
 
 ## PostgreSQL and Drizzle
 
-- Product access uses Bun SQL; Better Auth uses its separate `pg` pool. Keep ORM and Kit on the root's pinned
+- Product access uses Bun SQL; Better Auth its own Bun SQL pool and role. Keep ORM and Kit on the root's pinned
   release candidate. Follow [database migrations](docs/drizzle-migrations.md):
   change the owning schema, run `bun run db:generate --name <change>`, review the SQL, never use `drizzle-kit push` or
   `migrate`, and leave applied migrations and `legacy-journal.json` alone.
