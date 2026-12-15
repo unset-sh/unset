@@ -8,6 +8,13 @@ cd "$(dirname "$0")"
 umask 077
 mkdir -p secrets
 chmod 0700 secrets
+# These files once lived in the retired laptop stack's secrets/; an existing stack keeps using the ones its volumes and
+# certificates were made with.
+if [[ -d ../local/secrets ]]; then
+  for kept in ../local/secrets/*; do
+    if [[ -f "$kept" && ! -e "secrets/${kept##*/}" ]]; then cp -p "$kept" "secrets/${kept##*/}"; fi
+  done
+fi
 
 create() {
   local name=$1
