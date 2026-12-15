@@ -11,7 +11,7 @@ import { createLogger } from "../../shared/log/index.ts";
 import { createOpenFgaAuthz } from "./index.ts";
 
 const url = process.env.FGA_URL ?? "http://127.0.0.1:8080";
-const key = process.env.FGA_KEY ?? "local-only-key";
+const key = process.env.FGA_KEY ?? "local-only-openfga-key";
 const WRITE_MODEL = join(import.meta.dirname, "../../../../../packages/authz/src/openfga/write-model.ts");
 
 const OWNER = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;

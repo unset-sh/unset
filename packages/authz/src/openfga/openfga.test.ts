@@ -15,7 +15,7 @@ import {
 } from "./index.ts";
 
 const url = process.env.FGA_URL ?? "http://127.0.0.1:8080";
-const key = process.env.FGA_KEY ?? "local-only-key";
+const key = process.env.FGA_KEY ?? "local-only-openfga-key";
 let access: Authorizer;
 let facts: FactWriter;
 let storeId: string;

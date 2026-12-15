@@ -44,7 +44,7 @@ describe("refuses", () => {
       {
         subject: { kind: "account", did: AUTHOR },
         reasonType: REASON_TYPES.childSafetyCsam,
-        comment: expect.stringContaining("known-abuse list"),
+        comment: expect.stringContaining("known-abuse list") as string,
         automated: true,
       },
     ]);
@@ -82,7 +82,7 @@ describe("saved", () => {
       {
         subject: { kind: "record", uri: `at://${AUTHOR}/sh.unset.card/3jzfcijpj2z2a`, cid: "bafyreicid" },
         reasonType: REASON_TYPES.other,
-        comment: expect.stringContaining("HR 0.91"),
+        comment: expect.stringContaining("HR 0.91") as string,
         automated: true,
       },
     ]);
@@ -101,7 +101,7 @@ describe("saved", () => {
       {
         subject: { kind: "record", uri: `at://${AUTHOR}/sh.unset.card/3jzfcijpj2z2a`, cid: "bafyreicid" },
         reasonType: REASON_TYPES.childSafetyCsam,
-        comment: expect.stringContaining("1 known-abuse term"),
+        comment: expect.stringContaining("1 known-abuse term") as string,
         automated: true,
       },
     ]);

@@ -34,6 +34,7 @@ pathIgnorePatterns = [
   ".cursor/skills/**",
   # Standalone Node/Python tools use their isolated developer runtimes and explicit checks.
   ".agents/tools/**",
+  "scripts/agents/**",
 ]
 # With --coverage, every workspace job writes text and coverage/lcov.info, which scripts/coverage-floor.ts totals against
 # that workspace's floor. Test files and the generated lexicon code are not counted.

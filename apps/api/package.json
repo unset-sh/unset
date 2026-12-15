@@ -20,6 +20,7 @@
     "test": "bun test --randomize --coverage --coverage-reporter=text --coverage-reporter=lcov",
     "check": "bun run typecheck && bun run boundaries && bun run auth:check && bun run db:check && bun run test",
     "migrate": "bun src/adapters/postgres/migrate-cli.ts",
+    "seal:rewrap": "bun src/adapters/postgres/rewrap-cli.ts",
     "app-types": "bun scripts/app-types.ts",
     "auth:generate": "bun --bun x auth generate --config src/adapters/auth/cli-config.ts --output src/adapters/auth/schema.ts -y",
     "auth:check": "bun --bun x auth check schema --config src/adapters/auth/cli-config.ts",

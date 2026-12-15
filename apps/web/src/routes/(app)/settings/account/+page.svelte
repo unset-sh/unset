@@ -40,7 +40,21 @@
   const matches = $derived(data.account !== null && confirmsDeletion(typed, data.account));
   /** Delete waits for the typed text only once script runs; without it the server checks the text alone. */
   let scripted = $state(false);
-  onMount(() => (scripted = true));
+  let exportPrompt = $state<string | null>(null);
+  let exportStarted = $state(false);
+  onMount(() => {
+    scripted = true;
+    if (data.exportStepUp) void confirmExport();
+  });
+  async function confirmExport() {
+    const problem = (await confirmDialog?.ask()) ?? null;
+    if (problem !== null) {
+      exportPrompt = problem;
+      return;
+    }
+    exportStarted = true;
+    window.location.assign("/settings/account/export");
+  }
   /** The plain confirm forms' answer: after a refusal that asked for a confirmation, or one of their own posts. */
   const plainConfirm = $derived(
     form !== null && (form.stepUp === true || "sent" in form || "checked" in form || "error" in form)
@@ -159,17 +173,32 @@
     </Card.Description>
   </Card.Header>
   <Card.Content class={action}>
-    <p class="m-0 text-sm text-muted-foreground">
-      Everything unset itself keeps about you as one file: your sign-ins and the address each came from, passkeys,
-      notifications, settings, plugins and chat. Secrets such as sign-in codes are never in it.
-    </p>
+    <div class="flex flex-col gap-2">
+      <p class="m-0 text-sm text-muted-foreground">
+        Everything unset itself keeps about you as one file: your sign-ins and the address each came from, passkeys,
+        notifications, settings, plugins and chat. Secrets such as sign-in codes are never in it.
+      </p>
+      <p role="status" class="m-0 text-sm">{exportStarted ? "Your download is starting." : ""}</p>
+    </div>
     <Button variant="outline" class="shrink-0" href="/settings/account/export" data-sveltekit-reload
       ><Icon name="download" size={16} />Download your unset data</Button
     >
   </Card.Content>
-  {#if data.exportError !== null}
+  {#if data.exportError !== null && !exportStarted && !(data.exportStepUp && plainConfirm?.checked)}
     <Card.Content>
-      <Alert.Root variant="destructive"><Alert.Description>{data.exportError}</Alert.Description></Alert.Root>
+      <Alert.Root variant="destructive"
+        ><Alert.Description>{exportPrompt ?? data.exportError}</Alert.Description></Alert.Root
+      >
+    </Card.Content>
+  {/if}
+  {#if data.exportStepUp && !scripted}
+    <Card.Content>
+      <ConfirmWithoutScript
+        methods={data.confirm}
+        answer={plainConfirm}
+        then="Download your unset data again."
+        query="export_error=export.passkey_required"
+      />
     </Card.Content>
   {/if}
   {#if data.server !== null && data.account !== null}
@@ -236,7 +265,7 @@
       network that copied your public page drop it on their own schedule; unset cannot remove those copies.
     </p>
     {#if confirmation !== null}
-      {#if plainConfirm !== null}
+      {#if plainConfirm !== null && !data.exportStepUp}
         <ConfirmWithoutScript
           methods={data.confirm}
           answer={plainConfirm}

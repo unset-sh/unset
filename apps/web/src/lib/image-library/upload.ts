@@ -38,7 +38,7 @@ const AS_PICTURE: Partial<Record<ErrorCode, ErrorCode>> = {
 };
 
 /** Why the picture could not be stripped, as the member reads it (the same codes the image worker answers). */
-const AS_STRIP_REFUSAL = {
+export const AS_STRIP_REFUSAL = {
   unsupported: "picture.unsupported",
   animated: "picture.animated",
   unreadable: "picture.unreadable",
