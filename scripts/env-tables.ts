@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { declarations, type Declaration } from "@unset-sh/server-kit";
-import { backendConfig, pictureProxyConfig, pluginWorkerConfig } from "../apps/api/src/config.ts";
+import { backendConfig, pluginWorkerConfig } from "../apps/api/src/config.ts";
 import { configSchema as chatDoorConfig } from "../apps/chat-door/src/config.ts";
 import { configSchema as imageWorkerConfig } from "../apps/image-worker/src/listen.ts";
 import { configSchema as indexerConfig } from "../apps/indexer/src/config.ts";
@@ -14,7 +14,6 @@ type Section = { title: string; rows: readonly Declaration[] };
 export const apps: Readonly<Record<string, readonly Section[]>> = {
   api: [
     { title: "Backend", rows: declarations(backendConfig) },
-    { title: "Picture proxy", rows: declarations(pictureProxyConfig) },
     { title: "Plugin worker", rows: declarations(pluginWorkerConfig) },
   ],
   "chat-door": [{ title: "Chat door", rows: declarations(chatDoorConfig) }],

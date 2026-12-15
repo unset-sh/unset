@@ -8,7 +8,7 @@ export const MAX_UPLOAD_BYTES = 30_000_000;
 /** The most pixels a picture may have, and the longest side. */
 const MAX_PIXELS = 70_000_000;
 const MAX_SIDE = 12_000;
-/** The longest side of the stored file, and the most a caller may ask for. */
+/** The longest side of the stored file. */
 export const LONGEST_SIDE = 2560;
 /** sh.unset.embed.image `image.maxSize`. */
 export const MAX_WEBP_BYTES = 1_500_000;
@@ -37,8 +37,7 @@ export type Converted =
 
 const refused = (code: ConvertCode): Converted => ({ ok: false, code });
 
-/** `longestSide` shrinks the output further, for a thumbnail; it never enlarges a picture. */
-export async function convert(bytes: Uint8Array, longestSide = LONGEST_SIDE): Promise<Converted> {
+export async function convert(bytes: Uint8Array): Promise<Converted> {
   allowOnly([...READERS, HEIF_READER]);
   if (bytes.byteLength > MAX_UPLOAD_BYTES) return refused("too_large");
   const options = { limitInputPixels: MAX_PIXELS, failOn: "error", autoOrient: true } as const;
@@ -58,7 +57,7 @@ export async function convert(bytes: Uint8Array, longestSide = LONGEST_SIDE): Pr
     let output: { data: Buffer; info: OutputInfo };
     try {
       output = await sharp(bytes, options)
-        .resize(longestSide, longestSide, { fit: "inside", withoutEnlargement: true })
+        .resize(LONGEST_SIDE, LONGEST_SIDE, { fit: "inside", withoutEnlargement: true })
         .toColourspace("srgb")
         .webp({ quality })
         .toBuffer({ resolveWithObject: true });

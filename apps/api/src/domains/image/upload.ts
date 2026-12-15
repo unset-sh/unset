@@ -24,8 +24,6 @@ export type UploadCode = PictureCode | "refused" | "uploads_off" | "too_many" | 
 
 export type ImageConverter = (
   bytes: Uint8Array,
-  /** Shrinks the picture to fit this many pixels on its longest side; absent keeps the library's 2560. */
-  longestSide?: number,
 ) => Promise<
   | { readonly ok: true; readonly image: ConvertedImage; readonly pdq: Pdq }
   | { readonly ok: false; readonly code: PictureCode | "busy" | "unavailable" }
