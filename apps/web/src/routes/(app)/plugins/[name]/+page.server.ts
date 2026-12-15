@@ -5,7 +5,7 @@
 import { single } from "#lib/server/sign-in/sign-in.ts";
 import { error, fail } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
-import { notAllowed } from "#lib/server/accounts/index.ts";
+import { isOpenable, notAllowed } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { memberOf, refusalCode } from "#lib/server/route.ts";
 import type { Actions, PageServerLoad } from "./$types";
@@ -18,7 +18,7 @@ export const load: PageServerLoad = async ({ params, url, locals, cookies }) => 
     const code = refusalCode(read, cookies);
     error(ERROR_CODES[code].status, code);
   }
-  const plugin = read.plugins.find((p) => p.name === params.name && p.installation?.enabled === true);
+  const plugin = read.plugins.find((p) => p.name === params.name && isOpenable(p));
   if (plugin === undefined) error(404, "plugins.not_found");
   const at = url.searchParams.get("at");
   const options = await services().accounts.pluginSettings(memberOf(locals).token, plugin.name, locals.deadline);

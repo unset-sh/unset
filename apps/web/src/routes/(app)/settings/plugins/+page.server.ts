@@ -2,7 +2,7 @@
 // (with ticked permissions) or remove. Adding or granting more needs a fresh confirmation (`stepUp`), as account deletion does.
 import { error, fail } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
-import { notAllowed } from "#lib/server/accounts/index.ts";
+import { authorLabel, isOpenable, notAllowed } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { codeCheck, confirmCodeSend, confirmMethods, passkeyCheck, passkeyOptions } from "#lib/server/passkey-check.ts";
 import { memberOf, refusalCode } from "#lib/server/route.ts";
@@ -16,7 +16,15 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
     confirmMethods(locals),
   ]);
   if (read.ok)
-    return { plugins: read.plugins.map((plugin) => ({ ...plugin, notAllowed: notAllowed(plugin) })), confirm };
+    return {
+      plugins: read.plugins.map((plugin) => ({
+        ...plugin,
+        notAllowed: notAllowed(plugin),
+        by: authorLabel(plugin),
+        openable: isOpenable(plugin),
+      })),
+      confirm,
+    };
   const code = refusalCode(read, cookies);
   error(ERROR_CODES[code].status, code);
 };
@@ -33,8 +41,10 @@ export const actions = {
     const form = await request.formData();
     const name = form.get("name");
     const operations = form.getAll("operation").filter((o): o is string => typeof o === "string");
-    if (typeof name !== "string" || !NAME.test(name)) return fail(400, { pluginError: messageOf("http.bad_request") });
-    const done = await services().accounts.installPlugin(member.token, name, operations, locals.deadline);
+    const author = form.get("author");
+    if (typeof name !== "string" || !NAME.test(name) || typeof author !== "string")
+      return fail(400, { pluginError: messageOf("http.bad_request") });
+    const done = await services().accounts.installPlugin(member.token, name, operations, author, locals.deadline);
     if (!done.ok) {
       const code = refusalCode(done, cookies);
       return fail(ERROR_CODES[code].status, {

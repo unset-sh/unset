@@ -1345,6 +1345,12 @@ const plugins =
         // With Valkey, run tokens are shared by every API process whose broker a run's calls may reach.
         ...(queueValkey === undefined ? {} : { runs: createPluginRuns(queueValkey) }),
         onRollbackFailed: () => log.error("plugin.install_rollback_failed"),
+        handleOf: async (author) => {
+          const did = parseDid(author);
+          if (did === null) return null;
+          const verdict = await handles.verifyHandle(did);
+          return verdict.status === "verified" ? verdict.handle : null;
+        },
         core: {
           // The public name, the same any member reads; the broker has already checked the member may read it.
           readProfile: async (_member, did) => {

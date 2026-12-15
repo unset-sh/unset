@@ -13,8 +13,10 @@ const plugin = {
     { id: "sh.unset.plugin.profile.read", consent: "Read your profile" },
     { id: "sh.unset.plugin.notify", consent: "Send you notices" },
   ],
-  installation: { enabled: true, operations: ["sh.unset.plugin.profile.read"] },
+  installation: { enabled: true, operations: ["sh.unset.plugin.profile.read"], authorChanged: false },
   notAllowed: ["Send you notices"],
+  by: "@unset.sh",
+  openable: true,
 };
 
 test("an installed plugin that asks for a permission the member has not allowed says so and leaves it unticked", () => {
@@ -50,4 +52,23 @@ test("a refusal that asks to confirm shows the confirm step as plain forms, and 
   expect(confirmed.body).toMatch(
     /Confirmed for the next five minutes. Then save the plugin(&#39;|')s permissions again./,
   );
+});
+
+test("shows who wrote each plugin", () => {
+  const { body } = render(Page, { props: { data: { plugins: [plugin] } as never, params: {}, form: null } });
+  expect(body).toContain("by @unset.sh");
+});
+
+test("a plugin whose author changed says so, cannot be opened, and is added again rather than saved", () => {
+  const changed = {
+    ...plugin,
+    by: "did:plc:newauthornewauthornewau",
+    openable: false,
+    installation: { ...plugin.installation, authorChanged: true },
+  };
+  const { body } = render(Page, { props: { data: { plugins: [changed] } as never, params: {}, form: null } });
+  expect(body).toContain("now comes from did:plc:newauthornewauthornewau");
+  expect(body).not.toContain(">Open<");
+  expect(body).toContain("Add Hello");
+  expect(body).not.toContain("asks for 1 permission");
 });

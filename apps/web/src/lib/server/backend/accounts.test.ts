@@ -231,9 +231,13 @@ describe("backend accounts", () => {
     for (const [status, code, expected] of [
       [403, "passkey_required", "security.passkey_required"],
       [403, "sign_in_again", "plugins.sign_in_again"],
+      [409, "author_changed", "plugins.author_changed"],
     ] as const) {
       const refused = over(status, problem(status, code)).accounts;
-      expect(await refused.installPlugin(TOKEN, "hello", [], deadline())).toEqual({ ok: false, code: expected });
+      expect(await refused.installPlugin(TOKEN, "hello", [], "did:web:unset.sh", deadline())).toEqual({
+        ok: false,
+        code: expected,
+      });
     }
   });
 

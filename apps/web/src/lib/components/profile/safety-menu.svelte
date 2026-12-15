@@ -11,7 +11,7 @@
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import * as Dialog from "@unset-sh/ui/components/ui/dialog/index.js";
-  import ConfirmAction from "#lib/components/confirm/confirm-action.svelte";
+  import ConfirmAction from "../confirm/confirm-action.svelte";
   import { confirmHref, withoutConfirm } from "#lib/components/confirm/confirm-href.ts";
   import { focusReturn } from "#lib/components/confirm/focus-return.ts";
   import IconButton from "#lib/components/icon-button.svelte";
