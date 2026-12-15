@@ -451,7 +451,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
   // Agreeing to the terms and the privacy notice. `onboarding`: the terms gate sends members here, so it is not gated.
   "/setup/terms": { group: "app", limit: "default", maxBody: 1024, session: "onboarding" },
   "/sitemap.xml": { group: "static", limit: "default" },
-});
+} satisfies Record<PageRouteId | EndpointRouteId, RoutePolicy>);
 
 /** A path no route matches (a 404): it passes the host check and default limit, runs no script, and reads the session for the member's own bar. */
 export const UNMATCHED: RoutePolicy = { group: "public", limit: "default", session: "optional" };
