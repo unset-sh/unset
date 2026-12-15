@@ -20,7 +20,8 @@ run time, because Bun drops `import type` before the code runs:
 (`viaOnly: { dependencyTypesNot: ["type-only"] }`, dependency-cruiser 18.7.2). A cycle with one type-only step passes.
 
 Web may import `@unset-sh/api` by package name, type-only, from `src/lib/server/backend/` and nowhere else
-(`sdk-home:@unset-sh/api` in `apps/web/.dependency-cruiser.cjs`). No other workspace imports an app.
+(`sdk-home:@unset-sh/api` and `api-type-only` in `apps/web/.dependency-cruiser.cjs`). No other workspace imports an
+app.
 
 These are departures from two structure rules: S6 (no cycles) for type-only cycles, and S5 (nothing imports an app)
 for web's Eden import.
