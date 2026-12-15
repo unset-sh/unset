@@ -30,7 +30,7 @@ export type PrivateImagesPort = {
 
 /**
  * A picture on a community tab unset's group host keeps (adapters/atproto/group-host/tab-images.ts): from the Public
- * tab for anyone, from Members for a `viewer` the host lets read it.
+ * tab for anyone, from another tab for a `viewer` the host lets read it.
  */
 export type CommunityImagesPort = (
   group: Did,
