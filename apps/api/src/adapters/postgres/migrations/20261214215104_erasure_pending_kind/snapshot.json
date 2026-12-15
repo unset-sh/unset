@@ -1,0 +1,77 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "e1c08db9-ea1f-46f1-9c84-7beef1261f1a",
+  "prevIds": [
+    "07a250a8-670e-4f50-ab90-0bf565e96c26",
+    "0c6adf07-5a1b-4f32-8c8d-2f7d98be41f0"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "erasure_pending",
+        "kind"
+      ],
+      "writes": [
+        "s|col|app.erasure_pending.kind",
+        "n|col|app.erasure_pending.kind",
+        "e|col|app.erasure_pending.kind"
+      ],
+      "reads": [
+        "n|tbl|app.erasure_pending",
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "app",
+        "erasure_pending"
+      ],
+      "writes": [
+        "s|ck|app.erasure_pending.erasure_pending_kind",
+        "n|ck|app.erasure_pending.erasure_pending_kind",
+        "e|ck|app.erasure_pending.erasure_pending_kind",
+        "n|con|app.erasure_pending.erasure_pending_kind"
+      ],
+      "reads": [
+        "n|tbl|app.erasure_pending",
+        "n|sch|app",
+        "n|col|app.erasure_pending.kind"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "erasure_pending",
+        "name": "kind",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'deletion'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "erasure_pending",
+        "name": "erasure_pending_kind",
+        "value": "\"kind\" IN ('deletion', 'abandoned')",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

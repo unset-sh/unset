@@ -21,5 +21,5 @@ The API reads the index; this app never answers a request.
 
 ## Completion checks
 
-Run `bun run check` here (types and tests). The store tests need the root compose's Postgres (`PGHOST`, `PGUSER`,
+Run `bun run check` here (types, boundaries and tests). The store tests need the root compose's Postgres (`PGHOST`, `PGUSER`,
 `PGPASSWORD`; the root `.env.test` sets them locally).
