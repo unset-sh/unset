@@ -22,7 +22,7 @@ export function watchedSpace(space: string): Watched | null {
 export function createSpaceNotify(key: Uint8Array, endpoint: string) {
   const tokenOf = (space: string) => createHmac("sha256", key).update(`space-notify\n${space}`).digest();
   return {
-    registration(space: string): Registration | undefined {
+    registration: (space: string): Registration | undefined => {
       return watchedSpace(space) === null ? undefined : { endpoint, token: tokenOf(space).toString("base64url") };
     },
     owner(space: string, token: string): Watched | null {

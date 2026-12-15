@@ -7,8 +7,8 @@ import type { PictureCheck } from "./upload.ts";
 
 /** Verdicts by record and file hash. A miss, or a cache that cannot answer, means checking again. */
 export type CheckVerdicts = {
-  get(hash: string): Promise<"clear" | "refused" | undefined>;
-  set(hash: string, verdict: "clear" | "refused"): Promise<void>;
+  readonly get: (hash: string) => Promise<"clear" | "refused" | undefined>;
+  readonly set: (hash: string, verdict: "clear" | "refused") => Promise<void>;
 };
 
 type Read<R extends string> =
