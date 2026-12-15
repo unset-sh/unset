@@ -1,7 +1,6 @@
-// Prints what publishing the sh.unset lexicons on the AT Protocol network needs (https://atproto.com/specs/lexicon,
-// lexicon publication and resolution): a com.atproto.lexicon.schema record per document, keyed by its NSID, and a
-// `_lexicon.<authority>` DNS TXT record `did=<DID>` per authority. It writes nothing, reads no credential and makes no
-// network call: the account holder creates the records and sets the DNS.
+// Prints what publishing the sh.unset lexicons on the AT Protocol network needs: a com.atproto.lexicon.schema record
+// per document, keyed by its NSID, and a `_lexicon.<authority>` DNS TXT record `did=<DID>` per authority. It writes
+// nothing, reads no credential and makes no network call: the account holder creates the records and sets the DNS.
 //
 //   bun scripts/publish-network.ts --did <did>
 import { readdirSync, readFileSync } from "node:fs";
