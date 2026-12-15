@@ -2,10 +2,9 @@
 import { describe, expect, test } from "vitest";
 import {
   commandsFor,
+  createPageActions,
   filterFor,
   PERSON_VALUE,
-  offerPageAction,
-  pageActions,
   parseSearch,
   WEB_VALUE,
   webWords,
@@ -97,7 +96,7 @@ describe("palette prefixes", () => {
   });
 });
 
-describe("offerPageAction", () => {
+describe("createPageActions", () => {
   test("a_page_action_is_offered_until_the_page_takes_it_back", () => {
     let ran = 0;
     const action = {
@@ -107,12 +106,13 @@ describe("offerPageAction", () => {
       icon: "add",
       run: () => (ran += 1),
     } as const;
-    const takeBack = offerPageAction(action);
-    expect(pageActions()).toEqual([action]);
-    pageActions()[0]?.run();
+    const actions = createPageActions();
+    const takeBack = actions.offer(action);
+    expect(actions.list()).toEqual([action]);
+    actions.list()[0]?.run();
     expect(ran).toBe(1);
     takeBack();
-    expect(pageActions()).toEqual([]);
+    expect(actions.list()).toEqual([]);
   });
 });
 

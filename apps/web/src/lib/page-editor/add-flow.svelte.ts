@@ -3,7 +3,7 @@ import { tick } from "svelte";
 import { prefersReducedMotion } from "svelte/motion";
 import { CARD_TYPES } from "@unset-sh/card-grid";
 import { cardName } from "#lib/components/cards/registry.ts";
-import { offerPageAction } from "#lib/shell/commands.ts";
+import { getPageActions } from "#lib/shell/commands.ts";
 import { goPending, singleKeysOn } from "#lib/shell/shortcuts.ts";
 import type { EditorView } from "./view.ts";
 import type { BoardDrag } from "./board-drag.svelte.ts";
@@ -48,10 +48,11 @@ export class AddFlow {
     });
 
     // The palette offers "Add a card" while the editor is open.
+    const pageActions = getPageActions();
     $effect(() => {
       const { data } = view();
       if (data.asPublic || data.profile === null) return;
-      return offerPageAction({
+      return pageActions.offer({
         id: "add-card",
         group: "do",
         label: "Add a card",
