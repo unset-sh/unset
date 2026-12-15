@@ -5,6 +5,14 @@ import { classifyAddress } from "../egress/index.ts";
 
 export { connectionOf, type Connection } from "@unset-sh/server-kit";
 
-export const postgresFields = fieldsFor({ isLoopback: (address) => classifyAddress(address) === "loopback" });
+const isLoopback = (address: string) => classifyAddress(address) === "loopback";
+
+export const postgresFields = fieldsFor({ isLoopback });
+
+/** The same keys, with PG_USER defaulting to a process's own role. */
+export const postgresFieldsAs = (user: string) => fieldsFor({ user, isLoopback });
 
 export const poolFields = poolFieldsFor({ max: 50 });
+
+/** The indexer's pool: at most 10, 2 unless set. */
+export const indexerPoolFields = poolFieldsFor({ max: 10, default: 2 });

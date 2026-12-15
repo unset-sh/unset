@@ -1,0 +1,171 @@
+// The index as role `indexer` against a migrated Postgres: replays and older revisions change nothing, a delete
+// removes, and `backend` may read the index but not write it.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { handle } from "../tap/consume.ts";
+import type { TapEvent } from "../tap/event.ts";
+import { createIndexWriter } from "./appview-ingest.ts";
+import { createPool, type Pool } from "./pool.ts";
+import { startTestPostgres, type TestPostgres } from "./test-database.ts";
+
+const DID = "did:plc:6yr5pi7d3q3ttn36dyswl4zp";
+const CID = "bafyreifrkdbnkvfjujntdaeigolnrjj3srrs53tfixjhmacclps72qlov4";
+const card = (rev: string, text: string, rkey = "3n3nteahpxc2o"): TapEvent => ({
+  id: 1,
+  type: "record",
+  did: DID,
+  collection: "sh.unset.card",
+  rkey,
+  rev,
+  write: { action: "update", cid: CID, value: { $type: "sh.unset.card", text } },
+});
+
+let postgres: TestPostgres;
+let db: { readonly indexer: Pool; readonly backend: Pool; readonly owner: Pool };
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  const database = await postgres.migratedDatabase();
+  db = {
+    indexer: await postgres.connectAs(database, "indexer", 2),
+    backend: await postgres.connectAs(database, "backend", 2),
+    owner: createPool({
+      connection: {
+        hostname: postgres.host,
+        port: postgres.port,
+        database,
+        username: "migrator",
+        password: postgres.migratorPassword,
+        tls: false,
+      },
+      service: "test",
+      max: 1,
+      connectTimeoutS: 5,
+    }),
+  };
+});
+afterAll(async () => {
+  await db.owner.close();
+  await postgres.stop();
+});
+
+const stored = async (rkey: string) =>
+  (await db.backend`SELECT rev, value->>'text' AS text FROM appview.record WHERE did = ${DID} AND rkey = ${rkey}`) as {
+    rev: string;
+    text: string;
+  }[];
+
+describe("the index", () => {
+  test("keeps the newest revision, whatever order the writes arrive in", async () => {
+    const store = createIndexWriter(db.indexer);
+    await store.apply(card("3n3pfgfshrz2d", "second"));
+    await store.apply(card("3n3ntgxp46p2d", "first"));
+    await store.apply(card("3n3pfgfshrz2d", "second"));
+    expect(await stored("3n3nteahpxc2o")).toEqual([{ rev: "3n3pfgfshrz2d", text: "second" }]);
+  });
+
+  test("a delete at a newer revision removes the record; one at an older revision does not", async () => {
+    const store = createIndexWriter(db.indexer);
+    const RKEY = "3n3nteahpxc2p";
+    const del = (rev: string): TapEvent => ({ ...card(rev, "", RKEY), write: { action: "delete" } }) as TapEvent;
+    await store.apply(card("3n3pfgfshrz2d", "kept", RKEY));
+    await store.apply(del("3n3ntgxp46p2d"));
+    expect(await stored(RKEY)).toHaveLength(1);
+    await store.apply(del("3n3pfgfshrz2e"));
+    expect(await stored(RKEY)).toEqual([]);
+  });
+
+  test("an identity is stored and replaced", async () => {
+    const store = createIndexWriter(db.indexer);
+    const identity = { id: 2, type: "identity" as const, did: DID, handle: "t.example", status: "active" };
+    await store.apply({ ...identity, active: true });
+    await store.apply({ ...identity, active: false, status: "deactivated" });
+    expect(await db.backend`SELECT active, status FROM appview.account WHERE did = ${DID}`).toEqual([
+      { active: false, status: "deactivated" },
+    ]);
+  });
+
+  test("a record of an erased member is not stored, and storing resumes once they sign in again", async () => {
+    const ERASED = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee";
+    const store = createIndexWriter(db.indexer);
+    const theirs = (rev: string): TapEvent => ({ ...card(rev, "back"), did: ERASED });
+    const count = async () =>
+      ((await db.backend`SELECT count(*)::int AS n FROM appview.record WHERE did = ${ERASED}`) as { n: number }[])[0]
+        ?.n;
+    const accounts = async () =>
+      ((await db.backend`SELECT count(*)::int AS n FROM appview.account WHERE did = ${ERASED}`) as { n: number }[])[0]
+        ?.n;
+    await db.owner`INSERT INTO app.erased_member (did) VALUES (${ERASED})`;
+    await store.apply(theirs("3n3ntgxp46p2d"));
+    await store.apply({ id: 5, type: "identity", did: ERASED, handle: "e.example", active: true, status: "active" });
+    expect(await count()).toBe(0);
+    expect(await accounts()).toBe(0);
+    await db.owner`DELETE FROM app.erased_member WHERE did = ${ERASED}`;
+    await store.apply(theirs("3n3ntgxp46p2e"));
+    expect(await count()).toBe(1);
+  });
+
+  test("an account its host deleted loses its records; a deactivated one keeps them", async () => {
+    const GONE = "did:plc:gggggggggggggggggggggggg";
+    const store = createIndexWriter(db.indexer);
+    await store.apply({ ...card("3n3ntgxp46p2d", "x"), did: GONE });
+    const identity = { id: 4, type: "identity" as const, did: GONE, handle: "g.example", active: false };
+    const count = async () =>
+      ((await db.backend`SELECT count(*)::int AS n FROM appview.record WHERE did = ${GONE}`) as { n: number }[])[0]?.n;
+    await store.apply({ ...identity, status: "deactivated" });
+    expect(await count()).toBe(1);
+    await store.apply({ ...identity, status: "deleted" });
+    expect(await count()).toBe(0);
+  });
+
+  test("a main page joins the change queue only when its visibility changes", async () => {
+    const store = createIndexWriter(db.indexer);
+    const page = (rev: string, value: object, action: "update" | "delete" = "update"): TapEvent => ({
+      id: 3,
+      type: "record",
+      did: DID,
+      collection: "sh.unset.actor.page",
+      rkey: "self",
+      rev,
+      write: action === "delete" ? { action } : { action, cid: CID, value: { $type: "sh.unset.actor.page", ...value } },
+    });
+    const queued = async () => ((await db.backend`DELETE FROM appview.page_change RETURNING did`) as unknown[]).length;
+    await store.apply(page("3n3ntgxp46p2d", { cards: [] }));
+    expect(await queued()).toBe(1);
+    await store.apply(page("3n3ntgxp46p2e", { cards: [1] }));
+    expect(await queued()).toBe(0);
+    await store.apply(page("3n3ntgxp46p2f", { visibility: "owner-only" }));
+    expect(await queued()).toBe(1);
+    await store.apply(page("3n3ntgxp46p2e", { visibility: "public" }));
+    expect(await queued()).toBe(0);
+    await store.apply(page("3n3ntgxp46p2g", {}, "delete"));
+    expect(await queued()).toBe(1);
+  });
+
+  test("backend reads the index and cannot add to or change it, only delete an erased member's rows", async () => {
+    const denied = await db.backend`UPDATE appview.record SET did = did`.then(
+      () => null,
+      (error: unknown) => (error as { errno?: string }).errno,
+    );
+    expect(denied).toBe("42501");
+  });
+
+  test("a stored event is acked; one the database refused is not, so Tap sends it again", async () => {
+    const logs: string[] = [];
+    const raw = JSON.stringify({
+      id: 9,
+      type: "record",
+      record: {
+        did: DID,
+        rev: "3n3pfgfshrz2f",
+        collection: "sh.unset.card",
+        rkey: "x",
+        action: "create",
+        cid: CID,
+        record: { $type: "sh.unset.card", content: { $type: "sh.unset.card.code", text: "x" } },
+      },
+    });
+    expect(await handle(raw, createIndexWriter(db.indexer), (event) => logs.push(event))).toBe('{"type":"ack","id":9}');
+    const broken = createIndexWriter(db.backend);
+    expect(await handle(raw, broken, (event) => logs.push(event))).toBeNull();
+    expect(logs).toEqual(["store_failed"]);
+  });
+});

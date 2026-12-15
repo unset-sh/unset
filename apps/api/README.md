@@ -11,7 +11,8 @@ Web is the only caller, on the private network. What each operation does is in
 The server is the product's operations, shared by web and future clients. Private implementations stay behind
 ports. `src/main.ts` is the composition root: it calls each area's wiring in `src/wiring/` in dependency order, and
 hands what they built to the server. The graph worker (`src/graph-worker.ts`) builds its graph and page moves from the
-same wiring.
+same wiring. The indexer (`src/indexer.ts`, [libs](docs/libs.md#appview-indexer-libstap)) is a third process of
+this image: it writes Tap's events into the AppView index and builds nothing else.
 
 | Layer              | Folders | Holds                                                                        |
 | ------------------ | ------- | ---------------------------------------------------------------------------- |

@@ -4,6 +4,12 @@ import { StoreError, type StoreErrorCode } from "../store-error.ts";
 
 /** This app's events; the shared logger adds its own and logs anything else as `log.unknown_event`. */
 const EVENTS = [
+  // The indexer (src/indexer.ts): a Tap message refused by reason, a write that failed by SQLSTATE, and the channel
+  // opening and closing. Never a DID or record content.
+  "index.event_refused",
+  "index.store_failed",
+  "index.channel_open",
+  "index.channel_closed",
   // Background graph reconciliation: aggregate counts only, never account IDs or private record contents.
   "graph.sync_done",
   "graph.sync_failed",

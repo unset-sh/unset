@@ -1,7 +1,7 @@
 // config.ts: the internal API's TLS is all three files or none, and none only in dev and test:
 // mutual TLS between web and backend, staging included, and staging runs as prod.
 import { describe, expect, test } from "bun:test";
-import { backendConfig, oauthRedirectUri, pluginWorkerConfig } from "./config.ts";
+import { backendConfig, indexerConfig, oauthRedirectUri, pluginWorkerConfig } from "./config.ts";
 
 const TLS = ["INTERNAL_TLS_CERT", "INTERNAL_TLS_KEY", "INTERNAL_TLS_CLIENT_CA"] as const;
 
@@ -271,5 +271,14 @@ describe("text classifier", () => {
       "TEXT_CLASSIFIER_URL",
       "TEXT_CLASSIFIER_LABELS",
     ]);
+  });
+});
+
+describe("the indexer", () => {
+  test("logs in as `indexer` unless told otherwise, and holds nothing of the API's", () => {
+    expect(indexerConfig.fields.PG_USER.default).toBe("indexer");
+    const keys = Object.keys(indexerConfig.fields);
+    for (const key of ["PG_AUTH_PASSWORD", "OPENFGA_KEY", "BETTER_AUTH_SECRET", "SEAL_KEYRING", "VALKEY_PASSWORD"])
+      expect(keys).not.toContain(key);
   });
 });
