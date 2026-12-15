@@ -100,7 +100,7 @@ export type ChatPort = {
   doorVerifyPasskey(
     token: string,
     assertion: Readonly<Record<string, unknown>>,
-  ): Promise<string | null | "unavailable">;
+  ): Promise<{ readonly credentialId: string } | null | "unavailable">;
   /** Where the member's chat setup stands; `not_started` where chat is not configured or they have no account. */
   setup(did: Did): Promise<ChatSetupState>;
   /** The door's report on a member's setup: true once kept, null when the envelope is refused. */
