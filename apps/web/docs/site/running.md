@@ -165,7 +165,8 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
 Each route has one row in `src/lib/server/http/routes.ts`, keyed by its SvelteKit route id (`event.route.id`), which
 `handle` reads before any load, action or endpoint runs. The row names the route's group, session, rate limit and body
 limit (`maxBody`); the table's type lists every page and endpoint route Kit generates, so a new route without a row
-fails the type check. Layout loads are not used for this: they run beside page loads rather than before them, and
+fails the type check. `routes.test.ts` compares the table with `route-access.json`, so an intended policy
+change updates both, and the diff shows the change in access. Layout loads are not used for this: they run beside page loads rather than before them, and
 `+server.ts` endpoints never run them. `server.ts` sets the adapter's body cap to the largest route limit; there is no separate
 environment setting for a default body limit. A route without a policy is refused. A page whose route reads the session is sent `private, no-store`, because
 what it shows can differ for each browser. The one exception is a route with `visitorCacheSeconds`, today the public
