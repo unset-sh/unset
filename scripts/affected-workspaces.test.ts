@@ -433,6 +433,23 @@ function jobBlock(yml: string, id: string): string {
   return next < 0 ? rest : rest.slice(0, next + 1);
 }
 
+describe("agents.yml", () => {
+  test("runs the agent checks apart from ci.yml, only when agent files change, and never in the merge queue", () => {
+    const text = readFileSync(join(repo, ".github/workflows/agents.yml"), "utf8");
+    const workflow = Bun.YAML.parse(text) as {
+      on: Record<string, { paths: string[] }>;
+      permissions: object;
+      jobs: Record<string, { name: string; with: { command: string } }>;
+    };
+    expect(Object.keys(workflow.on).sort()).toEqual(["pull_request", "push"]);
+    expect(workflow.on.push?.paths).toEqual(workflow.on.pull_request?.paths);
+    expect(workflow.on.pull_request?.paths).toContain("scripts/agents/**");
+    expect(workflow.permissions).toEqual({});
+    expect(workflow.jobs.agents?.name).toBe("agents (advisory, not a required check)");
+    expect(workflow.jobs.agents?.with.command).toBe("bun run check:agents");
+  });
+});
+
 describe("ci.yml", () => {
   const yml = readFileSync(join(repo, ".github/workflows/ci.yml"), "utf8");
 
@@ -444,9 +461,10 @@ describe("ci.yml", () => {
     expect(jobBlock(yml, "ci")).toContain("bun scripts/affected-workspaces.ts --gate");
     expect(jobBlock(yml, "root")).toContain("bun fmt --check");
     expect(jobBlock(yml, "root")).toContain("bun scripts/audit-advisories.ts");
-    expect(jobBlock(yml, "root")).toContain("sync.mjs --check");
-    expect(jobBlock(yml, "root")).toContain("bun scripts/verify-agent-assets.ts");
-    expect(jobBlock(yml, "root")).toContain("export-clients.py --check");
+    for (const agentStep of ["sync.mjs --check", "verify-agent-assets.ts", "export-clients.py --check"]) {
+      expect(jobBlock(yml, "root")).not.toContain(agentStep);
+    }
+    expect(yml).not.toContain("check:agents");
     expect(jobBlock(yml, "scan")).toContain("sh scripts/scan/scan.sh");
     const workspaces = jobBlock(yml, "workspaces");
     expect(workspaces).toContain("if: needs.changes.outputs.any == 'true'");
