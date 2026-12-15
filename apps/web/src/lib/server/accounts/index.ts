@@ -287,6 +287,16 @@ export type Device = {
   readonly address: string | null;
 };
 
+/** An agent that can act for the member, as Settings › Security lists it. */
+export type ConnectedAgent = {
+  readonly clientId: string;
+  readonly name?: string;
+  readonly scopes: readonly string[];
+  readonly connectedAt: string;
+  /** When it last got a token; absent before its first. */
+  readonly lastUsedAt?: string;
+};
+
 /** The profile fields a member edits. */
 export type ProfileField = "displayName" | "description";
 
@@ -411,6 +421,10 @@ export type Accounts = {
     oauthQuery: string,
     accept: boolean,
   ): Promise<{ ok: true; url: string } | Refusal>;
+  /** The agents that can act for the member, newest first. */
+  agents(token: string, deadline: AbortSignal): Promise<{ ok: true; agents: ConnectedAgent[] } | Refusal>;
+  /** Cuts one agent off at once: its consent and every token it holds. */
+  disconnectAgent(token: string, clientId: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** The authorization server's next address for an agent's authorize `search`, as the member if signed in. */
   agentAuthorize(
     token: string | undefined,

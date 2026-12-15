@@ -28,6 +28,7 @@ let closeAuth: () => Promise<void>;
 let signJwt: (payload: Record<string, unknown>) => Promise<string>;
 let agents: AgentsPort;
 let clientId: string;
+let newClient: (name: string, session: string) => Promise<string>;
 const read: Did[] = [];
 const admin = (sql: string) => postgres.sql(database, sql);
 
@@ -68,13 +69,13 @@ const pkce = () => {
   return { verifier, challenge: createHash("sha256").update(verifier).digest("base64url") };
 };
 
-/** Runs authorize, consent and the token exchange as `session`'s member, asking for `scope`. */
-async function connect(session: string, scope: string): Promise<string> {
+/** Runs authorize, consent and the token exchange as `session`'s member, asking `client` for `scope`. */
+async function connect(session: string, scope: string, client = clientId): Promise<string> {
   const { verifier, challenge } = pkce();
   const authorize = new URL("http://backend/api/auth/oauth2/authorize");
   for (const [name, value] of Object.entries({
     response_type: "code",
-    client_id: clientId,
+    client_id: client,
     redirect_uri: REDIRECT,
     scope,
     state: "st",
@@ -95,7 +96,7 @@ async function connect(session: string, scope: string): Promise<string> {
     if (scope !== "offline_access") {
       expect(await agents.describe(headers, query)).toMatchObject({
         ok: true,
-        request: { client: { id: clientId, name: "Test agent" }, returnTo: REDIRECT },
+        request: { client: { id: client }, returnTo: REDIRECT },
       });
     }
     const answered = await agents.consent(headers, query, true);
@@ -112,7 +113,7 @@ async function connect(session: string, scope: string): Promise<string> {
         grant_type: "authorization_code",
         code,
         redirect_uri: REDIRECT,
-        client_id: clientId,
+        client_id: client,
         code_verifier: verifier,
         resource: `${WEB}/mcp`,
       }),
@@ -172,18 +173,21 @@ beforeAll(async () => {
   agents = createAgents({ auth, database: authDatabase, webOrigin: WEB, tools: agentTools({ publicProfiles }), log });
   sessionA = await member(A, "a");
   sessionB = await member(B, "b");
-  const client = await auth.api.adminCreateOAuthClient({
-    headers: new Headers({ authorization: `Bearer ${sessionA}` }),
-    body: {
-      redirect_uris: [REDIRECT],
-      client_name: "Test agent",
-      application_type: "native",
-      token_endpoint_auth_method: "none",
-      grant_types: ["authorization_code", "refresh_token"],
-      response_types: ["code"],
-    },
-  });
-  clientId = client.client_id;
+  newClient = async (name, session) =>
+    (
+      await auth.api.adminCreateOAuthClient({
+        headers: new Headers({ authorization: `Bearer ${session}` }),
+        body: {
+          redirect_uris: [REDIRECT],
+          client_name: name,
+          application_type: "native",
+          token_endpoint_auth_method: "none",
+          grant_types: ["authorization_code", "refresh_token"],
+          response_types: ["code"],
+        },
+      })
+    ).client_id;
+  clientId = await newClient("Test agent", sessionA);
 });
 
 afterAll(async () => {
@@ -273,6 +277,77 @@ describe("the MCP server refuses", () => {
     const answer = await rpc(token, "tools/call", { name: "profile_read", arguments: {} });
     expect(answer.status).toBe(401);
     expect(read).toEqual([]);
+  });
+});
+
+describe("an agent connection", () => {
+  const bearer = (session: string) => new Headers({ authorization: `Bearer ${session}` });
+
+  test("lists only the caller's agents, with name, scopes and last use", async () => {
+    const owner = await member("did:plc:dddddddddddddddddddddddd" as Did, "d");
+    const other = await member("did:plc:eeeeeeeeeeeeeeeeeeeeeeee" as Did, "e");
+    const mine = await newClient("Mine", owner);
+    const theirs = await newClient("Theirs", other);
+    await connect(owner, "profile.read offline_access", mine);
+    await connect(other, "profile.read", theirs);
+    const listed = await agents.list(bearer(owner));
+    if (!listed.ok) throw new Error("list refused");
+    expect(listed.agents).toHaveLength(1);
+    const [agent] = listed.agents;
+    expect(agent).toMatchObject({ clientId: mine, name: "Mine" });
+    expect([...(agent?.scopes ?? [])].sort()).toEqual(["offline_access", "profile.read"]);
+    expect(Date.parse(agent?.lastUsedAt ?? "")).toBeGreaterThan(Date.now() - 60_000);
+    expect(await agents.list(new Headers())).toEqual({
+      ok: false,
+      reason: "no_session",
+    });
+  });
+
+  test("a disconnected agent's unexpired token is refused on its next call", async () => {
+    const owner = await member("did:plc:iiiiiiiiiiiiiiiiiiiiiiii" as Did, "i");
+    const mine = await newClient("Cut", owner);
+    const token = await connect(owner, "profile.read", mine);
+    expect((await rpc(token, "tools/list")).status).toBe(200);
+    expect(await agents.disconnect(bearer(owner), mine)).toBe("ok");
+    read.length = 0;
+    const answer = await rpc(token, "tools/call", { name: "profile_read", arguments: {} });
+    expect(answer.status).toBe(401);
+    expect(answer.body.error.message).toBe("The member disconnected this agent.");
+    expect(read).toEqual([]);
+  });
+
+  test("a token whose scopes the member's consent no longer covers is refused", async () => {
+    const owner = await member("did:plc:jjjjjjjjjjjjjjjjjjjjjjjj" as Did, "j");
+    const mine = await newClient("Narrowed", owner);
+    const token = await connect(owner, "profile.read", mine);
+    await admin(`UPDATE auth."oauthConsent" SET scopes = '{offline_access}' WHERE "clientId" = '${mine}'`);
+    expect((await rpc(token, "tools/list")).status).toBe(401);
+  });
+
+  test("disconnecting another member's agent is not_found", async () => {
+    const owner = await member("did:plc:ffffffffffffffffffffffff" as Did, "f");
+    const other = await member("did:plc:gggggggggggggggggggggggg" as Did, "g");
+    const mine = await newClient("Kept", owner);
+    const token = await connect(owner, "profile.read", mine);
+    expect(await agents.disconnect(bearer(other), mine)).toBe("not_found");
+    expect(await agents.disconnect(new Headers(), mine)).toBe("no_session");
+    expect((await rpc(token, "tools/list")).status).toBe(200);
+    const listed = await agents.list(bearer(owner));
+    expect(listed.ok && listed.agents.map((agent) => agent.clientId)).toEqual([mine]);
+  });
+
+  test("a disconnect removes the agent from the list and its refresh token stops working", async () => {
+    const owner = await member("did:plc:hhhhhhhhhhhhhhhhhhhhhhhh" as Did, "h");
+    const mine = await newClient("Gone", owner);
+    await connect(owner, "profile.read offline_access", mine);
+    expect(await agents.disconnect(bearer(owner), mine)).toBe("ok");
+    expect(await agents.list(bearer(owner))).toEqual({ ok: true, agents: [] });
+    expect(await agents.disconnect(bearer(owner), mine)).toBe("not_found");
+    const left = await admin(
+      `SELECT (SELECT count(*) FROM auth."oauthRefreshToken" WHERE "clientId" = '${mine}') +
+              (SELECT count(*) FROM auth."oauthConsent" WHERE "clientId" = '${mine}')`,
+    );
+    expect(left).toBe("0");
   });
 });
 

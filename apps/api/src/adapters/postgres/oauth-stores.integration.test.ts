@@ -44,15 +44,13 @@ function setup(pool: Pool = backend) {
 const admin = (text: string) => postgres.sql(database, text);
 
 describe("oauth stores", () => {
-  test("a new grant takes the account off the erased list, and a refresh of a grant does not", async () => {
+  test("storing a grant leaves the erased list alone: only a finished sign-in takes an account off it", async () => {
     const { session } = setup();
     const DID_C = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee";
     await admin(`INSERT INTO app.erased_member (did) VALUES ('${DID_C}')`);
     await session.set(DID_C, { authMethod: { method: "private_key_jwt", kid: "A" }, tokenSet: { a: "new" } });
-    expect(await admin(`SELECT count(*) FROM app.erased_member WHERE did = '${DID_C}'`)).toBe("0");
-    await admin(`INSERT INTO app.erased_member (did) VALUES ('${DID_C}')`);
-    await session.set(DID_C, { authMethod: { method: "private_key_jwt", kid: "A" }, tokenSet: { a: "refreshed" } });
     expect(await admin(`SELECT count(*) FROM app.erased_member WHERE did = '${DID_C}'`)).toBe("1");
+    await admin(`DELETE FROM app.erased_member WHERE did = '${DID_C}'`);
   });
 
   test("stores_sealed_at_rest", async () => {
