@@ -1,6 +1,7 @@
 // The shared clients as one record of named Elysia plugins (src/libs/<system>/plugin.ts). main.ts builds it from the
 // configuration; tests build it from fakes (src/libs/testing). A module `.use()`s the ones it reads; Elysia merges a
-// decorator into every app that uses the plugin, so routes mounted beside that module see it too.
+// decorator into every app that uses the plugin, so routes mounted beside that module see it too. A decorator therefore
+// carries ready-made operations only, never a secret or an object that holds one.
 import type { AuthDatabase } from "./auth/database.ts";
 import { authDatabase } from "./auth/plugin.ts";
 import { type Authz, type AuthzSeed, openfga } from "./openfga/plugin.ts";

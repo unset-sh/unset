@@ -18,5 +18,6 @@ export function createAuthConnection(config: AuthDatabaseConfig, log: Logger): A
   });
 }
 
+/** Routes get the readiness probe only: the pool's options hold the backend_auth password. */
 export const authDatabase = (database: AuthDatabase) =>
-  new Elysia({ name: "libs.auth-database" }).decorate("authDatabase", database);
+  new Elysia({ name: "libs.auth-database" }).decorate("authDatabase", { ready: database.ready });

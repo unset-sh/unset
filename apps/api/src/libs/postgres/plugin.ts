@@ -41,4 +41,6 @@ export function createDatabase(config: PoolConfig) {
 
 export type Database = ReturnType<typeof createDatabase>;
 
-export const postgres = (database: Database) => new Elysia({ name: "libs.postgres" }).decorate("db", database);
+/** Routes get the readiness probe only: a pool's options hold the database password. */
+export const postgres = (database: Database) =>
+  new Elysia({ name: "libs.postgres" }).decorate("db", { ready: database.ready });
