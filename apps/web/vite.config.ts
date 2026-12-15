@@ -17,7 +17,8 @@ import { STYLE_ATTR_HASHES } from "./src/lib/server/http/style-attr-hashes.ts";
 export default defineConfig({
   // Never inline an imported file as a data: URL (Vite 8 build.assetsInlineLimit, default 4096 bytes): no policy here
   // allows data:. Every file is emitted under /_app/ instead.
-  build: { assetsInlineLimit: 0 },
+  // `bun` is the runtime's own module (Bun's Valkey client, valkey/buckets.ts), left for Bun to provide.
+  build: { assetsInlineLimit: 0, rolldownOptions: { external: ["bun"] } },
   // tw-animate-css 1.4.0 exports only a "style" condition; externalised in the SSR build, Vite resolves it with Node's
   // conditions and fails, so the SSR build bundles it.
   ssr: { noExternal: ["tw-animate-css"] },

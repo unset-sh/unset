@@ -17,7 +17,7 @@ const SQUARE_CORNER = AVATAR_SIDE * (10 / 80);
 /**
  * Each glyph sits in a box two of its sizes wide and high, centred on its point, with its one line as high as the
  * box: the line's baseline then falls where the font's ascent and descent put it about the centre, which for the
- * mono family is close to web's `dy=".35em"` (tests/avatar.test.ts checks the drawing). The box is roomy so no
+ * mono family is close to web's `dy=".35em"` (src/avatar.test.ts checks the drawing). The box is roomy so no
  * glyph is cut at its edge.
  */
 function glyph(look: Look, ink: string, { x, y, ch, part, size, rotate }: AvatarGlyph): Node {

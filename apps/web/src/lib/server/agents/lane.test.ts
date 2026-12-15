@@ -11,33 +11,38 @@ function lane(limiter = allow, forward = async (request: Request) => new Respons
   return createAgentLane({ forward, limiter, clientIp: () => null, deadlineMs: 1_000 });
 }
 
+const REQ_ID = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
 const call = (path: string, init?: RequestInit) => new Request(`https://unset.test${path}`, init);
 
 describe("the agents' lane", () => {
   test("passes a token request and an MCP call on to backend", async () => {
-    const token = await lane()(call("/api/auth/oauth2/token", { method: "POST", body: "grant_type=x" }), undefined);
+    const token = await lane()(
+      call("/api/auth/oauth2/token", { method: "POST", body: "grant_type=x" }),
+      undefined,
+      REQ_ID,
+    );
     expect(await token.text()).toBe("passed POST");
-    const meta = await lane()(call("/.well-known/oauth-protected-resource/mcp"), undefined);
+    const meta = await lane()(call("/.well-known/oauth-protected-resource/mcp"), undefined, REQ_ID);
     expect(await meta.text()).toBe("passed GET");
   });
 
   test("refuses a method its path does not answer, naming the one it does", async () => {
-    const answer = await lane()(call("/mcp"), undefined);
+    const answer = await lane()(call("/mcp"), undefined, REQ_ID);
     expect(answer.status).toBe(405);
     expect(answer.headers.get("allow")).toBe("POST");
   });
 
   test("refuses any other path", async () => {
-    expect((await lane()(call("/api/auth/oauth2/consent", { method: "POST" }), undefined)).status).toBe(404);
+    expect((await lane()(call("/api/auth/oauth2/consent", { method: "POST" }), undefined, REQ_ID)).status).toBe(404);
   });
 
   test("refuses a body over the cap before backend", async () => {
     const big = call("/mcp", { method: "POST", headers: { "content-length": String(65 * 1024) }, body: "{}" });
-    expect((await lane()(big, undefined)).status).toBe(413);
+    expect((await lane()(big, undefined, REQ_ID)).status).toBe(413);
   });
 
   test("an address over its limit waits", async () => {
-    const answer = await lane(deny)(call("/mcp", { method: "POST", body: "{}" }), undefined);
+    const answer = await lane(deny)(call("/mcp", { method: "POST", body: "{}" }), undefined, REQ_ID);
     expect(answer.status).toBe(429);
     expect(answer.headers.get("retry-after")).toBe("7");
   });
@@ -46,6 +51,6 @@ describe("the agents' lane", () => {
     const down = lane(allow, async () => {
       throw new TypeError("fetch failed");
     });
-    expect((await down(call("/mcp", { method: "POST", body: "{}" }), undefined)).status).toBe(503);
+    expect((await down(call("/mcp", { method: "POST", body: "{}" }), undefined, REQ_ID)).status).toBe(503);
   });
 });

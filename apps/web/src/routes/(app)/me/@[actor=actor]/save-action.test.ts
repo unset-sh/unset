@@ -23,6 +23,7 @@ function event(): Parameters<typeof actions.save>[0] {
     request: new Request("http://web/me/@ada.example?/save", { method: "POST", body: new URLSearchParams() }),
     locals: {
       reqId: "synthetic",
+      steps: [],
       deadline: AbortSignal.timeout(5000),
       clientIp: null,
       member: {

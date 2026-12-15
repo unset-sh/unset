@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
 import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps } from "../../server/http/test-deps.ts";
+import { testDeps } from "../../server/http/test-deps/index.ts";
 
 const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };

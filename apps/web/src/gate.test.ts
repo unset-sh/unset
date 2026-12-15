@@ -61,26 +61,28 @@ function call(
   });
 }
 
+async function webEnv(): Promise<Record<string, string>> {
+  return {
+    PATH: process.env.PATH ?? "",
+    UNSET_ENV: "test",
+    UNSET_SERVICE: "web",
+    UNSET_COMMIT: "c".repeat(40),
+    LISTEN_PORT: String(await freePort()),
+    ORIGIN: ORIGIN,
+    HTTP_ALLOWED_HOSTS: HOST,
+    TRUSTED_PROXY_MODE: "header",
+    TRUSTED_PROXY_HEADER: "x-forwarded-for",
+    TRUSTED_PROXY_CIDRS: "127.0.0.1/32,::1/128",
+    // Nothing listens there: no gate test reaches backend.
+    BACKEND_URL: "http://127.0.0.1:9",
+  };
+}
+
 async function startWeb() {
-  const listen = await freePort();
+  const env = await webEnv();
+  const listen = Number(env.LISTEN_PORT);
   const log = { text: "" };
-  const child = spawn("bun", ["server.ts"], {
-    cwd: WEB,
-    env: {
-      PATH: process.env.PATH ?? "",
-      UNSET_ENV: "test",
-      UNSET_SERVICE: "web",
-      UNSET_COMMIT: "c".repeat(40),
-      LISTEN_PORT: String(listen),
-      ORIGIN: ORIGIN,
-      HTTP_ALLOWED_HOSTS: HOST,
-      TRUSTED_PROXY_MODE: "header",
-      TRUSTED_PROXY_HEADER: "x-forwarded-for",
-      TRUSTED_PROXY_CIDRS: "127.0.0.1/32,::1/128",
-      // Nothing listens there: no gate test reaches backend.
-      BACKEND_URL: "http://127.0.0.1:9",
-    },
-  });
+  const child = spawn("bun", ["server.ts"], { cwd: WEB, env });
   child.stdout?.on("data", (chunk: Buffer) => {
     log.text += chunk.toString("utf8");
   });
@@ -651,6 +653,60 @@ describe("policies and logs", () => {
       expect(shared.log.text).not.toContain(leak);
     }
   });
+
+  test("the_edge_request_id_reaches_the_log_line_of_a_page_and_of_a_refusal", async () => {
+    const page = "1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d";
+    const refused = "2c3d4e5f-6071-4b8c-9dae-1f2a3b4c5d6e";
+    await call("/signed-out", { headers: { "x-request-id": page } });
+    await call("/", { host: "evil.example", headers: { "x-request-id": refused } });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const lines = shared.log.text
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((record) => record.event === "http.request");
+    expect(lines.find((record) => record.reqId === page)).toMatchObject({ route: "/(app)/signed-out", status: 200 });
+    expect(lines.find((record) => record.reqId === refused)).toMatchObject({ route: "/unrouted", status: 421 });
+  });
+
+  test("a_cross_origin_form_post_svelte_kit_refuses_before_the_hook_is_logged", async () => {
+    const id = "3d4e5f60-7182-4c9d-8ebf-2a3b4c5d6e7f";
+    const refused = await call("/login", {
+      method: "POST",
+      headers: {
+        origin: "https://evil.example",
+        "content-type": "application/x-www-form-urlencoded",
+        "content-length": "0",
+        "x-request-id": id,
+      },
+    });
+    expect(refused.status).toBe(403);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const line = shared.log.text
+      .trim()
+      .split("\n")
+      .map((text) => JSON.parse(text) as Record<string, unknown>)
+      .find((record) => record.event === "http.request" && record.reqId === id);
+    expect(line).toMatchObject({ route: "/unrouted", method: "POST", status: 403 });
+  });
+
+  test("without_origin_the_process_exits_78_before_it_listens", async () => {
+    const { ORIGIN: _, ...env } = await webEnv();
+    const child = spawn("bun", ["server.ts"], { cwd: WEB, env });
+    let output = "";
+    child.stdout?.on("data", (chunk: Buffer) => (output += chunk.toString("utf8")));
+    child.stderr?.on("data", (chunk: Buffer) => (output += chunk.toString("utf8")));
+    try {
+      const code = await new Promise<number | null>((done) => {
+        child.once("exit", done);
+        setTimeout(() => done(null), 20_000);
+      });
+      expect(code).toBe(78);
+      expect(output).toContain('"key":"ORIGIN","reason":"missing"');
+    } finally {
+      if (child.exitCode === null) child.kill("SIGKILL");
+    }
+  }, 30_000);
 
   test("the_process_drains_and_exits_0", async () => {
     const own = await startWeb();

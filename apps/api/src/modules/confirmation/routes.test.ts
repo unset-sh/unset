@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps } from "../../server/http/test-deps.ts";
+import { testDeps } from "../../server/http/test-deps/index.ts";
 import type { ConfirmationsPort } from "./contracts.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;

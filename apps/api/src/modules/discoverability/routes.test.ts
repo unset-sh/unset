@@ -12,7 +12,7 @@ import {
   isAllOff,
 } from "../../domains/profile/discoverability.ts";
 import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps } from "../../server/http/test-deps.ts";
+import { testDeps } from "../../server/http/test-deps/index.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const OTHER = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;

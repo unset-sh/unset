@@ -14,7 +14,7 @@ single rendering path from caller-supplied data. It is not a running service.
 
 - The API owns data, visibility, caching and removal; web owns URLs/routes/link-card metadata; brand owns colours, fonts and marks. A server or queue belongs to its consumer.
 - Rendering is deterministic: no network, environment variable, clock, randomness or file outside this package and `@unset-sh/brand`. Return a reason rather than throw.
-- Preserve `tests/boundaries.test.ts`: only `src/render.ts` imports the renderer, `src/brand.ts` reads brand, and `src/fonts.ts` reads a font package. Source contains no hardcoded colours.
+- Preserve `src/boundaries.test.ts`: only `src/render.ts` imports the renderer, `src/brand.ts` reads brand, and `src/fonts.ts` reads a font package. Source contains no hardcoded colours.
 - Every untrusted field has a hard limit in `src/contract/limits.ts` and is read only in `src/contract/parse.ts`.
 - Each template has one owner; keep one template per pull request. Changes to `gallery/expected/` are drawing changes requiring visual review.
 - Preserve project, Fontsource and brand font/mark licences. The old `unset-sh/rendering` repository still publishes the package until an owner-approved release move.

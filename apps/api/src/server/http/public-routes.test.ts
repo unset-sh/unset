@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { routeAuthz } from "./route-guards.ts";
 import { internalApi } from "./internal-api.ts";
-import { testDeps } from "./test-deps.ts";
+import { testDeps } from "./test-deps/index.ts";
 
 const PUBLIC_ROUTES = [
   "GET /.well-known/oauth-authorization-server/api/auth",

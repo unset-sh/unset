@@ -6,7 +6,7 @@ import type { ChatAccount, ChatAccountStore, Localpart } from "../../domains/cha
 import type { MediaDeletion } from "../../domains/chat/media.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps } from "../../server/http/test-deps.ts";
+import { testDeps } from "../../server/http/test-deps/index.ts";
 import { createChat } from "./service.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;

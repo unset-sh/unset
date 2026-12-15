@@ -3,6 +3,7 @@
 // Bun `ResolveMessage` and no stack. A package SvelteKit leaves external is one in `dependencies`; adapter-node
 // bundles `devDependencies` (@sveltejs/adapter-node 6.0.2 README, "Deploying"). With node_modules beside it (the
 // repository, or a Bun that installs on demand) such an import resolves, so only the text of the build shows it.
+// The runtime's own modules (`node:*`, and `bun`, which Bun provides itself) need no node_modules.
 // `bun run check` builds before it tests; with no build this file fails, it never skips.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -26,7 +27,7 @@ describe("the built server", () => {
     for (const path of sources(SERVER)) {
       for (const line of readFileSync(path, "utf8").split("\n")) {
         const specifier = STATIC_IMPORT.exec(line)?.[1];
-        if (specifier !== undefined && !/^(?:\.|\/|#|node:)/.test(specifier)) bare.add(specifier);
+        if (specifier !== undefined && !/^(?:\.|\/|#|node:|bun$)/.test(specifier)) bare.add(specifier);
       }
     }
     expect([...bare]).toEqual([]);

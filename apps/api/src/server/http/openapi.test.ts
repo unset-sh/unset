@@ -3,7 +3,7 @@ import { createLogger } from "../../shared/log/index.ts";
 import { routeAuthz } from "./route-guards.ts";
 import { internalApi } from "./internal-api.ts";
 import { createServer } from "./serve.ts";
-import { testDeps } from "./test-deps.ts";
+import { testDeps } from "./test-deps/index.ts";
 
 type Schema = {
   const?: unknown;

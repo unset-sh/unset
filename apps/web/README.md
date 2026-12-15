@@ -29,8 +29,8 @@ only from `src/lib/server/backend/`.
 
 SvelteKit 3.2.0 on Svelte 5.57.3 and Vite 8. Configuration lives in `vite.config.ts`, passed to `sveltekit()`.
 Shared modules are imported as `#lib`. Tailwind 4 and brand's stylesheets come from `@unset-sh/ui/theme.css`, imported first in `src/app.css`.
-The production entry is `server.ts`: adapter-node's handler, with this process owning listen, headers and the
-request log. Settings and the request path are in [docs/site/running.md](docs/site/running.md).
+The production entry is `server.ts`: adapter-node's custom server around the build's handler, owning only what no hook
+can do (settings check, the headers every file carries, the host check, agents' calls, listen and drain). Settings and the request path are in [docs/site/running.md](docs/site/running.md).
 
 Source layout and rules:
 

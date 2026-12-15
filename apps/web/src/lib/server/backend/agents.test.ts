@@ -13,10 +13,11 @@ function recording(answer: () => Response) {
   return { sent, client: createBackendClient({ url: "http://backend", fetcher }) };
 }
 
+const REQ_ID = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
 const deadline = () => AbortSignal.timeout(1_000);
 
 describe("an agent's protocol call", () => {
-  test("keeps its protocol headers and drops the cookie, both ways", async () => {
+  test("keeps its protocol headers and drops the cookie, both ways, and carries the request's id", async () => {
     const { sent, client } = recording(
       () =>
         new Response("{}", {
@@ -25,10 +26,16 @@ describe("an agent's protocol call", () => {
     );
     const request = new Request("https://unset.test/mcp?x=1", {
       method: "POST",
-      headers: { authorization: "Bearer t", cookie: "__Host-sid=secret", "mcp-protocol-version": "2025-06-18" },
+      headers: {
+        authorization: "Bearer t",
+        cookie: "__Host-sid=secret",
+        "mcp-protocol-version": "2025-06-18",
+        "x-request-id": "00000000-0000-4000-8000-000000000000",
+      },
       body: "{}",
     });
-    const answer = await createAgentForwarder(client)(request, deadline());
+    const answer = await createAgentForwarder(client)(request, deadline(), REQ_ID);
+    expect(sent[0]?.headers.get("x-request-id")).toBe(REQ_ID);
     expect(sent[0]?.url).toBe("http://backend/mcp?x=1");
     expect(sent[0]?.headers.get("cookie")).toBeNull();
     expect(sent[0]?.headers.get("authorization")).toBe("Bearer t");

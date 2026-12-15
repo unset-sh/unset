@@ -680,7 +680,7 @@
         "packages/rendering/src/contract/text.test.ts",
         "packages/rendering/src/contract/picture.ts",
         "packages/rendering/src/contract/picture.test.ts",
-        "packages/rendering/tests/boundaries.test.ts"
+        "packages/rendering/src/boundaries.test.ts"
       ]
     },
     {
@@ -699,10 +699,10 @@
         "packages/rendering/src/templates/profile.ts",
         "packages/rendering/src/templates/post.ts",
         "packages/rendering/src/templates/article.ts",
-        "packages/rendering/tests/render.test.ts",
-        "packages/rendering/tests/coverage.test.ts",
-        "packages/rendering/tests/fonts.test.ts",
-        "packages/rendering/tests/package.test.ts"
+        "packages/rendering/src/render.test.ts",
+        "packages/rendering/src/coverage.test.ts",
+        "packages/rendering/src/fonts.test.ts",
+        "packages/rendering/src/package.test.ts"
       ]
     },
     {

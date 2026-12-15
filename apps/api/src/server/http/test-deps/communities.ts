@@ -1,0 +1,26 @@
+// Fakes for communities, membership and their join forms.
+import type { InternalApiDeps } from "../internal-api.ts";
+import { unused } from "./unused.ts";
+
+export const communityDefaults = {
+  communities: unused("communities"),
+  listedCommunities: unused("listedCommunities"),
+  membership: {
+    communitiesOf: unused("membership.communitiesOf"),
+    standing: unused("membership.standing"),
+    join: unused("membership.join"),
+    leave: unused("membership.leave"),
+    members: unused("membership.members"),
+    joined: unused("membership.joined"),
+    answer: unused("membership.answer"),
+    setJoinPolicy: unused("membership.setJoinPolicy"),
+    setAvatar: unused("membership.setAvatar"),
+  },
+  tabs: unused("tabs"),
+  tabStore: unused("tabStore"),
+  joinForms: {
+    read: unused("joinForms.read"),
+    write: unused("joinForms.write"),
+  },
+  members: { has: unused("members.has"), known: () => Promise.resolve(true) },
+} satisfies Partial<InternalApiDeps>;

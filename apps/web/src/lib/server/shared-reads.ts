@@ -1,15 +1,16 @@
 // One backend answer per read and token within a page request: the layout and the page, or two helpers of one page,
 // that read the same thing share the first call's promise. Only a GET or HEAD request keeps reads (hooks.server.ts),
 // so a form action's own reads, and the load after it, always ask backend again.
-import { publishedNote, type RequestNote } from "./note.ts";
+import { requestLocals } from "./request.ts";
 
-const requestNote = (): RequestNote | undefined => publishedNote()?.requests.getStore();
+/** Where a request's shared reads are kept: its locals, which hold them only for a GET or HEAD. */
+export type ReadsHolder = { reads?: Map<string, unknown> };
 
 /** `target` with each call to a method in `names` shared, per request, by its first argument (the member's token). */
 export function sharedReads<T extends object>(
   target: T,
   names: readonly (keyof T & string)[],
-  note: () => RequestNote | undefined = requestNote,
+  note: () => ReadsHolder | undefined = requestLocals,
 ): T {
   const shared = new Set<string>(names);
   return new Proxy(target, {

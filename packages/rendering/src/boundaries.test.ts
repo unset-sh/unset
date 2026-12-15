@@ -11,7 +11,7 @@ const files = (folder: string) =>
     .map((entry) => `${entry.parentPath.slice(root.pathname.length)}/${entry.name}`);
 const read = (path: string) => readFileSync(new URL(path, root), "utf8");
 
-const source = files("src").filter((path) => !path.endsWith(".test.ts"));
+const source = files("src").filter((path) => !path.endsWith(".test.ts") && path !== "src/test-pictures.ts");
 const imports = (path: string) => [...read(path).matchAll(/from "([^"]+)"/g)].map((match) => match[1] ?? "");
 const importers = (wanted: (specifier: string) => boolean) =>
   source.filter((path) => imports(path).some(wanted)).sort();
@@ -66,6 +66,5 @@ test("the source has no clock, no random value, no environment and no network ca
 
 test("no file hides a direction override or an invisible character", () => {
   const hidden = /[\u{202A}-\u{202E}\u{2066}-\u{2069}\u{200B}-\u{200F}\u{FEFF}]/u;
-  for (const path of [...files("src"), ...files("tests"), ...files("gallery")])
-    assert.doesNotMatch(read(path), hidden, path);
+  for (const path of [...files("src"), ...files("gallery")]) assert.doesNotMatch(read(path), hidden, path);
 });

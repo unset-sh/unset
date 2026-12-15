@@ -27,7 +27,7 @@ let started: Promise<Renderer> | undefined;
 /**
  * One renderer for the process, holding the fonts of src/fonts.ts and nothing else. It keeps no decoded image
  * between renders: with the cache on, a picture drawn small after it was drawn large reuses the earlier bitmap, so
- * the same input would not always give the same bytes. Exported for tests/coverage.test.ts.
+ * the same input would not always give the same bytes. Exported for src/coverage.test.ts.
  */
 export function renderer(fonts: Typefaces): Promise<Renderer> {
   started ??= start(fonts);
@@ -37,7 +37,7 @@ export function renderer(fonts: Typefaces): Promise<Renderer> {
 /**
  * Every font is loaded without its combining marks (U+0300 to U+036F), as a `unicode-range` that leaves them
  * out. Otherwise Takumi builds a letter it lacks from parts ("z" and a loose acute for "ź") without reporting it
- * missing; without the marks a letter is drawn whole from one font or reported. tests/coverage.test.ts covers it.
+ * missing; without the marks a letter is drawn whole from one font or reported. src/coverage.test.ts covers it.
  */
 const WITHOUT_COMBINING_MARKS: Ranges = [
   [0x0, 0x2ff],
@@ -99,7 +99,7 @@ function textStyle(style: TextStyle, chains: Typefaces["chains"]) {
     letterSpacing: Math.round(style.size * (style.tracking ?? 0) * 100) / 100,
     color: style.colour,
     textAlign: style.centred ? "center" : undefined,
-    // CSS transforms turn about the box's centre (transform-origin's initial value); tests/avatar.test.ts covers it.
+    // CSS transforms turn about the box's centre (transform-origin's initial value); src/avatar.test.ts covers it.
     transform: style.rotate === undefined ? undefined : `rotate(${style.rotate}deg)`,
     textTransform: style.uppercase ? "uppercase" : undefined,
     lineClamp: style.maxLines,
@@ -182,7 +182,7 @@ async function translate(node: Node, session: Session): Promise<TakumiNode> {
 export type PictureProblem = "picture-unreadable" | "input-too-large";
 
 /**
- * Looks at a picture before it is drawn, in two steps. Both rest on Takumi behaviour that tests/render.test.ts covers.
+ * Looks at a picture before it is drawn, in two steps. Both rest on Takumi behaviour that src/render.test.ts covers.
  *
  * 1. Measured as bytes inside the node, only the file's header is read: an unreadable file measures 0 x 0, and
  *    an oversized one is refused here without being decoded.
