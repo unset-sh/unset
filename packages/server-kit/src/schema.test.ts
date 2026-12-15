@@ -7,6 +7,8 @@ import {
   defineConfig,
   defineEntrypointConfig,
   int,
+  isDev,
+  isDevOrTest,
   list,
   loadConfig,
   oneOf,
@@ -192,5 +194,17 @@ describe("declarations", () => {
       ["C_SECRET", "C_SECRET_FILE", true, undefined],
       ["D_SECRET", "D_SECRET_FILE", false, undefined],
     ]);
+  });
+});
+
+describe("environment checks", () => {
+  test.each([
+    ["dev", true, true],
+    ["test", false, true],
+    ["prod", false, false],
+    [undefined, false, false],
+  ])("UNSET_ENV %p is dev: %p, dev or test: %p", (env, dev, devOrTest) => {
+    expect(isDev({ UNSET_ENV: env })).toBe(dev);
+    expect(isDevOrTest({ UNSET_ENV: env })).toBe(devOrTest);
   });
 });
