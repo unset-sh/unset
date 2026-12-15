@@ -123,7 +123,9 @@ describe("plugin worker routes", () => {
     const { worker } = port();
     expect(await post(worker, "run", { id: "4242-0" }, TOKEN, log)).toEqual({ status: 404, body: "event_unknown" });
     expect(await post(worker, "run", { id: WAITING }, TOKEN, log)).toEqual({ status: 409, body: "event_not_pending" });
-    const events = lines.map((l) => JSON.parse(l)).filter((l) => String(l.event).startsWith("plugin."));
+    const events = lines
+      .map((l) => JSON.parse(l) as { level: string; event: string })
+      .filter((l) => String(l.event).startsWith("plugin."));
     expect(events.map((l) => [l.level, l.event])).toEqual([["warn", "plugin.event_gone"]]);
     expect(lines.join("")).not.toContain("4242-0");
   });
