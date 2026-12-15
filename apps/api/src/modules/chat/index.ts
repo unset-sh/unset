@@ -90,7 +90,7 @@ const safetyRefusals = {
   503: DoorSafetyRefused[503],
 };
 
-export function chatRoutes({ sessions, chat, authorizer, graph, report, trust }: ChatDeps) {
+export function plugin({ sessions, chat, authorizer, graph, report, trust }: ChatDeps) {
   /** Whether `member` follows `viewer` or is their friend; throws when neither side could be read. */
   const followsBack = async (member: Did, viewer: Did): Promise<boolean> => {
     const sides = await Promise.all([graph.side(member, viewer, "follow"), graph.side(member, viewer, "friend")]);

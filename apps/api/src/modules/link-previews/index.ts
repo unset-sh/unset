@@ -53,7 +53,7 @@ function answerOf(preview: LinkPreview) {
   };
 }
 
-export function linkPreviewRoutes({ sessions, authorizer, linkPreview }: LinkPreviewDeps) {
+export function plugin({ sessions, authorizer, linkPreview }: LinkPreviewDeps) {
   return new Elysia({ name: "link-previews" }).use(authz({ sessions, authorizer })).post(
     "/me/link-previews",
     {

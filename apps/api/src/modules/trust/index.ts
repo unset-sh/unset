@@ -15,7 +15,7 @@ export type TrustDeps = {
   readonly trustStatus: TrustStatusPort;
 };
 
-export function trustRoutes({ sessions, authorizer, trustStatus }: TrustDeps) {
+export function plugin({ sessions, authorizer, trustStatus }: TrustDeps) {
   return new Elysia({ name: "trust" }).use(authz({ sessions, authorizer })).get(
     "/me/trust",
     {

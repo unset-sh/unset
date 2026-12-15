@@ -69,7 +69,7 @@ function limitRefusal<S extends (code: never, body: never) => unknown>(status: S
     : send(503, problem(503, "trust_unavailable"));
 }
 
-export function graphRoutes({ sessions, graph, publicProfiles, authorizer, trust }: GraphDeps) {
+export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: GraphDeps) {
   /** The handle and display name of each account, from its public profile; none when it cannot be read. */
   const named = async <T extends { readonly did: Did }>(entries: readonly T[]) =>
     Promise.all(

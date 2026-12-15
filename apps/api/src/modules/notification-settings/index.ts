@@ -22,7 +22,7 @@ export type NotificationSettingsDeps = {
   readonly authorizer: Authorizer;
 };
 
-export function notificationSettingsRoutes({ sessions, notificationSettings, authorizer }: NotificationSettingsDeps) {
+export function plugin({ sessions, notificationSettings, authorizer }: NotificationSettingsDeps) {
   const responses = {
     200: SettingsBody,
     401: SettingsRefused[401],

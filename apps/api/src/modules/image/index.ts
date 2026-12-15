@@ -59,7 +59,7 @@ function uploadContext(headers: Headers): UploadContext {
   };
 }
 
-export function imageRoutes({
+export function plugin({
   sessions,
   images,
   libraryImages,

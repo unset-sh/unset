@@ -12,7 +12,7 @@ export type SpaceSyncDeps = AuthzDeps & {
   readonly settingsChanged: (did: Did) => Promise<void>;
 };
 
-export function spaceSyncRoutes({ spaceNotify, graphChanged, settingsChanged, sessions, authorizer }: SpaceSyncDeps) {
+export function plugin({ spaceNotify, graphChanged, settingsChanged, sessions, authorizer }: SpaceSyncDeps) {
   return new Elysia({ name: "space-sync" })
     .use(authz({ sessions, authorizer }))
     .post(

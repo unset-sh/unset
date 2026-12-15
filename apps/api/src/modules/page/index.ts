@@ -70,7 +70,7 @@ export type PageDeps = {
   readonly textScreens?: (where: Where) => TextScreen;
 };
 
-export function pageRoutes({
+export function plugin({
   sessions,
   pages,
   cards,

@@ -15,7 +15,7 @@ import type { SessionsPort } from "../session/contracts.ts";
 import type { BookmarksPort } from "./contracts.ts";
 import { BookmarksRefused, KeyParams, ListBody, ListQuery, SavedBody, SubjectBody } from "./model.ts";
 
-export type BookmarkClients = {
+export type BookmarkDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
   readonly bookmarks: BookmarksPort;
   readonly publicProfiles: PublicProfilesPort;
@@ -48,7 +48,7 @@ function refusal<S extends (code: never, body: never) => unknown>(status: S, fai
 
 type Owner = { kind: "member" | "community"; handle: string; displayName?: string; avatar?: string };
 
-export function plugin({ sessions, bookmarks, publicProfiles, communities, authorizer, plugins }: BookmarkClients) {
+export function plugin({ sessions, bookmarks, publicProfiles, communities, authorizer, plugins }: BookmarkDeps) {
   /** Who `did` is: a member's public profile, else a community on unset's group host; null when neither reads. */
   async function ownerOf(did: Did): Promise<Owner | null> {
     const read = await publicProfiles.read(did);

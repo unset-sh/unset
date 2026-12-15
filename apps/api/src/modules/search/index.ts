@@ -32,7 +32,7 @@ export type SearchDeps = AuthzDeps & {
   readonly graph: Pick<GraphPort, "hidden" | "safety">;
 };
 
-export function searchRoutes({
+export function plugin({
   sessions,
   searchWeb,
   searchCapabilities,

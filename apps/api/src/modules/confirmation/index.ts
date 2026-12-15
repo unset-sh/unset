@@ -43,7 +43,7 @@ const CODES =
   "`code_refused`: wrong. `code_expired`: none was sent, it ran out, or it had five wrong tries. `locked`: " +
   "ten wrong codes in a row, of any method; codes are refused for fifteen minutes.";
 
-export function confirmationRoutes({ sessions, confirmations, profiles, authorizer }: ConfirmationDeps) {
+export function plugin({ sessions, confirmations, profiles, authorizer }: ConfirmationDeps) {
   return new Elysia({ name: "confirmation" })
     .use(authz({ sessions, authorizer }))
     .get(

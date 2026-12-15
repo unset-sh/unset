@@ -36,7 +36,7 @@ export type PluginDeps = {
 
 const manage = { resource: "account", action: "manage_security" } as const;
 
-export function pluginRoutes({ sessions, authorizer, passkeys, plugins }: PluginDeps) {
+export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) {
   return new Elysia({ name: "plugins" })
     .use(authz({ sessions, authorizer }))
     .get(

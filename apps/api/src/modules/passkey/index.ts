@@ -35,7 +35,7 @@ export type PasskeyDeps = {
 
 const body = (p: PasskeySummary) => ({ ...p, createdAt: p.createdAt.toISOString() });
 
-export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: PasskeyDeps) {
+export function plugin({ sessions, passkeys, profiles, authorizer }: PasskeyDeps) {
   /** The caller's session, once the authorizer lets them manage their account's security; else why not. */
 
   return new Elysia({ name: "passkey" })

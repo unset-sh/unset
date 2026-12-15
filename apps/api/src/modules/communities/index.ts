@@ -121,7 +121,7 @@ function standingBody(did: Did, { requests, tabs, ...standing }: Standing) {
   };
 }
 
-export function communityRoutes({
+export function plugin({
   sessions,
   authorizer,
   found,

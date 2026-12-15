@@ -24,7 +24,7 @@ const BEARER = /^Bearer ([A-Za-z0-9_-]{43})$/;
 const unavailable: OperationResult = { ok: false, error: "unavailable" };
 const denied: OperationResult = { ok: false, error: "denied" };
 
-export function pluginCallRoutes(plugins: Pick<Plugins, "call">) {
+export function plugin(plugins: Pick<Plugins, "call">) {
   let inFlight = 0;
   return new Elysia({ name: "plugin-calls" }).post(
     "/plugin-calls",

@@ -59,7 +59,7 @@ const body = (s: SessionSummary) => ({
   lastActiveAt: s.lastActiveAt.toISOString(),
 });
 
-export function sessionRoutes({
+export function plugin({
   sessions,
   passkeys,
   authorizer,

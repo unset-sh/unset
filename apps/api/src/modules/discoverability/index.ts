@@ -23,7 +23,7 @@ const shown = (value: Discoverability) => ({
   ...(value.description === "" ? {} : { description: value.description }),
 });
 
-export function discoverabilityRoutes({ sessions, discoverability, authorizer }: DiscoverabilityDeps) {
+export function plugin({ sessions, discoverability, authorizer }: DiscoverabilityDeps) {
   return new Elysia({ name: "discoverability" })
     .use(authz({ sessions, authorizer }))
     .get(
