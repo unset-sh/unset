@@ -8,6 +8,9 @@ process.once("message", (message: unknown) => {
   const { webp } = message as HashJob;
   void hashWebp(webp instanceof Uint8Array ? webp : new Uint8Array()).then(
     (found): void => void process.send?.(found === undefined ? { ok: false } : { ok: true, ...found }),
-    (): void => void process.send?.({ ok: false }),
+    (): void => {
+      process.stderr.write("hash job failed\n");
+      process.send?.({ ok: false });
+    },
   );
 });

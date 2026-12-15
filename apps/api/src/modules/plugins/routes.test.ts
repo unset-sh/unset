@@ -142,7 +142,7 @@ describe("/me/plugins", () => {
     expect((await down.call("PUT", "/me/plugins/hello", { operations: ["sh.unset.plugin.profile.read"] })).status).toBe(
       503,
     );
-    expect(down.records.get("hello")).toEqual({ enabled: true, operations: ["sh.unset.plugin.profile.read"] });
+    expect(down.records.has("hello")).toBe(false);
     expect((await app({ signedIn: false }).call("GET", "/me/plugins")).status).toBe(401);
     expect((await app({ routeDecision: "deny" }).call("PUT", "/me/plugins/hello", { operations: [] })).status).toBe(
       403,

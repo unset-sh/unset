@@ -8,7 +8,7 @@ export function createPublisher({ ports, own, now }: Context) {
   /**
    * Brings the public copies in the member's repo in line with their private space and their publicFollows and
    * publicFriends preferences: each accepted follow or friendship as the same lexicon's record, keyed by the other
-   * account's DID (lexicons/sh/unset/graph/follow.json). The private space stays the record; a copy is redone from it.
+   * account's DID (packages/lexicons/lexicons/sh/unset/graph/follow.json). The private space stays the record; a copy is redone from it.
    * A list turned off is cleared only when `cleared` (its preference just changed, or a reconcile retries a clear that
    * failed), so other steps cost no reads.
    */

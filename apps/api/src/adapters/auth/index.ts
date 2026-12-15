@@ -19,7 +19,7 @@ import type { Auth } from "./better-auth.ts";
 export { createAuth, TELEMETRY_VARIABLES, telemetryVariablesSet } from "./better-auth.ts";
 export { createAuthDatabase } from "./database.ts";
 export { createAccounts } from "./accounts.ts";
-export { createAgents } from "./agents.ts";
+export { createAgents, disconnectAllAgents } from "./agents.ts";
 export { createCodeAttempts } from "./code-attempts.ts";
 export { createConfirmations, type MethodChanges } from "./confirmations.ts";
 export { createDeletionRequests } from "./deletion-requests.ts";
@@ -28,6 +28,8 @@ export { createSessionSweep } from "./session-sweep.ts";
 export { createErasureRetry, createSignUpSweep, createUserErasure } from "./user-erasure.ts";
 
 export type SignOutOutcome = "ok" | "no_session" | "failed";
+
+export type OthersEnded = { readonly ended: readonly string[] };
 
 /** This browser, for the notification inbox. The user id and session id stay inside the API. */
 export type SessionViewer = {
@@ -69,6 +71,7 @@ export type Sessions = {
     headers: Headers,
   ): Promise<{ ok: true; sessions: SessionSummary[] } | { ok: false; reason: "no_session" | "sign_in_again" }>;
   end(headers: Headers, id: string): Promise<"ok" | "no_session" | "sign_in_again" | "current" | "not_found">;
+  endOthers(headers: Headers): Promise<OthersEnded | "no_session">;
 };
 
 const unauthorized = (error: unknown): boolean => error instanceof APIError && error.status === "UNAUTHORIZED";
@@ -103,6 +106,7 @@ function emailMemberOf(found: NonNullable<Awaited<ReturnType<Auth["api"]["getSes
 export type SessionsOptions = {
   /** Asks the member's PDS whether their email is confirmed (adapters/atproto/pds/email-check.ts). */
   readonly askEmail: (did: Did) => Promise<EmailAnswer>;
+  readonly disconnectAgents: (userId: string) => Promise<void>;
   /** Runs `work` holding the DID's erasure lock (erased-members.ts), so agreeing never races the retry's erasure. */
   readonly serializeErasure: <T>(did: Did, work: () => Promise<T>) => Promise<T>;
   readonly log: Logger;
@@ -250,6 +254,23 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
         if (unauthorized(error)) return "no_session";
         throw error;
       }
+    },
+
+    async endOthers(headers) {
+      const me = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
+      if (me === null) return "no_session";
+      const context = await auth.$context;
+      const ended = (await context.internalAdapter.listSessions(me.user.id))
+        .filter((row) => row.id !== me.session.id && new Date(row.expiresAt).getTime() > Date.now())
+        .map((row) => row.id);
+      await options.disconnectAgents(me.user.id);
+      try {
+        await auth.api.revokeOtherSessions({ headers });
+      } catch (error) {
+        if (unauthorized(error)) return "no_session";
+        throw error;
+      }
+      return { ended };
     },
   };
 }

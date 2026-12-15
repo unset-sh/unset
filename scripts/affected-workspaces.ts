@@ -33,9 +33,6 @@ const ALWAYS_JOBS = ["changes", "root", "scan"] as const;
 const WORKSPACES_JOB = "workspaces";
 /** Paths that workspaces read by file path, which no package.json records: a change there also rechecks these. */
 const PATH_READERS: Record<string, string[]> = {
-  // The schemas sit at the root, and packages/lex generates their code.
-  lexicons: ["lex"],
-  "lexicons.json": ["lex"],
   // The door's, the indexer's and chat's store tests apply the migrations in packages/db from their SQL files.
   "packages/db/migrations": ["chat", "chat-door", "indexer"],
   // The API's runner integration test starts the runner.

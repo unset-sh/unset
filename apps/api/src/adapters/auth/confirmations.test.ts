@@ -2,6 +2,7 @@
 // and calls as stubs. What matters: any proven method steps the session up, an unproven one does not, wrong codes
 // lock after ten, and a code sent to prove an address cannot confirm.
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { APIError } from "better-auth/api";
 import type { Mail } from "../mail/index.ts";
 import { type Auth, confirmedBy, FIRST_PASSKEY_SIGN_IN_S, STEP_UP_S, stepUpKey } from "./better-auth.ts";
@@ -30,7 +31,14 @@ function oneAtATime(): MethodChanges {
 }
 
 function world(
-  options: { mail?: "failed"; email?: string; app?: "proven" | "started"; signedInS?: number; passkeys?: number } = {},
+  options: {
+    mail?: "failed";
+    email?: string;
+    app?: "proven" | "started";
+    signedInS?: number;
+    passkeys?: number;
+    secret?: string;
+  } = {},
 ) {
   const kept = new Map<string, { value: string; expiresAt: Date }>();
   const user: Record<string, unknown> = { id: "u1" };
@@ -48,6 +56,7 @@ function world(
       viewBackupCodes: () => ({ backupCodes: ["aaaaa-bbbbb"] }),
     },
     $context: Promise.resolve({
+      secret: options.secret ?? "a-test-secret-of-thirty-two-chars!",
       adapter: {
         findOne: () => (options.app ? { id: "t1", verified: options.app === "proven" } : null),
         count: () => options.passkeys ?? 0,
@@ -206,6 +215,19 @@ describe("confirming by email", () => {
     expect(await down.confirmations.sendCode(h)).toBe("mail_failed");
     for (let i = 0; i < 6; i++) expect(await down.confirmations.sendCode(h)).toBe("too_soon");
     expect([...down.spent.values()]).toEqual([0]);
+  });
+
+  test("a stored code is keyed by the server's secret, never a bare hash of the code", async () => {
+    const stored = async (secret: string) => {
+      const { confirmations, kept, lastCode } = world({ email: "me@example.com", secret });
+      expect(await confirmations.sendCode(h)).toBe("sent");
+      const code = lastCode();
+      const { hash } = JSON.parse(kept.get("email-code:s1")?.value ?? "{}") as { hash: string };
+      return { code, hash };
+    };
+    const { code, hash } = await stored("a-test-secret-of-thirty-two-chars!");
+    expect(hash).not.toBe(createHash("sha256").update(code).digest("hex"));
+    expect(hash).not.toContain(code);
   });
 
   test("no proven address: nothing is sent", async () => {

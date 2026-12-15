@@ -6,7 +6,12 @@
   // are verified by hash or by their generators, and the shadcn-svelte files are pinned by hash in packages/ui's
   // ui/source.json, so none of them is application source.
   "ignoreWorkspaces": ["packages/brand"],
-  "ignore": [".agents/**", "**/boundary-fixtures/**", "packages/lex/src/generated/**", "packages/lex/types/**"],
+  "ignore": [
+    ".agents/**",
+    "**/boundary-fixtures/**",
+    "packages/lexicons/src/generated/**",
+    "packages/lexicons/types/**",
+  ],
   // Tests run by `bun test` are entries; Knip's Bun plugin does not find them without a `bun test` script.
   // An export used only inside its own file is still read; the check is for exports nothing uses.
   "ignoreExportsUsedInFile": true,
@@ -116,10 +121,10 @@
       // svelte-check --tsgo loads the TypeScript 7 checker from this package by name.
       "ignoreDependencies": ["@typescript/native"],
     },
-    "packages/lex": {
+    "packages/lexicons": {
       "entry": ["src/**/*.test.ts"],
       // The `lex` binary: `lex install` fetches the published com.atproto documents that lexicons.json pins
-      // (packages/lex/README.md). The generator itself is @atproto/lex-builder.
+      // (packages/lexicons/README.md). The generator itself is @atproto/lex-builder.
       "ignoreDependencies": ["@atproto/lex"],
     },
     "packages/picture-metadata": { "entry": ["src/**/*.test.ts"] },

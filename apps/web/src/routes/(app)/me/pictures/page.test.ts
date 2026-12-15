@@ -1,10 +1,13 @@
 import { render } from "svelte/server";
-import { expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { messageOf } from "#lib/errors/index.ts";
 import Page from "./+page.svelte";
 
 const state = vi.hoisted(() => ({ url: new URL("https://unset.test/me/pictures?shown=48") }));
 vi.mock("$app/state", () => ({ page: state }));
+beforeEach(() => {
+  state.url = new URL("https://unset.test/me/pictures?shown=48");
+});
 
 type Props = Parameters<typeof Page>[1];
 const data = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", pictures: null, avatar: null };

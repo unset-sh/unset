@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, beforeEach, expect, test } from "bun:test";
 import { Secret } from "@unset-sh/server-kit";
 import { parseDid, type Did } from "../../domains/identity/index.ts";
 import { guardedFetch } from "../egress/library-fetch.ts";
@@ -26,6 +26,11 @@ const server = Bun.serve({
   },
 });
 afterAll(() => server.stop(true));
+beforeEach(() => {
+  stored.clear();
+  seen.length = 0;
+  down = false;
+});
 
 const data = createPluginData({
   endpoint: `http://127.0.0.1:${server.port}`,
@@ -54,7 +59,6 @@ test("a refusal, or an object that is not values, throws", async () => {
   await expect(data.read(ALICE, "notes")).rejects.toThrow();
   await expect(data.write(ALICE, "notes", { a: {} })).rejects.toThrow();
   await expect(data.write(ALICE, "notes", {})).rejects.toThrow();
-  down = false;
 });
 
 test("through the egress guard with its own policy, the store can be read, written and deleted", async () => {

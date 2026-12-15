@@ -170,8 +170,13 @@ any session.
 The plugin reaches Core only through `call`, which answers an operation only for a live token that names it, after
 three more checks: the installation record (the authority) is enabled and holds the operation; OpenFGA's projection of
 it agrees; and the member may do it on the resource. Installing writes the record first, so until the projection
-agrees every call is refused. Removing revokes the grants, deletes the plugin's stored values, then the record; a step
-that fails leaves the plugin installed so removing again finishes the job.
+agrees every call is refused. When the projection write fails, the earlier record (or none) is put back and its
+tuples written again, so the sign-in sync never makes a failed install live. Installs and removals of one plugin for
+one member run one at a time, so that rollback never undoes another tab's change. That lock comes from its own pool,
+apart from the plugin-data locks a removal takes inside it. If the record cannot be put back
+either, `plugin.install_rollback_failed` is logged and the new record stays: the next sign-in sync makes it live,
+although the member was told it failed. Removing revokes the grants, deletes the plugin's stored values, then the
+record; a step that fails leaves the plugin installed so removing again finishes the job.
 
 ## Chat accounts and the door
 
@@ -252,7 +257,7 @@ signed in within ten minutes once `DELETE_WAIT_S` (72 hours) has passed and for 
 and stays until the erasure deletes it with the account, so a deletion that fails can be tried again. Asking sends
 `account_deletion_requested` to every session but the asking one, sessions signed in later included, and the asking
 session cannot hide it for 24 hours; with mail configured, it also goes to their security email. When the notice cannot
-be stored the request is removed again and the call fails, so no request waits unannounced. Any session can cancel it, and the security email is told again once the account is gone. Whoever
+be stored the request is removed again and the call fails, so no request waits unannounced. Any session can cancel it; a cancel waits for a deletion already under way (one advisory lock per member, `LockNamespace.deletionRequest`, held with keep-alive on its own `deletion-lock` pool for the whole deletion, records clear and erasure included, and around the cancel; a lock that cannot be taken fails the call), so it never answers ok for a deletion it could not stop, and the security email is told again once the account is gone. Whoever
 holds the member's PDS sign-in can ask too, so the wait, the notice and the cancel are the guard. Changes to the ways to
 confirm run under a per-member advisory lock (`LockNamespace.confirmationMethods`), so a member with none cannot get two
 first methods past the ten-minute sign-in at once.
