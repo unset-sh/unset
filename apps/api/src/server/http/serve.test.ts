@@ -4,7 +4,7 @@ import { timedStep } from "../../shared/log/steps.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { createPreferences } from "../../domains/profile/preferences.ts";
 import { MAX_PREFERENCES_BODY_BYTES } from "../../modules/preferences/model.ts";
-import { MAX_UPLOAD_BYTES } from "../../modules/images/model.ts";
+import { MAX_UPLOAD_BYTES } from "../../modules/image/model.ts";
 import { API_IDLE_TIMEOUT_S, MAX_REQUEST_BODY_BYTES, apiListen, createServer } from "./serve.ts";
 import { PLUGIN_RUN_TIMEOUT_MS, RUN_GRACE_MS } from "../../domains/plugins/index.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps.ts";

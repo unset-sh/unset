@@ -42,7 +42,7 @@ operation's design even when its model lives in another package.
   `markdown`) stay allowed.
 - Each route group accepts its ports and returns one specific `new Elysia({ name })` chain. Avoid generic
   factories that widen Eden types. `src/server/http/internal-api.ts` mounts groups/hooks. Each group `.use()`s the
-  `authz` plugin (`src/server/http/authz.ts`), and every route declares one of its macros: `public: true`,
+  `authz` plugin (`src/server/http/route-guards.ts`), and every route declares one of its macros: `public: true`,
   `caller: true` (a session) or `authz: { resource, action }` (a session the authorizer allows); the handler then
   receives `session`. The plugin worker's routes use `workerAuthz`'s `worker: true` (its session token, no member).
 - Follow [API conventions](docs/api-conventions.md): plural kebab-case resources, methods for verbs, `/me`

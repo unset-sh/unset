@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { Elysia } from "elysia";
 import type { Authorizer, Decision } from "../../domains/authz/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
-import { authz, type CheckWorker, workerAuthz } from "./authz.ts";
+import { authz, type CheckWorker, workerAuthz } from "./route-guards.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const session = { did: DID, expiresAt: new Date(0) };

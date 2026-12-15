@@ -3,7 +3,7 @@
 import { onProcessEvents, requestIdOf, probeAnswer, watchCertificate, withRequestId } from "@unset-sh/server-kit";
 import { Elysia } from "elysia";
 import { SPACE_COPY_FILE_LENGTH } from "../../modules/chat/model.ts";
-import { MAX_UPLOAD_BYTES } from "../../modules/images/model.ts";
+import { MAX_UPLOAD_BYTES } from "../../modules/image/model.ts";
 import { pluginCallRoutes } from "../../modules/plugin-calls/index.ts";
 import { MAX_PREFERENCES_BODY_BYTES } from "../../modules/preferences/model.ts";
 import type { Logger } from "../../shared/log/index.ts";
@@ -27,7 +27,7 @@ const isMethod = (value: string): value is Method => (METHODS as Set<string>).ha
 export const MAX_REQUEST_BODY_BYTES = 32 * 1024;
 
 /**
- * Larger bodies: a picture upload (modules/images), preferences source overrides (modules/preferences), and the chat
+ * Larger bodies: a picture upload (modules/image), preferences source overrides (modules/preferences), and the chat
  * door's key copy (modules/chat), a 5 MiB file in base64url beside its envelope. Bun's socket cap is the largest, so
  * each can arrive at all; the gate below holds every other route to MAX_REQUEST_BODY_BYTES.
  */

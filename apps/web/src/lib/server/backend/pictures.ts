@@ -81,7 +81,7 @@ const IMAGES = {
   failed: "picture.unavailable",
 } as const satisfies Record<ImageCodes, ErrorCode>;
 
-/** Whether `value` is a draft as POST /me/images answers it (apps/api src/modules/images/model.ts `DraftBody`). */
+/** Whether `value` is a draft as POST /me/images answers it (apps/api src/modules/image/model.ts `DraftBody`). */
 function isDraft(value: unknown): value is ImageAnswer {
   if (typeof value !== "object" || value === null) return false;
   const { id, width, height } = value as Record<string, unknown>;

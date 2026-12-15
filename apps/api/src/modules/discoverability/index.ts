@@ -1,7 +1,7 @@
 // The member's "Search and AI" choices, and the listing web builds robots.txt and the sitemap from. Public-page status
 // comes from the member's own repo, so the authorizer is not asked about the listing.
 import { Elysia } from "elysia";
-import { authz } from "../../server/http/authz.ts";
+import { authz } from "../../server/http/route-guards.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import type { Discoverability } from "../../domains/profile/discoverability.ts";
 import { ALWAYS, fieldProblem, UNTRUSTED_ORIGIN } from "../../server/http/problem.ts";

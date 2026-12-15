@@ -9,7 +9,7 @@ import { type ChatDeps, chatRoutes } from "../../modules/chat/index.ts";
 import { type ConfirmationDeps, confirmationRoutes } from "../../modules/confirmation/index.ts";
 import { type DiscoverabilityDeps, discoverabilityRoutes } from "../../modules/discoverability/index.ts";
 import { type GraphDeps, graphRoutes } from "../../modules/graph/index.ts";
-import { type ImageDeps, imageRoutes } from "../../modules/images/index.ts";
+import { type ImageDeps, imageRoutes } from "../../modules/image/index.ts";
 import { type HealthDeps, healthRoutes } from "../../modules/health/index.ts";
 import { type NotificationDeps, notificationRoutes } from "../../modules/notifications/index.ts";
 import {

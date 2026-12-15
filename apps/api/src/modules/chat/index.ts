@@ -7,7 +7,7 @@ import { chatReportComment } from "../../domains/chat/report.ts";
 import { parseDoorState } from "../../domains/chat/ticket.ts";
 import type { Failure } from "../../domains/graph/graph.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { authz } from "../../server/http/authz.ts";
+import { authz } from "../../server/http/route-guards.ts";
 import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../server/http/problem.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {

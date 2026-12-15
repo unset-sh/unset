@@ -9,7 +9,7 @@ import type { Did } from "../../../domains/identity/index.ts";
 import { isRecordFile, parseImageRecord } from "../../../domains/image/image.ts";
 import { IMAGE_COLLECTION } from "../../../domains/page/page-commit.ts";
 import type { CommunityTab, MemberResult } from "../../../modules/communities/contracts.ts";
-import type { LibraryImagesPort } from "../../../modules/images/contracts.ts";
+import type { LibraryImagesPort } from "../../../modules/image/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
