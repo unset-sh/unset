@@ -2,7 +2,6 @@
 // chosen, only-me, or empty to follow the page) for one of the member's cards. An endpoint, as POST /me/images is, since
 // the card menus sit inside the editor's save <form>. Answers the card's new CID and level as JSON, or a catalog code
 // as plain text.
-import { json } from "@sveltejs/kit";
 import { AppError } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import type { CardLevel } from "#lib/server/accounts/index.ts";
@@ -36,5 +35,5 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
       if (cause instanceof AppError) return { ok: false as const, code: cause.code };
       throw cause;
     });
-  return result.ok ? json(result.card) : refused(result.code);
+  return result.ok ? Response.json(result.card) : refused(result.code);
 };

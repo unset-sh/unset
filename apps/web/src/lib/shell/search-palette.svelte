@@ -40,7 +40,7 @@
   import { SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import { isTheme, type Theme } from "#lib/theme.ts";
   import { enhance } from "$app/forms";
-  import { invalidateAll } from "$app/navigation";
+  import { refreshAll } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { staticRoute } from "#lib/static-route.ts";
   import { Command as CommandPrimitive } from "bits-ui";
@@ -159,7 +159,7 @@
     return async ({ result, update }) => {
       if (result.type !== "success" || !isTheme(theme)) return update();
       wear(theme);
-      await invalidateAll();
+      await refreshAll();
     };
   };
   function wear(theme: Theme): void {

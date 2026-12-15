@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { beforeNavigate, afterNavigate, invalidateAll } from "$app/navigation";
+  import { beforeNavigate, afterNavigate, refreshAll } from "$app/navigation";
   import { navigating } from "$app/state";
   import { browser } from "$app/env";
   import { resolve } from "$app/paths";
@@ -87,7 +87,7 @@
     retrying = true;
     previewReset += 1;
     try {
-      await invalidateAll();
+      await refreshAll();
       rememberResults();
     } finally {
       retrying = false;

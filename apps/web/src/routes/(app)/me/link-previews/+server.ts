@@ -1,7 +1,6 @@
 // POST /me/link-previews: what an article's page says about itself, for the card form's autofill
 // (lib/components/cards/article-form.svelte). Backend reads the page and its picture; the browser never reaches the
 // other site, and adds the picture as an ordinary upload.
-import { json } from "@sveltejs/kit";
 import { AppError } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { plainRefusal as refused } from "#lib/server/route.ts";
@@ -22,5 +21,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     return refused("link.unreadable");
   }
   const read = await services().accounts.linkPreview(member.token, address, locals.deadline).catch(unavailable);
-  return read.ok ? json(read.preview, { headers: { "cache-control": "private, no-store" } }) : refused(read.code);
+  return read.ok
+    ? Response.json(read.preview, { headers: { "cache-control": "private, no-store" } })
+    : refused(read.code);
 };
