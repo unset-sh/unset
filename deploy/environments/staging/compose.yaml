@@ -1159,11 +1159,11 @@ networks:
     internal: true
     ipam:
       config:
-        - subnet: 10.250.38.64/28
+        - subnet: 10.250.38.112/28
   smokescreen-egress:
     ipam:
       config:
-        - subnet: 10.250.38.80/28
+        - subnet: 10.250.38.128/28
   egress: {}
   # Tap alone, for plc.directory: its admin API has no password, so nothing else may share its network.
   tap-egress: {}
