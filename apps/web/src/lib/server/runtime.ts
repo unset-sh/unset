@@ -5,12 +5,11 @@ import { building } from "$app/env";
 import * as env from "$app/env/private";
 import { webConfig, type WebConfig } from "./config/web.ts";
 import type { AgentLane } from "./agents/paths.ts";
-import { publishedNote, type RequestNote, type Shutdown } from "./note.ts";
+import { publishedNote, type Shutdown } from "./note.ts";
 
 const note = publishedNote();
 
 export const config: WebConfig = building ? ({} as WebConfig) : webConfig(env);
-export const requestNote = (): RequestNote | undefined => note?.requests.getStore();
 /** Shutdown steps; under `vite dev` nobody runs them. */
 export const shutdown: Shutdown = note?.shutdown ?? { draining: [], close: [] };
 /** The shared rate-limit store server.ts built, if any; none under `vite dev`. */

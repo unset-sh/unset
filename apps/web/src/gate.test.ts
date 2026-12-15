@@ -645,6 +645,21 @@ describe("policies and logs", () => {
     }
   });
 
+  test("the_edge_request_id_reaches_the_log_line_of_a_page_and_of_a_refusal", async () => {
+    const page = "1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d";
+    const refused = "2c3d4e5f-6071-4b8c-9dae-1f2a3b4c5d6e";
+    await call("/signed-out", { headers: { "x-request-id": page } });
+    await call("/", { host: "evil.example", headers: { "x-request-id": refused } });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const lines = shared.log.text
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((record) => record.event === "http.request");
+    expect(lines.find((record) => record.reqId === page)).toMatchObject({ route: "/(app)/signed-out", status: 200 });
+    expect(lines.find((record) => record.reqId === refused)).toMatchObject({ route: "/unrouted", status: 421 });
+  });
+
   test("the_process_drains_and_exits_0", async () => {
     const own = await startWeb();
     const exited = new Promise<number | null>((done) => own.child.once("exit", (code) => done(code)));

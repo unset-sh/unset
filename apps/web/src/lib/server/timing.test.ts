@@ -1,6 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { RequestNote } from "./note.ts";
-import { serverTiming, stepsField, timed, timedCalls } from "./timing.ts";
+import { serverTiming, stepsField, type StepsHolder, timed, timedCalls } from "./timing.ts";
 
 const clock =
   (...times: number[]) =>
@@ -9,7 +8,7 @@ const clock =
 
 describe("timed", () => {
   test("keeps each step's duration on the note, a failed step included", async () => {
-    const note: RequestNote = { reqId: "r" };
+    const note: StepsHolder = { steps: [] };
     expect(await timed("session", async () => "member", note, clock(10, 52.4))).toBe("member");
     await expect(timed("resolve", () => Promise.reject(new Error("down")), note, clock(60, 190))).rejects.toThrow(
       "down",
@@ -36,7 +35,7 @@ describe("timed", () => {
 
 describe("timedCalls", () => {
   test("keeps each method call under the method's kebab name, sync and async alike", async () => {
-    const note: RequestNote = { reqId: "r" };
+    const note: StepsHolder = { steps: [] };
     const accounts = timedCalls(
       {
         chatCount: async (n: number) => n + 1,

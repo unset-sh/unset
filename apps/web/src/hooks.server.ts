@@ -15,12 +15,12 @@ import {
   withFrameSource,
   zeroScriptCsp,
 } from "#lib/server/http/csp.ts";
-import { type ClientIp, createClientIpResolver } from "#lib/server/http/index.ts";
+import { type ClientIp, createClientIpResolver, createEdgeRequestId } from "#lib/server/http/index.ts";
 import { type PolicyName, refusalOf } from "#lib/server/http/limits/policies.ts";
 import { limitFor, type PageGroup, type RoutePolicy } from "#lib/server/http/policy.ts";
 import { refusalAction, refusalPage, wantsPage } from "#lib/server/http/refusal-page.ts";
 import { policyOf } from "#lib/server/http/route-table.ts";
-import { config, requestNote, stylesheet } from "#lib/server/runtime.ts";
+import { config, stylesheet } from "#lib/server/runtime.ts";
 import { cookieValue, dropCookie, putCookie, SITE_PATH } from "#lib/server/sign-in/cookies.ts";
 import { loginAttemptSigningKey, mintLoginAttempt, verifiedLoginAttempt } from "#lib/server/sign-in/login-attempt.ts";
 import { themeOr } from "#lib/theme.ts";
@@ -29,13 +29,15 @@ import { forgetSession, memberOf } from "#lib/server/sign-in/session.ts";
 import { AGREED_VERSIONS } from "#lib/legal/documents.ts";
 import { emailGate, TERMS_PATH, termsGate, VERIFY_EMAIL_PATH } from "#lib/server/sign-in/email-gate.ts";
 import { FRAME_SOURCES } from "#lib/embeds/providers.ts";
-import { serverTiming, timed } from "#lib/server/timing.ts";
+import { serverTiming, stepsField, timed } from "#lib/server/timing.ts";
+import { methodField } from "#lib/server/log/index.ts";
 
 /** SvelteKit's Origin check covers exactly these types, so refusing other POST bodies keeps every POST under it. */
 const FORM_TYPES = new Set(["application/x-www-form-urlencoded", "multipart/form-data"]);
 const UNTRUSTED_PEER_LOG_MS = 60_000;
 
 const ZERO_SCRIPT = zeroScriptCsp(config.ORIGIN);
+const edgeRequestId = createEdgeRequestId(config);
 
 let untrustedLoggedAt = Number.NEGATIVE_INFINITY;
 const clientIpOf = createClientIpResolver(config, () => {
@@ -225,10 +227,35 @@ function caughtResponse(error: unknown): Response {
 }
 
 /**
- * The gate's outcome, an unexpected error as a code, and the group's headers. server.ts sets the headers every
- * response carries and writes the log line.
+ * The gate's outcome, an unexpected error as a code, and the group's headers, then the request's log line. server.ts
+ * sets the headers every response carries.
  */
-export const handle: Handle = async (input) => notModified(input.event.request, withoutFramework(await respond(input)));
+export const handle: Handle = async (input) => {
+  const { event } = input;
+  const started = performance.now();
+  const given = event.request.headers.get("x-request-id") ?? undefined;
+  event.locals.reqId = edgeRequestId(given, event.getClientAddress()) ?? randomUUID();
+  event.locals.steps = [];
+  if (event.request.method === "GET" || event.request.method === "HEAD") event.locals.reads = new Map();
+  let status = 500;
+  try {
+    const response = await notModified(event.request, withoutFramework(await respond(input)));
+    status = response.status;
+    return response;
+  } catch (error) {
+    if (isRedirect(error)) status = error.status;
+    throw error;
+  } finally {
+    services().log.info("http.request", {
+      route: event.route.id ?? "/unmatched",
+      ...methodField(event.request.method),
+      status,
+      ms: Math.round(performance.now() - started),
+      reqId: event.locals.reqId,
+      ...(event.locals.steps.length === 0 ? {} : { steps: stepsField(event.locals.steps) }),
+    });
+  }
+};
 
 /** SvelteKit marks page responses with `x-sveltekit-page`; it tells a visitor nothing they need, so it never leaves. */
 function withoutFramework(response: Response): Response {
@@ -254,15 +281,11 @@ async function notModified(request: Request, response: Response): Promise<Respon
 
 async function respond(input: Parameters<Handle>[0]): Promise<Response> {
   const { event } = input;
-  const note = requestNote() ?? { reqId: randomUUID() };
-  note.route = event.route.id ?? "/unmatched";
-  if (event.request.method === "GET" || event.request.method === "HEAD") note.reads = new Map();
-  event.locals.reqId = note.reqId;
   let response: Response;
   try {
     response = await gate(input);
   } catch (error) {
-    if (isRedirect(error)) throw error; // SvelteKit builds it; server.ts still gives it the headers and the log line
+    if (isRedirect(error)) throw error; // SvelteKit builds it; server.ts still gives it the headers
     services().log.logError(error);
     response = caughtResponse(error);
   }
@@ -283,14 +306,20 @@ async function respond(input: Parameters<Handle>[0]): Promise<Response> {
   response.headers.set("x-robots-tag", searchable ? "index, follow, max-image-preview:large" : "noindex");
   if (refused !== undefined && wantsPage(event.request, event.isDataRequest)) {
     const styled = group === "app" || group === "public";
-    response = refusalPage(refused, response.status, response.headers, note.reqId, styled ? stylesheet() : undefined);
+    response = refusalPage(
+      refused,
+      response.status,
+      response.headers,
+      event.locals.reqId,
+      styled ? stylesheet() : undefined,
+    );
     // The app group's fallback CSP (default-src 'none') would block the stylesheet, so use the public policy.
     if (styled) return withGroupHeaders(response, group, personal, event.isDataRequest, "public");
   } else if (refused !== undefined && event.request.headers.has("x-sveltekit-action")) {
     response = refusalAction(refused, response.status, response.headers);
   }
   const out = withGroupHeaders(response, group, personal, event.isDataRequest);
-  if (note.steps !== undefined) out.headers.set("server-timing", serverTiming(note.steps));
+  if (event.locals.steps.length > 0) out.headers.set("server-timing", serverTiming(event.locals.steps));
   if (policy?.framable === true) {
     out.headers.set("content-security-policy", framedBySelf(out.headers.get("content-security-policy") ?? ""));
     out.headers.set("x-frame-options", "SAMEORIGIN");

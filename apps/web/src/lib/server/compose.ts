@@ -14,7 +14,8 @@ import { ROUTES } from "./http/route-table.ts";
 import { createLogger, type Logger } from "./log/index.ts";
 import { sharedReads } from "./shared-reads.ts";
 import { timedCalls } from "./timing.ts";
-import { config, publishAgentLane, requestNote, sharedBuckets, shutdown } from "./runtime.ts";
+import { requestLocals } from "./request.ts";
+import { config, publishAgentLane, sharedBuckets, shutdown } from "./runtime.ts";
 import { createSessionCache, type SessionCache } from "./sign-in/session-cache.ts";
 
 /** How often idle rate-limit buckets are swept. */
@@ -37,7 +38,7 @@ export type Services = {
   readonly signInAddress: (headers: Headers, peer: string | undefined) => string | null;
 };
 
-const requestId = () => requestNote()?.reqId;
+const requestId = () => requestLocals()?.reqId;
 
 function build(): Services {
   const log: Logger = createLogger({

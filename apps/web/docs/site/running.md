@@ -87,9 +87,12 @@ reviewed on 2026-11-25 against adapter-bun 1.0.1 and its guide (SvelteKit docs "
 `@sveltejs/adapter-bun@1.0.1`), not a leftover.
 
 adapter-node documents a custom server: its build exports a `handler` that `server.ts` wraps, so the host check, the
-security headers every response carries, the log line, the request context and the drain happen around every response,
-static files and SvelteKit's own refusals included. Headers that depend on the route (CSP, indexing, caching) are set
-in the `handle` hook, which also answers a page's conditional GET itself so its 304 keeps every header of the 200. adapter-bun has no such entry point. Its generated server owns
+security headers every response carries and the drain happen around every response, static files and SvelteKit's own
+refusals included. Headers that depend on the route (CSP, indexing, caching) are set in the `handle` hook, which also
+answers a page's conditional GET itself so its 304 keeps every header of the 200. The hook puts the request id, the
+step times and the shared reads on `event.locals` and writes the log line; code that is not handed the event reads
+them through SvelteKit's `getRequestEvent` (`src/lib/server/request.ts`). adapter-bun has no such entry point. Its
+generated server owns
 `Bun.serve`'s `fetch` and `routes`, and immutable files are answered by Bun's static routes before any code runs, so
 those responses would carry no CSP, `nosniff` or host check, and `src/gate.test.ts` would fail. Its drain also stops
 the listener before it tells the app, so `/health` could not report 503 while draining, and its settings (`PORT`,
@@ -124,8 +127,11 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
 - Only `GET`, `HEAD` and `POST`. A `POST` must be a form, from the site's own origin, to a route that takes a body,
   with a declared length within that route's limit.
 - A deadline. Past it the visitor gets 503.
-- One log line per response, naming the route template, the method, the status and the time taken. It never holds
-  the path, a query, an address or an account.
+- One log line per response SvelteKit's hook handles, and one per response `server.ts` answers itself (a host
+  refusal as `/unrouted`, an agent's call by its path), naming the route template, the method, the status, the time to
+  the response and the request id, which every other line of the request and its backend calls carry too. It never
+  holds the path, a query, an address or an account. Files and SvelteKit's Origin refusal, which come before the hook,
+  get no line.
 - Browser errors. An error no page handled in the browser (`hooks.client.ts`: the `handleError` hook and the window's
   `error` and `unhandledrejection` events) is sent to `POST /client-errors` with `sendBeacon`, at most five a page
   load, as a form of exactly `route` (the SvelteKit route id), `kind` (the error's class) and `status` (the page's

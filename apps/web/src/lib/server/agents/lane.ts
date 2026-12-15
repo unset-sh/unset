@@ -15,7 +15,7 @@ export function createAgentLane(options: {
   readonly clientIp: (headers: Headers, peer: string | undefined) => ClientIp | null;
   readonly deadlineMs: number;
 }): AgentLane {
-  return async (request, peer) => {
+  return async (request, peer, reqId) => {
     const methods = AGENT_PATHS.get(new URL(request.url).pathname);
     if (methods === undefined) return plain(404, "http.not_found");
     if (!methods.includes(request.method)) return plain(405, "http.method_not_allowed", { allow: methods.join(", ") });
@@ -24,7 +24,7 @@ export function createAgentLane(options: {
     const verdict = await options.limiter.consume("agents", { ip: options.clientIp(request.headers, peer) });
     if (!verdict.ok) return plain(429, "http.rate_limited", { "retry-after": String(verdict.retryAfterS) });
     try {
-      return await options.forward(request, AbortSignal.timeout(options.deadlineMs));
+      return await options.forward(request, AbortSignal.timeout(options.deadlineMs), reqId);
     } catch {
       return plain(503, "service.unavailable");
     }
