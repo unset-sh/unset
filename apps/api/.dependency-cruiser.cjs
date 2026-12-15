@@ -123,6 +123,14 @@ module.exports = {
       to: { path: "^src/(adapters|modules|server)/|^src/main\\.ts$" },
     },
     {
+      name: "shared-inward-only",
+      severity: "error",
+      comment:
+        "Shared code underlies every layer, so it never reaches a domain, an adapter, the HTTP layer or the composition root.",
+      from: { path: "^src/shared/" },
+      to: { path: "^src/(domains|adapters|modules|server)/|^src/main\\.ts$" },
+    },
+    {
       name: "modules-through-ports",
       severity: "error",
       comment:

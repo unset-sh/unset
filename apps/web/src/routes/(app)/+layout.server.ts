@@ -31,10 +31,11 @@ export const load: LayoutServerLoad = async ({ locals, cookies, request, depends
   const settingUp =
     shell.chat === null ? Promise.resolve(null) : services().accounts.chatSetup(member.token, locals.deadline);
   // The avatar this browser just chose, so the top bar shows it before /avatars/<did>'s five-minute cache runs out.
-  // A pending deletion request, for the banner nothing can dismiss; one that cannot be read leaves it to the inbox.
+  // A pending deletion request, for the banner nothing can dismiss; a read that fails says so rather than showing none.
   const deletion = services()
     .accounts.deletionState(member.token, locals.deadline)
-    .then((read) => (read.ok ? read.state.request : null));
+    .then((read) => (read.ok ? read.state.request : ("unavailable" as const)))
+    .catch(() => "unavailable" as const);
   const chosen = cookieValue(request.headers.get("cookie"), "avatar");
   const list = await notificationsOf(member, locals.deadline, cookies, BELL_LIMIT);
   return {

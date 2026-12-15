@@ -396,14 +396,15 @@ there (`traefik/personas.yaml`); they are on no data, app or PDS network.
 - **Secrets:** the four token files in the table above. Each is at least 32 random bytes of text (`openssl rand -hex 32`),
   readable by UID 65532. Give each Grok Bot its own token and no other.
 - **Enrollment:** `pds-admin-password` is mounted only by the `personas-<id>-enroll` one-shots (profile `personas-enroll`,
-  never started by `up`), so the file must also be readable by UID 65532. They join only the `pds` network and reach the
-  PDS at `http://pds:2583`. See [the app guide](../../../apps/personas/docs/personas.md#running-on-staging) for the command.
+  never started by `up`). They run as UID 65532, join only the `pds` network and reach the PDS at `http://pds:2583`. The
+  file stays readable by its owner alone: let UID 65532 read it only for the length of an enrollment, then put it back.
+  See [the app guide](../../../apps/personas/docs/personas.md#running-on-staging) for the command.
 - **Limits:** 1 GiB, 0.5 CPU and 512 processes each (unmeasured), `/tmp` and `/dev/shm` as tmpfs, a read-only root.
 - **Network ranges:** `personas` is 10.250.38.96/28 and `personas-egress` 10.250.38.80/28, beside the other fixed ranges.
   10.250.38.64/28 is taken on the VM by the backup store's own network (`unset-backup_backup`).
   They overlap no subnet declared in `compose.yaml` or `compose.coolify.yaml`; verify at deploy that no other Docker
   network on the VM uses them.
-- The Coolify copy (`compose.coolify.yaml`) carries the four testers but not the `personas-enroll` profile.
+- The Coolify copy (`compose.coolify.yaml`) carries the four testers and their `personas-enroll` one-shots.
 
 ## Invite codes
 

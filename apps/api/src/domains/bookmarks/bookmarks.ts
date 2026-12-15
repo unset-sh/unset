@@ -1,4 +1,4 @@
-// Bookmarks: what a member saved to find again (lexicons/sh/unset/bookmark.json), by their own hand (pages and cards) or
+// Bookmarks: what a member saved to find again (packages/lexicons/lexicons/sh/unset/bookmark.json), by their own hand (pages and cards) or
 // through a plugin (any record, or a place in the plugin's page). Each is a record in the member's private space, keyed
 // by a hash of what it names, so saving twice keeps one and the owner of what was saved never learns of it. unset stores
 // nothing else about them.

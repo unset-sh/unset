@@ -1,4 +1,4 @@
-// Generated from lexicons/sh/unset/plugin by packages/plugin-contract/generate.ts. Do not edit.
+// Generated from packages/lexicons/lexicons/sh/unset/plugin by packages/plugin-contract/generate.ts. Do not edit.
 import { sh } from "@unset-sh/lexicons";
 
 const lex = sh.unset.plugin;

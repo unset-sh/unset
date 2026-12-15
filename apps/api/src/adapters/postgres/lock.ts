@@ -19,6 +19,7 @@ export const LockNamespace = {
   erasure: 9,
   confirmationMethods: 10,
   pluginInstall: 11,
+  deletionRequest: 12,
 } as const;
 export type LockNamespace = (typeof LockNamespace)[keyof typeof LockNamespace];
 

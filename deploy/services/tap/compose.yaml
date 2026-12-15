@@ -1,0 +1,12 @@
+# Tap, which follows members' repos and hands their records to the indexer. Its image runs as root and ships /data
+# root-owned, so the environment hands the volume to this user first.
+services:
+  tap:
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 256
