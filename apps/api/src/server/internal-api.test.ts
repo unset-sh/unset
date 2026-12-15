@@ -3266,7 +3266,7 @@ describe("deleting the caller's account", () => {
             return "ok";
           },
           accounts: { delete: async () => "ok" },
-          deletionRequests: { ...testDeps().deletionRequests, check: async () => ({ ok: false, reason: "none" }) },
+          deletionRequests: { ...testDeps().deletionRequests, deleteWith: async () => ({ ok: false, reason: "none" }) },
         }),
       );
       const response = await remove(app, {}, "?records=delete");
@@ -3299,7 +3299,7 @@ describe("deleting the caller's account", () => {
           },
           deletionRequests: {
             ...testDeps().deletionRequests,
-            check: async () => taken,
+            deleteWith: async (_headers, work) => (taken.ok ? { ...taken, result: await work() } : taken),
             tellDeleted: async (email) => void told.push(email),
           },
         }),

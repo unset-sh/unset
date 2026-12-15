@@ -721,6 +721,7 @@ const deletionRequests = createDeletionRequests(auth, {
     if (!sent.ok) throw new Error("notification.account_deletion_requested_refused");
   },
   sendMail,
+  alone: (userId, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.deletionRequest, userId, work),
 });
 const accounts = createAccounts(auth, log);
 const notifications = createNotifications(notificationStore, (headers) => sessions.viewer(headers));
