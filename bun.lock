@@ -333,7 +333,6 @@
       },
       "devDependencies": {
         "@atproto/lex": "0.8.0",
-        "@atproto/lex-builder": "0.1.24",
         "@types/bun": "catalog:",
         "typescript": "catalog:",
       },

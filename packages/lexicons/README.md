@@ -22,17 +22,18 @@ type Profile = sh.unset.actor.profile.Main;
   them (the `@atproto/lex` per-package layout). The package, its generated code and the `sh.unset`
   documents are MIT (`LICENSE`; `lexicons/LICENSE` covers the documents where they are copied on their own), except
   the upstream `com.atproto` document below, which keeps its own licence.
-- `src/generated/`: types and validators written by `@atproto/lex-builder`, the generator behind `lex build`
-  (<https://www.npmjs.com/package/@atproto/lex>). They import only `@atproto/lex-schema` at run time.
-- `types/`: declarations for `src/`, which other workspaces type-check against (see `scripts/generate.ts` for why).
+- `src/generated/`: types and validators written by `lex build` (<https://www.npmjs.com/package/@atproto/lex>), with the export
+  lines of each namespace file sorted by `scripts/sort-exports.ts`. They import only `@atproto/lex-schema` at run time.
+- `types/`: declarations for `src/`, which other workspaces type-check against , written by `tsc -p tsconfig.types.json`. The generated
+  sources assume `exactOptionalPropertyTypes` is off, which every workspace here turns on; declarations carry the same
+  types without the failing call.
 - `src/index.ts`: the one entry point, plus `fromJson` for records that arrive as JSON.
 
 Only this package imports `@atproto/lex-*` (the root `.dependency-cruiser.cjs`).
 
 `lexicons/com/atproto/repo/strongRef.json` is the published document `lex install com.atproto.repo.strongRef`
 fetched (`@atproto/lex`, a dev dependency), identified by the CID in `lexicons.json`; it is not edited here and
-keeps its upstream licence. It sits in `lexicons/` so `scripts/generate.ts`, still the
-generator, can resolve references to it; `src/index.ts` does not export `com`. `lex install` deletes every file in
+keeps its upstream licence. It sits in `lexicons/` so `lex build` can resolve references to it; `src/index.ts` does not export `com`. `lex install` deletes every file in
 `lexicons/` that `lexicons.json` does not list, which includes all the `sh.unset` documents, so restore them from Git
 after running it (`lex install --ci` deletes them too).
 

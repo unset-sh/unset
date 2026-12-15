@@ -117,9 +117,6 @@
     },
     "packages/lexicons": {
       "entry": ["src/**/*.test.ts"],
-      // The `lex` binary: `lex install` fetches the published com.atproto documents that lexicons.json pins
-      // (packages/lexicons/README.md). The generator itself is @atproto/lex-builder.
-      "ignoreDependencies": ["@atproto/lex"],
     },
     "packages/picture-metadata": { "entry": ["src/**/*.test.ts"] },
     "packages/plugin-contract": { "entry": ["*.test.ts"] },
