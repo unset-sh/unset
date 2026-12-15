@@ -7,7 +7,7 @@ import { isReady, type Probes } from "./service.ts";
 
 export type HealthDeps = AuthzDeps & { readonly probes: Probes };
 
-export function healthRoutes({ sessions, authorizer, probes }: HealthDeps) {
+export function plugin({ sessions, authorizer, probes }: HealthDeps) {
   return new Elysia({ name: "health" }).use(authz({ sessions, authorizer })).get(
     "/health",
     {

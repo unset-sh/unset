@@ -22,9 +22,9 @@ Where the folders sit and why is in [README.md](README.md#the-apps-and-their-bou
    no HTTP, SQL or outside libraries) and `index.ts` (the routes, a function of the
    [shared clients](../apps/api/docs/libs.md#shared-clients-handed-to-features) it uses that returns a named Elysia
    instance and declares the authz macro). Test it through the test app, `testApp(fakes, deps)` in `apps/api/src/server/http/test-deps/app.ts`, which
-   calls `app.handle()`. `modules/health` and `modules/bookmarks` are the converted examples: `index.ts` exports
-   `plugin(clients)`, `apps/api/src/main.ts` builds the clients it takes from `src/libs/`, and `internal-api.ts`
-   mounts it. Steps 3 and 5 (domain, port, wiring) stay the path for features not yet converted.
+   calls `app.handle()`. Every module's `index.ts` exports `plugin(...)`, which `internal-api.ts` mounts.
+   `modules/health` and `modules/bookmarks` are the converted examples: `apps/api/src/main.ts` builds what they take
+   from `src/libs/`. Steps 3 and 5 (domain, port, wiring) stay the path for features not yet converted.
 
 5. **Wire it.** The area's file in `apps/api/src/wiring/` builds the domain and passes it to the module. Add the fake to
    the matching area file in `apps/api/src/server/http/test-deps/` so the contract tests still build.

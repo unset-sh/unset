@@ -4,7 +4,7 @@ import { onProcessEvents, requestIdOf, probeAnswer, watchCertificate, withReques
 import { type AnyElysia, Elysia } from "elysia";
 import { SPACE_COPY_FILE_LENGTH } from "../../modules/chat/model.ts";
 import { MAX_UPLOAD_BYTES } from "../../modules/image/model.ts";
-import { pluginCallRoutes } from "../../modules/plugin-calls/index.ts";
+import * as pluginCalls from "../../modules/plugin-calls/index.ts";
 import { MAX_PREFERENCES_BODY_BYTES } from "../../modules/preferences/model.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { stepsField, withSteps } from "../../shared/log/steps.ts";
@@ -170,7 +170,7 @@ export function servePluginCalls(plugins: Pick<Plugins, "call">, port: number, l
         ...(begun === undefined ? {} : { ms: Math.round(performance.now() - begun) }),
       });
     })
-    .use(pluginCallRoutes(plugins));
+    .use(pluginCalls.plugin(plugins));
   const listen =
     tls === undefined
       ? { hostname: "127.0.0.1", port, maxRequestBodySize: MAX_REQUEST_BODY_BYTES }

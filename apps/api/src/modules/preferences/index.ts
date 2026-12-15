@@ -16,7 +16,7 @@ export type PreferencesDeps = {
   readonly authorizer: Authorizer;
 };
 
-export function preferencesRoutes({ sessions, preferences, authorizer }: PreferencesDeps) {
+export function plugin({ sessions, preferences, authorizer }: PreferencesDeps) {
   const responses = {
     200: PreferencesBody,
     401: PreferencesRefused[401],

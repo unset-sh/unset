@@ -12,7 +12,7 @@ export type OfficialDeps = AuthzDeps & {
 
 const OfficialAccounts = closed({ data: t.Array(t.String()) });
 
-export function officialRoutes({ sessions, authorizer, officialAccounts = [] }: OfficialDeps) {
+export function plugin({ sessions, authorizer, officialAccounts = [] }: OfficialDeps) {
   return new Elysia({ name: "official" }).use(authz({ sessions, authorizer })).get(
     "/official-accounts",
     {

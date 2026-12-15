@@ -107,7 +107,7 @@ export type AccountDeps = {
   readonly deletionRequests: DeletionRequestsPort;
 };
 
-export function accountRoutes({
+export function plugin({
   sessions,
   accounts,
   clearRecords,

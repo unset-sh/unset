@@ -29,7 +29,7 @@ const visitorComment = (contact: string | undefined, note: string | undefined, d
     ...(details === undefined ? [] : [`Details: ${details}`]),
   ].join("\n");
 
-export function reportRoutes({ sessions, authorizer, report, serviceReports, recordVersion }: ReportDeps) {
+export function plugin({ sessions, authorizer, report, serviceReports, recordVersion }: ReportDeps) {
   return new Elysia({ name: "reports" })
     .use(authz({ sessions, authorizer }))
     .post(

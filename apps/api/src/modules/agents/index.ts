@@ -36,7 +36,7 @@ const passThrough = (summary: string, description: string) => ({
   detail: { summary, description, tags: ["agents"] },
 });
 
-export function agentRoutes({ sessions, authorizer, agents }: AgentDeps) {
+export function plugin({ sessions, authorizer, agents }: AgentDeps) {
   return new Elysia({ name: "agents" })
     .use(authz({ sessions, authorizer }))
     .get(

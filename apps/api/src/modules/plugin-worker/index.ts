@@ -35,7 +35,7 @@ const unavailable: RunOutcome = { ok: false, error: "unavailable" };
 const endOf = (outcome: RunOutcome | null) =>
   outcome === null ? null : outcome.ok ? { ok: true as const } : { ok: false as const, error: outcome.error };
 
-export function pluginWorkerRoutes({ sessions, authorizer, pluginWorker, log }: PluginWorkerDeps) {
+export function plugin({ sessions, authorizer, pluginWorker, log }: PluginWorkerDeps) {
   return new Elysia({ name: "plugin-worker" })
     .use(authz({ sessions, authorizer }))
     .use(workerAuthz(pluginWorker === undefined ? undefined : (token) => pluginWorker.check(token), log))

@@ -35,7 +35,7 @@ const bodyOf = (entry: {
   seen: entry.seen,
 });
 
-export function notificationRoutes({ sessions, notifications, authorizer }: NotificationDeps) {
+export function plugin({ sessions, notifications, authorizer }: NotificationDeps) {
   return new Elysia({ name: "notifications" })
     .use(authz({ sessions, authorizer }))
     .get(

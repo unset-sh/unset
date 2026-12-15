@@ -2,68 +2,65 @@
 // schemas live in src/modules/<feature>/; this file adds the problem documents and the origin gate, and mounts them.
 import { Elysia, ElysiaStatus, NotFound, ParseError, ValidationError } from "elysia";
 import type { Authorizer } from "../../domains/authz/index.ts";
-import { type AccountDeps, accountRoutes } from "../../modules/account/index.ts";
+import * as account from "../../modules/account/index.ts";
 import * as bookmarks from "../../modules/bookmarks/index.ts";
-import { type AgentDeps, agentRoutes } from "../../modules/agents/index.ts";
-import { type ChatDeps, chatRoutes } from "../../modules/chat/index.ts";
-import { type ConfirmationDeps, confirmationRoutes } from "../../modules/confirmation/index.ts";
-import { type DiscoverabilityDeps, discoverabilityRoutes } from "../../modules/discoverability/index.ts";
-import { type GraphDeps, graphRoutes } from "../../modules/graph/index.ts";
-import { type ImageDeps, imageRoutes } from "../../modules/image/index.ts";
-import { type HealthDeps, healthRoutes } from "../../modules/health/index.ts";
-import { type NotificationDeps, notificationRoutes } from "../../modules/notifications/index.ts";
-import {
-  type NotificationSettingsDeps,
-  notificationSettingsRoutes,
-} from "../../modules/notification-settings/index.ts";
-import { type PageDeps, pageRoutes } from "../../modules/page/index.ts";
-import { type PasskeyDeps, passkeyRoutes } from "../../modules/passkey/index.ts";
-import { type PluginDeps, pluginRoutes } from "../../modules/plugins/index.ts";
-import { type PluginWorkerDeps, pluginWorkerRoutes } from "../../modules/plugin-worker/index.ts";
-import { type PreferencesDeps, preferencesRoutes } from "../../modules/preferences/index.ts";
-import { type ProfileDeps, profileRoutes } from "../../modules/profile/index.ts";
+import * as agents from "../../modules/agents/index.ts";
+import * as chat from "../../modules/chat/index.ts";
+import * as confirmation from "../../modules/confirmation/index.ts";
+import * as discoverability from "../../modules/discoverability/index.ts";
+import * as graph from "../../modules/graph/index.ts";
+import * as image from "../../modules/image/index.ts";
+import * as health from "../../modules/health/index.ts";
+import * as notifications from "../../modules/notifications/index.ts";
+import * as notificationSettings from "../../modules/notification-settings/index.ts";
+import * as page from "../../modules/page/index.ts";
+import * as passkey from "../../modules/passkey/index.ts";
+import * as plugins from "../../modules/plugins/index.ts";
+import * as pluginWorker from "../../modules/plugin-worker/index.ts";
+import * as preferences from "../../modules/preferences/index.ts";
+import * as profile from "../../modules/profile/index.ts";
 import { createVisibleCards } from "../../modules/profile/visible-cards.ts";
-import { type ReportDeps, reportRoutes } from "../../modules/reports/index.ts";
-import { type CommunityDeps, communityRoutes } from "../../modules/communities/index.ts";
-import { type LinkPreviewDeps, linkPreviewRoutes } from "../../modules/link-previews/index.ts";
-import { type OfficialDeps, officialRoutes } from "../../modules/official/index.ts";
-import { type SearchDeps, searchRoutes } from "../../modules/search/index.ts";
-import { type SessionDeps, sessionRoutes } from "../../modules/session/index.ts";
-import { type SpaceSyncDeps, spaceSyncRoutes } from "../../modules/space-sync/index.ts";
-import { type StyleDeps, styleRoutes } from "../../modules/style/index.ts";
-import { type TrustDeps, trustRoutes } from "../../modules/trust/index.ts";
+import * as reports from "../../modules/reports/index.ts";
+import * as communities from "../../modules/communities/index.ts";
+import * as linkPreviews from "../../modules/link-previews/index.ts";
+import * as official from "../../modules/official/index.ts";
+import * as search from "../../modules/search/index.ts";
+import * as session from "../../modules/session/index.ts";
+import * as spaceSync from "../../modules/space-sync/index.ts";
+import * as style from "../../modules/style/index.ts";
+import * as trust from "../../modules/trust/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { PROBLEM_CONTENT_TYPE, problem } from "./problem.ts";
 
 /** What the internal API needs from the rest of the process: what each module needs, and web's origin. */
-export type InternalApiDeps = HealthDeps &
-  SessionDeps &
-  AccountDeps &
-  ProfileDeps &
-  PageDeps &
-  PreferencesDeps &
-  StyleDeps &
-  GraphDeps &
-  bookmarks.BookmarkClients &
-  DiscoverabilityDeps &
-  Omit<ImageDeps, "visibleCards"> &
-  PasskeyDeps &
-  ConfirmationDeps &
-  NotificationDeps &
-  NotificationSettingsDeps &
-  SearchDeps &
-  LinkPreviewDeps &
-  ReportDeps &
-  CommunityDeps &
-  OfficialDeps &
-  PluginDeps &
-  PluginWorkerDeps &
-  AgentDeps &
-  SpaceSyncDeps &
-  ChatDeps &
-  TrustDeps & {
+export type InternalApiDeps = health.HealthDeps &
+  session.SessionDeps &
+  account.AccountDeps &
+  profile.ProfileDeps &
+  page.PageDeps &
+  preferences.PreferencesDeps &
+  style.StyleDeps &
+  graph.GraphDeps &
+  bookmarks.BookmarkDeps &
+  discoverability.DiscoverabilityDeps &
+  Omit<image.ImageDeps, "visibleCards"> &
+  passkey.PasskeyDeps &
+  confirmation.ConfirmationDeps &
+  notifications.NotificationDeps &
+  notificationSettings.NotificationSettingsDeps &
+  search.SearchDeps &
+  linkPreviews.LinkPreviewDeps &
+  reports.ReportDeps &
+  communities.CommunityDeps &
+  official.OfficialDeps &
+  plugins.PluginDeps &
+  pluginWorker.PluginWorkerDeps &
+  agents.AgentDeps &
+  spaceSync.SpaceSyncDeps &
+  chat.ChatDeps &
+  trust.TrustDeps & {
     /** What /health asks: the shared clients' readiness (src/libs). */
-    readonly probes: HealthDeps["probes"];
+    readonly probes: health.HealthDeps["probes"];
     /** Web's origin: a request that carries a cookie must come from it. */
     readonly webOrigin: string;
   };
@@ -137,32 +134,32 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
         return status(403, problem(403, "untrusted_origin"));
       }
     })
-    .use(healthRoutes(given))
-    .use(officialRoutes(given))
-    .use(sessionRoutes(given))
-    .use(accountRoutes(given))
-    .use(profileRoutes(given))
-    .use(pageRoutes(given))
-    .use(preferencesRoutes(given))
-    .use(styleRoutes(given))
-    .use(graphRoutes(given))
-    .use(trustRoutes(given))
+    .use(health.plugin(given))
+    .use(official.plugin(given))
+    .use(session.plugin(given))
+    .use(account.plugin(given))
+    .use(profile.plugin(given))
+    .use(page.plugin(given))
+    .use(preferences.plugin(given))
+    .use(style.plugin(given))
+    .use(graph.plugin(given))
+    .use(trust.plugin(given))
     .use(bookmarks.plugin(given))
-    .use(discoverabilityRoutes(given))
-    .use(imageRoutes({ ...given, visibleCards: createVisibleCards(given) }))
-    .use(passkeyRoutes(given))
-    .use(confirmationRoutes(given))
-    .use(notificationRoutes(given))
-    .use(notificationSettingsRoutes(given))
-    .use(searchRoutes(given))
-    .use(linkPreviewRoutes(given))
-    .use(reportRoutes(given))
-    .use(communityRoutes(given))
-    .use(chatRoutes(given))
-    .use(pluginRoutes(given))
-    .use(pluginWorkerRoutes({ ...given, log }))
-    .use(agentRoutes(given))
-    .use(spaceSyncRoutes(given));
+    .use(discoverability.plugin(given))
+    .use(image.plugin({ ...given, visibleCards: createVisibleCards(given) }))
+    .use(passkey.plugin(given))
+    .use(confirmation.plugin(given))
+    .use(notifications.plugin(given))
+    .use(notificationSettings.plugin(given))
+    .use(search.plugin(given))
+    .use(linkPreviews.plugin(given))
+    .use(reports.plugin(given))
+    .use(communities.plugin(given))
+    .use(chat.plugin(given))
+    .use(plugins.plugin(given))
+    .use(pluginWorker.plugin({ ...given, log }))
+    .use(agents.plugin(given))
+    .use(spaceSync.plugin(given));
   for (const route of app.routes) templates.add(route.path);
   return app;
 }

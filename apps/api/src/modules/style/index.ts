@@ -16,7 +16,7 @@ export type StyleDeps = {
   readonly authorizer: Authorizer;
 };
 
-export function styleRoutes({ sessions, styles, authorizer }: StyleDeps) {
+export function plugin({ sessions, styles, authorizer }: StyleDeps) {
   const responses = {
     200: Style,
     401: StyleRefused[401],

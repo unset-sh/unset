@@ -56,7 +56,7 @@ export type ProfileDeps = {
   readonly trust: Pick<TrustPort, "newcomer">;
 };
 
-export function profileRoutes({
+export function plugin({
   sessions,
   profiles,
   publicProfiles,
