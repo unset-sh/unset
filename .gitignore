@@ -21,3 +21,5 @@ apps/api/internal/
 # Stryker's mutation reports and incremental file (scripts/scan/stryker.config.json).
 /reports/
 /.stryker-tmp/
+
+dump.rdb

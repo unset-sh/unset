@@ -439,16 +439,65 @@ database restore puts the schema back. Migration 0007 converts auth IDs to UUID 
 deployed data; an older image is not automatically compatible. A database restore needs an operator decision because it can
 discard newer writes. Keep volumes and keys intact; `down -v` is not a rollback procedure.
 
-The long-running services and media-account one-shot have a memory ceiling, a process limit and size-rotated `local` logs
-(`x-logging` in `compose.yaml`). The ceilings are starting points that were not measured: read `docker stats` under
+The long-running services and media-account one-shot have a memory ceiling, a process limit and logs in the host's
+journal (`x-logging` in `compose.yaml`). The ceilings are starting points that were not measured: read `docker stats` under
 real traffic, and raise one if a container is restarted for running out of memory.
 Every service also has a `cpus` cap, sized for an assumed 4 vCPUs on VM646 (not stated elsewhere; adjust if the VM differs), so no one service can starve PostgreSQL; PostgreSQL has the largest share.
-These limits and the `local` log driver are verified for Docker only. Podman needs separate verification: the `local` log driver is not in its list of log drivers, `max-file` rotation needs conmon 2.2 or later, and rootless cgroup v1 does not apply memory limits.
+These limits and the `journald` log driver are verified for Docker only. Podman needs separate verification: it has its own journald log driver, and rootless cgroup v1 does not apply memory limits.
+
+### Log retention
+
+The privacy notice says server logs are kept about 30 days, so every container logs to the host's journal
+(`driver: journald`) and journald drops what is older. Do this on the VM once, as root,
+before deploying a compose file with the journald driver; without it, journald keeps logs until its default disk cap:
+
+```sh
+install -d /etc/systemd/journald.conf.d
+cat > /etc/systemd/journald.conf.d/unset.conf <<'CONF'
+[Journal]
+Storage=persistent
+MaxRetentionSec=30day
+MaxFileSec=1day
+SystemMaxUse=4G
+CONF
+systemctl restart systemd-journald
+```
+
+`MaxFileSec=1day` rotates the journal daily, so `MaxRetentionSec` can drop a whole day at a time. `SystemMaxUse`
+caps the disk the journal may take; set it from the VM's free space. `docker logs <container>` still works with this
+driver, and `journalctl CONTAINER_NAME=<container>` reads the same lines.
 
 Verify chat sign-in, two-member encrypted messaging, attachments, session restoration, and forbidden Matrix
 routes; verify public PDS discovery, an invited tester OAuth flow, explicit space scopes and record writes.
 Test a failed media-account setup prevents Synapse from starting, then recovery after correcting its inputs.
 An image rollback cannot reverse PDS or Synapse schema changes; retain VM315 unchanged until acceptance.
+
+## Health, metrics and alerts
+
+Every long-running app container has a Docker health check: the image's `HEALTHCHECK` asks
+`127.0.0.1:${PROBE_PORT:-8081}/health` inside the container. The API answers 503 when a Postgres pool, OpenFGA or the
+queue Valkey does not answer. The graph worker, plugin worker and indexer answer 503 when their loop has not turned
+for 3 minutes (6 for the graph loop, above its 5-minute backoff); the indexer also needs Postgres and stops beating
+while Tap's channel is closed. `docker inspect --format '{{.State.Health.Status}}' <container>` shows the state.
+Compose does not restart an unhealthy container; it only marks it.
+
+OpenFGA serves Prometheus metrics on `openfga:2112/metrics` and Synapse on `synapse:9000/_synapse/metrics`. Neither
+port is published or routed by Traefik, so only containers on the same internal network reach them. Nothing scrapes
+them yet.
+
+Alex sets the alert in Coolify's UI (documented events:
+[Coolify notification events](https://coolify.io/docs/core/notifications/events)):
+
+1. In Coolify, open **Notifications** and pick the channel to be told on (email, Discord, Telegram, Slack, Pushover or
+   webhook); fill in and test its settings.
+2. Under **Notification events**, in the **Resources** group, turn on **Resource status changes** and
+   **Restart limit reached**. In the **Servers** group, turn on **Server unreachable** and **Server reachable**.
+3. Save. Each channel keeps its own events, so repeat for a second channel.
+
+Coolify notifies when a container stops or exits unexpectedly, or when it restarts one, after a two-minute recheck and
+at most once per resource in 15 minutes. It has no event for a container that is running but unhealthy, so a stuck
+worker shows as unhealthy in `docker ps` and Coolify's resource view without a notification. Telling Alex about that
+needs a scraper or uptime check, which is a later piece of work.
 
 These instructions and configuration require live verification on the target VM. Certificate issuance,
 DNS changes, credentials, registry publication and an end-to-end OAuth login were not performed while

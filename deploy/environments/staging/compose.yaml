@@ -8,14 +8,12 @@ x-postgres: &postgres
   PG_DATABASE: unset
   PG_SSLMODE: disable # Only the private Compose service name; supported by the app's configuration contract.
 
-# Rotated logs and per-service ceilings, so one runaway container cannot fill the disk or starve Postgres on the shared
-# VM. The `local` driver rotates by size (https://docs.docker.com/engine/logging/drivers/local/). The ceilings are
-# generous starting points, not measured: tune them from `docker stats` once staging carries real traffic.
+# Logs in the host's journal and per-service ceilings, so one runaway container cannot fill the disk or starve Postgres
+# on the shared VM. journald keeps each JSON line as written and drops entries after 30 days, with a disk cap
+# (https://docs.docker.com/engine/logging/drivers/journald/; the host step is "Log retention" in README.md). The
+# ceilings are generous starting points, not measured: tune them from `docker stats` once staging carries real traffic.
 x-logging: &logging
-  driver: local
-  options:
-    max-size: "50m"
-    max-file: "5"
+  driver: journald
 
 services:
   postgres:
@@ -62,7 +60,9 @@ services:
       - --http-tls-cert=/run/secrets/openfga_tls_cert
       - --http-tls-key=/run/secrets/openfga_tls_key
       - --grpc-addr=127.0.0.1:8081
-      - --metrics-enabled=false
+      # Prometheus metrics on the data network only: no published port and no Traefik route.
+      - --metrics-enabled=true
+      - --metrics-addr=0.0.0.0:2112
     secrets: [openfga_tls_cert, openfga_tls_key]
 
   migrate:
@@ -157,7 +157,7 @@ services:
       INTERNAL_HOSTS: staging.unset.ac
       # The packages offered, each by its index's SHA-256, which its publisher below prints
       # (`bun deploy/services/plugin-store/publish.ts apps/plugin-hello --print` gives the same from a checkout).
-      PLUGIN_PACKAGES: &plugin-packages 538b1f88c522fd24395459e6e18e89bc8591a20c1f42d7b24f19e0a34ccb56cf
+      PLUGIN_PACKAGES: &plugin-packages 92300344116dda75cd4bced7edb40f5c17d305b5ff13c6ea8bf966057bd487e6
       # The known-abuse screen (domains/image/safety.ts): staging's list holds only its test picture's hash. Evidence is
       # sealed to a placeholder key no one holds the private half of, so staging packages can never be opened.
       PICTURE_HASH_LIST: /config/picture-hash-list.txt
