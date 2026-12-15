@@ -55,6 +55,11 @@ One search box covers Unset's own public content, through OpenSearch, and the wi
 
 Private content stays out of search: out of the results, the snippets and the indexes.
 
+Search pictures come through SearXNG's own image proxy, whose way out is limited to public addresses by Smokescreen
+(deploy/services/smokescreen). Unset's own picture proxy, which re-encoded and cached outside pictures, is on the back
+burner as a possible later step up from click to view; its last version is at commit `9a190718dac1528e0c92ed8755093b686b7c1523`
+(`apps/api/src/picture-proxy.ts`, `domains/picture-proxy`, `server/picture-proxy`, `deploy/services/picture-proxy`).
+
 ## Independence
 
 Self-hosting, federation, portable infrastructure and third-party modules.

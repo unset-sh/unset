@@ -84,8 +84,6 @@ export const NO_SEARCH_CAPABILITIES: SearchCapabilities = {
   engines: [],
 };
 export type SearchCapabilitiesPort = () => Promise<SearchCapabilities>;
-/** A signed link through Unset's picture proxy to an https picture, or null when it gets none. */
-export type PictureLinkPort = (source: string, size: "thumb" | "full") => string | null;
 export type SearchMediaPort = (
   path: string,
 ) => Promise<{ ok: true; bytes: Uint8Array; contentType: string } | { ok: false; reason: "unavailable" }>;
