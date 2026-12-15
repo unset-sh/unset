@@ -47,7 +47,7 @@
         }
         stepping = false;
         if (result.type === "failure") {
-          const text = result.data?.["methodError"];
+          const text: unknown = result.data?.["methodError"];
           problem = typeof text === "string" ? text : "That didn't work. Try again.";
           return;
         }
