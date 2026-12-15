@@ -34,6 +34,13 @@ and chat-door images build it before web and chat. Web's and chat's own scripts 
 svelte-package's temporary folder and break each other. If an app reports `Cannot find module '@unset-sh/ui/...'`,
 build this package.
 
+## Animation
+
+`tw-animate-css` is imported beside Tailwind and stays in web's `ssr.noExternal`. Its only use today is the page
+editor's save bar sliding in (`apps/web/src/lib/page-editor/editor-save-bar.svelte`, `animate-in slide-in-from-bottom`).
+Tailwind v4's `starting:` variant could replace that one use, but shadcn-svelte's Sheet and Drawer need the package, so
+it stays until the branding rework settles which components come.
+
 ## Add or update a component
 
 The components are brand's gallery files (`packages/brand/site/gallery/src/lib/registry/ui/`), unchanged
