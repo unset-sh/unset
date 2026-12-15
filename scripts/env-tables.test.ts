@@ -24,10 +24,10 @@ describe("renderTable", () => {
 
 describe("renderPage", () => {
   test("titles each section only when an app has several", () => {
-    expect(renderPage("one", [{ title: "A", schema }])).not.toContain("## A");
+    expect(renderPage("one", [{ title: "A", rows: declarations(schema) }])).not.toContain("## A");
     const page = renderPage("two", [
-      { title: "A", schema },
-      { title: "B", schema },
+      { title: "A", rows: declarations(schema) },
+      { title: "B", rows: declarations(schema) },
     ]);
     expect(page).toContain("## A");
     expect(page).toContain("## B");

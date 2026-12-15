@@ -64,7 +64,7 @@ export function createChatKeyCopies(pdsCall: PdsCall) {
      * shortcut: a file uploaded before putRecord fails stays in the PDS's temporary store, which atproto offers no call
      * to delete (a stock PDS keeps it unserved); upload after putRecord if a PDS ever takes a record before its blob.
      */
-    async save(did: Did, file: Uint8Array, keyCount: number, now: Date): Promise<boolean> {
+    async save(did: Did, file: Uint8Array<ArrayBuffer>, keyCount: number, now: Date): Promise<boolean> {
       const result = await pdsCall(
         context(),
         did,

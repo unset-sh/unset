@@ -131,7 +131,7 @@ describe("lock and unlock", () => {
     expect([await whoami(first.token), await whoami(second.token)]).toEqual([401, 401]);
 
     await life.unlock(DID);
-    expect(await ensureAccount(store, DID)).toEqual({ ok: true, localpart: first.localpart });
+    expect(await ensureAccount(store, DID)).toEqual({ ok: true, localpart: first.localpart as Localpart });
     const back = await signIn(SYNAPSE, first.localpart);
     expect(await masterKeyOf(first.userId, back.token)).toEqual(master.keys);
   });
