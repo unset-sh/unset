@@ -556,9 +556,9 @@ box key (`sealTo`), not to the keyring, so no keyring rotation touches them and 
 
 ### Chat envelope signing keys
 
-Each role signs with one Ed25519 key and its readers accept up to two, so a key can change without a gap. A key's
-kid is `<role>.<first 8 hex of SHA-256 of the raw public key>`, computed from the key itself
-([chat-envelope keys](../../../packages/chat-envelope/src/keys.ts)). Envelopes and tickets live 60 seconds.
+Each role signs with one Ed25519 key, and each reader holds that role's one public key
+([chat-envelope](../../../packages/chat-envelope/src/index.ts)). Envelopes and tickets live 60 seconds. Readers
+don't yet accept two keys per role, so a change refuses that role's envelopes between the recreates.
 
 | Role (private key file)                       | Signer        | Readers and where they read the public key                                  |
 | --------------------------------------------- | ------------- | --------------------------------------------------------------------------- |
@@ -567,14 +567,12 @@ kid is `<role>.<first 8 hex of SHA-256 of the raw public key>`, computed from th
 | `door` (`chat-door-signing-key`)              | Chat door     | API `CHAT_DOOR_PUBLIC_KEY`; Synapse config `chat_door_public_key`           |
 | `plugin-worker` (`plugin-worker-signing-key`) | Plugin worker | API `PLUGIN_WORKER_PUBLIC_KEY`                                              |
 
-1. Add: write the next private key straight to a private file,
+1. Write the next private key straight to a private file,
    `(umask 077; openssl genpkey -algorithm ed25519 -out next-signing-key)`, and its raw public key as unpadded
    base64url to another,
    `openssl pkey -in next-signing-key -pubout -outform DER | tail -c 32 | basenc --base64url | tr -d '=\n' > next-public-key`.
-   Set each reader to `current,next` (the Coolify variable, or the Synapse config file's content) and recreate the
-   readers.
-2. Switch: replace the signer's private key file with the next key and recreate the signer.
-3. Retire: after at least 60 seconds, set each reader back to one key (`next`) and recreate the readers.
+2. Replace the signer's private key file, set each reader to the new public key (the Coolify variable, or the
+   Synapse config file's content), and recreate the signer and the readers together.
 
 The API holds both the `api` and the `erase` keys, and account and media deletion run in the API. That is accepted
 for staging; moving the erase key out of the API is a separate piece of work.
@@ -624,7 +622,7 @@ existing upstream sessions. Startup refuses malformed keys, duplicate IDs and a 
 | `image-worker.crt`                         | Image worker                                     | `image-worker-ca.crt` (API only) |
 | `openfga.crt`                              | OpenFGA                                          | `openfga-ca.crt`                 |
 
-The API, chat door, plugin worker and image worker show `certDaysLeft` in their loopback `/health` answer, and they
+The API, plugin worker and image worker show `certDaysLeft` in their loopback `/health` answer, and they
 and web log `tls.cert_expiring` daily from 21 days before expiry (see "Health, metrics and alerts"). A process reads
 its certificate at start only, so a renewed certificate takes effect when the service is recreated.
 
