@@ -16,7 +16,7 @@ const compose = Bun.YAML.parse(
 };
 
 /** The value the service runs with: its compose environment, else the config's default. */
-function setting(service: string, schema: Schema<Fields>, key: string): number {
+function setting<F extends Fields>(service: string, schema: Schema<F>, key: string): number {
   const set = compose.services[service]?.environment?.[key];
   const fallback = declarations(schema).find((declaration) => declaration.key === key)?.default;
   const value = Number(set ?? fallback);

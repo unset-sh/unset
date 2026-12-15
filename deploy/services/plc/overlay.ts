@@ -17,7 +17,7 @@ async function ask(up: Upstream, request: Request, path: string): Promise<Respon
   const answer = await up.fetch(up.origin + path, {
     method: request.method,
     headers,
-    body,
+    body: body ?? null,
     redirect: "manual",
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });

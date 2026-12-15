@@ -10,7 +10,7 @@ const MAX = 25 * 1024 * 1024;
 
 let token: string;
 const auth = () => ({ authorization: `Bearer ${token}` });
-const upload = (body: Uint8Array, headers: Record<string, string> = auth()) =>
+const upload = (body: Uint8Array<ArrayBuffer>, headers: Record<string, string> = auth()) =>
   fetch(`${SYNAPSE}/_matrix/media/v3/upload`, {
     method: "POST",
     headers: { ...headers, "content-type": "application/octet-stream" },
