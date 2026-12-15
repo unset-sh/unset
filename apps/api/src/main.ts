@@ -260,6 +260,13 @@ const groupLockPool = createPool({
   max: 2,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
 });
+// A plugin removal takes its pluginData lock from lockPool while holding its install lock.
+const pluginInstallLockPool = createPool({
+  connection,
+  service: "plugin-install-lock",
+  max: 2,
+  connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
+});
 // The erasure lock is taken while a sign-in or the erasure retry holds the account's OAuth lock from lockPool.
 const erasureLockPool = createPool({
   connection,
@@ -1306,6 +1313,8 @@ const plugins =
         ...(pluginData === undefined ? {} : { data: pluginData }),
         // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
         serialize: (key, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pluginData, key, work),
+        serializeInstall: (key, work) =>
+          withAdvisoryLock({ pool: pluginInstallLockPool, log }, LockNamespace.pluginInstall, key, work),
         // With Valkey, run tokens are shared by every API process whose broker a run's calls may reach.
         ...(queueValkey === undefined ? {} : { runs: createPluginRuns(queueValkey) }),
         onRollbackFailed: () => log.error("plugin.install_rollback_failed"),

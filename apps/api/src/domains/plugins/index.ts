@@ -467,6 +467,8 @@ export type PluginPorts = {
   readonly data?: PluginData;
   /** Keeps one member's values of one plugin to one writer at a time; this process's own queue when absent. */
   readonly serialize?: Serialize;
+  /** Keeps one member's installs and removals of one plugin to one at a time; a removal takes `serialize` inside it. */
+  readonly serializeInstall?: Serialize;
   /** Shared with the plugin worker when Valkey is configured; this process's own otherwise. */
   readonly runs?: { readonly tokens: RunTokens; readonly slots: RunSlots };
   readonly now?: () => number;
@@ -492,7 +494,8 @@ export function createPlugins(ports: PluginPorts) {
   const { tokens, slots } = ports.runs ?? createLocalRuns(now);
   const serialize = ports.serialize ?? localQueue();
   const data = ports.data === undefined ? undefined : serialized(ports.data, serialize);
-  const oneChange = <T>(did: Did, name: string, work: () => Promise<T>) => serialize(`install/${did}/${name}`, work);
+  const serializeInstall = ports.serializeInstall ?? localQueue();
+  const oneChange = <T>(did: Did, name: string, work: () => Promise<T>) => serializeInstall(`${did}/${name}`, work);
   const answer = broker(tokens, ports.authorizer, ports.store, ports.core, data, ports.blockedBy, ports.log);
   const entry = async (name: string) => (await ports.catalog.list()).find((e) => e.manifest.name === name);
   const installed = async (did: Did, name: string) => {

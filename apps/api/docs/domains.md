@@ -172,7 +172,8 @@ three more checks: the installation record (the authority) is enabled and holds 
 it agrees; and the member may do it on the resource. Installing writes the record first, so until the projection
 agrees every call is refused. When the projection write fails, the earlier record (or none) is put back and its
 tuples written again, so the sign-in sync never makes a failed install live. Installs and removals of one plugin for
-one member run one at a time, so that rollback never undoes another tab's change. If the record cannot be put back
+one member run one at a time, so that rollback never undoes another tab's change. That lock comes from its own pool,
+apart from the plugin-data locks a removal takes inside it. If the record cannot be put back
 either, `plugin.install_rollback_failed` is logged and the new record stays: the next sign-in sync makes it live,
 although the member was told it failed. Removing revokes the grants, deletes the plugin's stored values, then the
 record; a step that fails leaves the plugin installed so removing again finishes the job.
