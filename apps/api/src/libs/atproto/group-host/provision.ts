@@ -1,5 +1,5 @@
 // Founding a community on the group host: unset redeems an admission for the signed-in member, provisions the group as
-// an OAuth client, and ends the founder status the admission gave (docs/adapters.md, "Founding a community"). The DPoP
+// an OAuth client, and ends the founder status the admission gave (docs/libs.md, "Founding a community"). The DPoP
 // proof and client assertion come from the library's own OAuthServerAgent, extended only to post to the XRPC route and
 // answer its nonce challenge.
 import {

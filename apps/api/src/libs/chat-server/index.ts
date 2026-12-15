@@ -1,6 +1,6 @@
 // The API's side of the chat envelopes (packages/chat-envelope) and of the chat homeserver: the Ed25519 keys it signs
 // with, the door's lookups it verifies, and what it does to a member's Matrix account through Synapse's client API
-// (see docs/adapters.md, "Chat homeserver"). It signs in with its own server ticket (kid `api`); the separate erase
+// (see docs/libs.md, "Chat homeserver"). It signs in with its own server ticket (kid `api`); the separate erase
 // key (kid `erase`) is accepted only to deactivate an account and to list and delete that member's uploads. Nothing
 // here logs a localpart, DID or token.
 import { createPrivateKey } from "node:crypto";
