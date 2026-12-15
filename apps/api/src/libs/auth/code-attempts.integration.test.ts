@@ -1,12 +1,9 @@
 // The code lockout's count against the migrated database: attempts sent at once each take their own place, and
 // email codes sent at once write one code.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { createLogger } from "../../shared/log/index.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { createCodeAttempts, type CodeAttempts } from "./code-attempts.ts";
 import { createAuthDatabase } from "./database.ts";
-
-const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
 
 let postgres: TestPostgres;
 let close: () => Promise<void>;
@@ -19,7 +16,6 @@ beforeAll(async () => {
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 8,
     connectTimeoutS: 5,
-    log,
   });
   close = authDatabase.close;
   attempts = createCodeAttempts(authDatabase);

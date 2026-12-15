@@ -1,4 +1,4 @@
-// The pool a process runs backend's own queries on: Bun.sql, every option set, so Bun never falls back to a PG*
+// A Bun SQL pool for one Postgres login: Bun.sql, every option set, so Bun never falls back to a PG*
 // environment variable. Queries are tagged templates, which bind each value as a parameter; Bun sends parameters as
 // text, so a query casts where the column needs a type.
 import { SQL } from "bun";

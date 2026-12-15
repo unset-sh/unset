@@ -1,11 +1,8 @@
 // Erasing a member deletes their used-code tombstones and nobody else's, against the migrated database.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { createLogger } from "../../shared/log/index.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { forgetVerifications } from "./better-auth.ts";
 import { createAuthDatabase } from "./database.ts";
-
-const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
 
 let postgres: TestPostgres;
 let database: string;
@@ -19,7 +16,6 @@ beforeAll(async () => {
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 2,
     connectTimeoutS: 5,
-    log,
   });
 });
 

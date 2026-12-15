@@ -177,7 +177,6 @@ beforeAll(async () => {
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 4,
     connectTimeoutS: 5,
-    log,
   });
   closeAuth = authDatabase.close;
   const auth = createAuth({
@@ -204,7 +203,6 @@ beforeAll(async () => {
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 1,
     connectTimeoutS: 5,
-    log,
   });
   await closedDatabase.close();
   agentsOnClosedDatabase = createAgents({

@@ -30,7 +30,6 @@ beforeAll(async () => {
     connection: await postgres.connectionAs(name, "backend_auth"),
     max: 2,
     connectTimeoutS: 5,
-    log,
   });
   closeAuth = database.close;
 });

@@ -21,7 +21,6 @@ export const auth = createAuth({
     },
     max: 1,
     connectTimeoutS: 1,
-    log,
   }),
   secret: new Secret("cli-only-never-signs-anything-".repeat(2)),
   webOrigin: "http://127.0.0.1:5173",
