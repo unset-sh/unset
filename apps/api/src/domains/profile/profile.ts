@@ -149,5 +149,5 @@ export function withAvatar(record: ProfileRecord, picture: StoredBlob | null): P
   if (picture !== null) return { ...record, avatar: picture };
   const { avatar: _avatar, ...rest } = record;
   const generated = record.generatedAvatar as GeneratedAvatar | undefined;
-  return (generated === undefined ? rest : { ...rest, avatar: generated.circleDark }) as ProfileRecord;
+  return generated === undefined ? rest : { ...rest, avatar: generated.circleDark };
 }
