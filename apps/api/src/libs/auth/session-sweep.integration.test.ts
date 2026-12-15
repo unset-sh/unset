@@ -40,7 +40,6 @@ beforeAll(async () => {
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 2,
     connectTimeoutS: 5,
-    log,
   });
   close = authDatabase.close;
   live = createLiveSessions(authDatabase);
@@ -204,7 +203,6 @@ describe("a live session's grant is checked with its PDS once a day", () => {
       connection: await postgres.connectionAs(grantsDatabase, "backend_auth"),
       max: 2,
       connectTimeoutS: 5,
-      log,
     });
     backend = await postgres.connectAs(grantsDatabase, "backend");
   });

@@ -44,7 +44,6 @@ const authDatabase = createAuthDatabase({
   connection: { ...connection, username: config.PG_AUTH_USER, password: config.PG_AUTH_PASSWORD.reveal() },
   max: config.PG_AUTH_POOL_MAX,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
-  log,
 });
 const { pdsCall, guard, plcUrl, network, resolveDid } = await createAtprotoRuntime(config, pool, lockPool, log).catch(
   exitOnConfigError,

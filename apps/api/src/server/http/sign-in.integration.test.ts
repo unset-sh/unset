@@ -175,7 +175,6 @@ beforeAll(async () => {
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 2,
     connectTimeoutS: 5,
-    log,
   });
   closeAuth = authDatabase.close;
   authDatabaseOf = () => authDatabase;

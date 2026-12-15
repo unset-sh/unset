@@ -1,17 +1,9 @@
 // The member lookups against the migrated database: the security email a chat notice goes to (only one proven by the
 // given time), when a member joined, and whether they have a passkey or a proven authenticator app.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { createLogger } from "../../shared/log/index.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { createAuthDatabase } from "./database.ts";
 import { createMemberEmail, createMemberJoined, createStrongSignIn } from "./member-user.ts";
-
-const log = createLogger({
-  service: "backend",
-  commit: "0".repeat(40),
-  env: "test",
-  write: () => undefined,
-});
 
 let postgres: TestPostgres;
 let database: string;
@@ -28,7 +20,6 @@ beforeAll(async () => {
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 2,
     connectTimeoutS: 5,
-    log,
   });
   close = authDatabase.close;
   memberEmail = createMemberEmail(authDatabase);

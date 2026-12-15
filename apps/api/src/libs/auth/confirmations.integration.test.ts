@@ -33,7 +33,6 @@ async function replica(): Promise<ReturnType<typeof createAuth>> {
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 4,
     connectTimeoutS: 5,
-    log,
   });
   closers.push(authDatabase.close);
   return createAuth({

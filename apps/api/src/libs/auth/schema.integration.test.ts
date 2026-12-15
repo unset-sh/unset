@@ -25,7 +25,6 @@ beforeAll(async () => {
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 2,
     connectTimeoutS: 5,
-    log,
   });
   closeAuth = authDatabase.close;
   // No request reaches the plugin here; only the options and the adapter are used.
@@ -209,7 +208,6 @@ describe("the session time zone", () => {
       connection: await postgres.connectionAs(tokyo, "backend_auth"),
       max: 1,
       connectTimeoutS: 5,
-      log,
     });
     try {
       const [row] = (await other.db.$client`SELECT current_setting('timezone') AS zone,
