@@ -381,6 +381,32 @@ Complete these prerequisites:
 - **Edge:** retain the old chat/PDS routes until the new services pass readiness and trusted-TLS checks.
   Switch the two resources deliberately; do not move or delete the old storage during cutover.
 
+## Invite codes
+
+The staging PDS keeps `PDS_INVITE_REQUIRED: "true"`, so every sign-up needs a code. Traefik never routes
+`createInviteCode` (see [traefik/pds.yaml](traefik/pds.yaml)), so issue one from inside the `pds` container on the
+staging VM, with `dc` from [Before first boot](#before-first-boot). The admin password is read there from the
+container's own secret file, so it never reaches the host's screen, shell history or process list:
+
+```sh
+dc exec -T pds node -e '
+const password = require("fs").readFileSync("/run/secrets/pds_admin_password", "utf8").replace(/\n+$/, "");
+fetch("http://127.0.0.1:2583/xrpc/com.atproto.server.createInviteCode", {
+  method: "POST",
+  headers: {
+    "content-type": "application/json",
+    authorization: "Basic " + Buffer.from("admin:" + password).toString("base64"),
+  },
+  body: JSON.stringify({ useCount: 1 }),
+}).then(async (response) => {
+  console.log(await response.text());
+  process.exitCode = response.ok ? 0 : 1;
+});
+'
+```
+
+The answer is `{"code":"..."}`; give that code to one tester. Raise `useCount` for a code several testers share.
+
 ## Moderation (Ozone)
 
 `ozone` is unset's own moderation service ([Ozone](../../services/ozone/README.md)): members' reports land in its
@@ -464,6 +490,11 @@ queue Valkey does not answer. The graph worker, plugin worker and indexer answer
 for 3 minutes (6 for the graph loop, above its 5-minute backoff); the indexer also needs Postgres and stops beating
 while Tap's channel is closed. `docker inspect --format '{{.State.Health.Status}}' <container>` shows the state.
 Compose does not restart an unhealthy container; it only marks it.
+
+The API, plugin worker and image worker also put `certDaysLeft` in that answer: whole days until their
+internal TLS certificate expires. They and web log `tls.cert_expiring` (warn, `count` = days left) at start and once a
+day while 21 days or fewer remain. Web has no loopback probe, and its public `/health` stays `ok`, so only the log line
+covers web's certificate. A renewed certificate is read at the next restart.
 
 OpenFGA serves Prometheus metrics on `openfga:2112/metrics` and Synapse on `synapse:9000/_synapse/metrics`. Neither
 port is published or routed by Traefik, so only containers on the same internal network reach them. Nothing scrapes
@@ -619,8 +650,8 @@ covers it. Community handles need:
   ([traefik/groups.yaml](traefik/groups.yaml)).
 - Pangolin's hand-written SNI passthrough (`dynamic_config.yml`, router `unset-staging-pds-handles`) also matching
   `*.c.staging.unset.name`, sent to Traefik `:8444`. Pangolin's UI cannot express SNI passthrough.
-- `GROUP_HOST_FOUNDER_ISSUERS` in Coolify: unset's DID, once unset signs founders' admissions. Until then no one can found
-  a group (`INVITE_REQUIRED`).
+- `FOUNDER_ISSUERS` (in compose.yaml): unset's DID, `did:web:staging.unset.sh`, which signs founders' admissions with
+  the API's `SERVICE_SIGNING_KEY_FILE`. Only a member founding through unset gets an admission the host accepts.
 - `HOST_ADMINS` (in compose.yaml): unset's DID, so after each founding unset ends the founder status the admission gave
   (`removeFounder`); a member founds only through unset. Without it the host refuses that call and the API logs
   `community.founder_kept`.
