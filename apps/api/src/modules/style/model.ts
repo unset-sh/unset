@@ -1,4 +1,4 @@
-// The style routes' request and response schemas (lexicons/sh/unset/actor/style.json).
+// The style routes' request and response schemas (packages/lexicons/lexicons/sh/unset/actor/style.json).
 import { t } from "elysia";
 import { Problem } from "../../server/http/problem.ts";
 import { closed, styleFields } from "../../server/http/schema.ts";

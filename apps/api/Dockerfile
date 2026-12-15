@@ -33,7 +33,7 @@ COPY packages/brand/package.json packages/brand/
 COPY packages/card-grid/package.json packages/card-grid/
 COPY packages/chat-envelope/package.json packages/chat-envelope/
 COPY packages/db/package.json packages/db/
-COPY packages/lex/package.json packages/lex/
+COPY packages/lexicons/package.json packages/lexicons/
 COPY packages/picture-metadata/package.json packages/picture-metadata/
 COPY packages/plugin-contract/package.json packages/plugin-contract/
 COPY packages/plugin-sdk/package.json packages/plugin-sdk/
@@ -88,7 +88,7 @@ COPY packages/db/src /app/packages/db/src
 COPY packages/chat-envelope/src /app/packages/chat-envelope/src
 COPY packages/seal/src /app/packages/seal/src
 # The generated lexicon code the domains import (@unset-sh/lexicons, linked into node_modules by the install).
-COPY packages/lex/src /app/packages/lex/src
+COPY packages/lexicons/src /app/packages/lexicons/src
 # The metadata check a picture reused from the library passes (@unset-sh/picture-metadata).
 COPY packages/picture-metadata/src /app/packages/picture-metadata/src
 # The plugin operation registry and manifest rules the API checks plugins against (@unset-sh/plugin-contract).

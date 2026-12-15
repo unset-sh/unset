@@ -15,7 +15,7 @@ export type Resources = {
   readonly installation: { readonly actions: PluginOperation };
 };
 
-/** The Core operations a member can grant a plugin, one for each lexicon in lexicons/sh/unset/plugin. */
+/** The Core operations a member can grant a plugin, one for each lexicon in packages/lexicons/lexicons/sh/unset/plugin. */
 export const PLUGIN_OPERATIONS = GRANTS;
 export type PluginOperation = Grant;
 export type ResourceKind = keyof Resources;

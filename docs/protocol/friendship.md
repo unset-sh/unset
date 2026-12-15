@@ -55,7 +55,7 @@ Replace the illustrative DID with the owner's real DID. Version 1 accepts only t
 | `graph.notice/<TID>`             | Sender's repo inside recipient inbox | Acceptance, decline, or ending; subject is recipient |
 | `graph.delivery/<TID>`           | Sender's private space               | Durable decision/notice awaiting completion          |
 
-All names above have the `sh.unset.` prefix. The [source Lexicons](../../lexicons/sh/unset/graph/) define exact validation. Use authenticated writer identity from the space repository to identify the sender; the notice's `subject` is not its author.
+All names above have the `sh.unset.` prefix. The [source Lexicons](../../packages/lexicons/lexicons/sh/unset/graph/) define exact validation. Use authenticated writer identity from the space repository to identify the sender; the notice's `subject` is not its author.
 
 ## Identity and lifecycle rules
 
@@ -95,7 +95,7 @@ Run the focused tests with the repository's pinned Bun:
 ```sh
 bun test apps/api/src/domains/graph/graph.test.ts apps/api/src/server/jobs/graph-worker.test.ts
 bun test apps/api/src/adapters/atproto/space-reader.test.ts apps/api/src/adapters/atproto/pds/space-repo.test.ts apps/api/src/adapters/atproto/oauth/scopes.test.ts
-bun run --cwd packages/lex check
+bun run --cwd packages/lexicons check
 ```
 
 A second application should pass these rules using its own OAuth grant and the same NSIDs, then verify live discovery, outage recovery, and consent renewal against a spaces-capable PDS. Inbox writes and membership revocation are checked against a real PDS by the [spaces check](spaces.md#running-the-check).

@@ -263,13 +263,13 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
       const ended = (await context.internalAdapter.listSessions(me.user.id))
         .filter((row) => row.id !== me.session.id && new Date(row.expiresAt).getTime() > Date.now())
         .map((row) => row.id);
+      await options.disconnectAgents(me.user.id);
       try {
         await auth.api.revokeOtherSessions({ headers });
       } catch (error) {
         if (unauthorized(error)) return "no_session";
         throw error;
       }
-      await options.disconnectAgents(me.user.id);
       return { ended };
     },
   };

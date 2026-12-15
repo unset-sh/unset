@@ -584,7 +584,7 @@
       "status": "installed",
       "runtime_dependencies": [],
       "caveats": [
-        "Upstream Bluesky monorepo paths, package scripts, and sibling-skill links require repository context; see packages/lex/AGENTS.md.",
+        "Upstream Bluesky monorepo paths, package scripts, and sibling-skill links require repository context; see packages/lexicons/AGENTS.md.",
         "Use existing Bun generation, committed output and @unset-sh/lexicons package boundaries; installing guidance does not migrate the current @atproto/api client."
       ],
       "codex_discovered_name": "lex-setup"
@@ -596,7 +596,7 @@
       "status": "installed",
       "runtime_dependencies": [],
       "caveats": [
-        "Upstream Bluesky monorepo paths, package scripts, and sibling-skill links require repository context; see packages/lex/AGENTS.md.",
+        "Upstream Bluesky monorepo paths, package scripts, and sibling-skill links require repository context; see packages/lexicons/AGENTS.md.",
         "Use existing Bun generation, committed output and @unset-sh/lexicons package boundaries; installing guidance does not migrate the current @atproto/api client."
       ],
       "codex_discovered_name": "lex-schema"
@@ -608,7 +608,7 @@
       "status": "installed",
       "runtime_dependencies": [],
       "caveats": [
-        "Upstream Bluesky monorepo paths, package scripts, and sibling-skill links require repository context; see packages/lex/AGENTS.md.",
+        "Upstream Bluesky monorepo paths, package scripts, and sibling-skill links require repository context; see packages/lexicons/AGENTS.md.",
         "Use existing Bun generation, committed output and @unset-sh/lexicons package boundaries; installing guidance does not migrate the current @atproto/api client."
       ],
       "codex_discovered_name": "lex-data"
@@ -620,7 +620,7 @@
       "status": "installed",
       "runtime_dependencies": [],
       "caveats": [
-        "Upstream Bluesky monorepo paths, package scripts, and sibling-skill links require repository context; see packages/lex/AGENTS.md.",
+        "Upstream Bluesky monorepo paths, package scripts, and sibling-skill links require repository context; see packages/lexicons/AGENTS.md.",
         "Use existing Bun generation, committed output and @unset-sh/lexicons package boundaries; installing guidance does not migrate the current @atproto/api client."
       ],
       "codex_discovered_name": "lex-client"
@@ -1120,9 +1120,9 @@
       "claude_source_path": ".agents/specialists/claude/atproto-engineer.md",
       "codex_source_path": ".agents/specialists/codex/atproto-engineer.toml",
       "claude_path": ".claude/agents/atproto-engineer.md",
-      "claude_sha256": "ca5d58c5d2b4531e73263ff626adc2c88d3900624dd48544c13e63841a8d46e9",
+      "claude_sha256": "b7d5a4ea4fe4af9b04e35514a8926ac064408005cc57ac2d0115f8f742d60903",
       "codex_path": ".codex/agents/atproto-engineer.toml",
-      "codex_sha256": "a0c472cd409306c6f1f5f346f3e66f947768af4b8cdf315c8796c8ec6a2e5250",
+      "codex_sha256": "bbdfc62b489498f51343ca7949169e56c6a19cafdc5005be56d91e40f364d9d6",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (git-engineer and architecture-reviewer also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
@@ -8368,8 +8368,8 @@
       "source": "unset-custom",
       "source_path": "SKILL.md",
       "type": "file",
-      "sha256": "f39b0c7e4f8e94a907359bf4b2a6ba367789904cc39910f59ef63bc3f72d4303",
-      "bytes": 6089
+      "sha256": "67eec39c333a04b6272d283ae0613f285be67645fb7a5e9d2eadbcb31fc7360b",
+      "bytes": 6094
     },
     {
       "path": ".agents/custom/unset-architecture-review/references/review-lenses.md",

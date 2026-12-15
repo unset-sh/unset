@@ -1,4 +1,4 @@
-// The member's chosen look: sh.unset.actor.style/self, public in their repo (lexicons/sh/unset/actor/style.json). Read
+// The member's chosen look: sh.unset.actor.style/self, public in their repo (packages/lexicons/lexicons/sh/unset/actor/style.json). Read
 // leniently, so no record, no field or a value this version does not know is the default look.
 import { sh } from "@unset-sh/lexicons";
 import { unreachable } from "../../shared/unreachable.ts";

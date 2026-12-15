@@ -1,4 +1,4 @@
-// The notification settings routes' request and response schemas (lexicons/sh/unset/notification/settings.json).
+// The notification settings routes' request and response schemas (packages/lexicons/lexicons/sh/unset/notification/settings.json).
 import { t } from "elysia";
 import { Problem } from "../../server/http/problem.ts";
 import { closed } from "../../server/http/schema.ts";

@@ -185,38 +185,42 @@ export function accountRoutes({
       async ({ request, query, session, status }) => {
         const gate = await passkeys.gate(request.headers);
         if (gate === "no_session") return status(401, problem(401, "no_session"));
-        let farewell: string | null = null;
+        const erase = async () => {
+          if (query.records === "delete") {
+            const cleared = await clearRecords(session.did);
+            if (cleared === "session_ended") return "no_session" as const;
+            if (cleared === "failed") return "records_failed" as const;
+          }
+          return accounts.delete(request.headers);
+        };
+        const answer = (outcome: Awaited<ReturnType<typeof erase>>) => {
+          switch (outcome) {
+            case "ok":
+              return status(204, undefined);
+            case "no_session":
+              return status(401, problem(401, outcome));
+            case "records_failed":
+            case "failed":
+              return status(503, problem(503, outcome));
+            default:
+              return unreachable(outcome);
+          }
+        };
         if (gate === "passkey_required") {
-          const waited = await deletionRequests.check(request.headers);
+          const waited = await deletionRequests.deleteWith(request.headers, erase);
           if (!waited.ok) {
             if (waited.reason === "no_session") return status(401, problem(401, "no_session"));
             if (waited.reason === "none") return status(403, problem(403, "passkey_required"));
             return status(403, problem(403, waited.reason === "waiting" ? "deletion_waiting" : "sign_in_again"));
           }
-          farewell = waited.email;
-        } else {
-          if (gate !== null) return status(403, problem(403, gate));
-          const taken = await passkeys.takeStepUp(request.headers);
-          if (taken === "no_session") return status(401, problem(401, taken));
-          if (taken !== null) return status(403, problem(403, taken));
+          if (waited.result === "ok" && waited.email !== null) await deletionRequests.tellDeleted(waited.email);
+          return answer(waited.result);
         }
-        if (query.records === "delete") {
-          const cleared = await clearRecords(session.did);
-          if (cleared === "session_ended") return status(401, problem(401, "no_session"));
-          if (cleared === "failed") return status(503, problem(503, "records_failed"));
-        }
-        const outcome = await accounts.delete(request.headers);
-        switch (outcome) {
-          case "ok":
-            if (farewell !== null) await deletionRequests.tellDeleted(farewell);
-            return status(204, undefined);
-          case "no_session":
-            return status(401, problem(401, outcome));
-          case "failed":
-            return status(503, problem(503, outcome));
-          default:
-            return unreachable(outcome);
-        }
+        if (gate !== null) return status(403, problem(403, gate));
+        const taken = await passkeys.takeStepUp(request.headers);
+        if (taken === "no_session") return status(401, problem(401, taken));
+        if (taken !== null) return status(403, problem(403, taken));
+        return answer(await erase());
       },
     )
     .get(
