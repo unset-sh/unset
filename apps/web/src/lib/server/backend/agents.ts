@@ -1,5 +1,6 @@
 // Agents over the internal API (apps/api modules/agents): the consent page's two calls, the authorize step with the
 // member's session, and the cookie-less protocol calls web passes on unchanged.
+import { requestIdHeaders } from "@unset-sh/server-kit";
 import type { ErrorCode } from "../../errors/index.ts";
 import type { Accounts, ConnectedAgent } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
@@ -97,14 +98,19 @@ export function createAgents({ api, as, fetcher, url }: BackendClient): Pick<Acc
   };
 }
 
-/** Passes an agent's protocol call (agents/lane.ts) to backend at the same path, with only its protocol headers. */
+/**
+ * Passes an agent's protocol call (agents/lane.ts) to backend at the same path, with only its protocol headers and the
+ * request id server.ts gave it, as it runs outside SvelteKit's request.
+ */
 export function createAgentForwarder({ fetcher, url }: BackendClient) {
-  return async (request: Request, deadline: AbortSignal): Promise<Response> => {
+  return async (request: Request, deadline: AbortSignal, reqId: string): Promise<Response> => {
     const { pathname, search } = new URL(request.url);
     const body = request.method === "GET" ? undefined : await request.arrayBuffer();
+    const headers = kept(request.headers, REQUEST_HEADERS);
+    for (const [name, value] of Object.entries(requestIdHeaders(reqId))) headers.set(name, value);
     const answer = await fetcher(`${url}${pathname}${search}`, {
       method: request.method,
-      headers: kept(request.headers, REQUEST_HEADERS),
+      headers,
       redirect: "manual",
       signal: deadline,
       ...(body === undefined ? {} : { body }),

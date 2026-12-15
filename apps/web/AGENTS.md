@@ -48,8 +48,8 @@ bun run test    # Vitest under Bun
 bun run start   # Bun runs server.ts over the adapter-node build (bun run dev for Vite)
 ```
 
-- `server.ts` uses adapter-node under Bun; keep it. Gate tests need the build. Valkey tests fail rather than skip
-  without their disposable service. Isolate fixtures, mocks and time; test effects, not implementation.
+- `server.ts` is adapter-node's custom server and keeps only what no hook can do ([why](docs/site/running.md)). Gate
+  tests need the build. Valkey tests fail without their service. Isolate fixtures, mocks and time; test effects.
 - `bun run e2e` and the real-phone run: [testing](../../docs/testing.md#web-end-to-end-projects). Another Playwright
   suite needs Alex's approval.
 - Image: `docker build -f apps/web/Dockerfile .`. Verify configuration, health, forwarded-header and graceful-shutdown

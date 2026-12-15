@@ -8,8 +8,12 @@ declare global {
     interface Locals {
       /** A public load explicitly confirms content eligibility; absent means noindex. */
       searchVisible?: boolean;
-      /** The request id server.ts logs; a page shows it with an error. */
+      /** The request id every log line and backend call of the request carries; a page shows it with an error. */
       reqId: string;
+      /** How long each named step took (timing.ts), for Server-Timing and the log line. */
+      steps: import("./lib/server/timing.ts").StepTime[];
+      /** Backend reads this GET or HEAD request shares (shared-reads.ts); absent for any other method. */
+      reads?: Map<string, unknown>;
       /** The route's deadline: loads and actions pass it to every call they make. */
       deadline: AbortSignal;
       /** The client's address as the edge named it, or null: unknown, a probe route, or socket mode (the peer is a proxy). */

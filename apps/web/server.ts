@@ -1,7 +1,7 @@
 // The web process's entry point, run with `bun server.ts`: adapter-node's custom server around the built `handler`.
-// What every response needs lives here, including files and SvelteKit's early refusals: the host check, the security
-// headers and the log line; a header the app sets itself replaces ours. Settings load first and exit 78 when invalid.
-import { AsyncLocalStorage } from "node:async_hooks";
+// What every response needs lives here, including files and SvelteKit's early refusals: the host check and the security
+// headers; a header the app sets itself replaces ours. The hook logs what reaches it; this file logs what it answers
+// itself and the refusals SvelteKit sends before the hook. Settings load first and exit 78 when invalid.
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { once } from "node:events";
@@ -19,15 +19,17 @@ import {
   loopbackAlias,
   SECURITY_HEADERS,
 } from "./src/lib/server/http/index.ts";
-import { createLogger, type LogFields } from "./src/lib/server/log/index.ts";
-import { NOTE_KEY, type ProcessNote, type RequestNote } from "./src/lib/server/note.ts";
-import { createValkeyBuckets } from "./src/lib/server/valkey/buckets.ts";
+import { createLogger, methodField } from "./src/lib/server/log/index.ts";
+import { NOTE_KEY, type ProcessNote } from "./src/lib/server/note.ts";
 import { DEFAULT_SHARE_IMAGE_PATH } from "./src/lib/server/seo.ts";
-import { stepsField } from "./src/lib/server/timing.ts";
 
 const config = settingsOrExit();
-const routeIds = new Set<string>();
-const log = createLogger({ service: "web", commit: config.UNSET_COMMIT, env: config.UNSET_ENV, routeIds });
+const log = createLogger({
+  service: "web",
+  commit: config.UNSET_COMMIT,
+  env: config.UNSET_ENV,
+  routeIds: new Set(AGENT_PATHS.keys()),
+});
 // Installed first: without it the runtime prints a raw error past the scrubbing logger, and a library message can
 // carry a DID or handle. A rejection drains as SIGTERM does, then exits 1.
 onProcessEvents(log, () => stopServing(), { graceMs: config.SHUTDOWN_GRACE_MS + HOOK_TIMEOUT_MS + 1_000 });
@@ -62,27 +64,7 @@ async function buildStylesheet(): Promise<string | undefined> {
   }
 }
 
-/**
- * The shared rate-limit store (config/web.ts VALKEY_URL). Its first connection gets VALKEY_TIMEOUT_MS before the handler
- * loads; a store that is down never stops the start: the gate limits from process memory until it answers.
- */
-const valkey =
-  config.VALKEY_URL === undefined || config.VALKEY_PASSWORD === undefined
-    ? undefined
-    : createValkeyBuckets({
-        url: config.VALKEY_URL,
-        username: config.VALKEY_USER,
-        password: config.VALKEY_PASSWORD.reveal(),
-        ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
-        timeoutMs: config.VALKEY_TIMEOUT_MS,
-      });
-await valkey?.ready();
-
-const note: ProcessNote = {
-  requests: new AsyncLocalStorage<RequestNote>(),
-  shutdown: { draining: [], close: valkey ? [() => Promise.resolve(valkey.close())] : [] },
-  ...(valkey ? { sharedBuckets: valkey } : {}),
-};
+const note: ProcessNote = { logged: new WeakSet(), shutdown: { draining: [], close: [] } };
 (globalThis as Record<symbol, unknown>)[NOTE_KEY] = note;
 
 // adapter-node reads BODY_SIZE_LIMIT when its handler loads (adapter-node src/handler.js): the cap on any request body,
@@ -103,11 +85,6 @@ const { handler } = await import("#kit/handler").catch((error: unknown): never =
   }
   process.exit(1);
 });
-// Kit 3.2.0 src/core/generate_manifest/index.js emits routes[].id, including groups and parameter names.
-// Read only these build-time IDs before listening; raw request paths never enter the trusted set.
-const { manifest } = await import("#kit/manifest");
-for (const route of manifest?.routes ?? []) routeIds.add(route.id);
-for (const path of AGENT_PATHS.keys()) routeIds.add(path);
 note.stylesheet = await buildStylesheet();
 
 /**
@@ -120,20 +97,6 @@ const BASE_HEADERS = {
   ...SECURITY_HEADERS,
   "strict-transport-security": hstsHeader(config),
   "x-robots-tag": "noindex",
-};
-
-const METHODS: readonly NonNullable<LogFields["method"]>[] = [
-  "GET",
-  "HEAD",
-  "POST",
-  "PUT",
-  "PATCH",
-  "DELETE",
-  "OPTIONS",
-];
-const methodField = (method = ""): Pick<LogFields, "method"> => {
-  const known = METHODS.find((m) => m === method);
-  return known === undefined ? {} : { method: known };
 };
 
 const pathOf = (req: IncomingMessage): string => (req.url ?? "").split("?")[0] ?? "";
@@ -150,7 +113,7 @@ function hostOf(req: IncomingMessage): string | undefined {
  * An agent's protocol call (src/lib/server/agents/lane.ts), outside SvelteKit: the body is read up to AGENT_MAX_BODY,
  * and the answer streams back, as an MCP answer may be an event stream.
  */
-async function agentCall(req: IncomingMessage, res: ServerResponse, lane: AgentLane): Promise<void> {
+async function agentCall(req: IncomingMessage, res: ServerResponse, lane: AgentLane, reqId: string): Promise<void> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req as AsyncIterable<Buffer>) {
@@ -172,6 +135,7 @@ async function agentCall(req: IncomingMessage, res: ServerResponse, lane: AgentL
   const answer = await lane(
     new Request(new URL(req.url ?? "/", config.ORIGIN), { method, headers, ...(body ? { body } : {}) }),
     req.socket.remoteAddress,
+    reqId,
   );
   res.writeHead(answer.status, Object.fromEntries(answer.headers));
   const reader = answer.body?.getReader();
@@ -186,35 +150,56 @@ async function agentCall(req: IncomingMessage, res: ServerResponse, lane: AgentL
 let inFlight = 0;
 const edgeRequestId = createEdgeRequestId(config);
 
-function serve(req: IncomingMessage, res: ServerResponse): void {
-  const started = performance.now();
+/** The edge's request id from a trusted peer, else a new one. */
+function requestIdOf(req: IncomingMessage): string {
   const given = req.headers["x-request-id"];
-  const request: RequestNote = {
-    reqId: edgeRequestId(typeof given === "string" ? given : undefined, req.socket.remoteAddress) ?? randomUUID(),
-  };
-  inFlight += 1;
-  res.on("close", () => {
-    inFlight -= 1;
-    // The hook names the route it handled; anything else is a file or a refusal SvelteKit sent before the hook.
-    log.info("http.request", {
-      route: request.route ?? "/unrouted",
-      ...methodField(req.method),
-      status: res.statusCode,
-      ms: Math.round(performance.now() - started),
-      reqId: request.reqId,
-      ...(request.steps === undefined ? {} : { steps: stepsField(request.steps) }),
-    });
+  return edgeRequestId(typeof given === "string" ? given : undefined, req.socket.remoteAddress) ?? randomUUID();
+}
+
+function logLine(req: IncomingMessage, res: ServerResponse, route: string, started: number, reqId: string): void {
+  log.info("http.request", {
+    route,
+    ...methodField(req.method),
+    status: res.statusCode,
+    ms: Math.round(performance.now() - started),
+    reqId,
   });
+}
+
+/** A response this file answers itself gets its log line once sent; returns the request id it carries. */
+function answered(req: IncomingMessage, res: ServerResponse, route: string): string {
+  const started = performance.now();
+  const reqId = requestIdOf(req);
+  res.once("close", () => logLine(req, res, route, started, reqId));
+  return reqId;
+}
+
+/**
+ * A refusal SvelteKit sends before the hook (its Origin check's 403, adapter-node's 400) gets a line here; a file or
+ * anything the hook logged does not.
+ */
+function refusedBeforeHook(req: IncomingMessage, res: ServerResponse): void {
+  const started = performance.now();
+  res.once("close", () => {
+    if (res.statusCode >= 400 && !note.logged.has(req)) logLine(req, res, "/unrouted", started, requestIdOf(req));
+  });
+}
+
+function serve(req: IncomingMessage, res: ServerResponse): void {
+  inFlight += 1;
+  res.once("close", () => (inFlight -= 1));
   for (const [name, value] of Object.entries(BASE_HEADERS)) res.setHeader(name, value);
   if (!isProbe(req)) {
     const host = hostOf(req);
     if (host === undefined || !hostAllowed(host, config.HTTP_ALLOWED_HOSTS)) {
+      answered(req, res, "/unrouted");
       res.writeHead(host === undefined ? 400 : 421, { "content-type": "text/plain; charset=utf-8" });
       res.end(host === undefined ? "http.bad_request\n" : "http.misdirected\n");
       return;
     }
     const alias = loopbackAlias(host, config.ORIGIN, req.url ?? "/");
     if (alias !== undefined) {
+      answered(req, res, "/unrouted");
       res.writeHead(307, { location: alias }).end();
       return;
     }
@@ -230,17 +215,16 @@ function serve(req: IncomingMessage, res: ServerResponse): void {
   }
   const lane = note.agentLane;
   if (lane !== undefined && AGENT_PATHS.has(pathOf(req))) {
-    request.route = pathOf(req);
-    void note.requests.run(request, () =>
-      agentCall(req, res, lane).catch((error: unknown) => {
-        log.logError(error);
-        if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
-        res.end();
-      }),
-    );
+    const reqId = answered(req, res, pathOf(req));
+    void agentCall(req, res, lane, reqId).catch((error: unknown) => {
+      log.logError(error);
+      if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
+      res.end();
+    });
     return;
   }
-  note.requests.run(request, () => handler(req, res, () => res.writeHead(404).end("http.not_found\n")));
+  refusedBeforeHook(req, res);
+  handler(req, res, () => res.writeHead(404).end("http.not_found\n"));
 }
 
 const server = createServer(serve);

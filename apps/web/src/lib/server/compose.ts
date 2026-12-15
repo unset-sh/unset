@@ -2,19 +2,21 @@
 // rate limiter, health and the member's account over backend.
 // Built once by the `init` hook (hooks.server.ts), before server.ts listens.
 import { watchCertificate } from "@unset-sh/server-kit";
+import { dev } from "$app/env";
 import type { Accounts } from "./accounts/index.ts";
 import { createAgentLane } from "./agents/lane.ts";
 import { createBackendAccounts } from "./backend/accounts.ts";
 import { createAgentForwarder } from "./backend/agents.ts";
 import { createBackendClient } from "./backend/client.ts";
 import { createClientIpResolver, createHealth, createRateLimiter } from "./http/index.ts";
-import { ceilingsOf, createLimiter, type Limiter } from "./http/limits/shared-limit.ts";
+import { ceilingsOf, createLimiter, type Limiter, type SharedBuckets } from "./http/limits/shared-limit.ts";
 import { policiesFor } from "./http/limits/policies.ts";
 import { ROUTES } from "./http/route-table.ts";
 import { createLogger, type Logger } from "./log/index.ts";
 import { sharedReads } from "./shared-reads.ts";
 import { timedCalls } from "./timing.ts";
-import { config, publishAgentLane, requestNote, sharedBuckets, shutdown } from "./runtime.ts";
+import { requestLocals } from "./request.ts";
+import { config, publishAgentLane, shutdown } from "./runtime.ts";
 import { createSessionCache, type SessionCache } from "./sign-in/session-cache.ts";
 
 /** How often idle rate-limit buckets are swept. */
@@ -37,9 +39,9 @@ export type Services = {
   readonly signInAddress: (headers: Headers, peer: string | undefined) => string | null;
 };
 
-const requestId = () => requestNote()?.reqId;
+const requestId = () => requestLocals()?.reqId;
 
-function build(): Services {
+function build(sharedBuckets: SharedBuckets | undefined): Services {
   const log: Logger = createLogger({
     service: "web",
     commit: config.UNSET_COMMIT,
@@ -111,11 +113,32 @@ function build(): Services {
   return { log, limiter, health, accounts, sessions, signInAddress };
 }
 
+/**
+ * The shared rate-limit store (config/web.ts VALKEY_URL), over Bun's own client, which Vite's dev server cannot load,
+ * so `vite dev` has none. Its first connection gets VALKEY_TIMEOUT_MS; a store that is down never stops the start: the
+ * gate limits from process memory until it answers.
+ */
+async function valkeyBuckets(): Promise<SharedBuckets | undefined> {
+  const { VALKEY_URL: url, VALKEY_PASSWORD: password, VALKEY_TLS_CA: ca } = config;
+  if (dev || url === undefined || password === undefined) return undefined;
+  const { createValkeyBuckets } = await import("./valkey/buckets.ts");
+  const valkey = createValkeyBuckets({
+    url,
+    username: config.VALKEY_USER,
+    password: password.reveal(),
+    ...(ca ? { ca: ca.reveal() } : {}),
+    timeoutMs: config.VALKEY_TIMEOUT_MS,
+  });
+  await valkey.ready();
+  shutdown.close.push(() => Promise.resolve(valkey.close()));
+  return valkey;
+}
+
 let built: Services | undefined;
 
-/** Builds every service once; the `init` hook calls it, so a failure stops the process before it listens. */
-export function startServices(): void {
-  built ??= build();
+/** Builds every service once; the `init` hook awaits it, so a failure stops the process before it listens. */
+export async function startServices(): Promise<void> {
+  built ??= build(await valkeyBuckets());
 }
 
 /** The built services. Only after `startServices`; a call before it is a wiring bug, refused loudly. */

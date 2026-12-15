@@ -39,4 +39,20 @@ export const createLogger = defineLogger(EVENTS, (error): ErrorCode =>
   error instanceof AppError ? error.code : "internal.error",
 );
 export type Logger = ReturnType<typeof createLogger>;
-export type LogFields = Fields<ErrorCode>;
+type LogFields = Fields<ErrorCode>;
+
+const METHODS: readonly NonNullable<LogFields["method"]>[] = [
+  "GET",
+  "HEAD",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "OPTIONS",
+];
+
+/** A request's method as the log field, left out when it is none the field allows. */
+export const methodField = (method = ""): Pick<LogFields, "method"> => {
+  const known = METHODS.find((m) => m === method);
+  return known === undefined ? {} : { method: known };
+};

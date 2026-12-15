@@ -17,4 +17,4 @@ export const AGENT_PATHS: ReadonlyMap<string, readonly string[]> = new Map([
 export const AGENT_MAX_BODY = 64 * 1024;
 
 /** What server.ts calls for a path in AGENT_PATHS, once the SvelteKit side has built it (compose.ts). */
-export type AgentLane = (request: Request, peer: string | undefined) => Promise<Response>;
+export type AgentLane = (request: Request, peer: string | undefined, reqId: string) => Promise<Response>;
