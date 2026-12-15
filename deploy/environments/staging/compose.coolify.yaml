@@ -1045,7 +1045,7 @@ services:
     user: 65532:65532
     volumes:
       - bind:
-          create_host_path: true
+          create_host_path: false
         read_only: true
         source: ./deploy/services/openfga/create-store.ts
         target: /bootstrap/create-store.ts
@@ -1597,7 +1597,7 @@ services:
     user: 65532:65532
     volumes:
       - bind:
-          create_host_path: true
+          create_host_path: false
         read_only: true
         source: ./deploy/environments/staging/plc/overlay.ts
         target: /overlay.ts
@@ -1722,7 +1722,7 @@ services:
       - no-new-privileges:true
     volumes:
       - bind:
-          create_host_path: true
+          create_host_path: false
         read_only: true
         source: ./deploy/services/unset/plugin-store/publish.ts
         target: /etc/plugin-store/publish.ts
@@ -1798,25 +1798,25 @@ services:
       - /tmp
     volumes:
       - bind:
-          create_host_path: true
+          create_host_path: false
         read_only: true
         source: ./deploy/services/rustfs/plugin-store/account.sh
         target: /etc/plugin-store/account.sh
         type: bind
       - bind:
-          create_host_path: true
+          create_host_path: false
         read_only: true
         source: ./deploy/services/rustfs/plugin-data/api-policy.json
         target: /etc/plugin-data/api-policy.json
         type: bind
       - bind:
-          create_host_path: true
+          create_host_path: false
         read_only: true
         source: ./deploy/services/rustfs/plugin-store/reader-policy.json
         target: /etc/plugin-store/reader-policy.json
         type: bind
       - bind:
-          create_host_path: true
+          create_host_path: false
         read_only: true
         source: ./deploy/services/rustfs/plugin-store/publisher-policy.json
         target: /etc/plugin-store/publisher-policy.json
@@ -1924,13 +1924,13 @@ services:
         type: volume
         volume: {}
       - bind:
-          create_host_path: true
+          create_host_path: false
         read_only: true
         source: ./deploy/services/postgres/init/10-openfga.sh
         target: /docker-entrypoint-initdb.d/10-openfga.sh
         type: bind
       - bind:
-          create_host_path: true
+          create_host_path: false
         read_only: true
         source: ./deploy/environments/staging/postgres/init-app.sh
         target: /docker-entrypoint-initdb.d/20-app.sh
@@ -1989,19 +1989,19 @@ services:
         type: volume
         volume: {}
       - bind:
-          create_host_path: true
+          create_host_path: false
         read_only: true
         source: ./deploy/services/rustfs/bootstrap/buckets.json
         target: /etc/rustfs/bootstrap/buckets.json
         type: bind
       - bind:
-          create_host_path: true
+          create_host_path: false
         read_only: true
         source: ./deploy/services/rustfs/bootstrap/public-access-block.json
         target: /etc/rustfs/bootstrap/public-access-block.json
         type: bind
       - bind:
-          create_host_path: true
+          create_host_path: false
         read_only: true
         source: ./deploy/services/rustfs/healthcheck.sh
         target: /usr/local/bin/rustfs-healthcheck
@@ -2046,13 +2046,13 @@ services:
     user: 977:977
     volumes:
       - bind:
-          create_host_path: true
+          create_host_path: false
         read_only: true
         source: ./deploy/services/searxng/settings.yml
         target: /etc/searxng/settings.yml
         type: bind
       - bind:
-          create_host_path: true
+          create_host_path: false
         read_only: true
         source: ./deploy/services/searxng/extension/unset_json_images.py
         target: /usr/local/searxng/searx/plugins/unset_json_images.py
@@ -2146,13 +2146,13 @@ services:
       - /data/media:size=1g,uid=991,gid=991,mode=0700
     volumes:
       - bind:
-          create_host_path: true
+          create_host_path: false
         read_only: true
         source: ./deploy/services/matrix/homeserver.yaml
         target: /config/homeserver.yaml
         type: bind
       - bind:
-          create_host_path: true
+          create_host_path: false
         read_only: true
         source: ./deploy/services/matrix/log.yaml
         target: /config/log.yaml
@@ -2236,19 +2236,19 @@ services:
       - /tmp
     volumes:
       - bind:
-          create_host_path: true
+          create_host_path: false
         read_only: true
         source: ./deploy/services/matrix/media-account.sh
         target: /etc/synapse/media-account.sh
         type: bind
       - bind:
-          create_host_path: true
+          create_host_path: false
         read_only: true
         source: ./deploy/services/matrix/media-policy.json
         target: /etc/synapse/media-policy.json
         type: bind
       - bind:
-          create_host_path: true
+          create_host_path: false
         read_only: true
         source: ./deploy/services/matrix/media-deleter-policy.json
         target: /etc/synapse/media-deleter-policy.json
