@@ -14,7 +14,7 @@ function visibleText(source: string): string {
 }
 
 test("no_capitalised_brand_name_in_visible_text", () => {
-  const files = (readdirSync(src, { recursive: true, encoding: "utf8" }) as string[]).filter(
+  const files = readdirSync(src, { recursive: true, encoding: "utf8" }).filter(
     (file) => /\.(svelte|ts|md|html)$/.test(file) && !/\.test\.ts$/.test(file),
   );
   expect(files.length).toBeGreaterThan(0);

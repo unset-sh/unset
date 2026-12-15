@@ -2,7 +2,7 @@
 // the test picks.
 import { describe, expect, test } from "bun:test";
 import { DELETE_WAIT_S, DELETE_WINDOW_S } from "../../modules/account/contracts.ts";
-import type { Mail } from "../mail/index.ts";
+import type { Mail } from "../../modules/confirmation/contracts.ts";
 import { type Auth, deletionRequestKey } from "./better-auth.ts";
 import { createDeletionRequests } from "./deletion-requests.ts";
 
@@ -54,7 +54,19 @@ function world(options: { passkeys?: number; email?: string; confirmed?: boolean
   const announced: { userId: string; sessionId: string }[] = [];
   let announceFails = options.announceFails ?? false;
   const sent: Mail[] = [];
+  let held = Promise.resolve();
+  let lockDown = false;
+  const alone = <T>(_userId: string, work: () => Promise<T>): Promise<T> => {
+    if (lockDown) return Promise.reject(new Error("lock.timeout"));
+    const run = held.then(work);
+    held = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  };
   const requests = createDeletionRequests(auth, {
+    alone,
     announce: async (userId, sessionId) => {
       if (announceFails) throw new Error("notice store down");
       announced.push({ userId, sessionId });
@@ -75,10 +87,12 @@ function world(options: { passkeys?: number; email?: string; confirmed?: boolean
     use: (other: Session) => void (session = other),
     as: (userId: string) => void (user.id = userId),
     announceWorks: () => void (announceFails = false),
+    lockFails: () => void (lockDown = true),
   };
 }
 
 const h = new Headers();
+const erase = async () => "erased";
 
 describe("asking to delete without a confirmation", () => {
   test("a deletion request needs a fresh sign-in", async () => {
@@ -169,7 +183,7 @@ describe("deleting with a request", () => {
     await requests.request(h);
     after(71 * HOUR_S);
     signIn("s2");
-    expect(await requests.check(h)).toEqual({ ok: false, reason: "waiting" });
+    expect(await requests.deleteWith(h, erase)).toEqual({ ok: false, reason: "waiting" });
     expect(kept.has(deletionRequestKey("u1"))).toBe(true);
   });
 
@@ -177,10 +191,10 @@ describe("deleting with a request", () => {
     const { requests, after, signIn, kept } = world({ email: "me@example.com" });
     await requests.request(h);
     after(73 * HOUR_S);
-    expect(await requests.check(h)).toEqual({ ok: false, reason: "sign_in_again" });
+    expect(await requests.deleteWith(h, erase)).toEqual({ ok: false, reason: "sign_in_again" });
     signIn("s2");
-    expect(await requests.check(h)).toEqual({ ok: true, email: "me@example.com" });
-    expect(await requests.check(h)).toEqual({ ok: true, email: "me@example.com" });
+    expect(await requests.deleteWith(h, erase)).toEqual({ ok: true, email: "me@example.com", result: "erased" });
+    expect(await requests.deleteWith(h, erase)).toEqual({ ok: true, email: "me@example.com", result: "erased" });
     expect(kept.has(deletionRequestKey("u1"))).toBe(true);
   });
 
@@ -189,10 +203,40 @@ describe("deleting with a request", () => {
     await requests.request(h);
     after(DELETE_WAIT_S + DELETE_WINDOW_S + 1);
     signIn("s2");
-    expect(await requests.check(h)).toEqual({ ok: false, reason: "none" });
+    expect(await requests.deleteWith(h, erase)).toEqual({ ok: false, reason: "none" });
     expect(await requests.current(h)).toBeNull();
     const fresh = await requests.request(h);
     expect(fresh.ok && fresh.created).toBe(true);
+  });
+
+  test("a cancel while a deletion runs waits for it, and does not claim to have stopped it", async () => {
+    const { requests, after, signIn, kept } = world();
+    await requests.request(h);
+    after(73 * HOUR_S);
+    signIn("s2");
+    let finish = () => {};
+    const erasing = requests.deleteWith(h, async () => {
+      await new Promise<void>((resolve) => (finish = resolve));
+      kept.delete(deletionRequestKey("u1"));
+      return "erased";
+    });
+    await Bun.sleep(0);
+    let cancelled: string | undefined;
+    const cancelling = requests.cancel(h).then((answer) => (cancelled = answer));
+    await Bun.sleep(0);
+    expect(cancelled).toBeUndefined();
+    finish();
+    expect(await erasing).toEqual({ ok: true, email: null, result: "erased" });
+    await cancelling;
+    expect(cancelled).toBe("not_found");
+  });
+
+  test("a cancel that cannot get the lock fails and leaves the request", async () => {
+    const { requests, kept, lockFails } = world();
+    await requests.request(h);
+    lockFails();
+    await expect(requests.cancel(h)).rejects.toThrow("lock.timeout");
+    expect(kept.has(deletionRequestKey("u1"))).toBe(true);
   });
 
   test("a cancelled request deletes nothing", async () => {
@@ -201,7 +245,7 @@ describe("deleting with a request", () => {
     expect(await requests.cancel(h)).toBe("ok");
     after(73 * HOUR_S);
     signIn("s2");
-    expect(await requests.check(h)).toEqual({ ok: false, reason: "none" });
+    expect(await requests.deleteWith(h, erase)).toEqual({ ok: false, reason: "none" });
     expect(await requests.cancel(h)).toBe("not_found");
   });
 

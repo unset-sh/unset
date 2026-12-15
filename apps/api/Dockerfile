@@ -33,7 +33,7 @@ COPY packages/brand/package.json packages/brand/
 COPY packages/card-grid/package.json packages/card-grid/
 COPY packages/chat-envelope/package.json packages/chat-envelope/
 COPY packages/db/package.json packages/db/
-COPY packages/lex/package.json packages/lex/
+COPY packages/lexicons/package.json packages/lexicons/
 COPY packages/picture-metadata/package.json packages/picture-metadata/
 COPY packages/plugin-contract/package.json packages/plugin-contract/
 COPY packages/plugin-sdk/package.json packages/plugin-sdk/
@@ -41,7 +41,7 @@ COPY packages/rendering/package.json packages/rendering/
 COPY packages/seal/package.json packages/seal/
 COPY packages/server-kit/package.json packages/server-kit/
 COPY packages/ui/package.json packages/ui/
-RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/api --filter @unset-sh/indexer
+RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/api
 
 # @unset-sh/rendering exports its compiled dist/ (its package.json `exports`), which this stage builds from its sources
 # with the package's own pinned TypeScript, a dev dependency the production tree above leaves out. Only dist/ moves on.
@@ -53,6 +53,17 @@ COPY packages/rendering/tsconfig.json packages/rendering/tsconfig.build.json pac
 COPY packages/rendering/scripts/clean.ts packages/rendering/scripts/
 COPY packages/rendering/src packages/rendering/src
 RUN bun run --filter @unset-sh/rendering build
+# Brand's dist/, which rendering reads at run time, built from its sources with brand's devDependencies from the install
+# above.
+COPY packages/brand/src /app/packages/brand/src
+COPY packages/brand/scripts/build.mjs /app/packages/brand/scripts/
+COPY packages/brand/scripts/lib /app/packages/brand/scripts/lib
+COPY packages/brand/provenance/assets.json packages/brand/provenance/selection.md /app/packages/brand/provenance/
+COPY packages/brand/docs/decisions/0001-contract-and-guide.md packages/brand/docs/decisions/0003-design-system-carry-back.md /app/packages/brand/docs/decisions/
+COPY packages/brand/fonts /app/packages/brand/fonts
+COPY packages/brand/icons /app/packages/brand/icons
+COPY packages/brand/logo /app/packages/brand/logo
+RUN bun /app/packages/brand/scripts/build.mjs
 
 FROM oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a AS runtime
 LABEL org.opencontainers.image.source="https://github.com/unset-sh/unset"
@@ -61,7 +72,7 @@ ENV NODE_ENV=production
 COPY --from=deps /app /app
 WORKDIR /app/apps/api
 COPY apps/api/tsconfig.json ./
-# The sources and migrations; Dockerfile.dockerignore keeps the tests and fakes out.
+# The sources; Dockerfile.dockerignore keeps the tests and fakes out.
 COPY apps/api/src src
 # packages/authz, which the server imports through the workspace link: its sources, without their tests, and the
 # model they were tested with.
@@ -71,13 +82,14 @@ COPY packages/authz/model /app/packages/authz/model
 COPY packages/card-grid/src /app/packages/card-grid/src
 # The config loader and log scrubber every entrypoint imports (@unset-sh/server-kit).
 COPY packages/server-kit/src /app/packages/server-kit/src
-# The app schema and Drizzle helpers (@unset-sh/db).
+# The app schema, Drizzle helpers and migrations (@unset-sh/db).
 COPY packages/db/src /app/packages/db/src
+COPY packages/db/migrations /app/packages/db/migrations
 # The chat envelopes the API signs and checks (@unset-sh/chat-envelope), and seal for stored secrets (@unset-sh/seal).
 COPY packages/chat-envelope/src /app/packages/chat-envelope/src
 COPY packages/seal/src /app/packages/seal/src
 # The generated lexicon code the domains import (@unset-sh/lexicons, linked into node_modules by the install).
-COPY packages/lex/src /app/packages/lex/src
+COPY packages/lexicons/src /app/packages/lexicons/src
 # The metadata check a picture reused from the library passes (@unset-sh/picture-metadata).
 COPY packages/picture-metadata/src /app/packages/picture-metadata/src
 # The plugin operation registry and manifest rules the API checks plugins against (@unset-sh/plugin-contract).
@@ -87,11 +99,9 @@ COPY packages/plugin-contract/index.ts packages/plugin-contract/generated.ts pac
 # above holds rendering's own dependencies, the Takumi renderer's native binary for this platform among them.
 COPY packages/avatar/src /app/packages/avatar/src
 COPY --from=rendering /app/packages/rendering/dist /app/packages/rendering/dist
-COPY packages/brand/dist /app/packages/brand/dist
+COPY --from=rendering /app/packages/brand/dist /app/packages/brand/dist
 COPY packages/brand/fonts /app/packages/brand/fonts
 COPY packages/brand/logo /app/packages/brand/logo
-# The AppView indexer (apps/indexer), run from this image as its own service with `working_dir: /app/apps/indexer`.
-COPY apps/indexer/src /app/apps/indexer/src
 # The base runs as root; no process needs it.
 USER 65532:65532
 EXPOSE 8080
@@ -99,5 +109,5 @@ EXPOSE 8080
 # plain HTTP while the API itself needs web's client certificate. Exec form, as there is no shell.
 HEALTHCHECK --interval=5s --timeout=3s --start-period=5s --retries=3 \
   CMD ["bun", "-e", "fetch(`http://127.0.0.1:${process.env.PROBE_PORT ?? 8081}/health`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
-ENTRYPOINT ["bun"]
+ENTRYPOINT ["bun", "--no-env-file"]
 CMD ["src/main.ts"]

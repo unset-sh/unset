@@ -17,11 +17,19 @@ import type { OperationResult, RunOutcome } from "@unset-sh/plugin-sdk";
 import { type Authorizer, type Decision, principalOf } from "../authz/index.ts";
 import { type Did, parseDid } from "../identity/index.ts";
 
-/** What a member chose for one plugin. No record: not installed. */
+/**
+ * What a member chose for one plugin. No record: not installed. `author` is the DID they consented to; absent on a
+ * record from before it was kept, which counts as consented until the next install fills it.
+ */
 export type InstallationState = {
   readonly enabled: boolean;
   readonly operations: readonly OperationName[];
+  readonly author?: string;
 };
+
+/** Whether the member consented to this manifest's author: a plugin whose author changed is off until they do again. */
+const consented = (state: InstallationState, manifest: Manifest): boolean =>
+  state.author === undefined || state.author === manifest.author;
 
 /** A plugin as the member's data export shows it: its installation, if any, and the values it stored for them. */
 export type HeldPlugin = {
@@ -343,7 +351,7 @@ export const broker =
     } catch {
       return { ok: false, error: "unavailable" };
     }
-    if (state === null || !state.enabled || !state.operations.includes(operation))
+    if (state === null || !state.enabled || !consented(state, manifest) || !state.operations.includes(operation))
       return { ok: false, error: "denied" };
     const principal = { kind: "member", did: member } as const;
     const granted = authorizer.may(principal, grantOf(operation), {
@@ -469,17 +477,26 @@ export type PluginPorts = {
   readonly data?: PluginData;
   /** Keeps one member's values of one plugin to one writer at a time; this process's own queue when absent. */
   readonly serialize?: Serialize;
+  /** Keeps one member's installs and removals of one plugin to one at a time; a removal takes `serialize` inside it. */
+  readonly serializeInstall?: Serialize;
   /** Shared with the plugin worker when Valkey is configured; this process's own otherwise. */
   readonly runs?: { readonly tokens: RunTokens; readonly slots: RunSlots };
   readonly now?: () => number;
   /** Where a failure answered as `unavailable` is logged, by its kind only. */
   readonly log?: { readonly logError: (error: unknown) => void };
+  /** Told when a failed install could not put the earlier record back. */
+  readonly onRollbackFailed?: () => void;
+  /** The author's handle, verified both ways (domains/identity); null when it does not verify or cannot be checked. */
+  readonly handleOf?: (did: string) => Promise<string | null>;
 };
 
 export type { OperationResult, RunOutcome };
 
 export type PluginListing = CatalogEntry & {
   readonly installation: InstallationState | null;
+  /** The installation's consent was to another author: it runs nothing until the member installs it again. */
+  readonly authorChanged: boolean;
+  readonly authorHandle: string | null;
 };
 type Unknown = { readonly ok: false; readonly reason: "unknown" };
 
@@ -490,14 +507,17 @@ export const MAX_RUNS_PER_MEMBER = LIMITS.runsAtOnce;
 export function createPlugins(ports: PluginPorts) {
   const now = ports.now ?? Date.now;
   const { tokens, slots } = ports.runs ?? createLocalRuns(now);
-  const data = ports.data === undefined ? undefined : serialized(ports.data, ports.serialize ?? localQueue());
+  const serialize = ports.serialize ?? localQueue();
+  const data = ports.data === undefined ? undefined : serialized(ports.data, serialize);
+  const serializeInstall = ports.serializeInstall ?? localQueue();
+  const oneChange = <T>(did: Did, name: string, work: () => Promise<T>) => serializeInstall(`${did}/${name}`, work);
   const answer = broker(tokens, ports.authorizer, ports.store, ports.core, data, ports.blockedBy, ports.log);
   const entry = async (name: string) => (await ports.catalog.list()).find((e) => e.manifest.name === name);
   const installed = async (did: Did, name: string) => {
     const found = await entry(name);
     if (found === undefined) return undefined;
     const state = await ports.store.get(did, name);
-    return state?.enabled === true ? { ...found, state } : undefined;
+    return state?.enabled === true && consented(state, found.manifest) ? { ...found, state } : undefined;
   };
   const start = async (
     did: Did,
@@ -534,33 +554,58 @@ export function createPlugins(ports: PluginPorts) {
   return {
     async list(did: Did): Promise<PluginListing[]> {
       const [catalog, mine] = await Promise.all([ports.catalog.list(), ports.store.list(did)]);
-      return catalog.map((e) => ({
-        ...e,
-        installation: mine.get(e.manifest.name) ?? null,
-      }));
+      const authors = [...new Set(catalog.map((e) => e.manifest.author))];
+      const handles = new Map(
+        await Promise.all(
+          authors.map(async (author) => [author, (await ports.handleOf?.(author).catch(() => null)) ?? null] as const),
+        ),
+      );
+      return catalog.map((e) => {
+        const installation = mine.get(e.manifest.name) ?? null;
+        return {
+          ...e,
+          installation,
+          authorChanged: installation !== null && !consented(installation, e.manifest),
+          authorHandle: handles.get(e.manifest.author) ?? null,
+        };
+      });
     },
 
     /**
-     * Installs or changes the plugin with exactly these grants. The record is written first, so a failed projection
-     * write never grants more than chosen.
+     * Installs or changes the plugin with exactly these grants, consenting to `author`, the one the member was shown:
+     * it is compared with the catalogue inside the lock, so a package swapped since is `author_changed`. The record is
+     * written first, so a failed projection write never grants more than chosen; the earlier record is then put back,
+     * so the sign-in sync never projects an install the member was told had failed. Installs and removals of one plugin
+     * for one member run one at a time, so a rollback never undoes another tab's change.
      */
     async install(
       did: Did,
       name: string,
       operations: readonly OperationName[],
-    ): Promise<{ ok: true } | Unknown | { ok: false; reason: "not_requested" | "unavailable" }> {
-      const found = await entry(name);
-      if (found === undefined) return { ok: false, reason: "unknown" };
-      if (!operations.every((op) => found.manifest.operations.includes(op)))
-        return { ok: false, reason: "not_requested" };
-      const state = { enabled: true, operations: [...new Set(operations)] };
-      await ports.store.save(did, name, state);
-      try {
-        await ports.projection.project(did, name, state);
-      } catch {
-        return { ok: false, reason: "unavailable" };
-      }
-      return { ok: true };
+      author: string,
+    ): Promise<{ ok: true } | Unknown | { ok: false; reason: "not_requested" | "author_changed" | "unavailable" }> {
+      return oneChange(did, name, async () => {
+        const found = await entry(name);
+        if (found === undefined) return { ok: false, reason: "unknown" } as const;
+        if (found.manifest.author !== author) return { ok: false, reason: "author_changed" } as const;
+        if (!operations.every((op) => found.manifest.operations.includes(op)))
+          return { ok: false, reason: "not_requested" } as const;
+        const state = { enabled: true, operations: [...new Set(operations)], author };
+        const previous = await ports.store.get(did, name);
+        await ports.store.save(did, name, state);
+        try {
+          await ports.projection.project(did, name, state);
+          return { ok: true } as const;
+        } catch {
+          try {
+            await (previous === null ? ports.store.remove(did, name) : ports.store.save(did, name, previous));
+            await ports.projection.project(did, name, previous);
+          } catch {
+            ports.onRollbackFailed?.();
+          }
+          return { ok: false, reason: "unavailable" } as const;
+        }
+      });
     },
 
     /**
@@ -569,25 +614,27 @@ export function createPlugins(ports: PluginPorts) {
      * again finishes the job.
      */
     async remove(did: Did, name: string): Promise<"removed" | "authorization_unavailable" | "data_unavailable"> {
-      try {
-        await ports.projection.project(did, name, null);
-      } catch {
-        return "authorization_unavailable";
-      }
-      if (data !== undefined) {
+      return oneChange(did, name, async () => {
         try {
-          await data.clear(did, name);
+          await ports.projection.project(did, name, null);
+        } catch {
+          return "authorization_unavailable";
+        }
+        if (data !== undefined) {
+          try {
+            await data.clear(did, name);
+          } catch {
+            return "data_unavailable";
+          }
+        }
+        try {
+          await ports.core.clearBookmarkPlaces(did, name);
         } catch {
           return "data_unavailable";
         }
-      }
-      try {
-        await ports.core.clearBookmarkPlaces(did, name);
-      } catch {
-        return "data_unavailable";
-      }
-      await ports.store.remove(did, name);
-      return "removed";
+        await ports.store.remove(did, name);
+        return "removed";
+      });
     },
 
     /**

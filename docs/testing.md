@@ -16,9 +16,23 @@ answers. The rest are listed under `NOT RUN` in the summary with the command tha
 any `NOT RUN` into a failing exit code, so a run that skipped a service cannot pass for a full one. Not every
 `NOT RUN` line is a service: the Node tests in `.agents/tools/` appear there too until the runtime is installed.
 
-Build first: web's tests need `bun run --filter @unset-sh/ui build` and `bun run --filter @unset-sh/web build`
+Build first: brand's `dist/` is built, not committed, so start with `bun run --filter @unset-sh/brand build`. Web's tests
+need `bun run --filter @unset-sh/ui build` and `bun run --filter @unset-sh/web build`
 (`bun run --filter @unset-sh/web check` does the second), and the API's need `bun run --filter @unset-sh/rendering build`.
 Without them the tests fail rather than skip.
+
+## Random order
+
+Every suite runs its tests in random order: `randomize = true` in `bunfig.toml` for `bun test` from the root, the
+`--randomize` flag in each workspace's own `bun test` scripts (Bun reads `bunfig.toml` only from the folder it runs
+in), and `sequence.shuffle` in web's Vitest config. `scripts/test-order.test.ts` fails if one of them goes. A test sets
+up everything it needs and never relies on one before it: Postgres tests empty their database before each test
+(`empty` in `apps/api/src/adapters/postgres/test-database.ts`, which truncates every table outside the `drizzle`
+schema, so rows a migration seeds go too; no migration seeds any today), and a fake's state goes back to its start in
+`beforeEach`. Chat's end-to-end suites against Synapse follow two members through steps that build on each other, so
+each such run is one test: `story` in `apps/chat/test/story.ts` runs its steps in the order written. A failure prints
+the order's seed: `bun test --randomize --seed=<seed> <file>` or, for web,
+`vitest run --sequence.shuffle --sequence.seed=<seed> <file>` replays it.
 
 ## Coverage
 
@@ -28,6 +42,17 @@ packages/<name>`, and web's Vitest writes it through `@vitest/coverage-v8`. `bun
 then totals the lines of that workspace's own files and fails below its `coverageFloor` in
 `.github/ci-workspaces.json`. Floors are the measured
 coverage rounded down to 5%; raise one when the tests do. Generated lexicon code and test files are not counted.
+
+## Full-stack run
+
+`.github/workflows/full-stack.yml` runs what the root suites cannot: web's Playwright projects (`chat`, `no-js`,
+`iphone`, `pixel`) and the real-PDS checks (space copy, spaces, PDS contract), against `deploy/environments/chatbrowser` built from the pushed commit,
+and, in a second job, the Synapse suites (`./apps/chat-server-policy/test` and `./apps/chat/test`), so they run even
+when nothing in chat changed.
+It runs on every push to `staging`, nightly at 04:41 UTC and by hand (`workflow_dispatch`), never on pull requests,
+by Alex's decision. A failed run keeps the Playwright results and the stack's logs as the `full-stack-results` artifact for
+7 days. How to run the same steps locally: [deploy/README.md](../deploy/README.md#run-the-real-pds-check) and
+[apps/web/AGENTS.md](../apps/web/AGENTS.md).
 
 ## Which tests need which service
 
@@ -46,6 +71,26 @@ shared server is safe; do not delete a compose volume to fix a failing test.
 The table follows `scripts/test-services.ts`, which `bun run test` reads. `scripts/test-services.test.ts` fails when a
 test that reads one of these variables, or starts a test database, is missing from it.
 
+## Fakes and the checks that hold them to real services
+
+Unit tests answer for outside services with fakes. Each fake below has a check that asks the real service the same
+calls, so a fake that drifts from the real answer fails somewhere. `bun run check:pds` runs the `.check.ts` files against
+the chatbrowser stack (`deploy/environments/chatbrowser`), and the nightly full-stack run runs them too.
+`pds-contract.check.ts` holds each JSON answer to its output lexicon with `lexicons.assertValidXrpcOutput` from
+`@atproto/api`, and reads it with the API's own adapters.
+
+| Fake                                                                                                                                                              | In                                                                                                                                         | Checked by                                                                                                        |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| PDS repo and blob calls: `com.atproto.repo.*` (`uploadBlob`, `putRecord`, `getRecord`, `createRecord`, `applyWrites`, `deleteRecord`), `com.atproto.sync.getBlob` | `apps/api/src/adapters/atproto/pds/*.test.ts`, `public-image.test.ts`, `adapters/egress/request-caps.test.ts`                              | `apps/api/src/adapters/atproto/pds-contract.check.ts`                                                             |
+| PDS spaces: `com.atproto.space.*`                                                                                                                                 | `adapters/atproto/pds/space-repo.test.ts`, `space-reader.test.ts`, `modules/space-sync/routes.test.ts`, `server/internal-api.test.ts`      | `apps/api/src/adapters/atproto/spaces.check.ts`, `deploy/environments/chatbrowser/space-copy.check.ts`            |
+| PLC directory documents and `com.atproto.identity.resolveHandle`                                                                                                  | `domains/identity/*.test.ts`, `adapters/atproto/identity-network.test.ts`, `adapters/atproto/oauth/*.test.ts`, `adapters/egress/*.test.ts` | `pds-contract.check.ts`                                                                                           |
+| Ozone: `com.atproto.moderation.createReport` through the member's PDS, `com.atproto.label.queryLabels`                                                            | `adapters/ozone/*.test.ts`, `adapters/atproto/oauth/scopes.test.ts`                                                                        | `pds-contract.check.ts`                                                                                           |
+| Plugin call answers (`sh.unset.plugin.*`)                                                                                                                         | `domains/plugins/index.test.ts`, `adapters/plugin-runner/runner.integration.test.ts`                                                       | `lexiconCheckedCall` in `apps/api/src/shared/xrpc-output.ts`: every answer the tests see meets its output lexicon |
+
+No check yet: the group host's `com.atproto.space.*` and `resolveHandle` (`adapters/atproto/group-host/*.test.ts`), since
+the chatbrowser stack runs no group host, and `app.bsky.actor.getProfile` (`adapters/atproto/network-history.test.ts`),
+since it runs no Bluesky app view. OpenFGA has no fake: its tests use a real OpenFGA.
+
 ## In CI
 
 Each workspace is one row of the `workspaces` matrix job in `ci.yml`, built from its entry in
@@ -56,30 +101,30 @@ limit and its coverage floor. Services are named once there, each image pinned b
 changed files and prints the affected rows (`scripts/affected-workspaces.ts`); the `ci` gate requires `changes`, `root`,
 `scan` and `workspaces`. To match CI locally, start the same services and build the same packages first:
 
-- `api`: services `openfga`, `postgres`, `valkey`; builds first `@unset-sh/rendering`
+- `api`: services `openfga`, `postgres`, `valkey`; builds first `@unset-sh/brand`, `@unset-sh/rendering`
 - `authz`: services `openfga`; builds first none
 - `avatar`: services none; builds first none
 - `brand`: services none; builds first none
 - `card-grid`: services none; builds first none
-- `chat`: services none; builds first `@unset-sh/ui`
+- `chat`: services none; builds first `@unset-sh/brand`, `@unset-sh/ui`
 - `chat-synapse` (beside `chat`): services `postgres`
 - `chat-door`: services `postgres`; builds first none
 - `chat-envelope`: services none; builds first none
 - `db`: services none; builds first none
 - `image-worker`: services none; builds first none
 - `indexer`: services `postgres`; builds first none
-- `lex`: services none; builds first none
+- `lexicons`: services none; builds first none
 - `personas`: services none; builds first none
 - `picture-metadata`: services none; builds first none
 - `plugin-contract`: services none; builds first none
 - `plugin-hello`: services none; builds first none
 - `plugin-runner`: services none; builds first none
 - `plugin-sdk`: services none; builds first none
-- `rendering`: services none; builds first none
+- `rendering`: services none; builds first `@unset-sh/brand`
 - `seal`: services none; builds first none
 - `server-kit`: services none; builds first none
 - `ui`: services none; builds first none
-- `web`: services `valkey`; builds first `@unset-sh/ui`
+- `web`: services `valkey`; builds first `@unset-sh/brand`, `@unset-sh/ui`
 
 An entry's `alongside` jobs are rows of their own that run whenever that workspace's row runs, in parallel with it.
 `chat-synapse` runs the Synapse tests (40 minutes), so a pull request runs them only when it selects `chat`: a change in

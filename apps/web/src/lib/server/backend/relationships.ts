@@ -16,21 +16,22 @@ type RelationshipMethods =
   | "setChosen"
   | "answer";
 
-type GraphCodes =
-  | CodesOf<Api["users"][":actor"]["relationship"]["get"]>
-  | CodesOf<Api["users"][":actor"][":kind"]["put"]>
-  | CodesOf<Api["users"][":actor"][":kind"]["delete"]>
-  | CodesOf<Api["me"]["inbox"]["get"]>
-  | CodesOf<Api["me"]["inbox"]["answers"]["post"]>
-  | CodesOf<Api["users"][":actor"]["block"]["put"]>
-  | CodesOf<Api["users"][":actor"]["block"]["delete"]>
-  | CodesOf<Api["users"][":actor"]["mute"]["put"]>
-  | CodesOf<Api["users"][":actor"]["mute"]["delete"]>
-  | CodesOf<Api["me"]["hidden"]["get"]>
-  | CodesOf<Api["me"]["chosen"]["get"]>
-  | CodesOf<Api["users"][":actor"]["identity"]["get"]>
-  | CodesOf<Api["me"]["chosen"][":did"]["put"]>
-  | CodesOf<Api["me"]["chosen"][":did"]["delete"]>;
+type GraphCodes = CodesOf<
+  | Api["users"][":actor"]["relationship"]["get"]
+  | Api["users"][":actor"][":kind"]["put"]
+  | Api["users"][":actor"][":kind"]["delete"]
+  | Api["me"]["inbox"]["get"]
+  | Api["me"]["inbox"]["answers"]["post"]
+  | Api["users"][":actor"]["block"]["put"]
+  | Api["users"][":actor"]["block"]["delete"]
+  | Api["users"][":actor"]["mute"]["put"]
+  | Api["users"][":actor"]["mute"]["delete"]
+  | Api["me"]["hidden"]["get"]
+  | Api["me"]["chosen"]["get"]
+  | Api["users"][":actor"]["identity"]["get"]
+  | Api["me"]["chosen"][":did"]["put"]
+  | Api["me"]["chosen"][":did"]["delete"]
+>;
 type ReportCodes = CodesOf<Api["reports"]["post"]>;
 type VisitorReportCodes = CodesOf<Api["visitor-reports"]["post"]>;
 

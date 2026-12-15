@@ -5,7 +5,7 @@ vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ accounts: { search
 const path = "/image?url=https://example.com/a&h=" + "a".repeat(64);
 const event = (signedIn: boolean, mediaPath = path) =>
   ({
-    url: new URL("https://unset.example/search/media?" + new URLSearchParams({ path: mediaPath })),
+    url: new URL("https://unset.example/search/media?" + new URLSearchParams({ path: mediaPath }).toString()),
     locals: { member: signedIn ? { token: "session-token" } : undefined, deadline: AbortSignal.timeout(5000) },
   }) as Parameters<typeof GET>[0];
 

@@ -58,6 +58,12 @@ export function str(options: { pattern?: RegExp; default?: string } = {}): Field
   return withDefault({ kind: "str", parse: (raw) => (whole && !whole.test(raw) ? undefined : raw) }, options.default);
 }
 
+/** A str() that may be left unset. */
+export const optionalStr = (options: { pattern?: RegExp } = {}): Field<string | undefined> => ({
+  ...str(options),
+  optional: true,
+});
+
 /** A Valkey ACL user name (https://valkey.io/topics/acl/); `default` is the user `requirepass` sets. */
 export const valkeyUser = (): Field<string> => str({ pattern: /[a-z][a-z0-9-]{0,63}/, default: "default" });
 
@@ -176,6 +182,13 @@ export function defineConfig<F extends Fields>(fields: F, options: { rules?: rea
   return { fields, rules: [...carried, ...(options.rules ?? [])] };
 }
 
+/** Whether the process runs on a developer's machine (`UNSET_ENV` dev); false when the key is absent. */
+export const isDev = (config: { readonly UNSET_ENV?: unknown }): boolean => config.UNSET_ENV === "dev";
+
+/** Whether the process runs in dev or test, where plain HTTP and missing TLS are allowed; false when the key is absent. */
+export const isDevOrTest = (config: { readonly UNSET_ENV?: unknown }): boolean =>
+  isDev(config) || config.UNSET_ENV === "test";
+
 const PLACEHOLDER_COMMIT = "0".repeat(40);
 
 /** Keys every entrypoint has. `UNSET_COMMIT` is stamped at image build; the all-zero value is dev-only. */
@@ -196,7 +209,7 @@ export function defineEntrypointConfig<F extends Fields>(
   const common = commonFields(service);
   const commitRule: Rule<CommonFields & F> = {
     key: "UNSET_COMMIT",
-    holds: (config) => config.UNSET_COMMIT !== PLACEHOLDER_COMMIT || config.UNSET_ENV === "dev",
+    holds: (config) => config.UNSET_COMMIT !== PLACEHOLDER_COMMIT || isDev(config),
   };
   const clash = Object.keys(fields).filter((key) => key in common);
   if (clash.length > 0) throw new Error(`entrypoint config redefines common keys: ${clash.join(", ")}`);

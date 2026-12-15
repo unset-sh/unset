@@ -7,7 +7,7 @@ import { savedSetup } from "#lib/server/setup.ts";
 import { after } from "#lib/setup/steps.ts";
 import type { Actions } from "./$types";
 
-export const actions: Actions = {
+export const actions = {
   send: emailStart,
   verify: async (event) => {
     const result = await emailVerify(event);
@@ -15,4 +15,4 @@ export const actions: Actions = {
     const read = await savedSetup(event.locals, event.cookies);
     redirect(303, read.ok ? after(read.saved) : "/setup");
   },
-};
+} satisfies Actions;

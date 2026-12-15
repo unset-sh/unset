@@ -6,10 +6,11 @@ import { call, type CodesOf, mapped } from "./responses.ts";
 
 type CardMethods = "ownCards" | "setCardVisibility" | "saveDocuments";
 
-type DocumentCodes =
-  | CodesOf<Api["me"]["page"]["documents"]["get"]>
-  | CodesOf<Api["me"]["page"]["documents"]["patch"]>
-  | CodesOf<Api["me"]["page"]["cards"][":rkey"]["visibility"]["put"]>;
+type DocumentCodes = CodesOf<
+  | Api["me"]["page"]["documents"]["get"]
+  | Api["me"]["page"]["documents"]["patch"]
+  | Api["me"]["page"]["cards"][":rkey"]["visibility"]["put"]
+>;
 
 /** A save's entry as the request's body takes it, a content entry's list copied into one the body may own. */
 export function documentBody(document: DocumentDraft) {

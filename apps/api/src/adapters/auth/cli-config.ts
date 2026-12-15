@@ -26,9 +26,9 @@ export const auth = createAuth({
   secret: new Secret("cli-only-never-signs-anything-".repeat(2)),
   webOrigin: "http://127.0.0.1:5173",
   grant: {} as Grant,
-  facts: { recordProfileOwner: async () => undefined, recordAccountOwner: async () => undefined },
-  erase: async () => undefined,
-  returned: async () => undefined,
-  clientMetadataFetch: async () => new Response(null, { status: 404 }),
+  facts: { recordProfileOwner: () => Promise.resolve(), recordAccountOwner: () => Promise.resolve() },
+  erase: () => Promise.resolve(),
+  returned: () => Promise.resolve(),
+  clientMetadataFetch: () => Promise.resolve(new Response(null, { status: 404 })),
   log,
 });

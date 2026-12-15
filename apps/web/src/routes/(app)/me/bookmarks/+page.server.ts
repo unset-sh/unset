@@ -19,7 +19,7 @@ export const load: PageServerLoad = async ({ locals, cookies, url }) => {
   error(ERROR_CODES[code].status, code);
 };
 
-export const actions: Actions = {
+export const actions = {
   remove: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);
     const form = await request.formData();
@@ -32,7 +32,7 @@ export const actions: Actions = {
     }
     return { removed: "Removed from your bookmarks." };
   },
-};
+} satisfies Actions;
 
 /** The form's one text value under `name`, else null. */
 function text(form: FormData, name: string): string | null {

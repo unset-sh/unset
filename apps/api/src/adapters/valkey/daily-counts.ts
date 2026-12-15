@@ -45,19 +45,20 @@ export function createLocalDailyCounts(now: () => Date = () => new Date()): Trus
     return key;
   };
   return {
-    async spend(did, action, limit) {
+    spend(did, action, limit) {
       const key = today(did, action);
       const used = counts.get(key) ?? 0;
-      if (used >= limit) return false;
+      if (used >= limit) return Promise.resolve(false);
       counts.set(key, used + 1);
-      return true;
+      return Promise.resolve(true);
     },
-    async refund(did, action) {
+    refund(did, action) {
       const key = today(did, action);
       counts.set(key, Math.max(0, (counts.get(key) ?? 0) - 1));
+      return Promise.resolve();
     },
-    async used(did, action) {
-      return counts.get(today(did, action)) ?? 0;
+    used(did, action) {
+      return Promise.resolve(counts.get(today(did, action)) ?? 0);
     },
   };
 }

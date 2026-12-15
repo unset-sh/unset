@@ -2,8 +2,8 @@
 // and calls as stubs. What matters: any proven method steps the session up, an unproven one does not, wrong codes
 // lock after ten, and a code sent to prove an address cannot confirm.
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { APIError } from "better-auth/api";
-import type { Mail } from "../mail/index.ts";
 import { type Auth, confirmedBy, FIRST_PASSKEY_SIGN_IN_S, STEP_UP_S, stepUpKey } from "./better-auth.ts";
 import {
   changeGate,
@@ -13,6 +13,7 @@ import {
   type MethodChanges,
   takeConfirmation,
 } from "./confirmations.ts";
+import type { Mail } from "../../modules/confirmation/contracts.ts";
 
 const TOTP = "123456";
 
@@ -30,16 +31,25 @@ function oneAtATime(): MethodChanges {
 }
 
 function world(
-  options: { mail?: "failed"; email?: string; app?: "proven" | "started"; signedInS?: number; passkeys?: number } = {},
+  options: {
+    mail?: "failed";
+    email?: string;
+    app?: "proven" | "started";
+    signedInS?: number;
+    passkeys?: number;
+    secret?: string;
+    sessionId?: string;
+    kept?: Map<string, { value: string; expiresAt: Date }>;
+  } = {},
 ) {
-  const kept = new Map<string, { value: string; expiresAt: Date }>();
+  const kept = options.kept ?? new Map<string, { value: string; expiresAt: Date }>();
   const user: Record<string, unknown> = { id: "u1" };
   if (options.email) Object.assign(user, { securityEmail: options.email, securityEmailVerifiedAt: new Date() });
   const sent: Mail[] = [];
   const auth = {
     api: {
       getSession: () => ({
-        session: { id: "s1", createdAt: new Date(Date.now() - (options.signedInS ?? 0) * 1000) },
+        session: { id: options.sessionId ?? "s1", createdAt: new Date(Date.now() - (options.signedInS ?? 0) * 1000) },
         user: { ...user },
       }),
       verifyTOTP: ({ body }: { body: { code: string } }) => {
@@ -48,6 +58,7 @@ function world(
       viewBackupCodes: () => ({ backupCodes: ["aaaaa-bbbbb"] }),
     },
     $context: Promise.resolve({
+      secret: options.secret ?? "a-test-secret-of-thirty-two-chars!",
       adapter: {
         findOne: () => (options.app ? { id: "t1", verified: options.app === "proven" } : null),
         count: () => options.passkeys ?? 0,
@@ -206,6 +217,38 @@ describe("confirming by email", () => {
     expect(await down.confirmations.sendCode(h)).toBe("mail_failed");
     for (let i = 0; i < 6; i++) expect(await down.confirmations.sendCode(h)).toBe("too_soon");
     expect([...down.spent.values()]).toEqual([0]);
+  });
+
+  test("a stored code is keyed by the server's secret, never a bare hash of the code", async () => {
+    const stored = async (secret: string) => {
+      const { confirmations, kept, lastCode } = world({ email: "me@example.com", secret });
+      expect(await confirmations.sendCode(h)).toBe("sent");
+      const code = lastCode();
+      const { hash } = JSON.parse(kept.get("email-code:s1")?.value ?? "{}") as { hash: string };
+      return { code, hash };
+    };
+    const { code, hash } = await stored("a-test-secret-of-thirty-two-chars!");
+    expect(hash).not.toBe(createHash("sha256").update(code).digest("hex"));
+    expect(hash).not.toContain(code);
+  });
+
+  test("a code sent before the secret changed no longer proves", async () => {
+    const kept = new Map<string, { value: string; expiresAt: Date }>();
+    const before = world({ email: "me@example.com", kept });
+    expect(await before.confirmations.sendCode(h)).toBe("sent");
+    const after = world({ email: "me@example.com", kept, secret: "another-secret-of-thirty-two-chars" });
+    expect(await after.confirmations.confirm(h, { method: "email", code: before.lastCode() })).toBe("code_refused");
+  });
+
+  test("a stored code moved to another session does not prove there", async () => {
+    const kept = new Map<string, { value: string; expiresAt: Date }>();
+    const mine = world({ email: "me@example.com", kept });
+    expect(await mine.confirmations.sendCode(h)).toBe("sent");
+    const row = kept.get("email-code:s1");
+    if (row === undefined) throw new Error("no stored code");
+    kept.set("email-code:s2", row);
+    const other = world({ email: "me@example.com", kept, sessionId: "s2" });
+    expect(await other.confirmations.confirm(h, { method: "email", code: mine.lastCode() })).toBe("code_refused");
   });
 
   test("no proven address: nothing is sent", async () => {

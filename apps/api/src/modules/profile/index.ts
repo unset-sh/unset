@@ -253,7 +253,7 @@ export function profileRoutes({
               ),
             };
           }
-          const seen = await visible.seen(viewer === null ? null : (viewer.did as Did), owner, result);
+          const seen = await visible.seen(viewer === null ? null : viewer.did, owner, result);
           if (!seen.ok) return status(503, problem(503, seen.reason));
           const unpublished = result.noPage === true || visibility === "only-me" || visibility === "owner-only";
           return {

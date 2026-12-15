@@ -37,7 +37,7 @@ newer Core fails loudly instead of losing options. A refusal names only the firs
 
 ## Operations
 
-Each one is a lexicon in `lexicons/sh/unset/plugin/` and has a plain-words line the member agrees to
+Each one is a lexicon in `packages/lexicons/lexicons/sh/unset/plugin/` and has a plain-words line the member agrees to
 (`packages/plugin-contract/operations.ts`):
 
 | Operation                              | The member agrees to                                 |
@@ -188,12 +188,20 @@ it, nothing is requested from that site.
   with `publish.ts`. There is no submission or review flow. A new version is a new id; the first package listed for a
   name wins. A member keeps their grants across versions, operations the new version drops are removed at run time, and
   new operations are not granted until the member ticks them in Settings > Plugins.
+- **Author.** Settings > Plugins shows each plugin's author beside its name: the handle when it resolves back to the
+  `author` DID, the DID otherwise. An installation keeps the author the member consented to; a version by another
+  author runs nothing, and its page does not open, until the member adds it again with a fresh confirmation. Settings
+  sends the author the member was shown, and Core records it only if the plugin offered is still by that author, checked
+  under the install lock. Installations from before the author was kept keep running; recording an author for one also
+  needs a fresh confirmation.
 
 ## Known limits
 
-- **No outside authors yet.** `@unset-sh/plugin-sdk` and `plugin-contract` are private packages, so a plugin has to live
-  in this monorepo (`bun install` needs `$GITHUB_PACKAGES_TOKEN` for the `@unset-sh` scope). The contract and the SDK are
-  both MIT.
+- **No outside authors yet.** `@unset-sh/plugin-sdk`, `plugin-contract` and `lexicons` are prepared for npm (public, no
+  token to install) but not published; Alex publishes them by hand. In each package, in the order lexicons,
+  plugin-contract, plugin-sdk, run `bun run build`, then `cd dist && bun publish`. The build writes `dist/package.json`
+  (from `publishConfig`), because Bun 1.4.5's `bun publish` does not apply `publishConfig` exports and the monorepo keeps
+  importing sources. Until then a plugin has to live in this monorepo. The contract and the SDK are both MIT.
 - **Errors reach only the dev runner.** On a real instance any throw, bad module, `node:` import or non-JSON result is
   `{ ok: false, error: "failed" }`, and `console.log` goes nowhere; run it through `dev.ts` to see why. A function
   returning `undefined` gives `{ ok: true, value: null }`. A package refusal on an instance is a server log line the

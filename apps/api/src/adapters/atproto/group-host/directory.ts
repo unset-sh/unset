@@ -29,26 +29,27 @@ const text = (value: unknown): string | undefined =>
 export function createGroupDirectory(options: GroupDirectoryOptions) {
   const hostFetch = boundAtprotoFetch(options.fetch);
   const get = (method: string, query: Record<string, string>, bearer?: string) =>
-    hostFetch(new URL(`/xrpc/${method}?${new URLSearchParams(query)}`, options.url), {
+    hostFetch(new URL(`/xrpc/${method}?${new URLSearchParams(query).toString()}`, options.url), {
       headers: bearer === undefined ? {} : { authorization: `Bearer ${bearer}` },
       signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
     });
 
   /** The group's DID for a handle this host names, or a DID as given; null when the host names no such handle. */
-  const groupOf = async (actor: string): Promise<string | null | "unavailable"> => {
-    if (actor.startsWith("did:")) return actor;
+  const groupOf = async (actor: string): Promise<{ readonly did: string } | null | "unavailable"> => {
+    if (actor.startsWith("did:")) return { did: actor };
     const response = await get("com.atproto.identity.resolveHandle", { handle: actor });
     if (response.status >= 500) return "unavailable";
     if (!response.ok) return null;
     const { did } = (await response.json()) as { did?: unknown };
-    return typeof did === "string" ? did : null;
+    return typeof did === "string" ? { did } : null;
   };
 
   return async function community(actor: string): Promise<CommunityRead> {
     try {
-      const group = await groupOf(actor);
-      if (group === "unavailable") return { ok: false, reason: "unavailable" };
-      if (group === null) return { ok: false, reason: "not_found" };
+      const resolved = await groupOf(actor);
+      if (resolved === "unavailable") return { ok: false, reason: "unavailable" };
+      if (resolved === null) return { ok: false, reason: "not_found" };
+      const group = resolved.did;
       const auth = await options.identity.signServiceJwt({ aud: options.did, lxm: GET_GROUP, ttlS: AUTH_TTL_S });
       const response = await get(GET_GROUP, { group }, auth);
       if (response.status >= 500) return { ok: false, reason: "unavailable" };

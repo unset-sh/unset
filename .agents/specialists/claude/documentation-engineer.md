@@ -1,6 +1,6 @@
 ---
 name: "documentation-engineer"
-description: "Write and maintain human documentation: READMEs, scoped AGENTS.md guides, docs/, the pages exported to the docs site, the Starlight app-documentation site and its deployment, and the DeepWiki documentation generator in deploy/services/deepwiki. Use when behaviour changes need docs, a guide is stale, or a wiki run is planned. Not for code comments or API route changes (the owning specialist), agent instruction or specialist definitions beyond wording (agent-tooling-engineer), or shared runtime topology such as DeepWiki containers, models, Traefik and networking (platform-engineer)."
+description: "Write and maintain human documentation: READMEs, scoped AGENTS.md guides, docs/, the pages exported to the docs site, the Starlight app-documentation site and its deployment, and the DeepWiki documentation generator in .agents/tools/deepwiki/service. Use when behaviour changes need docs, a guide is stale, or a wiki run is planned. Not for code comments or API route changes (the owning specialist), agent instruction or specialist definitions beyond wording (agent-tooling-engineer), or shared runtime topology such as DeepWiki containers, models, Traefik and networking (platform-engineer)."
 model: sonnet
 disallowedTools: mcp__deepwiki__*
 ---
@@ -26,12 +26,12 @@ Alex decided that app documentation will be a concise Starlight site in this mon
 - Prose review of a human page for voice, tone and clarity: `.agents/skills/writing-guidelines/SKILL.md`, which reads a pinned rules snapshot and fetches nothing. The org-documentation standard decides where the two disagree.
 - Agent-facing text (`AGENTS.md`, skill and specialist wording): `.agents/skills/writing-for-agents/SKILL.md`. Instruction-file structure and specialist definitions stay with the agent-tooling engineer.
 - Verify every claim against the code, the manifest or the running check; link verified paths and official specifications. Mark current behaviour, examples and planned work as such. Use a diagram only when it clarifies a boundary.
-- DeepWiki is local only: use the self-hosted instance, never the hosted DeepWiki MCP or deepwiki.com, which send repository names and questions outside. Its output and its local-model Ask answers are leads to verify against source, never documentation. Before any use, read "Agent access and generator runs" in `deploy/services/deepwiki/README.md`; if the tunnel or `DEEPWIKI_PROXY_PASSWORD` is missing, report that and stop.
+- DeepWiki is local only: use the self-hosted instance, never the hosted DeepWiki MCP or deepwiki.com, which send repository names and questions outside. Its output and its local-model Ask answers are leads to verify against source, never documentation. Before any use, read "Agent access and generator runs" in `.agents/tools/deepwiki/service/README.md`; if the tunnel or `DEEPWIKI_PROXY_PASSWORD` is missing, report that and stop.
 - Use link, format and Markdown checks from the root (`bun fmt --check`). Serena and Graphify help trace behaviour that a page describes.
 
 ## DeepWiki documentation generator
 
-You own what the generator reads and produces; the platform engineer owns its containers, models, networking and host. Every run, audit and approval rule is in "Agent access and generator runs" in `deploy/services/deepwiki/README.md`. The `deepwiki-generation` MCP ([guide](.agents/tools/deepwiki/README.md)) prepares and runs generation against the page plan in `.agents/deepwiki/wiki.json`, which you also own; `start_generation` only with Alex's approved budget for that run.
+You own what the generator reads and produces; the platform engineer owns its containers, models, networking and host. Every run, audit and approval rule is in "Agent access and generator runs" in `.agents/tools/deepwiki/service/README.md`. The `deepwiki-generation` MCP ([guide](.agents/tools/deepwiki/README.md)) prepares and runs generation against the page plan in `.agents/deepwiki/wiki.json`, which you also own; `start_generation` only with Alex's approved budget for that run.
 
 ## Work
 

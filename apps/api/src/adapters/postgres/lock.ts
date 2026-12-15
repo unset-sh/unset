@@ -18,6 +18,8 @@ export const LockNamespace = {
   bookmarks: 8,
   erasure: 9,
   confirmationMethods: 10,
+  pluginInstall: 11,
+  deletionRequest: 12,
 } as const;
 export type LockNamespace = (typeof LockNamespace)[keyof typeof LockNamespace];
 
@@ -70,7 +72,7 @@ export async function withAdvisoryLock<T>(
       // gets `waitMs` + 1 s, and the role's value comes back once the lock is held. set_config takes bound values.
       await tx`SELECT set_config('lock_timeout', ${`${waitMs}ms`}, true),
                       set_config('idle_in_transaction_session_timeout', ${options.keepAlive ? "0" : `${holdMs + 5000}ms`}, true)`;
-      const roleTimeout = await tx`SELECT current_setting('statement_timeout') AS value`;
+      const roleTimeout = await tx<{ value: string }[]>`SELECT current_setting('statement_timeout') AS value`;
       await tx`SELECT set_config('statement_timeout', ${`${waitMs + 1000}ms`}, true)`;
       try {
         await tx`SELECT pg_advisory_xact_lock(${namespace}::int4, hashtext(${key}))`;

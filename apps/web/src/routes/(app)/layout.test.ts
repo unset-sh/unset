@@ -37,7 +37,7 @@ test("the shell's load depends on the bell and chat count, never the address", a
   expect(data).toMatchObject({ ownActor: "did:plc:alice", bell: { state: "ready", count: 0 }, deletionRequest: null });
 });
 
-test("a pending deletion request reaches every page, and one that cannot be read shows none", async () => {
+test("a pending deletion request reaches every page, and one that cannot be read says so", async () => {
   notifications.mockResolvedValue({ ok: true, list: { entries: [], count: 0, more: false } });
   const event = {
     depends: () => undefined,
@@ -48,5 +48,7 @@ test("a pending deletion request reaches every page, and one that cannot be read
   deletionState.mockResolvedValue(state(pending));
   expect(await load(event)).toMatchObject({ deletionRequest: pending });
   deletionState.mockResolvedValue({ ok: false, code: "api.unavailable" });
-  expect(await load(event)).toMatchObject({ deletionRequest: null });
+  expect(await load(event)).toMatchObject({ deletionRequest: "unavailable" });
+  deletionState.mockRejectedValue(new Error("backend down"));
+  expect(await load(event)).toMatchObject({ deletionRequest: "unavailable" });
 });

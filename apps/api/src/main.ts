@@ -96,6 +96,7 @@ import {
   createPasskeys,
   createSessions,
   createSessionSweep,
+  disconnectAllAgents,
   createErasureRetry,
   type MethodChanges,
   createSignUpSweep,
@@ -214,7 +215,7 @@ import { personOf } from "./domains/profile/people.ts";
 import { serve, servePluginCalls } from "./server/serve.ts";
 import { createAtprotoRuntime } from "./server/atproto-runtime.ts";
 import { startCleanup } from "./server/cleanup.ts";
-import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
+import { bootOrExit, ConfigError, exitOnConfigError, isDevOrTest } from "@unset-sh/server-kit";
 import { createLogger, warnOf, warnOnFailure } from "./shared/log/index.ts";
 import { timedStep } from "./shared/log/steps.ts";
 
@@ -264,10 +265,24 @@ const groupLockPool = createPool({
   max: 2,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
 });
+// A plugin removal takes its pluginData lock from lockPool while holding its install lock.
+const pluginInstallLockPool = createPool({
+  connection,
+  service: "plugin-install-lock",
+  max: 2,
+  connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
+});
 // The erasure lock is taken while a sign-in or the erasure retry holds the account's OAuth lock from lockPool.
 const erasureLockPool = createPool({
   connection,
   service: "erasure-lock",
+  max: 2,
+  connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
+});
+// A request-path deletion holds its member lock across the PDS calls, which may take the OAuth lock from lockPool.
+const deletionLockPool = createPool({
+  connection,
+  service: "deletion-lock",
   max: 2,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
 });
@@ -682,6 +697,7 @@ const notificationStore = createNotificationStore(pool);
 // stale (domains/identity/email.ts).
 const sessions = createSessions(auth, {
   askEmail: createEmailCheck(pdsCall),
+  disconnectAgents: (userId) => disconnectAllAgents(authDatabase, userId),
   serializeErasure: (did, work) => erasedMembers.serialize(did, work),
   log,
 });
@@ -692,7 +708,7 @@ const passkeys = createPasskeys(auth, methodChanges);
 const mailServer =
   config.MAIL_SMTP_URL === undefined
     ? undefined
-    : parseSmtpUrl(config.MAIL_SMTP_URL.reveal().trim(), config.UNSET_ENV === "dev" || config.UNSET_ENV === "test");
+    : parseSmtpUrl(config.MAIL_SMTP_URL.reveal().trim(), isDevOrTest(config));
 if (config.MAIL_SMTP_URL !== undefined && mailServer === null) throw new Error("MAIL_SMTP_URL is not a valid SMTP URL");
 const sendMail =
   mailServer == null || config.MAIL_FROM === undefined
@@ -712,6 +728,12 @@ const deletionRequests = createDeletionRequests(auth, {
     if (!sent.ok) throw new Error("notification.account_deletion_requested_refused");
   },
   sendMail,
+  alone: (userId, work) =>
+    withAdvisoryLock({ pool: deletionLockPool, log }, LockNamespace.deletionRequest, userId, work, {
+      waitMs: 30_000,
+      holdMs: 90_000,
+      keepAlive: true,
+    }),
 });
 const accounts = createAccounts(auth, log);
 const notifications = createNotifications(notificationStore, (headers) => sessions.viewer(headers));
@@ -719,7 +741,7 @@ const notifications = createNotifications(notificationStore, (headers) => sessio
 const searxng = config.SEARXNG_URL === undefined ? undefined : new URL(config.SEARXNG_URL).origin;
 const searchWeb: WebSearchPort =
   searxng === undefined
-    ? async () => ({ ok: false, reason: "unavailable" })
+    ? () => Promise.resolve({ ok: false, reason: "unavailable" })
     : createWebSearch({
         origin: searxng,
         fetch: guardedFetch(guard, internalPolicy("searxng", [searxng]), {
@@ -730,7 +752,7 @@ const searchWeb: WebSearchPort =
       });
 const searchCapabilities: SearchCapabilitiesPort =
   searxng === undefined
-    ? async () => NO_SEARCH_CAPABILITIES
+    ? () => Promise.resolve(NO_SEARCH_CAPABILITIES)
     : cacheCapabilities(
         createSearchCapabilities({
           origin: searxng,
@@ -744,7 +766,7 @@ const searchCapabilities: SearchCapabilitiesPort =
       );
 const searchMedia: SearchMediaPort =
   searxng === undefined
-    ? async () => ({ ok: false, reason: "unavailable" })
+    ? () => Promise.resolve({ ok: false, reason: "unavailable" })
     : createSearchMedia({
         origin: searxng,
         fetch: guardedFetch(guard, internalPolicy("searxng", [searxng]), {
@@ -1058,7 +1080,7 @@ const chatLifecycle =
         chatAccounts,
         {
           ...chatServer,
-          deleteMedia: deleteChatMedia ?? (async () => "unavailable" as const),
+          deleteMedia: deleteChatMedia ?? (() => Promise.resolve("unavailable" as const)),
         },
         createEraseAtDoor({
           origin: doorCount,
@@ -1159,7 +1181,7 @@ const chat = createChat({
   },
   count:
     doorCount === undefined || doorFetch === undefined || ticketSigner === undefined
-      ? async () => null
+      ? () => Promise.resolve(null)
       : createChatCount({
           origin: doorCount,
           fetch: doorFetch,
@@ -1316,8 +1338,19 @@ const plugins =
         ...(pluginData === undefined ? {} : { data: pluginData }),
         // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
         serialize: (key, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pluginData, key, work),
+        serializeInstall: (key, work) =>
+          withAdvisoryLock({ pool: pluginInstallLockPool, log }, LockNamespace.pluginInstall, key, work, {
+            keepAlive: true,
+          }),
         // With Valkey, run tokens are shared by every API process whose broker a run's calls may reach.
         ...(queueValkey === undefined ? {} : { runs: createPluginRuns(queueValkey) }),
+        onRollbackFailed: () => log.error("plugin.install_rollback_failed"),
+        handleOf: async (author) => {
+          const did = parseDid(author);
+          if (did === null) return null;
+          const verdict = await handles.verifyHandle(did);
+          return verdict.status === "verified" ? verdict.handle : null;
+        },
         core: {
           // The public name, the same any member reads; the broker has already checked the member may read it.
           readProfile: async (_member, did) => {

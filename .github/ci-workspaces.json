@@ -19,7 +19,7 @@
   "workspaces": {
     "api": {
       "services": ["openfga", "postgres", "valkey"],
-      "build": ["@unset-sh/rendering"],
+      "build": ["@unset-sh/brand", "@unset-sh/rendering"],
       "command": "bun run --filter @unset-sh/api check",
       "set": { "REQUIRE_IPV6": "1" },
       "timeoutMinutes": 10,
@@ -47,7 +47,7 @@
       "coverageFloor": 100
     },
     "chat": {
-      "build": ["@unset-sh/ui"],
+      "build": ["@unset-sh/brand", "@unset-sh/ui"],
       "command": "bun run --filter @unset-sh/chat check",
       "timeoutMinutes": 10,
       "coverageFloor": 75,
@@ -86,8 +86,8 @@
       "timeoutMinutes": 10,
       "coverageFloor": 80
     },
-    "lex": {
-      "command": "bun run --filter @unset-sh/lexicons check && bun test --coverage --coverage-dir packages/lex/coverage packages/lex",
+    "lexicons": {
+      "command": "bun run --filter @unset-sh/lexicons check && bun run --filter @unset-sh/lexicons pack:check && bun test --coverage --coverage-dir packages/lexicons/coverage packages/lexicons",
       "timeoutMinutes": 10,
       "coverageFloor": 90
     },
@@ -102,7 +102,7 @@
       "coverageFloor": 95
     },
     "plugin-contract": {
-      "command": "bun run --filter @unset-sh/plugin-contract check",
+      "command": "bun run --filter @unset-sh/plugin-contract check && bun run --filter @unset-sh/plugin-contract pack:check",
       "timeoutMinutes": 10,
       "coverageFloor": 80
     },
@@ -117,11 +117,12 @@
       "coverageFloor": 95
     },
     "plugin-sdk": {
-      "command": "bun run --filter @unset-sh/plugin-sdk check",
+      "command": "bun run --filter @unset-sh/plugin-sdk check && bun run --filter @unset-sh/plugin-sdk pack:check",
       "timeoutMinutes": 10,
       "coverageFloor": 75
     },
     "rendering": {
+      "build": ["@unset-sh/brand"],
       "command": "bun run --filter @unset-sh/rendering check",
       "timeoutMinutes": 10,
       "coverageFloor": 85
@@ -143,7 +144,7 @@
     },
     "web": {
       "services": ["valkey"],
-      "build": ["@unset-sh/ui"],
+      "build": ["@unset-sh/brand", "@unset-sh/ui"],
       "command": "bun run --filter @unset-sh/web check && bun run --filter @unset-sh/web test",
       "set": { "REQUIRE_IPV6": "1" },
       "timeoutMinutes": 10,
