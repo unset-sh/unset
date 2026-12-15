@@ -11,7 +11,7 @@ import { profileDefaults, profileDeps, type ProfileOverrides } from "./profiles.
 import { searchDefaults } from "./search.ts";
 import { socialDefaults } from "./social.ts";
 import { unused } from "./unused.ts";
-import { readiness, testLibs } from "../../../libs/testing/index.ts";
+import { readiness, testClients } from "../../../libs/testing/index.ts";
 
 export const WEB_ORIGIN = "http://127.0.0.1:8080";
 
@@ -24,7 +24,7 @@ type PortOverrides = AccountOverrides &
 
 export function testDeps(overrides: Partial<Omit<InternalApiDeps, keyof PortOverrides>> & PortOverrides = {}) {
   return {
-    libs: testLibs(readiness(true)),
+    probes: testClients(readiness(true)),
     oauthClientMetadata: unused("oauthClientMetadata"),
     serviceDidDocument: () => undefined,
     signInServer: unused("signInServer"),

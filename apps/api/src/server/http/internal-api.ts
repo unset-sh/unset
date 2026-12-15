@@ -32,7 +32,6 @@ import { type SessionDeps, sessionRoutes } from "../../modules/session/index.ts"
 import { type SpaceSyncDeps, spaceSyncRoutes } from "../../modules/space-sync/index.ts";
 import { type StyleDeps, styleRoutes } from "../../modules/style/index.ts";
 import { type TrustDeps, trustRoutes } from "../../modules/trust/index.ts";
-import type { Libs } from "../../libs/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { PROBLEM_CONTENT_TYPE, problem } from "./problem.ts";
 
@@ -63,8 +62,8 @@ export type InternalApiDeps = HealthDeps &
   SpaceSyncDeps &
   ChatDeps &
   TrustDeps & {
-    /** The shared clients, one named plugin each (src/libs). */
-    readonly libs: Libs;
+    /** What /health asks: the shared clients' readiness (src/libs). */
+    readonly probes: HealthDeps["probes"];
     /** Web's origin: a request that carries a cookie must come from it. */
     readonly webOrigin: string;
   };

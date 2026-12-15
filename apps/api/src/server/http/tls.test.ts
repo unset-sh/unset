@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { testPki } from "@unset-sh/server-kit/test-pki";
 import { createLogger } from "../../shared/log/index.ts";
 import { createServer, serverTls } from "./serve.ts";
-import { readiness, testLibs } from "../../libs/testing/index.ts";
+import { readiness, testClients } from "../../libs/testing/index.ts";
 import { testDeps } from "./test-deps/index.ts";
 
 const { pem, ca, leaf, remove } = testPki("backend-tls-");
@@ -22,7 +22,7 @@ beforeAll(() => {
   leaf("web", "client-ca", "extendedKeyUsage=clientAuth\n");
   leaf("stranger", "other-ca", "extendedKeyUsage=clientAuth\n");
   const log = createLogger({ service: "backend", commit: "a".repeat(40), env: "test", write: () => undefined });
-  server = createServer(testDeps({ libs: testLibs(readiness(async () => true)) }), log).listen({
+  server = createServer(testDeps({ probes: testClients(readiness(async () => true)) }), log).listen({
     port: 0,
     hostname: "127.0.0.1",
     tls: serverTls({ cert: pem("backend.crt"), key: pem("backend.key"), clientCa: pem("client-ca.crt") }),

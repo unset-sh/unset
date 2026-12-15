@@ -1,6 +1,6 @@
-// Test support: the shared clients as fakes, registered through the same named plugins main.ts uses
-// (https://elysiajs.com/patterns/unit-test). A client the test did not give throws when called.
-import { type Clients, type Libs, libsOf } from "../index.ts";
+// Test support: the shared clients as fakes, handed to the app as main.ts hands the real ones. A client the test did not
+// give throws when called.
+import type { Clients } from "../index.ts";
 
 /** A stand-in that throws when called, so a test names only the clients it reaches; reading a member gives another. */
 const absent = <T>(name: string): T =>
@@ -34,8 +34,8 @@ type Fake<T> = {
 /** Fakes for some clients: each holds only what the test reaches. */
 export type Fakes = { readonly [K in keyof Clients]?: Fake<Clients[K]> };
 
-/** The libs plugins over fakes: `fakes` replaces any client; the rest throw when used. */
-export function testLibs(fakes: Fakes = {}): Libs {
+/** The shared clients over fakes: `fakes` replaces any client; the rest throw when used. */
+export function testClients(fakes: Fakes = {}): Clients {
   const clients = {
     db: absent("db"),
     authDatabase: absent("authDatabase"),
@@ -48,5 +48,5 @@ export function testLibs(fakes: Fakes = {}): Libs {
     valkey: absent("valkey"),
     ...fakes,
   };
-  return libsOf(clients as Clients);
+  return clients as Clients;
 }

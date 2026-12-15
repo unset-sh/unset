@@ -8,12 +8,11 @@ const SDK_HOMES = [
   // The HTTP framework: each feature module's controller (index.ts) and schemas (model.ts) but never its service; the
   // HTTP shell in src/server/http/, named file by file (the composition root internal-api.ts, the listener serve.ts, and the
   // problem and schema pieces every model shares, the route guards and their test, and live documentation); and the published
-  // type with the script that declares it; each shared client's named plugin (src/libs/<system>/plugin.ts), the list that
-  // registers them all (src/libs/index.ts). A new file in src/server/http/ that needs Elysia is a new name here, reviewed
+  // type with the script that declares it. A new file in src/server/http/ that needs Elysia is a new name here, reviewed
   // with it.
   {
     sdk: "elysia",
-    home: "^(src/server/http/(internal-api|serve|problem|schema|card-schema|document-schema|openapi|route-guards(\\.test)?)\\.ts$|src/modules/[^/]+/(index|model)\\.ts$|src/libs/(index|(postgres|auth|openfga|valkey)/plugin(\\.test)?)\\.ts$|scripts/app-type\\.ts$)",
+    home: "^(src/server/http/(internal-api|serve|problem|schema|card-schema|document-schema|openapi|route-guards(\\.test)?)\\.ts$|src/modules/[^/]+/(index|model)\\.ts$|scripts/app-type\\.ts$)",
   },
   // Elysia's OpenAPI plugin serves documentation; Eden calls the published type in its test.
   { sdk: "@elysia/[^/]+", home: "^(src/server/http/openapi\\.ts$|scripts/app-types\\.test\\.ts$)" },
@@ -144,23 +143,12 @@ module.exports = {
       name: "modules-through-ports",
       severity: "error",
       comment:
-        "A feature module reaches a lib only through its named plugin (src/libs/<lib>/plugin.ts, or the record in " +
-        "src/libs/index.ts; tests: src/libs/testing/), never through its client factory or config.",
+        "A feature module is handed the clients it uses (its plugin's parameters) and never imports a lib, its " +
+        "config or the wiring; its tests may take fakes from src/libs/testing/.",
       from: { path: "^src/modules/" },
       to: {
         path: "^src/(libs|wiring)/|^src/main\\.ts$",
-        pathNot: "^src/libs/index\\.ts$|^src/libs/testing/index\\.ts$|^src/libs/[^/]+/plugin\\.ts$",
-      },
-    },
-    {
-      name: "plugins-take-built-clients",
-      severity: "error",
-      comment:
-        "A lib's plugin decorates a client built elsewhere; it never reads the configuration or builds the client.",
-      from: { path: "^src/libs/[^/]+/plugin\\.ts$" },
-      to: {
-        path: "^src/config\\.ts$|^src/libs/[^/]+/(config|create)\\.ts$",
-        dependencyTypesNot: ["type-only"],
+        pathNot: "^src/libs/testing/index\\.ts$",
       },
     },
     {
@@ -182,9 +170,9 @@ module.exports = {
       severity: "error",
       comment:
         "The HTTP shell and the background jobs under src/server/ get their adapters from the wiring, never by import; " +
-        "the shell registers the named plugins (src/libs/index.ts) and its test app swaps in fakes (src/libs/testing/).",
+        "the shell's test app takes fakes from src/libs/testing/.",
       from: { path: "^src/server/", pathNot: "\\.test\\.ts$" },
-      to: { path: "^src/libs/", pathNot: "^src/libs/index\\.ts$|^src/libs/testing/index\\.ts$" },
+      to: { path: "^src/libs/", pathNot: "^src/libs/testing/index\\.ts$" },
     },
     {
       name: "libs-through-contracts",
