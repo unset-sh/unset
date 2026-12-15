@@ -254,9 +254,10 @@ const signCount = async (member: Member) =>
 /** Settings › Privacy: `level` (its label), chosen and saved. */
 async function choosePrivacy(member: Member, level: string) {
   await member.page.goto(`${WEB}/settings/privacy`);
-  await member.page.getByLabel(level).check();
-  await member.page.getByRole("region", { name: "Who sees your page" }).getByRole("button", { name: "Save" }).click();
-  await expect(member.page.getByLabel(level)).toBeChecked();
+  const page = member.page.getByRole("region", { name: "Who sees your page" });
+  await page.getByLabel(level).check();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByLabel(level)).toBeChecked();
 }
 
 /** `member` follows `other` from their profile: a new member may start a conversation only with someone who follows them. */
