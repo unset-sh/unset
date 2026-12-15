@@ -1,26 +1,10 @@
-// body-cap.ts: adapter-node's cap is the largest maxBody in the real route table. The test reads every policy.ts the
-// build globs (routes.ts), so a route whose limit sits above the cap, or a cap above every route, fails here.
-import { readdirSync } from "node:fs";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+// body-cap.ts: adapter-node's cap is the largest maxBody in the route table, so a route whose limit sits above the cap,
+// or a cap above every route, fails here.
 import { expect, test } from "vitest";
 import { BODY_CAP } from "./body-cap.ts";
-import type { RoutePolicy } from "./policy.ts";
+import { ROUTES } from "./routes.ts";
 
-async function routePolicies(): Promise<RoutePolicy[]> {
-  const routes = join(import.meta.dirname, "..", "..", "..", "routes");
-  const files = readdirSync(routes, { recursive: true, encoding: "utf8" }).filter(
-    (file) => file === "policy.ts" || file.endsWith("/policy.ts"),
-  );
-  const loaded = await Promise.all(
-    files.map(async (file) => (await import(pathToFileURL(join(routes, file)).href)) as { policy: RoutePolicy }),
-  );
-  return loaded.map((mod) => mod.policy);
-}
-
-test("the_cap_is_the_largest_route_body", async () => {
-  const policies = await routePolicies();
-  expect(policies.length).toBeGreaterThan(0);
-  const largest = Math.max(1, ...policies.map((policy) => policy.maxBody ?? 0));
+test("the_cap_is_the_largest_route_body", () => {
+  const largest = Math.max(1, ...Object.values(ROUTES).map((policy) => policy.maxBody ?? 0));
   expect(BODY_CAP).toBe(largest);
 });

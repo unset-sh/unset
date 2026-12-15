@@ -1,7 +1,7 @@
 import { graphemeCount } from "#lib/profile-limits.ts";
 import { sentText } from "./drafts.ts";
 
-/** The largest save body this page accepts, in bytes. The gate (policy.ts) and the save action both hold to it. */
+/** The largest save body this page accepts, in bytes. The gate (lib/server/http/routes.ts) and the save action both hold to it. */
 export const MAX_SAVE_BYTES = 24_576;
 
 /** The most characters a card's words may have: the lexicon limits `text` to 20,000 graphemes, as the API checks. */
