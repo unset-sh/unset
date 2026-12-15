@@ -591,7 +591,24 @@ describe("blocks and mutes", () => {
       did === A && (reads += 1) > 1
         ? Promise.resolve({ ok: false, failure: "pds_unreachable" })
         : get(did, collection, rkey);
+    expect(await graph.reconcile(B)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+  });
+
+  test("a follow-ended notice still removes a follower the list read did not return", async () => {
+    const { graph, list, gone, ports } = world();
+    await graph.ask(A, B, "follow");
+    gone.add(B);
+    await graph.end(A, B, "follow");
+    gone.delete(B);
+    const members = ports.members as { list: GraphPorts["members"]["list"] };
+    const all = members.list;
+    members.list = async (did, type) => {
+      const listed = await all(did, type);
+      return listed.ok ? { ok: true, value: listed.value.filter((d) => d !== A) } : listed;
+    };
     expect((await graph.reconcile(B)).ok).toBe(true);
+    members.list = all;
     expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
   });
 

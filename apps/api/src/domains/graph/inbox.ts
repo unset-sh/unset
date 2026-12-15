@@ -120,13 +120,15 @@ export function createInbox(
     if (theirs.value !== null && (typeof since !== "string" || since > at)) return { ok: true, value: false };
     const listed = await members.list(me, "sh.unset.space.followers");
     if (!listed.ok) return fail(listed.failure);
-    if (!listed.value.includes(from)) return { ok: true, value: true };
+    const wasListed = listed.value.includes(from);
     const dropped = await members.remove(me, "sh.unset.space.followers", [from]);
     if (!dropped.ok) return fail(dropped.failure);
     const again = await own.get(from, FOLLOW, me);
     if (!again.ok) {
-      const back = await members.add(me, "sh.unset.space.followers", [from]);
-      if (!back.ok) return fail(back.failure);
+      if (wasListed) {
+        const back = await members.add(me, "sh.unset.space.followers", [from]);
+        if (!back.ok) return fail(back.failure);
+      }
       return { ok: true, value: again.failure === "pds_unreachable" ? "later" : false };
     }
     const remade = field(again.value?.value, "createdAt");
