@@ -1,8 +1,8 @@
-// Signed, single-use, short-lived envelopes between the chat services: a JWS compact token (RFC 7515) signed with
-// Ed25519 (RFC 9864 alg `Ed25519`) through jose, whose protected header is exactly `{alg, kid}`, so the key id is
-// signed, and whose payload is a flat JSON object of strings and safe integers.
+// Signed, single-use, short-lived envelopes between the chat services: a JWT (RFC 7519) signed with Ed25519
+// (RFC 9864 alg `Ed25519`) through jose's SignJWT and checked with jwtVerify. The protected header is exactly
+// `{alg, kid}`, so the key id is signed, and the claims are a flat JSON object of strings and safe integers.
 
-import { CompactSign, compactVerify, errors, type ProtectedHeaderParameters } from "jose";
+import { errors, type JWTPayload, jwtVerify, type ProtectedHeaderParameters, SignJWT } from "jose";
 
 export type EnvelopeValue = string | number;
 /** `exp` is seconds since the epoch; `jti` is unique per envelope, and the receiver accepts it once. */
@@ -33,38 +33,31 @@ const ALG = "Ed25519";
 const CLOCK_SKEW_SECONDS = 5;
 const MAX_TOKEN_LENGTH = 4096;
 const JTI = /^[A-Za-z0-9_-]{16,64}$/;
+const REQUIRED_CLAIMS = ["aud", "exp", "jti"];
 
 const isValue = (value: unknown): value is EnvelopeValue =>
   typeof value === "string" || (typeof value === "number" && Number.isSafeInteger(value));
 
+const isFlat = (claims: JWTPayload): claims is Record<string, EnvelopeValue> =>
+  !Object.hasOwn(claims, "kid") && Object.values(claims).every(isValue);
+
+const isBody = (claims: JWTPayload): claims is EnvelopeBody =>
+  isFlat(claims) &&
+  typeof claims.aud === "string" &&
+  typeof claims.jti === "string" &&
+  JTI.test(claims.jti) &&
+  typeof claims.exp === "number";
+
 /** Signs `body` with an Ed25519 private key; `kid` names the public key the receiver checks it with. */
 export async function signEnvelope(key: CryptoKey, kid: string, body: EnvelopeBody): Promise<string> {
-  if (Object.hasOwn(body, "kid") || !Object.values(body).every(isValue)) {
-    throw new TypeError("an envelope holds only strings and safe integers, and no kid of its own");
-  }
-  return new CompactSign(new TextEncoder().encode(JSON.stringify(body)))
+  const { aud, jti, exp, ...fields } = body;
+  if (!isFlat(body)) throw new TypeError("an envelope holds only strings and safe integers, and no kid of its own");
+  return new SignJWT(fields)
     .setProtectedHeader({ alg: ALG, kid })
+    .setAudience(aud)
+    .setJti(jti)
+    .setExpirationTime(exp)
     .sign(key);
-}
-
-function parseBody(bytes: Uint8Array, kid: string): VerifiedEnvelope {
-  let body: unknown;
-  try {
-    body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-  } catch {
-    throw new EnvelopeError("malformed");
-  }
-  if (typeof body !== "object" || body === null || Array.isArray(body)) throw new EnvelopeError("malformed");
-  const record = body as Record<string, unknown>;
-  const shaped =
-    !Object.hasOwn(record, "kid") &&
-    Object.values(record).every(isValue) &&
-    typeof record.aud === "string" &&
-    typeof record.jti === "string" &&
-    JTI.test(record.jti) &&
-    typeof record.exp === "number";
-  if (!shaped) throw new EnvelopeError("malformed");
-  return { ...(record as EnvelopeBody), kid };
 }
 
 /** The key for a header that is exactly `{alg, kid}` with a known kid; jose has already refused any other alg. */
@@ -77,6 +70,16 @@ const keyFor = (keys: KeyMap) => (header: ProtectedHeaderParameters) => {
   return key;
 };
 
+function refusalOf(error: unknown): EnvelopeError {
+  if (error instanceof EnvelopeError) return error;
+  if (error instanceof errors.JWSSignatureVerificationFailed) return new EnvelopeError("signature");
+  if (error instanceof errors.JWTExpired) return new EnvelopeError("time");
+  if (error instanceof errors.JWTClaimValidationFailed && error.reason === "check_failed") {
+    return new EnvelopeError(error.claim === "aud" ? "audience" : "time");
+  }
+  return new EnvelopeError("malformed");
+}
+
 /**
  * The envelope's body and signed kid once its key, signature, audience and time all hold; otherwise throws
  * `EnvelopeError`. Checks nothing about `jti` beyond its form: the receiver records it before acting.
@@ -85,20 +88,21 @@ export async function verifyEnvelope(keys: KeyMap, token: string, aud: string, n
   if (token.length > MAX_TOKEN_LENGTH) throw new EnvelopeError("malformed");
   let verified;
   try {
-    // The signature before any claim is trusted.
-    verified = await compactVerify(token, keyFor(keys), { algorithms: [ALG] });
+    verified = await jwtVerify(token, keyFor(keys), {
+      algorithms: [ALG],
+      audience: aud,
+      requiredClaims: REQUIRED_CLAIMS,
+      currentDate: now,
+    });
   } catch (error) {
-    if (error instanceof EnvelopeError) throw error;
-    if (error instanceof errors.JWSSignatureVerificationFailed) throw new EnvelopeError("signature");
-    throw new EnvelopeError("malformed");
+    throw refusalOf(error);
   }
-  const body = parseBody(verified.payload, String(verified.protectedHeader.kid));
-  if (body.aud !== aud) throw new EnvelopeError("audience");
-  const seconds = Math.floor(now.getTime() / 1000);
-  if (seconds > body.exp || body.exp > seconds + MAX_LIFETIME_SECONDS + CLOCK_SKEW_SECONDS) {
+  const { payload, protectedHeader } = verified;
+  if (!isBody(payload) || typeof protectedHeader.kid !== "string") throw new EnvelopeError("malformed");
+  if (payload.exp > Math.floor(now.getTime() / 1000) + MAX_LIFETIME_SECONDS + CLOCK_SKEW_SECONDS) {
     throw new EnvelopeError("time");
   }
-  return body;
+  return { ...payload, kid: protectedHeader.kid };
 }
 
 /** The API's sign-in ticket (apps/api domains/chat/ticket.ts): kid `api`, for the door, which forwards it to Synapse. */
