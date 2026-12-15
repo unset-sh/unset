@@ -16,6 +16,9 @@ new request through the proxy, so each hop is checked again. Concurrency and req
 Smokescreen alone has a way out, on `smokescreen-egress`. It runs as the image's unprivileged user with a read-only
 file system and no capabilities.
 
+It has no Compose healthcheck: the image is distroless with no shell or client, and the command line sets no
+`/healthcheck` handler (v1.0.1 serves one only when a program embedding Smokescreen supplies it).
+
 ## Verify
 
 From the SearXNG container on a running stack:
@@ -23,9 +26,9 @@ From the SearXNG container on a running stack:
 ```sh
 # No route out without the proxy.
 python3 -c "import urllib.request; urllib.request.urlopen('https://example.com', timeout=5)"   # fails
-# Through Smokescreen: a public site answers, private and metadata addresses are refused (403 from Smokescreen).
+# Through Smokescreen: a public site answers, private and metadata addresses are refused (407 from Smokescreen).
 python3 -c "import urllib.request as u; o=u.build_opener(u.ProxyHandler({'https':'http://smokescreen:4750','http':'http://smokescreen:4750'})); print(o.open('https://example.com', timeout=5).status)"
-python3 -c "import urllib.request as u; o=u.build_opener(u.ProxyHandler({'http':'http://smokescreen:4750'})); o.open('http://169.254.169.254/', timeout=5)"   # 403
+python3 -c "import urllib.request as u; o=u.build_opener(u.ProxyHandler({'http':'http://smokescreen:4750'})); o.open('http://169.254.169.254/', timeout=5)"   # 407
 ```
 
 On Kubernetes the same limit is two NetworkPolicies: SearXNG may reach only Smokescreen and DNS; Smokescreen may reach
