@@ -8,6 +8,8 @@ import { lintMigration } from "./sql-lint.ts";
 const root = mkdtempSync(join(tmpdir(), "unset-sqllint-"));
 mkdirSync(join(root, "domains", "x"), { recursive: true });
 writeFileSync(join(root, "domains", "x", "repo.ts"), "export {};\n");
+mkdirSync(join(root, "src", "libs", "x"), { recursive: true });
+writeFileSync(join(root, "src", "libs", "x", "store.ts"), "export {};\n");
 
 const repo = { root, checkQueryFiles: true } as const;
 const expand = (sql: string) => lintMigration(`-- phase: expand\n${sql}`, "expand", repo);
@@ -199,6 +201,12 @@ describe("index comment rule", () => {
     expect(index("domains/x/missing.ts")).toEqual([{ line: 4, rule: "index_query_file" }]);
     expect(index("../outside.ts")).toEqual([{ line: 4, rule: "index_query_file" }]);
     expect(index("/etc/passwd")).toEqual([{ line: 4, rule: "index_query_file" }]);
+  });
+
+  test("index_query_in_a_renamed_folder_is_read_at_its_new_place", () => {
+    const index = (query: string) => contract(`-- query: ${query}\n-- why: speed\nCREATE INDEX x_idx ON x (y);`);
+    expect(index("src/adapters/x/store.ts")).toEqual([]);
+    expect(index("src/adapters/x/missing.ts")).toEqual([{ line: 4, rule: "index_query_file" }]);
   });
 
   test("index_query_may_name_another_app_of_the_workspace_but_nothing_beyond_it", () => {

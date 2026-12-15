@@ -95,6 +95,14 @@ const COMMENT_LINE = /^\s*--/;
 
 const CREATE_INDEX = /\bCREATE\s+(?:UNIQUE\s+)?INDEX\b(?:\s+CONCURRENTLY)?(?:\s+IF\s+NOT\s+EXISTS)?\s+("?)(\w+)\1/gi;
 const QUERY_LINE = /^\s*--\s*query:\s*(\S+)\s*$/;
+
+/** Folders renamed after migrations were applied: an applied file keeps the old path, read at the new one. */
+const RENAMED: readonly (readonly [string, string])[] = [["src/adapters/", "src/libs/"]];
+
+const renamed = (file: string): string => {
+  const moved = RENAMED.find(([from]) => file.startsWith(from));
+  return moved === undefined ? file : moved[1] + file.slice(moved[0].length);
+};
 const WHY_LINE = /^\s*--\s*why:\s*(?:unique|foreign-key|speed)\s*$/;
 
 /** The SQL with `--` comments blanked, so offsets and line numbers stay those of the file. */
@@ -207,7 +215,7 @@ function indexProblems(sql: string, code: string, { root, checkQueryFiles }: Que
     const query = QUERY_LINE.exec(lines[line - 3] ?? "");
     if (!query || !WHY_LINE.test(lines[line - 2] ?? "")) return [{ line, rule: "index_comment" }];
     if (!checkQueryFiles) return [];
-    const file = (query[1] ?? "").split(":")[0] ?? "";
+    const file = renamed((query[1] ?? "").split(":")[0] ?? "");
     const target = resolve(root, file);
     const fromWorkspace = relative(resolve(root, "..", ".."), target);
     const inside = file !== "" && !isAbsolute(file) && !fromWorkspace.startsWith("..") && !isAbsolute(fromWorkspace);
