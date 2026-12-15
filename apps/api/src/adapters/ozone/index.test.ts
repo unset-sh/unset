@@ -66,7 +66,7 @@ describe("createOzoneCheck", () => {
     const down = createOzoneCheck({
       origin: "http://ozone:3000",
       source: MOD,
-      fetch: (() => Promise.reject(new Error("down"))) as never,
+      fetch: () => Promise.reject(new Error("down")),
     });
     expect(await down(OWNER, new Uint8Array())).toBe("unavailable");
   });

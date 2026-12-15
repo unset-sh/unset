@@ -79,9 +79,11 @@ export function httpServer(handler: Handler): Promise<FakeServer> {
 /** A resolver stub: each host answers with its listed addresses; every call is recorded. */
 export function fakeResolver(answers: Record<string, readonly string[]>) {
   const calls: string[] = [];
-  const lookup = async (host: string): Promise<LookupAnswer> => {
+  const lookup = (host: string): Promise<LookupAnswer> => {
     calls.push(host);
-    return (answers[host] ?? []).map((address) => ({ address, family: address.includes(":") ? 6 : 4 }));
+    return Promise.resolve(
+      (answers[host] ?? []).map((address) => ({ address, family: address.includes(":") ? 6 : 4 })),
+    );
   };
   return { lookup, calls };
 }

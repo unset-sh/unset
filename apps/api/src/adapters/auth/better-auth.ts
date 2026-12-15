@@ -196,7 +196,7 @@ export function createAuth(options: AuthOptions) {
         },
       },
       session: {
-        create: { before: async (_session, ctx) => (ctx?.path === VERIFY_AUTHENTICATION ? false : undefined) },
+        create: { before: (_session, ctx) => Promise.resolve(ctx?.path === VERIFY_AUTHENTICATION ? false : undefined) },
       },
     },
     telemetry: { enabled: false },

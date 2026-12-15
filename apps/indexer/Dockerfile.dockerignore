@@ -1,0 +1,36 @@
+# The indexer's build context, from the repository root: the manifests the frozen install needs and the
+# indexer's sources, never a secret or a local file.
+*
+!package.json
+!bun.lock
+!bunfig.toml
+!apps/api/package.json
+!apps/chat/package.json
+!apps/chat-door/package.json
+!apps/image-worker/package.json
+!apps/indexer/package.json
+!apps/personas/package.json
+!apps/plugin-hello/package.json
+!apps/plugin-runner/package.json
+!apps/web/package.json
+!packages/authz/package.json
+!packages/avatar/package.json
+!packages/brand/package.json
+!packages/card-grid/package.json
+!packages/chat-envelope/package.json
+!packages/db/package.json
+!packages/lexicons/package.json
+!packages/picture-metadata/package.json
+!packages/plugin-contract/package.json
+!packages/plugin-sdk/package.json
+!packages/rendering/package.json
+!packages/seal/package.json
+!packages/server-kit/package.json
+!packages/ui/package.json
+!apps/indexer/src/
+!packages/server-kit/src/
+!packages/lexicons/src/
+apps/indexer/src/**/*.test.ts
+packages/server-kit/src/**/*.test.ts
+packages/lexicons/src/**/*.test.ts
+packages/server-kit/src/test-pki.ts

@@ -25,7 +25,7 @@ checks). `bun run auth:check` does not see these; the catalog test below does. U
 Drizzle schema cannot express.
 
 Kit writes `<timestamp>_<name>/migration.sql` and `snapshot.json` under
-`src/adapters/postgres/migrations`. Keep snapshots with their SQL and retain the complete history.
+`packages/db/migrations`. Keep snapshots with their SQL and retain the complete history.
 Every SQL file begins with `-- phase: expand` or `-- phase: contract`. Expand migrations must remain
 compatible with the previous release. SQL lint rejects in an expand file: any `DROP` of a table, column, schema,
 index, type, domain, routine, view, trigger, sequence, policy, extension or role, and `DROP CONSTRAINT`; renaming;

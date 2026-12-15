@@ -1,0 +1,13 @@
+# The AppView indexer (apps/indexer): reads Tap's channel and writes members' public records into appview. It serves no
+# requests. The environment owns configuration, secrets and networks.
+services:
+  indexer:
+    image: ghcr.io/unset-sh/staging/indexer@sha256:${INDEXER_IMAGE_DIGEST:?Set the reviewed indexer digest (64 hex characters)}
+    platform: linux/amd64
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    restart: unless-stopped
+    stop_grace_period: 30s
