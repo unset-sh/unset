@@ -1,8 +1,9 @@
 # Agent setup instructions
 
 Apply the [root instructions](../AGENTS.md). This folder owns shared skills, specialist definitions, tool
-launchers/profiles and upstream provenance. Hosted services belong in `deploy/services/`; application
-packages remain outside tool runtimes.
+launchers/profiles and upstream provenance, and the agent services each tool runs on (`tools/<tool>/service/`, such
+as DeepWiki and Langfuse). Product services belong in `deploy/services/`; application packages remain outside tool
+runtimes.
 
 Use `agent-tooling-engineer` for delegated first-party prompt, discovery or MCP integration work.
 Use `documentation-engineer` for the wiki page plan, documentation/source selection and output-driven
@@ -19,7 +20,8 @@ Use `ai-security-assessor` for an independent trust-boundary review. The
 | MCP installation, server code, configuration or permissions | [mcp-server-review](skills/mcp-server-review/SKILL.md); add [build-mcp-server](skills/build-mcp-server/SKILL.md) for server implementation.                                                                   | Canonical `run.py --check` preflight, `export-clients.py --check`, actual MCP handshake and scoped denial tests.    |
 | MCP app UI or extension packaging                           | [build-mcp-app](skills/build-mcp-app/SKILL.md) or [build-mcpb](skills/build-mcpb/SKILL.md), respectively.                                                                                                     | The reviewed SDK/build tools and one browser tool for MCP app interaction; inspect package contents.                |
 | Multi-agent orchestration or RAG/model risk assessment      | [multi-agentic-threat-model](skills/multi-agentic-threat-model/SKILL.md) or [llm-risk-assess](skills/llm-risk-assess/SKILL.md) for the corresponding review.                                                  | Serena/Graphify for data flow; selected synthetic evaluation harness only after scope/budget approval.              |
-| Langfuse traces, evaluation or its adapter                  | [langfuse](skills/langfuse/SKILL.md), [adapter guide](tools/langfuse/README.md) and the [service record](../deploy/services/langfuse/deployment.md).                                                          | `langfuse-project` observability profile for verified reads; `langfuse-docs` or installed CLI for scoped reference. |
+| Langfuse traces, evaluation or its adapter                  | [langfuse](skills/langfuse/SKILL.md), [adapter guide](tools/langfuse/README.md) and the [service record](tools/langfuse/service/deployment.md).                                                               | `langfuse-project` observability profile for verified reads; `langfuse-docs` or installed CLI for scoped reference. |
+| DeepWiki/RAG/provider data flow                             | [llm-risk-assess](skills/llm-risk-assess/SKILL.md), [service guide](tools/deepwiki/service/README.md)                                                                                                         | Private DeepWiki API/cache and local model metadata; hosted `deepwiki` MCP is for public repositories only.         |
 | Dependency or credential review                             | Root dependency/security guidance; [secrets-scan](skills/secrets-scan/SKILL.md) for exposure detection.                                                                                                       | Trivy/Semgrep CE on selected tool sources; current GitHub app for upstream/advisory evidence.                       |
 
 Jev work (`.agents/jev`) follows its [readme](jev/README.md).
@@ -51,6 +53,9 @@ Jev work (`.agents/jev`) follows its [readme](jev/README.md).
 - Keep Graphify structural indexing on its recorded local configuration and exclusions. Treat graph/wiki
   output as evidence to verify against source. DeepWiki-Open and the hosted DeepWiki MCP are separate tools;
   their deployment/readiness belongs in the service guide.
+- DeepWiki's UI gate is not backend authorization. Preserve its SSH/no-published-port boundary and review external
+  model data flow separately from local embeddings. Langfuse has dedicated data, networks and credentials;
+  instrumentation is a separate privacy decision.
 - Preserve private service networking and existing budget/approval boundaries. An instruction or skill edit
   does not authorize a deployment, model call, database migration or changed credential scope.
 

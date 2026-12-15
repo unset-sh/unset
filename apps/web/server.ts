@@ -7,7 +7,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { once } from "node:events";
 import { AGENT_MAX_BODY, AGENT_PATHS, type AgentLane } from "./src/lib/server/agents/paths.ts";
 import { BODY_CAP } from "./src/lib/server/http/body-cap.ts";
-import { bootOrExit, exitOnConfigError, onProcessEvents } from "@unset-sh/server-kit";
+import { bootOrExit, exitOnConfigError, hstsHeader, onProcessEvents } from "@unset-sh/server-kit";
 import { schema } from "./src/lib/server/config/web.ts";
 import { STATIC_CSP } from "./src/lib/server/http/csp.ts";
 import {
@@ -109,6 +109,7 @@ note.stylesheet = await buildStylesheet();
 const BASE_HEADERS = {
   "content-security-policy": STATIC_CSP,
   ...SECURITY_HEADERS,
+  "strict-transport-security": hstsHeader(config),
   "x-robots-tag": "noindex",
 };
 
