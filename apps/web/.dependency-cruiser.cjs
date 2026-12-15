@@ -57,6 +57,16 @@ module.exports = {
       },
     })),
     {
+      name: "api-type-only",
+      severity: "error",
+      comment: "Web takes only the API's published App type for Eden; no API code runs in web (decision 0002).",
+      from: { path: "^(src|scripts)/" },
+      to: {
+        path: "(^|/)node_modules/@unset-sh/api/|(^|/)\\.\\./api/",
+        dependencyTypesNot: ["type-only"],
+      },
+    },
+    {
       name: "bun-home",
       severity: "error",
       comment: `Bun's own modules are imported only from ${BUN_HOME}.`,

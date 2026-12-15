@@ -59,7 +59,7 @@ token behind; the consent check refuses it on its first call, since its consent 
 
 Each agent connection (a member and an agent) may make 300 MCP calls an hour (`AGENT_CALLS_PER_HOUR` in
 `apps/api/src/modules/agents/contracts.ts`), counted in a fixed one-hour window on the queue Valkey under
-`agent-budget:<member>:<sha256 of the client id>`, or in the API process when no queue Valkey is configured. The call
+`agent-budget:<member>:<sha256 of the client id>`, or in the API process when no queue Valkey is configured (then each API process counts on its own, so it is not a deployment-wide limit). The call
 after the last one answers 429 with `Retry-After` and a JSON-RPC error. If the count cannot be read, the call is
 refused with 503 and the failure is logged: agent access is optional, a limit that silently stops counting is not.
 

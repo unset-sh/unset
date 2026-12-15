@@ -90,7 +90,7 @@ export const PAGE_CARDS = 100;
 export function entriesFit(count: number, changed: readonly unknown[]): boolean {
   if (count > PAGE_CARDS) return false;
   try {
-    return page.$safeParse(fromJson({ $type: PAGE_COLLECTION, cards: [...changed] } as never)).success;
+    return page.$safeParse(fromJson({ $type: PAGE_COLLECTION, cards: [...changed] })).success;
   } catch {
     return false;
   }

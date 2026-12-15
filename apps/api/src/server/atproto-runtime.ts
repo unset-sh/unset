@@ -50,9 +50,11 @@ export async function createAtprotoRuntime(
   // The library reaches the token sets and its lock through the sign-in lock, so a sign-in replaces an account's token
   // set in place and a last sign-out cannot race it (sign-in-lock.ts).
   const requestLock = createRequestLock({ pool: lockPool, log });
+  const exclusiveLock = createRequestLock({ pool: lockPool, log }, { keepAlive: true });
   const signInLock = createSignInLock({
     store: { ...sessionStore, get: (did, read) => timedStep("token-read", () => sessionStore.get(did, read)) },
     lock: (name, fn) => timedStep("oauth-lock", () => requestLock(name, fn)),
+    exclusiveLock: (name, fn, onLost) => timedStep("oauth-lock", () => exclusiveLock(name, fn, onLost)),
   });
   const oauthFetch = libraryFetch(guard, plcUrl);
   const {
