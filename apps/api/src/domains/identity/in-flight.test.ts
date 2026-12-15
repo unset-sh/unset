@@ -18,8 +18,8 @@ describe("createInFlight", () => {
   test("a_newer_lookup_that_wrote_blocks_an_older_one", () => {
     const inFlight = createInFlight<string, string>(10);
     const { task, started } = heldTasks();
-    inFlight.share("k", false, task);
-    inFlight.share("k", true, task);
+    void inFlight.share("k", false, task);
+    void inFlight.share("k", true, task);
     expect(started[1]?.mayWrite()).toBe(true);
     expect(started[0]?.mayWrite()).toBe(false);
   });
@@ -27,8 +27,8 @@ describe("createInFlight", () => {
   test("an_older_lookup_writes_when_the_newer_one_fails", () => {
     const inFlight = createInFlight<string, string>(10);
     const { task, started } = heldTasks();
-    inFlight.share("k", true, task);
-    inFlight.share("k", true, task);
+    void inFlight.share("k", true, task);
+    void inFlight.share("k", true, task);
     // The newer fresh lookup failed, so it never asks to write; the older one's success must still land.
     expect(started[0]?.mayWrite()).toBe(true);
     expect(started[1]?.mayWrite()).toBe(true);
@@ -37,7 +37,7 @@ describe("createInFlight", () => {
   test("an_older_lookup_writes_when_the_newer_one_fails_first", async () => {
     const inFlight = createInFlight<string, string>(10);
     const { task, started } = heldTasks();
-    inFlight.share("k", true, task);
+    void inFlight.share("k", true, task);
     const newer = inFlight.share("k", true, task);
     started[1]?.release("failed, so it never asks to write");
     await newer;
@@ -47,12 +47,12 @@ describe("createInFlight", () => {
   test("a_lookup_from_before_a_drop_stays_silent_after_others_end", async () => {
     const inFlight = createInFlight<string, string>(10);
     const { task, started } = heldTasks();
-    inFlight.share("k", false, task);
+    void inFlight.share("k", false, task);
     inFlight.drop("k");
     const between = inFlight.share("k", false, task);
     started[1]?.release("done");
     await between;
-    inFlight.share("k", false, task); // the DID's order must have outlived the lookup that ended
+    void inFlight.share("k", false, task); // the DID's order must have outlived the lookup that ended
     expect(started[0]?.mayWrite()).toBe(false);
     expect(started[2]?.mayWrite()).toBe(true);
   });
@@ -64,7 +64,7 @@ describe("createInFlight", () => {
       throw new Error("bad input");
     });
     await expect(thrown).rejects.toThrow("bad input");
-    inFlight.share("k", false, task);
+    void inFlight.share("k", false, task);
     expect(started).toHaveLength(1); // a new flight: the failed one left the map
   });
 
@@ -85,9 +85,9 @@ describe("createInFlight", () => {
   test("a_fresh_call_orders_against_an_unshared_lookup_for_the_same_did", () => {
     const inFlight = createInFlight<string, string>(1);
     const { task, started } = heldTasks();
-    inFlight.share("a", false, task); // fills the map
-    inFlight.share("b", false, task); // unshared
-    inFlight.share("b", true, task); // unshared too, and started later
+    void inFlight.share("a", false, task); // fills the map
+    void inFlight.share("b", false, task); // unshared
+    void inFlight.share("b", true, task); // unshared too, and started later
     expect(started[2]?.mayWrite()).toBe(true);
     expect(started[1]?.mayWrite()).toBe(false);
   });
@@ -95,9 +95,9 @@ describe("createInFlight", () => {
   test("a_fresh_call_for_one_did_leaves_unshared_lookups_for_others_alone", () => {
     const inFlight = createInFlight<string, string>(1);
     const { task, started } = heldTasks();
-    inFlight.share("a", false, task); // fills the map
-    inFlight.share("b", false, task); // unshared
-    inFlight.share("a", true, task);
+    void inFlight.share("a", false, task); // fills the map
+    void inFlight.share("b", false, task); // unshared
+    void inFlight.share("a", true, task);
     inFlight.drop("a");
     expect(started[1]?.mayWrite()).toBe(true);
   });
@@ -105,7 +105,7 @@ describe("createInFlight", () => {
   test("a_fresh_call_takes_over_its_did_when_the_map_is_full", () => {
     const inFlight = createInFlight<string, string>(1);
     const { task } = heldTasks();
-    inFlight.share("a", false, task);
+    void inFlight.share("a", false, task);
     const fresh = inFlight.share("a", true, task);
     expect(inFlight.share("a", false, task)).toBe(fresh);
   });

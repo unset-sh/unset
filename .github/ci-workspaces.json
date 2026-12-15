@@ -94,7 +94,7 @@
     "personas": {
       "command": "bun run --filter @unset-sh/personas install-browser && bun run --filter @unset-sh/personas check",
       "timeoutMinutes": 15,
-      "noCoverage": "Added after the floors were measured; its tests drive a real Chromium, so its floor is set from a CI run"
+      "coverageFloor": 90
     },
     "picture-metadata": {
       "command": "bun run --filter @unset-sh/picture-metadata check && bun test --coverage --coverage-dir packages/picture-metadata/coverage packages/picture-metadata",
