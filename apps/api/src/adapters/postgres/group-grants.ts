@@ -7,7 +7,7 @@ import { compile, createDb, groupGrant } from "@unset-sh/db";
 import { SealError, type Sealer } from "@unset-sh/seal";
 import type { Logger } from "../../shared/log/index.ts";
 import type { SealedStore } from "./oauth-stores.ts";
-import { StoreError } from "./store-error.ts";
+import { StoreError } from "../../shared/store-error.ts";
 import type { Pool } from "./pool.ts";
 import { sealedContext } from "./sealed-columns.ts";
 

@@ -80,7 +80,7 @@ changed files and prints the affected rows (`scripts/affected-workspaces.ts`); t
 - `db`: services none; builds first none
 - `image-worker`: services none; builds first none
 - `indexer`: services `postgres`; builds first none
-- `lex`: services none; builds first none
+- `lexicons`: services none; builds first none
 - `personas`: services none; builds first none
 - `picture-metadata`: services none; builds first none
 - `plugin-contract`: services none; builds first none

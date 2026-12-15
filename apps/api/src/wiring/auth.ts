@@ -48,7 +48,19 @@ export function wireAuth(
   { pages, runPageMutation, rehomePage, publishAudiences }: PageWiring,
   { plugins }: PluginWiring,
 ) {
-  const { config, log, pool, lockPool, erasureLockPool, authDatabase, pdsCall, facts, handles, memberUser } = stores;
+  const {
+    config,
+    log,
+    pool,
+    lockPool,
+    erasureLockPool,
+    deletionLockPool,
+    authDatabase,
+    pdsCall,
+    facts,
+    handles,
+    memberUser,
+  } = stores;
   const { client, clientFor, network, resolveDid, sessionStore, signInLock, groupGrants, publicGuard } = stores;
   const grant = createGrant({
     client,
@@ -192,6 +204,12 @@ export function wireAuth(
           if (!sent.ok) throw new Error("notification.account_deletion_requested_refused");
         },
         sendMail,
+        alone: (userId, work) =>
+          withAdvisoryLock({ pool: deletionLockPool, log }, LockNamespace.deletionRequest, userId, work, {
+            waitMs: 30_000,
+            holdMs: 90_000,
+            keepAlive: true,
+          }),
       }),
       exportOf: (did: Did, headers: Headers) =>
         exportMember(

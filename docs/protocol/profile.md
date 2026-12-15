@@ -192,7 +192,7 @@ The inspected confirmation schema contains `createdAt` and uses the key `self`; 
 
 [Standard.site's documentation](https://standard.site/docs/introduction/) is the reference for a small shared vocabulary with an introduction, individual Lexicon reference pages, permissions, and verification guidance. It is a publishing protocol, not a friendship or access policy. Once the wire contract is settled, Unset should provide those same routes into its own schemas, with valid examples and conformance fixtures.
 
-Both references were consulted on 5 December 2026. The current [Lexicon package guide](../../packages/lex/README.md) explains schema generation; this draft supplies the proposed cross-application semantics. No schemas, host policies, runtime behaviour, or network publication change as a result of this document.
+Both references were consulted on 5 December 2026. The current [Lexicon package guide](../../packages/lexicons/README.md) explains schema generation; this draft supplies the proposed cross-application semantics. No schemas, host policies, runtime behaviour, or network publication change as a result of this document.
 
 ## Proposed minimal friendship protocol
 

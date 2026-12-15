@@ -18,9 +18,8 @@ const record = sh.unset.actor.profile.$build({ displayName: "Alice" });
 type Profile = sh.unset.actor.profile.Main;
 ```
 
-- `lexicons/sh/unset/<name>.json` at the repository root: the schemas, laid out by NSID, with `lexicons.json` beside
-  them (the `@atproto/lex` layout; Bluesky's repository keeps its schemas at its root the same way). They keep the MIT
-  licence in `lexicons/LICENSE`.
+- `lexicons/sh/unset/<name>.json`: the schemas, laid out by NSID, with `lexicons.json` in this package beside
+  them (the `@atproto/lex` per-package layout). The `sh.unset` documents are MIT-licensed by `lexicons/LICENSE`.
 - `src/generated/`: types and validators written by `@atproto/lex-builder`, the generator behind `lex build`
   (<https://www.npmjs.com/package/@atproto/lex>). They import only `@atproto/lex-schema` at run time.
 - `types/`: declarations for `src/`, which other workspaces type-check against (see `scripts/generate.ts` for why).
@@ -39,7 +38,7 @@ after running it (`lex install --ci` deletes them too).
 
 Decisions about the shape of these records are in the repository's [decision records](../../docs/decisions/README.md).
 
-Edit `lexicons/sh/unset/<name>.json` (repository root), then run `bun run generate` and commit the schema and the generated code
+Edit `lexicons/sh/unset/<name>.json` here, then run `bun run generate` and commit the schema and the generated code
 together. `bun run check` fails while the generated code is out of date.
 
 Nothing is published to the network yet. Once a lexicon is, it follows the

@@ -407,7 +407,7 @@ export function createMemberLists(pdsCall: PdsCall) {
         },
         true,
       ),
-    /** Blocked accounts: listed in the inbox with neither read nor write (lexicons/sh/unset/space/inbox.json). */
+    /** Blocked accounts: listed in the inbox with neither read nor write (packages/lexicons/lexicons/sh/unset/space/inbox.json). */
     bar: (did: Did, members: readonly string[]) =>
       call(
         did,
@@ -591,7 +591,7 @@ export function createPrivateRecords(pdsCall: PdsCall) {
   };
 }
 
-/** Every sh.unset record type (lexicons/sh/unset, type "record"), listed so a bundled build cannot lose one. */
+/** Every sh.unset record type (packages/lexicons/lexicons/sh/unset, type "record"), listed so a bundled build cannot lose one. */
 export const UNSET_RECORD_COLLECTIONS: readonly string[] = [
   sh.unset.actor.page.$type,
   sh.unset.actor.preferences.$type,
