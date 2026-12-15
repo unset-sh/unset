@@ -43,7 +43,7 @@ on:
         required: false
         default: ""
       indexer_digest:
-        description: Override the indexer image digest (sha256:<64 hex>). Needs the other six digests and ref too.
+        description: Override the indexer image digest (sha256:<64 hex>). Needs the other six digests and ref too; leave it out for a commit from before the indexer had its own image.
         type: string
         required: false
         default: ""
@@ -133,7 +133,10 @@ jobs:
         # The signer digest is the tooling commit the image-staging-*.yml callers pin.
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
-          for image in "api@sha256:$API" "web@sha256:$WEB" "chat-door@sha256:$CHAT_DOOR" "chat-server-policy@sha256:$SYNAPSE" "image-worker@sha256:$IMAGE_WORKER" "indexer@sha256:$INDEXER" "personas@sha256:$PERSONAS"; do
+          images=("api@sha256:$API" "web@sha256:$WEB" "chat-door@sha256:$CHAT_DOOR" "chat-server-policy@sha256:$SYNAPSE" "image-worker@sha256:$IMAGE_WORKER" "personas@sha256:$PERSONAS")
+          # A commit from before the indexer had its own image has no indexer digest: its API image runs the indexer.
+          if [ -n "$INDEXER" ]; then images+=("indexer@sha256:$INDEXER"); fi
+          for image in "${images[@]}"; do
             gh attestation verify "oci://ghcr.io/unset-sh/staging/$image" \
               --repo "$REPO" \
               --signer-workflow unset-sh/tooling/.github/workflows/image-staging.yml \

@@ -11,6 +11,11 @@ die() {
   exit 1
 }
 
+# Whether a commit builds the indexer image; before it did, the API image ran the indexer and no indexer digest exists.
+has_indexer_image() {
+  gh api "repos/$REPO/contents/apps/indexer/Dockerfile?ref=$1" --silent 2>/dev/null
+}
+
 full_sha() {
   gh api "repos/$REPO/commits/$1" --jq .sha
 }
@@ -44,6 +49,8 @@ for candidate in $candidates; do
   if [ -z "$(run_at ci.yml "$candidate")" ]; then
     continue
   fi
+  indexer_image=true
+  has_indexer_image "$candidate" || indexer_image=false
   if [ -n "$overrides" ]; then
     sha="$candidate"
     api="$IN_API" web="$IN_WEB" chat_door="$IN_CHAT_DOOR" synapse="$IN_SYNAPSE" image_worker="$IN_IMAGE_WORKER" indexer="$IN_INDEXER" personas="$IN_PERSONAS"
@@ -54,16 +61,18 @@ for candidate in $candidates; do
   door_run="$(run_at image-staging-chat-door.yml "$candidate")"
   synapse_run="$(run_at image-staging-chat-server-policy.yml "$candidate")"
   worker_run="$(run_at image-staging-image-worker.yml "$candidate")"
-  indexer_run="$(run_at image-staging-indexer.yml "$candidate")"
+  indexer_run=""
+  if [ "$indexer_image" = true ]; then indexer_run="$(run_at image-staging-indexer.yml "$candidate")"; fi
   personas_run="$(run_at image-staging-personas.yml "$candidate")"
-  if [ -n "$api_run" ] && [ -n "$web_run" ] && [ -n "$door_run" ] && [ -n "$synapse_run" ] && [ -n "$worker_run" ] && [ -n "$indexer_run" ] && [ -n "$personas_run" ]; then
+  if [ -n "$api_run" ] && [ -n "$web_run" ] && [ -n "$door_run" ] && [ -n "$synapse_run" ] && [ -n "$worker_run" ] && { [ "$indexer_image" = false ] || [ -n "$indexer_run" ]; } && [ -n "$personas_run" ]; then
     sha="$candidate"
     api="$(digest_of "$api_run")"
     web="$(digest_of "$web_run")"
     chat_door="$(digest_of "$door_run")"
     synapse="$(digest_of "$synapse_run")"
     image_worker="$(digest_of "$worker_run")"
-    indexer="$(digest_of "$indexer_run")"
+    indexer=""
+    if [ "$indexer_image" = true ]; then indexer="$(digest_of "$indexer_run")"; fi
     personas="$(digest_of "$personas_run")"
     break
   fi
@@ -72,7 +81,13 @@ if [ -z "$sha" ]; then
   die "No commit ${IN_REF:-on staging} has a successful push ci run and, unless overridden, successful API, web, chat-door, chat-server-policy, image-worker, indexer and personas staging image builds."
 fi
 
-for pair in "API:$api" "web:$web" "chat-door:$chat_door" "chat-server-policy:$synapse" "image-worker:$image_worker" "indexer:$indexer" "personas:$personas"; do
+pairs=("API:$api" "web:$web" "chat-door:$chat_door" "chat-server-policy:$synapse" "image-worker:$image_worker" "personas:$personas")
+if [ "$indexer_image" = true ]; then
+  pairs+=("indexer:$indexer")
+elif [ -n "$indexer" ]; then
+  die "$sha builds no indexer image (the API image runs the indexer there), so leave the indexer digest out."
+fi
+for pair in "${pairs[@]}"; do
   if ! [[ "${pair#*:}" =~ $hex ]]; then
     die "The ${pair%%:*} digest '${pair#*:}' is not sha256:<64 hex>."
   fi
@@ -95,6 +110,6 @@ done
   echo "- chat-door: \`ghcr.io/unset-sh/staging/chat-door@$chat_door\`"
   echo "- chat-server-policy: \`ghcr.io/unset-sh/staging/chat-server-policy@$synapse\`"
   echo "- image-worker: \`ghcr.io/unset-sh/staging/image-worker@$image_worker\`"
-  echo "- indexer: \`ghcr.io/unset-sh/staging/indexer@$indexer\`"
+  if [ -n "$indexer" ]; then echo "- indexer: \`ghcr.io/unset-sh/staging/indexer@$indexer\`"; fi
   echo "- personas: \`ghcr.io/unset-sh/staging/personas@$personas\`"
 } >> "$GITHUB_STEP_SUMMARY"
