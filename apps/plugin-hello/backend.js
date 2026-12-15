@@ -1,7 +1,7 @@
 // Greets the member by their profile's name and counts the greetings in its own storage. It can also send the member a
 // notice, save its page to their bookmarks, and once an hour it notes the time it was run, so each capability Core
 // offers a plugin is shown at work.
-/** @type {import("../../packages/plugin-sdk/index.ts").Backend} */
+/** @type {import("@unset-sh/plugin-sdk").Backend} */
 export default async (input, core) => {
   const kind = /** @type {{ $type?: unknown, action?: unknown } | null} */ (input);
   if (kind?.$type === "sh.unset.plugin.event.hourly") {

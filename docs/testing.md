@@ -1,5 +1,7 @@
 # Running the tests
 
+The rules every test follows, T1 to T35, are in [rules/testing.md](rules/testing.md). This page says how to run them.
+
 `bun run test` at the repository root runs every test suite. Plain `bun test` runs only the Bun suites and stops with
 an error for any test whose service is not running. `bun run check` calls `bun run test --strict`.
 
@@ -62,7 +64,26 @@ when nothing in chat changed.
 It runs on every push to `staging`, nightly at 04:41 UTC and by hand (`workflow_dispatch`), never on pull requests,
 by Alex's decision. A failed run keeps the Playwright results and the stack's logs as the `full-stack-results` artifact for
 7 days. How to run the same steps locally: [deploy/README.md](../deploy/README.md#run-the-real-pds-check) and
-[apps/web/AGENTS.md](../apps/web/AGENTS.md).
+[Web end-to-end projects](#web-end-to-end-projects).
+
+## Web end-to-end projects
+
+`bun run e2e` (Playwright, `apps/web/e2e/`) runs four projects against `deploy/environments/chatbrowser` after its
+`up.sh`:
+
+- `chat`: the chat browser test.
+- `no-js` (`e2e/no-js/`): sign-in, pictures and the safety menu with JavaScript off.
+- `iphone` (WebKit) and `pixel` (Chromium) (`e2e/phone/`): sign-in and setup, a text card, the card editor, a community
+  and the Messages box on a phone. The missing finger drag for text-card blocks is marked `test.fail`.
+
+`--project` picks one. Adding another Playwright suite needs Alex's approval. `.github/workflows/real-phones.yml` opens
+staging's signed-out pages nightly in Chrome on an Android emulator and Safari on an iOS Simulator
+(`apps/web/e2e/real-phones/`, run with `bun`, not `bun run e2e`); screenshots are its artifacts.
+
+Playwright files end in `.e2e.ts` and Bun's end in `.test.ts`, so neither runner picks up the other's. In CI a stray
+`test.only` fails the run. A failed test keeps its trace and is not retried: the chat and phone suites run in serial
+mode on accounts set up once, so a retry would replay the whole suite on used accounts (T29 allows one retry, not
+required). `scripts/testing-rules.test.ts` checks these settings and that no Bun test retries.
 
 ## Which tests need which service
 

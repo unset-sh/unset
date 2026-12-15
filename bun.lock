@@ -162,18 +162,22 @@
     "apps/plugin-hello": {
       "name": "@unset-sh/plugin-hello",
       "version": "2.2.0",
+      "dependencies": {
+        "@unset-sh/plugin-sdk": "workspace:*",
+      },
       "devDependencies": {
-        "@swc/core": "catalog:",
         "@types/bun": "catalog:",
         "@unset-sh/plugin-contract": "workspace:*",
-        "@unset-sh/plugin-sdk": "workspace:*",
-        "dependency-cruiser": "catalog:",
+        "@unset-sh/plugin-runner": "workspace:*",
         "typescript": "catalog:ts7",
       },
     },
     "apps/plugin-runner": {
       "name": "@unset-sh/plugin-runner",
       "version": "0.0.0",
+      "bin": {
+        "unset-plugin-dev": "./src/dev.ts",
+      },
       "dependencies": {
         "@unset-sh/plugin-contract": "workspace:*",
         "@unset-sh/plugin-sdk": "workspace:*",
@@ -351,6 +355,9 @@
     "packages/plugin-sdk": {
       "name": "@unset-sh/plugin-sdk",
       "version": "0.1.0",
+      "bin": {
+        "unset-plugin": "./cli.ts",
+      },
       "dependencies": {
         "@unset-sh/plugin-contract": "workspace:*",
       },
