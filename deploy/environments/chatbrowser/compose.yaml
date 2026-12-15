@@ -238,7 +238,7 @@ services:
   # The one published port. Inside the stack it holds the names the API and the PDS fetch (the PDS reads web's OAuth
   # client metadata), on 443 so the API's egress rules hold unchanged.
   edge:
-    image: traefik@sha256:8301d6f60957a422f98918aacf2b01482abde3e74ead3719aabdb7c64045fe28
+    image: traefik@sha256:8771d62653c04d3de87c50268eae1a37506c4b3e70fa7a16cd2bfb5e45c38ee3
     command:
       - traefik
       - --entrypoints.websecure.address=:443
