@@ -9,7 +9,7 @@ const NOW = "2026-12-09T00:00:00.000Z";
 describe("readStyle", () => {
   test("the lists are the lexicon's known values", async () => {
     const lexicon = (await Bun.file(
-      new URL("../../../../../lexicons/sh/unset/actor/style.json", import.meta.url),
+      new URL("../../../../../packages/lexicons/lexicons/sh/unset/actor/style.json", import.meta.url),
     ).json()) as { defs: { main: { record: { properties: Record<string, { knownValues?: string[] }> } } } };
     const fields = lexicon.defs.main.record.properties;
     expect(fields.accent?.knownValues).toEqual([...ACCENTS]);

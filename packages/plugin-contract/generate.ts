@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..", "..");
-const LEXICONS = join(ROOT, "lexicons", "sh", "unset", "plugin");
+const LEXICONS = join(ROOT, "packages", "lexicons", "lexicons", "sh", "unset", "plugin");
 const PREFIX = "sh.unset.plugin.";
 const MANIFEST = "sh.unset.plugin.manifest";
 const EVENT_PREFIX = "sh.unset.plugin.event.";
@@ -61,7 +61,7 @@ function contract(all: readonly Entry[]): string {
     list.map((e) => `  "${e.nsid}": { grant: "${e.grant}", input: ${inputSchema(e)} },`).join("\n");
   const calls = all.filter((e) => e.kind !== "event");
   const events = all.filter((e) => e.kind === "event");
-  return `// Generated from lexicons/sh/unset/plugin by packages/plugin-contract/generate.ts. Do not edit.
+  return `// Generated from packages/lexicons/lexicons/sh/unset/plugin by packages/plugin-contract/generate.ts. Do not edit.
 import { sh } from "@unset-sh/lexicons";
 
 const lex = sh.unset.plugin;
@@ -88,7 +88,7 @@ function model(all: readonly Entry[]): string {
     .join("\n");
   return `module plugins
 
-# Generated from lexicons/sh/unset/plugin by packages/plugin-contract/generate.ts. Do not edit.
+# Generated from packages/lexicons/lexicons/sh/unset/plugin by packages/plugin-contract/generate.ts. Do not edit.
 # One member's installation of one plugin, id \`<member DID>/<plugin name>\` (both percent-encoded as DIDs are). Each
 # operation and event lexicon gives one grant, named by its NSID after sh.unset.plugin.: a plugin may use it for the
 # member only while the installation is enabled and the member granted it.
