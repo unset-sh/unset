@@ -1,0 +1,49 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "8211ea3c-5b3d-451f-b108-09f7db685a21",
+  "prevIds": [
+    "6d7765e8-f86a-4d8d-9b95-da7bed4f6c44",
+    "f12b9b4f-733b-4414-9cca-d372f8d50a01",
+    "e1c08db9-ea1f-46f1-9c84-7beef1261f1a"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "plugin_installation",
+        "author"
+      ],
+      "writes": [
+        "s|col|app.plugin_installation.author",
+        "n|col|app.plugin_installation.author",
+        "e|col|app.plugin_installation.author"
+      ],
+      "reads": [
+        "n|tbl|app.plugin_installation",
+        "n|sch|app"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "plugin_installation",
+        "name": "author",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

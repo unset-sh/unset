@@ -900,3 +900,81 @@ describe("installing when the authorizer write fails", () => {
     expect(rollbackFailures()).toBe(0);
   });
 });
+
+describe("an author change", () => {
+  const OLD = "did:plc:oldauthoroldauthoroldaut";
+  const NEW = "did:plc:newauthornewauthornewau";
+  const byNew = { name: "hello", author: NEW, operations: [] } as unknown as Manifest;
+  const setup = (stored: InstallationState | null) => {
+    let row = stored;
+    const ports: PluginPorts = {
+      catalog: { list: async () => [{ package: "p", manifest: byNew, backend: "b", ui: "u" }] },
+      packages: { file: async () => "export default () => null;" },
+      store: {
+        list: async () => new Map(row === null ? [] : [["hello", row]]),
+        get: async () => row,
+        save: async (_did, _plugin, state) => {
+          row = state;
+        },
+        remove: async () => {
+          row = null;
+        },
+        granting: async () => [],
+      },
+      projection: { project: async () => {} },
+      runner: { timeoutMs: 1_000, run: async () => ({ ok: true, value: "ran" }) },
+      authorizer: { may: async () => "allow", ready: async () => true },
+      blockedBy: async () => false,
+      core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
+      handleOf: async (did) => (did === NEW ? "new.example" : null),
+    };
+    return { plugins: createPlugins(ports), row: () => row };
+  };
+
+  test("drops the installation until the member consents again, then stores the new author", async () => {
+    const { plugins, row } = setup({ enabled: true, operations: [], author: OLD });
+    expect(await plugins.invoke(ALICE, "hello", null)).toBeNull();
+    expect(await plugins.ui(ALICE, "hello")).toBeNull();
+    const [listed] = await plugins.list(ALICE);
+    expect(listed?.authorChanged).toBe(true);
+    expect(listed?.authorHandle).toBe("new.example");
+
+    expect(await plugins.install(ALICE, "hello", [])).toEqual({ ok: true });
+    expect(row()?.author).toBe(NEW);
+    expect((await plugins.list(ALICE))[0]?.authorChanged).toBe(false);
+    expect(await plugins.invoke(ALICE, "hello", null)).toEqual({ ok: true, value: "ran" });
+  });
+
+  test("keeps a record from before authors were kept, and fills it at the next consent", async () => {
+    const { plugins, row } = setup({ enabled: true, operations: [] });
+    expect(await plugins.invoke(ALICE, "hello", null)).toEqual({ ok: true, value: "ran" });
+    expect((await plugins.list(ALICE))[0]?.authorChanged).toBe(false);
+    await plugins.install(ALICE, "hello", []);
+    expect(row()?.author).toBe(NEW);
+  });
+
+  test("lists no handle when it does not verify", async () => {
+    const { plugins } = setup(null);
+    const failing = createPlugins({
+      catalog: { list: async () => [{ package: "p", manifest: { ...byNew, author: OLD }, backend: "b", ui: "u" }] },
+      packages: { file: async () => null },
+      store: {
+        list: async () => new Map(),
+        get: async () => null,
+        save: async () => {},
+        remove: async () => {},
+        granting: async () => [],
+      },
+      projection: { project: async () => {} },
+      runner: { timeoutMs: 1_000, run: async () => ({ ok: true, value: null }) },
+      authorizer: { may: async () => "allow", ready: async () => true },
+      blockedBy: async () => false,
+      core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
+      handleOf: async () => {
+        throw new Error("network down");
+      },
+    });
+    expect((await failing.list(ALICE))[0]?.authorHandle).toBeNull();
+    expect((await plugins.list(ALICE))[0]?.installation).toBeNull();
+  });
+});

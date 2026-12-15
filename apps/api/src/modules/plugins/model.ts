@@ -15,12 +15,19 @@ export const PluginList = closed({
       description: t.String(),
       /** The DID of its author. */
       author: t.String(),
+      /** The author's handle when it verifies both ways; absent otherwise. */
+      authorHandle: t.Optional(t.String()),
       /** The operations it asks for, each with what it lets the plugin do; the member grants any of them. */
       operations: t.Array(closed({ id: Operation, consent: t.String() })),
       /** The SHA-256 of its UI page, which names the page for as long as it is the one installed. */
       ui: t.String({ pattern: "^[0-9a-f]{64}$" }),
-      /** Absent: not installed. */
-      installation: t.Optional(closed({ enabled: t.Boolean(), operations: t.Array(Operation) })),
+      /**
+       * Absent: not installed. `authorChanged`: the member consented to another author, so it is off until they install
+       * it again.
+       */
+      installation: t.Optional(
+        closed({ enabled: t.Boolean(), operations: t.Array(Operation), authorChanged: t.Boolean() }),
+      ),
     }),
     { maxItems: 100 },
   ),

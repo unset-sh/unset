@@ -121,14 +121,18 @@ describe("/me/plugins", () => {
     expect((await call("GET", "/me/plugins/hello/ui")).status).toBe(404);
     expect((await call("POST", "/me/plugins/hello/invoke", { input: 1 })).status).toBe(404);
     expect((await call("PUT", "/me/plugins/hello", { operations: ["sh.unset.plugin.profile.read"] })).status).toBe(204);
-    expect(records.get("hello")).toEqual({ enabled: true, operations: ["sh.unset.plugin.profile.read"] });
+    expect(records.get("hello")).toEqual({
+      enabled: true,
+      operations: ["sh.unset.plugin.profile.read"],
+      author: "did:web:unset.sh",
+    });
     expect(await (await call("GET", "/me/plugins/hello/ui")).json()).toEqual({ html: UI, hash: UI_HASH });
     expect(await (await call("POST", "/me/plugins/hello/invoke", { input: 1 })).json()).toEqual({
       ok: true,
       value: { echoed: 1 },
     });
     expect((await call("PUT", "/me/plugins/hello", { operations: [] })).status).toBe(204);
-    expect(records.get("hello")).toEqual({ enabled: true, operations: [] });
+    expect(records.get("hello")).toEqual({ enabled: true, operations: [], author: "did:web:unset.sh" });
     expect((await call("DELETE", "/me/plugins/hello")).status).toBe(204);
     expect(records.size).toBe(0);
   });
@@ -172,9 +176,22 @@ describe("/me/plugins", () => {
     expect((await call("PUT", "/me/plugins/hello", { operations: [READ] })).status).toBe(204);
     expect((await call("PUT", "/me/plugins/hello", { operations: [] })).status).toBe(204);
     expect(gated()).toBe(before);
-    expect(records.get("hello")).toEqual({ enabled: true, operations: [] });
+    expect(records.get("hello")).toEqual({ enabled: true, operations: [], author: "did:web:unset.sh" });
     expect((await call("PUT", "/me/plugins/hello", { operations: [READ] })).status).toBe(403);
-    expect(records.get("hello")).toEqual({ enabled: true, operations: [] });
+    expect(records.get("hello")).toEqual({ enabled: true, operations: [], author: "did:web:unset.sh" });
+  });
+
+  test("a plugin whose author changed is off until the member confirms it again", async () => {
+    const { call, records, gated } = app({ gate: () => null });
+    records.set("hello", { enabled: true, operations: [], author: "did:web:someone-else.example" });
+    const listed = (await (await call("GET", "/me/plugins")).json()) as { data: { installation: unknown }[] };
+    expect(listed.data[0]?.installation).toEqual({ enabled: true, operations: [], authorChanged: true });
+    expect((await call("GET", "/me/plugins/hello/ui")).status).toBe(404);
+    const before = gated();
+    expect((await call("PUT", "/me/plugins/hello", { operations: [] })).status).toBe(204);
+    expect(gated()).toBe(before + 1);
+    expect(records.get("hello")?.author).toBe("did:web:unset.sh");
+    expect((await call("GET", "/me/plugins/hello/ui")).status).toBe(200);
   });
 
   test("an installed plugin's options: read with defaults, set, refused when a value does not fit", async () => {

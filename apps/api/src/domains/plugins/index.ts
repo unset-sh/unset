@@ -17,11 +17,19 @@ import type { OperationResult, RunOutcome } from "@unset-sh/plugin-sdk";
 import { type Authorizer, type Decision, principalOf } from "../authz/index.ts";
 import { type Did, parseDid } from "../identity/index.ts";
 
-/** What a member chose for one plugin. No record: not installed. */
+/**
+ * What a member chose for one plugin. No record: not installed. `author` is the DID they consented to; absent on a
+ * record from before it was kept, which counts as consented until the next install fills it.
+ */
 export type InstallationState = {
   readonly enabled: boolean;
   readonly operations: readonly OperationName[];
+  readonly author?: string;
 };
+
+/** Whether the member consented to this manifest's author: a plugin whose author changed is off until they do again. */
+const consented = (state: InstallationState, manifest: Manifest): boolean =>
+  state.author === undefined || state.author === manifest.author;
 
 /** A plugin as the member's data export shows it: its installation, if any, and the values it stored for them. */
 export type HeldPlugin = {
@@ -343,7 +351,7 @@ export const broker =
     } catch {
       return { ok: false, error: "unavailable" };
     }
-    if (state === null || !state.enabled || !state.operations.includes(operation))
+    if (state === null || !state.enabled || !consented(state, manifest) || !state.operations.includes(operation))
       return { ok: false, error: "denied" };
     const principal = { kind: "member", did: member } as const;
     const granted = authorizer.may(principal, grantOf(operation), {
@@ -478,12 +486,17 @@ export type PluginPorts = {
   readonly log?: { readonly logError: (error: unknown) => void };
   /** Told when a failed install could not put the earlier record back. */
   readonly onRollbackFailed?: () => void;
+  /** The author's handle, verified both ways (domains/identity); null when it does not verify or cannot be checked. */
+  readonly handleOf?: (did: string) => Promise<string | null>;
 };
 
 export type { OperationResult, RunOutcome };
 
 export type PluginListing = CatalogEntry & {
   readonly installation: InstallationState | null;
+  /** The installation's consent was to another author: it runs nothing until the member installs it again. */
+  readonly authorChanged: boolean;
+  readonly authorHandle: string | null;
 };
 type Unknown = { readonly ok: false; readonly reason: "unknown" };
 
@@ -504,7 +517,7 @@ export function createPlugins(ports: PluginPorts) {
     const found = await entry(name);
     if (found === undefined) return undefined;
     const state = await ports.store.get(did, name);
-    return state?.enabled === true ? { ...found, state } : undefined;
+    return state?.enabled === true && consented(state, found.manifest) ? { ...found, state } : undefined;
   };
   const start = async (
     did: Did,
@@ -541,10 +554,21 @@ export function createPlugins(ports: PluginPorts) {
   return {
     async list(did: Did): Promise<PluginListing[]> {
       const [catalog, mine] = await Promise.all([ports.catalog.list(), ports.store.list(did)]);
-      return catalog.map((e) => ({
-        ...e,
-        installation: mine.get(e.manifest.name) ?? null,
-      }));
+      const authors = [...new Set(catalog.map((e) => e.manifest.author))];
+      const handles = new Map(
+        await Promise.all(
+          authors.map(async (author) => [author, (await ports.handleOf?.(author).catch(() => null)) ?? null] as const),
+        ),
+      );
+      return catalog.map((e) => {
+        const installation = mine.get(e.manifest.name) ?? null;
+        return {
+          ...e,
+          installation,
+          authorChanged: installation !== null && !consented(installation, e.manifest),
+          authorHandle: handles.get(e.manifest.author) ?? null,
+        };
+      });
     },
 
     /**
@@ -562,7 +586,7 @@ export function createPlugins(ports: PluginPorts) {
       if (found === undefined) return { ok: false, reason: "unknown" };
       if (!operations.every((op) => found.manifest.operations.includes(op)))
         return { ok: false, reason: "not_requested" };
-      const state = { enabled: true, operations: [...new Set(operations)] };
+      const state = { enabled: true, operations: [...new Set(operations)], author: found.manifest.author };
       return oneChange(did, name, async () => {
         const previous = await ports.store.get(did, name);
         await ports.store.save(did, name, state);

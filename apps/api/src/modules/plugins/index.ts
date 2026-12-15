@@ -51,31 +51,37 @@ export function pluginRoutes({ sessions, authorizer, passkeys, plugins }: Plugin
         },
         detail: {
           summary: "The plugins Core offers and the caller's installations",
-          description: "Each plugin with the operations it asks for, and what the caller installed and granted.",
+          description:
+            "Each plugin with its author and the operations it asks for, and what the caller installed and granted. " +
+            "An installation whose author changed since the caller consented runs nothing until they install it again.",
           tags: ["plugins"],
         },
       },
       async ({ session }) => ({
-        data: (plugins === undefined ? [] : await plugins.list(session.did)).map(({ manifest, ui, installation }) => ({
-          name: manifest.name,
-          version: manifest.version,
-          title: manifest.title,
-          description: manifest.description,
-          author: manifest.author,
-          operations: manifest.operations.map((id) => ({
-            id,
-            consent: consentOf(id),
-          })),
-          ui,
-          ...(installation === null
-            ? {}
-            : {
-                installation: {
-                  enabled: installation.enabled,
-                  operations: [...installation.operations],
-                },
-              }),
-        })),
+        data: (plugins === undefined ? [] : await plugins.list(session.did)).map(
+          ({ manifest, ui, installation, authorChanged, authorHandle }) => ({
+            name: manifest.name,
+            version: manifest.version,
+            title: manifest.title,
+            description: manifest.description,
+            author: manifest.author,
+            ...(authorHandle === null ? {} : { authorHandle }),
+            operations: manifest.operations.map((id) => ({
+              id,
+              consent: consentOf(id),
+            })),
+            ui,
+            ...(installation === null
+              ? {}
+              : {
+                  installation: {
+                    enabled: installation.enabled,
+                    operations: [...installation.operations],
+                    authorChanged,
+                  },
+                }),
+          }),
+        ),
       }),
     )
     .put(
@@ -98,8 +104,8 @@ export function pluginRoutes({ sessions, authorizer, passkeys, plugins }: Plugin
           summary: "Install a plugin, or change its grants",
           description:
             "Enables the plugin with exactly the operations given, each one it asks for (`not_requested` otherwise). " +
-            "An operation left out is revoked. A plugin added since is `not_found`. Installing, enabling or granting " +
-            "an operation it did not hold needs a confirmation from the last five minutes, as deleting the account " +
+            "An operation left out is revoked. A plugin added since is `not_found`. Installing, enabling, granting " +
+            "an operation it did not hold, or accepting a new author needs a confirmation from the last five minutes, as deleting the account " +
             "does (`passkey_required`, or `sign_in_again` for a member with no way to confirm); revoking alone does not.",
           tags: ["plugins"],
         },
@@ -107,10 +113,12 @@ export function pluginRoutes({ sessions, authorizer, passkeys, plugins }: Plugin
       async ({ request, session, params, body, status }) => {
         if (plugins === undefined) return status(404, problem(404, "not_found"));
         if (!body.operations.every(isOperation)) return status(400, problem(400, "not_requested"));
-        const held = (await plugins.list(session.did)).find(
-          ({ manifest }) => manifest.name === params.name,
-        )?.installation;
-        const widens = !held?.enabled || body.operations.some((operation) => !held.operations.includes(operation));
+        const listed = (await plugins.list(session.did)).find(({ manifest }) => manifest.name === params.name);
+        const held = listed?.installation;
+        const widens =
+          !held?.enabled ||
+          listed?.authorChanged === true ||
+          body.operations.some((operation) => !held.operations.includes(operation));
         if (widens) {
           const gate = await passkeys.gate(request.headers);
           if (gate === "no_session") return status(401, problem(401, "no_session"));
