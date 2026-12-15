@@ -1,14 +1,14 @@
 // GET and POST /settings/profile: the member's DID, handle, display name and description. Backend reads and writes their PDS record.
-import { fail } from "@sveltejs/kit";
+import { type RequestEvent, fail } from "@sveltejs/kit";
 import { PROFILE_LIMITS, profileFieldProblem, withinProfileLimit } from "#lib/profile-limits.ts";
 import { AppError, ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import type { ProfileEdit, ProfileField } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
-import type { Actions, PageServerLoad } from "./$types";
+import type { Actions } from "./$types";
 import { memberOf, shown } from "#lib/server/route.ts";
 
-export const load: PageServerLoad = async ({ request, locals, cookies }) => {
+export const load = async ({ request, locals, cookies }: Pick<RequestEvent, "request" | "locals" | "cookies">) => {
   const member = memberOf(locals);
   try {
     const read = await services().accounts.profile(member.token, locals.deadline);
@@ -23,8 +23,8 @@ export const load: PageServerLoad = async ({ request, locals, cookies }) => {
 
 const LABELS = { displayName: "Display name", description: "Description" } as const;
 
-export const actions: Actions = {
-  default: async ({ request, locals, cookies }) => {
+export const actions = {
+  default: async ({ request, locals, cookies }: Pick<RequestEvent, "request" | "locals" | "cookies">) => {
     const member = memberOf(locals);
     const data = await request.formData();
     const fields = ["displayName", "description"] as const;
@@ -74,4 +74,4 @@ export const actions: Actions = {
       return fail(cause.status, { error: messageOf(cause.code), field: null, values });
     }
   },
-};
+} satisfies Actions;

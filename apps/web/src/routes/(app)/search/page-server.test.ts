@@ -88,7 +88,7 @@ describe("search page load", () => {
   test("asks for preferences and capabilities together", async () => {
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
-    const prefs = await searchPreferences();
+    const prefs: unknown = await searchPreferences();
     searchPreferences.mockImplementationOnce(async () => (await held, prefs));
     const loading = load(event("q=garden"));
     await Promise.resolve();
@@ -106,7 +106,11 @@ describe("search page load", () => {
   });
   test("empty capabilities is recoverable provider failure rather than unavailable category", async () => {
     searchCapabilities.mockResolvedValue({ ok: true, ...filterCaps, categories: [], media: false });
-    expect(await load(event())).toMatchObject({ unavailableCategory: false, results: null, error: expect.any(String) });
+    expect(await load(event())).toMatchObject({
+      unavailableCategory: false,
+      results: null,
+      error: expect.any(String) as unknown,
+    });
     expect(searchWeb).not.toHaveBeenCalled();
   });
   test("preserves partial results and maps signed media only while enabled", async () => {
@@ -123,7 +127,9 @@ describe("search page load", () => {
       });
       expect(found?.results?.[0]).toMatchObject({ imageUrl: result.imageUrl, url: result.url });
       if (media)
-        expect(found?.results?.[0]?.thumbnailPath).toBe("/search/media?" + new URLSearchParams({ path: nativePath }));
+        expect(found?.results?.[0]?.thumbnailPath).toBe(
+          "/search/media?" + new URLSearchParams({ path: nativePath }).toString(),
+        );
       else {
         expect(found?.results?.[0]).not.toHaveProperty("thumbnailPath");
         expect(found?.results?.[0]).not.toHaveProperty("previewPath");
@@ -152,7 +158,9 @@ describe("search page load", () => {
     });
     const found = await load(event());
     expect(found?.results?.[0]?.thumbnailPath).toBe(thumbnailPicture);
-    expect(found?.results?.[0]?.previewPath).toBe("/search/media?" + new URLSearchParams({ path: nativePath }));
+    expect(found?.results?.[0]?.previewPath).toBe(
+      "/search/media?" + new URLSearchParams({ path: nativePath }).toString(),
+    );
     expect(found?.results?.[0]).not.toHaveProperty("thumbnailPicture");
   });
   test("canonicalizes omitted options before search and preserves explicit zero", async () => {
@@ -174,7 +182,7 @@ describe("search page load", () => {
     expect(await load(event("q=garden&safeSearch=off"))).toMatchObject({
       results: null,
       error: null,
-      filterError: expect.any(String),
+      filterError: expect.any(String) as unknown,
     });
     expect(searchWeb).not.toHaveBeenCalled();
   });
@@ -216,7 +224,7 @@ describe("search page load", () => {
     expect(await load(event())).toMatchObject({
       results: null,
       searchReady: false,
-      error: expect.stringContaining("settings could not be loaded"),
+      error: expect.stringContaining("settings could not be loaded") as unknown,
     });
     expect(searchWeb).not.toHaveBeenCalled();
   });
@@ -237,7 +245,7 @@ describe("search page load", () => {
     expect(searchWeb).not.toHaveBeenCalled();
     await expect(load(event("q=garden"))).rejects.toMatchObject({
       status: 307,
-      location: expect.stringContaining("safeSearch=2"),
+      location: expect.stringContaining("safeSearch=2") as unknown,
     });
     expect(await load(event("q=garden&category=web&page=1&language=fr&freshness=month&safeSearch=2"))).toMatchObject({
       searchReady: true,
@@ -261,7 +269,7 @@ describe("search page load", () => {
       results: null,
       searchReady: false,
       filters: { engines: [] },
-      filterError: expect.any(String),
+      filterError: expect.any(String) as unknown,
     });
     expect(searchWeb).not.toHaveBeenCalled();
     expect(await load(event(base + "&engines=brave"))).toMatchObject({

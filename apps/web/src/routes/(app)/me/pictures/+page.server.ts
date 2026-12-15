@@ -25,7 +25,7 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
   };
 };
 
-export const actions: Actions = {
+export const actions = {
   /** Keeps an uploaded picture draft (POST /me/images) privately. */
   add: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);
@@ -45,4 +45,4 @@ export const actions: Actions = {
     if (!deleted.ok) return fail(ERROR_CODES[deleted.code].status, { error: shown(deleted, cookies) });
     return { deleted: true };
   },
-};
+} satisfies Actions;

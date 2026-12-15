@@ -293,7 +293,13 @@ beforeAll(async () => {
             userOf: createMemberUser(authDatabase),
             auth: createAuthExport(authDatabase),
             app: createMemberExport(backend),
-            plugins: async () => [],
+            plugins: async () => [
+              {
+                name: "hello",
+                installed: { enabled: true, operations: ["sh.unset.plugin.profile.read"], author: "did:web:unset.sh" },
+                values: {},
+              },
+            ],
             // The member's PDS stands in: one bookmark in the private space, the chosen space unreachable.
             spaces: (member) =>
               spacesOf(
@@ -1005,7 +1011,14 @@ describe("devices", () => {
       { browser: "Firefox on Linux", thisBrowser: false, address: "192.0.2.7" },
     ]);
     expect([held.searchAndAi?.searchEngines, held.newMemberLimits?.state]).toEqual([true, "limited"]);
-    expect([held.passkeys, held.plugins]).toEqual([[], []]);
+    expect(held.passkeys).toEqual([]);
+    expect(held.plugins).toEqual([
+      {
+        name: "hello",
+        installed: { enabled: true, operations: ["sh.unset.plugin.profile.read"], author: "did:web:unset.sh" },
+        values: {},
+      },
+    ]);
     expect(held.agentConsents).toMatchObject([
       { clientId: "https://agent.example/client.json", scopes: ["profile:read"] },
     ]);

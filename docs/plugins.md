@@ -197,9 +197,11 @@ it, nothing is requested from that site.
 
 ## Known limits
 
-- **No outside authors yet.** `@unset-sh/plugin-sdk` and `plugin-contract` are private packages, so a plugin has to live
-  in this monorepo (`bun install` needs `$GITHUB_PACKAGES_TOKEN` for the `@unset-sh` scope). The contract and the SDK are
-  both MIT.
+- **No outside authors yet.** `@unset-sh/plugin-sdk`, `plugin-contract` and `lexicons` are prepared for npm (public, no
+  token to install) but not published; Alex publishes them by hand. In each package, in the order lexicons,
+  plugin-contract, plugin-sdk, run `bun run build`, then `cd dist && bun publish`. The build writes `dist/package.json`
+  (from `publishConfig`), because Bun 1.4.5's `bun publish` does not apply `publishConfig` exports and the monorepo keeps
+  importing sources. Until then a plugin has to live in this monorepo. The contract and the SDK are both MIT.
 - **Errors reach only the dev runner.** On a real instance any throw, bad module, `node:` import or non-JSON result is
   `{ ok: false, error: "failed" }`, and `console.log` goes nowhere; run it through `dev.ts` to see why. A function
   returning `undefined` gives `{ ok: true, value: null }`. A package refusal on an instance is a server log line the

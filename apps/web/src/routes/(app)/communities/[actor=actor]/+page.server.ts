@@ -98,7 +98,8 @@ async function change({ params, locals, cookies }: Parameters<Actions[string]>[0
 async function answer({ params, locals, cookies, request }: Parameters<Actions[string]>[0], admit: boolean) {
   const member = locals.member;
   if (member === undefined) redirect(303, withErrorParam("/login", "login.session_ended"));
-  const requester = String((await request.formData()).get("did") ?? "");
+  const did = (await request.formData()).get("did");
+  const requester = typeof did === "string" ? did : "";
   if (!requester.startsWith("did:")) return fail(400, { error: messageOf("community.request_gone") });
   const done = await services().accounts.answerJoinRequest(
     member.token,
@@ -130,7 +131,7 @@ async function saveTab({ params, locals, request, url }: Parameters<Actions[stri
   );
 }
 
-export const actions: Actions = {
+export const actions = {
   join: (event) => change(event, "join"),
   leave: (event) => change(event, "leave"),
   withdraw: (event) => change(event, "withdraw"),
@@ -139,4 +140,4 @@ export const actions: Actions = {
   bookmark: bookmarkAction,
   outside: outsideAction,
   save: saveTab,
-};
+} satisfies Actions;

@@ -1,7 +1,8 @@
 # Server kit package
 
 Apply the [root instructions](../../AGENTS.md). This package owns what every server process shares: the typed config
-loader (`defineEntrypointConfig`, `bootOrExit`, `Secret`), the Postgres keys every process that connects reads
+loader (`defineEntrypointConfig`, `bootOrExit`, `Secret`) and the one place that asks whether a process runs in dev or
+test (`isDev`, `isDevOrTest`; the ast-grep rule `one-env-switch` refuses `UNSET_ENV ===` elsewhere), the Postgres keys every process that connects reads
 (`postgresFields`, `poolFields`, `connectionOf`), the structured logger (`defineLogger`, `scrub`), and the request id one page view keeps
 across web, the API and the plugin runner (`x-request-id`; `requestIdOf`, `withRequestId`, `requestIdHeaders`): a
 line logged under `withRequestId` carries it as `reqId`, and how a service process ends (`onProcessEvents`: unhandled

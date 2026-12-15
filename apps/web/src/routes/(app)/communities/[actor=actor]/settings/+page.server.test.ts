@@ -84,14 +84,14 @@ test("a member list the host can't give is a failed load, not a refusal", async 
 test("saving sends the choice as the member; the API's refusal and a made-up choice are shown", async () => {
   accounts.setCommunityJoinPolicy.mockResolvedValue({ ok: true });
   expect(await save({ joinPolicy: "invite" })).toEqual({ saved: "invite" });
-  expect(accounts.setCommunityJoinPolicy.mock.calls.map((call) => call.slice(0, 3))).toEqual([
+  expect(accounts.setCommunityJoinPolicy.mock.calls.map((call): unknown[] => call.slice(0, 3))).toEqual([
     ["t", GROUP.handle, "invite"],
   ]);
   expect(await save({ joinPolicy: "anyone" })).toMatchObject({ status: 400 });
   accounts.setCommunityJoinPolicy.mockResolvedValue({ ok: false, code: "community.settings_forbidden" });
   expect(await save({ joinPolicy: "open" })).toMatchObject({
     status: 403,
-    data: { error: expect.stringContaining("admins") },
+    data: { error: expect.stringContaining("admins") as unknown },
   });
   expect(accounts.setCommunityJoinPolicy).toHaveBeenCalledTimes(2);
   const signedOut = await save({ joinPolicy: "open" }, null);
@@ -119,6 +119,6 @@ test("saving the join form sends its rules and questions as the member, and show
   accounts.saveCommunityJoinForm.mockResolvedValue({ ok: false, code: "community.settings_forbidden" });
   expect(await post("joinForm", body)).toMatchObject({
     status: 403,
-    data: { formError: expect.stringContaining("admins"), form: FORM },
+    data: { formError: expect.stringContaining("admins") as unknown, form: FORM },
   });
 });

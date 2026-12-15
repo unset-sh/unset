@@ -99,7 +99,7 @@ describe("the consent page", () => {
   test("allowing returns the browser to the agent and drops the kept request", async () => {
     const body = new URLSearchParams({ oauth_query: QUERY, answer: "allow" });
     const { event: e, dropped } = event("https://unset.test/connect", true, { method: "POST", body });
-    expect(await run(actions.default as never, e)).toEqual({
+    expect(await run(actions.default, e)).toEqual({
       allowed: true,
       target: "http://127.0.0.1:3334/callback?code=x",
       host: "127.0.0.1:3334",
@@ -110,7 +110,7 @@ describe("the consent page", () => {
 
   test("refusing is recorded as no", async () => {
     const body = new URLSearchParams({ oauth_query: QUERY, answer: "refuse" });
-    await run(actions.default as never, event("https://unset.test/connect", true, { method: "POST", body }).event);
+    await run(actions.default, event("https://unset.test/connect", true, { method: "POST", body }).event);
     expect(answers).toEqual([false]);
   });
 
@@ -118,7 +118,7 @@ describe("the consent page", () => {
     consented = { ok: true, url: "javascript:alert(1)" };
     const body = new URLSearchParams({ oauth_query: QUERY, answer: "allow" });
     const outcome = await run(
-      actions.default as never,
+      actions.default,
       event("https://unset.test/connect", true, { method: "POST", body }).event,
     );
     expect(isActionFailure(outcome)).toBe(true);
@@ -127,7 +127,7 @@ describe("the consent page", () => {
   test("a visitor's answer goes to sign-in and is never sent", async () => {
     const body = new URLSearchParams({ oauth_query: QUERY, answer: "allow" });
     const outcome = await run(
-      actions.default as never,
+      actions.default,
       event("https://unset.test/connect", false, { method: "POST", body }).event,
     );
     expect(isRedirect(outcome)).toBe(true);

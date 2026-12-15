@@ -184,5 +184,6 @@ Tests of the chat services need `docker compose --profile chat up -d --build syn
 
 Outside code contributions are not accepted for now. How changes land, and the house rules for comments and migrations, are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Licensed under the GNU Affero General Public License v3.0 only. Copyright (c) 2026 Alex (Undefined6799).
+Licensed under the GNU Affero General Public License v3.0 only, except `packages/lexicons`, `packages/plugin-contract`
+and `packages/plugin-sdk`, which are MIT so plugin authors can use them. Copyright (c) 2026 Alex (Undefined6799).
 Runtime third-party notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

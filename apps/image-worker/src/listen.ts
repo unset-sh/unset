@@ -1,13 +1,19 @@
 // Where and how the worker listens: mutual TLS from deployment's <KEY>_FILE paths, loopback-only without them in dev
 // and test. See docs/design.md.
-import { type Config, defineEntrypointConfig, int, optionalSecretFile, withRule } from "@unset-sh/server-kit";
+import {
+  type Config,
+  defineEntrypointConfig,
+  int,
+  isDevOrTest,
+  optionalSecretFile,
+  withRule,
+} from "@unset-sh/server-kit";
 
 const TLS_KEYS = ["INTERNAL_TLS_CERT", "INTERNAL_TLS_KEY", "INTERNAL_TLS_CLIENT_CA"] as const;
 
-const dev = (config: Readonly<Record<string, unknown>>) => config.UNSET_ENV === "dev" || config.UNSET_ENV === "test";
 const tlsHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   const set = TLS_KEYS.filter((key) => config[key] !== undefined).length;
-  return set === TLS_KEYS.length || (set === 0 && dev(config));
+  return set === TLS_KEYS.length || (set === 0 && isDevOrTest(config));
 };
 const tlsFile = () => withRule(optionalSecretFile({ minBytes: 1 }), tlsHolds);
 

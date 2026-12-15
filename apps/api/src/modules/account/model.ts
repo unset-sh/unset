@@ -65,7 +65,9 @@ export const ExportBody = closed({
   plugins: t.Array(
     closed({
       name: t.String(),
-      installed: maybe(closed({ enabled: t.Boolean(), operations: t.Array(t.String()) })),
+      installed: maybe(
+        closed({ enabled: t.Boolean(), operations: t.Array(t.String()), author: t.Optional(t.String()) }),
+      ),
       values: t.Record(t.String(), t.Unknown()),
     }),
   ),

@@ -7,9 +7,9 @@ import type { Actions } from "./$types";
 export { load } from "../../(app)/settings/profile/+page.server.ts";
 
 // Settings' own save, run for this route; it reads only the request, locals and cookies, which are the same here.
-const save = profile.default as unknown as Actions[string];
+const save = profile.default;
 
-export const actions: Actions = {
+export const actions = {
   default: async (event) => {
     // The name is what this page asks for, so spaces alone are not one (Settings lets a member clear it).
     const form = await event.request.clone().formData();
@@ -26,4 +26,4 @@ export const actions: Actions = {
     if (result !== undefined && "saved" in result) redirect(303, "/setup/privacy");
     return result;
   },
-};
+} satisfies Actions;

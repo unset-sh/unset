@@ -13,7 +13,7 @@ const event = (url = "https://unset.test/me/bookmarks", body?: Record<string, st
     cookies: { delete: () => undefined, set: () => undefined },
     request: new Request(url, { method: "POST", body: new URLSearchParams(body ?? {}) }),
   }) as never;
-const remove = actions.remove as NonNullable<(typeof actions)["remove"]>;
+const { remove } = actions;
 
 beforeEach(() => {
   accounts.bookmarks.mockReset();
