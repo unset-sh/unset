@@ -62,13 +62,14 @@ describe("seal:rewrap", () => {
   });
 
   test("a second run finds nothing to move", async () => {
+    await store(onlyA).set("state-again", { n: 1 });
+    expect(await rewrapSealedColumns({ pool: backend, keyring: aThenB, log: silent })).toBe(0);
     const { lines, log } = recorder();
     expect(await rewrapSealedColumns({ pool: backend, keyring: aThenB, log })).toBe(0);
     expect(lines.filter(({ event }) => event === "seal.rewrap_moved")).toEqual([]);
   });
 
   test("works through more rows than one batch", async () => {
-    await admin(`DELETE FROM app.oauth_state`);
     for (let n = 0; n < 5; n += 1) await store(onlyA).set(`batch-${n}`, { n });
     const states = columnStore(backend, "app.oauth_state.sealed", "key");
     const counts = await rewrapColumn(states, createSealer(aThenB), "b", 2);
