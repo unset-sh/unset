@@ -1,12 +1,14 @@
-// The page's own lock: one writer at a time for a member's page, its cards and their audience copies, across every
+// The page's lease: one writer at a time for a member's page, its cards and their audience copies, across every
 // process. Losing it stops later writes through the guarded stores; a PDS request already in flight cannot be fenced
 // because space.applyWrites has no server-side compare-and-swap.
 import { AsyncLocalStorage } from "node:async_hooks";
-import { type LockPool, LockNamespace, withAdvisoryLock } from "../adapters/postgres/lock.ts";
-import type { Did } from "../domains/identity/index.ts";
-import type { CardRepo } from "../domains/profile/card-repo.ts";
+import type { Did } from "../identity/index.ts";
+import type { CardRepo } from "./card-repo.ts";
 
-export function createPageLock(lock: LockPool) {
+/** Runs `work` holding the lock named by `did`, calling `onLost` if the lock goes before `work` ends. */
+export type HoldLock = <T>(did: Did, work: () => Promise<T>, onLost: () => void) => Promise<T>;
+
+export function createPageLease(hold: HoldLock) {
   const lease = new AsyncLocalStorage<{ active: boolean }>();
   /** False once the lock this call runs under was lost. */
   const held = () => lease.getStore()?.active !== false;
@@ -20,14 +22,12 @@ export function createPageLock(lock: LockPool) {
       applyWrites: (...args) =>
         held() ? repo.applyWrites(...args) : Promise.resolve({ ok: false, failure: "pds_unreachable" }),
     }),
+    /** Runs a change to `did`'s page under its lease. */
     run: <T>(did: Did, operation: () => Promise<T>): Promise<T> => {
       const state = { active: true };
       return lease.run(state, () =>
-        withAdvisoryLock(lock, LockNamespace.pageAudience, did, operation, {
-          keepAlive: true,
-          onLost: () => {
-            state.active = false;
-          },
+        hold(did, operation, () => {
+          state.active = false;
         }),
       );
     },

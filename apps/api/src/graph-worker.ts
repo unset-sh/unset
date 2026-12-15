@@ -90,7 +90,7 @@ const { facts } = createOpenFgaAuthz({
 });
 // Moving a page's cards with the API's own pieces: the same guarded stores, page lock and checked picture reads, so a
 // picture Ozone refused stays where it is and the change is tried again.
-const { pages, pageLock, pageChanges, moveCards } = wirePageCards(
+const { pages, pageLease, pageChanges, moveCards } = wirePageCards(
   { log, pool, lockPool, pdsCall, facts },
   wireImages({ config, log, guard, plcUrl, pdsCall, valkey }),
 );
@@ -98,9 +98,9 @@ const syncPageChange = syncPage({
   sync: (did) => pages.sync(did),
   rehome: moveCards,
   locked: (did, work) =>
-    pageLock.run(did, async () => {
+    pageLease.run(did, async () => {
       const value = await work();
-      if (!pageLock.held()) throw new Error("page lock lost");
+      if (!pageLease.held()) throw new Error("page lock lost");
       return value;
     }),
   failed: () => log.warn("page.rehome_failed"),

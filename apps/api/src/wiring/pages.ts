@@ -1,5 +1,5 @@
 // Members' pages: the profile and its avatar, the page's level and the audiences' copies of it, its cards and styles,
-// and whether search and AI may list it. Every write to a page holds that page's lock (server/page-lock.ts).
+// and whether search and AI may list it. Every write to a page holds that page's lease (domains/profile/page-lease.ts).
 import { createProfileStore } from "../adapters/atproto/pds/profile-store.ts";
 import { createPictureUpload, createWebpUpload } from "../adapters/atproto/pds/blob-upload.ts";
 import { createRecordStore } from "../adapters/atproto/pds/record-store.ts";
@@ -21,7 +21,7 @@ export function wirePages(
   { config, log, pool, pdsCall, handles, publicProfiles }: Stores,
   { libraryImages, privateImages }: Images,
   { images }: Uploads,
-  { pages, pageLock, pageCards, pageChanges, moveCards }: PageCards,
+  { pages, pageLease, pageCards, pageChanges, moveCards }: PageCards,
   { raisePluginEvent }: PluginWiring,
 ) {
   const profiles = createProfiles({
@@ -52,9 +52,9 @@ export function wirePages(
     handleOf: (did) => handles.verifyHandle(did),
   });
   const audienceStores = {
-    followers: pageLock.guard(createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.followers)),
-    friends: pageLock.guard(createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.friends)),
-    chosen: pageLock.guard(createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.chosen)),
+    followers: pageLease.guard(createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.followers)),
+    friends: pageLease.guard(createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.friends)),
+    chosen: pageLease.guard(createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.chosen)),
   };
   /** Caller holds the same owner lock for a source mutation or sign-in backfill. */
   const publishAudiences = async (did: Did): Promise<boolean> => {
@@ -69,7 +69,7 @@ export function wirePages(
       },
     });
     if (!published) log.warn("page.audience_unpublished");
-    return published && pageLock.held();
+    return published && pageLease.held();
   };
   /** Has the graph worker move again the cards a level change left in the wrong place. */
   const queuePageChange = (did: Did): Promise<void> =>
@@ -83,12 +83,12 @@ export function wirePages(
     pages,
     publishAudiences,
     rehomePage,
-    runPageMutation: pageLock.run,
+    runPageMutation: pageLease.run,
     routes: {
       profiles: {
         ...profiles,
         edit: async (...args: Parameters<typeof profiles.edit>) => {
-          if (!pageLock.held()) return { ok: false, reason: "pds_unreachable" } as const;
+          if (!pageLease.held()) return { ok: false, reason: "pds_unreachable" } as const;
           const edited = await profiles.edit(...args);
           if (edited.ok) {
             const at = new Date().toISOString();
@@ -102,9 +102,9 @@ export function wirePages(
         publish: publishAudiences,
         withdraw: async (did: Did) => {
           const withdrawn = await withdrawAudience(did, audienceStores);
-          return withdrawn && pageLock.held();
+          return withdrawn && pageLease.held();
         },
-        run: pageLock.run,
+        run: pageLease.run,
       },
       styles: createStyles(
         createRecordStore(pdsCall, {
@@ -118,9 +118,9 @@ export function wirePages(
       pageChanges: { enqueue: queuePageChange },
       pages: {
         ...pages,
-        sync: (did: Did) => (!pageLock.held() ? Promise.resolve(false) : pages.sync(did)),
+        sync: (did: Did) => (!pageLease.held() ? Promise.resolve(false) : pages.sync(did)),
         set: (did: Did, visibility: Parameters<typeof pages.set>[1]) =>
-          !pageLock.held()
+          !pageLease.held()
             ? Promise.resolve({ ok: false, reason: "pds_unreachable" } as const)
             : pages.set(did, visibility),
       },

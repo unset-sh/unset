@@ -21,6 +21,7 @@ import {
   sameAttempt,
   spaceOf,
   version,
+  type Kind,
   type Outcome,
   type State,
 } from "./types.ts";
@@ -447,3 +448,13 @@ export function createFriendships({ ports, own, foreign, members, now, reader, t
 }
 
 export type Friendships = ReturnType<typeof createFriendships>;
+
+/** Whether `one` and `other` are friends: both sides accepted. A side that cannot be read counts as not friends. */
+export async function areFriends(
+  side: (me: Did, other: Did, kind: Kind) => Promise<Outcome<State>>,
+  one: Did,
+  other: Did,
+): Promise<boolean> {
+  const sides = await Promise.all([side(one, other, "friend"), side(other, one, "friend")]);
+  return sides.every((read) => read.ok && read.value === "accepted");
+}

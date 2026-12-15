@@ -12,7 +12,8 @@ import {
   createDoorPasskeyFlags,
 } from "../adapters/postgres/chat-account-store.ts";
 import { createChatJtiStore } from "../adapters/postgres/chat-jti-store.ts";
-import { notify } from "../domains/notifications/notifications.ts";
+import { createChatNotice } from "../domains/chat/notice.ts";
+import { areFriends } from "../domains/graph/friendships.ts";
 import { chatNoticeMail } from "../modules/chat/notices.ts";
 import { createChat } from "../modules/chat/service.ts";
 import { warnOnFailure } from "../shared/log/index.ts";
@@ -35,30 +36,22 @@ export async function wireChat(
     stepUp: passkeys.stepUp,
     takeChatReset: (headers, state) => passkeys.takeChatReset(headers, state),
     accounts: chatAccounts,
-    // The inbox, and the security email when mail is configured. Only an address proven a day before: one a stolen
-    // session just added would carry the only warning to the thief.
-    tell: async (did, reason, topic, requesterSessionId) => {
-      const userId = await memberUser(did);
-      if (userId === null) return;
-      const notice = {
-        reason,
-        topic,
-        ...(requesterSessionId === undefined ? {} : { requesterSessionId }),
-      };
-      const told = await notify({ insert: (n) => notificationStore.insert(userId, n, undefined) }, notice);
-      if (!told.ok) throw new Error(`notification.${reason}_refused`);
-      const dayAgo = new Date(Date.now() - 86_400_000);
-      const to = sendMail === undefined ? null : await memberEmail(userId, dayAgo);
-      if (sendMail === undefined || to === null) return;
-      const sent = await sendMail(chatNoticeMail(to, reason, topic, config.WEB_ORIGIN), AbortSignal.timeout(10_000));
-      if (sent !== "sent") log.warn("chat.notice_mail_failed", { reason });
-    },
+    tell: createChatNotice({
+      memberUser,
+      insert: (userId, notification) => notificationStore.insert(userId, notification, undefined),
+      provenEmail: memberEmail,
+      ...(sendMail === undefined
+        ? {}
+        : {
+            email: (to, notice, topic) =>
+              sendMail(chatNoticeMail(to, notice, topic, config.WEB_ORIGIN), AbortSignal.timeout(10_000)),
+          }),
+      emailFailed: (reason) => log.warn("chat.notice_mail_failed", { reason }),
+      now: Date.now,
+    }),
     ...(chatServer && ticketSigner ? { sign: ticketSigner, server: chatServer } : {}),
     ...(deleteChatMedia ? { deleteMedia: deleteChatMedia } : {}),
-    friends: async (one, other) => {
-      const sides = await Promise.all([graph.side(one, other, "friend"), graph.side(other, one, "friend")]);
-      return sides.every((side) => side.ok && side.value === "accepted");
-    },
+    friends: (one, other) => areFriends(graph.side, one, other),
     syncBlocks: warnOnFailure(log, "chat.block_sync_failed", async (did) => {
       const hidden = await graph.hidden(did);
       if (hidden.ok) await chatBlocks.sync(did, hidden.value.blocked);
