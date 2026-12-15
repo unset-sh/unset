@@ -42,7 +42,6 @@ describe("the build context", () => {
       "!bunfig.toml",
       `!${APP}/tsconfig.json`,
       `!${APP}/src/`,
-      "!apps/indexer/src/",
       "!packages/authz/src/",
       "!packages/authz/model/",
       "!packages/card-grid/src/",
@@ -92,13 +91,6 @@ describe("the build context", () => {
     expect(included("packages/lex/src/index.ts")).toBe(true);
     expect(included("packages/lex/src/generated/sh/unset/profile.defs.ts")).toBe(true);
     expect(included("packages/lex/src/index.test.ts")).toBe(false);
-  });
-
-  test("holds the indexer the staging indexer service runs, but not its tests", () => {
-    expect(dockerfile).toContain("COPY apps/indexer/src /app/apps/indexer/src");
-    expect(included("apps/indexer/src/main.ts")).toBe(true);
-    expect(included("apps/indexer/src/event.test.ts")).toBe(false);
-    expect(included("apps/indexer/src/store.integration.test.ts")).toBe(false);
   });
 
   test("holds packages/authz and its model, but not its tests", () => {

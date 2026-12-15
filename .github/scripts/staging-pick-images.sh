@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Picks the staging commit and the digests of the six images staging runs, pushed for it.
-# Inputs (env): REPO, GH_TOKEN, IN_REF, IN_API, IN_WEB, IN_CHAT_DOOR, IN_SYNAPSE, IN_IMAGE_WORKER, IN_PERSONAS.
-# Writes sha/api/web/chat_door/synapse/image_worker/personas to $GITHUB_OUTPUT.
+# Picks the staging commit and the digests of the seven images staging runs, pushed for it.
+# Inputs (env): REPO, GH_TOKEN, IN_REF, IN_API, IN_WEB, IN_CHAT_DOOR, IN_SYNAPSE, IN_IMAGE_WORKER, IN_INDEXER, IN_PERSONAS.
+# Writes sha/api/web/chat_door/synapse/image_worker/indexer/personas to $GITHUB_OUTPUT.
 set -euo pipefail
 
 hex='^sha256:[0-9a-f]{64}$'
@@ -34,7 +34,7 @@ else
     --jq '.workflow_runs[] | select(.conclusion == "success") | .head_sha')"
 fi
 
-overrides="$IN_API$IN_WEB$IN_CHAT_DOOR$IN_SYNAPSE$IN_IMAGE_WORKER$IN_PERSONAS"
+overrides="$IN_API$IN_WEB$IN_CHAT_DOOR$IN_SYNAPSE$IN_IMAGE_WORKER$IN_INDEXER$IN_PERSONAS"
 if [ -n "$overrides" ] && [ -z "$IN_REF" ]; then
   die "Give ref with the digest overrides, so UNSET_COMMIT matches the images."
 fi
@@ -46,7 +46,7 @@ for candidate in $candidates; do
   fi
   if [ -n "$overrides" ]; then
     sha="$candidate"
-    api="$IN_API" web="$IN_WEB" chat_door="$IN_CHAT_DOOR" synapse="$IN_SYNAPSE" image_worker="$IN_IMAGE_WORKER" personas="$IN_PERSONAS"
+    api="$IN_API" web="$IN_WEB" chat_door="$IN_CHAT_DOOR" synapse="$IN_SYNAPSE" image_worker="$IN_IMAGE_WORKER" indexer="$IN_INDEXER" personas="$IN_PERSONAS"
     break
   fi
   api_run="$(run_at image-staging-api.yml "$candidate")"
@@ -54,23 +54,25 @@ for candidate in $candidates; do
   door_run="$(run_at image-staging-chat-door.yml "$candidate")"
   synapse_run="$(run_at image-staging-chat-server-policy.yml "$candidate")"
   worker_run="$(run_at image-staging-image-worker.yml "$candidate")"
+  indexer_run="$(run_at image-staging-indexer.yml "$candidate")"
   personas_run="$(run_at image-staging-personas.yml "$candidate")"
-  if [ -n "$api_run" ] && [ -n "$web_run" ] && [ -n "$door_run" ] && [ -n "$synapse_run" ] && [ -n "$worker_run" ] && [ -n "$personas_run" ]; then
+  if [ -n "$api_run" ] && [ -n "$web_run" ] && [ -n "$door_run" ] && [ -n "$synapse_run" ] && [ -n "$worker_run" ] && [ -n "$indexer_run" ] && [ -n "$personas_run" ]; then
     sha="$candidate"
     api="$(digest_of "$api_run")"
     web="$(digest_of "$web_run")"
     chat_door="$(digest_of "$door_run")"
     synapse="$(digest_of "$synapse_run")"
     image_worker="$(digest_of "$worker_run")"
+    indexer="$(digest_of "$indexer_run")"
     personas="$(digest_of "$personas_run")"
     break
   fi
 done
 if [ -z "$sha" ]; then
-  die "No commit ${IN_REF:-on staging} has a successful push ci run and, unless overridden, successful API, web, chat-door, chat-server-policy, image-worker and personas staging image builds."
+  die "No commit ${IN_REF:-on staging} has a successful push ci run and, unless overridden, successful API, web, chat-door, chat-server-policy, image-worker, indexer and personas staging image builds."
 fi
 
-for pair in "API:$api" "web:$web" "chat-door:$chat_door" "chat-server-policy:$synapse" "image-worker:$image_worker" "personas:$personas"; do
+for pair in "API:$api" "web:$web" "chat-door:$chat_door" "chat-server-policy:$synapse" "image-worker:$image_worker" "indexer:$indexer" "personas:$personas"; do
   if ! [[ "${pair#*:}" =~ $hex ]]; then
     die "The ${pair%%:*} digest '${pair#*:}' is not sha256:<64 hex>."
   fi
@@ -83,6 +85,7 @@ done
   echo "chat_door=${chat_door#sha256:}"
   echo "synapse=${synapse#sha256:}"
   echo "image_worker=${image_worker#sha256:}"
+  echo "indexer=${indexer#sha256:}"
   echo "personas=${personas#sha256:}"
 } >> "$GITHUB_OUTPUT"
 {
@@ -92,5 +95,6 @@ done
   echo "- chat-door: \`ghcr.io/unset-sh/staging/chat-door@$chat_door\`"
   echo "- chat-server-policy: \`ghcr.io/unset-sh/staging/chat-server-policy@$synapse\`"
   echo "- image-worker: \`ghcr.io/unset-sh/staging/image-worker@$image_worker\`"
+  echo "- indexer: \`ghcr.io/unset-sh/staging/indexer@$indexer\`"
   echo "- personas: \`ghcr.io/unset-sh/staging/personas@$personas\`"
 } >> "$GITHUB_STEP_SUMMARY"
