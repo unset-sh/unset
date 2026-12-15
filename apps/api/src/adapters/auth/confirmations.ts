@@ -8,8 +8,7 @@
 import { createHash, createHmac, hkdfSync, randomInt, timingSafeEqual } from "node:crypto";
 import { APIError } from "better-auth/api";
 import type { StepUp } from "../../modules/passkey/contracts.ts";
-import type { CodeRefusal, ConfirmationsPort, Gate } from "../../modules/confirmation/contracts.ts";
-import type { SendMail } from "../mail/index.ts";
+import type { CodeRefusal, ConfirmationsPort, Gate, SendMail } from "../../modules/confirmation/contracts.ts";
 import type { CodeAttempts } from "./code-attempts.ts";
 import {
   CHAT_RESET_S,
