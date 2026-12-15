@@ -412,11 +412,13 @@ describe("browser error reports", () => {
     });
 
   test("a_report_is_logged_by_route_kind_and_status_and_answered_204", async () => {
+    const from = shared.log.text.length;
     const answer = await send("route=%2F(app)%2Fsettings%2Fprofile&kind=TypeError&status=500");
     expect(answer.status).toBe(204);
     expect(answer.body).toBe("");
     await new Promise((resolve) => setTimeout(resolve, 100));
-    const line = output
+    const line = shared.log.text
+      .slice(from)
       .trim()
       .split("\n")
       .map((text) => JSON.parse(text) as Record<string, unknown>)
@@ -425,7 +427,7 @@ describe("browser error reports", () => {
   });
 
   test("a_report_that_is_not_exactly_the_three_fields_is_refused_and_not_logged", async () => {
-    const before = output.split('"event":"client.error"').length;
+    const before = shared.log.text.split('"event":"client.error"').length;
     for (const body of [
       "route=%2Fno-such-route&kind=TypeError&status=0",
       "route=%2Fwww.example.com%2Fsecret&kind=TypeError&status=0",
@@ -437,9 +439,9 @@ describe("browser error reports", () => {
     ])
       expect((await send(body)).status).toBe(400);
     await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(output.split('"event":"client.error"').length).toBe(before);
-    expect(output).not.toContain("alice");
-    expect(output).not.toContain("www.example.com");
+    expect(shared.log.text.split('"event":"client.error"').length).toBe(before);
+    expect(shared.log.text).not.toContain("alice");
+    expect(shared.log.text).not.toContain("www.example.com");
   });
 
   test("a_report_over_512_bytes_json_or_from_another_origin_is_refused", async () => {
