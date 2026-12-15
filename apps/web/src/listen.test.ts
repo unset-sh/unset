@@ -36,7 +36,7 @@ async function listensOn({ host, accepts, refuses }: Listen) {
       UNSET_COMMIT: "c".repeat(40),
       LISTEN_PORT: String(port),
       ...(host === undefined ? {} : { LISTEN_HOST: host }),
-      PUBLIC_ORIGIN: "https://unset.test",
+      ORIGIN: "https://unset.test",
       HTTP_ALLOWED_HOSTS: "unset.test",
       TRUSTED_PROXY_MODE: "socket",
       BACKEND_URL: "http://127.0.0.1:9",

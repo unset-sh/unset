@@ -2633,7 +2633,7 @@ services:
       HTTP_ALLOWED_HOSTS: staging.unset.sh
       LISTEN_HOST: 0.0.0.0
       LISTEN_PORT: "3000"
-      PUBLIC_ORIGIN: https://staging.unset.sh
+      ORIGIN: https://staging.unset.sh
       SEARCH_LISTING: "off"
       TRUSTED_PROXY_CIDRS: 10.250.38.50/32,172.21.0.0/16
       TRUSTED_PROXY_HEADER: x-forwarded-for

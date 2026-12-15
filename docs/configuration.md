@@ -1,8 +1,10 @@
 # Settings the apps read
 
 Each process reads its settings from the environment when it starts and stops if one is missing or invalid. The
-authority is the app's `src/config.ts` (web: `apps/web/docs/site/running.md`). A setting marked secret is read from
-the file named by `<NAME>_FILE`, not from `<NAME>` (`packages/server-kit/src/load.ts`).
+authority is the app's `src/config.ts` (web: `src/env.ts`, see `apps/web/docs/site/running.md`). A setting marked
+secret is read from the file named by `<NAME>_FILE`, not from `<NAME>` (`packages/server-kit/src/load.ts`); web
+reports a bad secret file under `<NAME>_FILE`. Every app but web also warns, at start, about `UNSET_*` variables its
+config does not read.
 
 Every app's full variable list, with required, default and accepted values, is generated from its config into [docs/env](env/) (`bun scripts/env-tables.ts`; `--check` runs in `bun run check`).
 

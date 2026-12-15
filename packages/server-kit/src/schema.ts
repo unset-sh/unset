@@ -42,10 +42,10 @@ const withDefault = <T>(field: Omit<Field<T>, "default">, value: T | undefined):
  * `field` with a rule across keys. Invariant: `defineConfig` runs the rule of every field it is given, so a schema
  * can never take the field without its rule. The field's key is reported `invalid` when the rule fails.
  */
-export const withRule = <T>(
-  field: Field<T>,
+export const withRule = <F extends Field<unknown>>(
+  field: F,
   holds: (config: Readonly<Record<string, unknown>>) => boolean,
-): Field<T> => ({
+): F => ({
   ...field,
   holds,
 });
@@ -145,7 +145,10 @@ export function list<T>(item: Field<T>, options: { default?: readonly T[] } = {}
 /** `never` keeps a default out at compile time; the runtime check keeps it out of untyped callers. */
 type SecretOptions = { minBytes: number; default?: never };
 
-function secretField(kind: "secret" | "secretFile", options: SecretOptions): Field<Secret> {
+function secretField<K extends "secret" | "secretFile">(
+  kind: K,
+  options: SecretOptions,
+): Field<Secret> & { readonly kind: K } {
   if ("default" in options) throw new Error(`${kind} has no default`);
   const parse = (raw: string): Secret | undefined =>
     Buffer.byteLength(raw, "utf8") >= options.minBytes ? new Secret(raw) : undefined;
@@ -156,13 +159,16 @@ function secretField(kind: "secret" | "secretFile", options: SecretOptions): Fie
 export const secret = (options: SecretOptions): Field<Secret> => secretField("secret", options);
 
 /** A secret read from the file named by `<KEY>_FILE` (a Compose secret). No default exists. */
-export const secretFile = (options: SecretOptions): Field<Secret> => secretField("secretFile", options);
+export const secretFile = (options: SecretOptions): Field<Secret> & { readonly kind: "secretFile" } =>
+  secretField("secretFile", options);
 
 /**
  * A `secretFile` that may be left unset, for a feature a switch turns on (such as invite requests): unset, it loads
  * as `undefined`; set, it is read and checked like any secret file. The switch's rule must require it when on.
  */
-export const optionalSecretFile = (options: SecretOptions): Field<Secret | undefined> => ({
+export const optionalSecretFile = (
+  options: SecretOptions,
+): Field<Secret | undefined> & { readonly kind: "secretFile" } => ({
   ...secretField("secretFile", options),
   optional: true,
 });

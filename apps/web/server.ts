@@ -7,8 +7,9 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { once } from "node:events";
 import { AGENT_MAX_BODY, AGENT_PATHS, type AgentLane } from "./src/lib/server/agents/paths.ts";
 import { BODY_CAP } from "./src/lib/server/http/body-cap.ts";
-import { bootOrExit, exitOnConfigError, hstsHeader, onProcessEvents } from "@unset-sh/server-kit";
-import { schema } from "./src/lib/server/config/web.ts";
+import { ConfigError, exitOnConfigError, hstsHeader, onProcessEvents } from "@unset-sh/server-kit";
+import { readVariables } from "./src/lib/server/config/env-vars.ts";
+import { schema, webConfig } from "./src/lib/server/config/web.ts";
 import { STATIC_CSP } from "./src/lib/server/http/csp.ts";
 import {
   createEdgeRequestId,
@@ -24,12 +25,23 @@ import { createValkeyBuckets } from "./src/lib/server/valkey/buckets.ts";
 import { DEFAULT_SHARE_IMAGE_PATH } from "./src/lib/server/seo.ts";
 import { stepsField } from "./src/lib/server/timing.ts";
 
-const config = bootOrExit(schema);
+const config = settingsOrExit();
 const routeIds = new Set<string>();
 const log = createLogger({ service: "web", commit: config.UNSET_COMMIT, env: config.UNSET_ENV, routeIds });
 // Installed first: without it the runtime prints a raw error past the scrubbing logger, and a library message can
 // carry a DID or handle. A rejection drains as SIGTERM does, then exits 1.
 onProcessEvents(log, () => stopServing(), { graceMs: config.SHUTDOWN_GRACE_MS + HOOK_TIMEOUT_MS + 1_000 });
+/** The settings src/env.ts declares, read before the handler checks them too; refused, the process exits 78. */
+function settingsOrExit() {
+  try {
+    return webConfig(readVariables(schema.fields, process.env));
+  } catch (error) {
+    if (error instanceof ConfigError) return exitOnConfigError(error);
+    process.stderr.write(`${JSON.stringify({ event: "config.load_failed" })}\n`);
+    return process.exit(1);
+  }
+}
+
 /** The path SvelteKit's build stylesheet is served at, kept only in the form the build writes it. */
 const BUILD_STYLESHEET = /^_app\/immutable\/assets\/[\w.-]+\.css$/;
 
@@ -67,17 +79,14 @@ const valkey =
 await valkey?.ready();
 
 const note: ProcessNote = {
-  config,
   requests: new AsyncLocalStorage<RequestNote>(),
   shutdown: { draining: [], close: valkey ? [() => Promise.resolve(valkey.close())] : [] },
   ...(valkey ? { sharedBuckets: valkey } : {}),
 };
 (globalThis as Record<symbol, unknown>)[NOTE_KEY] = note;
 
-// adapter-node reads these when its handler loads (adapter-node files/env.js): the origin for the request URL and
-// SvelteKit's Origin check, and the cap on any request body, the largest route's maxBody (body-cap.ts says why).
-// Ours come from config and the route table, never from the environment raw.
-process.env.ORIGIN = config.PUBLIC_ORIGIN;
+// adapter-node reads BODY_SIZE_LIMIT when its handler loads (adapter-node src/handler.js): the cap on any request body,
+// the largest route's maxBody (body-cap.ts says why), which the route table owns. ORIGIN comes from the environment.
 process.env.BODY_SIZE_LIMIT = String(BODY_CAP);
 
 /**
@@ -102,9 +111,9 @@ for (const path of AGENT_PATHS.keys()) routeIds.add(path);
 note.stylesheet = await buildStylesheet();
 
 /**
- * Every response starts noindex. Only a successful public page explicitly approved by hooks.server.ts may replace
- * it when SEARCH_LISTING is on. The fixed brand image has a separate explicit opt-in below; other files, redirects
- * and refusals that bypass the hook remain excluded.
+ * Set before the handler, so the files adapter-node serves and the refusals that never reach the hook carry them too.
+ * The hook sets each page's own CSP and indexing decision (hooks.server.ts), which replace these. Every response
+ * starts noindex; the fixed brand image has a separate explicit opt-in below.
  */
 const BASE_HEADERS = {
   "content-security-policy": STATIC_CSP,
@@ -130,43 +139,11 @@ const methodField = (method = ""): Pick<LogFields, "method"> => {
 const pathOf = (req: IncomingMessage): string => (req.url ?? "").split("?")[0] ?? "";
 const isProbe = (req: IncomingMessage) => pathOf(req) === "/health";
 
-/**
- * A page's data address: SvelteKit answers `<page>/__data.json` for every page route, whatever `csr` says. It is never
- * a search result, so every answer there says noindex: the page's own load may not run for it.
- */
-const DATA_SUFFIXES = ["/__data.json", ".html__data.json"];
-const isDataAddress = (req: IncomingMessage) => DATA_SUFFIXES.some((suffix) => pathOf(req).endsWith(suffix));
-
 /** The request's host, lowercase and without its port; undefined when absent or malformed. */
 function hostOf(req: IncomingMessage): string | undefined {
   const raw = req.headers.host;
   if (raw === undefined || raw === "" || !URL.canParse(`http://${raw}`)) return undefined;
   return new URL(`http://${raw}`).hostname.toLowerCase();
-}
-
-/** SvelteKit marks page responses with `x-sveltekit-page`; it tells a visitor nothing they need, so it never leaves. */
-function hideFramework(res: ServerResponse): void {
-  const setHeader = res.setHeader.bind(res);
-  res.setHeader = (name, value) => (name.toLowerCase() === "x-sveltekit-page" ? res : setHeader(name, value));
-}
-
-/**
- * A 304 carries no CSP. SvelteKit builds it after the hook from a fixed list of the 200's headers, so a static CSP
- * would show through and, merged into the stored response (RFC 9111 §4.3.4), block the page's stylesheet and fonts.
- */
-function keepStoredCsp(res: ServerResponse, request: RequestNote): void {
-  const writeHead = res.writeHead.bind(res) as (...args: unknown[]) => ServerResponse;
-  res.writeHead = (status: number, ...rest: unknown[]) => {
-    if (status >= 300 && status !== 304) res.setHeader("x-robots-tag", "noindex");
-    if (status === 304) {
-      res.removeHeader("content-security-policy");
-      // Kit filters page headers on 304; send the current indexing decision so a setting change takes effect.
-      if (config.SEARCH_LISTING === "on" && request.searchVisible === true) {
-        res.setHeader("x-robots-tag", "index, follow, max-image-preview:large");
-      }
-    }
-    return writeHead(status, ...rest);
-  };
 }
 
 /**
@@ -193,7 +170,7 @@ async function agentCall(req: IncomingMessage, res: ServerResponse, lane: AgentL
   const method = req.method ?? "GET";
   const body = method === "GET" || method === "HEAD" ? undefined : Buffer.concat(chunks);
   const answer = await lane(
-    new Request(new URL(req.url ?? "/", config.PUBLIC_ORIGIN), { method, headers, ...(body ? { body } : {}) }),
+    new Request(new URL(req.url ?? "/", config.ORIGIN), { method, headers, ...(body ? { body } : {}) }),
     req.socket.remoteAddress,
   );
   res.writeHead(answer.status, Object.fromEntries(answer.headers));
@@ -229,17 +206,6 @@ function serve(req: IncomingMessage, res: ServerResponse): void {
     });
   });
   for (const [name, value] of Object.entries(BASE_HEADERS)) res.setHeader(name, value);
-  // This fixed identity asset has no member data. Errors below reset this permission in writeHead.
-  if (
-    config.SEARCH_LISTING === "on" &&
-    pathOf(req) === DEFAULT_SHARE_IMAGE_PATH &&
-    (req.method === "GET" || req.method === "HEAD")
-  ) {
-    res.setHeader("x-robots-tag", "index, follow, max-image-preview:large");
-  }
-  if (isDataAddress(req)) res.setHeader("x-robots-tag", "noindex");
-  hideFramework(res);
-  keepStoredCsp(res, request);
   if (!isProbe(req)) {
     const host = hostOf(req);
     if (host === undefined || !hostAllowed(host, config.HTTP_ALLOWED_HOSTS)) {
@@ -247,11 +213,20 @@ function serve(req: IncomingMessage, res: ServerResponse): void {
       res.end(host === undefined ? "http.bad_request\n" : "http.misdirected\n");
       return;
     }
-    const alias = loopbackAlias(host, config.PUBLIC_ORIGIN, req.url ?? "/");
+    const alias = loopbackAlias(host, config.ORIGIN, req.url ?? "/");
     if (alias !== undefined) {
       res.writeHead(307, { location: alias }).end();
       return;
     }
+  }
+  // This fixed identity asset has no member data. A range request is left out: past the file's end it is a 416.
+  if (
+    config.SEARCH_LISTING === "on" &&
+    pathOf(req) === DEFAULT_SHARE_IMAGE_PATH &&
+    (req.method === "GET" || req.method === "HEAD") &&
+    req.headers.range === undefined
+  ) {
+    res.setHeader("x-robots-tag", "index, follow, max-image-preview:large");
   }
   const lane = note.agentLane;
   if (lane !== undefined && AGENT_PATHS.has(pathOf(req))) {

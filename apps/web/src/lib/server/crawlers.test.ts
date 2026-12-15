@@ -10,7 +10,7 @@ import {
   TRAINING_CRAWLERS,
 } from "./crawlers.ts";
 
-const off = { PUBLIC_ORIGIN: "https://unset.test", SEARCH_LISTING: "off" } as const;
+const off = { ORIGIN: "https://unset.test", SEARCH_LISTING: "off" } as const;
 const on = { ...off, SEARCH_LISTING: "on" } as const;
 
 describe("robots.txt and the sitemap from members' choices", () => {

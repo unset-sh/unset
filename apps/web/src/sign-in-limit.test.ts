@@ -92,7 +92,7 @@ async function startWeb() {
       UNSET_SERVICE: "web",
       UNSET_COMMIT: "c".repeat(40),
       LISTEN_PORT: String(listen),
-      PUBLIC_ORIGIN: ORIGIN,
+      ORIGIN: ORIGIN,
       HTTP_ALLOWED_HOSTS: HOST,
       TRUSTED_PROXY_MODE: "socket",
       BACKEND_URL: "http://127.0.0.1:9",
