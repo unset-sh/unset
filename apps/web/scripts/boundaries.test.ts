@@ -33,6 +33,7 @@ describe("dependency-cruiser rules", () => {
     expect(found.get("src/lib/components/text-card/crepe.ts")).toContain("sdk-home:@milkdown/[^/]+");
     expect(found.get("src/lib/server/shared-store.ts")).toContain("bun-home");
     expect(found.get("src/lib/server/backend/client.ts")).toBeUndefined();
+    expect(found.get("src/lib/server/backend/runtime.ts")).toEqual(["api-type-only"]);
     expect(found.get("src/cycle/value-first.ts")).toContain("no-circular");
     expect(found.get("src/cycle/type-first.ts")).toBeUndefined();
     expect(found.get("src/cycle/type-second.ts")).toBeUndefined();

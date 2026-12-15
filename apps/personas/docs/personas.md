@@ -9,6 +9,10 @@ runs four of them:
 - Amara, who is blind and uses a keyboard and screen reader
 - Jordan, a pushy seller who tests limits and safety
 
+They know of each other and may befriend each other. They may also meet anyone else on staging the way a person meets
+strangers: following, befriending and replying where it feels natural, and letting people be when they ignore, decline
+or block them.
+
 ## How it fits together
 
 Each persona lives in its own container, one copy of this app with `PERSONAS_PERSONA` set to their id. The container
