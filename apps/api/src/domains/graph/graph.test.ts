@@ -52,6 +52,7 @@ function world(chatKeeps = true) {
       remove: (did, type, dids) => (gone.has(did) ? ended : ok(dids.forEach((d) => list(did, type).delete(d)))),
       list: (did, type) => ok([...list(did, type)]),
       bar: (did, dids) => ok(dids.forEach((d) => list(did, "barred").add(d))),
+      barred: (did) => ok([...list(did, "barred")]),
     },
     reader: {
       discoverInbox: async (did) => {
@@ -489,7 +490,36 @@ describe("blocks and mutes", () => {
     expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
   });
 
-  test("a block whose inbox bar failed during repair is barred by the next reconcile", async () => {
+  test("a follower who cannot be read for now holds up neither a later writer's notice nor the list repairs", async () => {
+    const { graph, list, gone, ports } = world();
+    const X = "did:plc:xxxxxxxxxxxxxxxxxxxxxxxx" as Did;
+    await graph.ask(A, B, "follow");
+    await graph.ask(C, B, "follow");
+    gone.add(B);
+    await graph.end(A, B, "follow");
+    await graph.end(C, B, "follow");
+    gone.delete(B);
+    list(B, "sh.unset.space.chosen").add(X);
+    const members = ports.members as { remove: GraphPorts["members"]["remove"] };
+    const remove = members.remove;
+    members.remove = async () => ({ ok: false, failure: "pds_unreachable" });
+    await graph.block(B, X);
+    members.remove = remove;
+    list(B, "barred").clear();
+    const own = ports.own as { get: GraphPorts["own"]["get"] };
+    const get = own.get;
+    own.get = (did, collection, rkey) =>
+      did === A ? Promise.resolve({ ok: false, failure: "pds_unreachable" }) : get(did, collection, rkey);
+    expect(await graph.reconcile(B)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
+    expect([...list(B, "sh.unset.space.chosen")]).toEqual([]);
+    expect([...list(B, "barred")]).toEqual([X]);
+    own.get = get;
+    expect((await graph.reconcile(B)).ok).toBe(true);
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+  });
+
+  test("a block whose inbox bar failed during repair is still taken off the lists, and barred by the next reconcile", async () => {
     const { graph, list, ports } = world();
     await graph.ask(B, A, "follow");
     const members = ports.members as { remove: GraphPorts["members"]["remove"]; bar: GraphPorts["members"]["bar"] };
@@ -500,10 +530,35 @@ describe("blocks and mutes", () => {
     list(A, "barred").clear();
     members.bar = async () => ({ ok: false, failure: "pds_unreachable" });
     expect(await graph.reconcile(A)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect([...list(A, "sh.unset.space.followers")]).toEqual([]);
+    expect([...list(A, "barred")]).toEqual([]);
     members.bar = bar;
     expect(await graph.reconcile(A)).toEqual({ ok: true, value: null });
     expect([...list(A, "barred")]).toEqual([B]);
-    expect([...list(A, "sh.unset.space.followers")]).toEqual([]);
+  });
+
+  test("a follow-ended notice whose second read fails puts the follower back and is read again", async () => {
+    const { graph, list, gone, ports } = world();
+    await graph.ask(A, B, "follow");
+    gone.add(B);
+    await graph.end(A, B, "follow");
+    gone.delete(B);
+    const members = ports.members as { remove: GraphPorts["members"]["remove"] };
+    const own = ports.own as { get: GraphPorts["own"]["get"] };
+    const { remove } = members;
+    const get = own.get;
+    members.remove = async (did, type, dids) => {
+      members.remove = remove;
+      expect(await graph.ask(A, B, "follow")).toEqual({ ok: true, value: "accepted" });
+      own.get = (d, collection, rkey) =>
+        d === A ? Promise.resolve({ ok: false, failure: "pds_unreachable" }) : get(d, collection, rkey);
+      return remove(did, type, dids);
+    };
+    expect(await graph.reconcile(B)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
+    own.get = get;
+    expect((await graph.reconcile(B)).ok).toBe(true);
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
   });
 
   test("a follow made again while its old follow-ended notice is applied stays listed", async () => {

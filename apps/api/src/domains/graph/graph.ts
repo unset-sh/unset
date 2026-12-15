@@ -105,7 +105,11 @@ export function createGraph(ports: GraphPorts) {
         const space = await locked(graph.ensureInbox)(me);
         if (!space.ok) return space;
         const fetched = await graph.fetchInbox(me, space.value, true);
-        return fetched.ok ? await locked(publishing(graph.settleInbox))(me, fetched.value) : fetched;
+        if (!fetched.ok) return fetched;
+        const settled = await locked(publishing(graph.settleInbox))(me, fetched.value);
+        return settled.ok
+          ? { ok: true, value: { requests: settled.value.requests, notices: settled.value.notices } }
+          : settled;
       } catch {
         return fail("failed");
       }

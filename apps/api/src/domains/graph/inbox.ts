@@ -56,6 +56,9 @@ async function inBatches<T, R>(items: readonly T[], until: number, read: (item: 
   return out;
 }
 
+/** What a visit to the inbox found; `later` when a notice waits on a host that could not be reached. */
+type Settled = { requests: Request[]; notices: Notice[]; later: boolean };
+
 export function createInbox(
   { own, members, now, reader }: Context,
   follows: Follows,
@@ -78,7 +81,7 @@ export function createInbox(
     at: string,
     requestId?: string,
     peerRequestId?: string,
-  ): Promise<Outcome<boolean>> {
+  ): Promise<Outcome<boolean | "later">> {
     if (kind === "friend-accepted" || kind === "friend-ended" || kind === DECLINED) {
       return applyFriend(me, from, kind, at, requestId, peerRequestId);
     }
@@ -107,17 +110,23 @@ export function createInbox(
    * Takes `from` off the member's followers once their follow ended at `at`, which `end` does at once unless the
    * member's grant was gone. Follows need no answer, so the follower's own record says whether the notice is history:
    * a follow made again since keeps them listed. An unreachable host fails, so the notice is read again; any other
-   * read failure, such as a grant that is gone, changes nothing.
+   * read failure, such as a grant that is gone, changes nothing. "later" leaves the notice for the next visit, without
+   * holding up the rest of it.
    */
-  async function followEnded(me: Did, from: Did, at: string): Promise<Outcome<boolean>> {
+  async function followEnded(me: Did, from: Did, at: string): Promise<Outcome<boolean | "later">> {
     const theirs = await own.get(from, FOLLOW, me);
-    if (!theirs.ok) return theirs.failure === "pds_unreachable" ? fail(theirs.failure) : { ok: true, value: false };
+    if (!theirs.ok) return { ok: true, value: theirs.failure === "pds_unreachable" ? "later" : false };
     const since = field(theirs.value?.value, "createdAt");
     if (theirs.value !== null && (typeof since !== "string" || since > at)) return { ok: true, value: false };
     const dropped = await members.remove(me, "sh.unset.space.followers", [from]);
     if (!dropped.ok) return fail(dropped.failure);
     const again = await own.get(from, FOLLOW, me);
-    const remade = again.ok ? field(again.value?.value, "createdAt") : undefined;
+    if (!again.ok) {
+      const back = await members.add(me, "sh.unset.space.followers", [from]);
+      if (!back.ok) return fail(back.failure);
+      return { ok: true, value: again.failure === "pds_unreachable" ? "later" : false };
+    }
+    const remade = field(again.value?.value, "createdAt");
     if (typeof remade !== "string" || remade <= at) return { ok: true, value: true };
     const blocked = await own.get(me, BLOCK, from);
     if (!blocked.ok) return fail(blocked.failure);
@@ -171,7 +180,7 @@ export function createInbox(
    * older version are approved on the way), and the notices others left, which bring the member's own records up to
    * date. Everything here is the member's own records, so it runs under their lock.
    */
-  async function settleInbox(me: Did, fetched: Fetched): Promise<Outcome<{ requests: Request[]; notices: Notice[] }>> {
+  async function settleInbox(me: Did, fetched: Fetched): Promise<Outcome<Settled>> {
     const shut = await hidden(me);
     if (!shut.ok) return shut;
     const { blocked, muted } = shut.value;
@@ -185,6 +194,7 @@ export function createInbox(
       friendRequests === "anyone" || (followers?.ok === true && followers.value.includes(writer));
     const requests: Request[] = [];
     const notices: Notice[] = [];
+    let later = false;
     // What they lead to (an approval, a notice applied) is written one after another, since each write is a commit
     // to the member's own repo.
     for (const { writer, requests: sent, left } of fetched) {
@@ -220,7 +230,8 @@ export function createInbox(
             : undefined,
         );
         if (!applied.ok) return applied;
-        if (!applied.value || muted.has(writer) || kind === DECLINED) continue;
+        if (applied.value === "later") later = true;
+        if (applied.value !== true || muted.has(writer) || kind === DECLINED) continue;
         notices.push({ did: writer, kind: kind as NoticeKind, createdAt });
       }
       for (const request of asked) {
@@ -243,37 +254,37 @@ export function createInbox(
     }
     requests.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
     notices.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
-    return { ok: true, value: { requests, notices } };
+    return { ok: true, value: { requests, notices, later } };
   }
 
   /**
    * Takes anyone the member blocked off their followers, friends and people chosen, and bars them from the inbox, where
-   * a block stopped before it got that far. Answers whether anything was still listed.
+   * a block stopped before it got that far. Answers whether anything was repaired.
    */
   async function repairLists(me: Did): Promise<Outcome<boolean>> {
     const shut = await hidden(me);
     if (!shut.ok) return shut;
     if (shut.value.blocked.size === 0) return { ok: true, value: false };
-    const lists = ["sh.unset.space.followers", "sh.unset.space.friends", "sh.unset.space.chosen"] as const;
-    const stray: { type: (typeof lists)[number]; dids: string[] }[] = [];
-    for (const type of lists) {
+    let moved = false;
+    for (const type of ["sh.unset.space.followers", "sh.unset.space.friends", "sh.unset.space.chosen"] as const) {
       const listed = await members.list(me, type);
       if (!listed.ok) return fail(listed.failure);
-      const dids = listed.value.filter((did) => shut.value.blocked.has(did));
-      if (dids.length > 0) stray.push({ type, dids });
-    }
-    if (stray.length === 0) return { ok: true, value: false };
-    const barred = await members.bar(me, [...new Set(stray.flatMap(({ dids }) => dids))]);
-    if (!barred.ok) return fail(barred.failure);
-    for (const { type, dids } of stray) {
-      const removed = await members.remove(me, type, dids);
+      const stray = listed.value.filter((did) => shut.value.blocked.has(did));
+      if (stray.length === 0) continue;
+      const removed = await members.remove(me, type, stray);
       if (!removed.ok) return fail(removed.failure);
+      moved = true;
     }
-    return { ok: true, value: true };
+    const barred = await members.barred(me);
+    if (!barred.ok) return fail(barred.failure);
+    const unbarred = [...shut.value.blocked].filter((did) => !barred.value.includes(did));
+    if (unbarred.length === 0) return { ok: true, value: moved };
+    const bar = await members.bar(me, unbarred);
+    return bar.ok ? { ok: true, value: true } : fail(bar.failure);
   }
 
   /** The member's inbox, read now (a caller that already holds the lock). */
-  async function inbox(me: Did): Promise<Outcome<{ requests: Request[]; notices: Notice[] }>> {
+  async function inbox(me: Did): Promise<Outcome<Settled>> {
     const space = await ensureInbox(me);
     if (!space.ok) return space;
     const fetched = await fetchInbox(me, space.value);
@@ -316,7 +327,7 @@ export function createInbox(
     if (!settled.ok) return settled;
     const repaired = await repairLists(me);
     if (!repaired.ok) return repaired;
-    if (pending) return fail("pds_unreachable");
+    if (pending || settled.value.later) return fail("pds_unreachable");
     if (deliveries.value.length > 0 || repaired.value) return { ok: true, value: null };
     const seen = [...settled.value.requests, ...settled.value.notices].map(
       (item) => `${item.did}:${item.kind}:${item.createdAt}`,
