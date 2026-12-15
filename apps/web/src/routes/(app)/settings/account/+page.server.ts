@@ -24,7 +24,12 @@ async function accountOf(member: Member, locals: App.Locals, cookies: Cookies): 
 }
 
 /** Codes the export download comes back with (./export/+server.ts); any other value is ignored. */
-const EXPORT_ERRORS = new Set<ErrorCode>(["export.sign_in_again", "export.forbidden", "export.unavailable"]);
+const EXPORT_ERRORS = new Set<ErrorCode>([
+  "export.sign_in_again",
+  "export.forbidden",
+  "export.passkey_required",
+  "export.unavailable",
+]);
 
 export const load: PageServerLoad = async ({ locals, cookies, url }) => {
   const asked = url.searchParams.get("export_error");
@@ -41,7 +46,8 @@ export const load: PageServerLoad = async ({ locals, cookies, url }) => {
       .then((read) => (read.ok ? read.trust : null))
       .catch(() => null),
   ]);
-  return { account: typeof account === "string" ? null : account, confirm, server, trust, exportError };
+  const exportStepUp = asked === "export.passkey_required";
+  return { account: typeof account === "string" ? null : account, confirm, server, trust, exportError, exportStepUp };
 };
 
 export const actions: Actions = {

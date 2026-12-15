@@ -10,5 +10,7 @@ permissions: {}
 
 jobs:
   policy:
-    uses: unset-sh/tooling/.github/workflows/ci-branch-policy.yml@db0e5a1c57bc5c77a14e38572223ddb30ed26435
+    uses: unset-sh/tooling/.github/workflows/ci-branch-policy.yml@9e0aa27153ad0accd353351dbd97355522849a83
     permissions: {}
+    with:
+      work-branches: staging,chat

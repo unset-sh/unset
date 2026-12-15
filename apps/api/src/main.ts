@@ -682,6 +682,7 @@ const notificationStore = createNotificationStore(pool);
 const sessions = createSessions(auth, {
   askEmail: createEmailCheck(pdsCall),
   disconnectAgents: (userId) => disconnectAllAgents(authDatabase, userId),
+  serializeErasure: (did, work) => erasedMembers.serialize(did, work),
   log,
 });
 const passkeys = createPasskeys(auth);

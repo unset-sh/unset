@@ -23,9 +23,29 @@ describe("ending a member's community grants", () => {
       grants,
       clientFor: () => ({ revoke: async (group: string) => void revoked.push(group) }),
     });
-    await end(MEMBER);
+    await end(MEMBER, new AbortController().signal);
     expect(stores).toEqual([MEMBER]);
     expect(revoked).toEqual(["did:plc:gggggggggggggggggggggggg", "did:plc:hhhhhhhhhhhhhhhhhhhhhhhh"]);
+  });
+
+  test("stops before the next host once the deadline has passed", async () => {
+    const revoked: string[] = [];
+    const deadline = new AbortController();
+    const grants = {
+      groupsOf: async () => ["did:plc:gggggggggggggggggggggggg", "did:plc:hhhhhhhhhhhhhhhhhhhhhhhh"],
+      forMember: () => ({ get: async () => undefined, set: async () => undefined, del: async () => undefined }),
+    } as unknown as GroupGrantStores<SavedSession>;
+    const end = createGroupGrantRevocation({
+      grants,
+      clientFor: () => ({
+        revoke: async (group: string) => {
+          revoked.push(group);
+          deadline.abort();
+        },
+      }),
+    });
+    await expect(end(MEMBER, deadline.signal)).rejects.toThrow();
+    expect(revoked).toEqual(["did:plc:gggggggggggggggggggggggg"]);
   });
 
   test("a member with none asks no host", async () => {
@@ -41,6 +61,6 @@ describe("ending a member's community grants", () => {
         throw new Error("no client needed");
       },
     });
-    await end(MEMBER);
+    await end(MEMBER, new AbortController().signal);
   });
 });

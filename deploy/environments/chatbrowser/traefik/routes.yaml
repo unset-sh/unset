@@ -1,7 +1,7 @@
 # The edge's routes (compose.yaml `edge`): web on unset.sh; on unset.cc only the client-server calls the chat page makes
 # reach Synapse (matrix.yaml, generated from deploy/services/synapse/client-allowlist.json) and the rest goes to the
 # door, which answers 404 for /login, /_synapse/* and every other /_matrix/ path (only the door and the API reach
-# Synapse itself, from network `chat`); the PLC directory by name, and every other name (the PDS and its handles) to
+# Synapse itself, from network `chat`); the PLC directory and Ozone by name, and every other name (the PDS and its handles) to
 # the PDS.
 tls:
   stores:
@@ -20,6 +20,9 @@ http:
     plc:
       rule: "Host(`plc.local.unset.sh`)"
       service: plc
+    ozone:
+      rule: "Host(`ozone.local.unset.sh`)"
+      service: ozone
     pds:
       rule: "PathPrefix(`/`)"
       priority: 1
@@ -28,4 +31,5 @@ http:
     web: { loadBalancer: { servers: [{ url: "http://web:3000" }] } }
     door: { loadBalancer: { servers: [{ url: "http://chat-door:8080" }] } }
     plc: { loadBalancer: { servers: [{ url: "http://plc:2582" }] } }
+    ozone: { loadBalancer: { servers: [{ url: "http://ozone:3000" }] } }
     pds: { loadBalancer: { servers: [{ url: "http://pds:2583" }] } }

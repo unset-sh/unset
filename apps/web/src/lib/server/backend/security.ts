@@ -113,6 +113,7 @@ const EXPORT = {
   no_session: "login.session_ended",
   forbidden: "export.forbidden",
   sign_in_again: "export.sign_in_again",
+  passkey_required: "export.passkey_required",
   authorization_unavailable: "export.unavailable",
   invalid_request: "export.unavailable",
   failed: "export.unavailable",
