@@ -1,0 +1,42 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "6d7765e8-f86a-4d8d-9b95-da7bed4f6c44",
+  "prevIds": [
+    "07a250a8-670e-4f50-ab90-0bf565e96c26",
+    "0c6adf07-5a1b-4f32-8c8d-2f7d98be41f0",
+    "3280539f-0fbc-4f04-beac-81371624ffcd"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "app",
+        "notification"
+      ],
+      "writes": [
+        "s|ck|app.notification.notification_reason"
+      ],
+      "reads": [
+        "n|tbl|app.notification",
+        "n|sch|app",
+        "n|col|app.notification.reason",
+        "n|col|app.notification.plugin",
+        "e|col|app.notification.reason",
+        "e|col|app.notification.plugin"
+      ],
+      "sqlHash": "817db137d2b4407f"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"app\",\"notification\",\"notification_reason\"]",
+      "set": {
+        "value": "\"reason\" IN ('sign_in', 'follow_request', 'friend_request', 'follow_accepted', 'friend_accepted', 'follow_ended', 'friend_ended', 'follower_removed', 'chat_key_reset', 'chat_history_deleted', 'new_follower', 'plugin', 'community_join_request', 'community_accepted', 'account_deletion_requested')"
+      }
+    }
+  ]
+}

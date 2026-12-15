@@ -146,6 +146,9 @@ beforeAll(async () => {
     env: {
       PATH: process.env.PATH ?? "",
       TMPDIR: runnerTmp,
+      UNSET_ENV: "test",
+      UNSET_SERVICE: "plugin-runner",
+      UNSET_COMMIT: "a".repeat(40),
       LISTEN_PORT: String(port),
       CORE_URL: `http://127.0.0.1:${pluginCalls.server?.port}`,
     },

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, jest, test } from "bun:test";
 import { X509Certificate } from "node:crypto";
 import { CERT_WARN_DAYS, certificateDaysLeft, heartbeat, probeAnswer, watchCertificate } from "./index.ts";
 import { testPki } from "./test-pki.ts";
@@ -36,6 +36,13 @@ describe("probeAnswer", () => {
   test("a_ready_that_throws_counts_as_down", async () => {
     const answer = probeAnswer(() => Promise.reject(new Error("store down")));
     expect((await answer(at("/health"))).status).toBe(503);
+  });
+
+  test("a_certificate_that_cannot_be_read_counts_as_down", async () => {
+    const answer = probeAnswer(() => Promise.resolve(true), "not a certificate");
+    const down = await answer(at("/health"));
+    expect(down.status).toBe(503);
+    expect(await down.json()).toEqual({ status: "unavailable" });
   });
 
   test("with_a_certificate_it_adds_the_days_left", async () => {
@@ -101,5 +108,27 @@ describe("watchCertificate", () => {
       () => validTo - CERT_WARN_DAYS * DAY_MS,
     )();
     expect(warned).toEqual([CERT_WARN_DAYS]);
+  });
+
+  test("checks_again_every_day_until_stopped", () => {
+    jest.useFakeTimers();
+    try {
+      let clock = validTo - CERT_WARN_DAYS * DAY_MS;
+      const warned: number[] = [];
+      const stop = watchCertificate(
+        cert,
+        (days) => warned.push(days),
+        () => clock,
+      );
+      expect(warned).toEqual([CERT_WARN_DAYS]);
+      clock += DAY_MS;
+      jest.advanceTimersByTime(DAY_MS);
+      expect(warned).toEqual([CERT_WARN_DAYS, CERT_WARN_DAYS - 1]);
+      stop();
+      jest.advanceTimersByTime(DAY_MS);
+      expect(warned).toHaveLength(2);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

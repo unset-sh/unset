@@ -48,7 +48,15 @@ type EmailCode = {
   readonly tries: number;
   readonly purpose: "setup" | "confirm";
   readonly email: string;
+  /** Sent while the member had no way to confirm, so it may only become their first. */
+  readonly first?: boolean;
 };
+
+/**
+ * Runs `work` alone for the member: no other change to their ways to confirm runs at once, in any replica, so two
+ * first methods cannot both pass the gate for a member who has none (adapters/postgres/lock.ts).
+ */
+export type MethodChanges = <T>(userId: string, work: () => Promise<T>) => Promise<T>;
 
 const sessionOf = (auth: Auth, headers: Headers) =>
   auth.api.getSession({ headers, query: { disableCookieCache: true } });
@@ -95,12 +103,31 @@ export async function confirmationState(
  * session signed in within ten minutes. Null when they may.
  */
 export async function changeGate(auth: Auth, headers: Headers): Promise<Gate | null> {
+  return (await changeGateOf(auth, headers)).gate;
+}
+
+async function changeGateOf(auth: Auth, headers: Headers): Promise<{ gate: Gate | null; first: boolean }> {
   const { state, found } = await confirmationState(auth, headers);
   if (state === "passkey_missing") {
     const signedInAt = found === null ? 0 : new Date(found.session.createdAt).getTime();
-    return Date.now() - signedInAt < FIRST_PASSKEY_SIGN_IN_S * 1000 ? null : "sign_in_again";
+    return { gate: Date.now() - signedInAt < FIRST_PASSKEY_SIGN_IN_S * 1000 ? null : "sign_in_again", first: true };
   }
-  return state === "fresh" ? null : state;
+  return { gate: state === "fresh" ? null : state, first: false };
+}
+
+/** `changeGate` alone for the member, then `change` when it lets them through, under `alone`. */
+export async function gatedChange<T>(
+  auth: Auth,
+  alone: MethodChanges,
+  headers: Headers,
+  change: (found: Found, first: boolean) => Promise<T>,
+): Promise<T | Gate> {
+  const found = await sessionOf(auth, headers);
+  if (found === null) return "no_session";
+  return alone(found.user.id, async () => {
+    const { gate, first } = await changeGateOf(auth, headers);
+    return gate === null ? change(found, first) : gate;
+  });
 }
 
 export async function takeConfirmation(
@@ -159,6 +186,7 @@ export function createConfirmations(
   auth: Auth,
   sendMail: SendMail | undefined,
   attempts: CodeAttempts,
+  alone: MethodChanges,
 ): ConfirmationsPort {
   const context = auth.$context;
 
@@ -211,11 +239,17 @@ export function createConfirmations(
    * Sends a new code for `purpose`, replacing any code this session had, unless that one went out under a minute ago
    * or the address already had its codes for `purpose` today.
    */
-  async function sendEmailCode(found: Found, email: string, purpose: EmailCode["purpose"]) {
+  async function sendEmailCode(found: Found, email: string, purpose: EmailCode["purpose"], first = false) {
     const sends = codeMailKey(purpose, email);
     if (!(await attempts.spend(sends, EMAIL_CODES_A_DAY, DAY_S))) return "daily_limit" as const;
     const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
-    const value: EmailCode = { hash: sha256(code).toString("hex"), tries: 0, purpose, email };
+    const value: EmailCode = {
+      hash: sha256(code).toString("hex"),
+      tries: 0,
+      purpose,
+      email,
+      ...(first ? { first } : {}),
+    };
     const key = emailCodeKey(found.session.id);
     if (!(await attempts.replace(key, JSON.stringify(value), EMAIL_CODE_S, EMAIL_RESEND_S))) {
       await attempts.refund(sends);
@@ -234,7 +268,7 @@ export function createConfirmations(
     if (kept === null || new Date(kept.expiresAt).getTime() <= Date.now()) return "code_expired" as const;
     const value = JSON.parse(kept.value) as EmailCode;
     if (value.purpose !== purpose || value.tries >= EMAIL_CODE_TRIES) return "code_expired" as const;
-    if (sameHash(value.hash, code)) return { email: value.email };
+    if (sameHash(value.hash, code)) return { email: value.email, first: value.first === true };
     await adapter.createVerificationValue({
       identifier: emailCodeKey(found.session.id),
       value: JSON.stringify({ ...value, tries: value.tries + 1 }),
@@ -271,13 +305,8 @@ export function createConfirmations(
     return user.securityEmailVerifiedAt ? (user.securityEmail ?? null) : null;
   };
 
-  /** Runs `change` only when `changeGate` lets the caller change their methods. */
-  async function gated<T>(headers: Headers, change: (found: Found) => Promise<T>): Promise<T | Gate> {
-    const gate = await changeGate(auth, headers);
-    if (gate !== null) return gate;
-    const found = await sessionOf(auth, headers);
-    return found === null ? "no_session" : change(found);
-  }
+  const gated = <T>(headers: Headers, change: (found: Found, first: boolean) => Promise<T>) =>
+    gatedChange(auth, alone, headers, change);
 
   return {
     async methods(headers) {
@@ -350,29 +379,35 @@ export function createConfirmations(
       return Array.isArray(result) ? { ok: true, backupCodes: result } : { ok: false, reason: result };
     },
 
+    // Only the gate is checked alone: the code adds no method until verifyEmail, which checks again.
     async startEmail(headers, email) {
-      return gated(headers, (found) => sendEmailCode(found, email, "setup"));
+      const allowed = await gated(headers, async (found, first) => ({ found, first }));
+      return typeof allowed === "string" ? allowed : sendEmailCode(allowed.found, email, "setup", allowed.first);
     },
 
-    // Proving the address confirms nothing: the change that started it was already gated.
+    // Proving the address confirms nothing: the change that started it was already gated. A code sent as the member's
+    // first way to confirm expires once they have another.
     async verifyEmail(headers, code) {
       const found = await sessionOf(auth, headers);
       if (found === null) return "no_session";
-      let proven: string | null = null;
-      const result = await counted(found.user.id, async () => {
-        const checked = await checkEmailCode(found, code, "setup");
-        if (typeof checked === "string") return checked;
-        proven = checked.email;
-        return true;
+      return alone(found.user.id, async () => {
+        let proven: { email: string; first: boolean } | null = null;
+        const result = await counted(found.user.id, async () => {
+          const checked = await checkEmailCode(found, code, "setup");
+          if (typeof checked === "string") return checked;
+          proven = checked;
+          return true;
+        });
+        if (result !== "ok" || proven === null) return result === "ok" ? "code_expired" : result;
+        const { email, first } = proven as { email: string; first: boolean };
+        const ctx = await context;
+        if (first && (await hasMethod(ctx, (await sessionOf(auth, headers)) ?? found))) return "code_expired";
+        await ctx.internalAdapter.updateUser(found.user.id, {
+          securityEmail: email,
+          securityEmailVerifiedAt: new Date(),
+        });
+        return "ok";
       });
-      if (result !== "ok" || proven === null) return result === "ok" ? "code_expired" : result;
-      await (
-        await context
-      ).internalAdapter.updateUser(found.user.id, {
-        securityEmail: proven,
-        securityEmailVerifiedAt: new Date(),
-      });
-      return "ok";
     },
 
     async removeEmail(headers) {
