@@ -1,14 +1,6 @@
 {
-  "extends": "$app/tsconfig",
+  "extends": ["../../tsconfig.base.json", "$app/tsconfig"],
   "compilerOptions": {
-    "strict": true,
-    "noUncheckedIndexedAccess": true,
-    "exactOptionalPropertyTypes": true,
-    "noImplicitOverride": true,
-    "noFallthroughCasesInSwitch": true,
-    "verbatimModuleSyntax": true,
-    "allowImportingTsExtensions": true,
-    "skipLibCheck": true,
     "paths": {
       "#lib/*": ["./src/lib/*"],
       "elysia": ["./node_modules/elysia"],
