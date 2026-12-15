@@ -9,7 +9,7 @@ name: ci
 
 on:
   pull_request:
-    branches: [staging, main]
+    branches: [staging, main, chat]
   push:
     branches: [staging, main]
   # The staging merge queue. A required check must report on merge_group, or a queued pull request never
