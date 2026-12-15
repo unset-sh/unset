@@ -74,7 +74,14 @@ const exportBody = (held: MemberExport) => ({
   communities: held.communities.map((c) => ({ ...c, since: c.since.toISOString() })),
   plugins: held.plugins.map((p) => ({
     name: p.name,
-    installed: p.installed === null ? null : { enabled: p.installed.enabled, operations: [...p.installed.operations] },
+    installed:
+      p.installed === null
+        ? null
+        : {
+            enabled: p.installed.enabled,
+            operations: [...p.installed.operations],
+            ...(p.installed.author === undefined ? {} : { author: p.installed.author }),
+          },
     values: p.values,
   })),
   spaces: held.spaces.map((s) =>

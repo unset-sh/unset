@@ -33,7 +33,7 @@ Do not trace a session that handles secrets, users' personal data or private mes
    traces, not the default "Developer" role. The read-only MCP key on the VM is not
    reused. The key never enters the repository, a prompt or a chat.
 2. Keep the tunnel to the VM up while you work, using the web tunnel in
-   [the deployment record](../../../deploy/services/langfuse/deployment.md)
+   [the deployment record](service/deployment.md)
    (`http://127.0.0.1:13000`). Run its commands from the repository root: they read
    `$PWD/.agents/tools/langfuse/known_hosts`, and elsewhere SSH reports no known
    host key. With it down the hook logs the failure and exits

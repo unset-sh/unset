@@ -72,7 +72,7 @@ internals. The plan cannot bypass that selector.
 The current reservation is US$0.327680 per page, using the reviewed worst input/cache-write rate and
 maximum output length. The budget must cover all planned pages before starting, and the tool accepts
 at most US$100 per run as an input safeguard. That ceiling is not spending authorization. These are
-conservative token-charge reservations, not invoices; they depend on the [reviewed rate card](../../../deploy/services/deepwiki/generation/pricing.json)
+conservative token-charge reservations, not invoices; they depend on the [reviewed rate card](service/generation/pricing.json)
 and exclude taxes or unrelated account usage. An expired pricing record prevents generation until its
 rates are checked and the deployed record is updated.
 
@@ -96,6 +96,6 @@ python3 .agents/tools/deepwiki/test_prepare.py
 python3 .agents/tools/export-clients.py --check
 ```
 
-Preflight checks local prerequisites only. The [service guide](../../../deploy/services/deepwiki/generation/README.md)
+Preflight checks local prerequisites only. The [service guide](service/generation/README.md)
 covers deployment, worker isolation and recovery. The [verification record](../verification.json) distinguishes
 synthetic tests and live handshakes from a paid generation run.

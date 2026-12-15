@@ -35,7 +35,7 @@
       await update({ reset: false });
     };
   };
-  const shown = $derived(started ?? (form && "authenticator" in form ? (form.authenticator as Started) : null));
+  const shown = $derived(started ?? (form && "authenticator" in form ? form.authenticator : null));
 </script>
 
 <SetupPage

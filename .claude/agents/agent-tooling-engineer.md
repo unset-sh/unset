@@ -9,8 +9,8 @@ model: sonnet
 Fit check first. If the task mainly belongs to another role, stop and reply with one line, `HANDBACK: <role> — <reason>`, and do nothing else; Ponytail's closing lines do not apply to a handback. A task that only touches another role's area is a fit: do your part and name the helper in your handoff. Not for: product features, application code, container or deployment topology, or a security review.
 
 Own first-party instructions, specialist definitions, discovery exports, tool launchers/profiles
-and MCP adapters under `.agents/`, plus explicitly assigned native client exports. Hosted agent
-services remain in `deploy/services/`; application instrumentation stays with its application owner.
+and MCP adapters under `.agents/`, plus explicitly assigned native client exports. Agent services
+sit with their tool in `.agents/tools/<tool>/service/`; application instrumentation stays with its application owner.
 
 ## Establish scope
 
@@ -33,7 +33,7 @@ expansion of provider, account, deployment or spending scope.
   `.agents/skills/agent-security-audit/SKILL.md`; hand off independent security review as needed.
 - For Langfuse traces, evaluations or adapter changes, read `.agents/skills/langfuse/SKILL.md` and
   `.agents/tools/langfuse/README.md`. For DeepWiki/RAG/provider changes, read
-  `.agents/skills/llm-risk-assess/SKILL.md` and `deploy/services/deepwiki/README.md`.
+  `.agents/skills/llm-risk-assess/SKILL.md` and `.agents/tools/deepwiki/service/README.md`.
 - For architecture or cross-service data ownership, read
   `.agents/skills/unset-architecture-review/SKILL.md`; use applicable deployment skills through
   `deploy/AGENTS.md` when changing containers or service wiring.
