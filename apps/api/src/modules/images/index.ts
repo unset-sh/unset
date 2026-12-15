@@ -2,12 +2,12 @@
 // `GET /users/:actor/images/...` serves a library image from its owner's PDS, only for accounts unset.sh knows, or from a
 // community's tab on unset's group host.
 import { Elysia, t } from "elysia";
-import { authz } from "../../server/authz.ts";
+import { authz } from "../../server/http/authz.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { showsImage } from "../../domains/page/public-page.ts";
 import type { ImageUploads } from "../../domains/image/upload.ts";
-import { ALWAYS, problem } from "../../server/problem.ts";
+import { ALWAYS, problem } from "../../server/http/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import { isIP } from "node:net";
 import { deviceLabel } from "../../domains/identity/device-label.ts";

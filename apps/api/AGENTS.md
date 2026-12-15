@@ -35,14 +35,14 @@ operation's design even when its model lives in another package.
   including associated literal values and limits. Chat and notifications have `service.ts` implementations;
   notifications keeps its contracts beside its operations. Product rules belong in `src/domains/`; SDKs in
   `src/adapters/`. `src/wiring/` wires dependencies, one `wire<Area>` per area, and `src/main.ts` calls them in order. One module reaches another only through that module's
-  `contracts.ts` (`bun run boundaries` refuses anything else); HTTP schemas two modules share live in `src/server/`.
-- An adapter reaches a module only through its `contracts.ts`, and `src/server/` reaches adapters only from the shared
-  runtime pieces the boundaries rule `server-imports` names. A domain does no I/O: `ast-grep` (`scripts/scan`) refuses
+  `contracts.ts` (`bun run boundaries` refuses anything else); HTTP schemas two modules share live in `src/server/http/`.
+- An adapter reaches a module only through its `contracts.ts`, and `src/server/` (the HTTP shell and the job loops) imports no adapter: it gets them from `src/wiring/`
+  (boundaries rule `server-imports`). A domain does no I/O: `ast-grep` (`scripts/scan`) refuses
   `fetch` and Bun's file, process, network and database calls there; pure built-ins (`Bun.sleep`, `CryptoHasher`,
   `markdown`) stay allowed.
 - Each route group accepts its ports and returns one specific `new Elysia({ name })` chain. Avoid generic
-  factories that widen Eden types. `src/server/internal-api.ts` mounts groups/hooks. Each group `.use()`s the
-  `authz` plugin (`src/server/authz.ts`), and every route declares one of its macros: `public: true`,
+  factories that widen Eden types. `src/server/http/internal-api.ts` mounts groups/hooks. Each group `.use()`s the
+  `authz` plugin (`src/server/http/authz.ts`), and every route declares one of its macros: `public: true`,
   `caller: true` (a session) or `authz: { resource, action }` (a session the authorizer allows); the handler then
   receives `session`. The plugin worker's routes use `workerAuthz`'s `worker: true` (its session token, no member).
 - Follow [API conventions](docs/api-conventions.md): plural kebab-case resources, methods for verbs, `/me`
@@ -87,7 +87,7 @@ operation's design even when its model lives in another package.
   domains/chat/media.ts); a feature that stores files adds its own object-store port and S3 adapter, with tests
   against RustFS (deploy/services/rustfs) or the provider chosen by then.
 - Expired OAuth cleanup, the notification sweep, the expired-session sweep, evidence retention, the erasure retry and
-  the abandoned sign-up sweep (server/cleanup.ts) at API startup/hourly are the accepted narrow housekeeping
+  the abandoned sign-up sweep (server/jobs/cleanup.ts) at API startup/hourly are the accepted narrow housekeeping
   exceptions; reads enforce each expiry without them. Other independent background work retains the worker boundary,
   idempotency and partial-failure recovery.
 

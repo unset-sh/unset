@@ -19,7 +19,7 @@ import { Secret } from "@unset-sh/server-kit";
 import { createLogger } from "../../shared/log/index.ts";
 import { createOpenFgaAuthz } from "../openfga/index.ts";
 import { createPluginCatalog } from "../plugin-store/catalog.ts";
-import { servePluginCalls } from "../../server/serve.ts";
+import { servePluginCalls } from "../../server/http/serve.ts";
 import { createPluginRunner } from "./index.ts";
 
 /** Core's bookmark operations for a test that calls none of them. */

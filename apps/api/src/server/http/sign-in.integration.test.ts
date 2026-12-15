@@ -1,0 +1,2098 @@
+// Sign-in and session end to end through the internal API, against real Postgres, with a software authenticator for
+// passkeys. Only the authorization server is a stand-in: `grant` plays the OAuth client's part.
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { createHmac } from "node:crypto";
+import { createGrant, type FinishResult, type Grant } from "../../adapters/atproto/oauth/grant.ts";
+import { grantCovers } from "../../adapters/atproto/oauth/scopes.ts";
+import { createSignInLock } from "../../adapters/atproto/oauth/sign-in-lock.ts";
+import { placeholderEmail } from "../../adapters/auth/atproto-plugin.ts";
+import { SESSION_EXPIRES_IN_S, SESSION_UPDATE_AGE_S } from "../../adapters/auth/better-auth.ts";
+import { createAuthExport, createMemberUser } from "../../adapters/auth/member-user.ts";
+import {
+  createAccounts,
+  createAuth,
+  createAuthDatabase,
+  createDeletionRequests,
+  createPasskeys,
+  createSessions,
+  disconnectAllAgents,
+} from "../../adapters/auth/index.ts";
+import { createChatAccountStore } from "../../adapters/postgres/chat-account-store.ts";
+import { createChatSessionEndStore } from "../../adapters/postgres/chat-session-end-store.ts";
+import { createMemberExport } from "../../adapters/postgres/member-export.ts";
+import { createMemberRows } from "../../adapters/postgres/member-rows.ts";
+import { createErasedMembers } from "../../adapters/postgres/erased-members.ts";
+import { createErasureRetry, createSignUpSweep, createUserErasure } from "../../adapters/auth/user-erasure.ts";
+import { createRequestLock } from "../../adapters/postgres/lock.ts";
+import { createOAuthSessionStore, oauthSessionExists } from "../../adapters/postgres/oauth-stores.ts";
+import type { Pool } from "../../adapters/postgres/pool.ts";
+import { startTestPostgres, type TestPostgres } from "../../adapters/postgres/test-database.ts";
+import { createSealer, parseKeyring } from "@unset-sh/seal";
+import { eraseMember } from "../../domains/account/erasure.ts";
+import { exportMember, spacesOf } from "../../domains/account/export.ts";
+import type { Localpart } from "../../domains/chat/account.ts";
+import type { EmailAnswer } from "../../domains/identity/email.ts";
+import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { Secret } from "@unset-sh/server-kit";
+import { createChat } from "../../modules/chat/service.ts";
+import { createChatAccountMaker, LOCALPART } from "../../domains/chat/account.ts";
+import { createChatAccountLifecycle } from "../../domains/chat/lifecycle.ts";
+import { createSessionEnds, endingChatDevices } from "../../domains/chat/session-end.ts";
+import { sessionRef } from "../../domains/chat/ticket.ts";
+import { createLogger } from "../../shared/log/index.ts";
+import { createServer } from "./serve.ts";
+import { testDeps, WEB_ORIGIN } from "./test-deps.ts";
+
+const DID_A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
+const DID_B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
+/** The member who deletes their account; no other test signs them in. */
+const DID_C = "did:plc:cccccccccccccccccccccccc" as Did;
+/** The member whose email confirmation the PDS answers for. */
+const DID_D = "did:plc:dddddddddddddddddddddddd" as Did;
+const HANDLE_A = "alice.example.com";
+const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
+if (keyring === undefined) throw new Error("test keyring did not parse");
+
+let postgres: TestPostgres;
+let database: string;
+let backend: Pool;
+const lines: string[] = [];
+const log = createLogger({
+  service: "backend",
+  commit: "0".repeat(40),
+  env: "test",
+  write: (line) => lines.push(line),
+});
+let app: ReturnType<typeof createServer>;
+let closeAuth: () => Promise<void>;
+let authDatabaseOf: () => ReturnType<typeof createAuthDatabase>;
+let signInLockOf: () => ReturnType<typeof createSignInLock>;
+let erasedMembers: ReturnType<typeof createErasedMembers>;
+let eraseUser: ReturnType<typeof createUserErasure>;
+/** The hourly retry, run as if 16 minutes had passed, so a failure just now is past its 15-minute wait. */
+let retryErasures: ReturnType<typeof createErasureRetry>;
+let sweepSignUps: ReturnType<typeof createSignUpSweep>;
+/** The hourly retry run `minutes` from now. */
+let retryIn: (minutes: number) => ReturnType<typeof createErasureRetry>;
+/** The nonce the signing-in browser holds, and another browser's. */
+const AUTH_SECRET = "s".repeat(48);
+const NONCE = `${"A".repeat(42)}Q`;
+const OTHER_NONCE = `${"B".repeat(42)}Q`;
+/** Every token a test was handed, for the log check. */
+const tokens: string[] = [];
+const ended: Did[] = [];
+/** When set, the stand-in revoke and the token-set delete both fail, so ending a grant throws. */
+let grantDown = false;
+/** The profile and account owners sign-in recorded in the authorization engine, and whether it refuses the next. */
+const owners: Did[] = [];
+const accountOwners: Did[] = [];
+let engineDown = false;
+/** The session references the stand-in door was asked to end, and whether it answers. */
+const doorEnded: string[] = [];
+let doorDown = false;
+let sessionEnds: ReturnType<typeof createSessionEnds>;
+/** What the stand-in PDS answers about the member's email (adapters/atproto/pds/email-check.ts), and how often asked. */
+let pdsEmail: EmailAnswer = "unknown_scope";
+let emailAsks = 0;
+const facts = {
+  async recordProfileOwner(did: Did) {
+    if (engineDown) throw new Error("openfga down");
+    owners.push(did);
+  },
+  async recordAccountOwner(did: Did) {
+    if (engineDown) throw new Error("openfga down");
+    accountOwners.push(did);
+  },
+  async forgetMember(did: Did) {
+    if (engineDown) throw new Error("openfga down");
+    forgotten.push(did);
+  },
+};
+/** The members whose facts were retracted, and the chat accounts the stand-in homeserver deactivated. */
+const forgotten: Did[] = [];
+/** Whose PDS records `DELETE /me/account?records=delete` cleared: a stand-in, as no PDS runs here. */
+const recordsCleared: Did[] = [];
+const announced: string[] = [];
+const deactivated: Localpart[] = [];
+let chatDown = false;
+/** Whether this stack has chat: only then does a sign-up draw a chat row (wiring/auth.ts `drawChatAccount`). */
+let chatConfigured = true;
+
+/**
+ * The authorization server's part. `finish` reads the DID from the query (`sub=`), as if the server had vouched for
+ * it, then does what the OAuth client's `callback` does with the store: deletes the account's old token set,
+ * then stores the new one. Everything else is the real grant; its revoke deletes the set, as the library's does.
+ */
+function standInGrant(
+  store: ReturnType<typeof createOAuthSessionStore>,
+  lock: ReturnType<typeof createSignInLock>,
+): Grant {
+  const client = {
+    revoke: async (did: string) => {
+      if (grantDown) throw new Error("authorization server down");
+      ended.push(did as Did);
+      await lock.tokenSets.del(did);
+    },
+  };
+  const real = createGrant({
+    client: client as never,
+    dropTokenSet: async (did) => {
+      if (grantDown) throw new Error("db down");
+      await store.del(did);
+    },
+    scopes: lock,
+    resolveHandle: async () => ({ status: "not_found" }),
+    log,
+  });
+  return {
+    ...real,
+    start: async (handle, nonce) =>
+      handle === HANDLE_A && nonce === NONCE
+        ? { ok: true, url: "https://pds.example/oauth/authorize?request_uri=x" }
+        : { ok: false, reason: "handle_unverified" },
+    async finish(query, nonce): Promise<FinishResult> {
+      const did = parseDid(query.get("sub") ?? "");
+      if (did === null) return { ok: false, reason: "expired" };
+      await lock.tokenSets.del(did);
+      await lock.tokenSets.set(did, { authMethod: { method: "none" }, tokenSet: { sub: did } } as never);
+      // The real grant compares the sealed nonce and DID with this browser's (grant.test.ts); the library has stored
+      // the server's grant by then, so a refusal names it. `scope` stands in for the token's scope: a grant that
+      // does not cover what sign-in requires is the same kind of refusal, named for endIfLast rather than revoked.
+      if (nonce !== NONCE) return { ok: false, reason: "state_mismatch", stray: did };
+      const scope = query.get("scope");
+      if (scope !== null && !grantCovers(scope).ok) return { ok: false, reason: "scope_missing", stray: did };
+      return { ok: true, did };
+    },
+  };
+}
+
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+  backend = await postgres.connectAs(database, "backend");
+  const authDatabase = createAuthDatabase({
+    connection: await postgres.connectionAs(database, "backend_auth"),
+    max: 2,
+    connectTimeoutS: 5,
+    log,
+  });
+  closeAuth = authDatabase.close;
+  authDatabaseOf = () => authDatabase;
+  const store = createOAuthSessionStore({ pool: backend, sealer: createSealer(keyring), log });
+  const lockPool = await postgres.connectAs(database, "backend");
+  const signInLock = createSignInLock({ store, lock: createRequestLock({ pool: lockPool, log }) });
+  signInLockOf = () => signInLock;
+  const grant = standInGrant(store, signInLock);
+  erasedMembers = createErasedMembers(backend, { pool: lockPool, log }, signInLock.exclusive);
+  eraseUser = createUserErasure(authDatabase, (member, deadline) =>
+    eraseMember(
+      {
+        chatAccounts: createChatAccountStore(backend),
+        eraseChat: createChatAccountLifecycle(
+          createChatAccountStore(backend),
+          {
+            endDevices: async () => true,
+            deleteAllBackups: async () => !chatDown,
+            deactivate: async (localpart) => {
+              if (chatDown) return false;
+              deactivated.push(localpart);
+              return true;
+            },
+            deleteMedia: async () => (chatDown ? "unavailable" : "deleted"),
+          },
+          async () => !chatDown,
+        ).erase,
+        rows: createMemberRows(backend),
+        erased: erasedMembers,
+        endGrant: (did, signal) => grant.end(did, signal),
+        endGroupGrants: async () => undefined,
+        facts,
+      },
+      member,
+      deadline,
+    ),
+  );
+  retryIn = (minutes) =>
+    createErasureRetry({
+      database: authDatabase,
+      eraseUser,
+      erased: erasedMembers,
+      log,
+      now: () => new Date(Date.now() + minutes * 60 * 1000),
+    });
+  retryErasures = retryIn(16);
+  // As if the terms step had shipped 60 days ago.
+  sweepSignUps = createSignUpSweep({
+    database: authDatabase,
+    erased: erasedMembers,
+    sweptFrom: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000),
+  });
+  const auth = createAuth({
+    database: authDatabase,
+    secret: new Secret(AUTH_SECRET),
+    webOrigin: WEB_ORIGIN,
+    grant,
+    facts,
+    clientMetadataFetch: async () => new Response(null, { status: 404 }),
+    // The real erasure over the real rows, grant and chat lifecycle; only the homeserver, the door and the
+    // authorization engine stand in.
+    erase: (userId) => eraseUser(userId),
+    returned: (did, signedUp) => erasedMembers.returned(did, signedUp),
+    drawChatAccount: async (did) => {
+      if (chatConfigured)
+        await createChatAccountMaker(createChatAccountStore(backend), { create: async () => false }).draw(did);
+    },
+    log,
+  });
+  const sessions = createSessions(auth, {
+    serializeErasure: (did, work) => erasedMembers.serialize(did, work),
+    askEmail: async (did) => {
+      emailAsks += 1;
+      // A dead grant: pdsCall deletes the token set, which ends every session on it (migration 0006).
+      if (pdsEmail === "ended") await postgres.sql(database, `DELETE FROM app.oauth_session WHERE did = '${did}'`);
+      return pdsEmail;
+    },
+    disconnectAgents: (userId) => disconnectAllAgents(authDatabase, userId),
+    log,
+  });
+  const passkeys = createPasskeys(auth, (_userId, work) => work());
+  // The door's side is its own test (apps/chat-door); here it answers yes, or nothing while `doorDown`.
+  sessionEnds = createSessionEnds(createChatSessionEndStore(backend), async (ref) => {
+    if (doorDown) return false;
+    doorEnded.push(ref);
+    return true;
+  });
+  app = createServer(
+    {
+      ...testDeps({
+        // Who may manage an account is OpenFGA's to decide (packages/authz tests it); here every member may.
+        authorizer: { may: async () => "allow" },
+        // No PDS to read the handle from: the passkey is labelled with the DID.
+        profiles: { get: async () => ({ ok: false, reason: "pds_unreachable" }) },
+      }),
+      sessions: { ...sessions, ...endingChatDevices(sessions, sessionEnds) },
+      passkeys,
+      accounts: createAccounts(auth, log),
+      deletionRequests: createDeletionRequests(auth, {
+        announce: async (userId) => void announced.push(userId),
+        sendMail: undefined,
+      }),
+      clearRecords: async (did) => {
+        recordsCleared.push(did);
+        return "ok";
+      },
+      exportOf: (did, headers) =>
+        exportMember(
+          {
+            sessions: (asked) => sessions.list(asked),
+            userOf: createMemberUser(authDatabase),
+            auth: createAuthExport(authDatabase),
+            app: createMemberExport(backend),
+            plugins: async () => [],
+            // The member's PDS stands in: one bookmark in the private space, the chosen space unreachable.
+            spaces: (member) =>
+              spacesOf(
+                async (did, type) => {
+                  if (type === "sh.unset.space.chosen") return null;
+                  return type === "sh.unset.space.private" ? `at:space/${did}/${type}/3n3nuu23k2l2d` : undefined;
+                },
+                async (_viewer, space, _repo, collection) =>
+                  collection === "sh.unset.bookmark" && space.endsWith("/3n3nuu23k2l2d")
+                    ? { ok: true, records: [{ rkey: "3n3pfgfshrz2d", value: { url: "https://example.com/" } }] }
+                    : { ok: false, reason: "not_found" },
+                member,
+              ),
+            chatServer: async () => ({ devices: [{ name: "unset chat", lastSeenAt: null }], joinedRooms: 2 }),
+          },
+          did,
+          headers,
+        ),
+      // The real step-up in front of a stand-in signer: only the passkey gate is under test here.
+      chat: createChat({
+        viewerOf: (headers) => sessions.viewer(headers),
+        stepUp: (headers) => passkeys.stepUp(headers),
+        accounts: createChatAccountStore(backend),
+        sign: async () => "ticket",
+        count: async () => null,
+      }),
+    },
+    log,
+  );
+});
+afterAll(async () => {
+  await closeAuth();
+  await postgres.stop();
+});
+beforeEach(async () => {
+  await postgres.empty(database);
+  for (const list of [ended, owners, accountOwners, doorEnded, forgotten, recordsCleared, deactivated]) list.length = 0;
+  grantDown = false;
+  engineDown = false;
+  doorDown = false;
+  chatDown = false;
+  chatConfigured = true;
+  pdsEmail = "unknown_scope";
+  emailAsks = 0;
+});
+
+const call = (method: string, path: string, options: { body?: unknown; headers?: Record<string, string> } = {}) =>
+  app.handle(
+    new Request(`http://backend${path}`, {
+      method,
+      headers: { ...(options.body === undefined ? {} : { "content-type": "application/json" }), ...options.headers },
+      ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+    }),
+  );
+const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+/**
+ * A token as stored in `auth.session`, signed the way web receives it: HMAC-SHA-256 under the secret, standard base64
+ * written here with node:crypto so the format is checked
+ * independently of the code under test.
+ */
+const signed = (stored: string) => `${stored}.${createHmac("sha256", AUTH_SECRET).update(stored).digest("base64")}`;
+
+/** A complete sign-in for `did`: the session token web would keep. `userAgent`: the browser's, as web passes it on. */
+async function signIn(did: Did, userAgent?: string, address?: string): Promise<string> {
+  const response = await call("POST", "/auth/sign-in/atproto/callback", {
+    body: { query: `code=c&state=s&sub=${did}`, nonce: NONCE, ...(address === undefined ? {} : { address }) },
+    ...(userAgent === undefined ? {} : { headers: { "user-agent": userAgent } }),
+  });
+  expect(response.status).toBe(200);
+  const { sessionToken } = (await response.json()) as { sessionToken: string };
+  tokens.push(sessionToken);
+  return sessionToken;
+}
+
+const whoami = async (token: string) => {
+  const response = await call("GET", "/me/session", { headers: bearer(token) });
+  return response.status === 200 ? ((await response.json()) as { did: string }).did : response.status;
+};
+const admin = (sql: string) => postgres.sql(database, sql);
+
+/** Signs out every live session of `did`, so a test starts from an account with none. */
+async function signOutEverywhere(did: Did): Promise<void> {
+  const left = (await admin(`SELECT token FROM auth.session WHERE did = '${did}'`)).split("\n").filter(Boolean);
+  for (const token of left) {
+    expect((await call("POST", "/auth/sign-out", { headers: bearer(signed(token)) })).status).toBe(204);
+  }
+}
+
+/** CBOR (RFC 8949) for the few shapes an attestation needs: unsigned and negative integers, bytes, text and maps. */
+function cbor(value: number | string | Uint8Array | Map<number | string, unknown>): Uint8Array {
+  const head = (major: number, n: number): number[] =>
+    n < 24 ? [(major << 5) | n] : n < 256 ? [(major << 5) | 24, n] : [(major << 5) | 25, n >> 8, n & 255];
+  if (typeof value === "number") return Uint8Array.from(value >= 0 ? head(0, value) : head(1, -1 - value));
+  if (typeof value === "string") {
+    const text = new TextEncoder().encode(value);
+    return Uint8Array.from([...head(3, text.length), ...text]);
+  }
+  if (value instanceof Uint8Array) return Uint8Array.from([...head(2, value.length), ...value]);
+  const parts = [...value].flatMap(([k, v]) => [cbor(k), cbor(v as never)]);
+  return Uint8Array.from([...head(5, value.size), ...parts.flatMap((part) => [...part])]);
+}
+const b64url = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
+
+/**
+ * A software authenticator's answer to `navigator.credentials.create` ("none" attestation), built here from the spec so the plugin's checks meet a real P-256 key. `verified`: whether it
+ * verified its user (flag UV); `origin`: where the browser says the ceremony ran.
+ */
+async function authenticatorAnswer(
+  options: { challenge: string; rp: { id: string } },
+  { verified = true, origin = WEB_ORIGIN }: { verified?: boolean; origin?: string } = {},
+) {
+  const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
+  const jwk = await crypto.subtle.exportKey("jwk", keys.publicKey);
+  const coseKey = cbor(
+    new Map<number, unknown>([
+      [1, 2],
+      [3, -7],
+      [-1, 1],
+      [-2, Buffer.from(String(jwk.x), "base64url")],
+      [-3, Buffer.from(String(jwk.y), "base64url")],
+    ]),
+  );
+  const credentialId = crypto.getRandomValues(new Uint8Array(32));
+  credentials.set(b64url(credentialId), keys.privateKey);
+  const rpIdHash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(options.rp.id)));
+  // User present, user verified when `verified`, backup eligible and backed up (a synced passkey), attested data.
+  const flags = 0x01 | (verified ? 0x04 : 0) | 0x08 | 0x10 | 0x40;
+  const authData = Uint8Array.from([
+    ...rpIdHash,
+    flags,
+    0,
+    0,
+    0,
+    0,
+    ...new Uint8Array(16),
+    0,
+    credentialId.length,
+    ...credentialId,
+    ...coseKey,
+  ]);
+  const clientData = { type: "webauthn.create", challenge: options.challenge, origin, crossOrigin: false };
+  const attestation = cbor(
+    new Map<string, unknown>([
+      ["fmt", "none"],
+      ["attStmt", new Map()],
+      ["authData", authData],
+    ]),
+  );
+  return {
+    id: b64url(credentialId),
+    rawId: b64url(credentialId),
+    type: "public-key",
+    response: {
+      clientDataJSON: b64url(new TextEncoder().encode(JSON.stringify(clientData))),
+      attestationObject: b64url(attestation),
+      transports: ["internal"],
+    },
+    clientExtensionResults: {},
+    authenticatorAttachment: "platform",
+  };
+}
+
+/** Each software credential's private key, by its id, for the assertions it later makes. */
+const credentials = new Map<string, CryptoKey>();
+
+/** An ECDSA signature as WebAuthn carries it: ASN.1 DER (RFC 3279), from WebCrypto's raw r and s. */
+function der(raw: Uint8Array): Uint8Array {
+  const integer = (half: Uint8Array) => {
+    let start = 0;
+    while (start < half.length - 1 && half[start] === 0) start += 1;
+    const bytes = half.slice(start);
+    const value = (bytes[0] ?? 0) & 0x80 ? Uint8Array.from([0, ...bytes]) : bytes;
+    return [0x02, value.length, ...value];
+  };
+  const body = [...integer(raw.slice(0, 32)), ...integer(raw.slice(32))];
+  return Uint8Array.from([0x30, body.length, ...body]);
+}
+
+/**
+ * The same authenticator's answer to `navigator.credentials.get`: user present and
+ * verified, counter 0, signed over authenticator data and the client data hash with credential `id`'s key, or with
+ * `signer`'s key when given.
+ */
+async function assertionAnswer(
+  options: { challenge: string; rpId: string },
+  id: string,
+  { origin = WEB_ORIGIN, signer = id }: { origin?: string; signer?: string } = {},
+) {
+  const key = credentials.get(signer);
+  if (key === undefined) throw new Error("unknown test credential");
+  const rpIdHash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(options.rpId)));
+  const authData = Uint8Array.from([...rpIdHash, 0x01 | 0x04 | 0x08 | 0x10, 0, 0, 0, 0]);
+  const clientData = new TextEncoder().encode(
+    JSON.stringify({ type: "webauthn.get", challenge: options.challenge, origin, crossOrigin: false }),
+  );
+  const clientHash = new Uint8Array(await crypto.subtle.digest("SHA-256", clientData));
+  const signature = new Uint8Array(
+    await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, Uint8Array.from([...authData, ...clientHash])),
+  );
+  return {
+    id,
+    rawId: id,
+    type: "public-key",
+    response: {
+      clientDataJSON: b64url(clientData),
+      authenticatorData: b64url(authData),
+      signature: b64url(der(signature)),
+    },
+    clientExtensionResults: {},
+    authenticatorAttachment: "platform",
+  };
+}
+
+type Started = {
+  options: { challenge: string; rp: { id: string; name: string }; user: Record<string, string> } & Record<
+    string,
+    unknown
+  >;
+  ceremony: string;
+};
+const startRegistration = async (token: string) => {
+  const response = await call("POST", "/me/passkey-registrations", { headers: bearer(token) });
+  return { status: response.status, body: (await response.json()) as Started & { code?: string } };
+};
+const addPasskey = async (token: string, started: Started, answer: unknown, name?: string) =>
+  call("POST", "/me/passkeys", {
+    headers: bearer(token),
+    body: { ceremony: started.ceremony, response: answer, ...(name === undefined ? {} : { name }) },
+  });
+type AssertionStarted = {
+  options: { challenge: string; rpId: string; userVerification: string; allowCredentials: { id: string }[] };
+  ceremony: string;
+  code?: string;
+};
+const startAssertion = async (token: string) => {
+  const response = await call("POST", "/me/passkey-assertions/options", { headers: bearer(token) });
+  return { status: response.status, body: (await response.json()) as AssertionStarted };
+};
+const finishAssertion = async (token: string, started: AssertionStarted, answer: unknown) =>
+  call("POST", "/me/passkey-assertions", {
+    headers: bearer(token),
+    body: { ceremony: started.ceremony, response: answer },
+  });
+/** A full step-up with the member's first passkey: the session may then add, remove or open chat for five minutes. */
+async function stepUp(token: string): Promise<void> {
+  const { status, body } = await startAssertion(token);
+  expect(status).toBe(201);
+  const id = String(body.options.allowCredentials[0]?.id);
+  expect((await finishAssertion(token, body, await assertionAnswer(body.options, id))).status).toBe(204);
+}
+const code = async (response: Response) => [response.status, ((await response.json()) as { code: string }).code];
+const ticket = (token: string) =>
+  call("POST", "/me/chat/tickets", { headers: bearer(token), body: { state: "S".repeat(43) } });
+const passkeysOf = async (token: string) =>
+  (
+    (await (await call("GET", "/me/passkeys", { headers: bearer(token) })).json()) as {
+      data: Record<string, unknown>[];
+    }
+  ).data;
+
+describe("passkeys", () => {
+  test("a member adds a passkey that verifies its user, held to web's origin and host", async () => {
+    const token = await signIn(DID_A);
+    expect(await passkeysOf(token)).toEqual([]);
+    const { status, body: started } = await startRegistration(token);
+    expect(status).toBe(201);
+    expect(started.options.rp).toEqual({ id: "127.0.0.1", name: "unset" });
+    // Labelled with the DID (no handle here), never the placeholder email or the member's internal id.
+    expect([started.options.user.name, started.options.user.displayName]).toContain(DID_A);
+    expect(JSON.stringify(started.options)).not.toContain("@did.invalid");
+    expect(started.options.authenticatorSelection).toMatchObject({
+      residentKey: "required",
+      userVerification: "required",
+    });
+    expect(started.options.extensions).toEqual({ credProps: true, prf: {} });
+
+    const added = await addPasskey(token, started, await authenticatorAnswer(started.options), "Laptop");
+    expect(added.status).toBe(201);
+    const passkey = (await added.json()) as Record<string, unknown>;
+    expect(passkey).toEqual({ id: expect.any(String), name: "Laptop", synced: true, createdAt: expect.any(String) });
+    expect(await passkeysOf(token)).toEqual([passkey]);
+
+    // The ceremony is used once (with the passkey gone, so the step-up does not answer first).
+    await admin(`DELETE FROM auth.passkey`);
+    const again = await addPasskey(token, started, await authenticatorAnswer(started.options));
+    expect([again.status, ((await again.json()) as { code: string }).code]).toEqual([400, "ceremony_expired"]);
+    await admin(`DELETE FROM auth.passkey`);
+    await signOutEverywhere(DID_A);
+  });
+
+  test("an answer that did not verify its user, or came from another origin, is refused", async () => {
+    const token = await signIn(DID_A);
+    for (const how of [{ verified: false }, { origin: "https://evil.example" }]) {
+      const { body: started } = await startRegistration(token);
+      const refused = await addPasskey(token, started, await authenticatorAnswer(started.options, how));
+      expect([refused.status, ((await refused.json()) as { code: string }).code]).toEqual([400, "passkey_refused"]);
+    }
+    const unknown = await addPasskey(
+      token,
+      { options: { challenge: "x", rp: { id: "127.0.0.1", name: "" }, user: {} }, ceremony: "nope" },
+      {},
+    );
+    expect([unknown.status, ((await unknown.json()) as { code: string }).code]).toEqual([400, "ceremony_expired"]);
+    expect(await passkeysOf(token)).toEqual([]);
+    await signOutEverywhere(DID_A);
+  });
+
+  test("adding, renaming and removing need a sign-in within the day, renaming a passkey step-up", async () => {
+    const token = await signIn(DID_A);
+    const { body: started } = await startRegistration(token);
+    expect((await addPasskey(token, started, await authenticatorAnswer(started.options), "Laptop")).status).toBe(201);
+    const [passkey] = await passkeysOf(token);
+    const unconfirmed = await call("PATCH", `/me/passkeys/${String(passkey?.id)}`, {
+      headers: bearer(token),
+      body: { name: "Bank" },
+    });
+    expect(await code(unconfirmed)).toEqual([403, "passkey_required"]);
+    await stepUp(token);
+    const renamed = await call("PATCH", `/me/passkeys/${String(passkey?.id)}`, {
+      headers: bearer(token),
+      body: { name: "Phone" },
+    });
+    expect([renamed.status, ((await renamed.json()) as { name: string }).name]).toEqual([200, "Phone"]);
+
+    const stored = String(token.split(".")[0]);
+    await admin(`UPDATE auth.session SET "createdAt" = now() - interval '25 hours' WHERE token = '${stored}'`);
+    await stepUp(token);
+    const late = await startRegistration(token);
+    expect([late.status, late.body.code]).toEqual([403, "sign_in_again"]);
+    const staleRename = await call("PATCH", `/me/passkeys/${String(passkey?.id)}`, {
+      headers: bearer(token),
+      body: { name: "Tablet" },
+    });
+    expect([staleRename.status, ((await staleRename.json()) as { code: string }).code]).toEqual([403, "sign_in_again"]);
+    const staleRemove = await call("DELETE", `/me/passkeys/${String(passkey?.id)}`, { headers: bearer(token) });
+    expect([staleRemove.status, ((await staleRemove.json()) as { code: string }).code]).toEqual([403, "sign_in_again"]);
+    expect(await passkeysOf(token)).toEqual([{ ...passkey, name: "Phone" }]);
+
+    await admin(`UPDATE auth.session SET "createdAt" = now() WHERE token = '${stored}'`);
+    await stepUp(token);
+    expect((await call("DELETE", `/me/passkeys/${String(passkey?.id)}`, { headers: bearer(token) })).status).toBe(204);
+    expect(await passkeysOf(token)).toEqual([]);
+    await signOutEverywhere(DID_A);
+  });
+
+  test("a member cannot see, rename or remove another member's passkey", async () => {
+    const alice = await signIn(DID_A);
+    const { body: started } = await startRegistration(alice);
+    const added = (await (await addPasskey(alice, started, await authenticatorAnswer(started.options))).json()) as {
+      id: string;
+    };
+    const bob = await signIn(DID_B);
+    expect(await passkeysOf(bob)).toEqual([]);
+    const rename = await call("PATCH", `/me/passkeys/${added.id}`, { headers: bearer(bob), body: { name: "Mine" } });
+    const remove = await call("DELETE", `/me/passkeys/${added.id}`, { headers: bearer(bob) });
+    const nonsense = await call("DELETE", "/me/passkeys/not-a-uuid", { headers: bearer(bob) });
+    expect([rename.status, remove.status, nonsense.status]).toEqual([404, 404, 404]);
+    expect((await passkeysOf(alice)).map((p) => p.id)).toEqual([added.id]);
+    // Without a session, nothing.
+    expect((await call("GET", "/me/passkeys")).status).toBe(401);
+    expect((await call("POST", "/me/passkey-registrations")).status).toBe(401);
+    await admin(`DELETE FROM auth.passkey`);
+    await signOutEverywhere(DID_A);
+    await signOutEverywhere(DID_B);
+  });
+});
+
+describe("passkey step-up", () => {
+  /** A member signed in with one passkey added; their session and that passkey's credential id. */
+  async function withPasskey(did: Did) {
+    const token = await signIn(did);
+    const { body: started } = await startRegistration(token);
+    expect((await addPasskey(token, started, await authenticatorAnswer(started.options))).status).toBe(201);
+    const { body } = await startAssertion(token);
+    return { token, credential: String(body.options.allowCredentials[0]?.id) };
+  }
+  const sessionsOf = async (did: Did) => admin(`SELECT count(*) FROM auth.session WHERE did = '${did}'`);
+  const tidy = async () => {
+    await admin(`DELETE FROM auth.passkey`);
+    await signOutEverywhere(DID_A);
+    await signOutEverywhere(DID_B);
+  };
+
+  test("a chat ticket needs a passkey, then an assertion from the last five minutes", async () => {
+    const token = await signIn(DID_A);
+    expect(await code(await ticket(token))).toEqual([403, "passkey_missing"]);
+    expect(await code(await call("POST", "/me/passkey-assertions/options", { headers: bearer(token) }))).toEqual([
+      403,
+      "passkey_missing",
+    ]);
+    const { body: started } = await startRegistration(token);
+    expect((await addPasskey(token, started, await authenticatorAnswer(started.options))).status).toBe(201);
+    expect(await code(await ticket(token))).toEqual([403, "passkey_required"]);
+    await stepUp(token);
+    expect((await ticket(token)).status).toBe(201);
+    // Five minutes on, it no longer counts.
+    await admin(`UPDATE auth.verification SET "expiresAt" = now() - interval '1 second'
+      WHERE identifier LIKE 'passkey-step-up:%'`);
+    expect(await code(await ticket(token))).toEqual([403, "passkey_required"]);
+    await tidy();
+  });
+
+  test("an assertion asks only for the caller's own passkeys, with user verification, and makes no session", async () => {
+    const { token, credential } = await withPasskey(DID_A);
+    const { body } = await startAssertion(token);
+    expect(body.options.userVerification).toBe("required");
+    expect(body.options.allowCredentials.map((c) => c.id)).toEqual([credential]);
+    const before = await sessionsOf(DID_A);
+    expect((await finishAssertion(token, body, await assertionAnswer(body.options, credential))).status).toBe(204);
+    expect(await sessionsOf(DID_A)).toBe(before);
+    expect(await whoami(token)).toBe(DID_A);
+    await tidy();
+  });
+
+  test("a challenge is used once, and not after it expires", async () => {
+    const { token, credential } = await withPasskey(DID_A);
+    const { body } = await startAssertion(token);
+    expect((await finishAssertion(token, body, await assertionAnswer(body.options, credential))).status).toBe(204);
+    const replay = await finishAssertion(token, body, await assertionAnswer(body.options, credential));
+    expect(await code(replay)).toEqual([400, "ceremony_expired"]);
+
+    const { body: late } = await startAssertion(token);
+    await admin(`UPDATE auth.verification SET "expiresAt" = now() - interval '1 second'
+      WHERE identifier NOT LIKE 'passkey-step-up:%'`);
+    const expired = await finishAssertion(token, late, await assertionAnswer(late.options, credential));
+    expect(await code(expired)).toEqual([400, "ceremony_expired"]);
+    await tidy();
+  });
+
+  test("an answer from another origin, or with another member's passkey, is refused and counts for nothing", async () => {
+    const alice = await withPasskey(DID_A);
+    const bob = await withPasskey(DID_B);
+    const { body: elsewhere } = await startAssertion(alice.token);
+    const wrongOrigin = await assertionAnswer(elsewhere.options, alice.credential, { origin: "https://evil.example" });
+    expect(await code(await finishAssertion(alice.token, elsewhere, wrongOrigin))).toEqual([400, "passkey_refused"]);
+    // Bob answers his own challenge with Alice's passkey, which verifies, but is not his.
+    const { body } = await startAssertion(bob.token);
+    const stolen = await assertionAnswer(body.options, alice.credential);
+    expect(await code(await finishAssertion(bob.token, body, stolen))).toEqual([400, "passkey_refused"]);
+    expect(await code(await ticket(bob.token))).toEqual([403, "passkey_required"]);
+    expect(await code(await ticket(alice.token))).toEqual([403, "passkey_required"]);
+    await tidy();
+  });
+
+  test("an assertion counts only for the session that made it", async () => {
+    const { token: first } = await withPasskey(DID_A);
+    const second = await signIn(DID_A);
+    await stepUp(first);
+    expect((await ticket(first)).status).toBe(201);
+    expect(await code(await ticket(second))).toEqual([403, "passkey_required"]);
+    await tidy();
+  });
+
+  test("removing a passkey, or adding another, needs a fresh assertion", async () => {
+    const { token } = await withPasskey(DID_A);
+    const [passkey] = await passkeysOf(token);
+    const remove = () => call("DELETE", `/me/passkeys/${String(passkey?.id)}`, { headers: bearer(token) });
+    expect(await code(await remove())).toEqual([403, "passkey_required"]);
+    const { status, body } = await startRegistration(token);
+    expect([status, body.code]).toEqual([403, "passkey_required"]);
+
+    await stepUp(token);
+    const { body: started } = await startRegistration(token);
+    // Lapsed between start and finish: the finish checks again.
+    await admin(`DELETE FROM auth.verification WHERE identifier LIKE 'passkey-step-up:%'`);
+    const late = await addPasskey(token, started, await authenticatorAnswer(started.options));
+    expect(await code(late)).toEqual([403, "passkey_required"]);
+    await stepUp(token);
+    const { body: again } = await startRegistration(token);
+    expect((await addPasskey(token, again, await authenticatorAnswer(again.options))).status).toBe(201);
+    expect((await remove()).status).toBe(204);
+    await tidy();
+  });
+
+  test("the first passkey needs a sign-in from the last ten minutes", async () => {
+    const token = await signIn(DID_A);
+    const { body: started } = await startRegistration(token);
+    const stored = String(token.split(".")[0]);
+    await admin(`UPDATE auth.session SET "createdAt" = now() - interval '11 minutes' WHERE token = '${stored}'`);
+    const finish = await addPasskey(token, started, await authenticatorAnswer(started.options));
+    expect(await code(finish)).toEqual([403, "sign_in_again"]);
+    const { status, body } = await startRegistration(token);
+    expect([status, body.code]).toEqual([403, "sign_in_again"]);
+    expect(await passkeysOf(token)).toEqual([]);
+    await tidy();
+  });
+});
+
+type Device = {
+  id: string;
+  current: boolean;
+  label: string;
+  createdAt: string;
+  lastActiveAt: string;
+  address: string | null;
+};
+const devicesOf = async (token: string) => {
+  const response = await call("GET", "/me/sessions", { headers: bearer(token) });
+  expect(response.status).toBe(200);
+  return ((await response.json()) as { data: Device[] }).data;
+};
+const FIREFOX = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0";
+const SAFARI =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 " +
+  "Mobile/15E148 Safari/604.1";
+
+describe("devices", () => {
+  test("a member sees their signed-in browsers, newest first, each named from its user agent, never a token", async () => {
+    const laptop = await signIn(DID_A, FIREFOX);
+    const phone = await signIn(DID_A, SAFARI);
+    const devices = await devicesOf(phone);
+    expect(devices.map(({ current, label }) => ({ current, label }))).toEqual([
+      { current: true, label: "Safari on iPhone" },
+      { current: false, label: "Firefox on Linux" },
+    ]);
+    expect(Object.keys(devices[0] ?? {}).toSorted()).toEqual([
+      "address",
+      "createdAt",
+      "current",
+      "id",
+      "label",
+      "lastActiveAt",
+    ]);
+    const stored = (await admin(`SELECT token FROM auth.session WHERE did = '${DID_A}'`)).split("\n");
+    for (const token of stored) expect(JSON.stringify(devices)).not.toContain(token);
+    // The other browser sees itself as the current one.
+    expect((await devicesOf(laptop)).find((d) => d.current)?.label).toBe("Firefox on Linux");
+    await signOutEverywhere(DID_A);
+  });
+
+  test("a session keeps only its browser and system name, never the whole user agent", async () => {
+    const plain = await signIn(DID_A);
+    await signIn(DID_A, "x".repeat(2000));
+    await signIn(DID_A, FIREFOX);
+    const kept = await admin(
+      `SELECT coalesce("userAgent", '') FROM auth.session WHERE did = '${DID_A}' ORDER BY "createdAt" DESC`,
+    );
+    expect(kept.split("\n")).toEqual(["Firefox on Linux", "Unknown browser", "Unknown browser"]);
+    expect((await devicesOf(plain)).map((d) => d.label)).toEqual([
+      "Firefox on Linux",
+      "Unknown browser",
+      "Unknown browser",
+    ]);
+    await signOutEverywhere(DID_A);
+  });
+
+  test("a session keeps the sign-in address web passes, and none when web passes none", async () => {
+    await signIn(DID_A, FIREFOX, "192.0.2.7");
+    await signIn(DID_A, FIREFOX, "2001:db8:1:2::");
+    await signIn(DID_A, FIREFOX);
+    const kept = await admin(
+      `SELECT coalesce("ipAddress", '') FROM auth.session WHERE did = '${DID_A}' ORDER BY "createdAt" DESC`,
+    );
+    expect(kept.split("\n")).toEqual(["", "2001:db8:1:2::", "192.0.2.7"]);
+    const latest = await signIn(DID_A, FIREFOX, "198.51.100.4");
+    expect((await devicesOf(latest)).map((d) => d.address)).toEqual([
+      "198.51.100.4",
+      null,
+      "2001:db8:1:2::",
+      "192.0.2.7",
+    ]);
+    await signOutEverywhere(DID_A);
+  });
+
+  test("a sign-in address that is not an IP address is refused", async () => {
+    for (const address of ["example.org", "192.0.2.7, 198.51.100.1", "", "x".repeat(60)]) {
+      const response = await call("POST", "/auth/sign-in/atproto/callback", {
+        body: { query: `code=c&state=s&sub=${DID_A}`, nonce: NONCE, address },
+      });
+      expect(response.status).toBe(422);
+    }
+  });
+
+  test("a member signs out another browser; the grant stays with this one", async () => {
+    const laptop = await signIn(DID_A, FIREFOX);
+    const phone = await signIn(DID_A, SAFARI);
+    const other = (await devicesOf(phone)).find((d) => !d.current);
+    ended.length = 0;
+    expect((await call("DELETE", `/me/sessions/${String(other?.id)}`, { headers: bearer(phone) })).status).toBe(204);
+    expect(await whoami(laptop)).toBe(401);
+    expect(await whoami(phone)).toBe(DID_A);
+    expect(ended).toEqual([]);
+    expect(await oauthSessionExists(backend, DID_A)).toBe(true);
+    expect((await devicesOf(phone)).length).toBe(1);
+    // Already gone, and this browser's own: neither ends here.
+    const again = await call("DELETE", `/me/sessions/${String(other?.id)}`, { headers: bearer(phone) });
+    const own = (await devicesOf(phone))[0];
+    const self = await call("DELETE", `/me/sessions/${String(own?.id)}`, { headers: bearer(phone) });
+    expect([again.status, self.status, ((await self.json()) as { code: string }).code]).toEqual([
+      404,
+      409,
+      "current_session",
+    ]);
+    expect(await whoami(phone)).toBe(DID_A);
+    await signOutEverywhere(DID_A);
+  });
+
+  test("ending other sessions keeps this one and ends every agent of the member", async () => {
+    const userOf = (did: Did) => admin(`SELECT "userId" FROM auth.account WHERE "accountId" = '${did}'`);
+    const sessionIdOf = (token: string) => admin(`SELECT id FROM auth.session WHERE token = '${token.split(".")[0]}'`);
+    const agentRows = (userId: string) =>
+      admin(`SELECT (SELECT count(*) FROM auth."oauthAccessToken" WHERE "userId" = '${userId}'),
+        (SELECT count(*) FROM auth."oauthRefreshToken" WHERE "userId" = '${userId}'),
+        (SELECT count(*) FROM auth."oauthConsent" WHERE "userId" = '${userId}')`);
+    const withAgent = async (userId: string, client: string) => {
+      await admin(`INSERT INTO auth."oauthClient" ("clientId", "redirectUris") VALUES ('${client}', ARRAY['https://agent.example/cb'])
+        ON CONFLICT DO NOTHING`);
+      await admin(`WITH refresh AS (
+          INSERT INTO auth."oauthRefreshToken" (token, "clientId", "userId", scopes)
+          VALUES ('${client}-${userId}-r', '${client}', '${userId}', ARRAY['profile:read']) RETURNING id)
+        INSERT INTO auth."oauthAccessToken" (token, "clientId", "userId", "refreshId", scopes)
+        SELECT '${client}-${userId}-a', '${client}', '${userId}', id, ARRAY['profile:read'] FROM refresh`);
+      await admin(`INSERT INTO auth."oauthConsent" ("clientId", "userId", scopes)
+        VALUES ('${client}', '${userId}', ARRAY['profile:read'])`);
+    };
+    const laptop = await signIn(DID_A, FIREFOX);
+    const tablet = await signIn(DID_A, FIREFOX);
+    const phone = await signIn(DID_A, SAFARI);
+    const bob = await signIn(DID_B);
+    const [alice, bobId] = [await userOf(DID_A), await userOf(DID_B)];
+    await withAgent(alice, "agent-one");
+    await withAgent(alice, "agent-two");
+    await withAgent(bobId, "agent-one");
+    await admin(`UPDATE auth."user" SET "securityEmail" = 'member@example.invalid', "securityEmailVerifiedAt" = now()
+      WHERE id = '${alice}'`);
+    const endOthers = async (token: string) => {
+      const response = await call("DELETE", "/me/sessions", { headers: bearer(token) });
+      return response.status === 204 ? [204] : [response.status, ((await response.json()) as { code: string }).code];
+    };
+    expect(await endOthers(phone)).toEqual([403, "passkey_required"]);
+    expect(await whoami(laptop)).toBe(DID_A);
+    expect(await agentRows(alice)).toBe("2|2|2");
+    await admin(`INSERT INTO auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
+      VALUES (gen_random_uuid(), 'passkey-step-up:${await sessionIdOf(phone)}', '${alice}',
+        now() + interval '5 minutes', now(), now())`);
+    const others = [await sessionIdOf(laptop), await sessionIdOf(tablet)];
+    doorEnded.length = 0;
+    expect(await endOthers(phone)).toEqual([204]);
+    expect([await whoami(laptop), await whoami(tablet), await whoami(phone), await whoami(bob)]).toEqual([
+      401,
+      401,
+      DID_A,
+      DID_B,
+    ]);
+    expect(await oauthSessionExists(backend, DID_A)).toBe(true);
+    expect(await agentRows(alice)).toBe("0|0|0");
+    expect(await agentRows(bobId)).toBe("1|1|1");
+    expect(doorEnded.sort()).toEqual((await Promise.all(others.map((id) => sessionRef(id)))).sort());
+    expect((await call("DELETE", "/me/sessions")).status).toBe(401);
+    await admin(
+      `UPDATE auth."user" SET "securityEmail" = NULL, "securityEmailVerifiedAt" = NULL WHERE id = '${alice}'`,
+    );
+    await signOutEverywhere(DID_A);
+    await signOutEverywhere(DID_B);
+  });
+
+  test("a member cannot see or end another member's browsers", async () => {
+    const alice = await signIn(DID_A);
+    const bob = await signIn(DID_B);
+    const [aliceSession] = await devicesOf(alice);
+    expect((await devicesOf(bob)).map((d) => d.id)).not.toContain(aliceSession?.id);
+    const response = await call("DELETE", `/me/sessions/${String(aliceSession?.id)}`, { headers: bearer(bob) });
+    expect(response.status).toBe(404);
+    expect(await whoami(alice)).toBe(DID_A);
+    expect((await call("GET", "/me/sessions")).status).toBe(401);
+    await signOutEverywhere(DID_A);
+    await signOutEverywhere(DID_B);
+  });
+
+  test("a member downloads what unset.sh keeps about them: their own rows, never a token or another member's", async () => {
+    const older = await signIn(DID_A, FIREFOX, "192.0.2.7");
+    const token = await signIn(DID_A, SAFARI, "2001:db8:1:2::");
+    await signIn(DID_B, FIREFOX, "198.51.100.9");
+    await admin(`
+      INSERT INTO app.discoverability (did, search_engines, ai_search, updated_at) VALUES ('${DID_A}', true, false, now())
+      ON CONFLICT (did) DO NOTHING;
+      INSERT INTO app.member_trust (did, state, lifts_at) VALUES ('${DID_A}', 'limited', now() + interval '7 days')
+      ON CONFLICT (did) DO NOTHING;
+      INSERT INTO app.member_trust (did, state, lifts_at) VALUES ('${DID_B}', 'held', now()) ON CONFLICT (did) DO NOTHING;
+      INSERT INTO auth."oauthClient" ("clientId", "redirectUris") VALUES ('https://agent.example/client.json', '{}')
+      ON CONFLICT DO NOTHING;
+      INSERT INTO auth."oauthConsent" ("clientId", "userId", scopes, "createdAt", "updatedAt")
+      SELECT 'https://agent.example/client.json', "userId", '{profile:read}', now(), now()
+        FROM auth.account WHERE "accountId" = '${DID_A}';
+    `);
+    const response = await call("GET", "/me/export", { headers: bearer(token) });
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    const held = JSON.parse(text) as {
+      account: { did: string; authenticatorApp: boolean; securityEmail: unknown };
+      signIns: { browser: string; thisBrowser: boolean; address: string | null }[];
+      searchAndAi: { searchEngines: boolean } | null;
+      newMemberLimits: { state: string } | null;
+      passkeys: unknown[];
+      plugins: unknown[];
+      agentConsents: unknown[];
+      spaces: { space: string; available: boolean; records?: { collection: string; rkey: string }[] }[];
+      chatServer: unknown;
+      sections: Record<string, { source: string; kept: string } | undefined>;
+    };
+    expect(held.account).toMatchObject({ did: DID_A, authenticatorApp: false, securityEmail: null });
+    expect(held.signIns.map(({ browser, thisBrowser, address }) => ({ browser, thisBrowser, address }))).toEqual([
+      { browser: "Safari on iPhone", thisBrowser: true, address: "2001:db8:1:2::" },
+      { browser: "Firefox on Linux", thisBrowser: false, address: "192.0.2.7" },
+    ]);
+    expect([held.searchAndAi?.searchEngines, held.newMemberLimits?.state]).toEqual([true, "limited"]);
+    expect([held.passkeys, held.plugins]).toEqual([[], []]);
+    expect(held.agentConsents).toMatchObject([
+      { clientId: "https://agent.example/client.json", scopes: ["profile:read"] },
+    ]);
+    expect(held.spaces.map((s) => [s.space, s.available, s.records?.length ?? null])).toEqual([
+      ["sh.unset.space.private", true, 1],
+      ["sh.unset.space.followers", true, 0],
+      ["sh.unset.space.friends", true, 0],
+      ["sh.unset.space.chosen", false, null],
+    ]);
+    expect(held.spaces[0]?.records?.[0]).toMatchObject({ collection: "sh.unset.bookmark", rkey: "3n3pfgfshrz2d" });
+    expect(held.chatServer).toEqual({
+      available: true,
+      devices: [{ name: "unset chat", lastSeenAt: null }],
+      joinedRooms: 2,
+    });
+    expect(held.sections.notifications).toEqual({ source: "unset", kept: "30 days" });
+    expect(held.sections.spaces?.source).toBe("your PDS");
+    expect(held.sections.chatServer?.source).toBe("chat server");
+    expect(text).not.toContain(DID_B);
+    expect(text).not.toContain("198.51.100.9");
+    const stored = (await admin(`SELECT token FROM auth.session`)).split("\n");
+    for (const kept of stored) expect(text).not.toContain(kept);
+    for (const t of [older, token]) expect(text).not.toContain(t);
+    await admin(`DELETE FROM app.discoverability WHERE did = '${DID_A}'; DELETE FROM app.member_trust;
+      DELETE FROM auth."oauthConsent";`);
+    await signOutEverywhere(DID_A);
+    await signOutEverywhere(DID_B);
+  });
+
+  test("an export needs a sign-in within the day, and none without a session", async () => {
+    const token = await signIn(DID_A);
+    await admin(
+      `UPDATE auth.session SET "createdAt" = now() - interval '25 hours' WHERE token = '${String(token.split(".")[0])}'`,
+    );
+    const late = await call("GET", "/me/export", { headers: bearer(token) });
+    expect([late.status, ((await late.json()) as { code: string }).code]).toEqual([403, "sign_in_again"]);
+    expect((await call("GET", "/me/export")).status).toBe(401);
+    await signOutEverywhere(DID_A);
+  });
+
+  test("a member with a way to confirm exports once per fresh confirmation of their own session", async () => {
+    const token = await signIn(DID_A);
+    const other = await signIn(DID_A);
+    const userId = await admin(`SELECT "userId" FROM auth.account WHERE "accountId" = '${DID_A}'`);
+    const idOf = async (t: string) => admin(`SELECT id FROM auth.session WHERE token = '${String(t.split(".")[0])}'`);
+    const sessionId = await idOf(token);
+    const otherSessionId = await idOf(other);
+    await admin(`UPDATE auth."user" SET "securityEmail" = 'member@example.invalid', "securityEmailVerifiedAt" = now()
+      WHERE id = '${userId}'`);
+    const confirm = (forSession: string, value: string, expires: string) =>
+      admin(`DELETE FROM auth.verification WHERE identifier LIKE 'passkey-step-up:%';
+        INSERT INTO auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
+        VALUES (gen_random_uuid(), 'passkey-step-up:${forSession}', '${value}', ${expires}, now(), now())`);
+    const download = async () => {
+      const response = await call("GET", "/me/export", { headers: bearer(token) });
+      return response.status === 200 ? 200 : [response.status, ((await response.json()) as { code: string }).code];
+    };
+    const refused = [403, "passkey_required"];
+    expect(await download()).toEqual(refused);
+    await confirm(sessionId, userId, "now() - interval '1 second'");
+    expect(await download()).toEqual(refused);
+    await confirm(otherSessionId, userId, "now() + interval '5 minutes'");
+    expect(await download()).toEqual(refused);
+    await confirm(sessionId, "00000000-0000-4000-8000-000000000000", "now() + interval '5 minutes'");
+    expect(await download()).toEqual(refused);
+    await confirm(sessionId, userId, "now() + interval '5 minutes'");
+    expect(await download()).toBe(200);
+    expect(await download()).toEqual(refused);
+    await admin(`DELETE FROM auth.verification WHERE identifier LIKE 'passkey-step-up:%'`);
+    await admin(
+      `UPDATE auth."user" SET "securityEmail" = NULL, "securityEmailVerifiedAt" = NULL WHERE id = '${userId}'`,
+    );
+    await signOutEverywhere(DID_A);
+  });
+
+  test("seeing or ending them needs a sign-in within the day (Better Auth's session list)", async () => {
+    const laptop = await signIn(DID_A);
+    const phone = await signIn(DID_A);
+    const other = (await devicesOf(phone)).find((d) => !d.current);
+    const stored = String(phone.split(".")[0]);
+    await admin(`UPDATE auth.session SET "createdAt" = now() - interval '25 hours' WHERE token = '${stored}'`);
+    const list = await call("GET", "/me/sessions", { headers: bearer(phone) });
+    const end = await call("DELETE", `/me/sessions/${String(other?.id)}`, { headers: bearer(phone) });
+    expect([list.status, ((await list.json()) as { code: string }).code]).toEqual([403, "sign_in_again"]);
+    expect([end.status, ((await end.json()) as { code: string }).code]).toEqual([403, "sign_in_again"]);
+    expect(await whoami(laptop)).toBe(DID_A);
+    await signOutEverywhere(DID_A);
+  });
+});
+
+describe("an ended unset.sh session ends its chat devices", () => {
+  const idOf = async (token: string) => admin(`SELECT id FROM auth.session WHERE token = '${token.split(".")[0]}'`);
+  const queued = () => admin(`SELECT count(*) FROM app.chat_session_end`);
+  // Sessions the earlier tests ended other ways are still queued; send them first.
+  beforeAll(() => sessionEnds.sweep());
+
+  test("sign-out tells the door its session reference at once, and the queue is left empty", async () => {
+    const token = await signIn(DID_A);
+    const id = await idOf(token);
+    doorEnded.length = 0;
+    expect((await call("POST", "/auth/sign-out", { headers: bearer(token) })).status).toBe(204);
+    expect(doorEnded).toEqual([await sessionRef(id)]);
+    expect(await queued()).toBe("0");
+  });
+
+  test("with the door down, sign-out still succeeds; the session waits in the queue for the sweep", async () => {
+    const laptop = await signIn(DID_A);
+    const phone = await signIn(DID_A);
+    const ids = [await idOf(laptop), await idOf(phone)];
+    doorEnded.length = 0;
+    doorDown = true;
+    const other = (await devicesOf(phone)).find((d) => !d.current);
+    expect((await call("DELETE", `/me/sessions/${String(other?.id)}`, { headers: bearer(phone) })).status).toBe(204);
+    expect((await call("POST", "/auth/sign-out", { headers: bearer(phone) })).status).toBe(204);
+    expect(await queued()).toBe("2");
+    expect(await sessionEnds.sweep()).toBe(0);
+    doorDown = false;
+    expect(await sessionEnds.sweep()).toBe(2);
+    expect(doorEnded.sort()).toEqual((await Promise.all(ids.map((id) => sessionRef(id)))).sort());
+    expect(await queued()).toBe("0");
+  });
+
+  test("any delete of a session row queues it, as backend_auth or by cascade, and backend cannot add one", async () => {
+    const token = await signIn(DID_B);
+    const id = await idOf(token);
+    doorDown = true;
+    await admin(`DELETE FROM app.oauth_session WHERE did = '${DID_B}'`);
+    expect(await admin(`SELECT session_id FROM app.chat_session_end`)).toBe(id);
+    doorDown = false;
+    expect(await sessionEnds.sweep()).toBe(1);
+    expect(
+      await backend`INSERT INTO app.chat_session_end (session_id) VALUES (${id})`.then(
+        () => "ran",
+        () => "refused",
+      ),
+    ).toBe("refused");
+  });
+});
+
+describe("a new member's chat account", () => {
+  const DID_NEW = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee" as Did;
+  const row = async () =>
+    (await admin(`SELECT localpart, state FROM app.chat_account WHERE did = '${DID_NEW}'`)).split("|");
+
+  test("a sign-up where chat is not configured draws no chat row", async () => {
+    const DID_NONE = "did:plc:ffffffffffffffffffffffff" as Did;
+    chatConfigured = false;
+    try {
+      await signIn(DID_NONE);
+    } finally {
+      chatConfigured = true;
+    }
+    expect(await admin(`SELECT count(*) FROM app.chat_account WHERE did = '${DID_NONE}'`)).toBe("0");
+    await signOutEverywhere(DID_NONE);
+  });
+
+  test("sign-up draws a pending row with the account; chat down fails nothing, and the sweep makes it ready", async () => {
+    // Nothing reaches the homeserver here: the API draws the row after Better Auth's insert of the account.
+    await signIn(DID_NEW);
+    const [localpart, state] = await row();
+    expect(localpart).toMatch(LOCALPART);
+    expect(state).toBe("pending");
+    let up = false;
+    const made: string[] = [];
+    const maker = createChatAccountMaker(createChatAccountStore(backend), {
+      create: async (asked) => (made.push(asked), up),
+    });
+    expect(await maker.sweep()).toBe(0);
+    expect(await row()).toEqual([String(localpart), "pending"]);
+    up = true;
+    // Members who signed up in earlier tests are pending too.
+    expect(await maker.sweep()).toBeGreaterThanOrEqual(1);
+    expect(await row()).toEqual([String(localpart), "ready"]);
+    expect(made.filter((asked) => asked === localpart)).toHaveLength(2);
+    // A second sign-in keeps the same row.
+    await signIn(DID_NEW);
+    expect(await row()).toEqual([String(localpart), "ready"]);
+    expect(await maker.sweep()).toBe(0);
+    await signOutEverywhere(DID_NEW);
+  });
+});
+
+describe("deleting the account", () => {
+  const userIdOf = (did: Did) => admin(`SELECT "userId" FROM auth.account WHERE "accountId" = '${did}'`);
+  const remove = async (token: string, search = "") => {
+    const response = await call("DELETE", `/me/account${search}`, { headers: bearer(token) });
+    return response.status === 204 ? [204] : [response.status, ((await response.json()) as { code: string }).code];
+  };
+  /** The member's rows backend keeps: notification, account mark, session marks and the chat account. */
+  const rowsOf = async (userId: string) =>
+    admin(`SELECT
+      (SELECT count(*) FROM app.notification WHERE user_id = '${userId}'),
+      (SELECT count(*) FROM app.notification_account_seen WHERE user_id = '${userId}'),
+      (SELECT count(*) FROM app.notification_session_seen s
+        WHERE s.session_id IN (SELECT id FROM auth.session WHERE "userId" = '${userId}')),
+      (SELECT count(*) FROM app.chat_account WHERE did = '${DID_C}')`);
+  const LOCAL = "c".repeat(24) as Localpart;
+
+  const sessionIdOf = (token: string) => admin(`SELECT id FROM auth.session WHERE token = '${token.split(".")[0]}'`);
+  const aged = (token: string, interval: string) =>
+    admin(
+      `UPDATE auth.session SET "createdAt" = now() - interval '${interval}' WHERE token = '${token.split(".")[0]}'`,
+    );
+  /** A proven address for codes, so the member has a way to confirm (confirmations.ts `hasMethod`). */
+  const withMethod = (userId: string) =>
+    admin(`UPDATE auth."user" SET "securityEmail" = 'member@example.invalid', "securityEmailVerifiedAt" = now()
+      WHERE id = '${userId}'`);
+  /** A confirmation kept under the session, as a passkey or code keeps it (better-auth.ts `stepUpKey`). */
+  const confirmedAs = async (token: string, userId: string) =>
+    admin(`INSERT INTO auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
+      VALUES (gen_random_uuid(), 'passkey-step-up:${await sessionIdOf(token)}', '${userId}',
+        now() + interval '5 minutes', now(), now())`);
+
+  test("with no way to confirm, a sign-in over ten minutes ago is refused and clears no records", async () => {
+    recordsCleared.length = 0;
+    const token = await signIn(DID_C);
+    await aged(token, "11 minutes");
+    expect(await remove(token, "?records=delete")).toEqual([403, "sign_in_again"]);
+    expect(recordsCleared).toEqual([]);
+    expect(await whoami(token)).toBe(DID_C);
+    expect(await oauthSessionExists(backend, DID_C)).toBe(true);
+    await signOutEverywhere(DID_C);
+  });
+
+  test("a member who cannot use their way to confirm deletes after the wait, with a fresh sign-in", async () => {
+    announced.length = 0;
+    const token = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await withMethod(userId);
+    const asked = await call("POST", "/me/account/deletion-request", { headers: bearer(token) });
+    expect(asked.status).toBe(201);
+    expect(announced).toEqual([userId]);
+    expect(await remove(token)).toEqual([403, "deletion_waiting"]);
+    await admin(`UPDATE auth.verification SET value = to_char((now() - interval '73 hours') AT TIME ZONE 'UTC',
+      'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') WHERE identifier = 'account-delete-request:${userId}'`);
+    await aged(token, "11 minutes");
+    expect(await remove(token)).toEqual([403, "sign_in_again"]);
+    const fresh = await signIn(DID_C);
+    expect(await remove(fresh)).toEqual([204]);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("0");
+    expect(await admin(`SELECT count(*) FROM auth.verification WHERE identifier LIKE 'account-delete-request:%'`)).toBe(
+      "0",
+    );
+    forgotten.length = 0;
+    ended.length = 0;
+  });
+
+  test("a confirmation kept for another member does not count", async () => {
+    recordsCleared.length = 0;
+    const token = await signIn(DID_C);
+    await aged(token, "11 minutes");
+    await withMethod(await userIdOf(DID_C));
+    const other = await signIn(DID_D);
+    await confirmedAs(token, await userIdOf(DID_D));
+    expect(await remove(token, "?records=delete")).toEqual([403, "passkey_required"]);
+    expect(recordsCleared).toEqual([]);
+    expect(await whoami(token)).toBe(DID_C);
+    await signOutEverywhere(DID_C);
+    await signOutEverywhere(DID_D);
+    expect(await whoami(other)).toBe(401);
+  });
+
+  test("a fresh confirmation deletes a session signed in days ago, records first (H2)", async () => {
+    recordsCleared.length = 0;
+    const token = await signIn(DID_C);
+    await aged(token, "3 days");
+    const userId = await userIdOf(DID_C);
+    await withMethod(userId);
+    expect(await remove(token, "?records=delete")).toEqual([403, "passkey_required"]);
+    expect(recordsCleared).toEqual([]);
+    await confirmedAs(token, userId);
+    expect(await remove(token, "?records=delete")).toEqual([204]);
+    expect(recordsCleared).toEqual([DID_C]);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("0");
+    expect(await admin(`SELECT count(*) FROM auth.verification WHERE identifier LIKE 'delete-account-%'`)).toBe("0");
+    expect(await whoami(token)).toBe(401);
+    forgotten.length = 0;
+    ended.length = 0;
+  });
+
+  test("a chat account the homeserver cannot deactivate stops it, and the next try finishes the job", async () => {
+    const laptop = await signIn(DID_C);
+    const phone = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    const sessionId = (await admin(`SELECT id FROM auth.session WHERE "userId" = '${userId}' LIMIT 1`)).trim();
+    await admin(`
+      INSERT INTO app.notification (user_id, reason) VALUES ('${userId}', 'sign_in');
+      INSERT INTO app.notification_account_seen (user_id, seen_at) VALUES ('${userId}', now());
+      INSERT INTO app.notification_session_seen (session_id, seen_at) VALUES ('${sessionId}', now());
+      UPDATE app.chat_account SET localpart = '${LOCAL}', state = 'ready' WHERE did = '${DID_C}';
+    `);
+    chatDown = true;
+    expect(await remove(phone)).toEqual([503, "failed"]);
+    chatDown = false;
+    expect(await whoami(laptop)).toBe(DID_C);
+    expect(await rowsOf(userId)).toBe("1|1|1|1");
+
+    ended.length = 0;
+    expect(await remove(phone)).toEqual([204]);
+    expect(deactivated).toEqual([LOCAL]);
+    expect(ended).toEqual([DID_C]);
+    expect(forgotten).toEqual([DID_C]);
+    expect(await rowsOf(userId)).toBe("0|0|0|0");
+    expect(await admin(`SELECT count(*) FROM app.notification_session_seen WHERE session_id = '${sessionId}'`)).toBe(
+      "0",
+    );
+    expect(await oauthSessionExists(backend, DID_C)).toBe(false);
+    expect(
+      await admin(`SELECT
+        (SELECT count(*) FROM auth."user" WHERE id = '${userId}'),
+        (SELECT count(*) FROM auth.account WHERE "userId" = '${userId}'),
+        (SELECT count(*) FROM auth.session WHERE "userId" = '${userId}')`),
+    ).toBe("0|0|0");
+    // Every browser is signed out, and the deleted account cannot be deleted again.
+    expect(await whoami(laptop)).toBe(401);
+    expect(await remove(laptop)).toEqual([401, "no_session"]);
+  });
+
+  test("when the authorizer cannot retract the facts the member is signed out; signing in again lets them finish", async () => {
+    forgotten.length = 0;
+    const token = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    engineDown = true;
+    expect(await remove(token)).toEqual([503, "failed"]);
+    engineDown = false;
+    // The grant ended with every session on it; the user stays until a try completes.
+    expect(await whoami(token)).toBe(401);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("1");
+    const again = await signIn(DID_C);
+    expect(await userIdOf(DID_C)).toBe(userId);
+    expect(await remove(again)).toEqual([204]);
+    expect(forgotten).toEqual([DID_C]);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("0");
+  });
+
+  const erasedRow = () => admin(`SELECT count(*) FROM app.erased_member WHERE did = '${DID_C}'`);
+  const pendingRow = (did: string) => admin(`SELECT count(*) FROM app.erasure_pending WHERE did = '${did}'`);
+
+  test("signing in again forgets a finished erasure, so people search lists the member again", async () => {
+    expect(await remove(await signIn(DID_C))).toEqual([204]);
+    expect(await erasedRow()).toBe("1");
+    const token = await signIn(DID_C);
+    expect(await erasedRow()).toBe("0");
+    await signOutEverywhere(DID_C);
+    expect(await whoami(token)).toBe(401);
+  });
+
+  test("an erasure stopped at the facts is finished by the hourly retry, which deletes the user", async () => {
+    forgotten.length = 0;
+    const token = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    engineDown = true;
+    expect(await remove(token)).toEqual([503, "failed"]);
+    engineDown = false;
+    expect(await erasedRow()).toBe("1");
+    const soon = createErasureRetry({ database: authDatabaseOf(), eraseUser, erased: erasedMembers, log });
+    expect(await soon()).toBe(0);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("1");
+    engineDown = true;
+    expect(await retryErasures()).toBe(0);
+    engineDown = false;
+    expect(await retryErasures()).toBe(0);
+    expect(await retryIn(2 * 60)()).toBe(1);
+    expect(forgotten).toEqual([DID_C]);
+    expect(
+      await admin(`SELECT
+        (SELECT count(*) FROM auth."user" WHERE id = '${userId}'),
+        (SELECT count(*) FROM auth.account WHERE "userId" = '${userId}'),
+        (SELECT count(*) FROM auth.session WHERE "userId" = '${userId}')`),
+    ).toBe("0|0|0");
+    expect(await erasedRow()).toBe("1");
+    expect(await pendingRow(DID_C)).toBe("0");
+    expect(await retryIn(3 * 60)()).toBe(0);
+  });
+
+  test("the retry never erases a member who signed up again after a finished erasure", async () => {
+    const token = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await admin(
+      `INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour')`,
+    );
+    expect(await retryErasures()).toBe(0);
+    expect(await whoami(token)).toBe(DID_C);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("1");
+    expect(await pendingRow(DID_C)).toBe("0");
+    await signOutEverywhere(DID_C);
+  });
+
+  test("finished erasures leave the queue, so one stopped later is still reached", async () => {
+    const token = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    engineDown = true;
+    expect(await remove(token)).toEqual([503, "failed"]);
+    engineDown = false;
+    const done = Array.from(
+      { length: 25 },
+      (_, i) => `did:plc:${"a".repeat(22)}${String.fromCharCode(97 + Math.floor(i / 5))}${(i % 5) + 2}`,
+    );
+    await admin(
+      `INSERT INTO app.erasure_pending (did, since, next_at) SELECT d, now() - interval '2 days', now() - interval '2 days' FROM unnest(ARRAY['${done.join("','")}']) AS d`,
+    );
+    expect(await retryErasures()).toBe(0);
+    expect(await retryErasures()).toBe(1);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("0");
+    expect(await admin("SELECT count(*) FROM app.erasure_pending")).toBe("0");
+    await erasedMembers.returned(DID_C, false);
+  });
+
+  test("a retry that cannot take one DID's lock logs it and goes on to the next", async () => {
+    const [busy, next] = ["did:plc:ffffffffffffffffffffffff", "did:plc:gggggggggggggggggggggggg"];
+    await admin(
+      `INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${busy}', now() - interval '2 days', now() - interval '2 days'), ('${next}', now() - interval '1 day', now() - interval '1 day')`,
+    );
+    const retry = createErasureRetry({
+      database: authDatabaseOf(),
+      eraseUser,
+      erased: {
+        ...erasedMembers,
+        retry: (did, at, work) =>
+          did === busy ? Promise.reject(new Error("lock wait")) : erasedMembers.retry(did, at, work),
+      },
+      log,
+    });
+    expect(await retry()).toBe(0);
+    expect([await pendingRow(busy), await pendingRow(next)]).toEqual(["1", "0"]);
+    expect(lines.filter((line) => line.includes('"reason":"queue"'))).toHaveLength(1);
+    await admin(
+      `DELETE FROM app.erasure_pending WHERE did = '${busy}'; DELETE FROM app.erased_member WHERE did = '${next}'`,
+    );
+  });
+
+  test("a retry whose lock went with its connection stops and keeps the user for the next try", async () => {
+    await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await admin(
+      `INSERT INTO app.erasure_pending (did, since, next_at, kind) VALUES ('${DID_C}', now(), now() - interval '1 hour', 'deletion')`,
+    );
+    const retry = createErasureRetry({
+      database: authDatabaseOf(),
+      eraseUser,
+      erased: {
+        ...erasedMembers,
+        retry: (did, at, work) =>
+          erasedMembers.retry(did, at, (erasure) => work({ ...erasure, held: AbortSignal.abort() })),
+      },
+      log,
+    });
+    expect(await retry()).toBe(0);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("1");
+    expect(await pendingRow(DID_C)).toBe("1");
+    await admin(`UPDATE app.erasure_pending SET next_at = now() - interval '1 hour' WHERE did = '${DID_C}'`);
+    expect(await retryErasures()).toBe(1);
+    await erasedMembers.returned(DID_C, false);
+  });
+
+  test("a sign-in waits for a retry already running on the account, and a retry after it finds nothing due", async () => {
+    await admin(
+      `INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour')`,
+    );
+    const order: string[] = [];
+    let signedIn: Promise<void> | undefined;
+    const outcome = await erasedMembers.retry(DID_C as Did, new Date(), async () => {
+      signedIn = erasedMembers.returned(DID_C as Did, false).then(() => void order.push("returned"));
+      await Bun.sleep(200);
+      order.push("retry");
+      return "failed";
+    });
+    await signedIn;
+    expect(outcome).toBe("failed");
+    expect(order).toEqual(["retry", "returned"]);
+    expect(await pendingRow(DID_C)).toBe("0");
+    await admin(
+      `INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour')`,
+    );
+    await erasedMembers.returned(DID_C as Did, false);
+    expect(await erasedMembers.retry(DID_C as Did, new Date(), async () => "done")).toBe("skipped");
+  });
+
+  test("a sign-up that never agreed to the terms and has not signed in for 30 days goes; an agreed one stays", async () => {
+    const AGREED = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee" as Did;
+    await signIn(DID_C);
+    await signIn(AGREED);
+    const [abandoned, agreed] = [await userIdOf(DID_C), await userIdOf(AGREED)];
+    await admin(`
+      UPDATE auth."user" SET "createdAt" = now() - interval '31 days', "legalAcceptedAt" = NULL
+        WHERE id IN ('${abandoned}', '${agreed}');
+      UPDATE auth."user" SET "legalAcceptedAt" = now() - interval '31 days', "legalTerms" = 't', "legalPrivacy" = 'p'
+        WHERE id = '${agreed}';
+      UPDATE auth.account SET "updatedAt" = now() - interval '31 days' WHERE "userId" IN ('${abandoned}', '${agreed}');`);
+    expect(await sweepSignUps()).toBe(1);
+    expect(await pendingRow(AGREED)).toBe("0");
+    expect(await retryErasures()).toBe(1);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${abandoned}'`)).toBe("0");
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${agreed}'`)).toBe("1");
+    expect(await sweepSignUps()).toBe(0);
+    await erasedMembers.returned(DID_C, false);
+    await signOutEverywhere(AGREED);
+  });
+
+  test("a sign-up queued by the sweep who signs in before the retry is not erased", async () => {
+    await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await admin(`
+      UPDATE auth."user" SET "createdAt" = now() - interval '31 days', "legalAcceptedAt" = NULL WHERE id = '${userId}';
+      UPDATE auth.account SET "updatedAt" = now() - interval '31 days' WHERE "userId" = '${userId}';`);
+    expect(await sweepSignUps()).toBe(1);
+    await admin(`UPDATE auth.account SET "updatedAt" = now() WHERE "userId" = '${userId}'`);
+    expect(await retryErasures()).toBe(0);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("1");
+    expect(await pendingRow(DID_C)).toBe("0");
+    expect(await erasedRow()).toBe("0");
+    await signOutEverywhere(DID_C);
+  });
+
+  test("a retry of an abandoned sign-up that stops part-way stays an abandoned one from its first start", async () => {
+    await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await admin(`
+      UPDATE auth."user" SET "createdAt" = now() - interval '31 days', "legalAcceptedAt" = NULL WHERE id = '${userId}';
+      UPDATE auth.account SET "updatedAt" = now() - interval '31 days' WHERE "userId" = '${userId}';
+      INSERT INTO app.erasure_pending (did, since, next_at, kind) VALUES ('${DID_C}', now() - interval '2 hours', now() - interval '1 hour', 'abandoned');`);
+    engineDown = true;
+    try {
+      expect(await retryErasures()).toBe(0);
+    } finally {
+      engineDown = false;
+    }
+    expect(
+      await admin(`SELECT kind, since < now() - interval '1 hour' FROM app.erasure_pending WHERE did = '${DID_C}'`),
+    ).toBe("abandoned|t");
+    await signIn(DID_C);
+    expect(await pendingRow(DID_C)).toBe("0");
+    await signOutEverywhere(DID_C);
+  });
+
+  test("agreeing to the terms waits for a retry holding the erasure lock, and then keeps the account", async () => {
+    const token = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await admin(`
+      UPDATE auth."user" SET "createdAt" = now() - interval '31 days', "legalAcceptedAt" = NULL WHERE id = '${userId}';
+      UPDATE auth.account SET "updatedAt" = now() - interval '31 days' WHERE "userId" = '${userId}';
+      INSERT INTO app.erasure_pending (did, since, next_at, kind) VALUES ('${DID_C}', now() - interval '2 hours', now() - interval '1 hour', 'abandoned');`);
+    let agreed: Promise<Response> | undefined;
+    await erasedMembers.serialize(DID_C as Did, async () => {
+      agreed = call("PUT", "/me/legal", {
+        headers: bearer(token),
+        body: { terms: "2026-12-01", privacy: "2026-12-01" },
+      });
+      await Bun.sleep(200);
+      expect(await admin(`SELECT "legalAcceptedAt" IS NULL FROM auth."user" WHERE id = '${userId}'`)).toBe("t");
+    });
+    expect((await agreed)?.status).toBe(204);
+    expect(await retryErasures()).toBe(0);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("1");
+    expect(await pendingRow(DID_C)).toBe("0");
+    await signOutEverywhere(DID_C);
+  });
+
+  test("a sign-in while the member's own deletion is running does not cancel it", async () => {
+    await signIn(DID_C);
+    await signOutEverywhere(DID_C);
+    await erasedMembers.begin(DID_C as Did);
+    await admin(`INSERT INTO app.erased_member (did) VALUES ('${DID_C}')`);
+    await erasedMembers.returned(DID_C as Did, false);
+    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["1", "1"]);
+    expect(await retryErasures()).toBe(1);
+    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "1"]);
+    await admin(`DELETE FROM app.erased_member WHERE did = '${DID_C}'`);
+  });
+
+  test("a sign-up made before the terms step, or with a sign-in in the last 30 days, stays", async () => {
+    await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await admin(`UPDATE auth."user" SET "createdAt" = now() - interval '40 days' WHERE id = '${userId}'`);
+    expect(await sweepSignUps()).toBe(0);
+    await admin(`
+      UPDATE auth."user" SET "createdAt" = now() - interval '61 days', "legalAcceptedAt" = NULL WHERE id = '${userId}';
+      UPDATE auth.account SET "updatedAt" = now() - interval '61 days' WHERE "userId" = '${userId}';`);
+    expect(await sweepSignUps()).toBe(0);
+    expect(await pendingRow(DID_C)).toBe("0");
+    await signOutEverywhere(DID_C);
+  });
+
+  test("a sign-up who signed in lately and signed out is not abandoned, though no session is left", async () => {
+    await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await admin(
+      `UPDATE auth."user" SET "createdAt" = now() - interval '31 days', "legalAcceptedAt" = NULL WHERE id = '${userId}'`,
+    );
+    await signOutEverywhere(DID_C);
+    expect(await admin(`SELECT count(*) FROM auth.session WHERE "userId" = '${userId}'`)).toBe("0");
+    expect(await sweepSignUps()).toBe(0);
+    await admin(`UPDATE auth.account SET "updatedAt" = now() - interval '31 days' WHERE "userId" = '${userId}'`);
+    expect(await sweepSignUps()).toBe(1);
+    await erasedMembers.returned(DID_C as Did, false);
+    expect(await pendingRow(DID_C)).toBe("0");
+  });
+
+  test("the sweep queuing a failing erasure again keeps its spacing between tries", async () => {
+    await admin(
+      `INSERT INTO app.erasure_pending (did, since, next_at, attempts, kind) VALUES ('${DID_C}', now() - interval '2 days', now() + interval '20 hours', 5, 'abandoned')`,
+    );
+    await erasedMembers.begin(DID_C as Did, "abandoned");
+    expect(
+      await admin(
+        `SELECT next_at > now() + interval '19 hours', since < now() - interval '1 day' FROM app.erasure_pending WHERE did = '${DID_C}'`,
+      ),
+    ).toBe("t|t");
+    await erasedMembers.begin(DID_C as Did);
+    expect(
+      await admin(
+        `SELECT next_at < now() + interval '16 minutes', since > now() - interval '1 minute', kind FROM app.erasure_pending WHERE did = '${DID_C}'`,
+      ),
+    ).toBe("t|t|deletion");
+    await admin(`DELETE FROM app.erasure_pending WHERE did = '${DID_C}'`);
+  });
+
+  test("a sign-in the authorization engine cannot record leaves the erasure queued and the member unlisted", async () => {
+    await admin(`
+      INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() + interval '1 hour');
+      INSERT INTO app.erased_member (did) VALUES ('${DID_C}');`);
+    engineDown = true;
+    try {
+      const response = await call("POST", "/auth/sign-in/atproto/callback", {
+        body: { query: `code=c&state=s&sub=${DID_C}`, nonce: NONCE },
+      });
+      expect(response.status).toBe(502);
+    } finally {
+      engineDown = false;
+    }
+    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["1", "1"]);
+    await signIn(DID_C);
+    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "0"]);
+    await signOutEverywhere(DID_C);
+  });
+
+  test("a retry waits for a sign-in already running on the account", async () => {
+    await admin(
+      `INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour')`,
+    );
+    const order: string[] = [];
+    let retried: Promise<unknown> | undefined;
+    await signInLockOf().exclusive(DID_C, async () => {
+      retried = erasedMembers.retry(DID_C as Did, new Date(), async () => {
+        order.push("retry");
+        return "returned";
+      });
+      await Bun.sleep(200);
+      order.push("sign-in");
+    });
+    expect(await retried).toBe("returned");
+    expect(order).toEqual(["sign-in", "retry"]);
+  });
+
+  test("its log names the step that failed and nothing about the member", async () => {
+    const from = lines.length;
+    const token = await signIn(DID_C);
+    await admin(`UPDATE app.chat_account SET localpart = '${LOCAL}', state = 'ready' WHERE did = '${DID_C}'`);
+    chatDown = true;
+    expect(await remove(token)).toEqual([503, "failed"]);
+    chatDown = false;
+    engineDown = true;
+    expect(await remove(token)).toEqual([503, "failed"]);
+    expect(await retryErasures()).toBe(0);
+    engineDown = false;
+    const logged = lines.slice(from);
+    const retried = logged.filter((line) => line.includes("account.erasure_retry_failed"));
+    expect(retried.map((line) => (JSON.parse(line) as { reason: string }).reason)).toEqual(["facts"]);
+    const incomplete = logged.filter((line) => line.includes("account.erase_incomplete"));
+    expect(incomplete.map((line) => (JSON.parse(line) as { reason: string }).reason)).toEqual(["chat", "facts"]);
+    for (const line of [...incomplete, ...retried]) {
+      expect(line).not.toContain(DID_C);
+      expect(line).not.toContain(LOCAL);
+    }
+  });
+});
+
+describe("sign-in and session", () => {
+  test("the_callback_returns_the_created_session_expiry", async () => {
+    const response = await call("POST", "/auth/sign-in/atproto/callback", {
+      body: { query: `code=c&state=s&sub=${DID_A}`, nonce: NONCE },
+    });
+    expect(response.status).toBe(200);
+    const issued = (await response.json()) as { sessionToken: string; expiresAt: string };
+    tokens.push(issued.sessionToken);
+    const current = await call("GET", "/me/session", { headers: bearer(issued.sessionToken) });
+    expect(current.status).toBe(200);
+    const session = (await current.json()) as { expiresAt: string };
+    expect(issued.expiresAt).toBe(session.expiresAt);
+    expect(Date.parse(issued.expiresAt)).toBeGreaterThan(Date.now());
+  });
+
+  test("a session ends seven days after its last renewal, and a use a day later renews it", async () => {
+    expect([SESSION_EXPIRES_IN_S, SESSION_UPDATE_AGE_S]).toEqual([604_800, 86_400]);
+    const token = await signIn(DID_B);
+    const stored = String(token.split(".")[0]);
+    const secondsLeft = async () =>
+      Number(
+        await admin(`SELECT extract(epoch FROM "expiresAt" - now())::int FROM auth.session WHERE token = '${stored}'`),
+      );
+    expect(Math.abs((await secondsLeft()) - SESSION_EXPIRES_IN_S)).toBeLessThan(60);
+    // The session check answers that end, so web's cookie can end with it.
+    const info = (await (await call("GET", "/me/session", { headers: bearer(token) })).json()) as { expiresAt: string };
+    expect(Math.abs((Date.parse(info.expiresAt) - Date.now()) / 1000 - SESSION_EXPIRES_IN_S)).toBeLessThan(60);
+    // Used within a day of its renewal: unchanged.
+    await admin(`UPDATE auth.session SET "expiresAt" = now() + interval '6 days 12 hours' WHERE token = '${stored}'`);
+    expect(await whoami(token)).toBe(DID_B);
+    expect(Math.abs((await secondsLeft()) - (SESSION_EXPIRES_IN_S - 43_200))).toBeLessThan(60);
+    // Used two days after its renewal: renewed for seven days from now.
+    await admin(`UPDATE auth.session SET "expiresAt" = now() + interval '5 days' WHERE token = '${stored}'`);
+    expect(await whoami(token)).toBe(DID_B);
+    expect(Math.abs((await secondsLeft()) - SESSION_EXPIRES_IN_S)).toBeLessThan(60);
+    // Past its end: refused.
+    await admin(`UPDATE auth.session SET "expiresAt" = now() - interval '1 second' WHERE token = '${stored}'`);
+    expect(await whoami(token)).toBe(401);
+  });
+
+  test("web gets a signed token; the raw token stored in the database is refused on its own", async () => {
+    const token = await signIn(DID_A);
+    const [stored, signature] = token.split(".");
+    expect(signature).toBeDefined();
+    expect(token).toBe(signed(String(stored)));
+    // What a copy of auth.session holds: the token without the signature.
+    expect(await admin(`SELECT count(*) FROM auth.session WHERE token = '${stored}'`)).toBe("1");
+    expect(await whoami(String(stored))).toBe(401);
+    expect((await call("POST", "/auth/sign-out", { headers: bearer(String(stored)) })).status).toBe(401);
+    // A signature made with another secret is refused too.
+    const forged = `${stored}.${createHmac("sha256", "x".repeat(48)).update(String(stored)).digest("base64")}`;
+    expect(await whoami(forged)).toBe(401);
+    expect(await whoami(token)).toBe(DID_A);
+    await signOutEverywhere(DID_A);
+  });
+
+  test("without a session, every session operation is refused", async () => {
+    expect((await call("GET", "/me/session")).status).toBe(401);
+    expect((await call("POST", "/auth/sign-out")).status).toBe(401);
+    expect(await whoami("not-a-token")).toBe(401);
+    expect(await whoami("forged.c2lnbmF0dXJl")).toBe(401);
+  });
+
+  test("start answers the authorization server's URL; an unverified handle is refused", async () => {
+    const ok = await call("POST", "/auth/sign-in/atproto", { body: { handle: HANDLE_A, nonce: NONCE } });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ url: "https://pds.example/oauth/authorize?request_uri=x" });
+    const refused = await call("POST", "/auth/sign-in/atproto", {
+      body: { handle: "mallory.example.com", nonce: NONCE },
+    });
+    expect(refused.status).toBe(400);
+    expect(refused.headers.get("content-type")).toBe("application/problem+json");
+    expect(await refused.json()).toEqual({
+      type: "about:blank",
+      title: "Bad Request",
+      status: 400,
+      code: "handle_unverified",
+    });
+    // A body that breaks the schema is a problem too, and does not echo the input.
+    const invalid = await call("POST", "/auth/sign-in/atproto", { body: { handle: "", nonce: NONCE } });
+    expect(invalid.status).toBe(422);
+    expect(invalid.headers.get("content-type")).toBe("application/problem+json");
+    expect(await invalid.json()).toEqual({
+      type: "about:blank",
+      title: "Unprocessable Content",
+      status: 422,
+      code: "invalid_request",
+    });
+    // A field the contract does not name is dropped before the handler runs.
+    const extra = await call("POST", "/auth/sign-in/atproto", {
+      body: { handle: "mallory.example.com", nonce: NONCE, did: DID_B },
+    });
+    expect(((await extra.json()) as { code: string }).code).toBe("handle_unverified");
+    // The longest did:web (a 253-character host) reaches the start too, for "Sign in again".
+    const host = `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(61)}`;
+    const longest = await call("POST", "/auth/sign-in/atproto", { body: { handle: `did:web:${host}`, nonce: NONCE } });
+    expect(longest.status).toBe(400);
+    expect(((await longest.json()) as { code: string }).code).toBe("handle_unverified");
+  });
+
+  test("a failed callback makes no session", async () => {
+    const response = await call("POST", "/auth/sign-in/atproto/callback", {
+      body: { query: "code=c&state=unknown", nonce: NONCE },
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ type: "about:blank", title: "Bad Request", status: 400, code: "expired" });
+    expect(await admin("SELECT count(*) FROM auth.session")).toBe("0");
+  });
+
+  test("a callback with another browser's nonce makes no session, and its grant ends with no session on it", async () => {
+    ended.length = 0;
+    const response = await call("POST", "/auth/sign-in/atproto/callback", {
+      body: { query: `code=c&state=s&sub=${DID_A}`, nonce: OTHER_NONCE },
+    });
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { code: string }).code).toBe("state_mismatch");
+    expect(await admin("SELECT count(*) FROM auth.session")).toBe("0");
+    expect(ended).toEqual([DID_A]);
+    expect(await oauthSessionExists(backend, DID_A)).toBe(false);
+  });
+
+  test("a sign-in records the member as their profile's and account's owner before it makes a session", async () => {
+    owners.length = 0;
+    accountOwners.length = 0;
+    await signIn(DID_B);
+    expect(owners).toEqual([DID_B]);
+    expect(accountOwners).toEqual([DID_B]);
+  });
+
+  test("a sign-in the authorization engine cannot record makes no session, and its grant ends", async () => {
+    const fresh = "did:plc:cccccccccccccccccccccccc" as Did;
+    const before = await admin("SELECT count(*) FROM auth.session");
+    ended.length = 0;
+    engineDown = true;
+    try {
+      const response = await call("POST", "/auth/sign-in/atproto/callback", {
+        body: { query: `code=c&state=s&sub=${fresh}`, nonce: NONCE },
+      });
+      expect(response.status).toBe(502);
+      expect(((await response.json()) as { code: string }).code).toBe("failed");
+      expect(await admin("SELECT count(*) FROM auth.session")).toBe(before);
+      expect(await oauthSessionExists(backend, fresh)).toBe(false);
+      expect(ended).toEqual([fresh]);
+    } finally {
+      engineDown = false;
+    }
+    await signIn(DID_B);
+  });
+
+  test("a token for one DID never reads another DID's session", async () => {
+    const a = await signIn(DID_A);
+    const b = await signIn(DID_B);
+    expect(await whoami(a)).toBe(DID_A);
+    expect(await whoami(b)).toBe(DID_B);
+    // The operations take no DID from the caller: a body or query naming another DID changes nothing.
+    const response = await call("GET", `/me/session?did=${DID_B}`, { headers: bearer(a) });
+    expect(((await response.json()) as { did: string }).did).toBe(DID_A);
+  });
+
+  test("a bearer call needs no Origin; a cookie needs web's", async () => {
+    const token = await signIn(DID_A);
+    expect(await whoami(token)).toBe(DID_A);
+    const withCookie = (origin?: string) =>
+      call("GET", "/me/session", {
+        headers: { ...bearer(token), cookie: "x=1", ...(origin === undefined ? {} : { origin }) },
+      });
+    expect((await withCookie()).status).toBe(403);
+    expect((await withCookie("https://evil.example")).status).toBe(403);
+    expect((await withCookie(WEB_ORIGIN)).status).toBe(200);
+  });
+
+  test("the account is matched on the DID alone, with a placeholder email and no handle", async () => {
+    await signIn(DID_A);
+    await signIn(DID_A);
+    expect(await admin(`SELECT count(*) FROM auth.account WHERE "accountId" = '${DID_A}'`)).toBe("1");
+    const [email, name] = (
+      await admin(
+        `SELECT u.email, u.name FROM auth."user" u JOIN auth.account a ON a."userId" = u.id WHERE a."accountId" = '${DID_A}'`,
+      )
+    ).split("|");
+    expect(email).toBe(placeholderEmail(DID_A));
+    expect(email).not.toContain("aaaa");
+    expect(name).toBe("");
+    expect(await admin(`SELECT count(*) FROM auth.session WHERE "ipAddress" <> ''`)).toBe("0");
+  });
+
+  test("the member is a UUID inside backend, and no answer carries it", async () => {
+    const token = await signIn(DID_A);
+    const id = await admin(
+      `SELECT u.id FROM auth."user" u JOIN auth.account a ON a."userId" = u.id WHERE a."accountId" = '${DID_A}'`,
+    );
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    const response = await call("GET", "/me/session", { headers: bearer(token) });
+    expect(await response.text()).not.toContain(id);
+  });
+
+  test("a session ends with its token set", async () => {
+    const token = await signIn(DID_B);
+    expect(await whoami(token)).toBe(DID_B);
+    // A failed refresh or a revoke elsewhere deletes the token set; every session on it goes with it.
+    await admin(`DELETE FROM app.oauth_session WHERE did = '${DID_B}'`);
+    expect(await whoami(token)).toBe(401);
+    expect(await admin(`SELECT count(*) FROM auth.session WHERE did = '${DID_B}'`)).toBe("0");
+  });
+
+  test("a sign-in on another browser leaves the account's other sessions", async () => {
+    const first = await signIn(DID_A);
+    const second = await signIn(DID_A);
+    expect(await whoami(first)).toBe(DID_A);
+    expect(await whoami(second)).toBe(DID_A);
+  });
+
+  test("a narrow grant with no other session is refused and that grant ends", async () => {
+    await signOutEverywhere(DID_B);
+    ended.length = 0;
+    const response = await call("POST", "/auth/sign-in/atproto/callback", {
+      body: { query: `code=c&state=s&sub=${DID_B}&scope=atproto`, nonce: NONCE },
+    });
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { code: string }).code).toBe("scope_missing");
+    expect(await admin(`SELECT count(*) FROM auth.session WHERE did = '${DID_B}'`)).toBe("0");
+    expect(ended).toEqual([DID_B]);
+    expect(await oauthSessionExists(backend, DID_B)).toBe(false);
+  });
+
+  test("a narrow grant on a second sign-in returns scope_missing and leaves the first session", async () => {
+    await signOutEverywhere(DID_A);
+    const first = await signIn(DID_A);
+    ended.length = 0;
+    const response = await call("POST", "/auth/sign-in/atproto/callback", {
+      body: { query: `code=c&state=s&sub=${DID_A}&scope=atproto`, nonce: NONCE },
+    });
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { code: string }).code).toBe("scope_missing");
+    expect(await whoami(first)).toBe(DID_A);
+    expect(await admin(`SELECT count(*) FROM auth.session WHERE did = '${DID_A}'`)).toBe("1");
+    expect(ended).toEqual([]);
+    expect(await oauthSessionExists(backend, DID_A)).toBe(true);
+  });
+
+  test("a refused callback for a signed-in account leaves its sessions and grant", async () => {
+    const token = await signIn(DID_A);
+    ended.length = 0;
+    const response = await call("POST", "/auth/sign-in/atproto/callback", {
+      body: { query: `code=c&state=s&sub=${DID_A}`, nonce: OTHER_NONCE },
+    });
+    expect(((await response.json()) as { code: string }).code).toBe("state_mismatch");
+    expect(await whoami(token)).toBe(DID_A);
+    expect(ended).toEqual([]);
+  });
+
+  test("two sign-ins at once both keep their sessions", async () => {
+    const [x, y] = await Promise.all([signIn(DID_B), signIn(DID_B)]);
+    expect(await whoami(x)).toBe(DID_B);
+    expect(await whoami(y)).toBe(DID_B);
+  });
+
+  test("sign-out ends that browser's session only; the last one ends the grant", async () => {
+    const token = await signIn(DID_A);
+    const other = await signIn(DID_A);
+    const live = await admin(`SELECT count(*) FROM auth.session WHERE did = '${DID_A}'`);
+    ended.length = 0;
+    const response = await call("POST", "/auth/sign-out", { headers: bearer(token) });
+    expect(response.status).toBe(204);
+    expect(await whoami(token)).toBe(401);
+    expect((await call("POST", "/auth/sign-out", { headers: bearer(token) })).status).toBe(401);
+    // The account's other browsers keep their sessions and the grant they ride on.
+    expect(await whoami(other)).toBe(DID_A);
+    expect(ended).toEqual([]);
+    expect(await oauthSessionExists(backend, DID_A)).toBe(true);
+    expect(await admin(`SELECT count(*) FROM auth.session WHERE did = '${DID_A}'`)).toBe(String(Number(live) - 1));
+    // Signing out every remaining session: the last one ends the grant.
+    const tokensLeft = (await admin(`SELECT token FROM auth.session WHERE did = '${DID_A}'`)).split("\n");
+    for (const left of tokensLeft) {
+      expect((await call("POST", "/auth/sign-out", { headers: bearer(signed(left)) })).status).toBe(204);
+    }
+    expect(ended).toEqual([DID_A]);
+    expect(await oauthSessionExists(backend, DID_A)).toBe(false);
+  });
+
+  test("a last sign-out whose grant cannot end keeps the session, so the retry ends the grant", async () => {
+    await signOutEverywhere(DID_B);
+    const token = await signIn(DID_B);
+    ended.length = 0;
+    grantDown = true;
+    try {
+      expect((await call("POST", "/auth/sign-out", { headers: bearer(token) })).status).toBe(503);
+    } finally {
+      grantDown = false;
+    }
+    // The session that would carry the retry is still there, and so is the grant.
+    expect(await whoami(token)).toBe(DID_B);
+    expect(await oauthSessionExists(backend, DID_B)).toBe(true);
+    expect((await call("POST", "/auth/sign-out", { headers: bearer(token) })).status).toBe(204);
+    expect(ended).toEqual([DID_B]);
+    expect(await oauthSessionExists(backend, DID_B)).toBe(false);
+    expect(await whoami(token)).toBe(401);
+  });
+
+  test("the last two browsers signing out at once end the grant", async () => {
+    await signOutEverywhere(DID_B);
+    const [x, y] = await Promise.all([signIn(DID_B), signIn(DID_B)]);
+    ended.length = 0;
+    const statuses = await Promise.all(
+      [x, y].map(async (t) => (await call("POST", "/auth/sign-out", { headers: bearer(t) })).status),
+    );
+    expect(statuses).toEqual([204, 204]);
+    expect(ended).toEqual([DID_B]);
+    expect(await oauthSessionExists(backend, DID_B)).toBe(false);
+  });
+
+  test("an expired session is not a live browser: the last live one's sign-out ends the grant", async () => {
+    await signOutEverywhere(DID_B);
+    const stale = String((await signIn(DID_B)).split(".")[0]);
+    const live = await signIn(DID_B);
+    // A session that ran out and was never presented again keeps its row (Better Auth deletes it only on use).
+    await admin(`UPDATE auth.session SET "expiresAt" = now() - interval '1 second' WHERE token = '${stale}'`);
+    ended.length = 0;
+    expect((await call("POST", "/auth/sign-out", { headers: bearer(live) })).status).toBe(204);
+    expect(ended).toEqual([DID_B]);
+    expect(await oauthSessionExists(backend, DID_B)).toBe(false);
+    await admin(`DELETE FROM auth.session WHERE token = '${stale}'`);
+  });
+
+  test("logs hold no DID, handle, email or token", async () => {
+    await call("POST", "/auth/sign-out", { headers: bearer(await signIn(DID_A)) });
+    await call("POST", "/auth/sign-in/atproto/callback", {
+      body: { query: `code=c&state=s&sub=${DID_B}`, nonce: OTHER_NONCE },
+    });
+    const text = lines.join("\n");
+    expect(lines.length).toBeGreaterThan(0);
+    for (const secret of [
+      DID_A,
+      DID_B,
+      DID_C,
+      DID_D,
+      "aaaaaaaaaaaaaaaaaaaaaaaa",
+      HANDLE_A,
+      "mallory",
+      "@did.invalid",
+      ...tokens,
+    ]) {
+      expect(text).not.toContain(secret);
+    }
+  });
+});
+
+describe("confirmed email", () => {
+  const userRow = () =>
+    admin(
+      `SELECT u."emailVerified", u."emailCheckedAt" IS NOT NULL, u.email FROM auth."user" u ` +
+        `JOIN auth.account a ON a."userId" = u.id WHERE a."accountId" = '${DID_D}'`,
+    );
+  const emailOf = async (token: string) => {
+    const response = await call("GET", "/me/session", { headers: bearer(token) });
+    expect(response.status).toBe(200);
+    return ((await response.json()) as { email: string }).email;
+  };
+  const check = (token: string) => call("POST", "/me/email/check", { headers: bearer(token) });
+
+  test("sign-in asks the PDS and keeps only the answer, never the address", async () => {
+    pdsEmail = "confirmed";
+    emailAsks = 0;
+    const token = await signIn(DID_D);
+    expect(emailAsks).toBe(1);
+    expect(await userRow()).toBe(`t|t|${placeholderEmail(DID_D)}`);
+    // Fresh: the session read answers from the cache.
+    expect(await emailOf(token)).toBe("confirmed");
+    expect(emailAsks).toBe(1);
+  });
+
+  test("a stale answer is served while the session read asks again, and the new one replaces it", async () => {
+    pdsEmail = "confirmed";
+    const token = await signIn(DID_D);
+    pdsEmail = "unconfirmed";
+    await admin(`UPDATE auth."user" SET "emailCheckedAt" = now() - interval '16 minutes' WHERE "emailVerified"`);
+    emailAsks = 0;
+    expect(await emailOf(token)).toBe("confirmed");
+    // The ask runs in the background: wait for its answer to land.
+    for (let i = 0; i < 50 && (await userRow()).startsWith("t|"); i++) await Bun.sleep(20);
+    expect(emailAsks).toBe(1);
+    expect(await userRow()).toBe(`f|t|${placeholderEmail(DID_D)}`);
+    expect(await emailOf(token)).toBe("unconfirmed");
+    expect(emailAsks).toBe(1);
+  });
+
+  test("the member's check asks now; a PDS that does not answer is 503 and keeps the cache", async () => {
+    pdsEmail = "unconfirmed";
+    const token = await signIn(DID_D);
+    pdsEmail = "unavailable";
+    const down = await check(token);
+    expect(down.status).toBe(503);
+    expect(((await down.json()) as { code: string }).code).toBe("pds_unreachable");
+    expect(await emailOf(token)).toBe("unconfirmed");
+    pdsEmail = "confirmed";
+    const up = await check(token);
+    expect(up.status).toBe(200);
+    expect(await up.json()).toEqual({ email: "confirmed" });
+    expect(await emailOf(token)).toBe("confirmed");
+  });
+
+  test("a grant without account:email empties the cache to unknown", async () => {
+    pdsEmail = "unknown_scope";
+    const token = await signIn(DID_D);
+    expect(await userRow()).toBe(`f|f|${placeholderEmail(DID_D)}`);
+    expect(await emailOf(token)).toBe("unknown");
+    const response = await check(token);
+    expect(await response.json()).toEqual({ email: "unknown" });
+  });
+
+  test("a grant the PDS shows revoked ends the session", async () => {
+    pdsEmail = "confirmed";
+    const token = await signIn(DID_D);
+    pdsEmail = "ended";
+    expect((await check(token)).status).toBe(401);
+    expect((await call("GET", "/me/session", { headers: bearer(token) })).status).toBe(401);
+    pdsEmail = "unknown_scope";
+  });
+
+  test("no session is 401", async () => {
+    expect((await call("POST", "/me/email/check")).status).toBe(401);
+  });
+});

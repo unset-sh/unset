@@ -1,7 +1,7 @@
 // The graph routes' request and response schemas.
 import { t } from "elysia";
-import { Problem } from "../../server/problem.ts";
-import { closed } from "../../server/schema.ts";
+import { Problem } from "../../server/http/problem.ts";
+import { closed } from "../../server/http/schema.ts";
 
 const Did = t.String({
   minLength: 8,

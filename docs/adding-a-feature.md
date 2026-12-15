@@ -14,10 +14,10 @@ Where the folders sit and why is in [README.md](README.md#the-apps-and-their-bou
    outside system (PDS, Postgres) is a port the domain names and an adapter in `apps/api/src/adapters/` implements.
 4. **Route.** `apps/api/src/modules/<area>/`: `contracts.ts` (the port the routes call), `index.ts` (the routes) and a
    `routes.test.ts`. Every route declares exactly one of `public: true`, `caller: true` or
-   `authz: { resource, action }` (`apps/api/src/server/authz.ts`); `apps/api/src/server/internal-api.test.ts` fails a route that declares
+   `authz: { resource, action }` (`apps/api/src/server/http/authz.ts`); `apps/api/src/server/http/internal-api.test.ts` fails a route that declares
    none. A new relation or permission also changes the OpenFGA model and `packages/authz/tests.fga.yaml`.
 5. **Wire it.** The area's file in `apps/api/src/wiring/` builds the domain and passes it to the module. Add the fake to
-   `apps/api/src/server/test-deps.ts` so the contract tests still build.
+   `apps/api/src/server/http/test-deps.ts` so the contract tests still build.
 6. **The Eden type follows.** `apps/api/internal/app.d.ts`, which web imports, is generated from the routes by
    `bun run app-types` in `apps/api`. The API and web type checks and web's tests run it first; nothing is committed.
 7. **Error codes.** A new failure the page may show needs an entry in `apps/web/src/lib/errors/catalog.ts` and its

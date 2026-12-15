@@ -5,8 +5,8 @@ import type { Decision } from "../../domains/authz/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import type { Manifest } from "@unset-sh/plugin-contract";
 import { createPlugins, type InstallationState } from "../../domains/plugins/index.ts";
-import { internalApi } from "../../server/internal-api.ts";
-import { testDeps } from "../../server/test-deps.ts";
+import { internalApi } from "../../server/http/internal-api.ts";
+import { testDeps } from "../../server/http/test-deps.ts";
 
 /** Core's bookmark operations for a test that calls none of them. */
 const noBookmarks = {

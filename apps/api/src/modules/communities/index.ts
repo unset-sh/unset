@@ -7,10 +7,10 @@ import { OPEN_SCREEN, type TextScreen, type Where } from "../../domains/text-saf
 import { presentCards } from "../../domains/page/public-page.ts";
 import { IMAGE_COLLECTION } from "../../domains/page/page-commit.ts";
 import { parseImageRecord } from "../../domains/image/image.ts";
-import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/document-schema.ts";
+import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/http/document-schema.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { authz, type AuthzDeps } from "../../server/authz.ts";
-import { ALWAYS, Problem, problem } from "../../server/problem.ts";
+import { authz, type AuthzDeps } from "../../server/http/authz.ts";
+import { ALWAYS, Problem, problem } from "../../server/http/problem.ts";
 import { activityEntries, activityPage } from "../../domains/communities/activity.ts";
 import { checkFounding } from "../../domains/communities/founding.ts";
 import { checkAnswers, joinFormRecord, joinMessage } from "../../domains/communities/join-form.ts";

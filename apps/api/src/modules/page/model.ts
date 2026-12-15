@@ -1,9 +1,9 @@
 // The page routes' request and response schemas.
 import { t } from "elysia";
 import { VISIBILITIES } from "../../domains/page/visibility.ts";
-import { Problem } from "../../server/problem.ts";
-import { closed } from "../../server/schema.ts";
-import { CardLevel, Cid, Rkey } from "../../server/document-schema.ts";
+import { Problem } from "../../server/http/problem.ts";
+import { closed } from "../../server/http/schema.ts";
+import { CardLevel, Cid, Rkey } from "../../server/http/document-schema.ts";
 
 /** The levels sh.unset.actor.page `visibility` knows (lexicons/sh/unset/actor/page.json), earlier ones included. */
 const Level = t.UnionEnum(VISIBILITIES);

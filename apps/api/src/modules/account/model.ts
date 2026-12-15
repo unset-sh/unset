@@ -1,7 +1,7 @@
 // The account routes' answers: the data export's body and each route's refusals.
 import { t } from "elysia";
-import { Problem } from "../../server/problem.ts";
-import { closed } from "../../server/schema.ts";
+import { Problem } from "../../server/http/problem.ts";
+import { closed } from "../../server/http/schema.ts";
 
 /**
  * No session (401); the origin gate, a denial, a session older than a day, or no passkey confirmed in the last five

@@ -1,8 +1,8 @@
 // The passkey routes' request and response schemas.
 import { t } from "elysia";
 import { DOOR_STATE } from "../../domains/chat/ticket.ts";
-import { Problem } from "../../server/problem.ts";
-import { closed } from "../../server/schema.ts";
+import { Problem } from "../../server/http/problem.ts";
+import { closed } from "../../server/http/schema.ts";
 
 /** A passkey or security key as the member's settings list it: never its public key or credential id. */
 export const PasskeyBody = closed({

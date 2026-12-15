@@ -81,7 +81,7 @@ Lexicon and XRPC (`/xrpc/<nsid>`) rather than these REST conventions.
 
 A refusal answers an RFC 9457 problem document (`content-type: application/problem+json`,
 <https://www.rfc-editor.org/rfc/rfc9457>), the same shape on every route, from one shared schema and one error
-mapper in `src/server/`:
+mapper in `src/server/http/`:
 
 ```json
 { "type": "about:blank", "title": "Unauthorized", "status": 401, "code": "no_session" }
