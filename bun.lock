@@ -159,19 +159,6 @@
         "typescript": "catalog:ts7",
       },
     },
-    "apps/plugin-hello": {
-      "name": "@unset-sh/plugin-hello",
-      "version": "2.2.0",
-      "dependencies": {
-        "@unset-sh/plugin-sdk": "workspace:*",
-      },
-      "devDependencies": {
-        "@types/bun": "catalog:",
-        "@unset-sh/plugin-contract": "workspace:*",
-        "@unset-sh/plugin-runner": "workspace:*",
-        "typescript": "catalog:ts7",
-      },
-    },
     "apps/plugin-runner": {
       "name": "@unset-sh/plugin-runner",
       "version": "0.0.0",
@@ -367,6 +354,19 @@
       "devDependencies": {
         "@types/bun": "catalog:",
         "typescript": "catalog:",
+      },
+    },
+    "packages/plugins/hello": {
+      "name": "@unset-sh/plugin-hello",
+      "version": "2.2.0",
+      "dependencies": {
+        "@unset-sh/plugin-sdk": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "@unset-sh/plugin-contract": "workspace:*",
+        "@unset-sh/plugin-runner": "workspace:*",
+        "typescript": "catalog:ts7",
       },
     },
     "packages/rendering": {
@@ -1446,7 +1446,7 @@
 
     "@unset-sh/plugin-contract": ["@unset-sh/plugin-contract@workspace:packages/plugin-contract"],
 
-    "@unset-sh/plugin-hello": ["@unset-sh/plugin-hello@workspace:apps/plugin-hello"],
+    "@unset-sh/plugin-hello": ["@unset-sh/plugin-hello@workspace:packages/plugins/hello"],
 
     "@unset-sh/plugin-runner": ["@unset-sh/plugin-runner@workspace:apps/plugin-runner"],
 

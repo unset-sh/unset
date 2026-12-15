@@ -14,13 +14,17 @@ const apps = readdirSync(join(ROOT, "apps"))
   .filter((app) => existsSync(join(ROOT, "apps", app, "Dockerfile")))
   .sort();
 
+const pluginImages = readdirSync(join(ROOT, "packages", "plugins"))
+  .filter((plugin) => existsSync(join(ROOT, "packages", "plugins", plugin, "Dockerfile")))
+  .sort();
+
 const serviceImages = readdirSync(join(ROOT, "deploy", "services"))
   .filter((service) => existsSync(join(ROOT, "deploy", "services", service, "Dockerfile")))
   .sort();
 
 /** Images that run once and exit, so a health probe has nothing to watch. */
 const healthcheckExemptions: Record<string, string> = {
-  "plugin-hello": 'a one-shot publisher: staging runs it with restart: "no" to store the plugin package, then it exits',
+  hello: 'a one-shot publisher: staging runs it with restart: "no" to store the plugin package, then it exits',
 };
 
 /** Images whose hygiene fixes land on the `chat` branch: staging's current chat stays as it is until that branch merges. */
@@ -75,7 +79,7 @@ function imageProblems(
   return problems;
 }
 
-const manifests = ["apps", "packages"].flatMap((folder) =>
+const manifests = ["apps", "packages", "packages/plugins"].flatMap((folder) =>
   readdirSync(join(ROOT, folder))
     .map((name) => `${folder}/${name}/package.json`)
     .filter((manifest) => existsSync(join(ROOT, manifest))),
@@ -218,6 +222,7 @@ test("finds the service images", () => {
 
 test.each([
   ...apps.filter((app) => !(app in onChatBranch)).map((app) => [app, `apps/${app}/Dockerfile`]),
+  ...pluginImages.map((plugin) => [plugin, `packages/plugins/${plugin}/Dockerfile`]),
   ...serviceImages.map((service) => [service, `deploy/services/${service}/Dockerfile`]),
 ])("%s's image keeps the hygiene rules (%s)", (name, path) => {
   expect(imageProblems(name, readFileSync(join(ROOT, path), "utf8"))).toEqual([]);
@@ -225,7 +230,7 @@ test.each([
 
 test("exempts only images that exist", () => {
   for (const name of [...Object.keys(healthcheckExemptions), ...Object.keys(onChatBranch)]) {
-    expect([...apps, ...serviceImages]).toContain(name);
+    expect([...apps, ...pluginImages, ...serviceImages]).toContain(name);
   }
 });
 
@@ -260,6 +265,6 @@ describe("imageProblems", () => {
     ]);
     expect(imageProblems("fixture", `${unprobed}\nHEALTHCHECK NONE`, none)).toHaveLength(1);
     expect(imageProblems("fixture", unprobed, new Set(["fixture"]))).toEqual([]);
-    expect(imageProblems("plugin-hello", unprobed, none)).toEqual([]);
+    expect(imageProblems("hello", unprobed, none)).toEqual([]);
   });
 });

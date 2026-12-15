@@ -160,7 +160,7 @@ services:
       # Our own PDS, reached through Traefik inside the VM (`pds-api` below) rather than out to the Pangolin gate and back.
       INTERNAL_HOSTS: staging.unset.ac
       # The packages offered, each by its index's SHA-256, which its publisher below prints
-      # (`bun deploy/services/plugin-store/publish.ts apps/plugin-hello --print` gives the same from a checkout).
+      # (`bun deploy/services/plugin-store/publish.ts packages/plugins/hello --print` gives the same from a checkout).
       PLUGIN_PACKAGES: &plugin-packages 4a22fcc67caa7f351966ed7090bae0abe3c85951ddc6253cc92df5101a09d960
       # The known-abuse screen (domains/image/safety.ts): staging's list holds only its test picture's hash. Evidence is
       # sealed to a placeholder key no one holds the private half of, so staging packages can never be opened.
@@ -299,7 +299,7 @@ services:
     pids_limit: 64
     logging: *logging
 
-  # The Hello plugin's package (apps/plugin-hello, image-staging-plugin-hello.yml at 6f97a86), published from its image
+  # The Hello plugin's package (packages/plugins/hello, image-staging-plugin-hello.yml at 6f97a86), published from its image
   # into the package store by deploy/services/plugin-store/publish.ts, run with the image's Bun: the publisher key is
   # only as safe as a first-party image, which is why marketplace packages will arrive another way. The API still
   # checks every file against PLUGIN_PACKAGES. A new version is a new digest here and a new id there, with no Core

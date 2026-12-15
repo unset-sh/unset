@@ -4,4 +4,4 @@ FROM oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c23
 LABEL org.opencontainers.image.source="https://github.com/unset-sh/unset"
 LABEL org.opencontainers.image.licenses="MIT"
 USER 65534:65534
-COPY apps/plugin-hello/manifest.json apps/plugin-hello/backend.js apps/plugin-hello/ui.html /plugin/
+COPY packages/plugins/hello/manifest.json packages/plugins/hello/backend.js packages/plugins/hello/ui.html /plugin/

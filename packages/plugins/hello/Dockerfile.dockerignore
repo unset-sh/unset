@@ -1,0 +1,4 @@
+*
+!packages/plugins/hello/manifest.json
+!packages/plugins/hello/backend.js
+!packages/plugins/hello/ui.html

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkPlugin } from "./check-plugin.ts";
 
-const hello = join(import.meta.dir, "../../apps/plugin-hello");
+const hello = join(import.meta.dir, "../plugins/hello");
 let scratch = "";
 beforeAll(async () => {
   scratch = await mkdtemp(join(tmpdir(), "check-plugin-"));

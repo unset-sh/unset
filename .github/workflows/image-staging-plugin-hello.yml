@@ -20,5 +20,5 @@ jobs:
     with:
       image-name: plugin-hello
       context: .
-      dockerfile: apps/plugin-hello/Dockerfile
+      dockerfile: packages/plugins/hello/Dockerfile
       platform: linux/amd64

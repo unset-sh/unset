@@ -12,7 +12,7 @@ Source and deployment definitions establish what exists, not which revision a ru
 
 ## The apps and their boundaries
 
-Eight of the nine app folders are Bun workspaces. `chat-server-policy`, with no `package.json`, is a Python module built into the Synapse image; `plugin-hello` is a sample plugin built into its own image; `chat` builds static browser assets served by `chat-door`, rather than running its own server.
+Eight of the nine app folders are Bun workspaces. `chat-server-policy`, with no `package.json`, is a Python module built into the Synapse image; `chat` builds static browser assets served by `chat-door`, rather than running its own server.
 
 | App                                              | Responsibility and entry point                                                                                                                                                                                                                                                    |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

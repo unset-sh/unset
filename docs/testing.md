@@ -155,13 +155,13 @@ changed files and prints the affected rows (`scripts/affected-workspaces.ts`); t
 - `chat-door`: services `postgres`; builds first none
 - `chat-envelope`: services none; builds first none
 - `db`: services none; builds first none
+- `hello`: services none; builds first `@unset-sh/lexicons`
 - `image-worker`: services none; builds first none
 - `indexer`: services `postgres`; builds first `@unset-sh/lexicons`
 - `lexicons`: services none; builds first none
 - `personas`: services none; builds first none
 - `picture-metadata`: services none; builds first none
 - `plugin-contract`: services none; builds first `@unset-sh/lexicons`
-- `plugin-hello`: services none; builds first `@unset-sh/lexicons`
 - `plugin-runner`: services none; builds first `@unset-sh/lexicons`
 - `plugin-sdk`: services none; builds first `@unset-sh/lexicons`
 - `rendering`: services none; builds first `@unset-sh/brand`

@@ -134,13 +134,13 @@ describe("this repository", () => {
       ["chat-door", ["@unset-sh/chat-envelope", "@unset-sh/seal", "@unset-sh/server-kit"]],
       ["chat-envelope", []],
       ["db", []],
+      ["hello", ["@unset-sh/plugin-contract", "@unset-sh/plugin-runner", "@unset-sh/plugin-sdk"]],
       ["image-worker", ["@unset-sh/picture-metadata", "@unset-sh/server-kit"]],
       ["indexer", ["@unset-sh/lexicons", "@unset-sh/server-kit"]],
       ["lexicons", []],
       ["personas", ["@unset-sh/server-kit"]],
       ["picture-metadata", []],
       ["plugin-contract", ["@unset-sh/lexicons"]],
-      ["plugin-hello", ["@unset-sh/plugin-contract", "@unset-sh/plugin-runner", "@unset-sh/plugin-sdk"]],
       ["plugin-runner", ["@unset-sh/plugin-contract", "@unset-sh/plugin-sdk", "@unset-sh/server-kit"]],
       ["plugin-sdk", ["@unset-sh/plugin-contract"]],
       ["rendering", ["@unset-sh/brand"]],
@@ -207,10 +207,10 @@ describe("this repository", () => {
     expect(sorted(affectedIds(["packages/lexicons/src/index.ts"], workspaces))).toEqual([
       "api",
       "authz",
+      "hello",
       "indexer",
       "lexicons",
       "plugin-contract",
-      "plugin-hello",
       "plugin-runner",
       "plugin-sdk",
       "web",
@@ -218,10 +218,10 @@ describe("this repository", () => {
     expect(sorted(affectedIds(["packages/lexicons/lexicons/sh/unset/card.json"], workspaces))).toEqual([
       "api",
       "authz",
+      "hello",
       "indexer",
       "lexicons",
       "plugin-contract",
-      "plugin-hello",
       "plugin-runner",
       "plugin-sdk",
       "web",
@@ -242,10 +242,10 @@ describe("this repository", () => {
     ).toEqual([
       "api",
       "authz",
+      "hello",
       "indexer",
       "lexicons",
       "plugin-contract",
-      "plugin-hello",
       "plugin-runner",
       "plugin-sdk",
       "rendering",
@@ -258,11 +258,11 @@ describe("this repository", () => {
     expect(sorted(affectedIds([migration], workspaces))).toEqual(["api", "chat", "chat-door", "db", "indexer", "web"]);
     expect(sorted(affectedIds(["apps/plugin-runner/src/main.ts"], workspaces))).toEqual([
       "api",
-      "plugin-hello",
+      "hello",
       "plugin-runner",
       "web",
     ]);
-    expect(sorted(affectedIds(["apps/plugin-hello/backend.js"], workspaces))).toEqual(["plugin-hello"]);
+    expect(sorted(affectedIds(["packages/plugins/hello/backend.js"], workspaces))).toEqual(["hello"]);
     expect(sorted(affectedIds(["apps/chat-door/src/door.ts"], workspaces))).toEqual(["chat", "chat-door"]);
     expect(sorted(affectedIds(["apps/chat-server-policy/Dockerfile"], workspaces))).toEqual(["chat"]);
     expect(sorted(affectedIds(["deploy/services/synapse/homeserver.yaml"], workspaces))).toEqual(["chat"]);

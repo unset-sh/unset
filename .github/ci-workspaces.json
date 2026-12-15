@@ -78,6 +78,12 @@
       "timeoutMinutes": 10,
       "noCoverage": "No tests yet; its schema is tested through the API's Postgres tests."
     },
+    "hello": {
+      "command": "bun run --filter @unset-sh/plugin-hello check",
+      "timeoutMinutes": 10,
+      "coverageFloor": 100,
+      "build": ["@unset-sh/lexicons"]
+    },
     "image-worker": {
       "command": "bun run --filter @unset-sh/image-worker check",
       "timeoutMinutes": 10,
@@ -109,12 +115,6 @@
       "command": "bun run --filter @unset-sh/plugin-contract check && bun run --filter @unset-sh/plugin-contract pack:check",
       "timeoutMinutes": 10,
       "coverageFloor": 80,
-      "build": ["@unset-sh/lexicons"]
-    },
-    "plugin-hello": {
-      "command": "bun run --filter @unset-sh/plugin-hello check",
-      "timeoutMinutes": 10,
-      "coverageFloor": 100,
       "build": ["@unset-sh/lexicons"]
     },
     "plugin-runner": {

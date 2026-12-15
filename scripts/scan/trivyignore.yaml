@@ -4,7 +4,7 @@ misconfigurations:
   - id: DS-0026
     paths:
       - .agents/tools/postgres/Dockerfile
-      - apps/plugin-hello/Dockerfile
+      - packages/plugins/hello/Dockerfile
       - deploy/services/plc/Dockerfile
     statement: "No HEALTHCHECK. Control: compose and Coolify run these health checks instead. P17 decides per image. Owner: Alex."
     expired_at: 2027-03-14

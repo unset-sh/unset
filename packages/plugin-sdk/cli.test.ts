@@ -3,7 +3,7 @@ import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const hello = join(import.meta.dir, "../../apps/plugin-hello");
+const hello = join(import.meta.dir, "../plugins/hello");
 let scratch = "";
 beforeAll(async () => {
   scratch = await mkdtemp(join(tmpdir(), "unset-plugin-"));
