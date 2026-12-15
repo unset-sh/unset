@@ -22,7 +22,7 @@ export const load: PageServerLoad = ({ url, locals }) => {
   return { subject, back: backOf(url.searchParams.get("from")), signedIn: locals.member !== undefined };
 };
 
-export const actions: Actions = {
+export const actions = {
   default: async ({ request, cookies, locals }) => {
     const form = await request.formData();
     const subject = form.get("subject");
@@ -60,4 +60,4 @@ export const actions: Actions = {
     }
     return { reported: true, childSafety: reason === "child_safety" };
   },
-};
+} satisfies Actions;

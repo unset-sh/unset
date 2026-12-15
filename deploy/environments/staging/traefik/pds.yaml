@@ -34,13 +34,15 @@ http:
   middlewares:
     pds-headers:
       headers:
-        stsSeconds: 63072000
+        stsSeconds: 86400
+        stsIncludeSubdomains: true
         contentTypeNosniff: true
         customResponseHeaders:
           X-Powered-By: ""
     ozone-headers:
       headers:
-        stsSeconds: 63072000
+        stsSeconds: 86400
+        stsIncludeSubdomains: true
         contentTypeNosniff: true
         frameDeny: true
         customResponseHeaders:

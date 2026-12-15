@@ -36,30 +36,30 @@ export function secretOf(uri: string): string {
   return secret.toUpperCase().replace(/(.{4})(?=.)/g, "$1 ");
 }
 
-export const authStart: Action = async ({ locals, cookies }) => {
+export const authStart = async ({ locals, cookies }: Parameters<Action>[0]) => {
   const started = await services().accounts.startAuthenticator(tokenOf(locals), locals.deadline);
   if (!started.ok) return refused(started, cookies);
   return { authenticator: { uri: started.uri, secret: secretOf(started.uri), backupCodes: started.backupCodes } };
 };
 
-export const authFinish: Action = async ({ request, locals, cookies }) => {
+export const authFinish = async ({ request, locals, cookies }: Parameters<Action>[0]) => {
   const code = codeOf(await request.formData());
   if (!SIX_DIGITS.test(code)) return badCode();
   const done = await services().accounts.finishAuthenticator(tokenOf(locals), code, locals.deadline);
   return done.ok ? { authAdded: true } : refused(done, cookies);
 };
 
-export const authRemove: Action = async ({ locals, cookies }) => {
+export const authRemove = async ({ locals, cookies }: Parameters<Action>[0]) => {
   const done = await services().accounts.removeAuthenticator(tokenOf(locals), locals.deadline);
   return done.ok ? { authRemoved: true } : refused(done, cookies);
 };
 
-export const backupNew: Action = async ({ locals, cookies }) => {
+export const backupNew = async ({ locals, cookies }: Parameters<Action>[0]) => {
   const done = await services().accounts.newBackupCodes(tokenOf(locals), locals.deadline);
   return done.ok ? { backupCodes: done.backupCodes } : refused(done, cookies);
 };
 
-export const emailStart: Action = async ({ request, locals, cookies }) => {
+export const emailStart = async ({ request, locals, cookies }: Parameters<Action>[0]) => {
   const email = (single(await request.formData(), "email") ?? "").trim();
   // The API's own shape (confirmation/model.ts), so an address it would refuse says so rather than "that code didn't work".
   if (email.length > 254 || !EMAIL.test(email)) {
@@ -73,14 +73,14 @@ export const emailStart: Action = async ({ request, locals, cookies }) => {
   return sent.ok ? { emailSent: email } : refused(sent, cookies);
 };
 
-export const emailVerify: Action = async ({ request, locals, cookies }) => {
+export const emailVerify = async ({ request, locals, cookies }: Parameters<Action>[0]) => {
   const code = codeOf(await request.formData());
   if (!SIX_DIGITS.test(code)) return badCode();
   const done = await services().accounts.verifySecurityEmail(tokenOf(locals), code, locals.deadline);
   return done.ok ? { emailAdded: true } : refused(done, cookies);
 };
 
-export const emailRemove: Action = async ({ locals, cookies }) => {
+export const emailRemove = async ({ locals, cookies }: Parameters<Action>[0]) => {
   const done = await services().accounts.removeSecurityEmail(tokenOf(locals), locals.deadline);
   return done.ok ? { emailRemoved: true } : refused(done, cookies);
 };

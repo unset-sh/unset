@@ -357,8 +357,8 @@
     "credentialOutput": false
   },
   "homelab": {
-    "deepwiki": "../../deploy/services/deepwiki/validation.json",
-    "langfuse": "../../deploy/services/langfuse/validation.json"
+    "deepwiki": "deepwiki/service/validation.json",
+    "langfuse": "langfuse/service/validation.json"
   },
   "drizzle": {
     "version": "1.0.0-rc.6",

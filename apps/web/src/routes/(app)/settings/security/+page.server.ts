@@ -2,7 +2,7 @@
 // does every check; this page carries WebAuthn's JSON. A second passkey, a rename or a removal first asks for a
 // confirmation (`passkey_required`, a passkey alone for a rename); the first passkey needs a recent sign-in
 // (`sign_in_again`). This browser signs out at /logout so the AT Protocol grant ends with the account's last session.
-import { type Cookies, fail } from "@sveltejs/kit";
+import { type Cookies, type RequestEvent, fail } from "@sveltejs/kit";
 import { messageOf } from "#lib/errors/index.ts";
 import {
   authFinish,
@@ -71,7 +71,7 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
   };
 };
 
-export const actions: Actions = {
+export const actions = {
   // The passkey step adding a second passkey and removing any need first (lib/server/passkey-check.ts).
   passkeyOptions,
   passkeyCheck,
@@ -87,7 +87,7 @@ export const actions: Actions = {
   emailRemove,
 
   /** Starts adding a passkey: the options go to the page's script, the ceremony into this browser's cookie only. */
-  start: async ({ locals, cookies }) => {
+  start: async ({ locals, cookies }: Pick<RequestEvent, "locals" | "cookies">) => {
     const member = memberOf(locals);
     const started = await services().accounts.startPasskey(member.token, locals.deadline);
     if (!started.ok) return refused(started, cookies);
@@ -96,7 +96,7 @@ export const actions: Actions = {
   },
 
   /** Finishes it with the authenticator's answer, bound to the start by the cookie, which is then spent. */
-  add: async ({ request, locals, cookies }) => {
+  add: async ({ request, locals, cookies }: Pick<RequestEvent, "request" | "locals" | "cookies">) => {
     const member = memberOf(locals);
     const form = await request.formData();
     const ceremony = cookieValue(request.headers.get("cookie"), "passkey");
@@ -207,4 +207,4 @@ export const actions: Actions = {
     }
     return { disconnected: clientId };
   },
-};
+} satisfies Actions;
