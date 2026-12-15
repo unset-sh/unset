@@ -4,7 +4,7 @@
 // It runs as spaces.check.ts does, in the API image on network `pds` once up.sh is done, and fails, not skips, without
 // the stack. OZONE_URL and OZONE_DID default to the chatbrowser stack's Ozone.
 import { expect, test } from "bun:test";
-import { lexicons } from "@atproto/api";
+import { jsonToLex, lexicons } from "@atproto/api";
 import { createOzoneCheck } from "../ozone/index.ts";
 import { createAccountReports } from "./pds/report.ts";
 import { newAccount, pdsCall, PDS, PLC } from "./pds-check-accounts.ts";
@@ -40,7 +40,7 @@ async function xrpc(nsid: string, init: { bearer?: string; query?: Record<string
 
 async function answer(nsid: string, init: Parameters<typeof xrpc>[1]): Promise<Record<string, unknown>> {
   const body = (await (await xrpc(nsid, init)).json()) as Record<string, unknown>;
-  lexicons.assertValidXrpcOutput(nsid, body);
+  lexicons.assertValidXrpcOutput(nsid, jsonToLex(body));
   return body;
 }
 
@@ -84,7 +84,7 @@ test("the PDS resolves a handle and the PLC directory answers a DID document the
   expect(await answer("com.atproto.identity.resolveHandle", { query: { handle } })).toEqual({ did });
   await answer("com.atproto.server.describeServer", {});
 
-  const response = await fetch(new URL(did, PLC));
+  const response = await fetch(new URL(`/${did}`, PLC));
   expect(response.status).toBe(200);
   const doc = parseDidDoc(await response.json(), did);
   expect(doc?.pds?.hostname).toBe(new URL(PDS).hostname);
