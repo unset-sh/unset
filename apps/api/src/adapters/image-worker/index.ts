@@ -32,7 +32,7 @@ export function createImageConverter(options: {
 }): ImageConverter {
   const base = options.fetcher ?? fetch;
   const url = new URL("/convert", options.origin).href;
-  return async (bytes, longestSide) => {
+  return async (bytes) => {
     let response: Response;
     let body: Uint8Array;
     const deadline = AbortSignal.timeout(options.timeoutMs);
@@ -43,7 +43,6 @@ export function createImageConverter(options: {
         headers: {
           "content-type": "application/octet-stream",
           ...requestIdHeaders(),
-          ...(longestSide === undefined ? {} : { "longest-side": String(longestSide) }),
         },
         redirect: "error",
         signal: deadline,

@@ -9,7 +9,6 @@ import {
   createWebSearch,
   SEARCH_MEDIA_TYPES,
 } from "../adapters/searxng/index.ts";
-import { ONCE_LINK_S, pictureLink } from "../domains/picture-proxy/link.ts";
 import { personOf } from "../domains/profile/people.ts";
 import {
   MAX_MEDIA_BYTES,
@@ -60,19 +59,6 @@ export function wireSearch({ config, guard, publicGuard, appview }: Stores) {
             accept: SEARCH_MEDIA_TYPES,
           }),
         });
-  // Search pictures go through the picture proxy (domains/picture-proxy) when it is set up, on links that last a day.
-  const proxyKey = config.PICTURE_PROXY_KEY;
-  const pictureLinkKey = proxyKey === undefined ? undefined : new Uint8Array(Buffer.from(proxyKey.reveal()));
-  const searchPictureLink =
-    pictureLinkKey === undefined
-      ? undefined
-      : (source: string, size: "thumb" | "full") =>
-          pictureLink(pictureLinkKey, {
-            source,
-            size,
-            kept: false,
-            expires: Math.floor(Date.now() / 1000) + ONCE_LINK_S,
-          });
   const searchPeople: PeopleSearchPort = async (words, excluded, page, order) => {
     const rows = await appview.people(words, MAX_PEOPLE + 1, excluded, (page - 1) * MAX_PEOPLE, order);
     return {
@@ -92,7 +78,6 @@ export function wireSearch({ config, guard, publicGuard, appview }: Stores) {
         pageBytes: 4 * 1024 * 1024,
         pictureBytes: 10 * 1024 * 1024,
       }),
-      ...(searchPictureLink === undefined ? {} : { pictureLink: searchPictureLink }),
     },
   };
 }

@@ -70,8 +70,8 @@
     "apps/plugin-runner": {
       // Parsed with swc by .dependency-cruiser.cjs, as in apps/api.
       "ignoreDependencies": ["@swc/core"],
-      // Built into the test plugins' images (src/sandbox.test.ts, and apps/api's runner.integration.test.ts for driver) and run there, not imported; the workerd
-      // modules are read as text by src/workerd.ts and run inside workerd.
+      // Built into the test plugins' images (src/sandbox.test.ts, and apps/api's runner.integration.test.ts for driver)
+      // and run there, not imported; the workerd modules are read as text by src/workerd.ts and run inside workerd.
       "entry": ["src/**/*.test.ts", "src/fixtures/*/backend.js", "src/workerd/*.js"],
     },
     "apps/personas": {

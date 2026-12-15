@@ -739,7 +739,7 @@
         "deploy/environments/staging/traefik/web.yaml",
         "deploy/services/traefik/compose.yaml",
         "deploy/services/traefik/traefik.yaml",
-        "apps/api/src/server/tls.test.ts",
+        "apps/api/src/server/http/tls.test.ts",
         "apps/web/src/lib/server/backend/tls.test.ts"
       ]
     },
