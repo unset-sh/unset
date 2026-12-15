@@ -3311,6 +3311,31 @@ describe("deleting the caller's account", () => {
     }
   });
 
+  test("a deletion that erases nothing answers 503 and tells nobody", async () => {
+    for (const records of ["failed", "session_ended"] as const) {
+      const told: string[] = [];
+      const app = internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: { may: async () => "allow" },
+          passkeys: { gate: async () => "passkey_required", takeStepUp: async () => "passkey_required" },
+          clearRecords: async () => records,
+          deletionRequests: {
+            ...testDeps().deletionRequests,
+            deleteWith: async (_headers, work) => ({ ok: true, email: "me@example.com", result: await work() }),
+            tellDeleted: async (email) => void told.push(email),
+          },
+        }),
+      );
+      const response = await remove(app, {}, "?records=delete");
+      expect(response.status).toBe(records === "failed" ? 503 : 401);
+      expect(((await problemOf(response)) as { code: string }).code).toBe(
+        records === "failed" ? "records_failed" : "no_session",
+      );
+      expect(told).toEqual([]);
+    }
+  });
+
   test("a deletion request is asked for, read and cancelled as the caller", async () => {
     const times = {
       requestedAt: new Date("2026-12-14T23:00:00Z"),

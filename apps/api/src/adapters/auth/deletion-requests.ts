@@ -130,9 +130,11 @@ export function createDeletionRequests(
     },
 
     async deleteWith(headers, work) {
-      const found = await sessionOf(headers);
-      if (found === null) return { ok: false, reason: "no_session" };
-      return alone(found.user.id, async () => {
+      const first = await sessionOf(headers);
+      if (first === null) return { ok: false, reason: "no_session" };
+      return alone(first.user.id, async () => {
+        const found = await sessionOf(headers);
+        if (found === null) return { ok: false, reason: "no_session" } as const;
         const row = await pending(found.user.id);
         if (row === null) return { ok: false, reason: "none" } as const;
         if (now().getTime() < requestOf(row).deletableFrom.getTime()) return { ok: false, reason: "waiting" } as const;

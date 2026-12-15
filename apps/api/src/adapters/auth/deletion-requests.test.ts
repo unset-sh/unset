@@ -55,7 +55,9 @@ function world(options: { passkeys?: number; email?: string; confirmed?: boolean
   let announceFails = options.announceFails ?? false;
   const sent: Mail[] = [];
   let held = Promise.resolve();
+  let lockDown = false;
   const alone = <T>(_userId: string, work: () => Promise<T>): Promise<T> => {
+    if (lockDown) return Promise.reject(new Error("lock.timeout"));
     const run = held.then(work);
     held = run.then(
       () => undefined,
@@ -85,6 +87,7 @@ function world(options: { passkeys?: number; email?: string; confirmed?: boolean
     use: (other: Session) => void (session = other),
     as: (userId: string) => void (user.id = userId),
     announceWorks: () => void (announceFails = false),
+    lockFails: () => void (lockDown = true),
   };
 }
 
@@ -226,6 +229,14 @@ describe("deleting with a request", () => {
     expect(await erasing).toEqual({ ok: true, email: null, result: "erased" });
     await cancelling;
     expect(cancelled).toBe("not_found");
+  });
+
+  test("a cancel that cannot get the lock fails and leaves the request", async () => {
+    const { requests, kept, lockFails } = world();
+    await requests.request(h);
+    lockFails();
+    await expect(requests.cancel(h)).rejects.toThrow("lock.timeout");
+    expect(kept.has(deletionRequestKey("u1"))).toBe(true);
   });
 
   test("a cancelled request deletes nothing", async () => {
