@@ -67,6 +67,8 @@ export function createGraph(ports: GraphPorts) {
       if (kind === "follow") return follows.answer(me, other, approved);
       const answered = await friendships.answer(me, other, approved, inbox.sync);
       // The request is no longer waiting, so its pointer goes too; a new request from them is announced again.
+      // The port logs its own failure.
+      // ast-grep-ignore: no-silent-catch
       if (answered.ok) await ports.untell?.(me, "friend_request", other).catch(() => undefined);
       return answered;
     },

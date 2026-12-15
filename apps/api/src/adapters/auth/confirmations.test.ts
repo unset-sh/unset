@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { APIError } from "better-auth/api";
 import type { Mail } from "../mail/index.ts";
 import { type Auth, confirmedBy, FIRST_PASSKEY_SIGN_IN_S, STEP_UP_S, stepUpKey } from "./better-auth.ts";
-import { changeGate, confirmationState, createConfirmations, labelled } from "./confirmations.ts";
+import { changeGate, confirmationState, createConfirmations, labelled, takeConfirmation } from "./confirmations.ts";
 
 const TOTP = "123456";
 
@@ -297,5 +297,35 @@ describe("an action only a passkey may confirm (passkeyOnly)", () => {
     const { auth } = world({ app: "proven", email: "me@example.com" });
     expect((await confirmationState(auth, h, true)).state).toBe("passkey_missing");
     expect((await confirmationState(auth, h)).state).toBe("passkey_required");
+  });
+});
+
+describe("taking a confirmation for an account deletion", () => {
+  const keep = (kept: Map<string, { value: string; expiresAt: Date }>, value: string, inS = STEP_UP_S) =>
+    kept.set(stepUpKey("s1"), { value, expiresAt: new Date(Date.now() + inS * 1000) });
+
+  test("a deletion confirmation works once", async () => {
+    const { auth, kept } = world({ passkeys: 1 });
+    keep(kept, confirmedBy("u1", "passkey"));
+    expect(await takeConfirmation(auth, h)).toBeNull();
+    expect(await takeConfirmation(auth, h)).toBe("passkey_required");
+  });
+
+  test("a code confirmation counts, an expired one or another member's does not", async () => {
+    const { auth, kept } = world({ email: "me@example.com" });
+    keep(kept, confirmedBy("u1", "code"));
+    expect(await takeConfirmation(auth, h)).toBeNull();
+    keep(kept, confirmedBy("u1", "passkey"), -1);
+    expect(await takeConfirmation(auth, h)).toBe("passkey_required");
+    keep(kept, confirmedBy("u2", "passkey"));
+    expect(await takeConfirmation(auth, h)).toBe("passkey_required");
+    expect(kept.has(stepUpKey("s1"))).toBe(false);
+  });
+
+  test("a member with no way to confirm has nothing to take, and no session is no_session", async () => {
+    expect(await takeConfirmation(world().auth, h)).toBeNull();
+    const signedOut = world();
+    (signedOut.auth.api as unknown as { getSession: () => null }).getSession = () => null;
+    expect(await takeConfirmation(signedOut.auth, h)).toBe("no_session");
   });
 });

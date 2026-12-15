@@ -1,26 +1,37 @@
 import type { Pool } from "./pool.ts";
 import { parseDid, type Did } from "../../domains/identity/index.ts";
 
-export type PageChange = { readonly did: Did; readonly attempts: number };
+export type PageChange = { readonly did: Did; readonly attempts: number; readonly lease: string };
 
-export function createPageChanges(pool: Pool) {
+const PAGE_CHANGE_LEASE_MS = 5 * 60_000;
+
+export function createPageChanges(pool: Pool, { leaseMs = PAGE_CHANGE_LEASE_MS }: { leaseMs?: number } = {}) {
   return {
     async take(limit: number): Promise<PageChange[]> {
       const rows = (await pool`
-        DELETE FROM appview.page_change
+        UPDATE appview.page_change SET due_at = now() + ${leaseMs} * interval '1 millisecond'
         WHERE did IN (
           SELECT did FROM appview.page_change WHERE due_at <= now()
           ORDER BY due_at LIMIT ${limit} FOR UPDATE SKIP LOCKED)
-        RETURNING did, attempts`) as { did: string; attempts: number }[];
-      return rows.flatMap(({ did, attempts }) => {
+        RETURNING did, attempts, due_at::text AS lease`) as { did: string; attempts: number; lease: string }[];
+      return rows.flatMap(({ did, attempts, lease }) => {
         const parsed = parseDid(did);
-        return parsed === null ? [] : [{ did: parsed, attempts }];
+        return parsed === null ? [] : [{ did: parsed, attempts, lease }];
       });
+    },
+    async done(change: PageChange): Promise<void> {
+      await pool`DELETE FROM appview.page_change WHERE did = ${change.did} AND due_at = ${change.lease}::timestamptz`;
     },
     async later(change: PageChange, delayMs: number): Promise<void> {
       await pool`
-        INSERT INTO appview.page_change (did, due_at, attempts)
-        VALUES (${change.did}, now() + ${delayMs} * interval '1 millisecond', ${change.attempts + 1})
+        UPDATE appview.page_change
+        SET due_at = now() + ${delayMs} * interval '1 millisecond', attempts = attempts + 1
+        WHERE did = ${change.did} AND due_at = ${change.lease}::timestamptz`;
+    },
+    async sweep(): Promise<void> {
+      await pool`
+        INSERT INTO appview.page_change (did)
+        SELECT DISTINCT did FROM app.oauth_session
         ON CONFLICT (did) DO NOTHING`;
     },
   };

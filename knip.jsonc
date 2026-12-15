@@ -27,6 +27,8 @@
         "scripts/**/*.ts",
         // The Synapse policy's black-box tests: its folder has no package.json of its own.
         "apps/chat-server-policy/test/**/*.test.ts",
+        // Docker black-box health checks and the staging port checks (deploy/test/health).
+        "deploy/test/**/*.test.ts",
         // The staging compose file mounts it as the OpenFGA store bootstrap command.
         "deploy/services/openfga/create-store.ts",
         // Each plugin's one-shot staging service runs it to publish its package (deploy/services/plugin-store).
@@ -63,14 +65,28 @@
       "entry": ["src/**/*.test.ts", "test/**/*.test.ts"],
     },
     "apps/plugin-runner": {
+      // Parsed with swc by .dependency-cruiser.cjs, as in apps/api.
+      "ignoreDependencies": ["@swc/core"],
       // Built into the test plugins' images (src/sandbox.test.ts) and run there, not imported; the workerd
       // modules are read as text by src/workerd.ts and run inside workerd.
       "entry": ["src/**/*.test.ts", "src/fixtures/*/backend.js", "src/workerd/*.js", "src/dev.ts"],
     },
     "apps/personas": {
+      // Parsed with swc by .dependency-cruiser.cjs, as in apps/api.
+      "ignoreDependencies": ["@swc/core"],
       "entry": ["src/**/*.test.ts"],
     },
+    "apps/indexer": {
+      // Parsed with swc by .dependency-cruiser.cjs, as in apps/api.
+      "ignoreDependencies": ["@swc/core"],
+    },
+    "apps/plugin-hello": {
+      // Parsed with swc by .dependency-cruiser.cjs, as in apps/api.
+      "ignoreDependencies": ["@swc/core"],
+    },
     "apps/image-worker": {
+      // Parsed with swc by .dependency-cruiser.cjs, as in apps/api.
+      "ignoreDependencies": ["@swc/core"],
       "entry": ["src/job.ts", "src/**/*.test.ts"],
     },
     "apps/web": {

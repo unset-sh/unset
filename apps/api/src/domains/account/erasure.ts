@@ -12,24 +12,44 @@ export type ErasedMember = {
   readonly did: Did;
   /** Every session the member has, so rows keyed by a session id go too. */
   readonly sessionIds: readonly string[];
+  /** The erasure is already on record (the retry runs it), so it is not begun again and keeps its kind and start. */
+  readonly queued?: boolean;
 };
+
+/** Why an erasure was queued: the member deleted their account, or the sign-up sweep found it abandoned. */
+export type ErasureKind = "deletion" | "abandoned";
+
+export type RetryOutcome = "done" | "returned" | "failed";
 
 /**
  * Erasures not yet confirmed finished. One is recorded before its first step and stays until the hourly retry finds the
  * member's user gone, or the account signs in again; a retry and a sign-in for one DID never run at once.
  */
 export type ErasedMembers = {
-  /** Records that `did`'s erasure began; one already recorded keeps when it began. */
-  begin(did: Did): Promise<void>;
+  /**
+   * Records that `did`'s erasure began. A member's own deletion starts it again now and stays a deletion; the sweep
+   * queuing one already queued changes nothing, so a failing erasure keeps its spacing between tries.
+   */
+  begin(did: Did, kind?: ErasureKind): Promise<void>;
   /** DIDs whose retry is due at `at`, the longest waiting first, at most `limit`. */
   due(at: Date, limit: number): Promise<readonly Did[]>;
   /**
-   * Runs `work` with when the erasure began, unless it is no longer due: "done" forgets it, "failed" (or a throw) waits
+   * Runs `work` on the erasure (when and why it began, and which try this is), unless it is no longer due. "done"
+   * forgets it and keeps the DID erased; "returned" forgets both, the member being back; "failed" (or a throw) waits
    * longer before the next try. Answers the outcome, or "skipped".
    */
-  retry(did: Did, at: Date, work: (since: Date) => Promise<"done" | "failed">): Promise<"done" | "failed" | "skipped">;
-  /** Forgets that `did` was erased: it signed in again. */
-  returned(did: Did): Promise<void>;
+  retry(
+    did: Did,
+    at: Date,
+    work: (erasure: { since: Date; kind: ErasureKind; attempt: number }) => Promise<RetryOutcome>,
+  ): Promise<RetryOutcome | "skipped">;
+  /**
+   * Forgets that `did` was erased: it signed in again, or `signedUp` as a new user after its old one was deleted. A
+   * deletion that began under a minute ago may still be running in its request, whose erasure takes at most 20 seconds,
+   * so a sign-in on the old user leaves it: a member who signs in within that minute of a deletion that then stalls is
+   * still erased by the retry about 15 minutes later.
+   */
+  returned(did: Did, signedUp: boolean): Promise<void>;
 };
 
 /** The rows the API's own role keeps about a member, all deleted in one transaction (adapters/postgres). */
@@ -89,7 +109,7 @@ async function step(name: ErasureStep, run: () => Promise<void>): Promise<void> 
 
 /** Erases `member`, or throws ErasureIncomplete naming the step that failed. */
 export async function eraseMember(ports: ErasurePorts, member: ErasedMember, deadline: AbortSignal): Promise<void> {
-  await step("start", () => ports.erased.begin(member.did));
+  if (member.queued !== true) await step("start", () => ports.erased.begin(member.did));
   const chatAndRows = async () => {
     await step("chat", async () => {
       // A live Matrix account would outlive its row, so it is erased first and a failure stops here. A row already marked

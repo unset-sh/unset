@@ -271,6 +271,8 @@ function localQueue(): Serialize {
   const queues = new Map<string, Promise<unknown>>();
   return <T>(id: string, work: () => Promise<T>): Promise<T> => {
     const next = (queues.get(id) ?? Promise.resolve()).then(work, work);
+    // The work's own caller gets its failure; the queue only waits for it to settle.
+    // ast-grep-ignore: no-silent-catch
     const settled = next.catch(() => {});
     queues.set(id, settled);
     void settled.then(() => {
@@ -325,10 +327,11 @@ export const broker =
     core: CoreOperations,
     data: ReturnType<typeof serialized> | undefined,
     blockedBy: BlockedBy,
+    log?: PluginPorts["log"],
   ): Broker =>
   async (token, operation, input) => {
     if (typeof token !== "string") return { ok: false, error: "denied" };
-    const grant = await tokens.spend(token).catch(() => undefined);
+    const grant = await tokens.spend(token).catch((error: unknown) => void log?.logError(error));
     if (grant === undefined) return { ok: false, error: "unavailable" };
     if (grant === null) return { ok: false, error: "denied" };
     const { member, manifest } = grant;
@@ -469,6 +472,8 @@ export type PluginPorts = {
   /** Shared with the plugin worker when Valkey is configured; this process's own otherwise. */
   readonly runs?: { readonly tokens: RunTokens; readonly slots: RunSlots };
   readonly now?: () => number;
+  /** Where a failure answered as `unavailable` is logged, by its kind only. */
+  readonly log?: { readonly logError: (error: unknown) => void };
 };
 
 export type { OperationResult, RunOutcome };
@@ -486,7 +491,7 @@ export function createPlugins(ports: PluginPorts) {
   const now = ports.now ?? Date.now;
   const { tokens, slots } = ports.runs ?? createLocalRuns(now);
   const data = ports.data === undefined ? undefined : serialized(ports.data, ports.serialize ?? localQueue());
-  const answer = broker(tokens, ports.authorizer, ports.store, ports.core, data, ports.blockedBy);
+  const answer = broker(tokens, ports.authorizer, ports.store, ports.core, data, ports.blockedBy, ports.log);
   const entry = async (name: string) => (await ports.catalog.list()).find((e) => e.manifest.name === name);
   const installed = async (did: Did, name: string) => {
     const found = await entry(name);
@@ -514,12 +519,15 @@ export function createPlugins(ports: PluginPorts) {
         expires: now() + deadline,
       });
       return await ports.runner.run(found.package, module, input, token);
-    } catch {
+    } catch (error) {
+      ports.log?.logError(error);
       return { ok: false, error: "unavailable" };
     } finally {
       // A call already past `spend` may still finish; a token or place the store could not release expires with the
       // run.
+      // ast-grep-ignore: no-silent-catch
       if (token !== undefined) await tokens.revoke(token).catch(() => {});
+      // ast-grep-ignore: no-silent-catch
       await slots.give(did).catch(() => {});
     }
   };

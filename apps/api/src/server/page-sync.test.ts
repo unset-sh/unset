@@ -1,68 +1,122 @@
 import { describe, expect, test } from "bun:test";
+import type { PageChange } from "../adapters/postgres/page-changes.ts";
 import type { Did } from "../domains/identity/index.ts";
-import { PAGE_SYNC_ATTEMPTS, runPageSync, syncPageChanges } from "./page-sync.ts";
+import { createLogger } from "../shared/log/index.ts";
+import { PAGE_SYNC_ATTEMPTS, reportPageSync, runPageSync, syncPageChanges, type PageSyncPorts } from "./page-sync.ts";
 
 const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
+const LEASE = "2026-12-14 22:00:00.123456+00";
+const change = (did: Did, attempts: number): PageChange => ({ did, attempts, lease: LEASE });
+
+const ports = (overrides: Partial<PageSyncPorts>): PageSyncPorts => ({
+  take: async () => [],
+  done: async () => undefined,
+  later: async () => undefined,
+  sweep: async () => undefined,
+  sync: async () => true,
+  report: () => undefined,
+  ...overrides,
+});
 
 describe("page sync", () => {
-  test("syncs each changed page and puts a failed one back with a longer wait, until it gives up", async () => {
+  test("finishes each synced page, puts a failed one back with a longer wait, and drops one out of tries", async () => {
+    const done: [Did, number][] = [];
     const later: [Did, number, number][] = [];
     const reports: unknown[] = [];
-    const count = await syncPageChanges({
-      take: async () => [
-        { did: A, attempts: 0 },
-        { did: B, attempts: 2 },
-        { did: B, attempts: PAGE_SYNC_ATTEMPTS - 1 },
-      ],
-      sync: async (did) => did === A,
-      later: async (change, delay) => void later.push([change.did, change.attempts, delay]),
-      report: (counts) => void reports.push(counts),
-    });
+    const count = await syncPageChanges(
+      ports({
+        take: async () => [change(A, 0), change(B, 2), change(B, PAGE_SYNC_ATTEMPTS - 1)],
+        sync: async (did) => did === A,
+        done: async (c) => void done.push([c.did, c.attempts]),
+        later: async (c, delay) => void later.push([c.did, c.attempts, delay]),
+        report: (counts) => void reports.push(counts),
+      }),
+    );
     expect(count).toBe(3);
+    expect(done).toEqual([
+      [A, 0],
+      [B, PAGE_SYNC_ATTEMPTS - 1],
+    ]);
     expect(later).toEqual([[B, 2, 120_000]]);
     expect(reports).toEqual([{ count: 3, failed: 2, dropped: 1 }]);
   });
 
-  test("a sync that throws counts as failed", async () => {
+  test("a sync that throws counts as failed and is not finished", async () => {
+    const done: Did[] = [];
     const later: Did[] = [];
-    await syncPageChanges({
-      take: async () => [{ did: A, attempts: 0 }],
-      sync: () => Promise.reject(new Error("down")),
-      later: async (change) => void later.push(change.did),
-      report: () => undefined,
-    });
+    await syncPageChanges(
+      ports({
+        take: async () => [change(A, 0)],
+        sync: () => Promise.reject(new Error("down")),
+        done: async (c) => void done.push(c.did),
+        later: async (c) => void later.push(c.did),
+      }),
+    );
+    expect(done).toEqual([]);
     expect(later).toEqual([A]);
+  });
+
+  test("the report logs dropped changes as an error, by count only", () => {
+    const records: Record<string, unknown>[] = [];
+    const log = createLogger({
+      service: "graph-worker",
+      commit: "a".repeat(40),
+      env: "test",
+      write: (line) => records.push(JSON.parse(line)),
+    });
+    reportPageSync(log)({ count: 3, failed: 2, dropped: 1 });
+    expect(records.map(({ level, event, count }) => ({ level, event, count }))).toEqual([
+      { level: "info", event: "page.sync_done", count: 3 },
+      { level: "warn", event: "page.sync_failed", count: 2 },
+      { level: "error", event: "page.sync_dropped", count: 1 },
+    ]);
+    expect(JSON.stringify(records)).not.toContain("did:");
+  });
+
+  test("sweeps on the first pass and again only once the sweep interval has passed", async () => {
+    const stop = new AbortController();
+    let clock = 0;
+    let passes = 0;
+    let sweeps = 0;
+    await runPageSync(
+      ports({
+        sweep: async () => void sweeps++,
+        take: async () => {
+          passes++;
+          clock += passes === 2 ? 1_000 : 5_000;
+          if (passes === 3) stop.abort();
+          return passes < 3 ? [change(A, 0)] : [];
+        },
+      }),
+      stop.signal,
+      { sweepMs: 6_000, now: () => clock },
+    );
+    expect(passes).toBe(3);
+    expect(sweeps).toBe(2);
   });
 
   test("beats on each pass while idle and after each change", async () => {
     const stop = new AbortController();
     let beats = 0;
     await runPageSync(
-      {
-        take: async () => [],
-        sync: async () => true,
-        later: async () => undefined,
-        report: () => undefined,
+      ports({
         beat: () => {
           beats++;
           stop.abort();
         },
-      },
+      }),
       stop.signal,
     );
     expect(beats).toBe(1);
     beats = 0;
-    await syncPageChanges({
-      take: async () => [
-        { did: A, attempts: 0 },
-        { did: B, attempts: 0 },
-      ],
-      sync: async (did) => did === A,
-      later: async () => undefined,
-      report: () => undefined,
-      beat: () => void beats++,
-    });
+    await syncPageChanges(
+      ports({
+        take: async () => [change(A, 0), change(B, 0)],
+        sync: async (did) => did === A,
+        beat: () => void beats++,
+      }),
+    );
     expect(beats).toBe(2);
   });
 });
