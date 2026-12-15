@@ -19,7 +19,7 @@
 !packages/card-grid/package.json
 !packages/chat-envelope/package.json
 !packages/db/package.json
-!packages/lex/package.json
+!packages/lexicons/package.json
 !packages/picture-metadata/package.json
 !packages/plugin-contract/package.json
 !packages/plugin-sdk/package.json
@@ -29,8 +29,8 @@
 !packages/ui/package.json
 !apps/indexer/src/
 !packages/server-kit/src/
-!packages/lex/src/
+!packages/lexicons/src/
 apps/indexer/src/**/*.test.ts
 packages/server-kit/src/**/*.test.ts
-packages/lex/src/**/*.test.ts
+packages/lexicons/src/**/*.test.ts
 packages/server-kit/src/test-pki.ts

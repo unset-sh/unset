@@ -22,7 +22,7 @@ COPY packages/brand/package.json packages/brand/
 COPY packages/card-grid/package.json packages/card-grid/
 COPY packages/chat-envelope/package.json packages/chat-envelope/
 COPY packages/db/package.json packages/db/
-COPY packages/lex/package.json packages/lex/
+COPY packages/lexicons/package.json packages/lexicons/
 COPY packages/picture-metadata/package.json packages/picture-metadata/
 COPY packages/plugin-contract/package.json packages/plugin-contract/
 COPY packages/plugin-sdk/package.json packages/plugin-sdk/
@@ -40,7 +40,7 @@ COPY --from=deps /app /app
 # The config loader and log scrubber the entrypoint imports (@unset-sh/server-kit).
 COPY packages/server-kit/src /app/packages/server-kit/src
 # The generated lexicon code the records are read with (@unset-sh/lexicons, linked into node_modules by the install).
-COPY packages/lex/src /app/packages/lex/src
+COPY packages/lexicons/src /app/packages/lexicons/src
 WORKDIR /app/apps/indexer
 # The sources; Dockerfile.dockerignore keeps the tests out.
 COPY apps/indexer/src src

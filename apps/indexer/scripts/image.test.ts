@@ -49,7 +49,7 @@ describe("the build context", () => {
       "!bunfig.toml",
       `!${APP}/src/`,
       "!packages/server-kit/src/",
-      "!packages/lex/src/",
+      "!packages/lexicons/src/",
     ]);
   });
 
@@ -79,9 +79,9 @@ describe("the build context", () => {
   });
 
   test("holds the generated lexicon code the records are read with, but not its tests", () => {
-    expect(dockerfile).toContain("COPY packages/lex/src /app/packages/lex/src");
-    expect(included("packages/lex/src/index.ts")).toBe(true);
-    expect(included("packages/lex/src/index.test.ts")).toBe(false);
+    expect(dockerfile).toContain("COPY packages/lexicons/src /app/packages/lexicons/src");
+    expect(included("packages/lexicons/src/index.ts")).toBe(true);
+    expect(included("packages/lexicons/src/index.test.ts")).toBe(false);
   });
 
   const sources = (readdirSync(join(ROOT, "src"), { recursive: true }) as string[])
