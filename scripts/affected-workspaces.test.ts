@@ -130,12 +130,12 @@ describe("this repository", () => {
       ["avatar", []],
       ["brand", []],
       ["card-grid", []],
-      ["chat", ["@unset-sh/brand", "@unset-sh/picture-metadata", "@unset-sh/ui"]],
+      ["chat", ["@unset-sh/brand", "@unset-sh/chat-door", "@unset-sh/picture-metadata", "@unset-sh/ui"]],
       ["chat-door", ["@unset-sh/chat-envelope", "@unset-sh/seal", "@unset-sh/server-kit"]],
       ["chat-envelope", []],
       ["db", []],
       ["image-worker", ["@unset-sh/picture-metadata", "@unset-sh/server-kit"]],
-      ["indexer", ["@unset-sh/server-kit"]],
+      ["indexer", ["@unset-sh/lexicons", "@unset-sh/server-kit"]],
       ["lex", []],
       ["personas", ["@unset-sh/server-kit"]],
       ["picture-metadata", []],
@@ -206,6 +206,7 @@ describe("this repository", () => {
     expect(sorted(affectedIds(["packages/lex/src/index.ts"], workspaces))).toEqual([
       "api",
       "authz",
+      "indexer",
       "lex",
       "plugin-contract",
       "plugin-hello",
@@ -216,6 +217,7 @@ describe("this repository", () => {
     expect(sorted(affectedIds(["lexicons/sh/unset/card.json"], workspaces))).toEqual([
       "api",
       "authz",
+      "indexer",
       "lex",
       "plugin-contract",
       "plugin-hello",
@@ -237,6 +239,7 @@ describe("this repository", () => {
     expect(sorted(affectedIds(["packages/rendering/src/render.ts", "packages/lex/src/index.ts"], workspaces))).toEqual([
       "api",
       "authz",
+      "indexer",
       "lex",
       "plugin-contract",
       "plugin-hello",

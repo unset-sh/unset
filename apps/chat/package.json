@@ -28,6 +28,7 @@
     "@types/bun": "catalog:",
     "@typescript/native": "catalog:ts7",
     "@unset-sh/brand": "workspace:*",
+    "@unset-sh/chat-door": "workspace:*",
     "@unset-sh/ui": "workspace:*",
     "dependency-cruiser": "catalog:",
     "svelte": "catalog:",

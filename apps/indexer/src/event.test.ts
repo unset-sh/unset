@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { parseEvent } from "./event.ts";
+import { MAX_MESSAGE_BYTES, parseEvent } from "./event.ts";
 
 const DID = "did:plc:6yr5pi7d3q3ttn36dyswl4zp";
 const CID = "bafyreifrkdbnkvfjujntdaeigolnrjj3srrs53tfixjhmacclps72qlov4";
+const CARD = { $type: "sh.unset.card", content: { $type: "sh.unset.card.code", text: "hi" } };
 const record = (fields: Record<string, unknown>) =>
   JSON.stringify({
     id: 7,
@@ -19,7 +20,7 @@ const record = (fields: Record<string, unknown>) =>
 
 describe("a Tap message", () => {
   test("a create carries its record, CID and revision", () => {
-    const parsed = parseEvent(record({ action: "create", cid: CID, record: { $type: "sh.unset.card", text: "hi" } }));
+    const parsed = parseEvent(record({ action: "create", cid: CID, record: CARD }));
     expect(parsed).toEqual({
       ok: true,
       event: {
@@ -29,7 +30,7 @@ describe("a Tap message", () => {
         collection: "sh.unset.card",
         rkey: "3n3nteahpxc2o",
         rev: "3n3pfgfshrz2d",
-        write: { action: "create", cid: CID, value: { $type: "sh.unset.card", text: "hi" } },
+        write: { action: "create", cid: CID, value: CARD },
       },
     });
   });
@@ -71,6 +72,64 @@ describe("a Tap message", () => {
       id: 7,
       reason: "type_mismatch",
     });
+  });
+
+  const dropped = (collection: string) =>
+    ({
+      id: 7,
+      type: "record",
+      did: DID,
+      collection,
+      rkey: "3n3nteahpxc2o",
+      rev: "3n3pfgfshrz2d",
+      write: { action: "delete" },
+    }) as const;
+
+  test("a record that fails its lexicon, or of a collection with no lexicon, is refused and its old copy dropped", () => {
+    const invalid = { $type: "sh.unset.card", content: { $type: "sh.unset.card.code" } };
+    expect(parseEvent(record({ action: "create", cid: CID, record: invalid }))).toEqual({
+      ok: false,
+      id: 7,
+      reason: "lexicon",
+      instead: dropped("sh.unset.card"),
+    });
+    const unknown = { $type: "sh.unset.unknown" };
+    expect(parseEvent(record({ collection: "sh.unset.unknown", action: "update", cid: CID, record: unknown }))).toEqual(
+      { ok: false, id: 7, reason: "lexicon", instead: dropped("sh.unset.unknown") },
+    );
+  });
+
+  test("a main page that fails its lexicon is still stored as the repo holds it, so its visibility applies", () => {
+    const page = { $type: "sh.unset.actor.page", visibility: "only-me", title: 123 };
+    const event = record({ collection: "sh.unset.actor.page", rkey: "self", action: "update", cid: CID, record: page });
+    expect(parseEvent(event)).toMatchObject({
+      ok: false,
+      reason: "lexicon",
+      instead: { collection: "sh.unset.actor.page", rkey: "self", write: { action: "update", cid: CID, value: page } },
+    });
+  });
+
+  test("a record with a malformed blob link is refused as lexicon", () => {
+    const image = {
+      $type: "sh.unset.embed.image",
+      image: { $type: "blob", ref: { $link: "not-a-cid" }, mimeType: "image/webp", size: 10 },
+      aspectRatio: { width: 1, height: 1 },
+      createdAt: "2026-12-14T00:00:00.000Z",
+    };
+    const event = record({ collection: "sh.unset.embed.image", action: "create", cid: CID, record: image });
+    expect(parseEvent(event)).toEqual({
+      ok: false,
+      id: 7,
+      reason: "lexicon",
+      instead: dropped("sh.unset.embed.image"),
+    });
+  });
+
+  test("a message over MAX_MESSAGE_BYTES is refused before it is parsed", () => {
+    const big = record({ action: "create", cid: CID, record: { ...CARD, pad: "x".repeat(MAX_MESSAGE_BYTES) } });
+    expect(parseEvent(big)).toEqual({ ok: false, id: 7, reason: "too_large" });
+    const wide = JSON.stringify({ type: "record", id: 7, pad: "é".repeat(MAX_MESSAGE_BYTES / 2) });
+    expect(parseEvent(wide)).toEqual({ ok: false, reason: "too_large" });
   });
 
   test("a message without an id cannot be acked", () => {

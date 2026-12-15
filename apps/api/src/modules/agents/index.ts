@@ -134,8 +134,8 @@ export function agentRoutes({ sessions, authorizer, agents }: AgentDeps) {
         detail: {
           summary: "The agents that can act for the caller",
           description:
-            "Every client the caller allowed, newest first, with the scopes allowed and when it last got a token " +
-            "(`lastUsedAt`, absent before its first).",
+            "Every client the caller allowed, the most recently allowed first, with the scopes allowed, when it " +
+            "connected and when it last got a token (`lastUsedAt`, absent before its first).",
           tags: ["agents"],
         },
       },
