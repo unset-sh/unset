@@ -129,6 +129,28 @@ or event bus. Each follows the same rule, and a new queue follows it too:
 - A daily sweep queues every signed-in member again for `page_change` and `graph_due`, so anything lost outside these
   rules is repaired within a day.
 
+## AppView indexer (`libs/tap`)
+
+`src/indexer.ts` runs from the API image as its own service, with its own configuration (`indexerConfig`) and
+Postgres role `indexer`. It reads Tap's channel (Bluesky's `indigo/cmd/tap`: it follows members' repos, checks
+signatures and structure, backfills a repo when it is added and resends each event until it is acknowledged) and keeps
+`appview.record` and `appview.account` in step with members' public `sh.unset.*` records
+(`libs/postgres/appview-ingest.ts`). The API's routes read the index; the indexer answers no request.
+
+- The index is a projection, never the truth: the PDS is. Any of it can be dropped and filled again from Tap, and no
+  fact goes into `appview` that a member's repo does not hold.
+- Role `indexer` sees schema `appview` and, in `app`, only the DID column of `app.erased_member`, so an erased member's
+  records are not stored again.
+- An event is acknowledged only once stored. One the index can never hold (over 1.5 MiB, failing its `sh.unset.*`
+  lexicon, or a collection with none) is acknowledged and logged by reason, never by content. A record refused by its
+  lexicon still deletes its earlier copy; a refused main page is stored as written, since a missing page reads as
+  public and its `visibility` must apply.
+- Writes are idempotent and an older revision never replaces a newer one: Tap delivers at least once, and several
+  indexers may share the channel.
+- A main page (`sh.unset.actor.page`, `self`) whose `visibility` changed is queued in `appview.page_change`, in the
+  same transaction as its write, for the graph worker. Only `sh.unset.*` collections are indexed; space records never
+  come through Tap.
+
 ## Chat media bucket (`libs/media-bucket`)
 
 The API stores no files. It deletes chat's attachments from Synapse's bucket with a delete-only key

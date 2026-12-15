@@ -5,7 +5,7 @@ import { authSecretsFile } from "./libs/auth/secrets.ts";
 import { ed25519KeyFile, requiredEd25519KeyFile } from "./libs/chat-server/index.ts";
 import { LOCAL_PLC_ORIGIN } from "./libs/egress/index.ts";
 import { openFgaFields } from "./libs/openfga/index.ts";
-import { poolFields, postgresFields } from "./libs/postgres/config.ts";
+import { indexerPoolFields, poolFields, postgresFields, postgresFieldsAs } from "./libs/postgres/config.ts";
 import { sealFields } from "@unset-sh/seal";
 import {
   type Config,
@@ -391,6 +391,21 @@ export const pluginWorkerConfig = defineEntrypointConfig("plugin-worker", {
     (config) => config.VALKEY_TLS_CA === undefined || String(config.VALKEY_URL).startsWith("rediss:"),
   ),
   VALKEY_TIMEOUT_MS: int({ min: 10, max: 5_000, default: 1_000 }),
+  /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `probeAnswer`). */
+  PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
+});
+
+/**
+ * The indexer (src/indexer.ts), run from this image as its own service: Tap's channel in, the AppView index out, as
+ * Postgres role `indexer`. The database and Tap passwords come only from `<KEY>_FILE`.
+ */
+export const indexerConfig = defineEntrypointConfig("indexer", {
+  /** Tap's HTTP and WebSocket base, http://tap:2480 on the internal network. */
+  TAP_URL: url({ protocols: ["http:", "https:"] }),
+  /** Tap's admin password (TAP_ADMIN_PASSWORD there), sent as basic auth; none only when Tap has none. */
+  TAP_ADMIN_PASSWORD: optionalSecretFile({ minBytes: 16 }),
+  ...postgresFieldsAs("indexer"),
+  ...indexerPoolFields,
   /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `probeAnswer`). */
   PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
 });
