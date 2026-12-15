@@ -3,7 +3,7 @@
   in their place. Nothing replaces the card's words until Apply, so an imported file is always seen first.
 -->
 <script lang="ts">
-  import IconButton from "../icon-button.svelte";
+  import IconButton from "../components/icon-button.svelte";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Dialog from "@unset-sh/ui/components/ui/dialog/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";

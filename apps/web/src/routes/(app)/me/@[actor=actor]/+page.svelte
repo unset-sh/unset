@@ -3,8 +3,8 @@
   import { page } from "$app/state";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
-  import PageEditor from "#lib/components/page-editor/page-editor.svelte";
-  import ProfileHeader from "#lib/components/profile/profile-header.svelte";
+  import PageEditor from "#lib/page-editor/page-editor.svelte";
+  import ProfileHeader from "#lib/profile/profile-header.svelte";
   import { profileTarget } from "#lib/page-editor/target.ts";
   import type { PageProps } from "./$types";
   import PublicPreview from "./public-preview.svelte";

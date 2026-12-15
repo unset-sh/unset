@@ -6,7 +6,7 @@
 <script lang="ts">
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import type { Crop } from "#lib/card-board/cards.ts";
-  import CroppedImage from "../image-library/cropped-image.svelte";
+  import CroppedImage from "../../image-library/cropped-image.svelte";
 
   import type { HTMLAttributes } from "svelte/elements";
 

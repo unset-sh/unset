@@ -1,7 +1,7 @@
 // Who sees one saved card: sent at once rather than with the next save.
 import { resolve } from "$app/paths";
 import { isErrorCode, messageOf } from "#lib/errors/index.ts";
-import { type CardPrivacy, PRIVACY_NAMES } from "#lib/components/page-editor/card-actions.ts";
+import { type CardPrivacy, PRIVACY_NAMES } from "#lib/page-editor/card-actions.ts";
 import type { Draft } from "./drafts.ts";
 
 /**

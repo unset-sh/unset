@@ -1,5 +1,5 @@
 // GET /communities/<actor>/pictures?tab=public|members: the community card editor's "From this community" chooser
-// (lib/components/image-library/library-picker.svelte). Lists the tab's pictures as JSON for an admin the group host
+// (lib/image-library/library-picker.svelte). Lists the tab's pictures as JSON for an admin the group host
 // lets edit it, each drawn through /images with the community's DID. The browser never calls backend.
 import { json } from "@sveltejs/kit";
 import { AppError } from "#lib/errors/index.ts";

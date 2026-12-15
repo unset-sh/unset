@@ -1,6 +1,6 @@
 <script lang="ts">
   // Setup › Confirmations › Choose a method: a passkey (recommended), an authenticator app, or a code by email.
-  import SetupPage from "#lib/components/setup/setup-page.svelte";
+  import SetupPage from "#lib/setup/setup-page.svelte";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { resolve } from "$app/paths";
 

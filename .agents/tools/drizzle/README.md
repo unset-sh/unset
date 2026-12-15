@@ -19,7 +19,7 @@ project schemas/history. Sources: [Kit metadata](https://registry.npmjs.org/driz
 Nine migrations were converted to v1 folders with every SQL byte and original millisecond identity
 preserved. Names retain their ordinals so same-second migrations keep their order. The runner checks
 legacy history before Drizzle upgrades its ledger; an outer transaction covers that upgrade and pending
-SQL. Better Auth stays at `1.7.25` with its official `relations-v2` adapter and generated schema.
+SQL. Better Auth stays at `1.7.30` with its official `relations-v2` adapter and generated schema.
 See [migration workflow and compatibility](../../../apps/api/docs/drizzle-migrations.md).
 
 ## MCP scope and startup
