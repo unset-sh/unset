@@ -12,7 +12,7 @@ import { getAuthenticatorName } from "@better-auth/passkey";
 import { APIError } from "better-auth/api";
 import type { PasskeySummary, PasskeysPort } from "../../modules/passkey/contracts.ts";
 import { chatResetKey, SESSION_FRESH_AGE_S, type Auth } from "./better-auth.ts";
-import { changeGate, confirmationState, keepConfirmation } from "./confirmations.ts";
+import { changeGate, confirmationState, keepConfirmation, takeConfirmation } from "./confirmations.ts";
 
 type AssertionResponse = NonNullable<Parameters<Auth["api"]["verifyPasskeyAuthentication"]>[0]>["body"]["response"];
 
@@ -97,6 +97,8 @@ export function createPasskeys(auth: Auth): PasskeysPort {
     // A fresh confirmation, not the session's age, is what deleting the account needs (accounts.ts); refused here,
     // before records=delete clears the PDS.
     gate: (headers) => changeGate(auth, headers),
+
+    takeStepUp: (headers) => takeConfirmation(auth, headers),
 
     stepUp: async (headers, options) => (await confirmationState(auth, headers, options?.passkeyOnly === true)).state,
 

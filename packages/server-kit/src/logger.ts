@@ -37,6 +37,10 @@ export type LogFields<Code extends string = string> = Partial<{
   sqlstate: string;
   /** Named step durations in whole milliseconds, such as `session=12,bell=30`: fixed step names, no request data. */
   steps: string;
+  /** A database column, `<schema>.<table>.<column>`, such as a sealed column a rewrap moved. */
+  column: string;
+  /** A seal key id, such as the one a stored value names. */
+  kid: string;
 }>;
 
 export type HttpMethod = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
@@ -58,6 +62,8 @@ const ALLOWED: ReadonlySet<string> = new Set([
   "attempt",
   "version",
   "sqlstate",
+  "column",
+  "kid",
   "steps",
 ]);
 /** Fixed labels for requests without a registered route; none contains request data. */
@@ -85,6 +91,8 @@ const WORD_FIELDS: Readonly<Record<string, RegExp>> = {
   kind: /^[A-Za-z][A-Za-z0-9_]{0,39}$/,
   /** A configuration key name, such as `PG_HOST`. */
   key: /^[A-Z][A-Z0-9_]{0,63}$/,
+  column: /^[a-z_][a-z0-9_]{0,62}\.[a-z_][a-z0-9_]{0,62}\.[a-z_][a-z0-9_]{0,62}$/,
+  kid: /^[a-z0-9]{1,16}$/,
 };
 
 /**
