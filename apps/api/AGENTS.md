@@ -1,7 +1,7 @@
 # API instructions
 
 Apply the root [AGENTS.md](../../AGENTS.md). This app owns authoritative product operations, domains, server
-adapters, contracts, AT Protocol integration, migrations and its image. Web owns screens/device integrations;
+libs, contracts, AT Protocol integration, migrations and its image. Web owns screens/device integrations;
 `deploy/` owns topology/rollout. PDS image customization is outside this repository.
 
 Use `api-engineer` (including Better Auth, sessions, passkeys and OAuth); add `authorization-engineer` for permission
@@ -13,6 +13,7 @@ with the [access instructions](../../packages/authz/AGENTS.md) for resource acce
 ## Contracts and layout
 
 - Module layout and the `src/wiring/` composition root: [README](README.md#responsibility); `bun run boundaries` enforces it.
+  Shared clients are [Elysia plugins](docs/libs.md#shared-clients-as-named-elysia-plugins); tests use `testApp()`.
 - Route schemas are the contract ([API conventions](docs/api-conventions.md)). Commit no OpenAPI snapshot or generated
   `internal/app.d.ts`. Web imports only `@unset-sh/api/app`, type-only. Internal member UUIDs never become external
   identities.
@@ -35,10 +36,9 @@ with the [access instructions](../../packages/authz/AGENTS.md) for resource acce
   cookie, origin, CSRF, redirect or SSRF controls for local convenience.
 - AT Protocol OAuth and PDS access stay in their adapter. Respect DID, URI, CID and Lexicon semantics; keep public
   records apart from private app data. Projections are not authoritative backups. Lexicons live in `packages/lexicons`.
-- Chat: the API signs tickets and answers the chat door's envelopes (domains/chat). Keep device keys, messaging
-  origins and session isolation.
-- The API stores no files ([media bucket](docs/adapters.md#chat-media-bucket-adaptersmedia-bucket)). Its only
-  background work is [housekeeping](docs/adapters.md#startup-and-hourly-housekeeping-serverjobscleanupts).
+- Chat: the API signs tickets and answers chat-door envelopes (domains/chat); keep device keys, origins, sessions apart.
+- The API stores no files ([media bucket](docs/libs.md#chat-media-bucket-libsmedia-bucket)). Its only
+  background work is [housekeeping](docs/libs.md#startup-and-hourly-housekeeping-serverjobscleanupts).
 
 ## PostgreSQL and Drizzle
 

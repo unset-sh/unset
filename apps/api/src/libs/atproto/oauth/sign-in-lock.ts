@@ -1,7 +1,7 @@
 // One sign-in at a time per account, against the last browser's sign-out. The library's `callback` revokes and deletes
 // the account's stored token set before it stores the new one, and every session rides on its DID's token set
 // (migration 0006). So a sign-in (`during`) and a last-browser sign-out (`exclusive`) each hold the account's own OAuth
-// lock for their whole scope (docs/adapters.md, "Sign-in lock"); inside a scope the library's lock calls reuse it. A
+// lock for their whole scope (docs/libs.md, "Sign-in lock"); inside a scope the library's lock calls reuse it. A
 // delete inside a sign-in waits for the end and is dropped when a store follows it.
 import { AsyncLocalStorage } from "node:async_hooks";
 

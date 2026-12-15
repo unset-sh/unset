@@ -5,6 +5,8 @@ params:
   doc_kind: reference
 ---
 
+Features are moving into `src/modules/<feature>/` (model, service, routes); this page shrinks as each moves.
+
 This page records behaviour of the code in `src/domains/` that a single file's name and types do not show. The
 source files carry a one-line header and point here for the longer contract.
 

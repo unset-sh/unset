@@ -73,7 +73,7 @@ a missing service, retry or accept a snapshot to turn red into green (T28).
   Chat runs on Matrix behind the chat door on its own origin, with separate sessions and device-held keys;
   attachments live in RustFS ([open decision](deploy/services/rustfs/AGENTS.md)).
 - Background work belongs at the worker boundary with bounded retries, idempotency and timeouts. The API's hourly
-  housekeeping is the only exception ([adapters](apps/api/docs/adapters.md)); expiry holds while it is paused.
+  housekeeping is the only exception ([libs](apps/api/docs/libs.md)); expiry holds while it is paused.
 
 ## Runtime, privacy and operations
 
