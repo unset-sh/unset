@@ -873,10 +873,10 @@ describe("installing when the authorizer write fails", () => {
         granting: async () => [],
       },
       projection: {
-        project: (_did, _name, state) => {
+        project: () => {
           calls += 1;
           if (calls !== 1) return Promise.resolve();
-          return new Promise<void>((_done, failed) => writes.push(() => failed(new Error(`down ${String(state)}`))));
+          return new Promise<void>((_done, failed) => writes.push(() => failed(new Error("down"))));
         },
       },
       runner: { timeoutMs: 1_000, run: async () => ({ ok: true, value: null }) },
