@@ -38,10 +38,10 @@ web and API, follow both guides and verify the generated contract and its consum
 - Routes decode requests and present results. Browser-safe code stays in `src/lib/`; server-only work in
   `src/lib/server/`. Only the backend adapter calls API. Never ship private API adapters, database clients
   or server credentials to the browser.
-- Within `src/lib/`, a feature's framework-free logic and its tests live in `src/lib/<feature>/` (`card-board/`,
-  `image-library/`, `shell/`), and its Svelte components in `src/lib/components/<feature>/`, with helpers only those components use
-  beside them. The pinned shadcn-svelte copies and the icon live in [packages/ui](../../packages/ui/AGENTS.md)
-  (`@unset-sh/ui/components/...`); app components that compose them sit in `src/lib/components/`.
+- Within `src/lib/`, a feature's logic, tests and Svelte components live together in `src/lib/<feature>/`
+  (`card-board/`, `image-library/`, `shell/`). The pinned shadcn-svelte copies and the icon live in
+  [packages/ui](../../packages/ui/AGENTS.md) (`@unset-sh/ui/components/...`); app components that compose them and
+  belong to no one feature sit in `src/lib/components/`.
 - Consume `@unset-sh/api/app` as a type-only workspace contract. Map every declared problem code in the
   appropriate backend adapter and preserve exhaustive checks.
 - Preserve shadcn-svelte's documented keyboard, selection and filtering behaviour.
