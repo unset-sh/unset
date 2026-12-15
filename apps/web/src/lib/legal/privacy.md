@@ -141,7 +141,7 @@ You can download your messages from the chat page (Download my messages). Your b
 | Search and AI choices                                   | Until you turn them all off or delete your account                        |
 | Rate-limit counters                                     | A day at most, under a keyed hash that changes every day and names no one |
 
-Server logs and request logs hold no IP address or account identifier, and are kept about 30 days. We do not record your clicks. If we ever count how the site is used, it will be only as totals, or with your opt-in. We keep encrypted backups of our servers for about 5 weeks, so anything deleted is gone from them within that time.
+Server logs and request logs hold no IP address or account identifier, and are kept about 30 days. When a page fails in your browser, your browser tells our server which page it was and what kind of error it hit, and we log that; it carries no error text, web address or account identifier. We do not record your clicks. If we ever count how the site is used, it will be only as totals, or with your opt-in. We keep encrypted backups of our servers for about 5 weeks, so anything deleted is gone from them within that time.
 
 # Your rights
 
@@ -169,3 +169,4 @@ Privacy: {{privacyContact}}. Support: {{supportContact}}. See also [our domains]
 - 2026-12-11: We now keep the IP address each sign-in came from for 30 days, shown in Settings › Security; sessions keep only the browser and system name; you can download everything unset.sh keeps about you. Not reviewed by a lawyer.
 - 2026-12-14: Added the agents you allow and your access to communities to what we hold and how long we keep it. Not reviewed by a lawyer.
 - 2026-12-14: Downloading everything unset.sh keeps about you now asks you to confirm it's you each time. Not reviewed by a lawyer.
+- 2026-12-14: Added the error reports your browser sends when a page fails. Not reviewed by a lawyer.
