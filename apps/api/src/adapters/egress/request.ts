@@ -5,6 +5,7 @@
 // Bun's undici shim ignores connect hooks.
 import { isIP } from "node:net";
 import { pipeline, Readable, Transform } from "node:stream";
+import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import { classifyAddress, isInternalName, normaliseHost } from "./classify.ts";
 import { type Policy, requestCap } from "./policies.ts";
@@ -249,7 +250,10 @@ function headersOf(response: Response): GuardedResponse["headers"] {
 async function readBody(response: Response, req: GuardedRequest, maxBytes: number) {
   const { status } = response;
   const headers = headersOf(response);
-  const body = response.body ? Readable.fromWeb(response.body) : Readable.from([]);
+  const body = response.body
+    ? // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- apps/chat's check reads this file with the DOM ReadableStream, which needs it
+      Readable.fromWeb(response.body as unknown as NodeReadableStream<Uint8Array>)
+    : Readable.from([]);
   if (status < 200 || status > 599) refuse(body, "egress.connect");
   if (REDIRECTS.has(status)) {
     const location = headers.location;

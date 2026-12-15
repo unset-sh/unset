@@ -67,6 +67,8 @@ export function createGraph(ports: GraphPorts) {
       if (kind === "follow") return follows.answer(me, other, approved);
       const answered = await friendships.answer(me, other, approved, inbox.sync);
       // The request is no longer waiting, so its pointer goes too; a new request from them is announced again.
+      // The port logs its own failure.
+      // ast-grep-ignore: no-silent-catch
       if (answered.ok) await ports.untell?.(me, "friend_request", other).catch(() => undefined);
       return answered;
     },
@@ -103,7 +105,11 @@ export function createGraph(ports: GraphPorts) {
         const space = await locked(graph.ensureInbox)(me);
         if (!space.ok) return space;
         const fetched = await graph.fetchInbox(me, space.value, true);
-        return fetched.ok ? await locked(publishing(graph.settleInbox))(me, fetched.value) : fetched;
+        if (!fetched.ok) return fetched;
+        const settled = await locked(publishing(graph.settleInbox))(me, fetched.value);
+        return settled.ok
+          ? { ok: true, value: { requests: settled.value.requests, notices: settled.value.notices } }
+          : settled;
       } catch {
         return fail("failed");
       }

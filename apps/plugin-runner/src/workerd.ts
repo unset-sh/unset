@@ -6,10 +6,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import workerdBinary from "workerd";
 import type { RunOutcome } from "@unset-sh/plugin-sdk";
+import { BodyTooLargeError, readCapped } from "@unset-sh/server-kit";
 
 const HERE = join(import.meta.dirname, "workerd");
 const ENTRY = await Bun.file(join(HERE, "entry.js")).text();
 const MAX_ANSWER = 1 << 20;
+/** The largest call a plugin may send Core: twice what Core's own listener takes, so Core is the one that refuses. */
+export const MAX_CALL = 64 * 1024;
 const READY_MS = 5_000;
 
 /** One call a plugin makes to Core: only its operation and input pass on, numbered within its run. */
@@ -91,12 +94,25 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
       const handler = pending.get(request.headers.get("x-run") ?? "");
       if (handler === undefined || new URL(request.url).pathname !== "/call")
         return new Response(null, { status: 404 });
-      const { operation, input } = (await request.json()) as { operation?: unknown; input?: unknown };
+      let body: Uint8Array;
+      try {
+        body = await readCapped(request, MAX_CALL);
+      } catch (error) {
+        if (!(error instanceof BodyTooLargeError)) throw error;
+        report("plugin call refused: over MAX_CALL");
+        return Response.json({ ok: false, error: "unavailable" }, { status: 413 });
+      }
+      const { operation, input } = JSON.parse(new TextDecoder().decode(body)) as {
+        operation?: unknown;
+        input?: unknown;
+      };
       return Response.json(await handler(operation, input));
     },
   });
 
   const processes = new Map<string, PluginProcess>();
+  /** Processes the runner killed: their runs end `crashed` once the exit settles them. */
+  const killed = new WeakSet<PluginProcess>();
 
   // Synchronous up to the spawn, so two first runs of one plugin at once start one process.
   const start = (plugin: string): PluginProcess => {
@@ -144,6 +160,7 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
   /** Kills a plugin's process. It may not have exited yet, so it leaves the map now and takes no new run. */
   const kill = (plugin: string, owner: PluginProcess) => {
     if (processes.get(plugin) === owner) processes.delete(plugin);
+    killed.add(owner);
     owner.child.kill("SIGKILL");
   };
 
@@ -189,9 +206,12 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
         body: JSON.stringify({ run: id, entry: ENTRY, backend: request.backend, input: request.input }),
         signal: stop.signal,
       } as RequestInit);
-      const text = await answer.text();
-      if (text.length > MAX_ANSWER) return { ok: false, error: "protocol" };
-      const message = JSON.parse(text) as { type?: unknown; value?: unknown; detail?: unknown };
+      const bytes = await readCapped(answer, MAX_ANSWER, stop.signal);
+      const message = JSON.parse(new TextDecoder().decode(bytes)) as {
+        type?: unknown;
+        value?: unknown;
+        detail?: unknown;
+      };
       if (message.type === "done") return { ok: true, value: message.value ?? null };
       if (message.type === "failed") {
         if (debug) report(`plugin ${request.plugin} failed: ${String(message.detail)}`);
@@ -200,7 +220,12 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
       return { ok: false, error: "protocol" };
     };
     try {
-      return await Promise.race([invoke().catch((): RunOutcome => ({ ok: false, error: "unavailable" })), settled]);
+      // A run whose process was killed under it ends as that process's exit settles it, `crashed`, not `unavailable`.
+      const failed = (error: unknown): Promise<RunOutcome> | RunOutcome => {
+        if (owner !== undefined && killed.has(owner)) return settled;
+        return { ok: false, error: error instanceof BodyTooLargeError ? "protocol" : "unavailable" };
+      };
+      return await Promise.race([invoke().catch(failed), settled]);
     } finally {
       clearTimeout(timer);
       request.signal?.removeEventListener("abort", cancel);

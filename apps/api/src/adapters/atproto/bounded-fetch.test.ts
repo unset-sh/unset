@@ -1,11 +1,7 @@
 // The fetch wrapper refuses an oversized atproto body before anybody parses it, and a call with no deadline ends.
 import { describe, expect, test } from "bun:test";
-import {
-  ATPROTO_FETCH_TIMEOUT_MS,
-  ATPROTO_RESPONSE_MAX_BYTES,
-  AtprotoResponseTooLargeError,
-  boundAtprotoFetch,
-} from "./bounded-fetch.ts";
+import { BodyTooLargeError } from "@unset-sh/server-kit";
+import { ATPROTO_FETCH_TIMEOUT_MS, ATPROTO_RESPONSE_MAX_BYTES, boundAtprotoFetch } from "./bounded-fetch.ts";
 
 const URL_PDS = "https://pds.example.com/.well-known/oauth-protected-resource";
 
@@ -26,7 +22,7 @@ describe("boundAtprotoFetch", () => {
     const response = new Response(stream, { status: 200, headers: { "content-type": "application/json" } });
     const fetch = boundAtprotoFetch(async () => response, ATPROTO_FETCH_TIMEOUT_MS);
     try {
-      await expect(fetch(URL_PDS)).rejects.toBeInstanceOf(AtprotoResponseTooLargeError);
+      await expect(fetch(URL_PDS)).rejects.toBeInstanceOf(BodyTooLargeError);
       expect(parsed).toBe(0);
     } finally {
       JSON.parse = original;
@@ -53,7 +49,7 @@ describe("boundAtprotoFetch", () => {
     });
     const fetch = boundAtprotoFetch(async () => response, ATPROTO_FETCH_TIMEOUT_MS);
     try {
-      await expect(fetch(URL_PDS)).rejects.toBeInstanceOf(AtprotoResponseTooLargeError);
+      await expect(fetch(URL_PDS)).rejects.toBeInstanceOf(BodyTooLargeError);
       // Cancelling may start the stream. It must not drain it, and it must not parse it.
       expect(pulls).toBeLessThan(5);
       expect(parsed).toBe(0);

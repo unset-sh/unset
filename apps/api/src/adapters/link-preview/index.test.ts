@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { type GuardedRequest, type NetGuard, NetGuardError, type Policy } from "../egress/index.ts";
+import { type EgressEvent, type GuardedRequest, type NetGuard, NetGuardError, type Policy } from "../egress/index.ts";
+import { createNetGuardWith } from "../egress/request.ts";
 import { createLinkPreview, decodeEntities, pageTags, previewOf } from "./index.ts";
 
 const PAGE = `<!doctype html><html><head><meta charset="utf-8">
@@ -173,4 +174,19 @@ test("refusals_are_unreadable_and_network_failures_unavailable", async () => {
     ok: false,
     reason: "unavailable",
   });
+});
+
+test("a_preview_without_the_internal_hosts_exception_never_reaches_unset's_own_pds", async () => {
+  const events: EgressEvent[] = [];
+  const guard = createNetGuardWith(
+    { internalHosts: [], allowLoopback: false, commit: "a".repeat(40), onRequest: (event) => events.push(event) },
+    { lookup: async () => [{ address: "10.10.0.243", family: 4 }] },
+  );
+  const read = createLinkPreview({ guard, timeoutMs: 1_000, pageBytes: 1_000, pictureBytes: 1_000 });
+  expect(await read("https://staging.unset.ac/")).toEqual({ ok: false, reason: "unreadable" });
+  expect(await read("https://pds/")).toEqual({ ok: false, reason: "unreadable" });
+  expect(events.map((event) => "code" in event && event.code)).toEqual([
+    "egress.private_address",
+    "egress.internal_name",
+  ]);
 });

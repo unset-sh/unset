@@ -163,6 +163,7 @@ export function testDeps(
     list: unused("passkeys.list"),
     stepUp: unused("passkeys.stepUp"),
     gate: unused("passkeys.gate"),
+    takeStepUp: unused("passkeys.takeStepUp"),
     startAssertion: unused("passkeys.startAssertion"),
     finishAssertion: unused("passkeys.finishAssertion"),
     takeChatReset: unused("passkeys.takeChatReset"),
@@ -258,6 +259,13 @@ export function testDeps(
     },
     clearRecords: unused("clearRecords"),
     exportOf: unused("exportOf"),
+    deletionRequests: {
+      current: unused("deletionRequests.current"),
+      request: unused("deletionRequests.request"),
+      cancel: unused("deletionRequests.cancel"),
+      check: unused("deletionRequests.check"),
+      tellDeleted: unused("deletionRequests.tellDeleted"),
+    },
     webOrigin: WEB_ORIGIN,
     graphChanged: unused("graphChanged"),
     settingsChanged: unused("settingsChanged"),
@@ -266,10 +274,13 @@ export function testDeps(
       mcp: unused("agents.mcp"),
       describe: unused("agents.describe"),
       consent: unused("agents.consent"),
+      list: unused("agents.list"),
+      disconnect: unused("agents.disconnect"),
     },
     members: { has: unused("members.has"), known: () => Promise.resolve(true) },
     // No audience space admits a viewer unless a test says so.
     audiencePages: { read: () => Promise.resolve({ ok: false, reason: "forbidden" }) },
+    pageChanges: { enqueue: unused("pageChanges.enqueue") },
     // Pages are not for an audience unless a test says so: nothing to publish.
     audiences: {
       publish: () => Promise.resolve(true),

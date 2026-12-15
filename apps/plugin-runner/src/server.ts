@@ -10,8 +10,10 @@ const MAX_TIMEOUT_MS = 30_000;
 const PLUGIN = /^[0-9a-f]{64}$/;
 /** A run token: 32 bytes, base64url. */
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
-/** Runs at once, for every caller together; a run past it answers `unavailable`. */
+/** Runs at once across every plugin; a run past it answers `unavailable`. */
 export const MAX_RUNS = 8;
+/** Runs at once of one plugin, so no plugin takes every slot; a run past it answers `unavailable`. */
+export const MAX_PER_PLUGIN = 4;
 
 type Socket = Bun.ServerWebSocket<{ abort: AbortController }>;
 
@@ -20,6 +22,7 @@ export type Report = (fields: { readonly reason: string; readonly ms: number; re
 
 export function runnerServer(isolates: WorkerdRunner, core: CoreCall, report: Report = () => undefined) {
   let running = 0;
+  const perPlugin = new Map<string, number>();
   return {
     fetch(request: Request, server: Bun.Server<Socket["data"]>) {
       const url = new URL(request.url);
@@ -60,12 +63,14 @@ export function runnerServer(isolates: WorkerdRunner, core: CoreCall, report: Re
         const started = performance.now();
         const ended = (reason: string) =>
           report({ reason, ms: Math.round(performance.now() - started), ...(reqId === undefined ? {} : { reqId }) });
-        if (running >= MAX_RUNS) {
+        const ofPlugin = perPlugin.get(plugin) ?? 0;
+        if (running >= MAX_RUNS || ofPlugin >= MAX_PER_PLUGIN) {
           ws.send(JSON.stringify({ type: "outcome", outcome: { ok: false, error: "unavailable" } }));
           ended("unavailable");
           return ws.close();
         }
         running += 1;
+        perPlugin.set(plugin, ofPlugin + 1);
         const ran: Promise<RunOutcome> = isolates.run({
           plugin,
           backend: module,
@@ -80,7 +85,12 @@ export function runnerServer(isolates: WorkerdRunner, core: CoreCall, report: Re
             ws.send(JSON.stringify({ type: "outcome", outcome }));
             ws.close();
           })
-          .finally(() => (running -= 1));
+          .finally(() => {
+            running -= 1;
+            const left = (perPlugin.get(plugin) ?? 1) - 1;
+            if (left === 0) perPlugin.delete(plugin);
+            else perPlugin.set(plugin, left);
+          });
       },
       close(ws: Socket) {
         ws.data.abort.abort();

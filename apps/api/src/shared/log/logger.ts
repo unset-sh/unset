@@ -9,11 +9,17 @@ const EVENTS = [
   "graph.sync_failed",
   "page.sync_done",
   "page.sync_failed",
+  "page.sync_dropped",
+  // Queuing a page whose cards a level change left in the wrong place for the graph worker failed (main.ts). No DID.
+  "page.retry_unqueued",
+  // The graph worker's move of a page's cards threw or lost the page lock (server/page-sync.ts syncPage). No DID.
+  "page.rehome_failed",
   // The HTTP server kit: one line per response, a fired deadline, a failed listen, and the shutdown drain.
   "http.request",
   "http.deadline",
   "http.listen_failed",
   "http.drain",
+  "tls.cert_expiring",
   // A response that failed its own schema. The route template and the word `response` only.
   "http.response_schema",
   // The migration runner: the database is ahead of this code (a rollback deploy), a migration failed (its
@@ -23,6 +29,14 @@ const EVENTS = [
   "migrate.done",
   // The runtime roles' passwords set from their secret files after the migrations (the count of roles, never a name).
   "migrate.passwords_set",
+  // `seal:rewrap`: per column, values moved to the active key and values that did not open (both by key id, the
+  // `kind`), values a concurrent write replaced, values still on an old key, and a skipped `form` column.
+  "seal.rewrap_moved",
+  "seal.rewrap_failed",
+  "seal.rewrap_raced",
+  "seal.rewrap_left",
+  "seal.rewrap_skipped",
+  "seal.rewrap_done",
   // The advisory lock: work still running past its hold time, and a session lost while holding a lock (both
   // with the namespace as kind, never the key, which is usually a DID).
   "lock.hold_exceeded",
@@ -41,6 +55,7 @@ const EVENTS = [
   // Expired sessions: grants left with no live session are ended and expired rows deleted. Aggregate count only.
   "session.sweep_done",
   "session.sweep_failed",
+  "session.grant_check",
   // A follow or friend notification that could not be stored. The action itself already succeeded. Reason only.
   "graph.tell_failed",
   "communities.tell_failed",
@@ -93,10 +108,14 @@ const EVENTS = [
   // A plugin package's manifest that Core refused (domains/plugins parseManifest): which field, as reason. No name.
   "plugin.package_refused",
   // The plugin worker (server/plugin-worker.ts): events queued (count), a run that failed (the run's error as reason),
-  // one given up after its tries, and a loop turn that failed (attempt). No member, plugin or token.
+  // one given up after its tries, an entry that did not parse, a delivery the queue no longer holds, the stream nearing
+  // its cap (its length as count), and a loop turn that failed (attempt). No member, plugin or token.
   "plugin.events_queued",
   "plugin.event_failed",
   "plugin.event_dropped",
+  "plugin.event_unreadable",
+  "plugin.event_gone",
+  "plugin.events_near_cap",
   "plugin.worker_failed",
   // The plugin worker's session envelope refused by the API (adapters/plugin-worker): the status only; check the
   // worker's clock and that PLUGIN_WORKER_PUBLIC_KEY is its key's public half.
@@ -117,6 +136,10 @@ const EVENTS = [
   // run or one erasure that failed (the step as reason, or the run's phase and reason). No DID or user id.
   "account.erasure_retried",
   "account.erasure_retry_failed",
+  // The hourly removal of sign-ups that never agreed to the terms (adapters/auth/user-erasure.ts): how many went, and a
+  // run or one removal that failed (the step as reason). No DID or user id.
+  "account.signup_abandoned",
+  "account.signup_sweep_failed",
   // A chat key reset's or history deletion's email notice was not sent (main.ts chat `tell`); the inbox has it. The
   // notice as reason only.
   "chat.notice_mail_failed",
@@ -150,6 +173,26 @@ const EVENTS = [
   // Evidence retention (adapters/postgres/evidence-store.ts): packages destroyed, aggregate count only.
   "evidence.sweep_done",
   "evidence.sweep_failed",
+  // Best-effort work that failed (shared/log/warn.ts), by the error's class name only: a sign-in's side effects, a
+  // graph pointer or requeue, a cache copy or watch, an allowance refund, a chat block sync, a lookup a step can do
+  // without.
+  "sign_in.inbox_failed",
+  "sign_in.page_sync_failed",
+  "sign_in.plugin_sync_failed",
+  "graph.untell_failed",
+  "graph.pending_failed",
+  "graph.requeue_failed",
+  "notification.settings_cache_failed",
+  "notification.settings_watch_failed",
+  "image.verdict_cache_failed",
+  "evidence.handle_failed",
+  "trust.refund_failed",
+  "chat.block_sync_failed",
+  "community.domain_failed",
+  "community.notice_failed",
+  "export.chat_server_failed",
+  // Evidence packages kept over 7 days ago that no moderator has notified or dismissed: the count only.
+  "evidence.review_stale",
 ] as const;
 
 export const createLogger = defineLogger(EVENTS, (error): ErrorCode =>

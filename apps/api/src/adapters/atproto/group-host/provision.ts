@@ -15,7 +15,7 @@ import type { PdsResult } from "../pds/pds-call.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import { isDpopNonceHandshake } from "../pds/pds-errors.ts";
 import type { Fetch } from "../../egress/index.ts";
-import type { Logger } from "../../../shared/log/index.ts";
+import { type Logger, warnOf } from "../../../shared/log/index.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import { clientAuth, hostAgent } from "./host-agent.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
@@ -239,7 +239,7 @@ export function createGroupFounding(options: GroupFoundingOptions) {
     if (!LABEL.test(community.name)) return { ok: false, failure: "invalid" };
     const handle = await domain()
       .then((suffix) => `${community.name}${suffix}`)
-      .catch(() => undefined);
+      .catch(warnOf(log, "community.domain_failed"));
     if (handle === undefined) return { ok: false, failure: "host_unreachable" };
 
     const redeemAuth = await serviceAuth(member, REDEEM);
@@ -254,5 +254,5 @@ export function createGroupFounding(options: GroupFoundingOptions) {
       await endFounder(member);
     }
   };
-  return Object.assign(found, { handleDomain: () => domain().catch(() => undefined) });
+  return Object.assign(found, { handleDomain: () => domain().catch(warnOf(log, "community.domain_failed")) });
 }

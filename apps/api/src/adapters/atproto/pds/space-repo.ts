@@ -16,6 +16,7 @@ import {
   publicPage,
   type PublicRecordRead,
 } from "../../../domains/profile/public-page.ts";
+import type { PrivateImagesPort } from "../../../modules/images/contracts.ts";
 import type { StoreFailure } from "../../../domains/profile/store.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "../../../domains/profile/visibility.ts";
 import {
@@ -237,7 +238,7 @@ export function createPrivatePages(pdsCall: PdsCall) {
  * version `cid`, then its file (com.atproto.space.getBlob), answered only when it is the WebP the record names, with
  * Exif and XMP stripped as public-image.ts does. The caller decides first whether the viewer may see it.
  */
-export function createPrivateImages(pdsCall: PdsCall) {
+export function createPrivateImages(pdsCall: PdsCall): PrivateImagesPort {
   return {
     async read(
       did: Did,
@@ -337,6 +338,31 @@ export function createPrivateRecord(pdsCall: PdsCall, collection: string, rkey: 
  * with their own grant: the space host enforces the list (com.atproto.memberspace.*), so a reader is admitted by the
  * protocol, not by this app. Members read only; the space is made on the first change.
  */
+type Member = { did?: unknown; read?: unknown; write?: unknown };
+
+async function listMembers(
+  agent: Agent,
+  did: Did,
+  type: Exclude<SpaceType, typeof PRIVATE_SPACE>,
+  keep: (member: Member) => boolean,
+): Promise<string[]> {
+  const space = await findSpace(agent, did, type);
+  if (space === undefined) return [];
+  const found: string[] = [];
+  let cursor: string | undefined;
+  // shortcut: at most 10 pages of 100; page past that when a list grows longer.
+  for (let page = 0; page < 10; page += 1) {
+    const listed = await xrpc(agent, "com.atproto.memberspace.listMembers", {
+      query: { space, limit: 100, ...(cursor === undefined ? {} : { cursor }) },
+    });
+    const members = Array.isArray(listed.members) ? (listed.members as Member[]) : [];
+    for (const member of members) if (typeof member.did === "string" && keep(member)) found.push(member.did);
+    cursor = typeof listed.cursor === "string" ? listed.cursor : undefined;
+    if (cursor === undefined) break;
+  }
+  return found;
+}
+
 export function createMemberLists(pdsCall: PdsCall) {
   const call = <T>(did: Did, op: (agent: Agent) => Promise<T>, idempotent: boolean) =>
     pdsCall(context(), did, op, { idempotent }).then((result) =>
@@ -405,29 +431,13 @@ export function createMemberLists(pdsCall: PdsCall) {
         },
         true,
       ),
-    list: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE>) =>
+    list: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE | typeof INBOX>) =>
+      call(did, (agent) => listMembers(agent, did, type, (member) => member.read === true), true),
+    /** The accounts `bar` listed in the inbox. */
+    barred: (did: Did) =>
       call(
         did,
-        async (agent) => {
-          const space = await findSpace(agent, did, type);
-          if (space === undefined) return [];
-          const found: string[] = [];
-          let cursor: string | undefined;
-          // shortcut: at most 10 pages of 100; page past that when a list grows longer.
-          for (let page = 0; page < 10; page += 1) {
-            const listed = await xrpc(agent, "com.atproto.memberspace.listMembers", {
-              query: { space, limit: 100, ...(cursor === undefined ? {} : { cursor }) },
-            });
-            const members = Array.isArray(listed.members)
-              ? (listed.members as { did?: unknown; read?: unknown }[])
-              : [];
-            for (const member of members)
-              if (typeof member.did === "string" && member.read === true) found.push(member.did);
-            cursor = typeof listed.cursor === "string" ? listed.cursor : undefined;
-            if (cursor === undefined) break;
-          }
-          return found;
-        },
+        (agent) => listMembers(agent, did, INBOX, (member) => member.read === false && member.write === false),
         true,
       ),
   };

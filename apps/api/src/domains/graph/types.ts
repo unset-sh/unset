@@ -69,6 +69,8 @@ export type GraphPorts = {
     /** Lists `dids` in the member's inbox with neither read nor write, so its host refuses what they write there. */
     bar(did: Did, dids: readonly string[]): Done<unknown>;
     list(did: Did, type: Exclude<ListSpace, typeof INBOX>): Done<readonly string[]>;
+    /** Who `bar` listed in the member's inbox. */
+    barred(did: Did): Done<readonly string[]>;
   };
   /** Reading a space as the member, through its host. */
   readonly serialize?: <T>(did: Did, work: () => Promise<T>) => Promise<T>;
