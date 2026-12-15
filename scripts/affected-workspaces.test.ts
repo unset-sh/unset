@@ -251,8 +251,8 @@ describe("this repository", () => {
   });
 
   test("a path another workspace reads by file path rechecks that workspace too", () => {
-    const migration = "apps/api/src/adapters/postgres/migrations/0001/migration.sql";
-    expect(sorted(affectedIds([migration], workspaces))).toEqual(["api", "chat", "chat-door", "indexer", "web"]);
+    const migration = "packages/db/migrations/0001/migration.sql";
+    expect(sorted(affectedIds([migration], workspaces))).toEqual(["api", "chat", "chat-door", "db", "indexer", "web"]);
     expect(sorted(affectedIds(["apps/plugin-runner/src/main.ts"], workspaces))).toEqual([
       "api",
       "plugin-runner",

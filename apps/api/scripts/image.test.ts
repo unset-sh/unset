@@ -47,6 +47,7 @@ describe("the build context", () => {
       "!packages/authz/model/",
       "!packages/card-grid/src/",
       "!packages/db/src/",
+      "!packages/db/migrations/",
       "!packages/chat-envelope/src/",
       "!packages/seal/src/",
       "!packages/server-kit/src/",

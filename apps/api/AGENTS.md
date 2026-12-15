@@ -95,7 +95,7 @@ operation's design even when its model lives in another package.
 
 - Use existing Drizzle schema/query/migration workflows. Product access uses Bun SQL; Better Auth uses its
   separate `pg` pool through Drizzle. Preserve explicit connection settings and separate roles.
-- ORM and Kit stay on the root's pinned release candidate. Migrations use named folders;
+- ORM and Kit stay on the root's pinned release candidate. Migrations use named folders in `packages/db/migrations`;
   keep converted SQL bytes and `legacy-journal.json` identities unchanged. The application runner owns old-ledger
   upgrades, checksum/order checks and database-ahead handling. Do not repeat history conversion or regenerate
   applied migrations. Better Auth uses its official `relations-v2` adapter and schema generator.

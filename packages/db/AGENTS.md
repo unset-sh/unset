@@ -1,7 +1,8 @@
 # Shared database package
 
 Apply the [root instructions](../../AGENTS.md). This package owns shared schema/helpers; the
-[API](../../apps/api/AGENTS.md) owns auth schema, migration files and migration execution.
+[API](../../apps/api/AGENTS.md) owns auth schema and migration execution. The migration files live in
+`migrations/` here, and `migrationsDir` exports their path.
 
 Use `data-engineer` for delegated schema, query or migration-mechanics work. The API retains its
 migration-runner ownership; coordinate the affected files through the
