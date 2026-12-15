@@ -3,9 +3,9 @@
 // lock after ten, and a code sent to prove an address cannot confirm.
 import { describe, expect, test } from "bun:test";
 import { APIError } from "better-auth/api";
-import type { Mail } from "../mail/index.ts";
 import { type Auth, confirmedBy, FIRST_PASSKEY_SIGN_IN_S, STEP_UP_S, stepUpKey } from "./better-auth.ts";
 import { changeGate, confirmationState, createConfirmations, labelled, takeConfirmation } from "./confirmations.ts";
+import type { Mail } from "../../modules/confirmation/contracts.ts";
 
 const TOTP = "123456";
 

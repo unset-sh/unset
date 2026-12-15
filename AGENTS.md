@@ -148,7 +148,7 @@ profiles and Context7 rules are in [.agents/tools/README.md](.agents/tools/READM
   knip and the scope table above), as `packages/server-kit` does for the config loader and logger.
 - API domains own product rules; modules validate requests and call ports; adapters own framework,
   database and vendor integrations; the composition root wires known dependencies. Add abstractions for
-  present responsibilities. Keep vendor types/errors inside their owning adapter and maintain the
+  present responsibilities. Only adapters import outside libraries (the HTTP framework in its controllers excepted); keep vendor types/errors inside their owning adapter and maintain the
   dependency-cruiser boundary when adding one. This layering holds at the API and vendor boundaries; inside a
   module, plain functions and the platform's own types are enough.
 - Web routes decode requests and present results. Only the web backend adapter calls API, consuming its
