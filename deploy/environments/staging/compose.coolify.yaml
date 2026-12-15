@@ -642,6 +642,7 @@ services:
     networks:
       data: null
       egress: null
+      moderation: null
       pds-api: null
       plc-clients: null
     pids_limit: 256
@@ -715,7 +716,7 @@ services:
         required: true
     environment:
       DATA_DIR: /data
-      FOUNDER_ISSUERS: ${GROUP_HOST_FOUNDER_ISSUERS:-}
+      FOUNDER_ISSUERS: did:web:staging.unset.sh
       HANDLE_DOMAIN: .c.staging.unset.name
       HOST_ADMINS: did:web:staging.unset.sh
       INVITE_REQUIRED: "true"

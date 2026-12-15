@@ -15,6 +15,7 @@ import {
   secret,
   secretFile,
   str,
+  withRule,
 } from "./index.ts";
 
 const dirs: string[] = [];
@@ -63,6 +64,18 @@ describe("loadConfig", () => {
     ]);
     expect(configError.message).not.toContain("value-that-must-not-leak");
     expect(JSON.stringify(configError)).not.toContain("value-that-must-not-leak");
+  });
+
+  test("a_failed_rule_reports_its_own_reason_or_invalid", () => {
+    const schema = defineConfig(
+      { A: withRule(str(), (config) => config.A !== "x") },
+      { rules: [{ key: "A", reason: "same_origin", holds: (config) => config.A !== "x" }] },
+    );
+    expect(problems(() => loadConfig(schema, { A: "x" }, quiet))).toEqual([
+      { key: "A", reason: "invalid" },
+      { key: "A", reason: "same_origin" },
+    ]);
+    expect(loadConfig(schema, { A: "y" }, quiet).A).toBe("y");
   });
 
   test("blank_value_is_missing", () => {
