@@ -144,13 +144,20 @@ module.exports = {
       name: "modules-through-ports",
       severity: "error",
       comment:
-        "A feature module reaches adapters only through the ports its service names, or through the named plugins in " +
-        "src/libs/index.ts (tests: src/libs/testing/); the composition root wires the rest.",
+        "A feature module reaches a lib only through its named plugin (src/libs/<lib>/plugin.ts, or the record in " +
+        "src/libs/index.ts; tests: src/libs/testing/), never through its client factory or config.",
       from: { path: "^src/modules/" },
       to: {
         path: "^src/(libs|wiring)/|^src/main\\.ts$",
-        pathNot: "^src/libs/index\\.ts$|^src/libs/testing/index\\.ts$",
+        pathNot: "^src/libs/index\\.ts$|^src/libs/testing/index\\.ts$|^src/libs/[^/]+/plugin\\.ts$",
       },
+    },
+    {
+      name: "plugins-take-built-clients",
+      severity: "error",
+      comment: "A lib's plugin decorates a client built elsewhere; it never reads the configuration.",
+      from: { path: "^src/libs/[^/]+/plugin\\.ts$" },
+      to: { path: "^src/config\\.ts$|^src/libs/[^/]+/config\\.ts$" },
     },
     {
       name: "fakes-in-tests",

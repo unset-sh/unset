@@ -4,9 +4,12 @@
 // carries ready-made operations only, never a secret or an object that holds one.
 import type { AuthDatabase } from "./auth/database.ts";
 import { authDatabase } from "./auth/plugin.ts";
-import { type Authz, type AuthzSeed, openfga } from "./openfga/plugin.ts";
-import { type Database, postgres } from "./postgres/plugin.ts";
-import { valkey, type Valkeys } from "./valkey/plugin.ts";
+import type { Authz, AuthzSeed } from "./openfga/create.ts";
+import { openfga } from "./openfga/plugin.ts";
+import type { Database } from "./postgres/create.ts";
+import { postgres } from "./postgres/plugin.ts";
+import { valkey } from "./valkey/plugin.ts";
+import type { Valkeys } from "./valkey/create.ts";
 
 /** Every shared client, built once. */
 export type Clients = {

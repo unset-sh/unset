@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { Elysia } from "elysia";
-import { type Database, postgres } from "./plugin.ts";
+import type { Database } from "./create.ts";
+import { postgres } from "./plugin.ts";
 
 test("a route sees the readiness probe, never a pool that holds the password", async () => {
   const leaky = { options: { password: "database-password-for-test" } };

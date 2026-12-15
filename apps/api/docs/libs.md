@@ -21,7 +21,10 @@ mail lib, for one, implements `SendMail` from `modules/confirmation/contracts.ts
 ## Shared clients as named Elysia plugins
 
 Each client that modules share gets one plugin in `libs/<system>/plugin.ts`. A plugin decorates the client onto
-the app under a fixed name, so every request handler reads it from its context:
+the app under a fixed name, so every request handler reads it from its context. The client itself is built from the
+configuration in `libs/<system>/create.ts`, which `main.ts` calls. A module may import a lib's plugin, never its
+`create.ts` or config (`modules-through-ports`), and a plugin never reads the configuration
+(`plugins-take-built-clients`):
 
 | Plugin     | Decorates                                                          |
 | ---------- | ------------------------------------------------------------------ |
