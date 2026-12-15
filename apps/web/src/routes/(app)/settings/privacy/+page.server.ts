@@ -1,7 +1,7 @@
 // GET and POST /settings/privacy: who sees the member's profile, public copies of follows and friends, and search and
 // AI listing. Backend keeps the audience on the main page record and the authorizer, the opt-ins in the private space,
 // and the Search and AI choices in its database. The opt-ins are read apart, so their failure leaves the audience usable.
-import { type Cookies, fail } from "@sveltejs/kit";
+import { type Cookies, type RequestEvent, fail } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { parseSearchForm } from "#lib/profile/search-choices.ts";
 import type {
@@ -14,7 +14,7 @@ import type {
 import { services } from "#lib/server/compose.ts";
 import { config } from "#lib/server/runtime.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
-import type { Actions, PageServerLoad } from "./$types";
+import type { Actions } from "./$types";
 import { memberOf, shown } from "#lib/server/route.ts";
 
 /** The audiences a member can choose; `signed-in` and `owner-only` are older values the API still reads. */
@@ -34,7 +34,7 @@ const PICTURE_LABELS = [
 
 const NAMED_PEOPLE = 50;
 
-export const load: PageServerLoad = async ({ locals, cookies }) => {
+export const load = async ({ locals, cookies }: Pick<RequestEvent, "locals" | "cookies">) => {
   const member = memberOf(locals);
   const [read, search, preferences, chosen] = await Promise.all([
     services().accounts.visibility(member.token, locals.deadline),
@@ -113,7 +113,7 @@ async function choose(locals: App.Locals, cookies: Cookies, did: string, on: boo
   return { chosenSaved: true };
 }
 
-export const actions: Actions = {
+export const actions = {
   /** Adds someone to "People I choose", by handle or DID: anyone on the network. */
   addChosen: async ({ request, locals, cookies }) => {
     const actor = single(await request.formData(), "actor")
@@ -177,7 +177,7 @@ export const actions: Actions = {
     if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { picturesError: shown(saved, cookies) });
     return { picturesSaved: true };
   },
-  visibility: async ({ request, locals, cookies }) => {
+  visibility: async ({ request, locals, cookies }: Pick<RequestEvent, "request" | "locals" | "cookies">) => {
     const member = memberOf(locals);
     const form = await request.formData();
     const chosen = single(form, "visibility");
@@ -222,4 +222,4 @@ export const actions: Actions = {
     }
     return { searchSaved: saved.choices };
   },
-};
+} satisfies Actions;

@@ -1,9 +1,13 @@
 import path from "node:path";
 import js from "@eslint/js";
 import { defineConfig, includeIgnoreFile } from "eslint/config";
-import svelte from "eslint-plugin-svelte";
 import globals from "globals";
 import ts from "typescript-eslint";
+
+// svelte-eslint-parser 1.10's opt-in hook gives typed rules the props of an imported .svelte component, which they
+// otherwise read as any (its README, "Experimental"). It installs when the parser loads, so the flag is set first.
+process.env.SVELTE_ESLINT_PARSER_EXPERIMENTAL_TS_SYS_HOOK = "1";
+const { default: svelte } = await import("eslint-plugin-svelte");
 
 const gitignorePath = path.resolve(import.meta.dirname, ".gitignore");
 // From `sv add eslint` (sv 1.7.1) and eslint-plugin-svelte 3.24.1's README ("TypeScript project"), at the root so one
@@ -72,22 +76,14 @@ export default defineConfig(
     rules: { "prefer-const": "off" },
   },
   {
-    // Moved in with Biome, which has no type-aware rules. typescript-eslint's type-checked rules find 384 issues
-    // here (2026-11-25), mostly require-await and no-floating-promises in tests; each folder turns them on in its
-    // own pull request with its fixes. Everything Biome enforced is enforced above.
-    files: ["apps/api/**", "apps/web/**"],
-    ignores: ["apps/api/src/domains/**", "apps/api/src/modules/**"],
-    extends: [ts.configs.disableTypeChecked],
-  },
-  {
     // dependency-cruiser fixtures: imports a rule must refuse, outside every TypeScript project on purpose.
-    files: ["apps/chat/scripts/boundary-fixtures/**", "scripts/boundary-fixtures/**"],
+    files: ["apps/*/scripts/boundary-fixtures/**", "scripts/boundary-fixtures/**"],
     extends: [ts.configs.disableTypeChecked],
   },
   {
-    // Test plugins: plain JavaScript built into container images and run there (src/sandbox.test.ts), some hostile on
-    // purpose, outside every TypeScript project.
-    files: ["apps/plugin-runner/src/fixtures/**"],
+    // Test plugins: plain JavaScript the plugin runner runs in its own tests and the API's runner integration test, some
+    // hostile on purpose, outside every TypeScript project.
+    files: ["apps/plugin-runner/src/fixtures/**", "apps/api/src/adapters/plugin-runner/plugin-fixtures/**"],
     extends: [ts.configs.disableTypeChecked],
   },
   {

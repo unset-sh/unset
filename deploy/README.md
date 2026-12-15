@@ -3,13 +3,16 @@
 How the Unset stack is put up (agent-kit org-0023). This folder started clean on 2026-11-25. Nothing in it comes
 from `unset-sh/deployment`.
 
-| Folder                | What it holds                                                                                                                                                                 |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `services/<name>/`    | One service: its `compose.yaml` and the settings that are the same everywhere. Docker and Podman both run it.                                                                 |
-| `environments/<env>/` | Where the stack runs (`local` and `staging`, later `production`): which services, which image digests, that environment's values and secret file paths. Never a secret value. |
+| Folder                | What it holds                                                                                                                                                                       |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `services/<name>/`    | One service: its `compose.yaml` and the settings that are the same everywhere. Docker and Podman both run it.                                                                       |
+| `environments/<env>/` | Where the stack runs (`chatbrowser` and `staging`, later `production`): which services, which image digests, that environment's values and secret file paths. Never a secret value. |
 
 A service is grouped by what it is, never by runtime: there is no `docker/` and `podman/` copy. A runtime-specific
 file (a Podman systemd unit, if we adopt them) sits beside the service's compose file.
+
+The agent services (DeepWiki, Langfuse) are not part of the product stack; they live with their tools in
+`.agents/tools/<tool>/service/`.
 
 The root `compose.yaml` is not an environment. It holds only the services `bun test` needs.
 
@@ -18,50 +21,16 @@ Traefik with Let's Encrypt/deSEC DNS-01, internal TLS, first-boot database/model
 certificate-verification prerequisite, and the four simulated testers (`services/personas`, `apps/personas`). Staging
 configuration requires Alex's review and owner-supplied secrets.
 
-## Run the local environment
+## Development
 
-Docker Compose 2.20 or later reads `include` (https://docs.docker.com/compose/how-tos/multiple-compose-files/include/).
-Podman's support for `include` is unverified.
+There is no local laptop stack. Development runs against staging, which Coolify deploys from
+[environments/staging](environments/staging/README.md). Each service's folder under `services/` holds the compose
+file and guide that staging reuses.
 
-1. Create the secret files the environment names. They stay on this machine; `secrets/` is ignored and nothing is
-   printed. It creates only the files that are missing, so run it again after pulling a change that adds a service:
-
-   ```sh
-   deploy/environments/local/new-secrets.sh
-   ```
-
-2. Start it:
-
-   ```sh
-   docker compose -f deploy/environments/local/compose.yaml up -d
-   ```
-
-OpenFGA then answers on `127.0.0.1:8080` with the key in `deploy/environments/local/secrets/openfga-key`.
-Valkey answers on `127.0.0.1:6379` with the password in `deploy/environments/local/secrets/valkey-password`;
-web run on this machine reaches it with `VALKEY_URL=redis://127.0.0.1:6379`, `VALKEY_PASSWORD_FILE` and
-`RATE_LIMIT_KEY_FILE` pointing at `secrets/valkey-password` and `secrets/rate-limit-key`.
-RustFS 1.0.7 answers S3 on `http://127.0.0.1:9000` (region `us-east-1`, bucket `unset`). `new-secrets.sh` writes a
-new access key and secret to `deploy/environments/local/secrets/rustfs-access-key` and `rustfs-secret-key` before
-the port is published; those are the only credentials this stack uses. TLS is off on that loopback port. The
-console (9001), WebDAV, FTP, FTPS and SFTP stay off, and RustFS does not check for updates at startup. The first
-start creates the `unset` bucket and keeps objects in the `rustfs-data` volume. `curl --fail
-http://127.0.0.1:9000/health` checks the API; the compose healthcheck also checks that the bucket exists.
-A PDS with AT Protocol permissioned spaces (`@atproto/pds` 0.6.0) and its own PLC directory answer over HTTPS as
-`https://pds.local.unset.sh` and `https://plc.local.unset.sh`, names that resolve only inside the stack. On this
-machine they are on `127.0.0.1:8444`, with a certificate from the local CA in `secrets/pds-ca.crt`:
-`curl --cacert deploy/environments/local/secrets/pds-ca.crt --resolve pds.local.unset.sh:8444:127.0.0.1
-https://pds.local.unset.sh:8444/xrpc/_health`. The admin password is in `secrets/pds-admin-password`. An API that
-uses them joins the `pds` network and runs with `UNSET_ENV=dev`, `PLC_URL=https://plc.local.unset.sh/`,
-`INTERNAL_HOSTS` set to those names and the handle names in `deploy/services/pds/compose.yaml`, and
-`NODE_EXTRA_CA_CERTS` pointing at the CA.
-
-The testers' stack (`unset-local-*`: the API, web and the indexer, web on `http://localhost:3000`) is not part of this compose
-project. `deploy/environments/local/swap-app.sh [--migrate]` rebuilds its API and web from the committed HEAD and
-swaps them in, keeping each old container stopped as `<name>-before-<tag>`; Postgres, Tap and the indexer keep
-running. It mounts the secret files from `~/.unset/local` read-only and never reads them, and joins the API to
-`local_search` with `SEARXNG_URL=http://searxng:8080`, so web search reaches this project's SearXNG. When this
-project's Mailpit is up (network `unset-local_mail`), it also sends the API's confirmation codes there; read them at
-`http://127.0.0.1:8025`.
+The browser end-to-end tests run against [environments/chatbrowser](environments/chatbrowser/up.sh), a separate stack
+that makes its own secrets in `environments/chatbrowser/secrets` (ignored by git). Its `new-secrets.sh` creates only the
+files that are missing and prints no value. The tests that need only Postgres, OpenFGA, Valkey and RustFS use the
+disposable services in the root `compose.yaml`.
 
 ## Run the real-PDS check
 
@@ -91,6 +60,10 @@ image, including with `--shell=bun`.
 The check fails if its required environment is unavailable. It does not provision that environment or skip its
 assertions. Record its result separately from the root checks.
 
+`.github/workflows/full-stack.yml` puts up this environment with `up.sh`, runs web's Playwright suites (`bun run e2e`)
+and both commands above on every push to `staging` and nightly at 04:41 UTC, and keeps the results for 7 days when it
+fails. It does not run on pull requests (decision 8).
+
 ## Production gate
 
 Every production deploy starts with
@@ -103,6 +76,8 @@ Every production deploy starts with
 It passes only when the newest [`full-stack.yml`](../.github/workflows/full-stack.yml) run on `staging` for that
 exact commit finished green. No run, a run still going, or a red or cancelled newest run stops the deploy, and there
 is no override: fix the failure on staging and let the suite pass again. Staging deploys do not use it.
+It reads through `gh api`, so `GH_TOKEN` must hold a token with `actions: read` on `unset-sh/unset` (in a workflow,
+`permissions: actions: read` and `GH_TOKEN: ${{ github.token }}`).
 
 ## Run web on this machine
 
@@ -125,34 +100,14 @@ cookie protections to make a browser accept this setup.
 
 `socket` mode ignores `X-Forwarded-For` and every other forwarded address header. It retains site-wide and
 per-member limits, and has no per-client IP limit. Sign-in is limited per browser by a cookie the server
-mints and checks, with the shared sign-in ceiling as a backstop. It is also required for the optional host
-proxy example below:
+mints and checks, with the shared sign-in ceiling as a backstop. It is also required behind a host proxy:
 Docker Desktop can relay connections from unrelated containers as loopback, so trusting `127.0.0.1` would trust
 those containers' forwarded claims too. A broad private-network CIDR is not a proxy identity either.
 
 Inside the web image, `LISTEN_HOST=0.0.0.0` explicitly accepts connections on the container interface. Restrict
 published ports to loopback for local use and put the container on a trusted private network behind its edge.
 Use `header` mode only where network controls ensure that the configured proxy addresses belong exclusively to
-the trusted edge, which replaces incoming forwarded headers. The host-proxy example does not provide that boundary.
-
-## Optional Docker Desktop TLS example
-
-Traefik remains in the local stack (`services/traefik/`), with its HTTPS port published on loopback. It reads routes
-from the environment's files, never the container runtime's socket, runs as an unprivileged user with a read-only
-filesystem, and keeps no access log. **No web route is enabled by default.**
-
-`environments/local/traefik/web.yaml.example` preserves the former route to `host.docker.internal:3000`. Traefik
-3.7.20's [directory provider](https://github.com/traefik/traefik/blob/v3.7.20/pkg/provider/file/file.go#L516-L522)
-ignores its `.example` extension. This is an optional Docker Desktop proxy experiment, not a supported portable
-local setup: on Linux, `host-gateway` reaches the host's bridge address, not its loopback-only listener. Do not
-widen the host listener to make that route work.
-
-To opt into the example on Docker Desktop, copy it to `web.yaml` in the same directory and run web with
-`PUBLIC_ORIGIN=https://unset.localhost:8443`, `HTTP_ALLOWED_HOSTS=unset.localhost` and
-`TRUSTED_PROXY_MODE=socket`. Keep the default `LISTEN_HOST=127.0.0.1`. Verify reachability on that Docker Desktop
-installation; this route has not been verified here. Traefik uses a self-signed certificate. The route cannot
-identify each client's IP, and the API's current OAuth origin restriction means it is not a complete sign-in setup.
-Remove the copied `web.yaml` to disable the experiment again.
+the trusted edge, which replaces incoming forwarded headers.
 
 ## Adopting Podman, Quadlet, Ansible or OpenTofu
 

@@ -203,7 +203,7 @@ describe("guardedRequest review", () => {
       event: "egress.request",
       dep: "plc",
       status: 200,
-      ms: expect.any(Number),
+      ms: expect.any(Number) as number,
       counts: { bytes: 4 },
     });
     expect(events[1]).toMatchObject({ event: "egress.request", dep: "plc", code: "egress.host_not_allowed" });

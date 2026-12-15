@@ -4,14 +4,15 @@
 import { isIP } from "node:net";
 import {
   type Config,
-  type Field,
-  type Rule,
   defineEntrypointConfig,
+  type Field,
+  hstsFields,
   int,
   oneOf,
   optionalSecretFile,
   optionalUrl,
   origin,
+  type Rule,
   str,
   valkeyUser,
   withRule,
@@ -61,7 +62,7 @@ const valkeyHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   const url = config.VALKEY_URL;
   if (url === undefined)
     return VALKEY_SECRETS.every((key) => config[key] === undefined) && config.VALKEY_TLS_CA === undefined;
-  const tls = String(url).startsWith("rediss:");
+  const tls = typeof url === "string" && url.startsWith("rediss:");
   const relaxed = config.UNSET_ENV === "dev" || config.UNSET_ENV === "test";
   return VALKEY_SECRETS.every((key) => config[key] !== undefined) && (tls || relaxed) && (tls || !config.VALKEY_TLS_CA);
 };
@@ -106,6 +107,7 @@ export const schema = defineEntrypointConfig(
     }),
     ...httpKitConfig,
     ...searchConfig,
+    ...hstsFields,
     ...legalConfig,
     ...backendConfig,
     ...sharedLimitConfig,

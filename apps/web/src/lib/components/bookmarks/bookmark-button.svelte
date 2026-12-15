@@ -29,7 +29,7 @@
       busy = false;
       if (result.type === "success") {
         said = text;
-        const answer = result.data?.["bookmarked"];
+        const answer: unknown = result.data?.["bookmarked"];
         if (typeof answer === "string") current = answer;
       }
     };

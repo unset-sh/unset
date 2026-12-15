@@ -18,7 +18,7 @@ export const load: PageServerLoad = ({ locals }) => {
   return { changed: legal !== null };
 };
 
-export const actions: Actions = {
+export const actions = {
   default: async ({ locals, cookies }) => {
     const member = locals.member;
     if (member === undefined) throw new Error("setup/terms: reached without a session");
@@ -36,4 +36,4 @@ export const actions: Actions = {
     const read = await savedSetup(locals, cookies, true);
     redirect(303, read.ok ? after(read.saved) : "/setup");
   },
-};
+} satisfies Actions;

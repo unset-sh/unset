@@ -371,12 +371,27 @@ export type Plugin = {
   readonly description: string;
   /** Its author's DID. */
   readonly author: string;
+  /** The author's handle when it verifies both ways. */
+  readonly authorHandle?: string;
   /** Each operation it asks for, with what it lets the plugin do in the member's words (packages/plugin-contract). */
   readonly operations: readonly { readonly id: string; readonly consent: string }[];
   /** The SHA-256 that names its UI page (routes/(app)/plugins/[name]/frame/[ui]). */
   readonly ui: string;
-  readonly installation?: { readonly enabled: boolean; readonly operations: readonly string[] };
+  /** `authorChanged`: the member consented to another author, so it stays off until they add it again. */
+  readonly installation?: {
+    readonly enabled: boolean;
+    readonly operations: readonly string[];
+    readonly authorChanged: boolean;
+  };
 };
+
+/** Whether the member can open the plugin: installed, enabled, and by the author they consented to. */
+export const isOpenable = (plugin: Plugin): boolean =>
+  plugin.installation?.enabled === true && !plugin.installation.authorChanged;
+
+/** Who wrote the plugin, as shown beside its name: the verified handle, or the DID. */
+export const authorLabel = (plugin: Plugin): string =>
+  plugin.authorHandle === undefined ? plugin.author : `@${plugin.authorHandle}`;
 
 /**
  * What an installed plugin asks for that the member has not allowed: a permission they left unticked, or one a newer
@@ -881,11 +896,12 @@ export type Accounts = {
   chatSetup(token: string, deadline: AbortSignal): Promise<ChatSetup | null>;
   /** The plugins Core offers and the member's installations of them. */
   plugins(token: string, deadline: AbortSignal): Promise<{ ok: true; plugins: Plugin[] } | Refusal>;
-  /** Installs a plugin, or changes its grants, to exactly `operations`. */
+  /** Installs a plugin, or changes its grants, to exactly `operations`, consenting to `author`, the DID the member saw. */
   installPlugin(
     token: string,
     name: string,
     operations: readonly string[],
+    author: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true } | Refusal>;
   removePlugin(token: string, name: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;

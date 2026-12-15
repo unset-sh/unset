@@ -136,7 +136,13 @@ describe("boot with its services", () => {
     const output = Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
     const health = await healthWithin(child, 30_000);
     child.kill("SIGTERM");
-    const code = await child.exited;
+    const code = await Promise.race([
+      child.exited,
+      Bun.sleep(15_000).then(() => {
+        if (child.exitCode === null) child.kill("SIGKILL");
+        return child.exited;
+      }),
+    ]);
     const logs = health === 200 && code === 0 ? "" : (await output).join("\n");
     expect({ health, code, logs }).toEqual({ health: 200, code: 0, logs: "" });
   }, 60_000);

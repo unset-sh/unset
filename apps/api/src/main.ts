@@ -279,6 +279,13 @@ const erasureLockPool = createPool({
   max: 2,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
 });
+// A request-path deletion holds its member lock across the PDS calls, which may take the OAuth lock from lockPool.
+const deletionLockPool = createPool({
+  connection,
+  service: "deletion-lock",
+  max: 2,
+  connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
+});
 const authDatabase = createAuthDatabase({
   connection: {
     ...connection,
@@ -721,6 +728,12 @@ const deletionRequests = createDeletionRequests(auth, {
     if (!sent.ok) throw new Error("notification.account_deletion_requested_refused");
   },
   sendMail,
+  alone: (userId, work) =>
+    withAdvisoryLock({ pool: deletionLockPool, log }, LockNamespace.deletionRequest, userId, work, {
+      waitMs: 30_000,
+      holdMs: 90_000,
+      keepAlive: true,
+    }),
 });
 const accounts = createAccounts(auth, log);
 const notifications = createNotifications(notificationStore, (headers) => sessions.viewer(headers));
@@ -728,7 +741,7 @@ const notifications = createNotifications(notificationStore, (headers) => sessio
 const searxng = config.SEARXNG_URL === undefined ? undefined : new URL(config.SEARXNG_URL).origin;
 const searchWeb: WebSearchPort =
   searxng === undefined
-    ? async () => ({ ok: false, reason: "unavailable" })
+    ? () => Promise.resolve({ ok: false, reason: "unavailable" })
     : createWebSearch({
         origin: searxng,
         fetch: guardedFetch(guard, internalPolicy("searxng", [searxng]), {
@@ -739,7 +752,7 @@ const searchWeb: WebSearchPort =
       });
 const searchCapabilities: SearchCapabilitiesPort =
   searxng === undefined
-    ? async () => NO_SEARCH_CAPABILITIES
+    ? () => Promise.resolve(NO_SEARCH_CAPABILITIES)
     : cacheCapabilities(
         createSearchCapabilities({
           origin: searxng,
@@ -753,7 +766,7 @@ const searchCapabilities: SearchCapabilitiesPort =
       );
 const searchMedia: SearchMediaPort =
   searxng === undefined
-    ? async () => ({ ok: false, reason: "unavailable" })
+    ? () => Promise.resolve({ ok: false, reason: "unavailable" })
     : createSearchMedia({
         origin: searxng,
         fetch: guardedFetch(guard, internalPolicy("searxng", [searxng]), {
@@ -1067,7 +1080,7 @@ const chatLifecycle =
         chatAccounts,
         {
           ...chatServer,
-          deleteMedia: deleteChatMedia ?? (async () => "unavailable" as const),
+          deleteMedia: deleteChatMedia ?? (() => Promise.resolve("unavailable" as const)),
         },
         createEraseAtDoor({
           origin: doorCount,
@@ -1168,7 +1181,7 @@ const chat = createChat({
   },
   count:
     doorCount === undefined || doorFetch === undefined || ticketSigner === undefined
-      ? async () => null
+      ? () => Promise.resolve(null)
       : createChatCount({
           origin: doorCount,
           fetch: doorFetch,
@@ -1332,6 +1345,12 @@ const plugins =
         // With Valkey, run tokens are shared by every API process whose broker a run's calls may reach.
         ...(queueValkey === undefined ? {} : { runs: createPluginRuns(queueValkey) }),
         onRollbackFailed: () => log.error("plugin.install_rollback_failed"),
+        handleOf: async (author) => {
+          const did = parseDid(author);
+          if (did === null) return null;
+          const verdict = await handles.verifyHandle(did);
+          return verdict.status === "verified" ? verdict.handle : null;
+        },
         core: {
           // The public name, the same any member reads; the broker has already checked the member may read it.
           readProfile: async (_member, did) => {

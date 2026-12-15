@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rootDir": ".",
+    "outDir": "dist",
+    "declaration": true,
+    "rewriteRelativeImportExtensions": true,
+    "paths": { "@unset-sh/lexicons": ["../lexicons/dist/index.d.ts"] }
+  },
+  "include": ["*.ts"],
+  "exclude": ["*.test.ts", "generate.ts", "validate.ts", "dist"]
+}

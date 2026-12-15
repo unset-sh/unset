@@ -79,7 +79,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       viewer,
       async (agent) => {
         const response = await agent.fetchHandler(
-          `/xrpc/com.atproto.space.getDelegationToken?${new URLSearchParams({ space })}`,
+          `/xrpc/com.atproto.space.getDelegationToken?${new URLSearchParams({ space }).toString()}`,
           { method: "GET" },
         );
         const body = (await response.json().catch(() => ({}))) as Json;
@@ -207,7 +207,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       try {
         const response = await guarded(
           new URL(
-            `/xrpc/com.atproto.space.getRecord?${new URLSearchParams({ space, repo, collection, rkey })}`,
+            `/xrpc/com.atproto.space.getRecord?${new URLSearchParams({ space, repo, collection, rkey }).toString()}`,
             auth.repoHost,
           ),
           { headers: auth.headers },
@@ -221,7 +221,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
     },
 
     /** Records of `collection` that `repo` wrote in `space`; a bounded/incomplete scan is a failure. */
-    async list(
+    list: async (
       viewer: Did,
       space: string,
       repo: Did,
@@ -229,7 +229,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
     ): Promise<
       | { readonly ok: true; readonly records: readonly { rkey: string; value: unknown }[] }
       | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
-    > {
+    > => {
       const auth = await signed(viewer, space, repo, repo);
       if (!auth.ok) return auth;
       const found: { rkey: string; value: unknown }[] = [];
@@ -240,7 +240,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
         for (let page = 0; page < 100; page++) {
           const response = await guarded(
             new URL(
-              `/xrpc/com.atproto.space.listRecords?${new URLSearchParams({ space, repo, collection, limit: "100", ...(cursor === undefined ? {} : { cursor }) })}`,
+              `/xrpc/com.atproto.space.listRecords?${new URLSearchParams({ space, repo, collection, limit: "100", ...(cursor === undefined ? {} : { cursor }) }).toString()}`,
               auth.repoHost,
             ),
             { headers: auth.headers, signal },
@@ -283,7 +283,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       // At most WRITER_PAGES pages: an inbox past that many writers is read only that far.
       for (let page = 0; page < WRITER_PAGES; page++) {
         const query = new URLSearchParams({ space, limit: "100", ...(cursor === undefined ? {} : { cursor }) });
-        const response = await guarded(new URL(`/xrpc/com.atproto.space.listWriters?${query}`, auth.host), {
+        const response = await guarded(new URL(`/xrpc/com.atproto.space.listWriters?${query.toString()}`, auth.host), {
           headers: auth.headers,
           signal,
         });

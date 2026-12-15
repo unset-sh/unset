@@ -17,7 +17,7 @@ describe("a community's avatar", () => {
     setCommunityAvatar.mockResolvedValue({ ok: true });
     expect((await POST(event(true, DRAFT))).status).toBe(204);
     expect((await POST(event(true))).status).toBe(204);
-    expect(setCommunityAvatar.mock.calls.map((call) => call.slice(0, 3))).toEqual([
+    expect(setCommunityAvatar.mock.calls.map((call): unknown[] => call.slice(0, 3))).toEqual([
       ["session-token", "riders.c.unset.test", DRAFT],
       ["session-token", "riders.c.unset.test", null],
     ]);

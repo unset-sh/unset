@@ -39,7 +39,7 @@ function host(answer: (token: number, nsid: string) => Response = () => Response
       value: {
         fetchHandler: async (path: string, init: RequestInit) => {
           const nsid = path.replace("/xrpc/", "");
-          calls.push([token, nsid, JSON.parse(String(init.body))]);
+          calls.push([token, nsid, JSON.parse(init.body as string)]);
           return answer(token, nsid);
         },
       },

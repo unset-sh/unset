@@ -63,7 +63,11 @@ describe("seal:rewrap", () => {
 
   test("a second run finds nothing to move", async () => {
     await store(onlyA).set("state-again", { n: 1 });
-    expect(await rewrapSealedColumns({ pool: backend, keyring: aThenB, log: silent })).toBe(0);
+    const first = recorder();
+    expect(await rewrapSealedColumns({ pool: backend, keyring: aThenB, log: first.log })).toBe(0);
+    expect(first.lines.filter(({ event }) => event === "seal.rewrap_moved")).toEqual([
+      { event: "seal.rewrap_moved", fields: { column: "app.oauth_state.sealed", kid: "a", count: 1 } },
+    ]);
     const { lines, log } = recorder();
     expect(await rewrapSealedColumns({ pool: backend, keyring: aThenB, log })).toBe(0);
     expect(lines.filter(({ event }) => event === "seal.rewrap_moved")).toEqual([]);

@@ -1,12 +1,12 @@
 # Ozone
 
 Bluesky's moderation service, next to the PDS: reports, labels and takedowns for all of unset. Community moderators
-work in unset itself; Ozone is for unset's own moderators. This file runs it in the local stack; staging extends it
+work in unset itself; Ozone is for unset's own moderators. This file runs it in the chat browser stack; staging extends it
 with a `did:web` identity and no development mode ([staging guide](../../environments/staging/README.md#moderation-ozone)).
 
 ## Start it
 
-1. Run `deploy/environments/local/new-secrets.sh` for the signing key, admin password and database password.
+1. Run `deploy/environments/chatbrowser/new-secrets.sh` for the signing key, admin password and database password.
 2. Create the moderation account on the local PDS (`moderation.pds.local.unset.sh`, with an invite code from the
    PDS admin password) and put its DID in the environment's `.env` as `OZONE_SERVER_DID`. That account is also
    Ozone's only admin for now.
@@ -19,8 +19,8 @@ with a `did:web` identity and no development mode ([staging guide](../../environ
 Clients call it directly at `http://ozone:3000` on the `pds` network, with service auth from their PDS
 (`com.atproto.server.getServiceAuth`, `aud` the moderation DID). Members' reports (`POST /reports` in the API) go
 through their PDS, which forwards them to the labeler address in the DID document, `https://ozone.local.unset.sh`:
-`pds-tls` routes that name to Ozone, with a certificate that names it. A `secrets/pds-tls.crt` made before that name
-was added lacks it; delete the file, run `new-secrets.sh` again and restart `pds-tls`, or the PDS answers reports
+`edge` routes that name to Ozone, with a certificate that names it. A `secrets/edge.crt` made before that name
+was added lacks it; delete the file, run `new-secrets.sh` again and restart `edge`, or the PDS answers reports
 with an upstream failure.
 
 The API checks every picture against it (apps/api adapters/ozone): set `OZONE_URL=http://ozone:3000` and

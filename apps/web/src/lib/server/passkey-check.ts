@@ -23,7 +23,7 @@ function refused(refusal: Refusal, cookies: Cookies) {
 const signedOut = () => fail(401, { error: messageOf("login.session_ended") });
 
 /** Starts the assertion: its options go to the page's `navigator.credentials.get`. */
-export const passkeyOptions: Action = async ({ locals, cookies }) => {
+export const passkeyOptions = async ({ locals, cookies }: Parameters<Action>[0]) => {
   if (locals.member === undefined) return signedOut();
   const started = await services().accounts.startPasskeyCheck(locals.member.token, locals.deadline);
   if (!started.ok) return refused(started, cookies);
@@ -51,7 +51,7 @@ export const checkPasskey = async ({ request, locals, cookies }: Parameters<Acti
   );
   return checked.ok ? { checked: true } : refused(checked, cookies);
 };
-export const passkeyCheck: Action = (event) => checkPasskey(event, false);
+export const passkeyCheck = (event: Parameters<Action>[0]) => checkPasskey(event, false);
 
 // The same step with a code instead of a passkey (an authenticator app, an email, a backup code), for a member who has
 // one of those (`confirmMethods`). The API keeps either kind of confirmation the same way.
@@ -64,7 +64,7 @@ export async function confirmMethods(locals: App.Locals): Promise<ConfirmMethods
 }
 
 /** Emails a confirmation code to the member's proven address. */
-export const confirmCodeSend: Action = async ({ locals, cookies }) => {
+export const confirmCodeSend = async ({ locals, cookies }: Parameters<Action>[0]) => {
   if (locals.member === undefined) return signedOut();
   const sent = await services().accounts.sendConfirmCode(locals.member.token, locals.deadline);
   return sent.ok ? { sent: true } : refused(sent, cookies);
@@ -91,4 +91,4 @@ export const checkCode = async ({ request, locals, cookies }: Parameters<Action>
   );
   return checked.ok ? { checked: true } : refused(checked, cookies);
 };
-export const codeCheck: Action = (event) => checkCode(event, false);
+export const codeCheck = (event: Parameters<Action>[0]) => checkCode(event, false);

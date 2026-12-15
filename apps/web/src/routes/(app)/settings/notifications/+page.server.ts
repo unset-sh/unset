@@ -13,7 +13,7 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
   return { sources: null, error: shown(read, cookies), signInAgain: read.code === "notifications.renew_sign_in" };
 };
 
-export const actions: Actions = {
+export const actions = {
   save: async ({ request, locals, cookies }) => {
     const changes = changesOf(await request.formData());
     if (changes === null) return fail(400, { error: messageOf("http.bad_request") });
@@ -25,4 +25,4 @@ export const actions: Actions = {
     }
     return { saved: true, sources: saved.sources };
   },
-};
+} satisfies Actions;

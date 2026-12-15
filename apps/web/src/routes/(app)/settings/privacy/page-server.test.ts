@@ -12,7 +12,7 @@ const event = (fields: Record<string, string>) =>
       body: new URLSearchParams(fields),
     }),
   }) as Parameters<NonNullable<typeof actions.connections>>[0];
-const edits = () => setPreferences.mock.calls.map((call) => call[1]);
+const edits = () => setPreferences.mock.calls.map((call): unknown => call[1]);
 
 describe("a tab opened before another save", () => {
   beforeEach(() => {

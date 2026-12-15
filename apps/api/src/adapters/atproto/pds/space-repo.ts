@@ -16,6 +16,7 @@ import {
   publicPage,
   type PublicRecordRead,
 } from "../../../domains/profile/public-page.ts";
+import type { PrivateImagesPort } from "../../../modules/images/contracts.ts";
 import type { StoreFailure } from "../../../domains/profile/store.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "../../../domains/profile/visibility.ts";
 import {
@@ -237,7 +238,7 @@ export function createPrivatePages(pdsCall: PdsCall) {
  * version `cid`, then its file (com.atproto.space.getBlob), answered only when it is the WebP the record names, with
  * Exif and XMP stripped as public-image.ts does. The caller decides first whether the viewer may see it.
  */
-export function createPrivateImages(pdsCall: PdsCall) {
+export function createPrivateImages(pdsCall: PdsCall): PrivateImagesPort {
   return {
     async read(
       did: Did,
@@ -257,7 +258,7 @@ export function createPrivateImages(pdsCall: PdsCall) {
           if (record === null || record.cid !== cid) return null;
           const parsed = parseImageRecord(record.value);
           if (!parsed.ok) return null;
-          const path = `/xrpc/com.atproto.space.getBlob?${new URLSearchParams({ space, repo: did, cid: blobCid(parsed.record.image) })}`;
+          const path = `/xrpc/com.atproto.space.getBlob?${new URLSearchParams({ space, repo: did, cid: blobCid(parsed.record.image) }).toString()}`;
           const response = await agent.fetchHandler(path, { method: "GET" });
           if (!response.ok) return null;
           const bytes = new Uint8Array(await response.arrayBuffer());

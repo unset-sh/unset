@@ -6,7 +6,7 @@ import type { Pool } from "./pool.ts";
 export function createChatJtiStore(pool: Pool): BurnJti {
   return async (jti, exp) => {
     await pool`DELETE FROM app.chat_jti WHERE expires_at < now() - interval '1 minute'`;
-    const inserted = await pool`
+    const inserted = await pool<{ jti: string }[]>`
       INSERT INTO app.chat_jti (jti, expires_at) VALUES (${jti}, to_timestamp(${exp}::bigint))
       ON CONFLICT (jti) DO NOTHING RETURNING jti`;
     return inserted.length === 1;

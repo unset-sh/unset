@@ -94,7 +94,10 @@ describe("saved search settings", () => {
   test("save and restore failures preserve submitted edits and refusal status", async () => {
     setPreferences.mockResolvedValue({ ok: false, code: "privacy.unavailable" });
     for (const action of [actions.save, actions.restore]) {
-      expect(await action?.(event())).toMatchObject({ status: 503, data: { values, error: expect.any(String) } });
+      expect(await action?.(event())).toMatchObject({
+        status: 503,
+        data: { values, error: expect.any(String) as unknown },
+      });
     }
   });
   test("restore writes explicit neutral defaults without unrelated fields", async () => {
@@ -157,7 +160,7 @@ describe("saved search settings", () => {
     expect(setPreferences).toHaveBeenCalledTimes(1);
   });
   test("date defaults are checked against selected sources, including default-off opt-ins", async () => {
-    const current = await capabilities();
+    const current = (await capabilities()) as { engines: readonly Record<string, unknown>[] };
     capabilities.mockResolvedValue({
       ...current,
       engines: [
@@ -172,7 +175,7 @@ describe("saved search settings", () => {
     });
     expect(await actions.save?.(event({ ...values, enabledSources: ["brave"] }))).toMatchObject({
       status: 400,
-      data: { error: expect.stringContaining("Date filters") },
+      data: { error: expect.stringContaining("Date filters") as unknown },
     });
     expect(await actions.save?.(event({ ...values, enabledSources: [] }))).toEqual({ saved: true });
   });
