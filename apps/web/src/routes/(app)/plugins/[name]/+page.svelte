@@ -9,6 +9,7 @@
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import PluginSettingsForm from "#lib/components/plugins/plugin-settings-form.svelte";
+  import { openFrameChannel } from "#lib/plugins/frame-channel.ts";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
@@ -22,32 +23,28 @@
 
   function connect() {
     port?.close();
-    const channel = new MessageChannel();
-    const own = channel.port1;
-    own.onmessage = (event) => void answer(own, event);
-    port = own;
-    // The frame has an opaque origin, so no target origin can name it; the message carries only the port.
-    frame?.contentWindow?.postMessage({ type: "port" }, "*", [channel.port2]);
+    if (frame?.contentWindow) port = openFrameChannel(frame.contentWindow, invoke);
   }
 
-  async function answer(own: MessagePort, event: MessageEvent) {
-    const message = event.data as { type?: unknown; id?: unknown; input?: unknown } | null;
-    if (message?.type !== "invoke") return;
+  async function invoke(input: unknown): Promise<{ outcome: unknown } | undefined> {
     const body = new FormData();
-    body.set("input", JSON.stringify(message.input ?? null));
+    body.set("input", JSON.stringify(input));
     let outcome: unknown = { ok: false, error: "unavailable" };
     try {
       const response = await fetch("?/invoke", { method: "POST", body, headers: { "x-sveltekit-action": "true" } });
       const result = deserialize(await response.text());
-      if (result.type === "redirect") return await applyAction(result);
+      if (result.type === "redirect") {
+        await applyAction(result);
+        return undefined;
+      }
       if (result.type === "success" && result.data !== undefined && "outcome" in result.data)
         outcome = result.data.outcome;
     } catch {
       // A network failure, or the gate's plain-text 413, 429 or 503 that `deserialize` cannot read: unavailable.
     }
-    own.postMessage({ type: "result", id: message.id, outcome });
     // A run may have sent the member a notice; the bell reads the inbox again rather than waiting out its minute.
     void invalidate("app:bell");
+    return { outcome };
   }
 </script>
 

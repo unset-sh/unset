@@ -1,7 +1,7 @@
 // The recovery key wrapped for a chat passkey: only that passkey's PRF output, for that credential and user, opens it;
 // the sign-in challenge is the door's own; and adding a passkey wraps only when there is an output to wrap with.
 import { describe, expect, test } from "bun:test";
-import { signInChallenge as doorChallenge } from "../../../chat-door/src/domain/passkey.ts";
+import { signInChallenge as doorChallenge } from "@unset-sh/chat-door/passkey";
 import {
   addPasskey,
   type Authenticator,

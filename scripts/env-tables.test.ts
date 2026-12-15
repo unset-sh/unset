@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { declarations, defineConfig, int, list, optionalSecretFile, str } from "../packages/server-kit/src/index.ts";
+import { declarations, defineConfig, int, list, optionalSecretFile, str } from "@unset-sh/server-kit";
 import { renderPage, renderTable } from "./env-tables.ts";
 
 const schema = defineConfig({
