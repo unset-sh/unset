@@ -18,7 +18,7 @@ Use `design-system-engineer` for a change here, through the [specialist guide](.
   brand and copy them again. Use NativePopover only where a panel must open with no script; forms use NativeCheckbox
   and NativeRadioGroup.
 - Apps import the packaged `dist/` (`exports` with `types` and `svelte`), which `svelte-package` writes and git ignores.
-  Build it with `bun run --filter @unset-sh/ui build` before web's or chat's check, never from their own scripts:
+  Build it with `bun run --filter @unset-sh/ui build`, after `bun run --filter @unset-sh/brand build`, before web's or chat's check, never from their own scripts:
   parallel builds share one temporary folder.
 - Each consuming app's `app.css` names `src/` with `@source`, since Tailwind does not scan workspace packages.
 - Chat's CSP allows no inline style: chat imports no component here that sets one.

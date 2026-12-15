@@ -177,7 +177,7 @@ checks, and a workspace's own check and tests when that folder or a folder it de
 Tests that need Postgres, OpenFGA or Valkey fail, rather than skip, when it is absent. From the repository root,
 after `docker compose up -d`: `PGHOST=127.0.0.1`, `PGUSER=postgres`, `PGPASSWORD=local-only`,
 `VALKEY_URL=redis://127.0.0.1:6379`, `VALKEY_PASSWORD=local-only-valkey-password-for-tests`. OpenFGA tests default to
-`FGA_URL=http://127.0.0.1:8080` and `FGA_KEY=local-only-key`.
+`FGA_URL=http://127.0.0.1:8080` and `FGA_KEY=local-only-openfga-key`.
 
 Tests of the chat services need `docker compose --profile chat up -d --build synapse rustfs`, with
 `SYNAPSE_URL=http://127.0.0.1:8008` and `RUSTFS_URL=http://127.0.0.1:9100`; `bun test` skips them (see `bunfig.toml`).

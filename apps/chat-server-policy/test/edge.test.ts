@@ -283,8 +283,10 @@ test("staging isolates the PDS listener from every web and chat router", async (
     expect(command).toContain(`--entrypoints.${name}.http.aliasheadersstrategy=delete`);
   }
   expect(Object.values(compose.services).flatMap((service) => service.ports ?? [])).toEqual([]);
-  // The PDS, Ozone (its moderation service) and the group host are the only services on the PDS listener.
-  const onPdsListener = new Set(["pds", "ozone", "group-host", "group-host-console"]);
+  // The PDS, Ozone (its moderation service), the group host and the persona testers (apps/personas, whose names
+  // otherwise answer 418) are the only services on the PDS listener.
+  const testers = ["persona-maya", "persona-kenji", "persona-amara", "persona-jordan"];
+  const onPdsListener = new Set(["pds", "ozone", "group-host", "group-host-console", ...testers, "noop@internal"]);
   const routes: {
     name: string;
     entryPoints: string[];
@@ -327,6 +329,16 @@ test("staging isolates the PDS listener from every web and chat router", async (
   expect(selected("websecure", "groups.staging.unset.ac", "/")).toEqual([]);
   expect(selected("websecure", "ozone.staging.unset.ac", "/")).toEqual([]);
   expect(selected("pdssecure", "tester.staging.unset.name", "/").map((r) => r.service)).toEqual(["pds"]);
+  for (const tester of testers) {
+    const host = `tester-${tester.slice("persona-".length)}.staging.unset.ac`;
+    for (const path of ["/mcp", "/health"])
+      expect(selected("pdssecure", host, path).sort((a, b) => b.priority - a.priority)[0]?.service).toBe(tester);
+    for (const path of ["/", "/xrpc/com.atproto.server.createInviteCode", "/xrpc/com.atproto.server.createAccount"])
+      expect(selected("pdssecure", host, path).sort((a, b) => b.priority - a.priority)[0]?.service).toBe(
+        "noop@internal",
+      );
+    expect(selected("websecure", host, "/mcp")).toEqual([]);
+  }
   // The old host remains routed; the predeployment DNS TXT bridge preserves its existing identity.
   expect(selected("pdssecure", "tester.staging.unset.ac", "/").map((r) => r.service)).toEqual(["pds"]);
   expect(selected("pdssecure", "staging.unset.ac", "/").map((r) => r.service)).toEqual(["pds"]);

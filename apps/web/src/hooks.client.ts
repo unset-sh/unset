@@ -10,7 +10,11 @@ let reports = 0;
 function report(route: string | null, error: unknown, status: number): void {
   if (reports >= MAX_REPORTS) return;
   reports += 1;
-  navigator.sendBeacon(REPORT_PATH, reportBody({ route: route ?? UNMATCHED_ROUTE, kind: kindOf(error), status }));
+  try {
+    navigator.sendBeacon(REPORT_PATH, reportBody({ route: route ?? UNMATCHED_ROUTE, kind: kindOf(error), status }));
+  } catch {
+    return;
+  }
 }
 
 export const init: ClientInit = () => {
