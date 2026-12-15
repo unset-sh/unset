@@ -20,6 +20,14 @@ describe("verdictOf", () => {
     expect(verdictOf(["sexual", "porn"], choices)).toEqual({ show: "hide", names: ["Porn"] });
     expect(verdictOf(["nudity"], choices)).toEqual({ show: "show" });
   });
+
+  test("across several labels that blur and hide, hide wins and names every label that hides", () => {
+    const choices = { nudity: "blur", sexual: "hide", porn: "hide", graphicMedia: "blur" } as const;
+    expect(verdictOf(["nudity", "sexual", "porn", "graphic-media"], choices)).toEqual({
+      show: "hide",
+      names: ["Sexual content", "Porn"],
+    });
+  });
 });
 
 describe("orderedLabels", () => {

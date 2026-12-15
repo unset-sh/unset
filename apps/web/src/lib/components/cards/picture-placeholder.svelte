@@ -3,8 +3,8 @@
   icon as an <img> named by the description; without one, or once the drawing fails, the tile itself is the image, named by
   its description. With `crop`, only that window is drawn (cropped-image.svelte). Other attributes pass on.
   A card's `labels` meet the viewer's choices (page data `sensitivePictures`, sensitive.ts): a hidden picture is a tile
-  saying so, with no drawing; a blurred one is drawn under a veil whose Show turns a checkbox on, so it opens with or
-  without JavaScript (brand's data-sensitive rules), and Hide turns it off again.
+  saying so, with no drawing; a blurred one is drawn unnamed under a veil, its name read only once shown. The veil's
+  Show turns a checkbox on, so it opens with or without JavaScript (brand's data-sensitive rules); Hide turns it off.
 -->
 <script lang="ts">
   import { page } from "$app/state";
@@ -66,15 +66,18 @@
     data-picture
     data-sensitive={verdict.show === "blur" || undefined}
     class={["@container-size", rest.class]}
-    role={drawn ? undefined : "img"}
-    aria-label={drawn ? undefined : name}
+    role={drawn || verdict.show === "blur" ? undefined : "img"}
+    aria-label={drawn || verdict.show === "blur" ? undefined : name}
   >
     {#if verdict.show === "blur"}
       <input id="{id}-show" type="checkbox" data-reveal class="sr-only" aria-label="Show picture marked {marked}" />
     {/if}
     <Icon name="tabler:photo" />
     {#if drawn && src !== undefined}
-      <CroppedImage {src} {name} {crop} onbroken={() => (failed = src)} />
+      <CroppedImage {src} name={verdict.show === "blur" ? "" : name} {crop} onbroken={() => (failed = src)} />
+    {/if}
+    {#if verdict.show === "blur"}
+      <span data-shown-name class="sr-only">{name}</span>
     {/if}
     {#if verdict.show === "blur"}
       <label for="{id}-show" data-veil aria-hidden="true">

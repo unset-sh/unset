@@ -1,7 +1,7 @@
 <!--
   The rows of a context menu or dropdown menu from groups of actions (#lib/shell/context-menu.ts), separated by lines. A
-  group with `checked` is a radio group, one with `on` a set of checkbox rows; `columns` lays it out as brand's menu grid; `submenu` makes one row that opens its
-  rows. A row's `shortcut` is hidden from assistive technology, as the keys work on the card, not in the menu.
+  group with `checked` is a radio group, one with `on` checkbox rows; `columns` lays it out as brand's menu grid;
+  `submenu` makes one row that opens its rows. A row's `shortcut` is hidden from assistive technology, as the keys work on the card, not in the menu.
 -->
 <script lang="ts">
   import { Icon } from "@unset-sh/ui/components/icon/index.js";

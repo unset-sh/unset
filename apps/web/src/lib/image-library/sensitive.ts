@@ -1,4 +1,4 @@
-// Sensitive pictures: the self-labels a picture's use may carry (sh.unset.embed.defs#imageRef `labels`) and what the
+// Sensitive pictures: the self-labels a card may carry (sh.unset.card `labels`) and what the
 // viewer chose for each (sh.unset.actor.preferences `sensitivePictures`, Settings › Privacy). Visitors get the default.
 
 /** The self-labels a use may carry, as other atproto apps name them (com.atproto.label.defs#selfLabel). */

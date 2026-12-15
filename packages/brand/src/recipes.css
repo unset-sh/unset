@@ -334,9 +334,11 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-pictures] button[data-picture]:focus-visible {outline-offset:-2px}
 /* A picture with no drawing yet names its file in a caption (data-caption) along the tile's bottom edge. */
 /* A sensitive picture (data-sensitive) is drawn blurred under a veil until its reveal checkbox is on; the checkbox
-   works without JavaScript, and its focus ring shows on the Show or Hide pill. */
+   works without JavaScript, its focus ring shows on the Show or Hide pill, and the picture's name (data-shown-name)
+   reaches assistive technology only once it is shown. */
 [data-recipes="true"] [data-picture][data-sensitive] > :is(img,span:not([data-caption])) {filter:blur(2.5rem);transform:scale(1.2)}
 [data-recipes="true"] [data-picture][data-sensitive]:not(:has(> [data-reveal]:checked)) > svg {visibility:hidden}
+[data-recipes="true"] [data-picture][data-sensitive]:not(:has(> [data-reveal]:checked)) > [data-shown-name] {display:none}
 [data-recipes="true"] [data-picture][data-sensitive]:has(> [data-reveal]:checked) > :is(img,span) {filter:none;transform:none}
 [data-recipes="true"] [data-picture] > [data-veil] {position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:.5rem;padding:.75rem;text-align:center;font-size:.875rem;line-height:1.25rem;font-weight:500;background:color-mix(in oklab,var(--background) 45%,transparent);color:var(--foreground);cursor:pointer}
 [data-recipes="true"] [data-picture] > [data-veil] > svg {width:1.5rem;height:1.5rem}

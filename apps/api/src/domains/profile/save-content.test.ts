@@ -453,7 +453,7 @@ describe("saveContent for code, skills, projects, articles and pictures", () => 
 
   test("labels: a reader gets the known ones, each once, and a new card is written with them", () => {
     const record = {
-      content: { $type: "sh.unset.card.article" as const, uri: "https://example.com/a", title: "A" },
+      content: { $type: "sh.unset.card.article" as const, uri: "https://example.com/a" as const, title: "A" },
       labels: ["graphic-media", "spoiler", "porn", "porn"],
     };
     expect(cardBody(record)).toEqual({

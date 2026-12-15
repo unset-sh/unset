@@ -56,6 +56,11 @@ describe("PicturePlaceholder", () => {
     expect(out).toMatch(/<label [^>]*data-veil[^>]*>[\s\S]*Nudity, Graphic violence or gore[\s\S]*Show<\/span>/);
     expect(out).toContain(">Hide</label>");
     expect(out.indexOf("data-reveal")).toBeLessThan(out.indexOf("<img"));
+    // Its description is not read while blurred: the drawing is unnamed, and the name waits in data-shown-name.
+    expect(out).toContain('alt=""');
+    expect(out).not.toContain('alt="Dunes at noon"');
+    expect(out).not.toContain('aria-label="Dunes at noon"');
+    expect(out).toMatch(/<span data-shown-name[^>]*>Dunes at noon<\/span>/);
   });
 
   test("the viewer's choices decide: shown as it is, or hidden with no drawing at all", () => {
