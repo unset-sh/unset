@@ -6,7 +6,7 @@ read tool, so the permission boundaries can be tested before more tools arrive.
 
 ## How an agent connects
 
-Better Auth's MCP plugin (`@better-auth/mcp` 1.7.25, built on `@better-auth/oauth-provider`) is the authorization
+Better Auth's MCP plugin (`@better-auth/mcp` 1.7.30, built on `@better-auth/oauth-provider`) is the authorization
 server, configured in `apps/api/src/adapters/auth/better-auth.ts`.
 
 1. The agent calls `/mcp` without a token. The answer is 401 with a `WWW-Authenticate` header that points at
