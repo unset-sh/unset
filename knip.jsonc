@@ -74,7 +74,7 @@
       "ignoreDependencies": ["@swc/core"],
       // Built into the test plugins' images (src/sandbox.test.ts) and run there, not imported; the workerd
       // modules are read as text by src/workerd.ts and run inside workerd.
-      "entry": ["src/**/*.test.ts", "src/fixtures/*/backend.js", "src/workerd/*.js", "src/dev.ts"],
+      "entry": ["src/**/*.test.ts", "src/fixtures/*/backend.js", "src/workerd/*.js"],
     },
     "apps/personas": {
       // Parsed with swc by .dependency-cruiser.cjs, as in apps/api.
@@ -82,10 +82,6 @@
       "entry": ["src/**/*.test.ts"],
     },
     "apps/indexer": {
-      // Parsed with swc by .dependency-cruiser.cjs, as in apps/api.
-      "ignoreDependencies": ["@swc/core"],
-    },
-    "apps/plugin-hello": {
       // Parsed with swc by .dependency-cruiser.cjs, as in apps/api.
       "ignoreDependencies": ["@swc/core"],
     },

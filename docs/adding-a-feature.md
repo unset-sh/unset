@@ -32,3 +32,11 @@ Where the folders sit and why is in [README.md](README.md#the-apps-and-their-bou
     posting to an action, not a fetch.
 11. **Check.** `bun run check` in each package you touched (`packages/lexicons`, `apps/api`, `apps/web`), then
     `bun run check` at the root with `docker compose up -d` running.
+
+## Code two workspaces need
+
+Code two workspaces need lives once, in a package under `packages/` that each depends on with `workspace:*`. Never copy
+a file between apps: move it to an existing package that owns that concern, or add one. A new package needs its CI job
+(`.github/ci-workspaces.json`), a `COPY` line in each Dockerfile that builds a workspace using it, an entry in
+`knip.jsonc`, its own `AGENTS.md` and a row in [docs/README.md](README.md), as `packages/server-kit` has for the
+config loader and logger.

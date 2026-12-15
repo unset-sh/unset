@@ -6,8 +6,11 @@
     "outDir": "dist",
     "declaration": true,
     "rewriteRelativeImportExtensions": true,
-    "paths": { "@unset-sh/plugin-contract": ["../plugin-contract/dist/index.d.ts"] }
+    "paths": {
+      "@unset-sh/plugin-contract": ["../plugin-contract/dist/index.d.ts"],
+      "@unset-sh/plugin-contract/check": ["../plugin-contract/dist/check-plugin.d.ts"]
+    }
   },
-  "include": ["index.ts", "testing.ts"],
+  "include": ["index.ts", "testing.ts", "cli.ts"],
   "exclude": ["*.test.ts", "dist"]
 }

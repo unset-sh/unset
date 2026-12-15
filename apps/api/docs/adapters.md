@@ -104,3 +104,16 @@ or event bus. Each follows the same rule, and a new queue follows it too:
   at 80%, at most once a minute per process.
 - A daily sweep queues every signed-in member again for `page_change` and `graph_due`, so anything lost outside these
   rules is repaired within a day.
+
+## Chat media bucket (`adapters/media-bucket`)
+
+The API stores no files. It deletes chat's attachments from Synapse's bucket with a delete-only key
+(`adapters/media-bucket`, `domains/chat/media.ts`). A feature that stores files adds its own object-store port and S3
+adapter, with tests against RustFS (`deploy/services/rustfs`) or the provider chosen by then.
+
+## Startup and hourly housekeeping (`server/jobs/cleanup.ts`)
+
+Expired OAuth state, the notification sweep, the expired-session sweep, evidence retention, the erasure retry and the
+abandoned sign-up sweep run at API startup and hourly. They are the accepted narrow housekeeping exceptions to the
+worker boundary, and reads enforce each expiry without them. Other independent background work keeps the worker
+boundary, idempotency and partial-failure recovery.
