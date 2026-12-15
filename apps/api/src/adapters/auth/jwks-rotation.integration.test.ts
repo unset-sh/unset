@@ -1,5 +1,5 @@
 import { createPublicKey, verify, type JsonWebKeyInput } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { Secret } from "@unset-sh/server-kit";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { createLogger } from "../../shared/log/index.ts";
@@ -28,6 +28,10 @@ beforeAll(async () => {
     connectTimeoutS: 5,
     log,
   });
+});
+
+beforeEach(async () => {
+  await postgres.empty(name);
 });
 
 afterAll(async () => {
