@@ -57,14 +57,18 @@ export type DeletionRequestsPort = {
   request(
     headers: Headers,
   ): Promise<{ ok: true; created: boolean; request: DeletionRequest } | { ok: false; reason: RequestRefusal }>;
-  /** Cancels the pending request, from any of the member's sessions. */
+  /** Cancels the pending request, from any of the member's sessions; it waits for a deletion under way to end. */
   cancel(headers: Headers): Promise<"ok" | "no_session" | "not_found">;
   /**
-   * Whether the request lets this session delete: past its wait, not lapsed (`waiting`, `none`), and the session signed
-   * in within ten minutes (`sign_in_again`). It stays until the erasure deletes it with the account, so a deletion that
-   * fails can be tried again. `email`: the member's proven security address, read before the deletion.
+   * Runs the deletion `work` when the request lets this session delete: past its wait, not lapsed (`waiting`, `none`),
+   * and the session signed in within ten minutes (`sign_in_again`). No cancel runs meanwhile. The request stays until
+   * the erasure deletes it with the account, so a deletion that fails can be tried again. `email`: the member's proven
+   * security address, read before the deletion.
    */
-  check(headers: Headers): Promise<{ ok: true; email: string | null } | { ok: false; reason: CheckRefusal }>;
+  deleteWith<T>(
+    headers: Headers,
+    work: () => Promise<T>,
+  ): Promise<{ ok: true; email: string | null; result: T } | { ok: false; reason: CheckRefusal }>;
   /** Tells `email` the account was deleted. Keeps no copy of it. */
   tellDeleted(email: string): Promise<void>;
 };

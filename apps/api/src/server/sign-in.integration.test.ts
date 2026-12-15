@@ -90,6 +90,7 @@ let engineDown = false;
 /** The session references the stand-in door was asked to end, and whether it answers. */
 const doorEnded: string[] = [];
 let doorDown = false;
+let agentsDown = false;
 let sessionEnds: ReturnType<typeof createSessionEnds>;
 /** What the stand-in PDS answers about the member's email (adapters/atproto/pds/email-check.ts), and how often asked. */
 let pdsEmail: EmailAnswer = "unknown_scope";
@@ -252,7 +253,10 @@ beforeAll(async () => {
       if (pdsEmail === "ended") await postgres.sql(database, `DELETE FROM app.oauth_session WHERE did = '${did}'`);
       return pdsEmail;
     },
-    disconnectAgents: (userId) => disconnectAllAgents(authDatabase, userId),
+    disconnectAgents: async (userId) => {
+      if (agentsDown) throw new Error("agents unavailable");
+      await disconnectAllAgents(authDatabase, userId);
+    },
     log,
   });
   const passkeys = createPasskeys(auth, (_userId, work) => work());
@@ -276,6 +280,7 @@ beforeAll(async () => {
       deletionRequests: createDeletionRequests(auth, {
         announce: async (userId) => void announced.push(userId),
         sendMail: undefined,
+        alone: (_userId, work) => work(),
       }),
       clearRecords: async (did) => {
         recordsCleared.push(did);
@@ -931,6 +936,11 @@ describe("devices", () => {
         now() + interval '5 minutes', now(), now())`);
     const others = [await sessionIdOf(laptop), await sessionIdOf(tablet)];
     doorEnded.length = 0;
+    agentsDown = true;
+    expect((await endOthers(phone))[0]).toBe(500);
+    agentsDown = false;
+    expect([await whoami(laptop), await whoami(tablet)]).toEqual([DID_A, DID_A]);
+    expect(doorEnded).toEqual([]);
     expect(await endOthers(phone)).toEqual([204]);
     expect([await whoami(laptop), await whoami(tablet), await whoami(phone), await whoami(bob)]).toEqual([
       401,

@@ -56,7 +56,7 @@ requirements, including removal of undeclared JSON fields before handlers and ge
 | svelte-streamdown | 5.1.1   | `components/markdown-body/`   | Renders stored markdown as Svelte elements, with no raw HTML and with link and picture filtering, so the public page and the preview need no `{@html}`. Its lexer also finds the pictures that are reduced to their descriptions.                                                                  |
 | Shiki             | 3.20.0  | `highlight/`                  | Highlights fenced code in a shown card with brand's own Moss & clay themes (`@unset-sh/brand/syntax/`), through brand's copied code block. The JavaScript regex engine keeps it free of WebAssembly under the page's CSP.                                                                          |
 
-**Lexicons** are generated with `@atproto/lex-builder` into `packages/lex`. API uses the generated record validators and types; web also depends on the package, including its browser-safe crop contract. AT Protocol OAuth and the member's PDS are adapters under `apps/api/src/adapters/atproto/`.
+**Lexicons** are generated with `@atproto/lex-builder` into `packages/lexicons`. API uses the generated record validators and types; web also depends on the package, including its browser-safe crop contract. AT Protocol OAuth and the member's PDS are adapters under `apps/api/src/adapters/atproto/`.
 
 **Rendering** draws with `@takumi-rs/core` 2.22.1. Only `packages/rendering/src/render.ts` imports it. A render takes the data it was given and does not fetch. Both web and rendering use the workspace brand, `packages/brand` at 0.1.1.
 

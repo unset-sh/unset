@@ -39,16 +39,18 @@ function world(
     passkeys?: number;
     refuseRows?: true;
     secret?: string;
+    sessionId?: string;
+    kept?: Map<string, { value: string; expiresAt: Date }>;
   } = {},
 ) {
-  const kept = new Map<string, { value: string; expiresAt: Date }>();
+  const kept = options.kept ?? new Map<string, { value: string; expiresAt: Date }>();
   const user: Record<string, unknown> = { id: "u1" };
   if (options.email) Object.assign(user, { securityEmail: options.email, securityEmailVerifiedAt: new Date() });
   const sent: Mail[] = [];
   const auth = {
     api: {
       getSession: () => ({
-        session: { id: "s1", createdAt: new Date(Date.now() - (options.signedInS ?? 0) * 1000) },
+        session: { id: options.sessionId ?? "s1", createdAt: new Date(Date.now() - (options.signedInS ?? 0) * 1000) },
         user: { ...user },
       }),
       verifyTOTP: ({ body }: { body: { code: string } }) => {
@@ -237,6 +239,25 @@ describe("confirming by email", () => {
     const { code, hash } = await stored("a-test-secret-of-thirty-two-chars!");
     expect(hash).not.toBe(createHash("sha256").update(code).digest("hex"));
     expect(hash).not.toContain(code);
+  });
+
+  test("a code sent before the secret changed no longer proves", async () => {
+    const kept = new Map<string, { value: string; expiresAt: Date }>();
+    const before = world({ email: "me@example.com", kept });
+    expect(await before.confirmations.sendCode(h)).toBe("sent");
+    const after = world({ email: "me@example.com", kept, secret: "another-secret-of-thirty-two-chars" });
+    expect(await after.confirmations.confirm(h, { method: "email", code: before.lastCode() })).toBe("code_refused");
+  });
+
+  test("a stored code moved to another session does not prove there", async () => {
+    const kept = new Map<string, { value: string; expiresAt: Date }>();
+    const mine = world({ email: "me@example.com", kept });
+    expect(await mine.confirmations.sendCode(h)).toBe("sent");
+    const row = kept.get("email-code:s1");
+    if (row === undefined) throw new Error("no stored code");
+    kept.set("email-code:s2", row);
+    const other = world({ email: "me@example.com", kept, sessionId: "s2" });
+    expect(await other.confirmations.confirm(h, { method: "email", code: mine.lastCode() })).toBe("code_refused");
   });
 
   test("no proven address: nothing is sent", async () => {

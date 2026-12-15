@@ -14,7 +14,7 @@ import {
 } from "../../domains/notifications/notifications.ts";
 import type { NotificationStore, NotificationViewer } from "../../domains/notifications/store.ts";
 import type { Pool } from "./pool.ts";
-import { untilAbort } from "./store-error.ts";
+import { untilAbort } from "./until-abort.ts";
 
 type Row = {
   id: string;
