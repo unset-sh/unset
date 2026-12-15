@@ -1,11 +1,13 @@
 {
   "name": "@unset-sh/plugin-contract",
-  "private": true,
+  "version": "0.1.0",
   "type": "module",
   "exports": {
     ".": "./index.ts"
   },
   "scripts": {
+    "build": "bun run --filter @unset-sh/lexicons build && rm -rf dist && tsc -p tsconfig.build.json && bun ../../scripts/stage-package.ts",
+    "pack:check": "bun run build && cd dist && bun pm pack --dry-run",
     "check": "tsc -p . && bun test --randomize --coverage --coverage-reporter=text --coverage-reporter=lcov",
     "validate": "bun validate.ts"
   },
@@ -16,5 +18,23 @@
   "license": "MIT",
   "dependencies": {
     "@unset-sh/lexicons": "workspace:*"
+  },
+  "files": [
+    "dist"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/unset-sh/unset.git",
+    "directory": "packages/plugin-contract"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org",
+    "exports": {
+      ".": {
+        "types": "./index.d.ts",
+        "default": "./index.js"
+      }
+    }
   }
 }
