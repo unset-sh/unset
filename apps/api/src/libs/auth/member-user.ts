@@ -4,7 +4,7 @@ import { and, count, eq } from "drizzle-orm";
 import type { AuthHeld } from "../../domains/account/export.ts";
 import type { AuthDatabase } from "./database.ts";
 import { PROVIDER_ID } from "./atproto-plugin.ts";
-import { account, oauthConsent, passkey, twoFactor, user } from "./schema.ts";
+import { account, oauthConsent, passkey, twoFactor, user } from "@unset-sh/db/auth-schema";
 
 export function createMemberUser(database: AuthDatabase) {
   return async (did: string): Promise<string | null> => {

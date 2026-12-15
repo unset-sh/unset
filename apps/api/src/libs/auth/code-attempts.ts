@@ -6,7 +6,7 @@ import { eq, sql } from "drizzle-orm";
 import { LockNamespace } from "../postgres/lock.ts";
 import { codeFailuresKey } from "./better-auth.ts";
 import type { AuthDatabase } from "./database.ts";
-import { verification } from "./schema.ts";
+import { verification } from "@unset-sh/db/auth-schema";
 
 export type CodeAttempts = {
   /** Counts one attempt and answers true, or answers false when the member already made `limit` in the window. */

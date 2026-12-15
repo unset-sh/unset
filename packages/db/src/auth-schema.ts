@@ -1,11 +1,11 @@
-// Better Auth's tables as the migrations build them (0006 to 0008, and agent_oauth for the MCP server's). `bun run auth:generate` writes the columns, and
+// Better Auth's tables as the migrations build them (0006 to 0008, and agent_oauth for the MCP server's). `bun run auth:generate` (apps/api) writes the columns, and
 // `bun run auth:check` checks them, but its output differs from the database in ways that matter, so the generated
 // file is edited here and must be re-edited after a regeneration: `timestamp` columns are `timestamptz` with
 // `withTimezone` (the no-time-zone codec ignores the offset), defaults and NOT NULL follow the migrations, and
 // constraint and index names, the foreign keys (including `session.did` to `app.oauth_session`) and the checks are
-// declared. src/libs/postgres/schema-catalog.integration.test.ts compares this file with the migrated database
+// declared. apps/api/src/libs/postgres/schema-catalog.integration.test.ts compares this file with the migrated database
 // and fails when they drift, in either direction.
-import { oauthSession } from "@unset-sh/db";
+import { oauthSession } from "./schema.ts";
 import { defineRelationsPart, sql } from "drizzle-orm";
 import {
   boolean,

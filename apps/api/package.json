@@ -21,10 +21,10 @@
     "migrate": "bun src/libs/postgres/migrate-cli.ts",
     "seal:rewrap": "bun src/libs/postgres/rewrap-cli.ts",
     "app-types": "bun scripts/app-types.ts",
-    "auth:generate": "bun --bun x auth generate --config src/libs/auth/cli-config.ts --output src/libs/auth/schema.ts -y",
+    "auth:generate": "bun --bun x auth generate --config src/libs/auth/cli-config.ts --output ../../packages/db/src/auth-schema.ts -y",
     "auth:check": "bun --bun x auth check schema --config src/libs/auth/cli-config.ts",
-    "db:generate": "bun --bun x drizzle-kit generate",
-    "db:check": "bun scripts/migrations-check.ts"
+    "db:generate": "bun run --cwd ../../packages/db db:generate",
+    "db:check": "bun run --cwd ../../packages/db db:check"
   },
   "dependencies": {
     "@atproto-labs/did-resolver": "0.3.13",
@@ -72,7 +72,6 @@
     "@types/pg": "8.23.1",
     "auth": "1.7.30",
     "dependency-cruiser": "catalog:",
-    "drizzle-kit": "1.0.0-rc.6",
     "fast-check": "catalog:",
     "typescript": "catalog:ts7"
   }

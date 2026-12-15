@@ -5,16 +5,20 @@
   "exports": {
     ".": "./src/index.ts",
     "./schema": "./src/schema.ts",
-    "./migrations-dir": "./src/migrations-dir.ts"
+    "./migrations-dir": "./src/migrations-dir.ts",
+    "./auth-schema": "./src/auth-schema.ts"
   },
   "scripts": {
-    "check": "tsc -p ."
+    "check": "tsc -p .",
+    "db:generate": "bun --bun x drizzle-kit generate",
+    "db:check": "bun scripts/migrations-check.ts"
   },
   "dependencies": {
     "drizzle-orm": "catalog:"
   },
   "devDependencies": {
     "@types/bun": "catalog:",
+    "drizzle-kit": "1.0.0-rc.6",
     "typescript": "catalog:"
   },
   "license": "AGPL-3.0-only"

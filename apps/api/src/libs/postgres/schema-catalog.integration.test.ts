@@ -1,4 +1,4 @@
-// The Drizzle schemas (packages/db/src/schema.ts for `app`, src/libs/auth/schema.ts for `auth`) against the
+// The Drizzle schemas (packages/db/src/schema.ts for `app`, packages/db/src/auth-schema.ts for `auth`) against the
 // catalog of a database the repository's migrations built. `db:check` compares the schemas to the committed
 // snapshots only, so without this a schema can drift from the real tables unseen: a column type, a time zone, an
 // index or constraint name. The migrations are the source of truth; a mismatch here means fix the schema (or add
@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as appSchema from "@unset-sh/db/schema";
 import { is } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
-import * as authSchema from "../auth/schema.ts";
+import * as authSchema from "@unset-sh/db/auth-schema";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 let postgres: TestPostgres;

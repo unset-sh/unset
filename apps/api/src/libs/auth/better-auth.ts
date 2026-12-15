@@ -23,7 +23,7 @@ import type { Logger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
 import { atproto } from "./atproto-plugin.ts";
 import type { AuthDatabase } from "./database.ts";
-import * as schema from "./schema.ts";
+import * as schema from "@unset-sh/db/auth-schema";
 import type { AuthSecrets } from "./secrets.ts";
 
 /** A session ends after this long without use: seven days. */
