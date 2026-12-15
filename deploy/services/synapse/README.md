@@ -198,7 +198,7 @@ The chat door and the API reach Synapse inside network `chat`, so the edge does 
 
 Each entry says where it comes from: `e2e` when the chat end-to-end tests saw the page make it, else the page code
 that makes it. `bun deploy/services/synapse/client-routes.ts` writes each environment's Traefik routers from the
-list (`deploy/environments/local/traefik/chat-matrix.yaml`, `deploy/environments/chatbrowser/traefik/matrix.yaml`);
+list (`deploy/environments/chatbrowser/traefik/matrix.yaml`, `deploy/environments/staging/traefik/chat-matrix.yaml`);
 never edit those by hand. Two tests keep the list honest:
 
 - `apps/chat-server-policy/test/edge.test.ts` fails when a generated file is stale, when any other Traefik file routes
@@ -214,8 +214,8 @@ bucket, since every test signs in from one address.
 
 ## Run it
 
-Locally: `deploy/environments/local/new-secrets.sh`, then
-`docker compose -f deploy/environments/local/compose.yaml up -d synapse`.
+On staging, Coolify runs it from `deploy/environments/staging`. The chat browser test runs it from
+`deploy/environments/chatbrowser` (`up.sh`).
 
 The tests use the root `compose.yaml`, which runs the same image and config with local-only values and keys, and a
 second Synapse whose sessions end after 90 seconds (`apps/chat-server-policy/test/compose.yaml`):
@@ -236,5 +236,3 @@ signs them in) and a session that expires and comes back on the same device run 
 ## Not checked
 
 - Trivy has not scanned the image: it is not installed on the machine that built it (2026-12-02). No waiver exists.
-- The local environment was validated with `docker compose config` only, not started.
-- `deploy/environments/local/chat-up.sh` runs Synapse without RustFS or the media tmpfs: an upload there fails.

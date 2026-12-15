@@ -33,7 +33,7 @@ COPY packages/brand/package.json packages/brand/
 COPY packages/card-grid/package.json packages/card-grid/
 COPY packages/chat-envelope/package.json packages/chat-envelope/
 COPY packages/db/package.json packages/db/
-COPY packages/lex/package.json packages/lex/
+COPY packages/lexicons/package.json packages/lexicons/
 COPY packages/picture-metadata/package.json packages/picture-metadata/
 COPY packages/plugin-contract/package.json packages/plugin-contract/
 COPY packages/plugin-sdk/package.json packages/plugin-sdk/
@@ -41,7 +41,7 @@ COPY packages/rendering/package.json packages/rendering/
 COPY packages/seal/package.json packages/seal/
 COPY packages/server-kit/package.json packages/server-kit/
 COPY packages/ui/package.json packages/ui/
-RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/api --filter @unset-sh/indexer
+RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/api
 
 # @unset-sh/rendering exports its compiled dist/ (its package.json `exports`), which this stage builds from its sources
 # with the package's own pinned TypeScript, a dev dependency the production tree above leaves out. Only dist/ moves on.
@@ -72,7 +72,7 @@ ENV NODE_ENV=production
 COPY --from=deps /app /app
 WORKDIR /app/apps/api
 COPY apps/api/tsconfig.json ./
-# The sources and migrations; Dockerfile.dockerignore keeps the tests and fakes out.
+# The sources; Dockerfile.dockerignore keeps the tests and fakes out.
 COPY apps/api/src src
 # packages/authz, which the server imports through the workspace link: its sources, without their tests, and the
 # model they were tested with.
@@ -82,13 +82,14 @@ COPY packages/authz/model /app/packages/authz/model
 COPY packages/card-grid/src /app/packages/card-grid/src
 # The config loader and log scrubber every entrypoint imports (@unset-sh/server-kit).
 COPY packages/server-kit/src /app/packages/server-kit/src
-# The app schema and Drizzle helpers (@unset-sh/db).
+# The app schema, Drizzle helpers and migrations (@unset-sh/db).
 COPY packages/db/src /app/packages/db/src
+COPY packages/db/migrations /app/packages/db/migrations
 # The chat envelopes the API signs and checks (@unset-sh/chat-envelope), and seal for stored secrets (@unset-sh/seal).
 COPY packages/chat-envelope/src /app/packages/chat-envelope/src
 COPY packages/seal/src /app/packages/seal/src
 # The generated lexicon code the domains import (@unset-sh/lexicons, linked into node_modules by the install).
-COPY packages/lex/src /app/packages/lex/src
+COPY packages/lexicons/src /app/packages/lexicons/src
 # The metadata check a picture reused from the library passes (@unset-sh/picture-metadata).
 COPY packages/picture-metadata/src /app/packages/picture-metadata/src
 # The plugin operation registry and manifest rules the API checks plugins against (@unset-sh/plugin-contract).
@@ -101,8 +102,6 @@ COPY --from=rendering /app/packages/rendering/dist /app/packages/rendering/dist
 COPY --from=rendering /app/packages/brand/dist /app/packages/brand/dist
 COPY packages/brand/fonts /app/packages/brand/fonts
 COPY packages/brand/logo /app/packages/brand/logo
-# The AppView indexer (apps/indexer), run from this image as its own service with `working_dir: /app/apps/indexer`.
-COPY apps/indexer/src /app/apps/indexer/src
 # The base runs as root; no process needs it.
 USER 65532:65532
 EXPOSE 8080

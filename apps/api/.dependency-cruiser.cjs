@@ -1,6 +1,7 @@
 // Module boundaries for backend (CLAUDE.md "Rules").
-// Domains model product capabilities and import no framework, vendor SDK or I/O built-in: I/O reaches them as a
-// port another layer implements. Each vendor SDK is imported in exactly one place, so swapping it stays local.
+// Only adapters import outside libraries; the HTTP framework in its controllers is the one exception. Domains model
+// product capabilities and import no I/O built-in: I/O reaches them as a port another layer implements. Each vendor SDK
+// is imported in exactly one place, so swapping it stays local.
 
 /** Each vendor SDK and the one folder (or file) allowed to import it. A new SDK is a new row, in the same PR. */
 const SDK_HOMES = [
@@ -102,18 +103,23 @@ module.exports = {
       to: { dependencyTypes: ["core"], path: `^(node:)?(${IO_BUILTINS})(/|$)` },
     },
     {
-      name: "domain-no-vendor",
+      name: "outside-libraries-in-adapters",
       severity: "error",
-      comment: "A domain imports no package; vendor types stay inside their adapter.",
-      from: { path: "^src/domains/", pathNot: "\\.test\\.ts$" },
-      to: { dependencyTypes: ["npm", "npm-dev", "npm-peer", "npm-optional"] },
+      comment:
+        "Only adapters import outside libraries; routes and product rules call them through ports. The HTTP " +
+        "framework is the one exception, held to its own homes by sdk-home:elysia.",
+      from: { path: "^src/", pathNot: "^src/adapters/" },
+      to: {
+        dependencyTypes: ["npm", "npm-peer", "npm-optional"],
+        pathNot: "(^|/)node_modules/(elysia|@elysia/[^/]+)/",
+      },
     },
     {
-      name: "domain-test-dev-only",
+      name: "outside-libraries-in-adapters",
       severity: "error",
-      comment: "A domain's tests may use test tools (dev dependencies, such as fast-check), never a runtime package.",
-      from: { path: "^src/domains/.*\\.test\\.ts$" },
-      to: { dependencyTypes: ["npm", "npm-peer", "npm-optional"] },
+      comment: "Outside adapters, test tools (dev dependencies, such as fast-check) stay in tests.",
+      from: { path: "^src/", pathNot: ["^src/adapters/", "\\.test\\.ts$"] },
+      to: { dependencyTypes: ["npm-dev"], pathNot: "(^|/)node_modules/(elysia|@elysia/[^/]+)/" },
     },
     {
       name: "domain-inward-only",
@@ -121,6 +127,14 @@ module.exports = {
       comment: "A domain never reaches an adapter, the HTTP layer or the composition root; they depend on it.",
       from: { path: "^src/domains/" },
       to: { path: "^src/(adapters|modules|server)/|^src/main\\.ts$" },
+    },
+    {
+      name: "shared-inward-only",
+      severity: "error",
+      comment:
+        "Shared code underlies every layer, so it never reaches a domain, an adapter, the HTTP layer or the composition root.",
+      from: { path: "^src/shared/" },
+      to: { path: "^src/(domains|adapters|modules|server)/|^src/main\\.ts$" },
     },
     {
       name: "modules-through-ports",

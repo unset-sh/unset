@@ -136,7 +136,7 @@ describe("this repository", () => {
       ["db", []],
       ["image-worker", ["@unset-sh/picture-metadata", "@unset-sh/server-kit"]],
       ["indexer", ["@unset-sh/lexicons", "@unset-sh/server-kit"]],
-      ["lex", []],
+      ["lexicons", []],
       ["personas", ["@unset-sh/server-kit"]],
       ["picture-metadata", []],
       ["plugin-contract", ["@unset-sh/lexicons"]],
@@ -204,22 +204,22 @@ describe("this repository", () => {
       "card-grid",
       "web",
     ]);
-    expect(sorted(affectedIds(["packages/lex/src/index.ts"], workspaces))).toEqual([
+    expect(sorted(affectedIds(["packages/lexicons/src/index.ts"], workspaces))).toEqual([
       "api",
       "authz",
       "indexer",
-      "lex",
+      "lexicons",
       "plugin-contract",
       "plugin-hello",
       "plugin-runner",
       "plugin-sdk",
       "web",
     ]);
-    expect(sorted(affectedIds(["lexicons/sh/unset/card.json"], workspaces))).toEqual([
+    expect(sorted(affectedIds(["packages/lexicons/lexicons/sh/unset/card.json"], workspaces))).toEqual([
       "api",
       "authz",
       "indexer",
-      "lex",
+      "lexicons",
       "plugin-contract",
       "plugin-hello",
       "plugin-runner",
@@ -237,11 +237,13 @@ describe("this repository", () => {
     ]);
     expect(sorted(affectedIds(["apps/web/src/app.css"], workspaces))).toEqual(["web"]);
     expect(sorted(affectedIds(["README.md", "scripts/affected-workspaces.ts"], workspaces))).toEqual([]);
-    expect(sorted(affectedIds(["packages/rendering/src/render.ts", "packages/lex/src/index.ts"], workspaces))).toEqual([
+    expect(
+      sorted(affectedIds(["packages/rendering/src/render.ts", "packages/lexicons/src/index.ts"], workspaces)),
+    ).toEqual([
       "api",
       "authz",
       "indexer",
-      "lex",
+      "lexicons",
       "plugin-contract",
       "plugin-hello",
       "plugin-runner",
@@ -252,8 +254,8 @@ describe("this repository", () => {
   });
 
   test("a path another workspace reads by file path rechecks that workspace too", () => {
-    const migration = "apps/api/src/adapters/postgres/migrations/0001/migration.sql";
-    expect(sorted(affectedIds([migration], workspaces))).toEqual(["api", "chat", "chat-door", "indexer", "web"]);
+    const migration = "packages/db/migrations/0001/migration.sql";
+    expect(sorted(affectedIds([migration], workspaces))).toEqual(["api", "chat", "chat-door", "db", "indexer", "web"]);
     expect(sorted(affectedIds(["apps/plugin-runner/src/main.ts"], workspaces))).toEqual([
       "api",
       "plugin-runner",

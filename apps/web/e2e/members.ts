@@ -15,7 +15,7 @@ const STACK = process.env["CHAT_STACK"] ?? "chatbrowser";
 const CONFIRM = `const Db = require("/app/node_modules/.pnpm/node_modules/better-sqlite3");
 new Db("/home/node/account.sqlite").prepare("update account set emailConfirmedAt = ? where did in (select did from actor where handle in (?, ?, ?, ?, ?))").run(new Date().toISOString(), ...process.argv.slice(1));`;
 const admin = readFileSync(
-  new URL("../../../deploy/environments/local/secrets/pds-admin-password", import.meta.url),
+  new URL("../../../deploy/environments/chatbrowser/secrets/pds-admin-password", import.meta.url),
   "utf8",
 ).trim();
 

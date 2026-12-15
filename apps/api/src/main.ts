@@ -279,6 +279,13 @@ const erasureLockPool = createPool({
   max: 2,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
 });
+// A request-path deletion holds its member lock across the PDS calls, which may take the OAuth lock from lockPool.
+const deletionLockPool = createPool({
+  connection,
+  service: "deletion-lock",
+  max: 2,
+  connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
+});
 const authDatabase = createAuthDatabase({
   connection: {
     ...connection,
@@ -721,6 +728,12 @@ const deletionRequests = createDeletionRequests(auth, {
     if (!sent.ok) throw new Error("notification.account_deletion_requested_refused");
   },
   sendMail,
+  alone: (userId, work) =>
+    withAdvisoryLock({ pool: deletionLockPool, log }, LockNamespace.deletionRequest, userId, work, {
+      waitMs: 30_000,
+      holdMs: 90_000,
+      keepAlive: true,
+    }),
 });
 const accounts = createAccounts(auth, log);
 const notifications = createNotifications(notificationStore, (headers) => sessions.viewer(headers));
