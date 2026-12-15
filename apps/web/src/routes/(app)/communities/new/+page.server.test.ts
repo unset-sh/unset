@@ -51,5 +51,8 @@ test("the founder's choice of how people join reaches the API, and anything else
   await post({ joinPolicy: "approval" });
   await post({});
   expect(await post({ joinPolicy: "closed" })).toMatchObject({ status: 400 });
-  expect(foundCommunity.mock.calls.map((call) => call[1].joinPolicy)).toEqual(["approval", "open"]);
+  expect(foundCommunity.mock.calls.map((call): unknown => (call[1] as { joinPolicy: unknown }).joinPolicy)).toEqual([
+    "approval",
+    "open",
+  ]);
 });

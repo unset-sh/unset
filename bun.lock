@@ -316,6 +316,7 @@
     },
     "packages/lexicons": {
       "name": "@unset-sh/lexicons",
+      "version": "0.1.0",
       "dependencies": {
         "@atproto/lex-cbor": "0.1.11",
         "@atproto/lex-data": "0.1.11",
@@ -338,6 +339,7 @@
     },
     "packages/plugin-contract": {
       "name": "@unset-sh/plugin-contract",
+      "version": "0.1.0",
       "dependencies": {
         "@unset-sh/lexicons": "workspace:*",
       },
@@ -348,6 +350,7 @@
     },
     "packages/plugin-sdk": {
       "name": "@unset-sh/plugin-sdk",
+      "version": "0.1.0",
       "dependencies": {
         "@unset-sh/plugin-contract": "workspace:*",
       },

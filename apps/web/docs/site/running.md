@@ -98,7 +98,8 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
 - A host check. A request for a host that is not allowed gets 421, and one with no host gets 400. `/health` is
   exempt, so the container probe always reaches it.
 - Security headers on every response, files and refusals included: a Content-Security-Policy, `nosniff`,
-  `same-origin` referrer and cross-origin policies, `DENY` framing and HSTS.
+  `same-origin` referrer and cross-origin policies, `DENY` framing and HSTS (`HSTS_MAX_AGE_S`,
+  `HSTS_INCLUDE_SUBDOMAINS`, `HSTS_PRELOAD`; one day with subdomains and no preload unless set).
 - A rate limit per client address and a site-wide ceiling. In `socket` mode the site-wide and per-member limits
   remain, and forwarded addresses are not client keys. Sign-in (`POST /login` and `GET /auth/callback`) is limited per
   browser by the `__Host-login_attempt` cookie, with the shared sign-in ceiling as a backstop. Web mints that cookie

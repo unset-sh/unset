@@ -116,7 +116,7 @@ const SECURITY = {
   "cross-origin-opener-policy": "same-origin",
   "cross-origin-resource-policy": "same-origin",
   "x-frame-options": "DENY",
-  "strict-transport-security": "max-age=63072000; includeSubDomains",
+  "strict-transport-security": "max-age=86400; includeSubDomains",
   "x-robots-tag": "noindex",
 };
 

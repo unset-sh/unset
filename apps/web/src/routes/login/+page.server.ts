@@ -16,10 +16,10 @@ export const load: PageServerLoad = ({ url, locals, cookies }) => {
   return { error: error === null ? null : messageOf(error) };
 };
 
-export const actions: Actions = {
+export const actions = {
   // A signed-in browser goes to its profile, as on GET, and no authorization starts to replace its session.
   default: async ({ request, cookies, locals }) => {
     if (locals.member !== undefined) redirect(303, "/setup/continue");
     return startSignIn(request, cookies, locals.deadline);
   },
-};
+} satisfies Actions;

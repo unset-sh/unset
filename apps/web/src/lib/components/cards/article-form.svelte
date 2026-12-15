@@ -156,7 +156,7 @@
         maxlength={ARTICLE_LIMITS.uri.bytes}
         bind:value={fields.uri}
         onchange={autofill}
-        onpaste={() => setTimeout(autofill)}
+        onpaste={() => setTimeout(() => void autofill())}
         aria-invalid={errorOf("uri") !== undefined || undefined}
         aria-describedby={describedBy("uri", true)}
       />

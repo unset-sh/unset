@@ -310,7 +310,7 @@ function answer(method: string, path: string, token: string | undefined, body: R
   }
   if (method === "GET" && path === "/me/style") return json(200, state.style);
   if (method === "PATCH" && path === "/me/style") {
-    state.style = { ...state.style, ...(body as Record<string, string>) };
+    state.style = { ...state.style, ...body };
     return json(200, state.style);
   }
   if (method === "GET" && path === "/me/preferences") return json(200, preferences());

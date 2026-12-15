@@ -2,9 +2,10 @@
 // backend with the input its frame sent, and answers the outcome for the page to pass back to the frame. `?at=` is a
 // place in the plugin's page, as its notices name one; the frame opens with it as its location hash. The page also
 // draws the plugin's options (its manifest's `settings`), which the `settings` action saves.
+import { single } from "#lib/server/sign-in/sign-in.ts";
 import { error, fail } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
-import { notAllowed } from "#lib/server/accounts/index.ts";
+import { isOpenable, notAllowed } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { memberOf, refusalCode } from "#lib/server/route.ts";
 import type { Actions, PageServerLoad } from "./$types";
@@ -17,7 +18,7 @@ export const load: PageServerLoad = async ({ params, url, locals, cookies }) => 
     const code = refusalCode(read, cookies);
     error(ERROR_CODES[code].status, code);
   }
-  const plugin = read.plugins.find((p) => p.name === params.name && p.installation?.enabled === true);
+  const plugin = read.plugins.find((p) => p.name === params.name && isOpenable(p));
   if (plugin === undefined) error(404, "plugins.not_found");
   const at = url.searchParams.get("at");
   const options = await services().accounts.pluginSettings(memberOf(locals).token, plugin.name, locals.deadline);
@@ -33,7 +34,7 @@ export const load: PageServerLoad = async ({ params, url, locals, cookies }) => 
   };
 };
 
-export const actions: Actions = {
+export const actions = {
   settings: async ({ params, request, locals, cookies }) => {
     const member = memberOf(locals);
     const form = await request.formData();
@@ -44,7 +45,7 @@ export const actions: Actions = {
       });
     // A box left unticked sends nothing: off. Any other option sends its value, which the API checks.
     const values = Object.fromEntries(
-      read.settings.map((s) => [s.key, s.kind === "toggle" ? form.has(s.key) : String(form.get(s.key) ?? "")]),
+      read.settings.map((s) => [s.key, s.kind === "toggle" ? form.has(s.key) : (single(form, s.key) ?? "")]),
     );
     const saved = await services().accounts.savePluginSettings(member.token, params.name, values, locals.deadline);
     if (!saved.ok) {
@@ -57,7 +58,7 @@ export const actions: Actions = {
     const member = memberOf(locals);
     let input: unknown;
     try {
-      input = JSON.parse(String((await request.formData()).get("input") ?? "null"));
+      input = JSON.parse(single(await request.formData(), "input") ?? "null");
     } catch {
       return fail(400, { error: messageOf("http.bad_request") });
     }
@@ -68,4 +69,4 @@ export const actions: Actions = {
     }
     return { outcome: ran.outcome };
   },
-};
+} satisfies Actions;

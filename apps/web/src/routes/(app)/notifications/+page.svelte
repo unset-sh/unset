@@ -102,7 +102,7 @@
 
   /** An answer is on its way: the buttons say so to a screen reader. */
   let answering = $state(false);
-  let dismissAll = $state<ConfirmAction>();
+  let dismissAll = $state<ReturnType<typeof ConfirmAction>>();
   let moreButton = $state<HTMLElement | null>(null);
   /** How many entries are ticked, once the member has ticked any; null until then, so the button works with no script. */
   let selected = $state<number | null>(null);

@@ -29,10 +29,10 @@
     newMember = false,
   }: {
     name: string;
-    handle?: string;
+    handle?: string | undefined;
     did: string;
-    description?: string;
-    editHref?: string;
+    description?: string | undefined;
+    editHref?: string | undefined;
     /** The owner's editor is showing: the pencil leads back to viewing. */
     editing?: boolean;
     /** The member's own page, to offer the owner controls; the editor is addressed like the public page. */
@@ -40,13 +40,13 @@
     /** This site's origin, on the member's own page: their public address shows, with a copy button. */
     origin?: string;
     /** The CID of the picture the member chose as their avatar; absent shows the generated one. */
-    avatar?: string;
+    avatar?: string | undefined;
     /** A visitor's actions (follow, friendship, message, share, more), at the far end of the header. */
     actions?: Snippet;
     /** False when the member's page is not shown to everyone: the copied address then says it adds no one. */
     shared?: boolean;
     /** The audience the owner is previewing their page as, if any. */
-    viewingAs?: string;
+    viewingAs?: string | undefined;
     /** A new member, still under the new-account limits. */
     newMember?: boolean;
   } = $props();

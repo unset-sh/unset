@@ -7,7 +7,7 @@ import EmbedBody from "./embed-body.svelte";
 const state = vi.hoisted(() => ({
   page: {
     url: new URL("https://unset.test/@ada.example.com"),
-    data: {} as Record<string, unknown>,
+    data: {},
     form: null as Record<string, unknown> | null,
   },
 }));

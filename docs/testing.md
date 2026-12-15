@@ -46,11 +46,11 @@ coverage rounded down to 5%; raise one when the tests do. Generated lexicon code
 ## Full-stack run
 
 `.github/workflows/full-stack.yml` runs what the root suites cannot: web's Playwright projects (`chat`, `no-js`,
-`iphone`, `pixel`) and the two real-PDS checks, against `deploy/environments/chatbrowser` built from the pushed commit,
+`iphone`, `pixel`) and the real-PDS checks (space copy, spaces, PDS contract), against `deploy/environments/chatbrowser` built from the pushed commit,
 and, in a second job, the Synapse suites (`./apps/chat-server-policy/test` and `./apps/chat/test`), so they run even
 when nothing in chat changed.
-It runs on every push to `staging`, nightly at 04:41 UTC and by hand (`workflow_dispatch`), never on pull requests
-(decision 8). A failed run keeps the Playwright results and the stack's logs as the `full-stack-results` artifact for
+It runs on every push to `staging`, nightly at 04:41 UTC and by hand (`workflow_dispatch`), never on pull requests,
+by Alex's decision. A failed run keeps the Playwright results and the stack's logs as the `full-stack-results` artifact for
 7 days. How to run the same steps locally: [deploy/README.md](../deploy/README.md#run-the-real-pds-check) and
 [apps/web/AGENTS.md](../apps/web/AGENTS.md).
 
@@ -70,6 +70,26 @@ shared server is safe; do not delete a compose volume to fix a failing test.
 
 The table follows `scripts/test-services.ts`, which `bun run test` reads. `scripts/test-services.test.ts` fails when a
 test that reads one of these variables, or starts a test database, is missing from it.
+
+## Fakes and the checks that hold them to real services
+
+Unit tests answer for outside services with fakes. Each fake below has a check that asks the real service the same
+calls, so a fake that drifts from the real answer fails somewhere. `bun run check:pds` runs the `.check.ts` files against
+the chatbrowser stack (`deploy/environments/chatbrowser`), and the nightly full-stack run runs them too.
+`pds-contract.check.ts` holds each JSON answer to its output lexicon with `lexicons.assertValidXrpcOutput` from
+`@atproto/api`, and reads it with the API's own adapters.
+
+| Fake                                                                                                                                                              | In                                                                                                                                         | Checked by                                                                                                        |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| PDS repo and blob calls: `com.atproto.repo.*` (`uploadBlob`, `putRecord`, `getRecord`, `createRecord`, `applyWrites`, `deleteRecord`), `com.atproto.sync.getBlob` | `apps/api/src/adapters/atproto/pds/*.test.ts`, `public-image.test.ts`, `adapters/egress/request-caps.test.ts`                              | `apps/api/src/adapters/atproto/pds-contract.check.ts`                                                             |
+| PDS spaces: `com.atproto.space.*`                                                                                                                                 | `adapters/atproto/pds/space-repo.test.ts`, `space-reader.test.ts`, `modules/space-sync/routes.test.ts`, `server/internal-api.test.ts`      | `apps/api/src/adapters/atproto/spaces.check.ts`, `deploy/environments/chatbrowser/space-copy.check.ts`            |
+| PLC directory documents and `com.atproto.identity.resolveHandle`                                                                                                  | `domains/identity/*.test.ts`, `adapters/atproto/identity-network.test.ts`, `adapters/atproto/oauth/*.test.ts`, `adapters/egress/*.test.ts` | `pds-contract.check.ts`                                                                                           |
+| Ozone: `com.atproto.moderation.createReport` through the member's PDS, `com.atproto.label.queryLabels`                                                            | `adapters/ozone/*.test.ts`, `adapters/atproto/oauth/scopes.test.ts`                                                                        | `pds-contract.check.ts`                                                                                           |
+| Plugin call answers (`sh.unset.plugin.*`)                                                                                                                         | `domains/plugins/index.test.ts`, `adapters/plugin-runner/runner.integration.test.ts`                                                       | `lexiconCheckedCall` in `apps/api/src/shared/xrpc-output.ts`: every answer the tests see meets its output lexicon |
+
+No check yet: the group host's `com.atproto.space.*` and `resolveHandle` (`adapters/atproto/group-host/*.test.ts`), since
+the chatbrowser stack runs no group host, and `app.bsky.actor.getProfile` (`adapters/atproto/network-history.test.ts`),
+since it runs no Bluesky app view. OpenFGA has no fake: its tests use a real OpenFGA.
 
 ## In CI
 

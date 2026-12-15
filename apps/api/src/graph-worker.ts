@@ -189,7 +189,7 @@ const pagePulse = heartbeat(3 * 60_000);
 const probe = Bun.serve({
   hostname: "127.0.0.1",
   port: config.PROBE_PORT,
-  fetch: probeAnswer(async () => graphPulse.fresh() && pagePulse.fresh()),
+  fetch: probeAnswer(() => Promise.resolve(graphPulse.fresh() && pagePulse.fresh())),
 });
 const shutdown = new AbortController();
 const running = (async () => {

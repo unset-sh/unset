@@ -11,6 +11,9 @@ from `unset-sh/deployment`.
 A service is grouped by what it is, never by runtime: there is no `docker/` and `podman/` copy. A runtime-specific
 file (a Podman systemd unit, if we adopt them) sits beside the service's compose file.
 
+The agent services (DeepWiki, Langfuse) are not part of the product stack; they live with their tools in
+`.agents/tools/<tool>/service/`.
+
 The root `compose.yaml` is not an environment. It holds only the services `bun test` needs.
 
 For the Linux homelab VM behind Pangolin, follow [Run staging](environments/staging/README.md). It includes
@@ -73,6 +76,8 @@ Every production deploy starts with
 It passes only when the newest [`full-stack.yml`](../.github/workflows/full-stack.yml) run on `staging` for that
 exact commit finished green. No run, a run still going, or a red or cancelled newest run stops the deploy, and there
 is no override: fix the failure on staging and let the suite pass again. Staging deploys do not use it.
+It reads through `gh api`, so `GH_TOKEN` must hold a token with `actions: read` on `unset-sh/unset` (in a workflow,
+`permissions: actions: read` and `GH_TOKEN: ${{ github.token }}`).
 
 ## Run web on this machine
 

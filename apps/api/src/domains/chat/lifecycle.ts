@@ -14,7 +14,7 @@ export type ChatAccountLifecycle = {
    * Deleted for good: tickets refused, every key backup deleted, the Matrix user erased, every uploaded file and every
    * door row deleted. Until all confirm the account stays locked, and deleting again finishes it.
    */
-  erase(did: Did): Promise<boolean>;
+  readonly erase: (did: Did) => Promise<boolean>;
   /** Tickets refused and every device ended; the account, its rooms and its keys stay for unlock. */
   lock(did: Did): Promise<boolean>;
   /** Tickets signed again; the member signs in as before and unlocks with their recovery key. */

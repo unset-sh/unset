@@ -30,34 +30,36 @@ type SecurityMethods =
   | "cancelDeletion"
   | "exportData";
 
-type PasskeyCodes =
-  | CodesOf<Api["me"]["passkeys"]["get"]>
-  | CodesOf<Api["me"]["passkeys"]["post"]>
-  | CodesOf<Api["me"]["passkey-registrations"]["post"]>
-  | CodesOf<Api["me"]["passkeys"][":id"]["patch"]>
-  | CodesOf<Api["me"]["passkeys"][":id"]["delete"]>
-  | CodesOf<Api["me"]["passkey-assertions"]["options"]["post"]>
-  | CodesOf<Api["me"]["passkey-assertions"]["post"]>;
-type ConfirmCodes =
-  | CodesOf<Api["me"]["confirmation-methods"]["get"]>
-  | CodesOf<Api["me"]["authenticator-registrations"]["post"]>
-  | CodesOf<Api["me"]["authenticator"]["put"]>
-  | CodesOf<Api["me"]["authenticator"]["delete"]>
-  | CodesOf<Api["me"]["backup-codes"]["post"]>
-  | CodesOf<Api["me"]["security-email-registrations"]["post"]>
-  | CodesOf<Api["me"]["security-email"]["put"]>
-  | CodesOf<Api["me"]["security-email"]["delete"]>
-  | CodesOf<Api["me"]["confirmation-codes"]["post"]>
-  | CodesOf<Api["me"]["confirmations"]["post"]>;
-type DeviceCodes =
-  | CodesOf<Api["me"]["sessions"]["get"]>
-  | CodesOf<Api["me"]["sessions"][":id"]["delete"]>
-  | CodesOf<Api["me"]["sessions"]["delete"]>;
+type PasskeyCodes = CodesOf<
+  | Api["me"]["passkeys"]["get"]
+  | Api["me"]["passkeys"]["post"]
+  | Api["me"]["passkey-registrations"]["post"]
+  | Api["me"]["passkeys"][":id"]["patch"]
+  | Api["me"]["passkeys"][":id"]["delete"]
+  | Api["me"]["passkey-assertions"]["options"]["post"]
+  | Api["me"]["passkey-assertions"]["post"]
+>;
+type ConfirmCodes = CodesOf<
+  | Api["me"]["confirmation-methods"]["get"]
+  | Api["me"]["authenticator-registrations"]["post"]
+  | Api["me"]["authenticator"]["put"]
+  | Api["me"]["authenticator"]["delete"]
+  | Api["me"]["backup-codes"]["post"]
+  | Api["me"]["security-email-registrations"]["post"]
+  | Api["me"]["security-email"]["put"]
+  | Api["me"]["security-email"]["delete"]
+  | Api["me"]["confirmation-codes"]["post"]
+  | Api["me"]["confirmations"]["post"]
+>;
+type DeviceCodes = CodesOf<
+  Api["me"]["sessions"]["get"] | Api["me"]["sessions"][":id"]["delete"] | Api["me"]["sessions"]["delete"]
+>;
 type AccountDeleteCodes = CodesOf<Api["me"]["account"]["delete"]>;
-type DeletionRequestCodes =
-  | CodesOf<Api["me"]["account"]["deletion-request"]["get"]>
-  | CodesOf<Api["me"]["account"]["deletion-request"]["post"]>
-  | CodesOf<Api["me"]["account"]["deletion-request"]["delete"]>;
+type DeletionRequestCodes = CodesOf<
+  | Api["me"]["account"]["deletion-request"]["get"]
+  | Api["me"]["account"]["deletion-request"]["post"]
+  | Api["me"]["account"]["deletion-request"]["delete"]
+>;
 type ExportCodes = CodesOf<Api["me"]["export"]["get"]>;
 
 const PASSKEY = {

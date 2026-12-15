@@ -21,7 +21,7 @@ import type { Preferences } from "#lib/server/accounts/index.ts";
 // These are SearXNG-signed /image paths validated by API, not arbitrary fetch URLs.
 const mediaPath = (path: string) => `${resolve("/(app)/search/media")}?${new URLSearchParams({ path })}`;
 
-export const load: PageServerLoad = async ({ url, locals, cookies }) => {
+export const load = (async ({ url, locals, cookies }) => {
   const query = queryOf(url) ?? "";
   const page = pageOf(url);
   let category = categoryOf(url);
@@ -128,4 +128,4 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
     partial: found.partial,
     error: null,
   };
-};
+}) satisfies PageServerLoad;
