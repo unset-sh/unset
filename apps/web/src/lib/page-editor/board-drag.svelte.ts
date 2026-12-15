@@ -2,7 +2,7 @@
 import { tick } from "svelte";
 import type { Gesture } from "#lib/card-board/drag.ts";
 import { COLUMNS, sameLayout } from "#lib/card-board/layout.ts";
-import { type BoardState, cellId } from "./editor-board.svelte.ts";
+import { type BoardState, cellId } from "./board-state.svelte.ts";
 import { type Draft, draftsAfterDrag, draftsAfterResize } from "./drafts.ts";
 
 export class BoardDrag {

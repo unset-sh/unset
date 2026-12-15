@@ -7,7 +7,7 @@
 <script lang="ts">
   import { type Snippet, tick } from "svelte";
   import { page } from "$app/state";
-  import ActionRows from "#lib/components/shell/action-rows.svelte";
+  import ActionRows from "#lib/shell/action-rows.svelte";
   import * as ContextMenu from "@unset-sh/ui/components/ui/context-menu/index.js";
   import {
     type Collected,

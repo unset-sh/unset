@@ -1,6 +1,6 @@
 // The Markdown and code dialogs a card opens, and which card each one is for.
 import type { CodeContent } from "#lib/card-board/content.ts";
-import { type BoardState, cellId } from "./editor-board.svelte.ts";
+import { type BoardState, cellId } from "./board-state.svelte.ts";
 import type { Draft } from "./drafts.ts";
 
 export class EditorDialogs {

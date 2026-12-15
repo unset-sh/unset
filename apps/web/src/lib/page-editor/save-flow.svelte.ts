@@ -8,7 +8,7 @@ import { offerSave, signOut } from "#lib/shell/unsaved.ts";
 import type { SubmitFunction } from "$app/forms";
 import type { Address } from "./target.ts";
 import type { EditorView } from "./view.ts";
-import type { BoardState } from "./editor-board.svelte.ts";
+import type { BoardState } from "./board-state.svelte.ts";
 import { draftsAfterReload, draftsAfterSave, edited, type Sent, saveBytes, toSend } from "./drafts.ts";
 import { MAX_SAVE_BYTES } from "./limits.ts";
 import { problemsOf } from "./refusals.ts";

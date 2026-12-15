@@ -1,5 +1,5 @@
 <script lang="ts">
-  import OfficialBadge from "#lib/components/profile/official-badge.svelte";
+  import OfficialBadge from "#lib/profile/official-badge.svelte";
   import { settingsTitle } from "#lib/shell/settings.ts";
   import { pending } from "#lib/components/pending.ts";
   // Who sees the member's page, and whether search engines and AI search may show it: two forms, no script needed.
