@@ -209,8 +209,7 @@ hashes, MCP client export drift and the tests in `scripts/agents/`; CI runs it i
 `bun run format`; a script named `fmt` would shadow Bun's command. Brand retains its own formatting/check
 ownership.
 
-Use disposable integration services from root `compose.yaml`; `deploy/environments/local` is a different
-stack. Verify targets and volume ownership, isolate fixtures and never delete volumes to fix tests.
+Use disposable integration services from root `compose.yaml`. Verify targets and volume ownership, isolate fixtures and never delete volumes to fix tests.
 Unavailable services must fail or be reported, not silently skip.
 
 Verify affected generated contracts/provenance, review the final diff and update human documentation when

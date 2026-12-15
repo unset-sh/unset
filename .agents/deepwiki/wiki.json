@@ -712,7 +712,6 @@
       "parent": "system-overview",
       "files": [
         "deploy/README.md",
-        "deploy/environments/local/compose.yaml",
         "deploy/services/api/compose.yaml",
         "deploy/services/web/compose.yaml",
         "deploy/services/postgres/compose.yaml",
@@ -754,8 +753,7 @@
         "deploy/services/rustfs/compose.yaml",
         "deploy/services/rustfs/healthcheck.sh",
         "deploy/services/rustfs/bootstrap/buckets.json",
-        "deploy/services/rustfs/bootstrap/public-access-block.json",
-        "deploy/environments/local/compose.yaml"
+        "deploy/services/rustfs/bootstrap/public-access-block.json"
       ]
     }
   ]

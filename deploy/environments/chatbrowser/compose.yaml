@@ -4,7 +4,7 @@
 #   (no /login) sent to Synapse, a PDS and PLC directory for sign-in, Ozone taking members' reports, the API, Postgres,
 #   OpenFGA and Valkey, the image worker that converts uploaded pictures, and RustFS holding Synapse's media.
 # The edge publishes one port, 127.0.0.1:8446; the names resolve only inside the stack and in the test's browser
-# (Chromium --host-resolver-rules). Its certificate comes from ../local's CA, which only the test's browser trusts.
+# (Chromium --host-resolver-rules). Its certificate comes from the CA that new-secrets.sh makes, which only the test's browser trusts.
 # Bring it up with ./up.sh (secrets, the five images from this checkout, the OpenFGA store and model, the PDS's lexicon
 # account), then run the tests from apps/web: `bun run e2e` (the chat test and the no-JavaScript test). They make their
 # own members on the PDS each run.
@@ -327,43 +327,43 @@ configs:
   synapse_environment:
     file: ./synapse.yaml
   chat_ticket_public_key:
-    file: ../local/secrets/chat-ticket-public-key
+    file: ./secrets/chat-ticket-public-key
   chat_door_public_key:
-    file: ../local/secrets/chat-door-public-key
+    file: ./secrets/chat-door-public-key
   chat_erase_public_key:
-    file: ../local/secrets/chat-erase-public-key
+    file: ./secrets/chat-erase-public-key
 
 secrets:
-  postgres_password: { file: ../local/secrets/postgres-password }
-  openfga_db_password: { file: ../local/secrets/openfga-db-password }
-  openfga_config: { file: ../local/secrets/openfga-config.yaml }
-  openfga_key: { file: ../local/secrets/openfga-key }
-  valkey_config: { file: ../local/secrets/valkey.conf }
-  valkey_password: { file: ../local/secrets/valkey-password }
-  rate_limit_key: { file: ../local/secrets/rate-limit-key }
-  pds_jwt_secret: { file: ../local/secrets/pds-jwt-secret }
-  pds_admin_password: { file: ../local/secrets/pds-admin-password }
-  pds_plc_rotation_key: { file: ../local/secrets/pds-plc-rotation-key }
-  plc_db_password: { file: ../local/secrets/plc-db-password }
-  pds_ca_cert: { file: ../local/secrets/pds-ca.crt }
-  ozone_signing_key: { file: ../local/secrets/ozone-signing-key }
-  ozone_admin_password: { file: ../local/secrets/ozone-admin-password }
-  ozone_db_password: { file: ../local/secrets/ozone-db-password }
-  synapse_signing_key: { file: ../local/secrets/synapse-signing-key }
-  synapse_macaroon_secret_key: { file: ../local/secrets/synapse-macaroon-secret-key }
-  synapse_form_secret: { file: ../local/secrets/synapse-form-secret }
-  synapse_db_password: { file: ../local/secrets/synapse-db-password }
-  synapse_database.yaml: { file: ../local/secrets/synapse-database.yaml }
-  synapse_media_access_key: { file: ../local/secrets/synapse-media-access-key }
-  synapse_media_secret_key: { file: ../local/secrets/synapse-media-secret-key }
-  synapse_media_credentials: { file: ../local/secrets/synapse-media-credentials }
-  synapse_media_deleter_access_key: { file: ../local/secrets/synapse-media-deleter-access-key }
-  synapse_media_deleter_secret_key: { file: ../local/secrets/synapse-media-deleter-secret-key }
-  rustfs_access_key: { file: ../local/secrets/rustfs-access-key }
-  rustfs_secret_key: { file: ../local/secrets/rustfs-secret-key }
-  chat_ticket_signing_key: { file: ../local/secrets/chat-ticket-signing-key }
-  chat_erase_signing_key: { file: ../local/secrets/chat-erase-signing-key }
-  chat_door_signing_key: { file: ../local/secrets/chat-door-signing-key }
+  postgres_password: { file: ./secrets/postgres-password }
+  openfga_db_password: { file: ./secrets/openfga-db-password }
+  openfga_config: { file: ./secrets/openfga-config.yaml }
+  openfga_key: { file: ./secrets/openfga-key }
+  valkey_config: { file: ./secrets/valkey.conf }
+  valkey_password: { file: ./secrets/valkey-password }
+  rate_limit_key: { file: ./secrets/rate-limit-key }
+  pds_jwt_secret: { file: ./secrets/pds-jwt-secret }
+  pds_admin_password: { file: ./secrets/pds-admin-password }
+  pds_plc_rotation_key: { file: ./secrets/pds-plc-rotation-key }
+  plc_db_password: { file: ./secrets/plc-db-password }
+  pds_ca_cert: { file: ./secrets/pds-ca.crt }
+  ozone_signing_key: { file: ./secrets/ozone-signing-key }
+  ozone_admin_password: { file: ./secrets/ozone-admin-password }
+  ozone_db_password: { file: ./secrets/ozone-db-password }
+  synapse_signing_key: { file: ./secrets/synapse-signing-key }
+  synapse_macaroon_secret_key: { file: ./secrets/synapse-macaroon-secret-key }
+  synapse_form_secret: { file: ./secrets/synapse-form-secret }
+  synapse_db_password: { file: ./secrets/synapse-db-password }
+  synapse_database.yaml: { file: ./secrets/synapse-database.yaml }
+  synapse_media_access_key: { file: ./secrets/synapse-media-access-key }
+  synapse_media_secret_key: { file: ./secrets/synapse-media-secret-key }
+  synapse_media_credentials: { file: ./secrets/synapse-media-credentials }
+  synapse_media_deleter_access_key: { file: ./secrets/synapse-media-deleter-access-key }
+  synapse_media_deleter_secret_key: { file: ./secrets/synapse-media-deleter-secret-key }
+  rustfs_access_key: { file: ./secrets/rustfs-access-key }
+  rustfs_secret_key: { file: ./secrets/rustfs-secret-key }
+  chat_ticket_signing_key: { file: ./secrets/chat-ticket-signing-key }
+  chat_erase_signing_key: { file: ./secrets/chat-erase-signing-key }
+  chat_door_signing_key: { file: ./secrets/chat-door-signing-key }
   pg_migrator_password: { file: secrets/pg-migrator-password }
   pg_backend_password: { file: secrets/pg-backend-password }
   pg_backend_auth_password: { file: secrets/pg-backend-auth-password }
