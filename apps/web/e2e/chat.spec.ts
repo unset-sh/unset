@@ -254,7 +254,7 @@ const signCount = async (member: Member) =>
 /** Settings › Privacy: `level` (its label), chosen and saved. */
 async function choosePrivacy(member: Member, level: string) {
   await member.page.goto(`${WEB}/settings/privacy`);
-  const page = member.page.getByRole("region", { name: "Who sees your page" });
+  const page = member.page.getByRole("region", { name: "Page audience" });
   await page.getByLabel(level).check();
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByLabel(level)).toBeChecked();
