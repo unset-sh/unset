@@ -47,4 +47,6 @@ export function createValkeys(config: ValkeyConfig) {
 
 export type Valkeys = ReturnType<typeof createValkeys>;
 
-export const valkey = (valkeys: Valkeys) => new Elysia({ name: "libs.valkey" }).decorate("valkey", valkeys);
+/** Routes get the readiness probe only: the options hold the Valkey passwords. */
+export const valkey = (valkeys: Valkeys) =>
+  new Elysia({ name: "libs.valkey" }).decorate("valkey", { ready: valkeys.ready });
