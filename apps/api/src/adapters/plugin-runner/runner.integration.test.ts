@@ -202,6 +202,7 @@ describe("the plugin boundary", () => {
       value: [{ ok: true, value: { did: ALICE } }, { ok: true, value: { did: BOB } }, denied],
     });
     expect((await p.list(ALICE)).find((e) => e.manifest.name === "driver")?.installation).toEqual({
+      author: "did:web:unset.sh",
       enabled: true,
       operations: ["sh.unset.plugin.profile.read"],
     });
