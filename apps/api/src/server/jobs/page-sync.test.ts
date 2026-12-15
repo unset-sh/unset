@@ -70,7 +70,7 @@ describe("page sync", () => {
       service: "graph-worker",
       commit: "a".repeat(40),
       env: "test",
-      write: (line) => records.push(JSON.parse(line)),
+      write: (line) => records.push(JSON.parse(line) as Record<string, unknown>),
     });
     reportPageSync(log)({ count: 3, failed: 2, dropped: 1 });
     expect(records.map(({ level, event, count }) => ({ level, event, count }))).toEqual([

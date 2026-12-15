@@ -61,7 +61,10 @@ describe("the worker macro", () => {
       }),
     );
     const body = await response.text();
-    return { status: response.status, code: response.status === 200 ? body : JSON.parse(body).code };
+    return {
+      status: response.status,
+      code: response.status === 200 ? body : (JSON.parse(body) as { code: string }).code,
+    };
   };
 
   test("a live token runs the route; it is checked as sent", async () => {
