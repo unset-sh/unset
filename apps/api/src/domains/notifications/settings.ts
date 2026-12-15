@@ -1,5 +1,5 @@
 // Which senders a member wants shown and counted on the badge: sh.unset.notification.settings/self in their private
-// space (lexicons/sh/unset/notification/settings.json). Delivery reads a cached copy, never the PDS on each send; a
+// space (packages/lexicons/lexicons/sh/unset/notification/settings.json). Delivery reads a cached copy, never the PDS on each send; a
 // mute is a preference, so settings that cannot be read deliver as if nothing were muted.
 import { sh } from "@unset-sh/lexicons";
 import type { Did } from "../identity/index.ts";

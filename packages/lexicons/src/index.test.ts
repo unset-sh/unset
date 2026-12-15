@@ -114,7 +114,7 @@ describe("sh.unset.chat.keyBackup", () => {
 });
 
 test("recordSchema finds every sh.unset record lexicon by its NSID, and nothing that is not a record", async () => {
-  const lexicons = join(import.meta.dirname, "../../../lexicons/sh/unset");
+  const lexicons = join(import.meta.dirname, "../lexicons/sh/unset");
   const documents = readdirSync(lexicons, { recursive: true, encoding: "utf8" }).filter((path) =>
     path.endsWith(".json"),
   );

@@ -20,7 +20,7 @@
 !packages/card-grid/package.json
 !packages/chat-envelope/package.json
 !packages/db/package.json
-!packages/lex/package.json
+!packages/lexicons/package.json
 !packages/picture-metadata/package.json
 !packages/plugin-contract/package.json
 !packages/plugin-sdk/package.json
@@ -47,7 +47,7 @@
 !packages/brand/logo/
 !packages/card-grid/src/
 !packages/picture-metadata/src/
-!packages/lex/src/crop.ts
+!packages/lexicons/src/crop.ts
 !packages/server-kit/src/
 !packages/ui/src/
 apps/web/src/**/*.test.ts
