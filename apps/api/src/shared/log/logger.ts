@@ -14,7 +14,7 @@ const EVENTS = [
   "page.retry_unqueued",
   // The graph worker's move of a page's cards threw or lost the page lock (server/page-sync.ts syncPage). No DID.
   "page.rehome_failed",
-  // The HTTP server kit: one line per response, a fired deadline, a failed listen, and the shutdown drain.
+  // The HTTP server kit: one line per response, a failed listen, and the shutdown drain.
   "http.request",
   "http.listen_failed",
   "http.drain",
