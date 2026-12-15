@@ -171,7 +171,7 @@ export default defineConfig(
       // Generated: written by `bun run app-types` and ignored by git.
       "apps/api/internal/**",
       // Better Auth's Drizzle schema, written by `auth generate` and checked by `auth check schema`.
-      "apps/api/src/libs/auth/schema.ts",
+      "packages/db/src/auth-schema.ts",
       "packages/lexicons/src/gen/**",
       "packages/lexicons/types/**",
       // shadcn-svelte files copied from brand, pinned by hash in packages/ui/src/lib/components/ui/source.json.
