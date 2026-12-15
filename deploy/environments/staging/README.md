@@ -468,7 +468,7 @@ errors and certificate renewal failures; stop rollout on any critical-flow failu
 
 Restore previous app digests only after checking schema compatibility. An image rollback does not undo a
 migration: there are no down migrations, and a file marked `-- phase: contract` has already changed what the
-previous release relies on (`grep -l 'phase: contract' apps/api/src/adapters/postgres/migrations/*/migration.sql`
+previous release relies on (`grep -l 'phase: contract' packages/db/migrations/*/migration.sql`
 lists them). After a contract migration, the older image may fail or misread data until a new migration or a
 database restore puts the schema back. Migration 0007 converts auth IDs to UUID and explicitly assumes no earlier
 deployed data; an older image is not automatically compatible. A database restore needs an operator decision because it can

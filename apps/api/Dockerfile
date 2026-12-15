@@ -72,7 +72,7 @@ ENV NODE_ENV=production
 COPY --from=deps /app /app
 WORKDIR /app/apps/api
 COPY apps/api/tsconfig.json ./
-# The sources and migrations; Dockerfile.dockerignore keeps the tests and fakes out.
+# The sources; Dockerfile.dockerignore keeps the tests and fakes out.
 COPY apps/api/src src
 # packages/authz, which the server imports through the workspace link: its sources, without their tests, and the
 # model they were tested with.
@@ -82,8 +82,9 @@ COPY packages/authz/model /app/packages/authz/model
 COPY packages/card-grid/src /app/packages/card-grid/src
 # The config loader and log scrubber every entrypoint imports (@unset-sh/server-kit).
 COPY packages/server-kit/src /app/packages/server-kit/src
-# The app schema and Drizzle helpers (@unset-sh/db).
+# The app schema, Drizzle helpers and migrations (@unset-sh/db).
 COPY packages/db/src /app/packages/db/src
+COPY packages/db/migrations /app/packages/db/migrations
 # The chat envelopes the API signs and checks (@unset-sh/chat-envelope), and seal for stored secrets (@unset-sh/seal).
 COPY packages/chat-envelope/src /app/packages/chat-envelope/src
 COPY packages/seal/src /app/packages/seal/src
