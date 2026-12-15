@@ -105,7 +105,7 @@ from different addresses getting separate buckets. `pdssecure` keeps no forwarde
 ## Give every request a reference
 
 Traefik makes the request id. The local plugin in
-[`deploy/services/traefik/plugins-local/src/github.com/unset-sh/requestid`](../../../services/traefik/plugins-local/src/github.com/unset-sh/requestid)
+[`deploy/services/traefik/extension/src/github.com/unset-sh/requestid`](../../../services/traefik/extension/src/github.com/unset-sh/requestid)
 (loaded with `--experimental.localplugins`, [local plugins](https://doc.traefik.io/traefik/v3.7/extend/extend-traefik/))
 sets `X-Request-Id` to a new random UUID (version 4) on every request to `staging.unset.sh`, replacing any value the
 client or Pangolin sent. The id says nothing about a service, a host or a time.

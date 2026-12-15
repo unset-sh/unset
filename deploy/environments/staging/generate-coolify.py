@@ -46,6 +46,11 @@ def expected_model() -> dict:
 
     # Coolify copies the repository and writes docker-compose.yaml at its root.
     for service in model["services"].values():
+        # Merging an override can turn `environment` into a KEY=value list; keep the mapping the file always had.
+        if isinstance(service.get("environment"), list):
+            service["environment"] = dict(
+                item.partition("=")[::2] if "=" in item else (item, None) for item in service["environment"]
+            )
         for volume in service.get("volumes", []):
             if volume["type"] == "bind":
                 volume["source"] = rebase(volume["source"])

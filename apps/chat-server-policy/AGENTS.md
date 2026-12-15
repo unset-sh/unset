@@ -3,7 +3,7 @@
 Apply the [root instructions](../../AGENTS.md). This folder is the Synapse 1.165.0 image (`Dockerfile`, hash-pinned
 `requirements.txt`) and its module, `unset_chat_policy`: every room is a Megolm-encrypted direct message between two
 people, a new account sends few message requests, and the only way in is a ticket the API signed (`TicketLogin`). The
-rules are listed in [deploy/services/synapse/README.md](../../deploy/services/synapse/README.md); the design is the private chat plan
+rules are listed in [deploy/services/matrix/README.md](../../deploy/services/matrix/README.md); the design is the private chat plan
 (`.agents/artifacts/private-chat/design.md`).
 
 Use `platform-engineer` for the image and the module, and `code-security-reviewer` for any change to what the module

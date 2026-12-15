@@ -5,7 +5,7 @@ misconfigurations:
     paths:
       - .agents/tools/postgres/Dockerfile
       - packages/plugins/hello/Dockerfile
-      - deploy/services/plc/Dockerfile
+      - deploy/environments/staging/plc/Dockerfile
     statement: "No HEALTHCHECK. Control: compose and Coolify run these health checks instead. P17 decides per image. Owner: Alex."
     expired_at: 2027-03-14
   - id: DS-0013
@@ -15,6 +15,6 @@ misconfigurations:
     expired_at: 2027-03-14
   - id: DS-0025
     paths:
-      - deploy/services/plc/Dockerfile
+      - deploy/environments/staging/plc/Dockerfile
     statement: "apk add without --no-cache. Control: the test PLC image is for test environments only, never production. P17 fixes it with the image scan. Owner: Alex."
     expired_at: 2027-03-14

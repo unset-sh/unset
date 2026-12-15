@@ -17,7 +17,7 @@ import { refusedCalls, watchMatrix } from "./matrix-calls.ts";
 import { story } from "./story.ts";
 
 const SYNAPSE = process.env.SYNAPSE_URL ?? "";
-if (SYNAPSE === "") throw new Error("SYNAPSE_URL is required: see deploy/services/synapse/README.md");
+if (SYNAPSE === "") throw new Error("SYNAPSE_URL is required: see deploy/services/matrix/README.md");
 const SERVER = process.env.SERVER_NAME ?? "unset.test";
 const STEP_MS = 30_000;
 
@@ -232,7 +232,7 @@ story("alice and bob verify each other, then bob resets his identity", (test) =>
     expect(await aliceChat.send(room, "after withdrawing")).toBe(true);
   }, 300_000);
 
-  // Every call the page made here is one the edge lets through (deploy/services/synapse/client-allowlist.json).
+  // Every call the page made here is one the edge lets through (deploy/services/matrix/client-allowlist.json).
 });
 
 afterAll(() => expect(refusedCalls()).toEqual([]));

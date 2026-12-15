@@ -1,0 +1,10 @@
+# The chat browser stack's values for this group (compose.yaml, deploy/README.md). Relative paths are read from
+# deploy/services/postgres/, the folder of the file this one overrides.
+
+services:
+  postgres:
+    secrets: [pg_migrator_password]
+    volumes: !override
+      - postgres-data:/var/lib/postgresql
+      - ./init/10-openfga.sh:/docker-entrypoint-initdb.d/10-openfga.sh:ro
+      - ../../environments/staging/postgres/init-app.sh:/docker-entrypoint-initdb.d/20-app.sh:ro

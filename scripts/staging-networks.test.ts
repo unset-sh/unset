@@ -9,7 +9,8 @@ const staging = join(import.meta.dir, "..", "deploy", "environments", "staging")
 const joins = (service: Service, network: string): boolean =>
   Array.isArray(service.networks) ? service.networks.includes(network) : network in (service.networks ?? {});
 
-describe.each(["compose.yaml", "compose.coolify.yaml"])("%s", (file) => {
+// compose.yaml only includes the groups; the flattened file holds the services (generate-coolify.py --check keeps them equal).
+describe.each(["compose.coolify.yaml"])("%s", (file) => {
   const compose = Bun.YAML.parse(readFileSync(join(staging, file), "utf8")) as Compose;
 
   test("only_the_api_and_the_plugin_runner_join_the_internal_plugins_network", () => {

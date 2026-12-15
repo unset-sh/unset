@@ -27,7 +27,7 @@ call it and holds the key in memory only while a call needs it (`during`); outsi
   setup left half-way leaves no identity behind. For an account with no identity the signing keys are made first, since the
   vault stores them; then a new vault under the key and a new backup. Setup counts as done only when both are confirmed.
 - Old backup versions always stay (`keepingBackups`). Only apps/api deletes them, on the member's passkey, and the edge
-  refuses a `DELETE` under `/room_keys/` (deploy/services/synapse/README.md).
+  refuses a `DELETE` under `/room_keys/` (deploy/services/matrix/README.md).
 - `keepingBackups` wraps the client's request function so the SDK sees no current backup during a new setup. Without it,
   `setupKeyBackup` deletes every version `GET /room_keys/version` names. `withoutVault` hides the vault while a new
   identity is made, because `resetCrossSigning` exports the private keys before it uploads. Both are tied to the pinned

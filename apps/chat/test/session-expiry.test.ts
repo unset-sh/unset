@@ -164,5 +164,5 @@ test("after session_lifetime both members sign in again on the same devices and 
   await reads(bAgain, room, ["before the session ended", "after the session ended"]);
 }, 300_000);
 
-// Every call the page made here is one the edge lets through (deploy/services/synapse/client-allowlist.json).
+// Every call the page made here is one the edge lets through (deploy/services/matrix/client-allowlist.json).
 afterAll(() => expect(refusedCalls()).toEqual([]));

@@ -1,4 +1,4 @@
-// Plugin package files in RustFS (bucket plugin-packages, deploy/services/plugin-store), each under the SHA-256 of its
+// Plugin package files in RustFS (bucket plugin-packages, deploy/services/rustfs/plugin-store), each under the SHA-256 of its
 // bytes, read with the API's own key, `plugin-packages-reader`, whose policy is s3:GetObject on that bucket and
 // nothing else. The store is trusted for nothing: a file is answered only when its bytes hash to the name it was asked
 // by, so what runs is what PLUGIN_PACKAGES pinned. Bun's S3Client only signs (presign); each request goes through the

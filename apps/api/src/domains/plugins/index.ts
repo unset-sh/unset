@@ -72,7 +72,7 @@ export type PluginCatalog = { list(): Promise<readonly CatalogEntry[]> };
 const FILE = /^[a-z0-9-]+(\/[a-z0-9-]+)*\.(js|html|json)$/;
 
 /**
- * A package's index, `{"files":{"<path>":"<sha256>"}}` (written by deploy/services/plugin-store/publish.ts); null when
+ * A package's index, `{"files":{"<path>":"<sha256>"}}` (written by deploy/services/unset/plugin-store/publish.ts); null when
  * it is not one.
  */
 export const parsePackageIndex = (text: string): ReadonlyMap<string, string> | null => {

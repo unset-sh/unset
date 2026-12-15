@@ -1,0 +1,9 @@
+# Journald with a retention ceiling per service (see logging in compose.yaml).
+x-logging: &logging
+  driver: journald
+
+services:
+  # SearXNG's only way out (deploy/services/smokescreen).
+  smokescreen:
+    restart: unless-stopped
+    logging: *logging

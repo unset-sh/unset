@@ -1,4 +1,4 @@
-// Synapse's metrics listener (deploy/services/synapse/homeserver.yaml), black-box against the root compose.yaml's `chat`
+// Synapse's metrics listener (deploy/services/matrix/homeserver.yaml), black-box against the root compose.yaml's `chat`
 // profile with SYNAPSE_URL: it answers inside the container on port 9000, and nothing outside reaches it.
 import { expect, test } from "bun:test";
 

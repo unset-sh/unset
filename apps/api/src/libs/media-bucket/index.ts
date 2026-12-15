@@ -1,5 +1,5 @@
 // Chat's media bucket (synapse-media in RustFS), reached with the API's own key, `synapse-media-deleter`, whose policy
-// is s3:DeleteObject under local_content/ and nothing else (deploy/services/synapse/media-deleter-policy.json); Synapse
+// is s3:DeleteObject under local_content/ and nothing else (deploy/services/matrix/media-deleter-policy.json); Synapse
 // holds a separate key that cannot delete. Bun's S3Client only signs (presign, method DELETE): each request goes
 // through the egress guard's fetch, so it reaches only the configured origin.
 import { S3Client } from "bun";

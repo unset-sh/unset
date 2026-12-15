@@ -20,5 +20,5 @@ jobs:
     with:
       image-name: plc
       context: .
-      dockerfile: deploy/services/plc/Dockerfile
+      dockerfile: deploy/environments/staging/plc/Dockerfile
       platform: linux/amd64

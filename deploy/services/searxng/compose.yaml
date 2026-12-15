@@ -36,7 +36,3 @@ services:
       retries: 6
     depends_on: [smokescreen]
     networks: [search, searxng-proxy]
-
-networks:
-  search:
-    internal: true

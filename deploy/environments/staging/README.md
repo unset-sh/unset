@@ -40,10 +40,10 @@ have isolated networks; private chat/media HTTP has no published port. RustFS ha
 PDS retains public PLC discovery and SSRF protection, with its own egress network.
 Community DIDs are the exception: the group host makes each group's `did:plc` in staging's own test PLC directory
 (`plc-directory`, with its own Postgres `plc-db` and volume `plc-data`), not on the public one. The API, graph worker
-and group host reach it as `http://plc:2582`, a small fall-through (`deploy/services/plc/overlay.ts`): reads try the
+and group host reach it as `http://plc:2582`, a small fall-through (`deploy/environments/staging/plc/overlay.ts`): reads try the
 test directory first and then `https://plc.directory`, so members' DIDs and groups made before this change still
 resolve; writes go to the test directory only and never to the public one. Members' DIDs stay on the public directory
-(PDS, Ozone and Tap are unchanged). The image is `deploy/services/plc/Dockerfile` (`image-staging-plc.yml`); its digest
+(PDS, Ozone and Tap are unchanged). The image is `deploy/environments/staging/plc/Dockerfile` (`image-staging-plc.yml`); its digest
 is pinned in `compose.yaml` on the `plc-directory` service, like plugin-runner's, and is not one of the digests in
 `staging.env`. The nightly backup ([backup/README.md](backup/README.md)) saves `plc-data`: it holds the groups' DID histories. No VM315 data is copied
 or deleted. Its existing services remain available until the operator verifies and switches the edge routes.
@@ -392,7 +392,7 @@ Complete these prerequisites:
 ## Testers (personas)
 
 Four simulated members use staging in a browser steered by their Grok Bot: `personas-maya`, `personas-kenji`,
-`personas-amara` and `personas-jordan` (`apps/personas`; the shared service is `deploy/services/personas`). Each runs
+`personas-amara` and `personas-jordan` (`apps/personas`; the shared definition is in `deploy/environments/staging/unset.override.yaml`). Each runs
 as UID 65532 with its own volume (`personas-<id>-state`, holding the account's password and recovery key, browser state
 and memory), its own token file and the public name `tester-<id>.staging.unset.ac`. They join `personas-egress`
 to reach staging's public sites and `personas` to be reached by Traefik, which answers only `/mcp` and `/health`

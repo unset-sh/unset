@@ -19,8 +19,8 @@ services:
       - { source: local_only, target: /run/secrets/synapse_form_secret }
       - { source: database, target: /run/secrets/synapse_database.yaml }
     volumes:
-      - ../../../deploy/services/synapse/homeserver.yaml:/config/homeserver.yaml:ro
-      - ../../../deploy/services/synapse/log.yaml:/config/log.yaml:ro
+      - ../../../deploy/services/matrix/homeserver.yaml:/config/homeserver.yaml:ro
+      - ../../../deploy/services/matrix/log.yaml:/config/log.yaml:ro
     tmpfs: ["/tmp:uid=991,gid=991"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

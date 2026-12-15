@@ -3,23 +3,148 @@
 How the Unset stack is put up (agent-kit org-0023). This folder started clean on 2026-11-25. Nothing in it comes
 from `unset-sh/deployment`.
 
-| Folder                | What it holds                                                                                                                                                                       |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `services/<name>/`    | One service: its `compose.yaml` and the settings that are the same everywhere. Docker and Podman both run it.                                                                       |
-| `environments/<env>/` | Where the stack runs (`chatbrowser` and `staging`, later `production`): which services, which image digests, that environment's values and secret file paths. Never a secret value. |
+| Folder                | What it holds                                                                                                                                            |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `services/<group>/`   | One group of containers and its settings: a folder for each piece of outside software, and `unset/` for our own images. One `compose.yaml` each.         |
+| `environments/<env>/` | Where the stack runs (`chatbrowser` and `staging`, later `production`): which groups, that environment's values and secret file paths. No secret values. |
+| `test/`               | The health checks that read the environments' compose files (`test/health`).                                                                             |
 
-A service is grouped by what it is, never by runtime: there is no `docker/` and `podman/` copy. A runtime-specific
-file (a Podman systemd unit, if we adopt them) sits beside the service's compose file.
-
-The agent services (DeepWiki, Langfuse) are not part of the product stack; they live with their tools in
-`.agents/tools/<tool>/service/`.
-
-The root `compose.yaml` is not an environment. It holds only the services `bun test` needs.
+A group is named after its software, never after a runtime: there is no `docker/` and `podman/` copy. A runtime-specific
+file (a Podman systemd unit, if we adopt them) sits beside the group's compose file. The agent services (DeepWiki,
+Langfuse) are not part of the product stack; they live with their tools in `.agents/tools/<tool>/service/`. The root
+`compose.yaml` is not an environment. It holds only the services `bun test` needs, and extends a few services from
+`services/matrix` and `services/rustfs`.
 
 For the Linux homelab VM behind Pangolin, follow [Run staging](environments/staging/README.md). It includes
 Traefik with Let's Encrypt/deSEC DNS-01, internal TLS, first-boot database/model setup and the upstream
-certificate-verification prerequisite, and the four simulated testers (`services/personas`, `apps/personas`). Staging
+certificate-verification prerequisite, and the four simulated testers (`apps/personas`). Staging
 configuration requires Alex's review and owner-supplied secrets.
+
+## services/
+
+Each group's `compose.yaml` holds what every environment shares: the image of outside software (by digest), its
+hardening, health check and files. It leaves out what an environment decides: networks, volumes, secrets, ports,
+limits and, for our own images, the image itself. Read the comments at the top of a group's compose file for its
+details; the tables give the overview. "Talks to it" says which part of unset uses the software, and over which network
+(names as in staging).
+
+### traefik
+
+[Traefik](https://doc.traefik.io/traefik/) 3.7, the edge. `extension/` is the request id plugin, our Go code that runs
+inside it (`extension/src/github.com/unset-sh/requestid`, mounted at `/plugins-local`; instructions in
+[AGENTS.md](services/traefik/AGENTS.md)).
+
+| Question      | Answer                                                                                                                                                                                                                                 |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Why we use it | It ends HTTPS and adds the visitor's address to `X-Forwarded-For`, which web's trusted-proxy setting reads.                                                                                                                            |
+| Talks to it   | Visitors, through the Pangolin connector (`connector`). It reaches web (`web-edge`), the chat door and Synapse (`chat`), the PDS (`pds`, `pds-api`), the group host (`groups`) and the testers (`personas`). It never reaches the API. |
+| Data it holds | Certificates and the ACME account (a bind mount on the host); no database.                                                                                                                                                             |
+
+### atproto
+
+| Software ([docs](https://atproto.com/specs/atp))                          | Container                          | Why we use it                                                                                                 | Talks to it                                                                                                                      | Data it holds                                |
+| ------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| [PDS](https://github.com/bluesky-social/pds)                              | `pds`                              | Members' repos live here; the PDS is authoritative for their records.                                         | The API and graph worker (`pds-api`, through Traefik), Tap and the tester enrolment jobs (`pds`), Ozone (`pds`).                 | `pds-data`: repos and blobs.                 |
+| [did-method-plc](https://github.com/did-method-plc/did-method-plc)        | `plc-directory`, `plc-db`          | Staging's own PLC directory, for the groups' `did:plc` only. Its own Postgres leaves the shared server alone. | The `plc` fall-through (`plc`).                                                                                                  | `plc-data`: the groups' DID histories.       |
+| [Tap](https://github.com/bluesky-social/indigo/tree/main/cmd/tap)         | `tap`, `tap-data-owner`            | Follows members' repos on the PDS and hands their records to the indexer.                                     | The indexer (`index`); Tap reaches the PDS (`pds`) and plc.directory (`tap-egress`).                                             | `tap-data`: its SQLite database.             |
+| Atmosphere Groups' group host ([protocol](../docs/protocol/community.md)) | `group-host`, `group-host-console` | Hosts the groups; the console is its admin UI.                                                                | The API (`https://groups.staging.unset.ac`, through Traefik) and Traefik (`groups`); it reaches the PLC fall-through (`groups`). | `group-host-data`: database, blobs and keys. |
+
+Staging adds `plc`, the fall-through, from [environments/staging/plc](environments/staging/plc).
+
+### matrix
+
+| Software                                                        | Container                                        | Why we use it                                                                                                                                                                       | Talks to it                                                                                                                       | Data it holds                                         |
+| --------------------------------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| [Synapse](https://element-hq.github.io/synapse/latest/) 1.165.0 | `synapse`, `synapse-db`, `synapse-media-account` | unset.cc chat's homeserver, with the encrypted-DM-only room policy and the ticket sign-in ([README](services/matrix/README.md)). Its image is built from `apps/chat-server-policy`. | The chat door, the API and Traefik (`chat`); it pushes to the door's count port only. Its media goes to RustFS (`synapse-media`). | `synapse-data`: its own Postgres. Media is in RustFS. |
+
+`client-allowlist.json` and `client-routes.ts` generate the Traefik routes for the Matrix client API.
+
+### postgres, valkey, openfga, rustfs
+
+| Software                                                        | Container(s)                     | Why we use it                                                                                                                                                        | Talks to it                                                                                                      | Data it holds                                                                                                                                                                  |
+| --------------------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [Postgres](https://www.postgresql.org/docs/18/) 18 (`postgres`) | `postgres`                       | The one server every Unset service with a database uses, each with its own database and role. `init/` creates them on first start of an empty volume.                | The API and its processes, the indexer, the chat door and OpenFGA (`data`).                                      | `postgres-data`.                                                                                                                                                               |
+| [Valkey](https://valkey.io/docs/) 9.0.9 (`valkey`)              | `valkey`, `valkey-queue`         | `valkey` is the cache (picture drafts, check verdicts), nothing on disk. `valkey-queue` keeps the plugin event stream, run tokens and limits in an append-only file. | The API, web (cache); the API and the plugin worker (queue), on `data`, each with its own ACL user.              | `valkey-queue-data`: the append-only file.                                                                                                                                     |
+| [OpenFGA](https://openfga.dev/docs) v1.23.0 (`openfga`)         | `openfga-migrate`, `openfga`     | Unset's authorization engine; every check goes through `may()`. On Postgres, in its own database.                                                                    | The API and its processes (`data`, TLS).                                                                         | Authorization tuples, in Postgres. The store and model jobs (`openfga-store`, `openfga-model`) are in `environments/staging/unset.override.yaml`: they run in the API's image. |
+| [RustFS](https://docs.rustfs.com/) 1.0.7 (`rustfs`)             | `rustfs`, `plugin-store-account` | The S3-compatible object store (`apps/api/src/libs/s3/`): Synapse's media, the plugin packages and plugins' stored values.                                           | Synapse (`synapse-media`), the API's delete-only media key (`media-delete`), the package store (`plugin-store`). | `rustfs-data`. Buckets: `unset`, `synapse-media`, `plugin-packages`, `picture-cache`, `plugin-data` (`bootstrap/buckets.json`).                                                |
+
+`openfga/create-store.ts` creates the OpenFGA store. `rustfs/plugin-store/` and `rustfs/plugin-data/` hold the account
+script and policies that give the API and the publisher their own keys ([RustFS instructions](services/rustfs/AGENTS.md)).
+
+### ozone, searxng, smokescreen, mailpit
+
+| Software                                                             | Container(s)        | Why we use it                                                                                                                                       | Talks to it                                                                              | Data it holds                         |
+| -------------------------------------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------- |
+| [Ozone](https://github.com/bluesky-social/ozone) (`ozone`)           | `ozone`, `ozone-db` | Unset's moderation service: the moderators' queue for members' reports and the labels the picture check reads ([README](services/ozone/README.md)). | The API and graph worker (`moderation`), members' PDSes through Traefik.                 | `ozone-data`: its own Postgres.       |
+| [SearXNG](https://docs.searxng.org/) (`searxng`)                     | `searxng`           | The web half of the palette's search ([README](services/searxng/README.md)). `extension/` is our plugin that returns JSON image results.            | Only the API (`search`). It has no route out except through Smokescreen.                 | Nothing; a new secret key each start. |
+| [Smokescreen](https://github.com/stripe/smokescreen) (`smokescreen`) | `smokescreen`       | SearXNG's only way out: an HTTP CONNECT proxy that refuses private addresses ([README](services/smokescreen/README.md)).                            | SearXNG (`searxng-proxy`); its own way out is `smokescreen-egress`.                      | Nothing.                              |
+| [Mailpit](https://mailpit.axllent.org/docs/) (`mailpit`)             | `mailpit`           | A mail catcher for local development: the API's confirmation codes land here. Staging sends no mail yet.                                            | The API, when `UNSET_ENV` is `dev` or `test` (`mail`). No environment includes it today. | Up to 500 messages, in memory.        |
+
+### unset
+
+Our own deployables. The API's image also runs the other processes; each is one service with its own command.
+
+| Container                       | What it is                                                                                         | Talks to it / data                                                                                           |
+| ------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `api`, `migrate`                | `apps/api`; `migrate` runs once and ends.                                                          | Web and the processes below (`app`, mutual TLS); Postgres, Valkey, OpenFGA, RustFS, SearXNG, PDS and others. |
+| `graph-worker`, `plugin-worker` | The API's image with `src/graph-worker.ts` and `src/plugin-worker.ts`.                             | Postgres, the PDSes and Ozone; the queue Valkey and the API.                                                 |
+| `plugin-runner`                 | `apps/plugin-runner`: each plugin call in a new workerd isolate with no network.                   | Only the API (`plugins`).                                                                                    |
+| `image-worker`, `indexer`       | `apps/image-worker` decodes pictures; `apps/indexer` writes Tap's records into the AppView tables. | The API alone (`images`, mutual TLS); Tap and Postgres (`index`, `data`).                                    |
+| `web`, `chat-door`              | `apps/web`; `apps/chat-door`, unset.cc's door.                                                     | Traefik (`web-edge`, `edge`), the API and Postgres.                                                          |
+
+`unset/plugin-store/publish.ts` is described in [Plugin store](#plugin-store). The simulated testers (`personas-*`, from
+`apps/personas`) are staging only and defined in `environments/staging/unset.override.yaml`.
+
+## environments/
+
+An environment's `compose.yaml` has a top-level
+[`include`](https://docs.docker.com/reference/compose-file/include/) entry for each group it runs, in the form that
+merges a second file:
+
+```yaml
+include:
+  - path: [../../services/atproto/compose.yaml, ./atproto.override.yaml]
+```
+
+The override beside it holds that environment's own values for the group, merged onto the group's file as `-f a -f b`
+would (`!override` and `!reset` work). Rules:
+
+- Relative paths in an override are read from the group's folder, the first file of the entry, not from the override's
+  own folder: staging's `traefik.override.yaml` mounts `../../environments/staging/traefik`.
+- The environment's `compose.yaml` declares the networks, volumes, configs and secrets once. An included file may name
+  them without declaring them (checked with Compose v5.7.1).
+- A service the environment does not run is removed with `name: !reset null` in the override. Staging runs every group
+  but `mailpit`; `chatbrowser` resets Tap, the group host and the other services it has no use for.
+- Images of our own are named in the override (staging pins digests, `chatbrowser` builds locally), because a variable
+  with `:?` in an included file would fail where it is unset.
+
+Staging is flattened by [`generate-coolify.py`](environments/staging/generate-coolify.py) into `compose.coolify.yaml`,
+the file Coolify deploys; run it after any change to staging's compose files, and `--check` verifies it. `chatbrowser`
+is brought up with `up.sh`.
+
+### environments/staging/plc
+
+Staging's PLC fall-through: `overlay.ts` (run by the Bun image) answers reads from staging's own directory and asks
+`plc.directory` on a 404. Its `Dockerfile` builds the directory's image, `image-staging-plc.yml` publishes it, and
+`scripts/plc-overlay.test.ts` tests the overlay. Nothing imports it.
+
+## test/
+
+`test/health` holds a small compose stack and the tests for the indexer's and plugin worker's health checks and
+OpenFGA's metrics flags (`health.test.ts`), and `staging-ports.test.ts`, which checks staging's flattened file: no service
+publishes a host port and the workers keep their health checks.
+
+## Add a service
+
+1. Find the group of the software, or add `services/<software>/compose.yaml` named after it; our own image goes in
+   `services/unset/`.
+2. Put what every environment shares in the group file (digest-pinned image, hardening, health check, mounted files). Do not
+   declare networks, volumes or secrets there.
+3. Give each environment that runs it its values in `environments/<env>/<group>.override.yaml`, and `name: !reset null`
+   in the environments that do not. A new group needs an `include` entry in each environment that runs it.
+4. Declare the networks, volumes and secrets in the environment's `compose.yaml`; list the files each secret reads.
+5. Run `docker compose config` for the environment and `python3 deploy/environments/staging/generate-coolify.py`.
+6. Describe it in this file's group table.
 
 ## Development
 
@@ -118,7 +243,7 @@ None of these is implemented here yet. Before adopting one:
 
 ## Plugin store
 
-`deploy/services/plugin-store/publish.ts` publishes one plugin package into the package store (RustFS bucket
+`deploy/services/unset/plugin-store/publish.ts` publishes one plugin package into the package store (RustFS bucket
 `plugin-packages`). The package is the manifest and the two files it names, `backend` (one bundled ES module) and `ui`;
 nothing else in the folder is published. With `--print` it only prints the id, so the id can be read from a checkout.
 Staging runs it as the plugin image's one-shot service (`compose.yaml`), with that image's `/plugin` as the folder and

@@ -108,7 +108,7 @@ export type Message = {
   | { readonly kind: "deleted" }
 );
 
-/** The largest file a message carries: Synapse's max_upload_size (deploy/services/synapse/homeserver.yaml), 25 MiB. */
+/** The largest file a message carries: Synapse's max_upload_size (deploy/services/matrix/homeserver.yaml), 25 MiB. */
 export const ATTACHMENT_MAX = 25 * 1024 * 1024;
 
 /**

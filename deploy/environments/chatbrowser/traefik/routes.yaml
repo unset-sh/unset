@@ -1,5 +1,5 @@
 # The edge's routes (compose.yaml `edge`): web on unset.sh; on unset.cc only the client-server calls the chat page makes
-# reach Synapse (matrix.yaml, generated from deploy/services/synapse/client-allowlist.json) and the rest goes to the
+# reach Synapse (matrix.yaml, generated from deploy/services/matrix/client-allowlist.json) and the rest goes to the
 # door, which answers 404 for /login, /_synapse/* and every other /_matrix/ path (only the door and the API reach
 # Synapse itself, from network `chat`); the PLC directory and Ozone by name, and every other name (the PDS and its handles) to
 # the PDS.

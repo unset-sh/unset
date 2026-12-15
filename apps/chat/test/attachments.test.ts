@@ -26,7 +26,7 @@ import { refusedCalls, watchMatrix } from "./matrix-calls.ts";
 const SYNAPSE = process.env.SYNAPSE_URL ?? "";
 const RUSTFS = process.env.RUSTFS_URL ?? "";
 if (SYNAPSE === "" || RUSTFS === "")
-  throw new Error("SYNAPSE_URL and RUSTFS_URL are required: see deploy/services/synapse/README.md");
+  throw new Error("SYNAPSE_URL and RUSTFS_URL are required: see deploy/services/matrix/README.md");
 const SERVER = process.env.SERVER_NAME ?? "unset.test";
 const STEP_MS = 30_000;
 // Synapse's key to its bucket in the root compose.yaml.
@@ -382,5 +382,5 @@ test("each RustFS key reaches only what its policy names", async () => {
   }
 });
 
-// Every call the page made here is one the edge lets through (deploy/services/synapse/client-allowlist.json).
+// Every call the page made here is one the edge lets through (deploy/services/matrix/client-allowlist.json).
 afterAll(() => expect(refusedCalls()).toEqual([]));

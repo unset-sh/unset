@@ -15,7 +15,7 @@ import { type Chat, chatClient, openChat } from "../src/matrix/client.ts";
 import { refusedCalls, watchMatrix } from "./matrix-calls.ts";
 
 const SYNAPSE = process.env.SYNAPSE_URL ?? "";
-if (SYNAPSE === "") throw new Error("SYNAPSE_URL is required: see deploy/services/synapse/README.md");
+if (SYNAPSE === "") throw new Error("SYNAPSE_URL is required: see deploy/services/matrix/README.md");
 const SERVER = process.env.SERVER_NAME ?? "unset.test";
 const STEP_MS = 30_000;
 
@@ -213,5 +213,5 @@ test("a key copy in the member's space brings back history the chat server's bac
   await viewUntil(ready.conversations, room, "the old messages read again", hasAll(OLD), 60_000);
 }, 600_000);
 
-// Every call the page made here is one the edge lets through (deploy/services/synapse/client-allowlist.json).
+// Every call the page made here is one the edge lets through (deploy/services/matrix/client-allowlist.json).
 afterAll(() => expect(refusedCalls()).toEqual([]));

@@ -13,7 +13,7 @@ Use `platform-engineer` for its image and Compose service, `code-security-review
 
 - It holds only its own TLS identity: no database role, store key, session or other secret. Never add one. It answers
   only over mutual TLS (`src/listen.ts`; plain loopback HTTP in dev and test alone), and its only caller is the API,
-  on an internal network with no route out (`deploy/services/image-worker/compose.yaml`).
+  on an internal network with no route out (`deploy/services/unset/compose.yaml`).
 - sharp is imported only in `src/convert.ts`, `src/hash.ts` and `src/loaders.ts`. Every libvips loader stays blocked
   except JPEG, PNG, WebP and the HEIF loader for AVIF; HEIC is refused before decoding. The hash process allows WebP
   alone. Widening the list is a security change: ask first.

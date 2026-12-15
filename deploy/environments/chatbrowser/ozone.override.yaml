@@ -1,0 +1,13 @@
+# The chat browser stack's values for this group (compose.yaml, deploy/README.md). Relative paths are read from
+# deploy/services/ozone/, the folder of the file this one overrides.
+
+services:
+  # Ozone is did:web:ozone.local.unset.sh and serves that DID document itself, with its labeler key and endpoint, as on
+  # staging: no moderation account or PLC operation. The PDS reaches it through the edge, which routes that name here.
+  ozone:
+    profiles: !reset []
+    environment:
+      OZONE_SERVER_DID: did:web:ozone.local.unset.sh
+      OZONE_ADMIN_DIDS: ""
+  ozone-db:
+    profiles: !reset []

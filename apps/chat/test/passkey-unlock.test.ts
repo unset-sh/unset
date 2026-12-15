@@ -41,7 +41,7 @@ import { type Chat, chatClient, openChat } from "../src/matrix/client.ts";
 import { refusedCalls, watchMatrix } from "./matrix-calls.ts";
 
 const SYNAPSE = process.env.SYNAPSE_URL ?? "";
-if (SYNAPSE === "") throw new Error("passkey-unlock.test.ts needs SYNAPSE_URL: see deploy/services/synapse/README.md");
+if (SYNAPSE === "") throw new Error("passkey-unlock.test.ts needs SYNAPSE_URL: see deploy/services/matrix/README.md");
 const SERVER = process.env.SERVER_NAME ?? "unset.test";
 const ORIGIN = "https://chat.unset.test";
 const PAGE = { origin: ORIGIN, rpId: "chat.unset.test" };
@@ -340,5 +340,5 @@ test("a new browser unlocks with the chat passkey alone; the recovery key stays 
   }
 }, 300_000);
 
-// Every call the page made here is one the edge lets through (deploy/services/synapse/client-allowlist.json).
+// Every call the page made here is one the edge lets through (deploy/services/matrix/client-allowlist.json).
 afterAll(() => expect(refusedCalls()).toEqual([]));

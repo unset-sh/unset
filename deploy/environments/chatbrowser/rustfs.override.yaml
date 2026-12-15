@@ -1,0 +1,9 @@
+# The chat browser stack's values for this group (compose.yaml, deploy/README.md). Relative paths are read from
+# deploy/services/rustfs/, the folder of the file this one overrides.
+
+services:
+  # Synapse's media store only; the API reaches it on media-delete to delete a member's files.
+  rustfs:
+    networks: !override [synapse-media, media-delete]
+
+  plugin-store-account: !reset null

@@ -1,0 +1,18 @@
+# The chat browser stack's values for this group (compose.yaml, deploy/README.md). Relative paths are read from
+# deploy/services/openfga/, the folder of the file this one overrides.
+
+services:
+  openfga:
+    networks: !override [data]
+
+  # One-shot, `up.sh` runs it: the OpenFGA store and model, in the API image on the data network.
+  openfga-bootstrap:
+    image: unset-chatbrowser-api:dev
+    profiles: [bootstrap]
+    working_dir: /app/packages/authz
+    entrypoint: ["bun"]
+    environment:
+      FGA_URL: http://openfga:8080
+      FGA_KEY_FILE: /run/secrets/openfga_key
+    secrets: [openfga_key]
+    networks: [data]

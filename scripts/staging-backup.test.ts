@@ -28,7 +28,45 @@ const root = join(import.meta.dir, "..");
 const environments = join(root, "deploy", "environments");
 const backup = join(environments, "staging", "backup");
 
-const load = async (path: string): Promise<Compose> => Bun.YAML.parse(await Bun.file(path).text()) as Compose;
+// The chat browser stack includes its groups, so Compose flattens it; the staging file is already flat.
+const loaded = new Map<string, Compose>();
+const load = async (path: string): Promise<Compose> => {
+  const known = loaded.get(path);
+  if (known) return known;
+  const compose = await read(path);
+  loaded.set(path, compose);
+  return compose;
+};
+const read = async (path: string): Promise<Compose> => {
+  if (!path.includes("/chatbrowser/")) return Bun.YAML.parse(await Bun.file(path).text()) as Compose;
+  const flat = Bun.spawnSync(
+    [
+      "docker",
+      "compose",
+      "--env-file",
+      "/dev/null",
+      "-f",
+      path,
+      "config",
+      "--no-interpolate",
+      "--no-env-resolution",
+      "--format",
+      "json",
+    ],
+    { cwd: dirname(path) },
+  );
+  if (flat.exitCode !== 0) throw new Error(`docker compose config failed for ${path}: ${flat.stderr.toString()}`);
+  const compose = JSON.parse(flat.stdout.toString()) as Compose;
+  for (const service of Object.values(compose.services)) {
+    const environment = service.environment as Record<string, string> | string[] | undefined;
+    if (Array.isArray(environment)) {
+      service.environment = Object.fromEntries(
+        environment.map((item) => item.split(/=(.*)/s).slice(0, 2) as [string, string]),
+      );
+    }
+  }
+  return compose;
+};
 
 async function resolved(path: string, name: string): Promise<Service> {
   const service = (await load(path)).services[name];

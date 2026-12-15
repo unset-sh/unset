@@ -71,10 +71,3 @@ services:
       retries: 10
     networks: [data]
     volumes: [valkey-queue-data:/data]
-
-networks:
-  data:
-    internal: true
-
-volumes:
-  valkey-queue-data:

@@ -265,7 +265,7 @@ describe("this repository", () => {
     expect(sorted(affectedIds(["packages/plugins/hello/backend.js"], workspaces))).toEqual(["hello"]);
     expect(sorted(affectedIds(["apps/chat-door/src/door.ts"], workspaces))).toEqual(["chat", "chat-door"]);
     expect(sorted(affectedIds(["apps/chat-server-policy/Dockerfile"], workspaces))).toEqual(["chat"]);
-    expect(sorted(affectedIds(["deploy/services/synapse/homeserver.yaml"], workspaces))).toEqual(["chat"]);
+    expect(sorted(affectedIds(["deploy/services/matrix/homeserver.yaml"], workspaces))).toEqual(["chat"]);
     expect(sorted(affectedIds(["compose.yaml"], workspaces))).toEqual(["chat"]);
     expect(sorted(affectedIds(["apps/api/src/libs/postgres/migrations-old.ts"], workspaces))).toEqual(["api", "web"]);
   });
