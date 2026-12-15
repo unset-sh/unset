@@ -84,7 +84,7 @@ Alex does these steps as root, after the pull request merges.
 7. Run `/opt/unset-backup/restore-drill.sh`. It should end with `drill passed`.
 8. `systemctl daemon-reload && systemctl enable --now unset-backup.timer`.
 
-First run and drill on VM646: not yet done (record the date here).
+First run and drill on VM646: 2026-12-14, snapshot `c82da23c` (35 MiB), `drill passed`; timer enabled.
 
 ## The restore drill
 

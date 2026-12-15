@@ -62,6 +62,8 @@ volumes:
 networks:
   backup:
     internal: true
+    # VM646's default address pools are used up, so pin a free /28 beside the stack's 10.250.38.x networks.
+    ipam: { config: [{ subnet: 10.250.38.64/28 }] }
 
 secrets:
   rustfs_backup_access_key:
