@@ -1,17 +1,23 @@
 // Agents over the internal API (apps/api modules/agents): the consent page's two calls, the authorize step with the
 // member's session, and the cookie-less protocol calls web passes on unchanged.
 import type { ErrorCode } from "../../errors/index.ts";
-import type { Accounts } from "../accounts/index.ts";
+import type { Accounts, ConnectedAgent } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
 import { call, type CodesOf, mapped } from "./responses.ts";
 
-type Codes = CodesOf<Api["me"]["agent-requests"]["get"] | Api["me"]["agent-consents"]["post"]>;
+type Codes = CodesOf<
+  | Api["me"]["agent-requests"]["get"]
+  | Api["me"]["agent-consents"]["post"]
+  | Api["me"]["agents"]["get"]
+  | Api["me"]["agents"][":clientId"]["delete"]
+>;
 
 const AGENTS = {
   no_session: "login.session_ended",
   forbidden: "agents.forbidden",
   authorization_unavailable: "agents.unavailable",
   invalid_request: "agents.expired",
+  not_found: "agents.not_found",
   failed: "agents.unavailable",
 } as const satisfies Record<Codes, ErrorCode>;
 
@@ -36,7 +42,7 @@ const kept = (from: Headers, names: readonly string[]): Headers => {
   return headers;
 };
 
-type Methods = "agentRequest" | "agentConsent" | "agentAuthorize";
+type Methods = "agentRequest" | "agentConsent" | "agentAuthorize" | "agents" | "disconnectAgent";
 
 export function createAgents({ api, as, fetcher, url }: BackendClient): Pick<Accounts, Methods> {
   return {
@@ -56,6 +62,23 @@ export function createAgents({ api, as, fetcher, url }: BackendClient): Pick<Acc
         const result = await api.me["agent-consents"].post({ oauth_query: oauthQuery, accept }, as(token, deadline));
         if (result.error) return mapped(result.error, AGENTS);
         return { ok: true, url: result.data.url };
+      }),
+
+    agents: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.agents.get(as(token, deadline));
+        if (result.error) return mapped(result.error, AGENTS);
+        return {
+          ok: true,
+          agents: result.data.data.map((agent): ConnectedAgent => ({ ...agent })),
+        };
+      }),
+
+    disconnectAgent: (token, clientId, deadline) =>
+      call(async () => {
+        const result = await api.me.agents({ clientId }).delete(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, AGENTS);
+        return { ok: true };
       }),
 
     agentAuthorize: (token, deadline, search) =>

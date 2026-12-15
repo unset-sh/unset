@@ -1,0 +1,16 @@
+id: api-domain-no-io
+language: typescript
+severity: error
+message: An API domain does no I/O; take it as a port an adapter implements.
+note: Pure Bun built-ins stay allowed (Bun.sleep as an injectable default, Bun.CryptoHasher, Bun.markdown).
+files:
+  - apps/api/src/domains/**/*.ts
+ignores:
+  - apps/api/src/domains/**/*.test.ts
+rule:
+  any:
+    - pattern: Bun.$CALL
+    - pattern: fetch
+constraints:
+  CALL:
+    regex: ^(file|write|spawn|spawnSync|serve|connect|listen|udpSocket|sql|SQL|redis|RedisClient|s3|S3Client)$

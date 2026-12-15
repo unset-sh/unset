@@ -36,6 +36,10 @@ operation's design even when its model lives in another package.
   notifications keeps its contracts beside its operations. Product rules belong in `src/domains/`; SDKs in
   `src/adapters/`. `src/main.ts` wires dependencies. One module reaches another only through that module's
   `contracts.ts` (`bun run boundaries` refuses anything else); HTTP schemas two modules share live in `src/server/`.
+- An adapter reaches a module only through its `contracts.ts`, and `src/server/` reaches adapters only from the shared
+  runtime pieces the boundaries rule `server-imports` names. A domain does no I/O: `ast-grep` (`scripts/scan`) refuses
+  `fetch` and Bun's file, process, network and database calls there; pure built-ins (`Bun.sleep`, `CryptoHasher`,
+  `markdown`) stay allowed.
 - Each route group accepts its ports and returns one specific `new Elysia({ name })` chain. Avoid generic
   factories that widen Eden types. `src/server/internal-api.ts` mounts groups/hooks. Each group `.use()`s the
   `authz` plugin (`src/server/authz.ts`), and every route declares one of its macros: `public: true`,
@@ -82,9 +86,10 @@ operation's design even when its model lives in another package.
 - The API stores no files. It deletes chat's from Synapse's bucket with a delete-only key (adapters/media-bucket,
   domains/chat/media.ts); a feature that stores files adds its own object-store port and S3 adapter, with tests
   against RustFS (deploy/services/rustfs) or the provider chosen by then.
-- Expired OAuth cleanup, the notification sweep, the expired-session sweep, evidence retention and the erasure retry
-  (server/cleanup.ts) at API startup/hourly are the accepted narrow housekeeping exceptions; reads enforce each expiry without them. Other independent
-  background work retains the worker boundary, idempotency and partial-failure recovery.
+- Expired OAuth cleanup, the notification sweep, the expired-session sweep, evidence retention, the erasure retry and
+  the abandoned sign-up sweep (server/cleanup.ts) at API startup/hourly are the accepted narrow housekeeping
+  exceptions; reads enforce each expiry without them. Other independent background work retains the worker boundary,
+  idempotency and partial-failure recovery.
 
 ## PostgreSQL and Drizzle
 

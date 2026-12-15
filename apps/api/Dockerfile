@@ -53,6 +53,17 @@ COPY packages/rendering/tsconfig.json packages/rendering/tsconfig.build.json pac
 COPY packages/rendering/scripts/clean.ts packages/rendering/scripts/
 COPY packages/rendering/src packages/rendering/src
 RUN bun run --filter @unset-sh/rendering build
+# Brand's dist/, which rendering reads at run time, built from its sources with brand's devDependencies from the install
+# above.
+COPY packages/brand/src /app/packages/brand/src
+COPY packages/brand/scripts/build.mjs /app/packages/brand/scripts/
+COPY packages/brand/scripts/lib /app/packages/brand/scripts/lib
+COPY packages/brand/provenance/assets.json packages/brand/provenance/selection.md /app/packages/brand/provenance/
+COPY packages/brand/docs/decisions/0001-contract-and-guide.md packages/brand/docs/decisions/0003-design-system-carry-back.md /app/packages/brand/docs/decisions/
+COPY packages/brand/fonts /app/packages/brand/fonts
+COPY packages/brand/icons /app/packages/brand/icons
+COPY packages/brand/logo /app/packages/brand/logo
+RUN bun /app/packages/brand/scripts/build.mjs
 
 FROM oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a AS runtime
 LABEL org.opencontainers.image.source="https://github.com/unset-sh/unset"
@@ -63,8 +74,6 @@ WORKDIR /app/apps/api
 COPY apps/api/tsconfig.json ./
 # The sources and migrations; Dockerfile.dockerignore keeps the tests and fakes out.
 COPY apps/api/src src
-# The chat door's store, which the migrate run's lint checks the door indexes' `-- query:` lines against; never run.
-COPY apps/chat-door/src/store.ts /app/apps/chat-door/src/store.ts
 # packages/authz, which the server imports through the workspace link: its sources, without their tests, and the
 # model they were tested with.
 COPY packages/authz/src /app/packages/authz/src
@@ -89,7 +98,7 @@ COPY packages/plugin-contract/index.ts packages/plugin-contract/generated.ts pac
 # above holds rendering's own dependencies, the Takumi renderer's native binary for this platform among them.
 COPY packages/avatar/src /app/packages/avatar/src
 COPY --from=rendering /app/packages/rendering/dist /app/packages/rendering/dist
-COPY packages/brand/dist /app/packages/brand/dist
+COPY --from=rendering /app/packages/brand/dist /app/packages/brand/dist
 COPY packages/brand/fonts /app/packages/brand/fonts
 COPY packages/brand/logo /app/packages/brand/logo
 # The AppView indexer (apps/indexer), run from this image as its own service with `working_dir: /app/apps/indexer`.

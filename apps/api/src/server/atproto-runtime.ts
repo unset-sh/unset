@@ -7,6 +7,7 @@ import { createRequestLock } from "../adapters/postgres/lock.ts";
 import {
   createOAuthSessionStore,
   createOAuthStateStore,
+  grantsNotRefreshedSince,
   oauthSessionExists,
 } from "../adapters/postgres/oauth-stores.ts";
 import type { Pool } from "../adapters/postgres/pool.ts";
@@ -17,7 +18,13 @@ import type { Logger } from "../shared/log/index.ts";
 import { timedStep } from "../shared/log/steps.ts";
 
 /** The API and graph worker share token restoration, sealing, refresh locks and network policy. */
-export async function createAtprotoRuntime(config: BackendConfig, pool: Pool, lockPool: Pool, log: Logger) {
+export async function createAtprotoRuntime(
+  config: BackendConfig,
+  pool: Pool,
+  lockPool: Pool,
+  log: Logger,
+  groupLockPool: Pool = lockPool,
+) {
   const sealer = createSealer(config.SEAL_KEYRING);
   const guard = createNetGuard({
     internalHosts: config.INTERNAL_HOSTS,
@@ -43,9 +50,11 @@ export async function createAtprotoRuntime(config: BackendConfig, pool: Pool, lo
   // The library reaches the token sets and its lock through the sign-in lock, so a sign-in replaces an account's token
   // set in place and a last sign-out cannot race it (sign-in-lock.ts).
   const requestLock = createRequestLock({ pool: lockPool, log });
+  const exclusiveLock = createRequestLock({ pool: lockPool, log }, { keepAlive: true });
   const signInLock = createSignInLock({
     store: { ...sessionStore, get: (did, read) => timedStep("token-read", () => sessionStore.get(did, read)) },
     lock: (name, fn) => timedStep("oauth-lock", () => requestLock(name, fn)),
+    exclusiveLock: (name, fn, onLost) => timedStep("oauth-lock", () => exclusiveLock(name, fn, onLost)),
   });
   const oauthFetch = libraryFetch(guard, plcUrl);
   const {
@@ -58,6 +67,7 @@ export async function createAtprotoRuntime(config: BackendConfig, pool: Pool, lo
     stateStore,
     sessionStore: signInLock.tokenSets,
     requestLock: signInLock.requestLock,
+    groupLock: createRequestLock({ pool: groupLockPool, log }),
     fetch: (input, init) => timedStep("pds-fetch", () => oauthFetch(input, init)),
     network,
     resolveDid,
@@ -65,7 +75,7 @@ export async function createAtprotoRuntime(config: BackendConfig, pool: Pool, lo
   });
   // Every call to a member's PDS restores their OAuth session here (pds-call.ts). A grant found dead is deleted, and
   // the sessions on it with it (migration 0006).
-  const { pdsCall: untimed } = createPdsCall({
+  const { pdsCall: untimed, checkGrant } = createPdsCall({
     client,
     endSessions: (did) => sessionStore.del(did),
     tokenSetRemains: (did) => oauthSessionExists(pool, did),
@@ -85,5 +95,10 @@ export async function createAtprotoRuntime(config: BackendConfig, pool: Pool, lo
     clientFor,
     oauthClientMetadata,
     pdsCall,
+    liveGrants: {
+      notRefreshedSince: (dids: readonly string[], olderThanS: number, limit: number) =>
+        grantsNotRefreshedSince(pool, dids, olderThanS, limit),
+      check: checkGrant,
+    },
   };
 }

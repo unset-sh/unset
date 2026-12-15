@@ -6,7 +6,7 @@
 import { S3Client } from "bun";
 import { HASH, type PackageStore } from "../../domains/plugins/index.ts";
 import type { Fetch } from "../egress/index.ts";
-import type { Secret } from "@unset-sh/server-kit";
+import { readCapped, type Secret } from "@unset-sh/server-kit";
 
 export const PACKAGE_BUCKET = "plugin-packages";
 /** The largest file of a package: a backend module, UI page, manifest or index. */
@@ -32,8 +32,7 @@ export function createPackageStore(options: {
   const fetchFile = async (hash: string): Promise<string | null> => {
     const response = await options.fetch(client.presign(hash, { method: "GET", expiresIn: PRESIGN_S }));
     if (response.status !== 200) return null;
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.length > MAX_FILE) return null;
+    const bytes = await readCapped(response, MAX_FILE);
     if (new Bun.CryptoHasher("sha256").update(bytes).digest("hex") !== hash) return null;
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   };

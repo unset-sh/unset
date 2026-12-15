@@ -104,7 +104,7 @@ export const notification = app.table(
     index("notification_user_created").on(table.userId, table.createdAt.desc()),
     check(
       "notification_reason",
-      sql`${table.reason} IN ('sign_in', 'follow_request', 'friend_request', 'follow_accepted', 'friend_accepted', 'follow_ended', 'friend_ended', 'follower_removed', 'chat_key_reset', 'chat_history_deleted', 'new_follower', 'plugin', 'community_join_request', 'community_accepted')`,
+      sql`${table.reason} IN ('sign_in', 'follow_request', 'friend_request', 'follow_accepted', 'friend_accepted', 'follow_ended', 'friend_ended', 'follower_removed', 'chat_key_reset', 'chat_history_deleted', 'new_follower', 'plugin', 'community_join_request', 'community_accepted', 'account_deletion_requested')`,
     ),
     check(
       "notification_text",
@@ -222,8 +222,13 @@ export const erasurePending = app.table(
       .default(sql`now()`),
     nextAt: timestamp("next_at", { withTimezone: true, mode: "date" }).notNull(),
     attempts: integer().notNull().default(0),
+    /** "deletion" when the member asked, "abandoned" when the sign-up sweep queued it. */
+    kind: text().notNull().default("deletion"),
   },
-  (table) => [index("erasure_pending_next_at").on(table.nextAt)],
+  (table) => [
+    index("erasure_pending_next_at").on(table.nextAt),
+    check("erasure_pending_kind", sql`${table.kind} IN ('deletion', 'abandoned')`),
+  ],
 );
 
 /**

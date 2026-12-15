@@ -1,6 +1,6 @@
 // Starts the HTTP server for the internal API and writes one log line per response. The line holds the route
 // template, never the raw path, so a handle or DID in a URL never reaches the log (shared/log).
-import { onProcessEvents, requestIdOf, serveProbe, withRequestId } from "@unset-sh/server-kit";
+import { onProcessEvents, requestIdOf, probeAnswer, watchCertificate, withRequestId } from "@unset-sh/server-kit";
 import { Elysia } from "elysia";
 import { SPACE_COPY_FILE_LENGTH } from "../modules/chat/model.ts";
 import { MAX_UPLOAD_BYTES } from "../modules/images/model.ts";
@@ -121,7 +121,10 @@ export function createServer(deps: InternalApiDeps, log: Logger) {
   return app;
 }
 
-/** PEM text for the internal API's mutual TLS: backend's certificate and key, and the CA web's certificate is from. */
+/**
+ * PEM text for the internal API's mutual TLS: backend's certificate and key, and the CA that signs every caller's
+ * certificate (web, chat-door, plugin worker).
+ */
 export type InternalTls = { readonly cert: string; readonly key: string; readonly clientCa: string };
 
 /**
@@ -192,16 +195,19 @@ export function serve(
   onShutdown?: () => Promise<void>,
 ) {
   const app = createServer(deps, log);
-  let probe: ReturnType<typeof serveProbe> | undefined;
+  let probe: Bun.Server<undefined> | undefined;
   try {
     app.listen(apiListen(ports.api, tls));
-    probe = serveProbe(deps.ready, ports.probe);
+    probe = Bun.serve({ hostname: "127.0.0.1", port: ports.probe, fetch: probeAnswer(deps.ready, tls?.cert) });
   } catch (error) {
     log.error("http.listen_failed", { kind: error instanceof Error ? error.name : typeof error });
     process.exit(1);
   }
+  const unwatch =
+    tls === undefined ? undefined : watchCertificate(tls.cert, (count) => log.warn("tls.cert_expiring", { count }));
   const stop = async () => {
     log.info("http.drain");
+    unwatch?.();
     // Housekeeping stops alongside the HTTP drain: the application owns those resources, not Elysia's listener.
     const results = await Promise.allSettled([
       Promise.resolve().then(() => onShutdown?.()),

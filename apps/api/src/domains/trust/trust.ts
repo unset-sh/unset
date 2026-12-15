@@ -70,9 +70,9 @@ export type TrustPorts = {
   readonly joinedAt: (did: Did) => Promise<Date | null>;
   /** Today's count of `action` for a limited member, kept apart from the trust state and forgotten after the day. */
   readonly counter: {
-    spend(did: Did, action: Counted, limit: number): Promise<boolean>;
-    refund(did: Did, action: Counted): Promise<void>;
-    used(did: Did, action: Counted): Promise<number>;
+    readonly spend: (did: Did, action: Counted, limit: number) => Promise<boolean>;
+    readonly refund: (did: Did, action: Counted) => Promise<void>;
+    readonly used: (did: Did, action: Counted) => Promise<number>;
   };
   readonly signals: {
     /** A passkey or a proven authenticator app on their unset account. */
@@ -218,6 +218,8 @@ export function createTrust(ports: TrustPorts) {
     /** Gives back an allowance spent on an action that then failed. */
     async refund(did: Did, action: Action): Promise<void> {
       if (action === "found") return;
+      // The port logs its own failure; an allowance not given back only renews the next day.
+      // ast-grep-ignore: no-silent-catch
       await ports.counter.refund(did, action).catch(() => undefined);
     },
 

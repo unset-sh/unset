@@ -5,9 +5,29 @@ import { describe, expect, test } from "bun:test";
 import { APIError } from "better-auth/api";
 import type { Mail } from "../mail/index.ts";
 import { type Auth, confirmedBy, FIRST_PASSKEY_SIGN_IN_S, STEP_UP_S, stepUpKey } from "./better-auth.ts";
-import { changeGate, confirmationState, createConfirmations, labelled } from "./confirmations.ts";
+import {
+  changeGate,
+  confirmationState,
+  createConfirmations,
+  labelled,
+  type MethodChanges,
+  takeConfirmation,
+} from "./confirmations.ts";
 
 const TOTP = "123456";
+
+/** As adapters/postgres/lock.ts for one process: each member's changes run one after another. */
+function oneAtATime(): MethodChanges {
+  const tails = new Map<string, Promise<unknown>>();
+  return (userId, work) => {
+    const run = (tails.get(userId) ?? Promise.resolve()).then(work, work);
+    tails.set(
+      userId,
+      run.catch(() => undefined),
+    );
+    return run;
+  };
+}
 
 function world(
   options: { mail?: "failed"; email?: string; app?: "proven" | "started"; signedInS?: number; passkeys?: number } = {},
@@ -83,6 +103,7 @@ function world(
       return "sent";
     },
     attempts,
+    oneAtATime(),
   );
   const lastCode = () => /\b([0-9]{6})\b/.exec(sent.at(-1)?.subject ?? "")?.[1] ?? "";
   const state = async () => (await confirmationState(auth, new Headers())).state;
@@ -113,6 +134,15 @@ describe("confirming by email", () => {
     expect(await confirmations.confirm(h, { method: "email", code: lastCode() })).toBe("method_missing");
     expect(await confirmations.verifyEmail(h, lastCode())).toBe("ok");
     expect(user["securityEmail"]).toBe("new@example.com");
+  });
+
+  test("a code sent as the first way to confirm expires once another way exists", async () => {
+    const options: { signedInS: number; passkeys: number } = { signedInS: 1, passkeys: 0 };
+    const { confirmations, lastCode, user } = world(options);
+    expect(await confirmations.startEmail(h, "new@example.com")).toBe("sent");
+    options.passkeys = 1;
+    expect(await confirmations.verifyEmail(h, lastCode())).toBe("code_expired");
+    expect(user["securityEmail"]).toBeUndefined();
   });
 
   test("a second code waits a minute after the first", async () => {
@@ -297,5 +327,35 @@ describe("an action only a passkey may confirm (passkeyOnly)", () => {
     const { auth } = world({ app: "proven", email: "me@example.com" });
     expect((await confirmationState(auth, h, true)).state).toBe("passkey_missing");
     expect((await confirmationState(auth, h)).state).toBe("passkey_required");
+  });
+});
+
+describe("taking a confirmation for an account deletion", () => {
+  const keep = (kept: Map<string, { value: string; expiresAt: Date }>, value: string, inS = STEP_UP_S) =>
+    kept.set(stepUpKey("s1"), { value, expiresAt: new Date(Date.now() + inS * 1000) });
+
+  test("a deletion confirmation works once", async () => {
+    const { auth, kept } = world({ passkeys: 1 });
+    keep(kept, confirmedBy("u1", "passkey"));
+    expect(await takeConfirmation(auth, h)).toBeNull();
+    expect(await takeConfirmation(auth, h)).toBe("passkey_required");
+  });
+
+  test("a code confirmation counts, an expired one or another member's does not", async () => {
+    const { auth, kept } = world({ email: "me@example.com" });
+    keep(kept, confirmedBy("u1", "code"));
+    expect(await takeConfirmation(auth, h)).toBeNull();
+    keep(kept, confirmedBy("u1", "passkey"), -1);
+    expect(await takeConfirmation(auth, h)).toBe("passkey_required");
+    keep(kept, confirmedBy("u2", "passkey"));
+    expect(await takeConfirmation(auth, h)).toBe("passkey_required");
+    expect(kept.has(stepUpKey("s1"))).toBe(false);
+  });
+
+  test("a member with no way to confirm has nothing to take, and no session is no_session", async () => {
+    expect(await takeConfirmation(world().auth, h)).toBeNull();
+    const signedOut = world();
+    (signedOut.auth.api as unknown as { getSession: () => null }).getSession = () => null;
+    expect(await takeConfirmation(signedOut.auth, h)).toBe("no_session");
   });
 });

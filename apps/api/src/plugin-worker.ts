@@ -2,7 +2,7 @@
 // It holds no secret shared with the API (decision 9): its own signing key opens a short-lived session token
 // (adapters/plugin-worker), its own client certificate reaches the API's internal listener, and the queue Valkey is
 // the one store it touches. Its configuration (pluginWorkerConfig) holds nothing else.
-import { bootOrExit, heartbeat, onProcessEvents, serveProbe } from "@unset-sh/server-kit";
+import { bootOrExit, heartbeat, onProcessEvents, probeAnswer, watchCertificate } from "@unset-sh/server-kit";
 import { pluginWorkerConfig } from "./config.ts";
 import { importSigningKey } from "./adapters/chat-server/index.ts";
 import { createWorkerApiClient } from "./adapters/plugin-worker/api-client.ts";
@@ -19,21 +19,30 @@ const api = createWorkerApiClient({
   log,
   ...(cert && tlsKey && ca ? { tls: { cert: cert.reveal(), key: tlsKey.reveal(), ca: ca.reveal() } } : {}),
 });
-const queue = createPluginEvents({
-  url: config.VALKEY_URL,
-  username: config.VALKEY_USER,
-  timeoutMs: config.VALKEY_TIMEOUT_MS,
-  ...(config.VALKEY_PASSWORD ? { password: config.VALKEY_PASSWORD.reveal() } : {}),
-  ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
-});
+const queue = createPluginEvents(
+  {
+    url: config.VALKEY_URL,
+    username: config.VALKEY_USER,
+    timeoutMs: config.VALKEY_TIMEOUT_MS,
+    ...(config.VALKEY_PASSWORD ? { password: config.VALKEY_PASSWORD.reveal() } : {}),
+    ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
+  },
+  { log },
+);
 // Well above the worker's longest wait (a 60 s backoff, a 5 s queue read), so only a stuck loop reads as down.
 const pulse = heartbeat(3 * 60_000);
-const probe = serveProbe(() => Promise.resolve(pulse.fresh()), config.PROBE_PORT);
+const probe = Bun.serve({
+  hostname: "127.0.0.1",
+  port: config.PROBE_PORT,
+  fetch: probeAnswer(() => Promise.resolve(pulse.fresh()), cert?.reveal()),
+});
+const unwatch = cert && watchCertificate(cert.reveal(), (count) => log.warn("tls.cert_expiring", { count }));
 const shutdown = new AbortController();
 const running = (async () => {
   try {
     await runPluginWorker({ api, queue, log, consumer: crypto.randomUUID(), beat: pulse.beat }, shutdown.signal);
   } finally {
+    if (unwatch) unwatch();
     await probe.stop();
   }
 })();

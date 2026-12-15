@@ -1,6 +1,7 @@
 // The web process's composition root: the logger, the
 // rate limiter, health and the member's account over backend.
 // Built once by the `init` hook (hooks.server.ts), before server.ts listens.
+import { watchCertificate } from "@unset-sh/server-kit";
 import type { Accounts } from "./accounts/index.ts";
 import { createAgentLane } from "./agents/lane.ts";
 import { createBackendAccounts } from "./backend/accounts.ts";
@@ -79,6 +80,10 @@ function build(): Services {
   const { BACKEND_TLS_CERT: cert, BACKEND_TLS_KEY: key, BACKEND_TLS_CA: ca } = config;
   const tls = cert && key && ca ? { cert: cert.reveal(), key: key.reveal(), ca: ca.reveal() } : undefined;
   const backend = { url: config.BACKEND_URL, requestId, ...(tls ? { tls } : {}) };
+  if (tls) {
+    const unwatch = watchCertificate(tls.cert, (count) => log.warn("tls.cert_expiring", { count }));
+    shutdown.close.push(() => Promise.resolve(unwatch()));
+  }
   // Reads a page's layout and helpers both make: the setup roadmap and home each read the profile, the shell and the
   // roadmap each read the chat setup.
   const accounts = sharedReads(timedCalls(createBackendAccounts(backend)), [
