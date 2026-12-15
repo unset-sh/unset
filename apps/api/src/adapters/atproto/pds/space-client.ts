@@ -15,7 +15,7 @@ export async function xrpc(
 ) {
   const path =
     "query" in input
-      ? `/xrpc/${nsid}?${new URLSearchParams(Object.entries(input.query).map(([k, v]): [string, string] => [k, String(v)]))}`
+      ? `/xrpc/${nsid}?${new URLSearchParams(Object.entries(input.query).map(([k, v]): [string, string] => [k, String(v)])).toString()}`
       : `/xrpc/${nsid}`;
   const response = await agent.fetchHandler(
     path,

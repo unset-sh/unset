@@ -174,8 +174,11 @@ export async function keepConfirmation(
 }
 
 /** Better Auth's refusal by its code, or null for anything else, which is thrown on. */
-const refusal = (error: unknown): string | null =>
-  error instanceof APIError ? String((error.body as { code?: unknown } | undefined)?.code ?? error.status) : null;
+const refusal = (error: unknown): string | null => {
+  if (!(error instanceof APIError)) return null;
+  const code = (error.body as { code?: unknown } | undefined)?.code;
+  return typeof code === "string" ? code : String(error.status);
+};
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest();
 
@@ -405,7 +408,7 @@ export function createConfirmations(
 
     // Only the gate is checked alone: the code adds no method until verifyEmail, which checks again.
     async startEmail(headers, email) {
-      const allowed = await gated(headers, async (found, first) => ({ found, first }));
+      const allowed = await gated(headers, (found, first) => Promise.resolve({ found, first }));
       return typeof allowed === "string" ? allowed : sendEmailCode(allowed.found, email, "setup", allowed.first);
     },
 

@@ -159,7 +159,7 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
   ): Promise<MemberResult<Answer>> => {
     const auth = await memberServiceAuth(options.pdsCall, options.did, member, method);
     if (!auth.ok) return auth;
-    const query = request.query === undefined ? "" : `?${new URLSearchParams(request.query)}`;
+    const query = request.query === undefined ? "" : `?${new URLSearchParams(request.query).toString()}`;
     try {
       const response = await hostFetch(new URL(`/xrpc/${method}${query}`, options.url), {
         method: request.body === undefined ? "GET" : "POST",

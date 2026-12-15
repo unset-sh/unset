@@ -110,7 +110,7 @@ describe("runtime role time zone", () => {
     expect(await postgres.sql(tokyo, `SHOW timezone`)).toBe("Asia/Tokyo");
     for (const role of ["backend", "backend_auth"] as const) {
       const pool = await postgres.connectAs(tokyo, role, 1);
-      const rows = await pool.unsafe(`SELECT current_setting('timezone') AS zone`);
+      const rows: unknown[] = await pool.unsafe(`SELECT current_setting('timezone') AS zone`);
       expect(rows[0]).toEqual({ zone: "UTC" });
     }
   });
