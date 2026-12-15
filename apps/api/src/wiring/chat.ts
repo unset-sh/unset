@@ -117,7 +117,7 @@ export async function wireChat(
     },
     count:
       doorCount === undefined || doorFetch === undefined || ticketSigner === undefined
-        ? async () => null
+        ? () => Promise.resolve(null)
         : createChatCount({
             origin: doorCount,
             fetch: doorFetch,

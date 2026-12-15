@@ -26,7 +26,7 @@ export function wireSearch({ config, guard, publicGuard, appview }: Stores) {
   const searxng = config.SEARXNG_URL === undefined ? undefined : new URL(config.SEARXNG_URL).origin;
   const searchWeb: WebSearchPort =
     searxng === undefined
-      ? async () => ({ ok: false, reason: "unavailable" })
+      ? () => Promise.resolve({ ok: false, reason: "unavailable" })
       : createWebSearch({
           origin: searxng,
           fetch: guardedFetch(guard, internalPolicy("searxng", [searxng]), {
@@ -37,7 +37,7 @@ export function wireSearch({ config, guard, publicGuard, appview }: Stores) {
         });
   const searchCapabilities: SearchCapabilitiesPort =
     searxng === undefined
-      ? async () => NO_SEARCH_CAPABILITIES
+      ? () => Promise.resolve(NO_SEARCH_CAPABILITIES)
       : cacheCapabilities(
           createSearchCapabilities({
             origin: searxng,
@@ -51,7 +51,7 @@ export function wireSearch({ config, guard, publicGuard, appview }: Stores) {
         );
   const searchMedia: SearchMediaPort =
     searxng === undefined
-      ? async () => ({ ok: false, reason: "unavailable" })
+      ? () => Promise.resolve({ ok: false, reason: "unavailable" })
       : createSearchMedia({
           origin: searxng,
           fetch: guardedFetch(guard, internalPolicy("searxng", [searxng]), {

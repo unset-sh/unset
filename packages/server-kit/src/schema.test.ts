@@ -11,6 +11,7 @@ import {
   loadConfig,
   oneOf,
   optionalSecretFile,
+  optionalStr,
   origin,
   Secret,
   secret,
@@ -104,6 +105,13 @@ describe("field kinds", () => {
   test("list_of_secrets_refused", () => {
     expect(() => list(secret({ minBytes: 1 }))).toThrow();
     expect(() => list(secretFile({ minBytes: 1 }))).toThrow();
+  });
+
+  test("optional_str_unset_loads_undefined_and_set_is_checked", () => {
+    const schema = defineConfig({ S: optionalStr({ pattern: /[a-z]+/ }) });
+    expect(loadConfig(schema, {}, quiet).S).toBeUndefined();
+    expect(loadConfig(schema, { S: "abc" }, quiet).S).toBe("abc");
+    expect(problems(() => loadConfig(schema, { S: "ABC" }, quiet))).toEqual([{ key: "S", reason: "invalid" }]);
   });
 
   test("list_items_are_not_empty_or_padded", () => {

@@ -37,7 +37,7 @@ export type StepUp = "fresh" | "no_session" | "passkey_missing" | "passkey_requi
 export type StepUpOptions = { readonly passkeyOnly?: boolean };
 
 export type PasskeysPort = {
-  stepUp(headers: Headers, options?: StepUpOptions): Promise<StepUp>;
+  readonly stepUp: (headers: Headers, options?: StepUpOptions) => Promise<StepUp>;
   /**
    * The check an action that cannot be undone makes: a confirmation from the last five minutes or, for a member with
    * no way to confirm, a sign-in from the last ten. However long ago the session started. Null when it passes.
