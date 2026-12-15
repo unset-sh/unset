@@ -18,4 +18,3 @@ export {
 } from "./operations.ts";
 export { type Manifest, parseManifest, type Refusal, runsOnCore } from "./manifest.ts";
 export { parseSettingValues, type Setting, type SettingValue, type SettingValues, settingValues } from "./settings.ts";
-export { checkPlugin, type PluginCheck } from "./check-plugin.ts";

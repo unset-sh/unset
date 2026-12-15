@@ -39,6 +39,9 @@
         "types": "./testing.d.ts",
         "default": "./testing.js"
       }
+    },
+    "bin": {
+      "unset-plugin": "./cli.js"
     }
   }
 }

@@ -36,3 +36,12 @@ test("a workspace dependency with no sibling is refused", () => {
     stagedManifest({ dependencies: { "@unset-sh/z": "workspace:*" }, publishConfig: { exports: {} } }),
   ).toThrow("not a workspace package");
 });
+
+test("the staged manifest takes the published bin in place of the workspace's", () => {
+  expect(
+    stagedManifest({
+      bin: { tool: "./cli.ts" },
+      publishConfig: { exports: { ".": "./index.js" }, bin: { tool: "./cli.js" } },
+    }),
+  ).toEqual({ bin: { tool: "./cli.js" }, exports: { ".": "./index.js" }, publishConfig: {} });
+});

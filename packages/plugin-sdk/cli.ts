@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // The plugin author's command line: `unset-plugin validate <folder>` reads a plugin as Core will.
-import { checkPlugin } from "@unset-sh/plugin-contract";
+import { checkPlugin } from "@unset-sh/plugin-contract/check";
 
 const USAGE = "usage: unset-plugin validate <plugin folder>";
 const say = (line: string) => process.stdout.write(`${line}\n`);
