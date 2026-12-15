@@ -174,13 +174,13 @@ it, nothing is requested from that site.
 
 ## Build, test and package
 
-- **Check.** `bun packages/plugin-contract/validate.ts <folder>` reads the folder as Core will and says why it would
+- **Check.** `unset-plugin validate <folder>` (from `@unset-sh/plugin-sdk`) reads the folder as Core will and says why it would
   refuse it.
 - **Test.** `fakeCore({ manifest })` from `@unset-sh/plugin-sdk/testing` answers every operation as Core does for one
   member, from memory: it checks inputs against their lexicons, refuses undeclared and ungranted operations, keeps
   storage and options, and records `calls` and `notices`. Pass `granted`, `profile`, `stored` or `settings` to set the
   scene. `apps/plugin-hello/backend.test.ts` is an example.
-- **Run in the real isolate.** `bun apps/plugin-runner/src/dev.ts <folder> '{"action":"get"}'` runs the backend once in
+- **Run in the real isolate.** `unset-plugin-dev <folder> '{"action":"get"}'` (from `@unset-sh/plugin-runner`) runs the backend once in
   workerd against the fake Core and prints each call and its answer, your `console.log` output, the error and stack of
   a failed run, the outcome, and what was stored or sent. It needs nothing else running.
 - **Package id.** `bun deploy/services/plugin-store/publish.ts <folder> --print` prints the id without uploading.
@@ -203,7 +203,7 @@ it, nothing is requested from that site.
   (from `publishConfig`), because Bun 1.4.5's `bun publish` does not apply `publishConfig` exports and the monorepo keeps
   importing sources. Until then a plugin has to live in this monorepo. The contract and the SDK are both MIT.
 - **Errors reach only the dev runner.** On a real instance any throw, bad module, `node:` import or non-JSON result is
-  `{ ok: false, error: "failed" }`, and `console.log` goes nowhere; run it through `dev.ts` to see why. A function
+  `{ ok: false, error: "failed" }`, and `console.log` goes nowhere; run it through `unset-plugin-dev` to see why. A function
   returning `undefined` gives `{ ok: true, value: null }`. A package refusal on an instance is a server log line the
   author never sees.
 - **Run limits** (`LIMITS` in `packages/plugin-contract/operations.ts`, and `apps/plugin-runner/src/workerd.ts` for the answer size): 10 s per run, 50 Core

@@ -3,13 +3,13 @@
   "version": "0.1.0",
   "type": "module",
   "exports": {
-    ".": "./index.ts"
+    ".": "./index.ts",
+    "./check": "./check-plugin.ts"
   },
   "scripts": {
     "build": "bun run --filter @unset-sh/lexicons build && rm -rf dist && tsc -p tsconfig.build.json && bun ../../scripts/stage-package.ts",
     "pack:check": "bun run build && cd dist && bun pm pack --dry-run",
-    "check": "tsc -p . && bun test --randomize --coverage --coverage-reporter=text --coverage-reporter=lcov",
-    "validate": "bun validate.ts"
+    "check": "tsc -p . && bun test --randomize --coverage --coverage-reporter=text --coverage-reporter=lcov"
   },
   "devDependencies": {
     "@types/bun": "catalog:",
@@ -31,6 +31,10 @@
       ".": {
         "types": "./index.d.ts",
         "default": "./index.js"
+      },
+      "./check": {
+        "types": "./check-plugin.d.ts",
+        "default": "./check-plugin.js"
       }
     }
   }

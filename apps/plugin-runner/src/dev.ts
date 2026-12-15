@@ -1,4 +1,5 @@
-// Runs a plugin's backend once in the real isolate, for its author: `bun apps/plugin-runner/src/dev.ts <folder> [input]`.
+#!/usr/bin/env bun
+// Runs a plugin's backend once in the real isolate, for its author: `unset-plugin-dev <folder> [input]`.
 // Core is the SDK's fake (@unset-sh/plugin-sdk/testing), so nothing reaches a member. Prints each call Core answered,
 // the plugin's console output and error, the outcome, and what it stored or sent.
 import { join } from "node:path";
@@ -9,7 +10,7 @@ import { createWorkerdRunner } from "./workerd.ts";
 const say = (line: string) => process.stdout.write(`${line}\n`);
 const [folder, inputArg = "{}"] = process.argv.slice(2);
 if (folder === undefined) {
-  say('usage: bun apps/plugin-runner/src/dev.ts <plugin folder> [input JSON, e.g. \'{"action":"get"}\']');
+  say('usage: unset-plugin-dev <plugin folder> [input JSON, e.g. \'{"action":"get"}\']');
   process.exit(2);
 }
 
