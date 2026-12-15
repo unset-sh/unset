@@ -44,6 +44,7 @@ async function answer(nsid: string, init: Parameters<typeof xrpc>[1]): Promise<R
   return body;
 }
 
+// sh.unset.test.note has no published lexicon, so the PDS is told not to validate the record itself.
 const note = (text: string) => ({ $type: NOTE, text, createdAt: new Date().toISOString() });
 
 test("the PDS answers the repo and blob calls inside their output lexicons", async () => {

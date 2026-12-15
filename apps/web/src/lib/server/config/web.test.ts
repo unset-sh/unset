@@ -139,7 +139,9 @@ describe("chat origin", () => {
     );
     // prod with this env breaks the backend rule too; only the chat key is asserted here.
     expect(() => loadConfig(schema, { ...env, CHAT_ORIGIN: "http://127.0.0.1:4000" })).toThrow(
-      expect.objectContaining({ problems: expect.arrayContaining([{ key: "CHAT_ORIGIN", reason: "invalid" }]) }),
+      expect.objectContaining({
+        problems: expect.arrayContaining([{ key: "CHAT_ORIGIN", reason: "invalid" }]) as unknown[],
+      }) as Error,
     );
   });
 

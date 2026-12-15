@@ -74,13 +74,20 @@
         <div class="flex flex-wrap items-baseline justify-between gap-2">
           <h3 id="plugin-{plugin.name}" class="font-medium">
             {plugin.title} <span class="text-muted-foreground text-sm">{plugin.version}</span>
+            <span class="text-muted-foreground text-sm break-all">by {plugin.by}</span>
           </h3>
-          {#if plugin.installation?.enabled}
+          {#if plugin.openable}
             <Button variant="outline" href={resolve("/(app)/plugins/[name]", { name: plugin.name })}>Open</Button>
           {/if}
         </div>
         <p class="text-sm">{plugin.description}</p>
-        {#if plugin.notAllowed.length > 0}
+        {#if plugin.installation?.authorChanged}
+          <Alert.Root>
+            <Alert.Description>
+              {`${plugin.title} now comes from ${plugin.by}, not the author you added it from. It is off until you check what it may do and add it again.`}
+            </Alert.Description>
+          </Alert.Root>
+        {:else if plugin.notAllowed.length > 0}
           <Alert.Root>
             <Alert.Description>
               {`${plugin.title} asks for ${plugin.notAllowed.length} ${plugin.notAllowed.length === 1 ? "permission" : "permissions"} you have not allowed.`}
@@ -90,6 +97,7 @@
         {/if}
         <form method="POST" action="?/install" use:enhance={saving} class="flex flex-col gap-3">
           <input type="hidden" name="name" value={plugin.name} />
+          <input type="hidden" name="author" value={plugin.author} />
           <Field.Set>
             <Field.Legend variant="label">It may</Field.Legend>
             {#if plugin.operations.length === 0}
@@ -108,8 +116,13 @@
             {/each}
           </Field.Set>
           <div class="flex flex-wrap gap-2">
-            <Button type="submit" name="adding" value={plugin.installation ? "no" : "yes"}
-              >{plugin.installation ? "Save permissions" : `Add ${plugin.title}`}</Button
+            <Button
+              type="submit"
+              name="adding"
+              value={plugin.installation && !plugin.installation.authorChanged ? "no" : "yes"}
+              >{plugin.installation && !plugin.installation.authorChanged
+                ? "Save permissions"
+                : `Add ${plugin.title}`}</Button
             >
             {#if plugin.installation}
               <Button type="submit" variant="destructive" formaction="?/remove">Remove {plugin.title}</Button>

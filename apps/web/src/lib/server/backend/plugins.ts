@@ -5,14 +5,15 @@ import type { Api, BackendClient } from "./client.ts";
 import { call, type CodesOf, mapped } from "./responses.ts";
 
 type Route = Api["me"]["plugins"];
-type Codes =
-  | CodesOf<Route["get"]>
-  | CodesOf<Route[":name"]["put"]>
-  | CodesOf<Route[":name"]["delete"]>
-  | CodesOf<Route[":name"]["ui"]["get"]>
-  | CodesOf<Route[":name"]["invoke"]["post"]>
-  | CodesOf<Route[":name"]["settings"]["get"]>
-  | CodesOf<Route[":name"]["settings"]["put"]>;
+type Codes = CodesOf<
+  | Route["get"]
+  | Route[":name"]["put"]
+  | Route[":name"]["delete"]
+  | Route[":name"]["ui"]["get"]
+  | Route[":name"]["invoke"]["post"]
+  | Route[":name"]["settings"]["get"]
+  | Route[":name"]["settings"]["put"]
+>;
 
 const PLUGINS = {
   no_session: "login.session_ended",
@@ -21,6 +22,7 @@ const PLUGINS = {
   plugin_data_unavailable: "plugins.not_removed",
   not_found: "plugins.not_found",
   not_requested: "plugins.not_requested",
+  author_changed: "plugins.author_changed",
   invalid_request: "plugins.not_found",
   failed: "plugins.unavailable",
   passkey_required: "security.passkey_required",
@@ -46,9 +48,9 @@ export function createPlugins({ api, as }: BackendClient): Pick<Accounts, Method
         if (result.error) return mapped(result.error, PLUGINS);
         return { ok: true, plugins: result.data.data.map((p): Plugin => ({ ...p })) };
       }),
-    installPlugin: (token, name, operations, deadline) =>
+    installPlugin: (token, name, operations, author, deadline) =>
       call(async () => {
-        const result = await api.me.plugins({ name }).put({ operations: [...operations] }, as(token, deadline));
+        const result = await api.me.plugins({ name }).put({ operations: [...operations], author }, as(token, deadline));
         if (result.error) return mapped(result.error, PLUGINS);
         return { ok: true };
       }),

@@ -7,14 +7,14 @@
   import { enhance } from "$app/forms";
   import { invalidate } from "$app/navigation";
   import { page } from "$app/state";
-  import ConfirmAction from "#lib/components/confirm/confirm-action.svelte";
+  import ConfirmAction from "../confirm/confirm-action.svelte";
   import IconButton from "#lib/components/icon-button.svelte";
   import { holdFocus } from "#lib/components/keep-focus.ts";
   import type { SubmitFunction } from "$app/forms";
 
   type Relation = "none" | "pending" | "accepted";
   let { did, name, follow, friend }: { did: string; name: string; follow: Relation; friend: Relation } = $props();
-  let ending = $state<ConfirmAction>();
+  let ending = $state<ReturnType<typeof ConfirmAction>>();
 
   // The page redraws a moment after a press, with nothing to hear: the button says it is busy meanwhile, and a status
   // line that is always on the page says what was done.

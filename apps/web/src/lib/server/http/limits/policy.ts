@@ -23,7 +23,7 @@ export function definePolicies(table: PolicyTable): PolicyTable {
   if (!Object.hasOwn(table, "default")) throw new Error("policy table has no default policy");
   for (const [name, policy] of Object.entries(table)) {
     if (!Array.isArray(policy) || policy.length === 0) throw new Error(`policy ${name} has no entries`);
-    for (const entry of policy) checkEntry(name, entry);
+    for (const entry of policy as Policy) checkEntry(name, entry);
   }
   return Object.freeze({ ...table });
 }

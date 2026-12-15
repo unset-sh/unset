@@ -6,12 +6,12 @@ import { call, type CodesOf, mapped } from "./responses.ts";
 type PictureMethods =
   "libraryImage" | "avatarImage" | "pictures" | "addPicture" | "deletePicture" | "libraryDraft" | "uploadImage";
 
-type LibraryImageCodes =
-  CodesOf<Api["users"][":actor"]["images"][":rkey"][":cid"]["get"]> | CodesOf<Api["users"][":actor"]["avatar"]["get"]>;
-type PictureCodes =
-  | CodesOf<Api["me"]["pictures"]["get"]>
-  | CodesOf<Api["me"]["pictures"]["post"]>
-  | CodesOf<Api["me"]["pictures"][":file"]["delete"]>;
+type LibraryImageCodes = CodesOf<
+  Api["users"][":actor"]["images"][":rkey"][":cid"]["get"] | Api["users"][":actor"]["avatar"]["get"]
+>;
+type PictureCodes = CodesOf<
+  Api["me"]["pictures"]["get"] | Api["me"]["pictures"]["post"] | Api["me"]["pictures"][":file"]["delete"]
+>;
 type LibraryDraftCodes = CodesOf<Api["me"]["images"]["from-library"]["post"]>;
 type ImageCodes = CodesOf<Api["me"]["images"]["post"]>;
 type ImageAnswer = Api["me"]["images"]["post"]["response"][201];
