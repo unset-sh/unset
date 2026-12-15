@@ -5,7 +5,7 @@ export type GraphDue = { readonly did: Did; readonly attempts: number };
 
 export function createGraphDue(pool: Pool) {
   return {
-    async take(limit: number): Promise<GraphDue[]> {
+    take: async (limit: number): Promise<GraphDue[]> => {
       const rows = (await pool`
         DELETE FROM app.graph_due
         WHERE did IN (
@@ -17,19 +17,19 @@ export function createGraphDue(pool: Pool) {
         return parsed === null ? [] : [{ did: parsed, attempts }];
       });
     },
-    async later(did: Did, attempts: number, delayMs: number): Promise<void> {
+    later: async (did: Did, attempts: number, delayMs: number): Promise<void> => {
       await pool`
         INSERT INTO app.graph_due (did, due_at, attempts)
         VALUES (${did}, now() + ${delayMs} * interval '1 millisecond', ${attempts})
         ON CONFLICT (did) DO UPDATE SET due_at = EXCLUDED.due_at, attempts = EXCLUDED.attempts
         WHERE EXCLUDED.attempts > app.graph_due.attempts`;
     },
-    async changed(did: Did): Promise<void> {
+    changed: async (did: Did): Promise<void> => {
       await pool`
         INSERT INTO app.graph_due (did) VALUES (${did})
         ON CONFLICT (did) DO UPDATE SET due_at = now() WHERE app.graph_due.attempts = 0`;
     },
-    async sweep(): Promise<void> {
+    sweep: async (): Promise<void> => {
       await pool`
         INSERT INTO app.graph_due (did)
         SELECT DISTINCT did FROM app.oauth_session

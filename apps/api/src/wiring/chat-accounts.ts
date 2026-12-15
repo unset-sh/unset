@@ -118,7 +118,7 @@ export async function wireChatAccounts({ config, log, pool, lockPool, guard, pds
           chatAccounts,
           {
             ...chatServer,
-            deleteMedia: deleteChatMedia ?? (async () => "unavailable" as const),
+            deleteMedia: deleteChatMedia ?? (() => Promise.resolve("unavailable" as const)),
           },
           createEraseAtDoor({
             origin: doorCount,
