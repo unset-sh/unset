@@ -2,7 +2,7 @@
 // their private space; each route asks the authorizer about the caller's own account first.
 import { Elysia } from "elysia";
 import type { Authorizer } from "../../domains/authz/index.ts";
-import { authz } from "../../server/http/authz.ts";
+import { authz } from "../../server/http/route-guards.ts";
 import { ALWAYS, problem } from "../../server/http/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/contracts.ts";

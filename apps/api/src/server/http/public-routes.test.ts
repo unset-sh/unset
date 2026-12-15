@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { routeAuthz } from "./authz.ts";
+import { routeAuthz } from "./route-guards.ts";
 import { internalApi } from "./internal-api.ts";
 import { testDeps } from "./test-deps.ts";
 

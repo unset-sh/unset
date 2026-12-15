@@ -3,7 +3,7 @@
 import { Elysia } from "elysia";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import { DAILY_LIMITS, WAYS_TO_LIFT } from "../../domains/trust/trust.ts";
-import { authz } from "../../server/http/authz.ts";
+import { authz } from "../../server/http/route-guards.ts";
 import { ALWAYS, Problem, problem } from "../../server/http/problem.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import type { TrustStatusPort } from "./contracts.ts";

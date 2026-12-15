@@ -97,16 +97,25 @@ describe("a member's dealings with groups", () => {
       Response.json({
         group: { did: GROUP, joinPolicy: "approval", memberCount: 3, viewer },
       });
-    expect(await membership(answer({ member: true, actions: ["admit", "invite"] })).port.standing(ME, GROUP)).toEqual({
+    expect(
+      await membership(
+        answer({ member: true, roles: [{ role: "member" }, { role: "admin" }], actions: ["admit", "invite"] }),
+      ).port.standing(ME, GROUP),
+    ).toEqual({
       ok: true,
       value: {
         status: "member",
         joinPolicy: "approval",
         memberCount: 3,
         admits: true,
+        tabs: ["public", "members", "admins"],
         requests: [],
       },
     });
+    const member = await membership(answer({ member: true, roles: [{ role: "member" }] })).port.standing(ME, GROUP);
+    expect(member.ok && member.value.tabs).toEqual(["public", "members"]);
+    const shown = await membership(answer({ member: false, roles: [{ role: "admin" }] })).port.standing(ME, GROUP);
+    expect(shown.ok && shown.value.tabs).toEqual(["public"]);
     const pending = await membership(answer({ member: false, request: {} })).port.standing(ME, GROUP);
     expect(pending.ok && pending.value.status).toBe("pending");
     const none = await membership(answer({})).port.standing(ME, GROUP);
@@ -115,6 +124,7 @@ describe("a member's dealings with groups", () => {
       joinPolicy: "approval",
       memberCount: 3,
       admits: false,
+      tabs: ["public"],
     });
   });
 

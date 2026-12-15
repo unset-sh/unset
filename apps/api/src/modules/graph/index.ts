@@ -4,7 +4,7 @@ import { Elysia } from "elysia";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import { CHOSEN_LIMIT, type Failure } from "../../domains/graph/graph.ts";
 import type { Did } from "../../domains/identity/index.ts";
-import { authz } from "../../server/http/authz.ts";
+import { authz } from "../../server/http/route-guards.ts";
 import { ALWAYS, Problem, problem } from "../../server/http/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { PublicProfilesPort } from "../profile/contracts.ts";

@@ -80,7 +80,10 @@ test("a visitor sees the community at its handle, its Public tab and nothing of 
 });
 
 test("the Members tab is read as a member, and not read at all for anyone else", async () => {
-  accounts.communityStanding.mockResolvedValue({ ok: true, standing: { status: "member", admits: false } });
+  accounts.communityStanding.mockResolvedValue({
+    ok: true,
+    standing: { status: "member", tabs: ["public", "members"], admits: false },
+  });
   accounts.communityMembers.mockResolvedValue({ ok: true, members: [] });
   expect(await visit("riders.c.unset.test", MEMBER, "?tab=members")).toMatchObject({
     tab: "members",
@@ -88,10 +91,30 @@ test("the Members tab is read as a member, and not read at all for anyone else",
   });
   expect(accounts.communityTab).toHaveBeenCalledWith(GROUP.did, { tab: "members", token: "t" }, expect.anything());
   accounts.communityTab.mockClear();
-  accounts.communityStanding.mockResolvedValue({ ok: true, standing: { status: "none", admits: false } });
+  accounts.communityStanding.mockResolvedValue({
+    ok: true,
+    standing: { status: "none", tabs: ["public"], admits: false },
+  });
   expect(await visit("riders.c.unset.test", MEMBER, "?tab=members")).toMatchObject({ tab: "members", cards: null });
   expect(await visit("riders.c.unset.test", undefined, "?tab=members")).toMatchObject({ cards: null });
   expect(accounts.communityTab).not.toHaveBeenCalled();
+});
+
+test("an admin reads the Admins tab as a member; a plain member's ?tab=admins falls back to Public", async () => {
+  accounts.communityStanding.mockResolvedValue({
+    ok: true,
+    standing: { status: "member", tabs: ["public", "members", "admins"], admits: true },
+  });
+  accounts.communityMembers.mockResolvedValue({ ok: true, members: [] });
+  expect(await visit("riders.c.unset.test", MEMBER, "?tab=admins")).toMatchObject({ tab: "admins", cards: [WELCOME] });
+  expect(accounts.communityTab).toHaveBeenCalledWith(GROUP.did, { tab: "admins", token: "t" }, expect.anything());
+  accounts.communityTab.mockClear();
+  accounts.communityStanding.mockResolvedValue({
+    ok: true,
+    standing: { status: "member", tabs: ["public", "members"], admits: false },
+  });
+  expect(await visit("riders.c.unset.test", MEMBER, "?tab=admins")).toMatchObject({ tab: "public" });
+  expect(accounts.communityTab).toHaveBeenCalledWith(GROUP.did, { tab: "public" }, expect.anything());
 });
 
 test("a tab the host can't read shows a problem, not an error page", async () => {
@@ -101,7 +124,10 @@ test("a tab the host can't read shows a problem, not an error page", async () =>
 });
 
 test("a member signed in before unset read Members pictures is asked to sign in again", async () => {
-  accounts.communityStanding.mockResolvedValue({ ok: true, standing: { status: "member", admits: false } });
+  accounts.communityStanding.mockResolvedValue({
+    ok: true,
+    standing: { status: "member", tabs: ["public", "members"], admits: false },
+  });
   accounts.communityMembers.mockResolvedValue({ ok: true, members: [] });
   accounts.communityTab.mockResolvedValue({ ok: false, code: "community.tab_sign_in_again" });
   expect(await visit("riders.c.unset.test", MEMBER, "?tab=members")).toMatchObject({ cards: null, signInAgain: true });
@@ -112,6 +138,7 @@ test("a member in it sees where they stand and who else is in it", async () => {
     status: "member",
     joinPolicy: "open",
     memberCount: 2,
+    tabs: ["public", "members", "admins"],
     admits: true,
   };
   accounts.communityStanding.mockResolvedValue({ ok: true, standing });
@@ -127,7 +154,10 @@ test("a member in it sees where they stand and who else is in it", async () => {
 });
 
 test("a member's Activity tab reads the community's activity at the cursor given; others never ask for it", async () => {
-  accounts.communityStanding.mockResolvedValue({ ok: true, standing: { status: "member", admits: false } });
+  accounts.communityStanding.mockResolvedValue({
+    ok: true,
+    standing: { status: "member", tabs: ["public", "members"], admits: false },
+  });
   accounts.communityMembers.mockResolvedValue({ ok: true, members: [] });
   const entries = [{ kind: "joined", did: MEMBER.did, at: "2026-12-01T00:00:00.000Z" }];
   accounts.communityActivity.mockResolvedValue({ ok: true, entries, cursor: "next" });
@@ -144,7 +174,10 @@ test("a member's Activity tab reads the community's activity at the cursor given
     activityProblem: true,
   });
   accounts.communityActivity.mockClear();
-  accounts.communityStanding.mockResolvedValue({ ok: true, standing: { status: "none", admits: false } });
+  accounts.communityStanding.mockResolvedValue({
+    ok: true,
+    standing: { status: "none", tabs: ["public"], admits: false },
+  });
   expect(await visit("riders.c.unset.test", MEMBER, "?tab=activity")).toMatchObject({ activity: null });
   expect(accounts.communityActivity).not.toHaveBeenCalled();
 });
@@ -152,7 +185,7 @@ test("a member's Activity tab reads the community's activity at the cursor given
 test("someone not in it is not shown the members, and an old sign-in is told to sign in again", async () => {
   accounts.communityStanding.mockResolvedValue({
     ok: true,
-    standing: { status: "none", admits: false },
+    standing: { status: "none", tabs: ["public"], admits: false },
   });
   expect(await visit("riders.c.unset.test", MEMBER)).toMatchObject({
     members: null,
@@ -171,7 +204,7 @@ test("someone not in it is not shown the members, and an old sign-in is told to 
 test("joining and leaving go to the API as the member, and a refusal shows on the page", async () => {
   accounts.communityStanding.mockResolvedValue({
     ok: true,
-    standing: { status: "member", admits: false },
+    standing: { status: "member", tabs: ["public", "members"], admits: false },
   });
   expect(await join(event("riders.c.unset.test", MEMBER))).toEqual({
     changed: "join",
@@ -189,7 +222,10 @@ test("joining and leaving go to the API as the member, and a refusal shows on th
 
 test("a member sees whether they bookmarked it, and its bookmark form saves or removes it", async () => {
   const page = `at://${GROUP.did}/sh.unset.actor.page/self`;
-  accounts.communityStanding.mockResolvedValue({ ok: true, standing: { status: "none", admits: false } });
+  accounts.communityStanding.mockResolvedValue({
+    ok: true,
+    standing: { status: "none", tabs: ["public"], admits: false },
+  });
   accounts.bookmarks.mockResolvedValue({ ok: true, bookmarks: [{ key: "k".repeat(32) }] });
   expect(await visit("riders.c.unset.test", MEMBER)).toMatchObject({ bookmark: "k".repeat(32) });
   expect(accounts.bookmarks).toHaveBeenCalledWith("t", { subject: page }, expect.anything());
@@ -288,7 +324,10 @@ const posted = (fields: Record<string, string>) =>
 const SAVED = { saved: [], deleted: [], conflicts: [], refused: [], unsaved: [] };
 
 test("a member editing a tab reads its cards with their keys", async () => {
-  accounts.communityStanding.mockResolvedValue({ ok: true, standing: { status: "member", admits: true } });
+  accounts.communityStanding.mockResolvedValue({
+    ok: true,
+    standing: { status: "member", tabs: ["public", "members", "admins"], admits: true },
+  });
   accounts.communityMembers.mockResolvedValue({ ok: true, members: [] });
   const owned = [{ kind: "text", text: "Welcome.", rkey: "3jzfcijpj2z2a", cid: "bafy" }];
   accounts.communityTabCards.mockResolvedValue({ ok: true, cards: owned });
@@ -335,6 +374,8 @@ test("an admin saves the editor's cards to the tab the address names, as the API
   );
   await save(saving("?edit"));
   expect(accounts.saveCommunityTab.mock.calls[1]?.[2]).toBe("public");
+  await save(saving("?tab=admins&edit"));
+  expect(accounts.saveCommunityTab.mock.calls[2]?.[2]).toBe("admins");
 });
 
 test("an admin lets someone in or turns them down; a refusal from the API is shown", async () => {

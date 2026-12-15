@@ -6,7 +6,7 @@
 // Valkey configured, every route answers `plugin_worker_off`.
 import { Elysia } from "elysia";
 import type { RunOutcome } from "@unset-sh/plugin-sdk";
-import { authz, type AuthzDeps, workerAuthz } from "../../server/http/authz.ts";
+import { authz, type AuthzDeps, workerAuthz } from "../../server/http/route-guards.ts";
 import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../server/http/problem.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import type { PluginWorkerPort } from "./contracts.ts";

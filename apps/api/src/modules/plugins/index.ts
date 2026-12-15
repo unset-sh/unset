@@ -4,7 +4,7 @@ import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import { consentOf, isOperation } from "@unset-sh/plugin-contract";
 import type { Plugins } from "../../domains/plugins/index.ts";
-import { authz } from "../../server/http/authz.ts";
+import { authz } from "../../server/http/route-guards.ts";
 import { ALWAYS, problem } from "../../server/http/problem.ts";
 import type { PasskeysPort } from "../passkey/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";

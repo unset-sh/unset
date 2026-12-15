@@ -16,7 +16,7 @@ const WEBP = new TextEncoder().encode(
 );
 const WEBP_CID = "bafkreih4j5i765zcp45qgcgt4eprrhjytufkk6xtshmulofcf7tju7dlum";
 
-type Tab = "public" | "members";
+type Tab = "public" | "members" | "admins";
 const uriIn = (tab: Tab) => `${tabSpace(GROUP, tab)}/${GROUP}/sh.unset.embed.image/${RKEY}`;
 const record = (tab: Tab, repo: string = GROUP) => ({
   uri: uriIn(tab),
@@ -55,7 +55,7 @@ function images(host: Host = {}) {
   const fetch = async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input);
     const lxm = url.pathname.slice("/xrpc/".length);
-    const tab = url.searchParams.get("space")?.endsWith("/public") ? "public" : "members";
+    const tab = (url.searchParams.get("space") ?? "").split("/").at(-1) as Tab;
     asked.push({ lxm, tab, auth: new Headers(init?.headers).get("authorization"), query: url.searchParams });
     if (lxm === LIST_RECORDS) return host.records?.(tab) ?? Response.json({ records: [record(tab)] });
     expect(lxm).toBe(GET_SPACE_BLOB);
@@ -102,6 +102,21 @@ describe("a community tab's picture", () => {
       `Bearer member-${HOST}-${LIST_RECORDS}`,
       `Bearer member-${HOST}-${GET_SPACE_BLOB}`,
     ]);
+  });
+
+  test("an Admins picture is read as the viewer after Public and Members", async () => {
+    const host = {
+      records: (tab: Tab) => (tab === "admins" ? Response.json({ records: [record(tab)] }) : notHere()),
+    };
+    const { read, asked } = images(host);
+    expect((await read(GROUP, RKEY, VERSION, ME)).ok).toBe(true);
+    expect(asked.map(({ lxm, tab }) => [lxm, tab])).toEqual([
+      [LIST_RECORDS, "public"],
+      [LIST_RECORDS, "members"],
+      [LIST_RECORDS, "admins"],
+      [GET_SPACE_BLOB, "admins"],
+    ]);
+    expect(asked.at(-1)?.auth).toBe(`Bearer member-${HOST}-${GET_SPACE_BLOB}`);
   });
 
   test("a viewer the host does not let read Members is not_found", async () => {

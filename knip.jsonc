@@ -51,7 +51,7 @@
       "entry": [
         "src/**/*.test.ts",
         // Built into the test plugins' images (runner.integration.test.ts) and run there, not imported.
-        "src/adapters/plugin-runner/plugin-fixtures/*/backend.js",
+        "src/adapters/plugin-sandbox/plugin-fixtures/*/backend.js",
         // Emits internal/app.d.ts: tsconfig.app-types.json names it, bun scripts/app-types.ts compiles it.
         "scripts/app-type.ts",
         // Better Auth's CLI takes it as --config (package.json auth:generate and auth:check).
@@ -118,7 +118,7 @@
       "ignoreDependencies": ["@typescript/native"],
     },
     "packages/lexicons": {
-      "entry": ["src/**/*.test.ts"],
+      "entry": ["src/**/*.test.ts", "scripts/*.test.ts"],
       // The `lex` binary: `lex install` fetches the published com.atproto documents that lexicons.json pins
       // (packages/lexicons/README.md). The generator itself is @atproto/lex-builder.
       "ignoreDependencies": ["@atproto/lex"],

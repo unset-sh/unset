@@ -7,7 +7,7 @@ import { stripMetadata } from "@unset-sh/picture-metadata";
 import type { Did } from "../../../domains/identity/index.ts";
 import { isWebpFile } from "../../../domains/image/image.ts";
 import type { ImageConverter } from "../../../domains/image/upload.ts";
-import type { LibraryImagesPort } from "../../../modules/images/contracts.ts";
+import type { LibraryImagesPort } from "../../../modules/image/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import type { ServiceIdentity } from "../service-identity.ts";

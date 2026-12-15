@@ -160,6 +160,32 @@ describe("a community tab as its admins edit it", () => {
     expect(JSON.stringify(tabPolicy(GROUP, "members"))).toContain(`collection=${IMAGE_COLLECTION}`);
   });
 
+  test("each tab is read by its role and every role above it, and only admins write it as the group", () => {
+    const edits = (tab: string, extra = "") =>
+      `space:sh.unset.community?authority=${GROUP}&skey=${tab}&collection=sh.unset.actor.page` +
+      `&collection=${CARD_COLLECTION}&collection=${IMAGE_COLLECTION}${extra}&action=create&action=update&action=delete`;
+    expect(tabPolicy(GROUP, "public")).toEqual({
+      $type: "org.atgrp.policy",
+      publicRead: true,
+      grants: [
+        { role: "admin", read: true, permissions: [edits("public", "&collection=sh.unset.community.joinForm")] },
+      ],
+    });
+    expect(tabPolicy(GROUP, "members")).toEqual({
+      $type: "org.atgrp.policy",
+      publicRead: false,
+      grants: [
+        { role: "member", read: true },
+        { role: "admin", read: true, permissions: [edits("members")] },
+      ],
+    });
+    expect(tabPolicy(GROUP, "admins")).toEqual({
+      $type: "org.atgrp.policy",
+      publicRead: false,
+      grants: [{ role: "admin", read: true, permissions: [edits("admins")] }],
+    });
+  });
+
   test("a picture is uploaded as the group, with the token for the tab", async () => {
     const { asGroup, calls } = host((_token, nsid) =>
       nsid === "com.atproto.repo.uploadBlob" ? Response.json({ blob: BLOB }) : Response.json({}),
