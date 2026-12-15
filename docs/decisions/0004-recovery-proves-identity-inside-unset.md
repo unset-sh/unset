@@ -18,7 +18,7 @@ transfer. So recovery cannot fall straight back to the PDS.
 Terms from outside this repository: "work packages" (P11 and so on) and "decisions" (decision 5) are Alex's
 2026-12-14 cleanup plan and the calls he made on it, kept with the project's planning notes. P11 built the locked-out
 deletion request. FA-002 (a member locked out of every method) and FA-003 (an unwanted first passkey the owner cannot
-remove) are findings from the same review. Code lines cited were checked on `staging` at b174a19.
+remove) are findings from the same review. Code lines cited were checked on `staging` at 6dba34c, this branch's base, and rechecked unchanged at b174a19.
 
 ## Decision
 
@@ -35,7 +35,7 @@ member's PDS says is verified; the member-proven security email stays first choi
 for sign-in, any provider, and unset never depends on controlling it." The direction above keeps its email code and
 its principle, and puts unset's own factors before it.
 
-Everything below the two quotes is a proposal for Alex's review. Nothing is built until this record is accepted and
+Everything below the summary and the quote is a proposal for Alex's review. Nothing is built until this record is accepted and
 the open questions are answered.
 
 ## Threats
@@ -45,7 +45,8 @@ the open questions are answered.
 | Holds the member's PDS account (password or session) | Signs in, asks for the email code at the PDS address          | Not enough alone: unset's factors come first; the email path waits and notifies, and can be cancelled |
 | Runs a PDS that lies about `emailConfirmed`          | Points accounts at any inbox                                  | Daily caps; at worst a code mail to a stranger, useless without the PDS session                       |
 | Reads the member's mailbox                           | Has the code but no PDS session                               | The code is bound to the session that asked                                                           |
-| Finds or steals the recovery key                     | Uses it with a PDS sign-in                                    | Needs both; notices to other sessions; the key is replaced once used                                  |
+| Holds both the PDS password and the mailbox          | Runs the whole email path                                     | Only the wait, the notices and a cancel from any member session; accepted as the floor                |
+| Finds or steals the recovery key                     | Uses it with a PDS sign-in                                    | Needs both; no wait (accepted, below); notices to other sessions                                      |
 | Social engineering of the member or of unset staff   | Talks the member into reading out a code, or asks for a reset | Mails and the key's page say never to share them; no staff or admin reset exists                      |
 | Compromised mail provider                            | Reads or redirects codes in transit                           | Same as mailbox access: no PDS session, no use; provider choice deferred                              |
 | Guesses codes                                        | Tries many codes or keys in one session                       | Tries per code, member-wide lockouts, keyed hash at rest                                              |
@@ -90,6 +91,10 @@ takes a confirmation from 1 to 3 when the member has one. Today any confirmation
   hash of it. One key for both would let the API see what opens the chat vault.
 - At least 128 random bits, shown in groups so it can be typed back. Stored only as a keyed hash.
 - Using it ends it: the member gets a new one at once, shown the same way, and every other session is told.
+- Kept server-side, as a keyed hash in Better Auth's verification table in Postgres, because the API is what checks
+  it. It cannot live on the PDS: whoever controls the PDS account could replace it there, which is the attack it
+  exists to stop. It is a verifier, not the member's data, and it is the only new row derived from a secret that this
+  record adds.
 - Lost or exposed, the member makes a new one from Settings › Security after a confirmation from 1 or 2; the old one
   stops working.
 - Existing members get one through a dismissible prompt on Settings › Security and the dashboard until they save it.
@@ -165,6 +170,7 @@ Proposed, for open question 7:
   verification table reverses it at once. That fix is its own pull request, ahead of this work.
 - The member-wide lockouts apply to codes and the recovery key alike: `codeFailuresKey` and `codeDayKey`
   (`better-auth.ts:69-71`, used against `LOCK_AFTER`, `LOCK_S` and `WRONG_CODES_A_DAY` at `confirmations.ts:28-32`).
+  When the lockout's store cannot answer, recovery refuses: no code is checked and no key is tried.
 - A daily send cap for PDS-address codes. Today's cap keys on a SHA-256 of the normalised address (`codeMailKey`,
   `better-auth.ts:57-58`). For recovery there are two choices:
   - **Key on the DID.** Nothing derived from the address is kept, but a PDS that lies about `emailConfirmed` can point
@@ -202,6 +208,10 @@ it.
 - Sign-up gains a step: saving the recovery key. It is the one new screen members see; Settings › Security gains the
   key's row and the factor suggestion.
 - A member with no factor left, no security email and no PDS email access has only P11's deletion.
+- Accepted risk: the recovery key with a PDS sign-in adds a passkey at once, with no wait, because together they are
+  two factors unset gave the member. The notices still go out, and the replacement key is shown only to that session.
+- Accepted floor: someone who holds both the PDS password and the mailbox can complete the email path; only the wait,
+  the notices and a cancel stand in the way.
 - The email path depends on a mail provider. Until Alex chooses one (deferred on 2026-12-14), `sendMail` is undefined
   and every send answers `mail_unavailable` (`confirmations.ts:223-224`); the page says so. The factor paths work
   without mail.
@@ -215,7 +225,7 @@ it.
 
 ## Alternatives considered
 
-- **The email code to the PDS address as the main path** (this record's first draft). Simpler, but it makes the PDS
+- **The email code to the PDS address as the main path** (an earlier proposal). Simpler, but it makes the PDS
   account enough to replace every unset factor.
 - **Support or an admin resets the methods.** Staff would become a way into every account, and unset has no support
   process for it.
@@ -236,8 +246,9 @@ These are answered before this record is accepted.
 2. **Recovery key form.** Its own random key in a verification row, or Better Auth's backup codes issued to every
    member at sign-up? Proposal: its own key, since backup codes come with the authenticator and are ten codes to keep.
 3. **Waiting period.** How long before an email-only recovery takes effect? Proposal: 72 hours, as P11's deletion
-   (`DELETE_WAIT_S`), cancellable from any session and from the security-email notice; none for a member who had no
-   factor at all.
+   (`DELETE_WAIT_S`), cancellable from any session and from the security-email notice. It applies to every
+   email-only recovery, a member who had no factor at all included, so a PDS sign-in alone never adds a passkey at
+   once (FA-003).
 4. **Sessions ended.** Which sessions end after a recovery: every other browser session, and every agent (decision
    0003, proposed in #911 and not yet merged, open question 3)? Proposal: all of both after the email path; after a
    factor path, the member chooses.
