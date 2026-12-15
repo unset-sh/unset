@@ -2,8 +2,8 @@
 // this schema's type until it is named here too.
 import { t } from "elysia";
 import { PAGE_LIMIT, REASONS } from "../../domains/notifications/notifications.ts";
-import { Problem } from "../../server/problem.ts";
-import { closed } from "../../server/schema.ts";
+import { Problem } from "../../server/http/problem.ts";
+import { closed } from "../../server/http/schema.ts";
 
 const reasons = [REASONS[0], ...REASONS.slice(1)] as [string, ...string[]];
 

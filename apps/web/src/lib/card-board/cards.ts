@@ -5,6 +5,7 @@
 import { CARD_TYPES, type CardKind, type CardRules, type Surface, UNKNOWN_KIND } from "@unset-sh/card-grid";
 import type { CardLayout } from "./layout.ts";
 import type { Crop as LexiconCrop } from "@unset-sh/lexicons/crop";
+import type { SelfLabel } from "#lib/image-library/sensitive.ts";
 
 /** Pictures and code have no filled surface: the API sends a stored filled one as outlined. */
 export type FramedSurface = Exclude<Surface, "filled">;
@@ -57,6 +58,7 @@ export type CardBody =
       readonly surface: FramedSurface;
       readonly images: readonly ImageUse[];
       readonly show?: "one" | "carousel" | "mosaic";
+      readonly labels?: readonly SelfLabel[];
     }
   | {
       readonly kind: "links";
@@ -85,6 +87,7 @@ export type CardBody =
       readonly title?: string;
       readonly show?: "full" | "titles";
       readonly items: readonly ProjectItem[];
+      readonly labels?: readonly SelfLabel[];
     }
   | { readonly kind: "skills"; readonly surface?: Surface; readonly items: readonly string[] }
   | {
@@ -95,6 +98,8 @@ export type CardBody =
       readonly description?: string;
       readonly cover?: ImageUse;
       readonly publishedAt?: string;
+      /** The card's self-labels: what its pictures show that a viewer may want blurred or hidden. */
+      readonly labels?: readonly SelfLabel[];
     }
   | { readonly kind: "embed"; readonly surface: FramedSurface; readonly uri: string; readonly title?: string };
 

@@ -6,10 +6,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import workerdBinary from "workerd";
 import type { RunOutcome } from "@unset-sh/plugin-sdk";
+import { BodyTooLargeError, readCapped } from "@unset-sh/server-kit";
 
 const HERE = join(import.meta.dirname, "workerd");
 const ENTRY = await Bun.file(join(HERE, "entry.js")).text();
 const MAX_ANSWER = 1 << 20;
+/** The largest call a plugin may send Core: twice what Core's own listener takes, so Core is the one that refuses. */
+export const MAX_CALL = 64 * 1024;
 const READY_MS = 5_000;
 
 /** One call a plugin makes to Core: only its operation and input pass on, numbered within its run. */
@@ -49,7 +52,8 @@ type PluginProcess = {
   readonly runs: Set<(outcome: RunOutcome) => void>;
 };
 
-const config = (
+/** The config of one plugin's workerd process: the trusted host worker, and the runner's callback socket as its only outbound. */
+export const config = (
   hostSocket: string,
   callbackSocket: string,
   debug: boolean,
@@ -64,6 +68,7 @@ const config :Workerd.Config = (
 const host :Workerd.Worker = (
   modules = [(name = "host.js", esModule = embed "host.js")],
   compatibilityDate = "2026-11-01",
+  compatibilityFlags = ["fetch_redirect_error"],
   bindings = [
     (name = "LOADER", workerLoader = ()),
     (name = "RUNNER", service = "runner"),
@@ -72,6 +77,27 @@ const host :Workerd.Worker = (
   globalOutbound = "runner",
 );
 `;
+
+/** Answers one plugin call to Core; a call over MAX_CALL or not JSON never reaches the handler. */
+export async function answerCall(
+  request: Request,
+  handler: (operation: unknown, input: unknown) => Promise<unknown>,
+  report: (line: string) => void,
+): Promise<Response> {
+  let call: { operation?: unknown; input?: unknown };
+  try {
+    call = JSON.parse(new TextDecoder().decode(await readCapped(request, MAX_CALL))) as typeof call;
+  } catch (error) {
+    if (error instanceof BodyTooLargeError) {
+      report("plugin call refused: over MAX_CALL");
+      return Response.json({ ok: false, error: "unavailable" }, { status: 413 });
+    }
+    if (!(error instanceof SyntaxError)) throw error;
+    report("plugin call refused: not JSON");
+    return Response.json({ ok: false, error: "unavailable" }, { status: 400 });
+  }
+  return Response.json(await handler(call.operation, call.input));
+}
 
 export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
   const binary = settings.binary ?? workerdBinary;
@@ -91,8 +117,7 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
       const handler = pending.get(request.headers.get("x-run") ?? "");
       if (handler === undefined || new URL(request.url).pathname !== "/call")
         return new Response(null, { status: 404 });
-      const { operation, input } = (await request.json()) as { operation?: unknown; input?: unknown };
-      return Response.json(await handler(operation, input));
+      return answerCall(request, handler, report);
     },
   });
 
@@ -192,9 +217,12 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
         body: JSON.stringify({ run: id, entry: ENTRY, backend: request.backend, input: request.input }),
         signal: stop.signal,
       } as RequestInit);
-      const text = await answer.text();
-      if (text.length > MAX_ANSWER) return { ok: false, error: "protocol" };
-      const message = JSON.parse(text) as { type?: unknown; value?: unknown; detail?: unknown };
+      const bytes = await readCapped(answer, MAX_ANSWER, stop.signal);
+      const message = JSON.parse(new TextDecoder().decode(bytes)) as {
+        type?: unknown;
+        value?: unknown;
+        detail?: unknown;
+      };
       if (message.type === "done") return { ok: true, value: message.value ?? null };
       if (message.type === "failed") {
         if (debug) report(`plugin ${request.plugin} failed: ${String(message.detail)}`);
@@ -204,8 +232,10 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
     };
     try {
       // A run whose process was killed under it ends as that process's exit settles it, `crashed`, not `unavailable`.
-      const failed = (): Promise<RunOutcome> | RunOutcome =>
-        owner !== undefined && killed.has(owner) ? settled : { ok: false, error: "unavailable" };
+      const failed = (error: unknown): Promise<RunOutcome> | RunOutcome => {
+        if (owner !== undefined && killed.has(owner)) return settled;
+        return { ok: false, error: error instanceof BodyTooLargeError ? "protocol" : "unavailable" };
+      };
       return await Promise.race([invoke().catch(failed), settled]);
     } finally {
       clearTimeout(timer);

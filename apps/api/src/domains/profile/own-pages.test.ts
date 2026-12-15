@@ -2,8 +2,8 @@
 // the one the page's level puts it in, and every answer keeps the draft's place in the request.
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../identity/index.ts";
-import type { CardRepo } from "./card-repo.ts";
-import { inReadingOrder, saveOwnedPages } from "./own-documents.ts";
+import type { CardRepo } from "../page/card-repo.ts";
+import { inReadingOrder, saveOwnedPages } from "../page/own-documents.ts";
 import type { TextScreen } from "../text-safety/screen.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;

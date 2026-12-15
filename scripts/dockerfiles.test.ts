@@ -1,7 +1,8 @@
 // Every app image's Dockerfile, checked without building: each base is pinned by digest (the official Bun image at
 // .bun-version, but for the Python Synapse image), the last stage runs as a numeric non-root user, no ENV names a
-// secret, the build context starts from nothing, and an image with a frozen install copies every workspace's manifest.
-// Each app's own scripts/image.test.ts checks what else its context holds.
+// secret, the build context starts from nothing, an image with a frozen install copies every workspace's manifest, and
+// an image that builds brand's dist/ copies every file that build reads. Each app's own scripts/image.test.ts checks
+// what else its context holds. Every image, deploy/services' too, keeps the hygiene rules in imageProblems.
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -12,6 +13,67 @@ const bunVersion = readFileSync(join(ROOT, ".bun-version"), "utf8").trim();
 const apps = readdirSync(join(ROOT, "apps"))
   .filter((app) => existsSync(join(ROOT, "apps", app, "Dockerfile")))
   .sort();
+
+const serviceImages = readdirSync(join(ROOT, "deploy", "services"))
+  .filter((service) => existsSync(join(ROOT, "deploy", "services", service, "Dockerfile")))
+  .sort();
+
+/** Images that run once and exit, so a health probe has nothing to watch. */
+const healthcheckExemptions: Record<string, string> = {
+  "plugin-hello": 'a one-shot publisher: staging runs it with restart: "no" to store the plugin package, then it exits',
+};
+
+/** Images whose hygiene fixes land on the `chat` branch: staging's current chat stays as it is until that branch merges. */
+const onChatBranch: Record<string, string> = {
+  "chat-door": "RUN cd and Bun's .env autoload are fixed on the chat branch",
+};
+
+/** Dockerfile lines as Docker reads them: continuations joined, comments and blank lines dropped. */
+function instructionsOf(dockerfile: string): string[] {
+  return dockerfile
+    .replace(/\\\n/g, " ")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && !line.startsWith("#"));
+}
+
+/** Image names whose staging service has its own health check (deploy/environments/staging/compose.coolify.yaml). */
+const composeHealthchecked = (() => {
+  const compose = Bun.YAML.parse(
+    readFileSync(join(ROOT, "deploy", "environments", "staging", "compose.coolify.yaml"), "utf8"),
+  ) as { services: Record<string, { image?: string; healthcheck?: unknown }> };
+  return new Set(
+    Object.values(compose.services).flatMap(({ image, healthcheck }) => {
+      const name = image?.match(/^ghcr\.io\/unset-sh\/staging\/([a-z0-9-]+)@/)?.[1];
+      return name !== undefined && healthcheck !== undefined ? [name] : [];
+    }),
+  );
+})();
+
+/** What breaks the image hygiene rules in one Dockerfile; an empty list means none. */
+function imageProblems(
+  name: string,
+  dockerfile: string,
+  healthchecked: ReadonlySet<string> = composeHealthchecked,
+): string[] {
+  const instructions = instructionsOf(dockerfile);
+  const runs = instructions.filter((line) => /^RUN\s/i.test(line));
+  const problems: string[] = [];
+  if (runs.some((line) => /(^RUN|&&|\|\||;)\s*cd\s/i.test(line)))
+    problems.push("changes directory in RUN; use WORKDIR");
+  if (runs.some((line) => /\bapk\s+add\b/.test(line) && !/--no-cache\b/.test(line))) {
+    problems.push("runs apk add without --no-cache");
+  }
+  const health = instructions.some((line) => /^HEALTHCHECK\s+(?!NONE\b)/i.test(line)) || healthchecked.has(name);
+  if (!health && !(name in healthcheckExemptions))
+    problems.push("has no HEALTHCHECK in its Dockerfile or staging service");
+  const entrypoint = instructions.findLast((line) => /^ENTRYPOINT\s/i.test(line));
+  const argv = entrypoint === undefined ? [] : (JSON.parse(entrypoint.replace(/^ENTRYPOINT\s+/i, "")) as string[]);
+  if (/(^|\/)bun$/.test(argv[0] ?? "") && !argv.includes("--no-env-file")) {
+    problems.push("starts Bun without --no-env-file");
+  }
+  return problems;
+}
 
 const manifests = ["apps", "packages"].flatMap((folder) =>
   readdirSync(join(ROOT, folder))
@@ -39,11 +101,7 @@ test("finds the app images", () => {
 
 describe.each(apps)("apps/%s/Dockerfile", (app) => {
   const dir = join(ROOT, "apps", app);
-  const instructions = readFileSync(join(dir, "Dockerfile"), "utf8")
-    .replace(/\\\n/g, " ")
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line !== "" && !line.startsWith("#"));
+  const instructions = instructionsOf(readFileSync(join(dir, "Dockerfile"), "utf8"));
   const froms = instructions.filter((line) => /^FROM\s/i.test(line));
 
   test("pins every base by digest, to the official Bun image of .bun-version unless the app is Python", () => {
@@ -85,7 +143,10 @@ const installing = apps.filter((app) =>
 );
 
 test("finds the images with a frozen install", () => {
-  expect(installing).toEqual(["api", "chat-door", "image-worker", "plugin-runner", "web"]);
+  expect(installing).toEqual(["api", "chat-door", "image-worker", "indexer", "personas", "plugin-runner", "web"]);
+  expect(manifests).toContain("apps/api/package.json");
+  expect(manifests).toContain("packages/server-kit/package.json");
+  expect(manifests.length).toBeGreaterThan(installing.length);
 });
 
 describe.each(installing)("apps/%s/Dockerfile's frozen install", (app) => {
@@ -99,5 +160,106 @@ describe.each(installing)("apps/%s/Dockerfile's frozen install", (app) => {
   test.each(manifests)("copies %s into the build context, so the lockfile matches", (manifest) => {
     expect(dockerfile).toContain(`COPY ${manifest} ${dirname(manifest)}/`);
     expect(inContext(ignore, manifest)).toBe(true);
+  });
+});
+
+/** Every file or folder brand's build reads (packages/brand/scripts/build.mjs): its sources, and each hashed input. */
+const brandInputs = (() => {
+  const brand = join(ROOT, "packages", "brand");
+  const json = <T>(path: string) => JSON.parse(readFileSync(join(brand, path), "utf8")) as T;
+  const assets = json<{ files: { path: string }[] }>("provenance/assets.json").files;
+  const sources = json<{ sources: { path?: string }[] }>("src/contract.json").sources;
+  const paths = [
+    "src",
+    "scripts/build.mjs",
+    "scripts/lib",
+    "provenance/assets.json",
+    ...assets.map(({ path }) => path.split("/")[0] as string),
+    ...sources.flatMap(({ path }) => (path === undefined || /^(fonts|logo|icons)\//.test(path) ? [] : [path])),
+  ];
+  return [...new Set(paths)].map((path) => `packages/brand/${path}`);
+})();
+
+const brandBuilders = apps
+  .filter((app) =>
+    readFileSync(join(ROOT, "apps", app, "Dockerfile"), "utf8").includes(
+      "RUN bun /app/packages/brand/scripts/build.mjs",
+    ),
+  )
+  .sort();
+
+test("finds the images that build brand", () => {
+  expect(brandBuilders).toEqual(["api", "chat-door", "web"]);
+  expect(brandInputs.length).toBeGreaterThan(6);
+});
+
+describe.each(brandBuilders)("apps/%s/Dockerfile's brand build", (app) => {
+  const dockerfile = readFileSync(join(ROOT, "apps", app, "Dockerfile"), "utf8");
+  const sources = dockerfile
+    .replace(/\\\n/g, " ")
+    .split("\n")
+    .filter((line) => /^COPY\s/i.test(line) && !/--from=/i.test(line))
+    .flatMap((line) => line.trim().split(/\s+/).slice(1, -1));
+
+  const allowed = readFileSync(join(ROOT, "apps", app, "Dockerfile.dockerignore"), "utf8")
+    .split("\n")
+    .filter((line) => line.startsWith("!"))
+    .map((line) => line.slice(1).replace(/\/$/, ""));
+
+  test.each(brandInputs)("copies %s and lets it into the build context", (input) => {
+    expect(sources.some((source) => source === input || input.startsWith(`${source}/`))).toBe(true);
+    expect(allowed.some((entry) => entry === input || input.startsWith(`${entry}/`))).toBe(true);
+  });
+});
+
+test("finds the service images", () => {
+  expect(serviceImages).toContain("plc");
+});
+
+test.each([
+  ...apps.filter((app) => !(app in onChatBranch)).map((app) => [app, `apps/${app}/Dockerfile`]),
+  ...serviceImages.map((service) => [service, `deploy/services/${service}/Dockerfile`]),
+])("%s's image keeps the hygiene rules (%s)", (name, path) => {
+  expect(imageProblems(name, readFileSync(join(ROOT, path), "utf8"))).toEqual([]);
+});
+
+test("exempts only images that exist", () => {
+  for (const name of [...Object.keys(healthcheckExemptions), ...Object.keys(onChatBranch)]) {
+    expect([...apps, ...serviceImages]).toContain(name);
+  }
+});
+
+describe("imageProblems", () => {
+  const clean = [
+    "FROM oven/bun:1.4.5-distroless@sha256:" + "0".repeat(64),
+    'HEALTHCHECK CMD ["bun", "-e", "1"]',
+    'ENTRYPOINT ["bun", "--no-env-file"]',
+  ];
+  const fixture = (...lines: string[]) => [...clean, ...lines].join("\n");
+  const none = new Set<string>();
+
+  test("passes a clean Dockerfile", () => {
+    expect(imageProblems("fixture", fixture(), none)).toEqual([]);
+  });
+
+  test.each([
+    ["RUN cd x && make", "changes directory in RUN; use WORKDIR"],
+    ["RUN make && cd x", "changes directory in RUN; use WORKDIR"],
+    ["RUN apk add dumb-init", "runs apk add without --no-cache"],
+    ["RUN apk add --update \\\n  dumb-init", "runs apk add without --no-cache"],
+    ['ENTRYPOINT ["bun"]', "starts Bun without --no-env-file"],
+    ['ENTRYPOINT ["/usr/local/bin/bun", "run"]', "starts Bun without --no-env-file"],
+  ])("fails %j", (line, problem) => {
+    expect(imageProblems("fixture", fixture(line), none)).toEqual([problem]);
+  });
+
+  test("fails an image with no health check, unless its staging service has one or it is exempt", () => {
+    const unprobed = clean.filter((line) => !line.startsWith("HEALTHCHECK")).join("\n");
+    expect(imageProblems("fixture", unprobed, none)).toEqual([
+      "has no HEALTHCHECK in its Dockerfile or staging service",
+    ]);
+    expect(imageProblems("fixture", `${unprobed}\nHEALTHCHECK NONE`, none)).toHaveLength(1);
+    expect(imageProblems("fixture", unprobed, new Set(["fixture"]))).toEqual([]);
+    expect(imageProblems("plugin-hello", unprobed, none)).toEqual([]);
   });
 });

@@ -87,7 +87,7 @@ function capture() {
     service: "backend",
     commit: "a".repeat(40),
     env: "test",
-    write: (line) => records.push(JSON.parse(line)),
+    write: (line) => records.push(JSON.parse(line) as Record<string, unknown>),
   });
   return { log, records };
 }

@@ -1,10 +1,13 @@
+import type { PictureChoice, SensitivePictures } from "#lib/image-library/sensitive.ts";
 import type { SearchCategory, SearchFilters, SearchCapabilities } from "#lib/search.ts";
 // What web needs from the member's account: signing in and out, who a session belongs to, and the profile. Routes see
 // this contract only; backend/accounts.ts is its one adapter, over backend's internal API. Every refusal is a catalog code a
 // page may show, so no backend word reaches a route.
+import type { CommunityTab, RoleTab } from "../../community-tabs.ts";
 import type { ReportReason } from "../../profile/report.ts";
 import type { ErrorCode } from "../../errors/index.ts";
 import type { Surface } from "@unset-sh/card-grid";
+import type { Setting } from "@unset-sh/plugin-contract";
 import type { OwnedCard, PublicCard } from "../../card-board/cards.ts";
 import type { LibraryImageAddress } from "../../image-library/library-image.ts";
 import type { ItemContent } from "../../card-board/content.ts";
@@ -140,7 +143,14 @@ export type Preferences = {
   readonly followerCount: "public" | "followers" | "friends" | "chosen" | "only-me";
   readonly publicFollows: boolean;
   readonly publicFriends: boolean;
-  /** When another site's player in an embed card loads: at once, on a click, or never. */
+  /** What happens to a picture carrying each self-label: shown, blurred behind a button, or left out. */
+  readonly sensitivePictures: SensitivePictures;
+};
+
+export type { PictureChoice, SensitivePictures };
+/** A preferences edit: for pictures, only the labels it names change. */
+export type PreferencesEdit = Partial<Omit<Preferences, "sensitivePictures">> & {
+  readonly sensitivePictures?: Partial<SensitivePictures>;
 };
 
 export type Passkey = {
@@ -291,7 +301,7 @@ export type ConnectedAgent = {
   readonly clientId: string;
   readonly name?: string;
   readonly scopes: readonly string[];
-  readonly connectedAt: string;
+  readonly connectedAt?: string;
   /** When it last got a token; absent before its first. */
   readonly lastUsedAt?: string;
 };
@@ -350,24 +360,6 @@ export type EmailStatus = "confirmed" | "unconfirmed" | "unknown";
 export type LegalVersions = { readonly terms: string; readonly privacy: string };
 
 /** A plugin Core offers, and what the member installed and granted (absent: not installed). */
-/** One of a plugin's options (its manifest's `settings`), drawn by Core. */
-export type PluginSetting =
-  | { readonly key: string; readonly label: string; readonly description?: string; readonly kind: "toggle" }
-  | {
-      readonly key: string;
-      readonly label: string;
-      readonly description?: string;
-      readonly kind: "text";
-      readonly maxLength: number;
-    }
-  | {
-      readonly key: string;
-      readonly label: string;
-      readonly description?: string;
-      readonly kind: "choice";
-      readonly choices: readonly string[];
-    };
-
 export type Plugin = {
   readonly name: string;
   readonly version: string;
@@ -375,12 +367,27 @@ export type Plugin = {
   readonly description: string;
   /** Its author's DID. */
   readonly author: string;
+  /** The author's handle when it verifies both ways. */
+  readonly authorHandle?: string;
   /** Each operation it asks for, with what it lets the plugin do in the member's words (packages/plugin-contract). */
   readonly operations: readonly { readonly id: string; readonly consent: string }[];
   /** The SHA-256 that names its UI page (routes/(app)/plugins/[name]/frame/[ui]). */
   readonly ui: string;
-  readonly installation?: { readonly enabled: boolean; readonly operations: readonly string[] };
+  /** `authorChanged`: the member consented to another author, so it stays off until they add it again. */
+  readonly installation?: {
+    readonly enabled: boolean;
+    readonly operations: readonly string[];
+    readonly authorChanged: boolean;
+  };
 };
+
+/** Whether the member can open the plugin: installed, enabled, and by the author they consented to. */
+export const isOpenable = (plugin: Plugin): boolean =>
+  plugin.installation?.enabled === true && !plugin.installation.authorChanged;
+
+/** Who wrote the plugin, as shown beside its name: the verified handle, or the DID. */
+export const authorLabel = (plugin: Plugin): string =>
+  plugin.authorHandle === undefined ? plugin.author : `@${plugin.authorHandle}`;
 
 /**
  * What an installed plugin asks for that the member has not allowed: a permission they left unticked, or one a newer
@@ -587,7 +594,7 @@ export type Accounts = {
   /** Sets the preferences given and keeps the rest; answers them all as stored. */
   setPreferences(
     token: string,
-    edit: Partial<Preferences>,
+    edit: PreferencesEdit,
     deadline: AbortSignal,
   ): Promise<{ ok: true; preferences: Preferences } | Refusal>;
   /** The look the member chose for their pages; no choice reads as `default`. */
@@ -734,28 +741,28 @@ export type Accounts = {
   communityTabCards(
     token: string,
     actor: string,
-    tab: "public" | "members",
+    tab: CommunityTab,
     deadline: AbortSignal,
   ): Promise<{ ok: true; cards: readonly OwnedCard[] } | Refusal>;
   /** A community tab's pictures, newest first, and the community's DID, for a member who may edit the tab as the group. */
   communityTabPictures(
     token: string,
     actor: string,
-    tab: "public" | "members",
+    tab: CommunityTab,
     deadline: AbortSignal,
   ): Promise<{ ok: true; did: string; pictures: readonly TabPicture[] } | Refusal>;
   /** Saves a community tab as `saveDocuments` saves the member's own page, written as the group. */
   saveCommunityTab(
     token: string,
     actor: string,
-    tab: "public" | "members",
+    tab: CommunityTab,
     documents: readonly DocumentDraft[],
     deadline: AbortSignal,
   ): Promise<{ ok: true; save: DocumentSave } | Refusal>;
-  /** The cards on a community's Public tab, for anyone; or on its Members tab, read as the member `token` names. */
+  /** The cards on a community's Public tab, for anyone; or on a role tab, read as the member `token` names. */
   communityTab(
     actor: string,
-    tab: { readonly tab: "public" } | { readonly tab: "members"; readonly token: string },
+    tab: { readonly tab: "public" } | { readonly tab: RoleTab; readonly token: string },
     deadline: AbortSignal,
   ): Promise<{ ok: true; cards: readonly PublicCard[] } | Refusal>;
   /** Reports an account (DID) or one record (at:// URI) to unset's moderators, as the member. */
@@ -885,11 +892,12 @@ export type Accounts = {
   chatSetup(token: string, deadline: AbortSignal): Promise<ChatSetup | null>;
   /** The plugins Core offers and the member's installations of them. */
   plugins(token: string, deadline: AbortSignal): Promise<{ ok: true; plugins: Plugin[] } | Refusal>;
-  /** Installs a plugin, or changes its grants, to exactly `operations`. */
+  /** Installs a plugin, or changes its grants, to exactly `operations`, consenting to `author`, the DID the member saw. */
   installPlugin(
     token: string,
     name: string,
     operations: readonly string[],
+    author: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true } | Refusal>;
   removePlugin(token: string, name: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
@@ -910,9 +918,7 @@ export type Accounts = {
     token: string,
     name: string,
     deadline: AbortSignal,
-  ): Promise<
-    { ok: true; settings: readonly PluginSetting[]; values: Readonly<Record<string, boolean | string>> } | Refusal
-  >;
+  ): Promise<{ ok: true; settings: readonly Setting[]; values: Readonly<Record<string, boolean | string>> } | Refusal>;
   savePluginSettings(
     token: string,
     name: string,
@@ -923,6 +929,8 @@ export type Accounts = {
   devices(token: string, deadline: AbortSignal): Promise<{ ok: true; devices: Device[] } | Refusal>;
   /** Signs out another of the member's browsers; this one signs out with `signOut` instead. */
   endDevice(token: string, id: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** Signs out every other browser and, for now, disconnects every agent; needs a confirmation in the last five minutes. */
+  endOtherDevices(token: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** The member's chat passkeys; none when chat is not configured or they have no chat account. */
   chatPasskeys(token: string, deadline: AbortSignal): Promise<{ ok: true; passkeys: ChatPasskey[] } | Refusal>;
   /** Deletes one and its copy of the recovery key; needs a passkey step-up in the last five minutes. */
@@ -938,6 +946,15 @@ export type Accounts = {
    */
   /** With `records`, every record unset wrote on the member's PDS goes first; if that fails, nothing is deleted. */
   deleteAccount(token: string, deadline: AbortSignal, records: boolean): Promise<{ ok: true } | Refusal>;
+  /** The pending deletion request, how long a new one waits and stays usable, and what deletion removes and keeps. */
+  deletionState(token: string, deadline: AbortSignal): Promise<{ ok: true; state: DeletionState } | Refusal>;
+  /**
+   * Asks to delete the account without a confirmation, for a member who cannot use theirs. Refused with
+   * `account.request_sign_in_again` past ten minutes from sign-in, and `account.not_needed` when they can delete now.
+   */
+  requestDeletion(token: string, deadline: AbortSignal): Promise<{ ok: true; request: DeletionRequest } | Refusal>;
+  /** Cancels the pending deletion request; `account.no_request` when none is pending. */
+  cancelDeletion(token: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /**
    * Everything unset.sh keeps about the member, as one JSON object to download as it is. Refused with
    * `export.sign_in_again` when the sign-in is more than a day old.
@@ -1015,6 +1032,8 @@ export type JoinPolicy = "open" | "approval" | "invite";
 
 export type CommunityStanding = {
   readonly status: "member" | "pending" | "none";
+  /** The card tabs the member's roles read, widest first. */
+  readonly tabs: readonly CommunityTab[];
   readonly joinPolicy?: JoinPolicy;
   readonly memberCount?: number;
   readonly admits: boolean;
@@ -1055,4 +1074,19 @@ export type CommunityMember = {
   readonly did: string;
   readonly handle?: string;
   readonly roles: readonly string[];
+};
+
+/** A request to delete the account without a confirmation: made, usable from, and lapsing at (ISO times). */
+export type DeletionRequest = {
+  readonly requestedAt: string;
+  readonly deletableFrom: string;
+  readonly expiresAt: string;
+};
+
+export type DeletionState = {
+  readonly request: DeletionRequest | null;
+  readonly waitS: number;
+  readonly windowS: number;
+  readonly deleted: readonly string[];
+  readonly kept: readonly string[];
 };

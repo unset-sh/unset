@@ -8,7 +8,7 @@ import { createPictureCache, MAX_CACHED } from "./adapters/picture-cache/index.t
 import { createPictureSource } from "./adapters/picture-source/index.ts";
 import { pictureProxyConfig } from "./config.ts";
 import { createPictureProxy } from "./domains/picture-proxy/proxy.ts";
-import { pictureProxyHandler } from "./server/picture-proxy.ts";
+import { pictureProxyHandler } from "./server/http/picture-proxy.ts";
 import { createLogger } from "./shared/log/index.ts";
 
 const config = bootOrExit(pictureProxyConfig);

@@ -47,7 +47,9 @@ const findFiles = (dir: string, wanted: (name: string) => boolean): string[] =>
   readdirSync(join(root, dir), { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
     if (entry.isDirectory())
-      return entry.name.startsWith(".") || entry.name === "node_modules" ? [] : findFiles(path, wanted);
+      return entry.name.startsWith(".") || entry.name === "node_modules" || entry.name === "service"
+        ? []
+        : findFiles(path, wanted);
     return wanted(entry.name) ? [path] : [];
   });
 

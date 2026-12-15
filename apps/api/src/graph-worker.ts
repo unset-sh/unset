@@ -2,35 +2,21 @@
 // authorizer in line with each main page whose visibility the index saw change.
 import { bootOrExit, exitOnConfigError, heartbeat, onProcessEvents, probeAnswer } from "@unset-sh/server-kit";
 import { backendConfig } from "./config.ts";
-import { createAtprotoRuntime } from "./server/atproto-runtime.ts";
-import { NOTIFIED_SWEEP_MS, runGraphWorker, UNNOTIFIED_SWEEP_MS } from "./server/graph-worker.ts";
-import { createLogger, warnOf, warnOnFailure } from "./shared/log/index.ts";
+import { createAtprotoRuntime } from "./wiring/atproto-runtime.ts";
+import { NOTIFIED_SWEEP_MS, runGraphWorker, UNNOTIFIED_SWEEP_MS } from "./server/jobs/graph-worker.ts";
+import { createLogger, warnOnFailure } from "./shared/log/index.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { createPool } from "./adapters/postgres/pool.ts";
-import { createGraphDue } from "./adapters/postgres/graph-due.ts";
-import { createSpaceNotify, watchedSpace } from "./domains/graph/space-notify.ts";
 import { oauthSessionExists } from "./adapters/postgres/oauth-stores.ts";
-import { LockNamespace, withAdvisoryLock } from "./adapters/postgres/lock.ts";
-import { createMembers } from "./adapters/postgres/members.ts";
 import { createAuthDatabase } from "./adapters/auth/database.ts";
 import { createMemberUser } from "./adapters/auth/member-user.ts";
 import { createNotificationStore } from "./adapters/postgres/notification-store.ts";
-import {
-  createForeignSpaceWrites,
-  createMemberLists,
-  createPrivateRecords,
-  newRecordKey,
-} from "./adapters/atproto/pds/space-repo.ts";
-import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
-import { libraryFetch } from "./adapters/egress/index.ts";
-import { createGraph } from "./domains/graph/graph.ts";
-import { notify } from "./domains/notifications/notifications.ts";
-import { memberNotificationSettings } from "./server/notification-settings.ts";
 import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
-import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
-import { createPageChanges } from "./adapters/postgres/page-changes.ts";
-import { createProfileVisibility } from "./domains/profile/operations.ts";
-import { reportPageSync, runPageSync } from "./server/page-sync.ts";
+import { createHandleVerifier } from "./domains/identity/index.ts";
+import { reportPageSync, runPageSync, syncPage } from "./server/jobs/page-sync.ts";
+import { wireGraph } from "./wiring/graph.ts";
+import { wireImages } from "./wiring/images.ts";
+import { wirePageCards } from "./wiring/page-cards.ts";
 
 const config = bootOrExit(backendConfig);
 const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
@@ -60,34 +46,12 @@ const authDatabase = createAuthDatabase({
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
   log,
 });
-const { pdsCall, guard, plcUrl } = await createAtprotoRuntime(config, pool, lockPool, log).catch(exitOnConfigError);
-const memberUser = createMemberUser(authDatabase);
-const spaceNotify =
-  config.SPACE_NOTIFY_KEY === undefined
-    ? undefined
-    : createSpaceNotify(
-        new Uint8Array(Buffer.from(config.SPACE_NOTIFY_KEY.reveal())),
-        new URL(config.WEB_ORIGIN).origin,
-      );
-const graphDue = createGraphDue(pool);
-const notificationStore = createNotificationStore(pool);
-const spaceReader = createSpaceReader({
-  pdsCall,
-  fetch: libraryFetch(guard, plcUrl),
-  plcUrl,
-  ...(spaceNotify === undefined
-    ? {}
-    : {
-        notify: spaceNotify.registration,
-        unconfirmed: (did, space) => {
-          if (watchedSpace(space)?.kind === "inbox")
-            void graphDue.later(did, 0, UNNOTIFIED_SWEEP_MS).catch(warnOf(log, "graph.requeue_failed"));
-        },
-      }),
-});
-// The cache Valkey the API uses, so a save there reaches this worker's delivery at once.
-const notificationSettings = memberNotificationSettings(
-  pdsCall,
+const { pdsCall, guard, plcUrl, network, resolveDid } = await createAtprotoRuntime(config, pool, lockPool, log).catch(
+  exitOnConfigError,
+);
+// The cache Valkey the API uses, so a save there reaches this worker's delivery at once, and a picture check's
+// verdict is shared with the API.
+const valkey =
   config.VALKEY_URL === undefined
     ? undefined
     : {
@@ -95,36 +59,26 @@ const notificationSettings = memberNotificationSettings(
         timeoutMs: config.VALKEY_TIMEOUT_MS,
         ...(config.VALKEY_PASSWORD ? { password: config.VALKEY_PASSWORD.reveal() } : {}),
         ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
-      },
-  { pool: graphLockPool, log },
-  spaceReader,
-);
-const graph = createGraph({
-  own: createPrivateRecords(pdsCall),
-  foreign: createForeignSpaceWrites(pdsCall),
-  members: createMemberLists(pdsCall),
-  reader: spaceReader,
-  isMember: (did) => createMembers(pool).has(did),
-  serialize: (did, fn) =>
-    withAdvisoryLock({ pool: graphLockPool, log }, LockNamespace.graph, did, fn, { keepAlive: true }),
-  tell: warnOnFailure(log, "graph.tell_failed", async (to, reason, about) => {
-    const userId = await memberUser(to);
-    if (userId === null) return;
-    await notify(
-      // One entry per reason and account a day, however often they follow, unfollow and follow again.
-      {
-        insert: async (notification) => {
-          const choice = await notificationSettings.choose(to, notification);
-          if (!choice.show) return;
-          await notificationStore.insertUnder(userId, { ...notification, counted: choice.badge }, 1, 24);
-        },
-      },
-      { reason, topic: about },
-    );
+      };
+const { graph, graphDue, spaceNotify } = wireGraph({
+  config,
+  log,
+  pool,
+  graphLockPool,
+  pdsCall,
+  guard,
+  plcUrl,
+  valkey,
+  notificationStore: createNotificationStore(pool),
+  memberUser: createMemberUser(authDatabase),
+  handles: createHandleVerifier({
+    network,
+    resolveDid,
+    verifyTtlS: config.HANDLE_VERIFY_TTL_S,
+    invalidTtlS: config.HANDLE_INVALID_TTL_S,
+    cacheMax: config.HANDLE_CACHE_MAX,
+    onUnexpected: (error) => log.logError(error),
   }),
-  pending: warnOnFailure(log, "graph.pending_failed", graphDue.changed),
-  newKey: newRecordKey,
-  now: () => new Date().toISOString(),
 });
 const { facts } = createOpenFgaAuthz({
   url: config.OPENFGA_URL,
@@ -134,19 +88,30 @@ const { facts } = createOpenFgaAuthz({
   timeoutMs: config.OPENFGA_TIMEOUT_MS,
   log,
 });
-const pages = createProfileVisibility({
-  store: createPageStore(pdsCall),
-  facts,
-  now: () => new Date().toISOString(),
+// Moving a page's cards with the API's own pieces: the same guarded stores, page lock and checked picture reads, so a
+// picture Ozone refused stays where it is and the change is tried again.
+const { pages, pageLease, pageChanges, moveCards } = wirePageCards(
+  { log, pool, lockPool, pdsCall, facts },
+  wireImages({ config, log, guard, plcUrl, pdsCall, valkey }),
+);
+const syncPageChange = syncPage({
+  sync: (did) => pages.sync(did),
+  rehome: moveCards,
+  locked: (did, work) =>
+    pageLease.run(did, async () => {
+      const value = await work();
+      if (!pageLease.held()) throw new Error("page lock lost");
+      return value;
+    }),
+  failed: () => log.warn("page.rehome_failed"),
 });
-const pageChanges = createPageChanges(pool);
 // Above the graph loop's longest backoff (300 s) and page sync's (160 s), so only a loop that stopped turning reads as down.
 const graphPulse = heartbeat(6 * 60_000);
 const pagePulse = heartbeat(3 * 60_000);
 const probe = Bun.serve({
   hostname: "127.0.0.1",
   port: config.PROBE_PORT,
-  fetch: probeAnswer(async () => graphPulse.fresh() && pagePulse.fresh()),
+  fetch: probeAnswer(() => Promise.resolve(graphPulse.fresh() && pagePulse.fresh())),
 });
 const shutdown = new AbortController();
 const running = (async () => {
@@ -174,7 +139,7 @@ const running = (async () => {
           done: pageChanges.done,
           later: pageChanges.later,
           sweep: pageChanges.sweep,
-          sync: (did) => pages.sync(did),
+          sync: syncPageChange,
           report: reportPageSync(log),
           beat: pagePulse.beat,
         },

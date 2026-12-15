@@ -4,8 +4,8 @@
 import { type Audience, AUDIENCE_SPACES } from "../../domains/profile/audience.ts";
 import { spaceOf } from "../../domains/graph/graph.ts";
 import type { Did } from "../../domains/identity/index.ts";
-import { PAGE_COLLECTION, MAIN_PAGE } from "../../domains/profile/visibility.ts";
-import { type PublicCard, publicPage, type PublicRecordRead } from "../../domains/profile/public-page.ts";
+import { PAGE_COLLECTION, MAIN_PAGE } from "../../domains/page/visibility.ts";
+import { type PublicCard, publicPage, type PublicRecordRead } from "../../domains/page/public-page.ts";
 import type { createSpaceReader } from "./space-reader.ts";
 
 export function createAudiencePages(reader: Pick<ReturnType<typeof createSpaceReader>, "read">) {

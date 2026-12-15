@@ -11,7 +11,7 @@
   import type { PageProps } from "./$types";
 
   let { form }: PageProps = $props();
-  let confirmDialog = $state<ConfirmDialog>();
+  let confirmDialog = $state<ReturnType<typeof ConfirmDialog>>();
 
   /** Set by the passkey step when it did not finish; the server's own refusal otherwise. */
   let prompt = $state<string | null>(null);

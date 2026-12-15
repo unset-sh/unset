@@ -1,9 +1,9 @@
 // The session routes: sign in with AT Protocol, sign out, who the caller is, and the member's signed-in browsers.
 // Each wraps a Better Auth server call (src/adapters/auth); Better Auth's own routes are not mounted.
 import { Elysia, t } from "elysia";
-import { authz } from "../../server/authz.ts";
+import { authz } from "../../server/http/route-guards.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
-import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
+import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../server/http/problem.ts";
 import {
   answers,
   CallbackBody,
@@ -18,6 +18,7 @@ import {
   SignInServer,
   NoServiceIdentity,
   NoSession,
+  OthersRefused,
   SessionId,
   SessionInfo,
   SessionList,
@@ -33,6 +34,7 @@ import {
 } from "./model.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { Did } from "../../domains/identity/index.ts";
+import type { PasskeysPort } from "../passkey/contracts.ts";
 import type {
   OAuthClientMetadata,
   ServiceDidDocument as DidDocument,
@@ -42,6 +44,7 @@ import type {
 
 export type SessionDeps = {
   readonly sessions: SessionsPort;
+  readonly passkeys: Pick<PasskeysPort, "gate">;
   readonly authorizer: Authorizer;
   readonly oauthClientMetadata: () => OAuthClientMetadata;
   /** unset's did:web document, or undefined where it has no service identity. */
@@ -58,6 +61,7 @@ const body = (s: SessionSummary) => ({
 
 export function sessionRoutes({
   sessions,
+  passkeys,
   authorizer,
   oauthClientMetadata,
   serviceDidDocument,
@@ -352,6 +356,37 @@ export function sessionRoutes({
         if (result.ok) return { data: result.sessions.map(body) };
         if (result.reason === "sign_in_again") return status(403, problem(403, result.reason));
         return status(401, problem(401, result.reason));
+      },
+    )
+    .delete(
+      "/me/sessions",
+      {
+        authz: { resource: "account", action: "manage_security" },
+        response: {
+          204: t.Undefined(),
+          401: OthersRefused[401],
+          403: OthersRefused[403],
+          503: OthersRefused[503],
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "Sign out every other browser, and every agent for now",
+          description:
+            "Wraps Better Auth's `auth.api.revokeOtherSessions`: every live session of the member but this one ends, " +
+            "so the AT Protocol grant stays. Their chat devices end with them. For now it also disconnects every " +
+            "agent the member allowed: their consents and tokens are deleted (decision 4; P25 may split the two). " +
+            "A member with a way to confirm must have used one in the last five minutes, else `passkey_required`; " +
+            "a member with none must have signed in within ten minutes, else `sign_in_again`.",
+          tags: ["auth"],
+        },
+      },
+      async ({ request, status }) => {
+        const gate = await passkeys.gate(request.headers);
+        if (gate === "no_session") return status(401, problem(401, gate));
+        if (gate !== null) return status(403, problem(403, gate));
+        const outcome = await sessions.endOthers(request.headers);
+        if (outcome === "no_session") return status(401, problem(401, outcome));
+        return status(204, undefined);
       },
     )
     .delete(

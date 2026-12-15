@@ -4,7 +4,7 @@ import sharp from "sharp";
 import type { Hashed } from "./hash-job.ts";
 import { convert } from "./convert.ts";
 import { hashWebp, isWebp } from "./hash.ts";
-import { runChild } from "./worker.ts";
+import { HASH_MS, JOB_MS, runChild } from "./worker.ts";
 
 const HASH = /^[0-9a-f]{64}$/;
 const HASH_JOB = new URL("./hash-job.ts", import.meta.url).pathname;
@@ -13,6 +13,12 @@ const picture = () =>
     { input: Buffer.from([0, 0, 0]), raw: { width: 1, height: 1, channels: 3 }, tile: true, blend: "difference" },
   ]);
 const hashOf = (webp: Uint8Array) => runChild<Hashed>(HASH_JOB, { webp });
+
+test("the hash child is killed at its own deadline, so a short one gives no answer", async () => {
+  const webp = new Uint8Array(await picture().webp().toBuffer());
+  expect(await runChild<Hashed>(HASH_JOB, { webp }, { timeout: 1 })).toBeUndefined();
+  expect(HASH_MS).toBeLessThan(JOB_MS);
+});
 
 describe("hashWebp", () => {
   afterAll(async () => {

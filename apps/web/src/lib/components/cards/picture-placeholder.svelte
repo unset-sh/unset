@@ -2,11 +2,23 @@
   A picture as brand's picture tile (data-picture). With `src` (library-image.ts drawingOf) its drawing goes after the
   icon as an <img> named by the description; without one, or once the drawing fails, the tile itself is the image, named by
   its description. With `crop`, only that window is drawn (cropped-image.svelte). Other attributes pass on.
+  A card's `labels` meet the viewer's choices (page data `sensitivePictures`, sensitive.ts): a hidden picture is a tile
+  saying so, with no drawing; a blurred one is drawn unnamed under a veil, its name read only once shown. The veil's
+  Show turns a checkbox on, so it opens with or without JavaScript (brand's data-sensitive rules); Hide turns it off,
+  and so does another picture in the same tile.
 -->
 <script lang="ts">
+  import { page } from "$app/state";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import { buttonVariants } from "@unset-sh/ui/components/ui/button/index.js";
   import type { Crop } from "#lib/card-board/cards.ts";
-  import CroppedImage from "../image-library/cropped-image.svelte";
+  import {
+    SENSITIVE_DEFAULT,
+    type SelfLabel,
+    type SensitivePictures,
+    verdictOf,
+  } from "#lib/image-library/sensitive.ts";
+  import CroppedImage from "../../image-library/cropped-image.svelte";
 
   import type { HTMLAttributes } from "svelte/elements";
 
@@ -14,6 +26,7 @@
     alt,
     src,
     crop,
+    labels,
     label = "Picture",
     ...rest
   }: {
@@ -21,25 +34,63 @@
     src?: string | undefined;
     /** The window this use shows, or undefined for the whole picture. */
     crop?: Crop | undefined;
+    /** The self-labels of the card the picture is on. */
+    labels?: readonly SelfLabel[] | undefined;
     /** What the picture is to its item, for the name of one without a description. */
     label?: string;
   } & HTMLAttributes<HTMLDivElement> = $props();
 
+  const id = $props.id();
   const name = $derived(alt.trim() === "" ? `${label} without a description` : alt);
   /** The address whose drawing failed: the tile shows its placeholder until it is given another. */
   let failed = $state<string | undefined>(undefined);
   const drawn = $derived(src !== undefined && src !== failed);
+  const verdict = $derived(
+    labels === undefined || labels.length === 0
+      ? verdictOf(undefined, SENSITIVE_DEFAULT)
+      : verdictOf(
+          labels,
+          (page.data as { sensitivePictures?: SensitivePictures }).sensitivePictures ?? SENSITIVE_DEFAULT,
+        ),
+  );
+  const marked = $derived(verdict.show === "show" ? "" : verdict.names.join(", "));
 </script>
 
-<div
-  {...rest}
-  data-picture
-  class={["@container-size", rest.class]}
-  role={drawn ? undefined : "img"}
-  aria-label={drawn ? undefined : name}
->
-  <Icon name="tabler:photo" />
-  {#if drawn && src !== undefined}
-    <CroppedImage {src} {name} {crop} onbroken={() => (failed = src)} />
-  {/if}
-</div>
+{#if verdict.show === "hide"}
+  <div {...rest} data-picture class={["@container-size", rest.class]} role="img" aria-label="Hidden picture: {marked}">
+    <Icon name="tabler:eye-off" />
+    <span data-caption aria-hidden="true"><span>Hidden picture</span></span>
+  </div>
+{:else}
+  <div
+    {...rest}
+    data-picture
+    data-sensitive={verdict.show === "blur" || undefined}
+    class={["@container-size", rest.class]}
+    role={drawn || verdict.show === "blur" ? undefined : "img"}
+    aria-label={drawn || verdict.show === "blur" ? undefined : name}
+  >
+    {#if verdict.show === "blur"}
+      {#key src}
+        <input id="{id}-show" type="checkbox" data-reveal class="sr-only" aria-label="Show picture marked {marked}" />
+      {/key}
+    {/if}
+    <Icon name="tabler:photo" />
+    {#if drawn && src !== undefined}
+      <CroppedImage {src} name={verdict.show === "blur" ? "" : name} {crop} onbroken={() => (failed = src)} />
+    {/if}
+    {#if verdict.show === "blur"}
+      <span data-shown-name class="sr-only">{name}</span>
+    {/if}
+    {#if verdict.show === "blur"}
+      <label for="{id}-show" data-veil aria-hidden="true">
+        <Icon name="tabler:eye-off" />
+        <span data-veil-name>{marked}</span>
+        <span class={buttonVariants({ variant: "secondary", size: "sm" })} data-show>Show</span>
+      </label>
+      <label for="{id}-show" data-unveil aria-hidden="true" class={buttonVariants({ variant: "secondary", size: "xs" })}
+        >Hide</label
+      >
+    {/if}
+  </div>
+{/if}

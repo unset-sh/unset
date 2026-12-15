@@ -1,17 +1,17 @@
 // The Markdown and code dialogs a card opens, and which card each one is for.
 import type { CodeContent } from "#lib/card-board/content.ts";
-import type CodeDialog from "#lib/components/cards/code-dialog.svelte";
-import type MarkdownDialog from "#lib/components/page-editor/markdown-dialog.svelte";
-import { type BoardState, cellId } from "./editor-board.svelte.ts";
+import { type BoardState, cellId } from "./board-state.svelte.ts";
 import type { Draft } from "./drafts.ts";
 
 export class EditorDialogs {
   /** "Edit as Markdown" is open, and the id of the card it is for, which Apply rewrites. */
   editingMarkdown = $state(false);
-  markdownDialog = $state<ReturnType<typeof MarkdownDialog>>();
+  markdownDialog = $state<{ show: (words: string, from: "words" | "file") => void }>();
   /** A code card's form is open, and the id of the card it is for, which Done rewrites. */
   editingCode = $state(false);
-  codeDialog = $state<ReturnType<typeof CodeDialog>>();
+  codeDialog = $state<{
+    show: (content: CodeContent, refusal?: { key: string | undefined; reason: string }) => void;
+  }>();
 
   #markdownFor: string | null = null;
   #codeFor: string | null = null;

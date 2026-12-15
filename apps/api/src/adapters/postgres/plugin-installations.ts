@@ -6,33 +6,35 @@ import type { InstallationState, InstallationStore } from "../../domains/plugins
 import type { Did } from "../../domains/identity/index.ts";
 import type { Pool } from "./pool.ts";
 
-type Row = { plugin: string; enabled: boolean; operations: string[] };
+type Row = { plugin: string; enabled: boolean; operations: string[]; author: string | null };
 
 // An operation this build no longer offers is dropped on read, so it grants nothing.
 const stateOf = (row: Row): InstallationState => ({
   enabled: row.enabled,
   operations: row.operations.filter(isOperation),
+  ...(row.author === null ? {} : { author: row.author }),
 });
 
 export function createPluginInstallations(pool: Pool): InstallationStore {
   return {
     async list(did) {
       const rows = (await pool`
-        SELECT plugin, enabled, operations FROM app.plugin_installation WHERE did = ${did}`) as Row[];
+        SELECT plugin, enabled, operations, author FROM app.plugin_installation WHERE did = ${did}`) as Row[];
       return new Map(rows.map((row) => [row.plugin, stateOf(row)]));
     },
     async get(did, plugin) {
       const [row] = (await pool`
-        SELECT plugin, enabled, operations FROM app.plugin_installation
+        SELECT plugin, enabled, operations, author FROM app.plugin_installation
          WHERE did = ${did} AND plugin = ${plugin}`) as Row[];
       return row === undefined ? null : stateOf(row);
     },
     async save(did, plugin, state) {
       await pool`
-        INSERT INTO app.plugin_installation (did, plugin, enabled, operations, updated_at)
-        VALUES (${did}, ${plugin}, ${state.enabled}, ${JSON.stringify(state.operations)}::text::jsonb, now())
+        INSERT INTO app.plugin_installation (did, plugin, enabled, operations, author, updated_at)
+        VALUES (${did}, ${plugin}, ${state.enabled}, ${JSON.stringify(state.operations)}::text::jsonb,
+          ${state.author ?? null}, now())
         ON CONFLICT (did, plugin) DO UPDATE SET enabled = excluded.enabled, operations = excluded.operations,
-          updated_at = excluded.updated_at`;
+          author = excluded.author, updated_at = excluded.updated_at`;
     },
     async granting(operation, after, limit) {
       const rows = (await pool`

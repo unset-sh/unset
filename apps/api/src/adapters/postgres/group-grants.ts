@@ -5,9 +5,9 @@
 import { and, desc, eq, gt, min, sql } from "drizzle-orm";
 import { compile, createDb, groupGrant } from "@unset-sh/db";
 import { SealError, type Sealer } from "@unset-sh/seal";
-import { AppError } from "../../shared/errors/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import type { SealedStore } from "./oauth-stores.ts";
+import { StoreError } from "../../shared/store-error.ts";
 import type { Pool } from "./pool.ts";
 import { sealedContext } from "./sealed-columns.ts";
 
@@ -41,7 +41,7 @@ export function createGroupGrantStores<V extends BoundToKey>(options: {
       if (!(error instanceof SealError)) throw error;
       if (error.code === "seal.unknown_kid") {
         log.warn("oauth.unseal_key_missing", { kind: "group_grant" });
-        throw new AppError("service.unavailable", { cause: error });
+        throw new StoreError("store.unavailable", { cause: error });
       }
       log.warn("oauth.unseal_failed", { kind: "group_grant" });
       return undefined;

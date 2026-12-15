@@ -1,6 +1,6 @@
 module plugins
 
-# Generated from lexicons/sh/unset/plugin by packages/plugin-contract/generate.ts. Do not edit.
+# Generated from packages/lexicons/lexicons/sh/unset/plugin by packages/plugin-contract/generate.ts. Do not edit.
 # One member's installation of one plugin, id `<member DID>/<plugin name>` (both percent-encoded as DIDs are). Each
 # operation and event lexicon gives one grant, named by its NSID after sh.unset.plugin.: a plugin may use it for the
 # member only while the installation is enabled and the member granted it.

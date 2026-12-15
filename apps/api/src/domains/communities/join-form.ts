@@ -1,5 +1,5 @@
 // What a community asks of people who want in, when it lets members in by approval: its rules, and questions whose
-// answers travel in the join request's message (lexicons/sh/unset/community/joinForm.json). The record is public.
+// answers travel in the join request's message (packages/lexicons/lexicons/sh/unset/community/joinForm.json). The record is public.
 import { sh } from "@unset-sh/lexicons";
 
 const lexicon = sh.unset.community.joinForm;
@@ -11,7 +11,8 @@ export const LIMITS = { rules: 10, title: 64, text: 500, questions: 5, question:
 export type JoinRule = { readonly title: string; readonly text?: string };
 export type JoinForm = { readonly rules: readonly JoinRule[]; readonly questions: readonly string[] };
 
-const graphemes = (text: string): number => [...new Intl.Segmenter().segment(text)].length;
+/** What the group host counts: user-perceived characters. */
+export const graphemes = (text: string): number => [...new Intl.Segmenter().segment(text)].length;
 const fits = (text: string, most: number) => text !== "" && graphemes(text) <= most;
 
 function ruleOf(value: unknown): JoinRule | undefined {
@@ -46,7 +47,7 @@ export function joinFormRecord(
   if (rules.some((rule) => ruleOf(rule) === undefined)) return { ok: false };
   if (questions.some((each) => !fits(each, LIMITS.question))) return { ok: false };
   const record = { $type: JOIN_FORM_COLLECTION, rules, questions };
-  return lexicon.$safeParse(record as never).success ? { ok: true, record } : { ok: false };
+  return lexicon.$safeParse(record).success ? { ok: true, record } : { ok: false };
 }
 
 /** The answers to send, trimmed: one for each question, none empty or over the limit. */

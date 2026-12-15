@@ -60,7 +60,7 @@ async function ask(status: number, code: string) {
     const decision = await access.authorizer.may(principalOf({ did: DID }), "read", ownProfile(DID));
     return { decision, authorization, ...recorded };
   } finally {
-    server.stop(true);
+    await server.stop(true);
   }
 }
 
@@ -113,7 +113,7 @@ describe("a fact write", () => {
       );
       return { failed, events: recorded.lines.map((line) => JSON.parse(line) as Record<string, unknown>), ...recorded };
     } finally {
-      server.stop(true);
+      await server.stop(true);
     }
   }
 

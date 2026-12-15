@@ -24,18 +24,18 @@
   import { aspectFor } from "#lib/image-library/crop.ts";
   import { drawingOf } from "#lib/image-library/library-image.ts";
   import { fileSize, PICTURE_TYPES, type Uploaded } from "#lib/image-library/upload.ts";
-  import LibraryPicker from "../image-library/library-picker.svelte";
+  import LibraryPicker from "../../image-library/library-picker.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Empty from "@unset-sh/ui/components/ui/empty/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import { contextActions } from "#lib/shell/context-menu.ts";
-  import { itemGroups } from "#lib/components/page-editor/card-actions.ts";
+  import { itemGroups } from "#lib/page-editor/card-actions.ts";
   import { picturesShow } from "./bodies.ts";
   import { type ItemEditor, itemId, pictureFileId } from "./item-editor.ts";
   import ItemPopover from "./item-popover.svelte";
-  import CroppedImage from "../image-library/cropped-image.svelte";
+  import CroppedImage from "../../image-library/cropped-image.svelte";
   import PictureForm from "./picture-form.svelte";
   import PicturePlaceholder from "./picture-placeholder.svelte";
   import PictureProblem from "./picture-problem.svelte";
@@ -350,7 +350,7 @@
   >
     {#if show === "mosaic"}
       {#each card.images.slice(0, 2) as image, index (index)}
-        <PicturePlaceholder alt={image.alt} src={drawingOf(image, owner)} crop={image.crop} />
+        <PicturePlaceholder alt={image.alt} src={drawingOf(image, owner)} crop={image.crop} labels={card.labels} />
       {/each}
       {#if count > 2}
         <p data-picture data-more>
@@ -363,13 +363,19 @@
           alt={image.alt}
           src={drawingOf(image, owner)}
           crop={image.crop}
+          labels={card.labels}
         />{/if}
       <div data-carousel-controls>
         <span data-carousel-count aria-live="polite">{at + 1} / {count}</span>
         {@render arrows()}
       </div>
     {:else if card.images[0] !== undefined}
-      <PicturePlaceholder alt={card.images[0].alt} src={drawingOf(card.images[0], owner)} crop={card.images[0].crop} />
+      <PicturePlaceholder
+        alt={card.images[0].alt}
+        src={drawingOf(card.images[0], owner)}
+        crop={card.images[0].crop}
+        labels={card.labels}
+      />
     {/if}
   </div>
 {/if}

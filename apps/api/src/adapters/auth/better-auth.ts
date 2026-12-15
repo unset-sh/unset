@@ -48,6 +48,19 @@ export const stepUpKey = (sessionId: string) => `passkey-step-up:${sessionId}`;
  */
 export const confirmedBy = (userId: string, method: "passkey" | "code"): string =>
   method === "passkey" ? `${userId} passkey` : userId;
+
+type VerificationRow = { identifier: string; value: string; expiresAt: Date };
+
+/**
+ * Writes a verification row, throwing when Better Auth answers null: a database hook refused it and nothing was kept,
+ * so the step that needed the row must not go on as if it were.
+ */
+export async function keepVerification(
+  adapter: { createVerificationValue: (row: VerificationRow) => unknown },
+  row: VerificationRow,
+): Promise<void> {
+  if ((await adapter.createVerificationValue(row)) === null) throw new Error("auth: the verification row was not kept");
+}
 /** The email code sent to this session, hashed, with its failed tries (confirmations.ts). */
 export const emailCodeKey = (sessionId: string) => `email-code:${sessionId}`;
 /**
@@ -74,6 +87,10 @@ export const usedTotpKey = (userId: string) => `totp-used:${userId}`;
 /** An assertion made for one chat "Start setup again" hop, whose one-time value it holds, and how long it counts. */
 export const chatResetKey = (sessionId: string) => `chat-reset-step-up:${sessionId}`;
 export const CHAT_RESET_S = 60;
+export const JWKS_ROTATION_S = 90 * 24 * 60 * 60;
+export const JWKS_GRACE_S = 30 * 24 * 60 * 60;
+/** A member's request to delete their account without a confirmation, holding when it was made (deletion-requests.ts). */
+export const deletionRequestKey = (userId: string) => `account-delete-request:${userId}`;
 /** The plugin's assertion route, which would sign in; here it only confirms the member already signed in. */
 const VERIFY_AUTHENTICATION = "/passkey/verify-authentication";
 
@@ -107,7 +124,7 @@ export type AuthOptions = {
    */
   readonly erase: (userId: string) => Promise<void>;
   /** Forgets that the DID's account was erased, at each sign-in (app.erased_member); a failure fails the sign-in. */
-  readonly returned: (did: Did) => Promise<void>;
+  readonly returned: (did: Did, signedUp: boolean) => Promise<void>;
   /**
    * Draws a new member's pending chat account after Better Auth inserts their atproto account; absent where chat is not
    * configured, so no chat row exists there (domains/chat/account.ts createChatAccountMaker `draw`).
@@ -192,7 +209,7 @@ export function createAuth(options: AuthOptions) {
         },
       },
       session: {
-        create: { before: async (_session, ctx) => (ctx?.path === VERIFY_AUTHENTICATION ? false : undefined) },
+        create: { before: (_session, ctx) => Promise.resolve(ctx?.path === VERIFY_AUTHENTICATION ? false : undefined) },
       },
     },
     telemetry: { enabled: false },
@@ -214,7 +231,7 @@ export function createAuth(options: AuthOptions) {
       // Agents: an OAuth 2.1 server for MCP clients, with access tokens bound to the MCP resource. Clients identify by
       // a Client ID Metadata Document fetched only from public addresses; dynamic registration is off. Only the paths
       // modules/agents lists are reachable, through web.
-      jwt({ disableSettingJwtHeader: true }),
+      jwt({ disableSettingJwtHeader: true, jwks: { rotationInterval: JWKS_ROTATION_S, gracePeriod: JWKS_GRACE_S } }),
       mcp({
         resource: agentResource(options.webOrigin),
         loginPage: AGENT_CONNECT_PAGE,
@@ -235,7 +252,7 @@ export function createAuth(options: AuthOptions) {
         rpID: new URL(options.webOrigin).hostname,
         origin: options.webOrigin,
         authenticatorSelection: { residentKey: "required", userVerification: "required" },
-        registration: { extensions: registrationExtensions },
+        registration: { extensions: registrationExtensions, supportedAlgorithmIDs: PASSKEY_ALGORITHMS },
         authentication: {
           // Runs once the assertion verified, before the plugin would sign in. The credential must be the caller's
           // own (the plugin checks only that it exists); then the assertion is kept against the caller's session.
@@ -250,7 +267,7 @@ export function createAuth(options: AuthOptions) {
             if (used?.userId !== current.user.id) {
               throw new APIError("FORBIDDEN", { message: "Not the caller's passkey", code: "PASSKEY_NOT_OWNED" });
             }
-            await ctx.context.internalAdapter.createVerificationValue({
+            await keepVerification(ctx.context.internalAdapter, {
               identifier: stepUpKey(current.session.id),
               value: confirmedBy(current.user.id, "passkey"),
               expiresAt: new Date(Date.now() + STEP_UP_S * 1000),
@@ -267,5 +284,8 @@ export function createAuth(options: AuthOptions) {
  * The simplewebauthn input type has no `prf`, so naming it here passes the type without a cast.
  */
 const registrationExtensions = { credProps: true, prf: {} };
+
+/** Ed25519, ES256 and RS256, in that order: SimpleWebAuthn 13's default, pinned so a library update cannot change it. */
+export const PASSKEY_ALGORITHMS = [-8, -7, -257];
 
 export type Auth = ReturnType<typeof createAuth>;

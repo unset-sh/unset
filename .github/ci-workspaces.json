@@ -11,7 +11,7 @@
       "env": ["FGA_URL", "FGA_KEY"]
     },
     "valkey": {
-      "image": "valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420",
+      "image": "valkey/valkey:9.0.9@sha256:576f01afef3e5fa0110d73dfc24b33369a16c74c16d5f31846c71fc345355d9d",
       "input": "valkey-image",
       "env": ["VALKEY_URL", "VALKEY_PASSWORD"]
     }
@@ -19,7 +19,7 @@
   "workspaces": {
     "api": {
       "services": ["openfga", "postgres", "valkey"],
-      "build": ["@unset-sh/rendering"],
+      "build": ["@unset-sh/brand", "@unset-sh/rendering"],
       "command": "bun run --filter @unset-sh/api check",
       "set": { "REQUIRE_IPV6": "1" },
       "timeoutMinutes": 10,
@@ -47,12 +47,17 @@
       "coverageFloor": 100
     },
     "chat": {
-      "services": ["postgres"],
-      "build": ["@unset-sh/ui"],
+      "build": ["@unset-sh/brand", "@unset-sh/ui"],
       "command": "bun run --filter @unset-sh/chat check",
-      "then": "docker compose -p unset-fulltest --profile chat up -d --build --wait synapse rustfs && docker compose -f apps/chat-server-policy/test/compose.yaml up -d --wait && SYNAPSE_URL=http://127.0.0.1:8008 SYNAPSE_EXPIRY_URL=http://127.0.0.1:8009 RUSTFS_URL=http://127.0.0.1:9100 bun test ./apps/chat-server-policy/test ./apps/chat/test",
-      "timeoutMinutes": 40,
-      "coverageFloor": 75
+      "timeoutMinutes": 10,
+      "coverageFloor": 75,
+      "alongside": {
+        "chat-synapse": {
+          "services": ["postgres"],
+          "command": "docker compose -p unset-fulltest --profile chat up -d --build --wait synapse rustfs && docker compose -f apps/chat-server-policy/test/compose.yaml up -d --wait && SYNAPSE_URL=http://127.0.0.1:8008 SYNAPSE_EXPIRY_URL=http://127.0.0.1:8009 RUSTFS_URL=http://127.0.0.1:9100 bun test ./apps/chat-server-policy/test ./apps/chat/test",
+          "timeoutMinutes": 40
+        }
+      }
     },
     "chat-door": {
       "services": ["postgres"],
@@ -81,15 +86,15 @@
       "timeoutMinutes": 10,
       "coverageFloor": 80
     },
-    "lex": {
-      "command": "bun run --filter @unset-sh/lexicons check && bun test --coverage --coverage-dir packages/lex/coverage packages/lex",
+    "lexicons": {
+      "command": "bun run --filter @unset-sh/lexicons check && bun run --filter @unset-sh/lexicons pack:check && bun test --coverage --coverage-dir packages/lexicons/coverage packages/lexicons",
       "timeoutMinutes": 10,
       "coverageFloor": 90
     },
     "personas": {
       "command": "bun run --filter @unset-sh/personas install-browser && bun run --filter @unset-sh/personas check",
       "timeoutMinutes": 15,
-      "noCoverage": "Added after the floors were measured; its tests drive a real Chromium, so its floor is set from a CI run"
+      "coverageFloor": 90
     },
     "picture-metadata": {
       "command": "bun run --filter @unset-sh/picture-metadata check && bun test --coverage --coverage-dir packages/picture-metadata/coverage packages/picture-metadata",
@@ -97,7 +102,7 @@
       "coverageFloor": 95
     },
     "plugin-contract": {
-      "command": "bun run --filter @unset-sh/plugin-contract check",
+      "command": "bun run --filter @unset-sh/plugin-contract check && bun run --filter @unset-sh/plugin-contract pack:check",
       "timeoutMinutes": 10,
       "coverageFloor": 80
     },
@@ -112,11 +117,12 @@
       "coverageFloor": 95
     },
     "plugin-sdk": {
-      "command": "bun run --filter @unset-sh/plugin-sdk check",
+      "command": "bun run --filter @unset-sh/plugin-sdk check && bun run --filter @unset-sh/plugin-sdk pack:check",
       "timeoutMinutes": 10,
       "coverageFloor": 75
     },
     "rendering": {
+      "build": ["@unset-sh/brand"],
       "command": "bun run --filter @unset-sh/rendering check",
       "timeoutMinutes": 10,
       "coverageFloor": 85
@@ -138,7 +144,7 @@
     },
     "web": {
       "services": ["valkey"],
-      "build": ["@unset-sh/ui"],
+      "build": ["@unset-sh/brand", "@unset-sh/ui"],
       "command": "bun run --filter @unset-sh/web check && bun run --filter @unset-sh/web test",
       "set": { "REQUIRE_IPV6": "1" },
       "timeoutMinutes": 10,

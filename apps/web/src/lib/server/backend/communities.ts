@@ -58,9 +58,11 @@ const TAB_EDIT = {
   host_unreachable: "community.unreachable",
   communities_unavailable: "community.unreachable",
 } as const satisfies Record<
-  | CodesOf<Api["communities"][":actor"]["tabs"][":tab"]["documents"]["get"]>
-  | CodesOf<Api["communities"][":actor"]["tabs"][":tab"]["documents"]["patch"]>
-  | CodesOf<Api["communities"][":actor"]["tabs"][":tab"]["pictures"]["get"]>,
+  CodesOf<
+    | Api["communities"][":actor"]["tabs"][":tab"]["documents"]["get"]
+    | Api["communities"][":actor"]["tabs"][":tab"]["documents"]["patch"]
+    | Api["communities"][":actor"]["tabs"][":tab"]["pictures"]["get"]
+  >,
   ErrorCode
 >;
 
@@ -78,25 +80,28 @@ const MEMBER = {
   host_unreachable: "community.unreachable",
   communities_unavailable: "community.unreachable",
 } as const satisfies Record<
-  | CodesOf<Api["me"]["communities"]["get"]>
-  | CodesOf<Api["me"]["communities"][":actor"]["get"]>
-  | CodesOf<Api["me"]["communities"][":actor"]["put"]>
-  | CodesOf<Api["me"]["communities"][":actor"]["delete"]>
-  | CodesOf<Api["communities"][":actor"]["members"]["get"]>,
+  CodesOf<
+    | Api["me"]["communities"]["get"]
+    | Api["me"]["communities"][":actor"]["get"]
+    | Api["me"]["communities"][":actor"]["put"]
+    | Api["me"]["communities"][":actor"]["delete"]
+    | Api["communities"][":actor"]["members"]["get"]
+  >,
   ErrorCode
 >;
 
-const MEMBERS_TAB = {
+const ROLE_TAB = {
   ...MEMBER,
   scope_missing: "community.tab_sign_in_again",
-} as const satisfies Record<CodesOf<Api["communities"][":actor"]["tabs"]["members"]["get"]>, ErrorCode>;
+} as const satisfies Record<CodesOf<Api["communities"][":actor"]["tabs"][":tab"]["get"]>, ErrorCode>;
 
 const ANSWER = {
   ...MEMBER,
   forbidden: "community.request_gone",
 } as const satisfies Record<
-  | CodesOf<Api["communities"][":actor"]["members"][":did"]["put"]>
-  | CodesOf<Api["communities"][":actor"]["requests"][":did"]["delete"]>,
+  CodesOf<
+    Api["communities"][":actor"]["members"][":did"]["put"] | Api["communities"][":actor"]["requests"][":did"]["delete"]
+  >,
   ErrorCode
 >;
 
@@ -112,7 +117,7 @@ const AVATAR = {
   drafts_unavailable: "picture.unavailable",
   image_limit: "community.picture_limit",
 } as const satisfies Record<
-  CodesOf<Api["communities"][":actor"]["avatar"]["put"]> | CodesOf<Api["communities"][":actor"]["avatar"]["delete"]>,
+  CodesOf<Api["communities"][":actor"]["avatar"]["put"] | Api["communities"][":actor"]["avatar"]["delete"]>,
   ErrorCode
 >;
 
@@ -289,8 +294,8 @@ export function createCommunities(client: BackendClient): CommunityPort {
         const result =
           tab.tab === "public"
             ? await tabs.public.get({ fetch: { signal: deadline } })
-            : await tabs.members.get(as(tab.token, deadline));
-        if (result.error) return mapped(result.error, tab.tab === "public" ? PUBLIC_TAB : MEMBERS_TAB);
+            : await tabs({ tab: tab.tab }).get(as(tab.token, deadline));
+        if (result.error) return mapped(result.error, tab.tab === "public" ? PUBLIC_TAB : ROLE_TAB);
         if (!result.data.cards.every((card) => card.kind !== "text" || card.text.trim() !== ""))
           throw new AppError("service.unavailable");
         return { ok: true, cards: result.data.cards };

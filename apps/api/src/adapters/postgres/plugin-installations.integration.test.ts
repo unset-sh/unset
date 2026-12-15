@@ -1,7 +1,7 @@
 // Plugin installations (plugin-installations.ts) against real Postgres as `backend`: saved state reads back, a save
 // replaces the grants, removal deletes the row, one member's installation is not another's, and an operation this
 // build does not offer grants nothing.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
@@ -17,6 +17,7 @@ beforeAll(async () => {
   backend = await postgres.connectAs(database, "backend");
 });
 afterAll(() => postgres.stop());
+beforeEach(() => postgres.empty(database));
 
 const ALICE = `did:plc:${"a".repeat(24)}` as Did;
 const BOB = `did:plc:${"b".repeat(24)}` as Did;
@@ -32,6 +33,14 @@ describe("plugin installations", () => {
     expect(await store.list(ALICE)).toEqual(new Map([["hello", { enabled: false, operations: [] }]]));
     await store.remove(ALICE, "hello");
     expect(await store.list(ALICE)).toEqual(new Map());
+  });
+
+  test("keeps the author consented to, and reads a row without one as from before it was kept", async () => {
+    const store = createPluginInstallations(backend);
+    await store.save(ALICE, "hello", { enabled: true, operations: [], author: "did:web:unset.sh" });
+    expect(await store.get(ALICE, "hello")).toEqual({ enabled: true, operations: [], author: "did:web:unset.sh" });
+    await postgres.sql(database, `UPDATE app.plugin_installation SET author = NULL`);
+    expect(await store.get(ALICE, "hello")).toEqual({ enabled: true, operations: [] });
   });
 
   test("an operation the build no longer offers is not read as granted", async () => {

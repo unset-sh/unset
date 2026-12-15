@@ -3,8 +3,8 @@
 import { fromJson, sh } from "@unset-sh/lexicons";
 import { parseDocument } from "../image/document.ts";
 import { withoutInvisible } from "./member-text.ts";
-import { SURFACES, type Surface } from "./card-kinds.ts";
-import { CARD_COLLECTION, DOCUMENT_TYPE } from "./public-page.ts";
+import { SURFACES, type Surface } from "../page/card-kinds.ts";
+import { CARD_COLLECTION, DOCUMENT_TYPE } from "../page/public-page.ts";
 
 const card = sh.unset.card;
 

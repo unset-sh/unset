@@ -2,6 +2,7 @@
 // waits for /login/continue in a Strict cookie. The callback sends the nonce back and backend refuses another
 // browser's. No grant is held here.
 import { type Cookies, error, redirect } from "@sveltejs/kit";
+import { isDev } from "@unset-sh/server-kit";
 import { AppError, ERROR_CODES, type ErrorCode, withErrorParam } from "../../errors/index.ts";
 import type { Accounts } from "../accounts/index.ts";
 import { services } from "../compose.ts";
@@ -36,7 +37,7 @@ export function single(form: FormData, name: string): string | null {
 }
 
 /** The authorization URL as a link this site may send a browser to; plain http only on a dev stack. */
-const allowed = (text: string): string | null => safeTarget(text, config.UNSET_ENV === "dev");
+const allowed = (text: string): string | null => safeTarget(text, isDev(config));
 
 /** POST /login after the gate: the handle, the nonce, the authorization, then the two cookies. Always throws a 303. */
 export async function startSignIn(request: Request, cookies: Cookies, deadline: AbortSignal): Promise<never> {
@@ -75,11 +76,7 @@ export async function startSignInAgain(
   return go(started, nonce, cookies);
 }
 
-async function go(
-  started: Awaited<ReturnType<Accounts["startSignIn"]>>,
-  nonce: string,
-  cookies: Cookies,
-): Promise<never> {
+function go(started: Awaited<ReturnType<Accounts["startSignIn"]>>, nonce: string, cookies: Cookies): never {
   if (!started.ok) back(started.code);
   const target = allowed(started.url);
   if (target === null) {

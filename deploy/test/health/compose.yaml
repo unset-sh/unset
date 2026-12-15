@@ -1,8 +1,8 @@
-# The health-check stack for health.test.ts: the indexer and the plugin worker from the API image, each with the image's
-# own HEALTHCHECK, beside the Postgres, queue Valkey, Tap and API they depend on (Tap and the API as small stand-ins), and
+# The health-check stack for health.test.ts: the indexer from its own image and the plugin worker from the API image,
+# each with the image's own HEALTHCHECK, beside the Postgres, queue Valkey, Tap and API they depend on (Tap and the API as small stand-ins), and
 # OpenFGA with staging's metrics flags. The test owns its lifecycle (`up --wait`, then `down`) and builds the image when
-# it is missing; it needs only Docker. Local-only values, no secrets. After changing the API, rebuild first:
-#   docker compose -f deploy/test/health/compose.yaml build indexer
+# it is missing; it needs only Docker. Local-only values, no secrets. After changing the API or the indexer, rebuild first:
+#   docker compose -f deploy/test/health/compose.yaml build indexer plugin-worker
 #   HEALTH_STACK=1 bun test ./deploy/test/health --timeout 900000
 name: unset-health
 services:
@@ -17,7 +17,7 @@ services:
     networks: [data]
 
   valkey-queue:
-    image: valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420
+    image: valkey/valkey:9.0.9@sha256:576f01afef3e5fa0110d73dfc24b33369a16c74c16d5f31846c71fc345355d9d
     command: ["valkey-server", "--requirepass", "local-only-health-valkey-password-0123456789", "--save", ""]
     networks: [data]
 
@@ -41,10 +41,8 @@ services:
     networks: [data]
 
   indexer:
-    build: { context: ../../.., dockerfile: apps/api/Dockerfile }
-    image: ${HEALTH_API_IMAGE:-unset-health-api:test}
-    working_dir: /app/apps/indexer
-    command: ["src/main.ts"]
+    build: { context: ../../.., dockerfile: apps/indexer/Dockerfile }
+    image: ${HEALTH_INDEXER_IMAGE:-unset-health-indexer:test}
     environment:
       UNSET_ENV: test
       UNSET_SERVICE: indexer
@@ -63,6 +61,7 @@ services:
       tap: { condition: service_started }
 
   plugin-worker:
+    build: { context: ../../.., dockerfile: apps/api/Dockerfile }
     image: ${HEALTH_API_IMAGE:-unset-health-api:test}
     command: ["src/plugin-worker.ts"]
     environment:

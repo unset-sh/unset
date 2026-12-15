@@ -27,7 +27,7 @@ import {
 import type { DeleteChatMedia } from "../../domains/chat/media.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import type { StepUp, StepUpOptions } from "../passkey/contracts.ts";
-import type { ChatNotice } from "./notices.ts";
+import type { ChatNotice } from "../../domains/chat/notice.ts";
 import { createChatKeyCopy } from "./key-copy.ts";
 import type {
   ChatCountPort,
@@ -174,7 +174,8 @@ export function createChat(deps: {
       if (ask?.cmd !== "verify_passkey") return null;
       // Only the live session that signed the browser in may ask: this unlocks chat as a passkey step-up would.
       if (!(await askedAsSignedIn(deps.doorAsk.liveSessions, ask))) return null;
-      return deps.unsetPasskeys(ask.viewer, ask.challenge, assertion);
+      const credentialId = await deps.unsetPasskeys(ask.viewer, ask.challenge, assertion);
+      return credentialId === null ? null : { credentialId };
     },
     setup: async (did) => (deps.setups === undefined ? "not_started" : setupState(await deps.setups.read(did))),
     async passkeys(did) {

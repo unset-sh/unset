@@ -52,12 +52,19 @@ test("the package holds the built code, the licence and the readme, and no test"
 });
 
 const exact = /^\d+\.\d+\.\d+$/;
+const { catalog, catalogs } = (
+  JSON.parse(readFileSync(new URL("../../package.json", root), "utf8")) as {
+    workspaces: { catalog: Record<string, string>; catalogs: Record<string, Record<string, string>> };
+  }
+).workspaces;
+const fromCatalog = (name: string, range: string) =>
+  range === "catalog:" ? catalog[name] : range.startsWith("catalog:") ? catalogs[range.slice(8)]?.[name] : range;
 
-// Our own packages come from this workspace; everything else names one exact version.
+// Our own packages come from this workspace; everything else names one exact version, here or in the root catalog.
 test("every dependency names one exact version or this workspace", () => {
   for (const [name, range] of Object.entries({ ...manifest.dependencies, ...manifest.devDependencies })) {
     const own = name.startsWith("@unset-sh/") && range === "workspace:*";
-    assert.ok(own || exact.test(range), `${name} ${range}`);
+    assert.ok(own || exact.test(fromCatalog(name, range) ?? ""), `${name} ${range}`);
   }
 });
 

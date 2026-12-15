@@ -1,7 +1,7 @@
 <script lang="ts">
   import { jsonLd, type PageSeo, type SharingCard } from "#lib/seo.ts";
 
-  let { seo, sharing }: { seo?: PageSeo; sharing?: SharingCard } = $props();
+  let { seo, sharing }: { seo?: PageSeo | undefined; sharing?: SharingCard | undefined } = $props();
 
   const card = $derived(seo ?? sharing);
 </script>

@@ -1,3 +1,4 @@
+import type { SelfLabel } from "#lib/image-library/sensitive.ts";
 import { isOwnedKind } from "../../card-board/cards.ts";
 import { AppError, type ErrorCode } from "../../errors/index.ts";
 import type { Accounts, DocumentDraft } from "../accounts/index.ts";
@@ -6,12 +7,16 @@ import { call, type CodesOf, mapped } from "./responses.ts";
 
 type CardMethods = "ownCards" | "setCardVisibility" | "saveDocuments";
 
-type DocumentCodes =
-  | CodesOf<Api["me"]["page"]["documents"]["get"]>
-  | CodesOf<Api["me"]["page"]["documents"]["patch"]>
-  | CodesOf<Api["me"]["page"]["cards"][":rkey"]["visibility"]["put"]>;
+type DocumentCodes = CodesOf<
+  | Api["me"]["page"]["documents"]["get"]
+  | Api["me"]["page"]["documents"]["patch"]
+  | Api["me"]["page"]["cards"][":rkey"]["visibility"]["put"]
+>;
 
 /** A save's entry as the request's body takes it, a content entry's list copied into one the body may own. */
+/** A card's self-labels as the API's body takes them, a list of its own. */
+const labelsBody = (labels: readonly SelfLabel[] | undefined) => (labels === undefined ? {} : { labels: [...labels] });
+
 export function documentBody(document: DocumentDraft) {
   if (!("content" in document)) return document;
   const { content } = document;
@@ -31,18 +36,19 @@ export function documentBody(document: DocumentDraft) {
         ...document,
         content: { ...content, items: [...content.items] },
       };
-    case "projects":
-      return {
-        ...document,
-        content: { ...content, items: [...content.items] },
-      };
-    case "pictures":
-      return {
-        ...document,
-        content: { ...content, images: [...content.images] },
-      };
+    case "projects": {
+      const { labels, ...rest } = content;
+      return { ...document, content: { ...rest, items: [...content.items], ...labelsBody(labels) } };
+    }
+    case "pictures": {
+      const { labels, ...rest } = content;
+      return { ...document, content: { ...rest, images: [...content.images], ...labelsBody(labels) } };
+    }
+    case "article": {
+      const { labels, ...rest } = content;
+      return { ...document, content: { ...rest, ...labelsBody(labels) } };
+    }
     case "code":
-    case "article":
     case "embed":
       return { ...document, content };
   }

@@ -98,7 +98,8 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
 - A host check. A request for a host that is not allowed gets 421, and one with no host gets 400. `/health` is
   exempt, so the container probe always reaches it.
 - Security headers on every response, files and refusals included: a Content-Security-Policy, `nosniff`,
-  `same-origin` referrer and cross-origin policies, `DENY` framing and HSTS.
+  `same-origin` referrer and cross-origin policies, `DENY` framing and HSTS (`HSTS_MAX_AGE_S`,
+  `HSTS_INCLUDE_SUBDOMAINS`, `HSTS_PRELOAD`; one day with subdomains and no preload unless set).
 - A rate limit per client address and a site-wide ceiling. In `socket` mode the site-wide and per-member limits
   remain, and forwarded addresses are not client keys. Sign-in (`POST /login` and `GET /auth/callback`) is limited per
   browser by the `__Host-login_attempt` cookie, with the shared sign-in ceiling as a backstop. Web mints that cookie
@@ -120,6 +121,13 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
 - A deadline. Past it the visitor gets 503.
 - One log line per response, naming the route template, the method, the status and the time taken. It never holds
   the path, a query, an address or an account.
+- Browser errors. An error no page handled in the browser (`hooks.client.ts`: the `handleError` hook and the window's
+  `error` and `unhandledrejection` events) is sent to `POST /client-errors` with `sendBeacon`, at most five a page
+  load, as a form of exactly `route` (the SvelteKit route id), `kind` (the error's class) and `status` (the page's
+  status, or 0 outside a navigation). Its message and the URL are never sent. The route takes at most 512 bytes, refuses
+  an unknown route id, a kind that is not one word or any other field with 400, logs `client.error` and answers 204.
+  Its limit, `clientErrors`, is 10 a minute for one address under a site-wide ceiling; in `socket` mode only the
+  ceiling applies.
 - Step times. The route limit, the session read, the member's limit, every call to backend (named after the account
   method, such as `notifications` or `chat-count`) and the page's own render (`resolve`) are timed. The response
   carries them as a `Server-Timing` header (`session;dur=42.1`), so a browser's network panel shows them, and the log
@@ -177,13 +185,13 @@ Older records without search fields use Web, the instance language, Anytime and 
 
 Images use a grid with a desktop side preview or a mobile dialog. Videos and News use text results with the supplied duration or publication date. When media is enabled, the first three Web results can show thumbnails and Videos can show thumbnails throughout the page. Browser image requests use the authenticated same-origin `/search/media` relay to SearXNG’s native signed image endpoint; original image destinations remain explicit links. Remote favicons are not loaded.
 
-Media defaults to disabled through `SEARXNG_IMAGE_PROXY=false`. The page then shows an image-preview notice and keeps source and original-image links usable. Before enabling media, the deployment must enforce public-only outbound connections for SearXNG, including DNS resolutions and redirect targets. The current Docker network does not provide that restriction. The [SearXNG service guide](../../../../deploy/services/searxng/README.md) explains the native plugin, response limits and verification steps. Unsupported category URLs show an unavailable state with a Web alternative.
+Media is on (`SEARXNG_IMAGE_PROXY=true`): pictures come through SearXNG's native image proxy, relayed on this origin. That is safe only because SearXNG's outbound traffic goes through Smokescreen, which refuses private and reserved addresses, redirect targets included ([Smokescreen](../../../../deploy/services/smokescreen/README.md)). With `SEARXNG_IMAGE_PROXY=false` the page shows an image-preview notice and keeps source and original-image links usable. The [SearXNG service guide](../../../../deploy/services/searxng/README.md) explains the native plugin, response limits and verification steps. Unsupported category URLs show an unavailable state with a Web alternative.
 
 Right-clicking (or the Menu key, or Shift + F10) anywhere in the shell opens one site menu: on a link, **Open in new tab** and
 **Copy link address**; on selected text, **Copy**; on a card's frame or words, the card's actions, with the editor's cut, copy, paste
 and block types inside the words; elsewhere, **Back**, **Reload** and **Copy link to this page**. Shift + right-click always opens the
 browser's own menu, and so does a right-click in a text field and a touch long-press. A page adds actions to an element with
-`contextActions` in `src/lib/shell/context-menu.ts`; the shell's menu (`components/shell/context-menu.svelte`) collects them.
+`contextActions` in `src/lib/shell/context-menu.ts`; the shell's menu (`shell/context-menu.svelte`) collects them.
 
 Settings live under `/settings`, which opens on its first page. A list of the settings pages sits beside the page,
 or above it as a row of tabs on a phone, which scrolls sideways when it is wider than the screen. **Profile** edits the display name and description. **Privacy** chooses

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
-  import ShellFrame from "#lib/components/shell/shell-frame.svelte";
+  import ShellFrame from "#lib/shell/shell-frame.svelte";
   import { shellFor } from "#lib/shell/nav.ts";
 
   // hooks.server.ts handleError has already turned the error's code into its catalog text.

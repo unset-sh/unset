@@ -6,12 +6,12 @@ import { call, type CodesOf, mapped } from "./responses.ts";
 type PictureMethods =
   "libraryImage" | "avatarImage" | "pictures" | "addPicture" | "deletePicture" | "libraryDraft" | "uploadImage";
 
-type LibraryImageCodes =
-  CodesOf<Api["users"][":actor"]["images"][":rkey"][":cid"]["get"]> | CodesOf<Api["users"][":actor"]["avatar"]["get"]>;
-type PictureCodes =
-  | CodesOf<Api["me"]["pictures"]["get"]>
-  | CodesOf<Api["me"]["pictures"]["post"]>
-  | CodesOf<Api["me"]["pictures"][":file"]["delete"]>;
+type LibraryImageCodes = CodesOf<
+  Api["users"][":actor"]["images"][":rkey"][":cid"]["get"] | Api["users"][":actor"]["avatar"]["get"]
+>;
+type PictureCodes = CodesOf<
+  Api["me"]["pictures"]["get"] | Api["me"]["pictures"]["post"] | Api["me"]["pictures"][":file"]["delete"]
+>;
 type LibraryDraftCodes = CodesOf<Api["me"]["images"]["from-library"]["post"]>;
 type ImageCodes = CodesOf<Api["me"]["images"]["post"]>;
 type ImageAnswer = Api["me"]["images"]["post"]["response"][201];
@@ -81,7 +81,7 @@ const IMAGES = {
   failed: "picture.unavailable",
 } as const satisfies Record<ImageCodes, ErrorCode>;
 
-/** Whether `value` is a draft as POST /me/images answers it (apps/api src/modules/images/model.ts `DraftBody`). */
+/** Whether `value` is a draft as POST /me/images answers it (apps/api src/modules/image/model.ts `DraftBody`). */
 function isDraft(value: unknown): value is ImageAnswer {
   if (typeof value !== "object" || value === null) return false;
   const { id, width, height } = value as Record<string, unknown>;

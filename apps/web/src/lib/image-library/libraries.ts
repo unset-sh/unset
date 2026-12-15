@@ -2,6 +2,7 @@
 // pictures as well. The page's editor sets them for every chooser under it; with none set, the member's own.
 import { resolve } from "$app/paths";
 import { createContext } from "svelte";
+import type { CommunityTab } from "#lib/community-tabs.ts";
 
 export type PictureLibrary = {
   /** Where its list is read: JSON `{ did, pictures }`, each picture drawn through /images with that DID. */
@@ -24,7 +25,7 @@ export const OWN_PICTURES: PictureLibrary = {
 };
 
 /** A community tab's own pictures, for its admins (`actor` the community's handle or DID). */
-export const tabPictures = (actor: string, tab: "public" | "members"): PictureLibrary => ({
+export const tabPictures = (actor: string, tab: CommunityTab): PictureLibrary => ({
   list: `${resolve("/(app)/communities/[actor=actor]/pictures", { actor })}?tab=${tab}`,
   button: "From this page",
   title: "This page's pictures",

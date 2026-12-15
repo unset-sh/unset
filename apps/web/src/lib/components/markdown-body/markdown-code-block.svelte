@@ -9,8 +9,6 @@
   }: {
     token: { text: string; lang?: string };
     incomplete: boolean;
-    id?: string;
-    animate?: boolean;
   } = $props();
 
   // Streamdown's own controls say whether a block has a copy button (MarkdownDocument's `copy`), and its lexer has

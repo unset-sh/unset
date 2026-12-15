@@ -1,0 +1,104 @@
+import { createIdentityNetwork } from "../adapters/atproto/identity-network.ts";
+import { createOAuthClient, type SavedSession, type SavedState } from "../adapters/atproto/oauth/oauth-client.ts";
+import { createSignInLock } from "../adapters/atproto/oauth/sign-in-lock.ts";
+import { createPdsCall } from "../adapters/atproto/pds/pds-call.ts";
+import { createNetGuard, libraryFetch } from "../adapters/egress/index.ts";
+import { createRequestLock } from "../adapters/postgres/lock.ts";
+import {
+  createOAuthSessionStore,
+  createOAuthStateStore,
+  grantsNotRefreshedSince,
+  oauthSessionExists,
+} from "../adapters/postgres/oauth-stores.ts";
+import type { Pool } from "../adapters/postgres/pool.ts";
+import { createSealer } from "@unset-sh/seal";
+import { oauthRedirectUri, type BackendConfig } from "../config.ts";
+import { createDidResolver } from "../domains/identity/index.ts";
+import type { Logger } from "../shared/log/index.ts";
+import { timedStep } from "../shared/log/steps.ts";
+
+/** The API and graph worker share token restoration, sealing, refresh locks and network policy. */
+export async function createAtprotoRuntime(
+  config: BackendConfig,
+  pool: Pool,
+  lockPool: Pool,
+  log: Logger,
+  groupLockPool: Pool = lockPool,
+) {
+  const sealer = createSealer(config.SEAL_KEYRING);
+  const guard = createNetGuard({
+    internalHosts: config.INTERNAL_HOSTS,
+    allowLoopback: false,
+    commit: config.UNSET_COMMIT,
+  });
+  const plcUrl = new URL(config.PLC_URL);
+  const network = createIdentityNetwork({
+    guard,
+    plcUrl,
+    internalHosts: config.INTERNAL_HOSTS,
+    httpTimeoutMs: config.IDENTITY_HTTP_TIMEOUT_MS,
+    dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
+  });
+  const resolveDid = createDidResolver({
+    network,
+    plcUrl,
+    cacheTtlS: config.DID_DOC_CACHE_TTL_S,
+    cacheMax: config.DID_DOC_CACHE_MAX,
+  });
+  const sessionStore = createOAuthSessionStore<SavedSession>({ pool, sealer, log });
+  const stateStore = createOAuthStateStore<SavedState>({ pool, sealer, log });
+  // The library reaches the token sets and its lock through the sign-in lock, so a sign-in replaces an account's token
+  // set in place and a last sign-out cannot race it (sign-in-lock.ts).
+  const requestLock = createRequestLock({ pool: lockPool, log });
+  const exclusiveLock = createRequestLock({ pool: lockPool, log }, { keepAlive: true });
+  const signInLock = createSignInLock({
+    store: { ...sessionStore, get: (did, read) => timedStep("token-read", () => sessionStore.get(did, read)) },
+    lock: (name, fn) => timedStep("oauth-lock", () => requestLock(name, fn)),
+    exclusiveLock: (name, fn, onLost) => timedStep("oauth-lock", () => exclusiveLock(name, fn, onLost)),
+  });
+  const oauthFetch = libraryFetch(guard, plcUrl);
+  const {
+    client,
+    clientFor,
+    metadata: oauthClientMetadata,
+  } = await createOAuthClient({
+    redirectUri: oauthRedirectUri(config.WEB_ORIGIN),
+    ...(config.ATPROTO_OAUTH_KEYSET ? { signingKeyset: config.ATPROTO_OAUTH_KEYSET } : {}),
+    stateStore,
+    sessionStore: signInLock.tokenSets,
+    requestLock: signInLock.requestLock,
+    groupLock: createRequestLock({ pool: groupLockPool, log }),
+    fetch: (input, init) => timedStep("pds-fetch", () => oauthFetch(input, init)),
+    network,
+    resolveDid,
+    log,
+  });
+  // Every call to a member's PDS restores their OAuth session here (pds-call.ts). A grant found dead is deleted, and
+  // the sessions on it with it (migration 0006).
+  const { pdsCall: untimed, checkGrant } = createPdsCall({
+    client,
+    endSessions: (did) => sessionStore.del(did),
+    tokenSetRemains: (did) => oauthSessionExists(pool, did),
+    log,
+  });
+  const pdsCall: typeof untimed = (ctx, did, op, opts) => timedStep("pds", () => untimed(ctx, did, op, opts));
+  return {
+    sealer,
+    guard,
+    plcUrl,
+    network,
+    resolveDid,
+    sessionStore,
+    stateStore,
+    signInLock,
+    client,
+    clientFor,
+    oauthClientMetadata,
+    pdsCall,
+    liveGrants: {
+      notRefreshedSince: (dids: readonly string[], olderThanS: number, limit: number) =>
+        grantsNotRefreshedSince(pool, dids, olderThanS, limit),
+      check: checkGrant,
+    },
+  };
+}

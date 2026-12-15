@@ -29,7 +29,7 @@ The list is built from what can send, not written by hand:
 ## The record
 
 The member's choices are one `sh.unset.notification.settings` record with the key `self`
-(`lexicons/sh/unset/notification/settings.json`), kept in their private space (`sh.unset.space.private`) beside their
+(`packages/lexicons/lexicons/sh/unset/notification/settings.json`), kept in their private space (`sh.unset.space.private`) beside their
 other preferences.
 
 - `sources` holds one entry for each sender the member changed: `source` (`people`, `communities`, `community:<group DID>` or `plugin:<name>`), `show` and

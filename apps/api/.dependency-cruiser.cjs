@@ -1,19 +1,20 @@
 // Module boundaries for backend (CLAUDE.md "Rules").
-// Domains model product capabilities and import no framework, vendor SDK or I/O built-in: I/O reaches them as a
-// port another layer implements. Each vendor SDK is imported in exactly one place, so swapping it stays local.
+// Only adapters import outside libraries; the HTTP framework in its controllers is the one exception. Domains model
+// product capabilities and import no I/O built-in: I/O reaches them as a port another layer implements. Each vendor SDK
+// is imported in exactly one place, so swapping it stays local.
 
 /** Each vendor SDK and the one folder (or file) allowed to import it. A new SDK is a new row, in the same PR. */
 const SDK_HOMES = [
   // The HTTP framework: each feature module's controller (index.ts) and schemas (model.ts) but never its service; the
-  // HTTP shell in src/server/, named file by file (the composition root internal-api.ts, the listener serve.ts, and the
-  // problem and schema pieces every model shares, the authz macros and their test, and live documentation); and the published
-  // type with the script that declares it. A new file in src/server/ that needs Elysia is a new name here, reviewed with it.
+  // HTTP shell in src/server/http/, named file by file (the composition root internal-api.ts, the listener serve.ts, and the
+  // problem and schema pieces every model shares, the route guards and their test, and live documentation); and the published
+  // type with the script that declares it. A new file in src/server/http/ that needs Elysia is a new name here, reviewed with it.
   {
     sdk: "elysia",
-    home: "^(src/server/(internal-api|serve|problem|schema|card-schema|document-schema|openapi|authz(\\.test)?)\\.ts$|src/modules/[^/]+/(index|model)\\.ts$|scripts/app-type\\.ts$)",
+    home: "^(src/server/http/(internal-api|serve|problem|schema|card-schema|document-schema|openapi|route-guards(\\.test)?)\\.ts$|src/modules/[^/]+/(index|model)\\.ts$|scripts/app-type\\.ts$)",
   },
   // Elysia's OpenAPI plugin serves documentation; Eden calls the published type in its test.
-  { sdk: "@elysia/[^/]+", home: "^(src/server/openapi\\.ts$|scripts/app-types\\.test\\.ts$)" },
+  { sdk: "@elysia/[^/]+", home: "^(src/server/http/openapi\\.ts$|scripts/app-types\\.test\\.ts$)" },
   // The authorization engine's SDK belongs to packages/authz/src/openfga/ (root .dependency-cruiser.cjs);
   // the server reaches it only through @unset-sh/authz, so no file here may import it.
   { sdk: "@openfga/[^/]+", home: "^$" },
@@ -37,14 +38,7 @@ const sharedRules = require("../../.dependency-cruiser.shared.cjs");
 
 module.exports = {
   forbidden: [
-    ...sharedRules({
-      packagePaths: [
-        {
-          path: "^src/adapters/postgres/schema-catalog\\.integration\\.test\\.ts$",
-          reason: "Compares the database to packages/db's schema, which the package does not export yet.",
-        },
-      ],
-    }),
+    ...sharedRules(),
     // Bun's isolated install resolves a package to the workspace root's node_modules/.bun/<name>@<version>/node_modules/
     // <name>/, so each rule matches the package's own folder wherever it sits, not only a local node_modules. The rules
     // govern this app's own files; a workspace package the server imports keeps its own (root .dependency-cruiser.cjs).
@@ -67,9 +61,12 @@ module.exports = {
       name: "db-home",
       severity: "error",
       comment:
-        "packages/db (the app schema and Drizzle helpers) is reached through the Postgres adapter and main.ts's ping. " +
+        "packages/db (the app schema and Drizzle helpers) is reached through the Postgres adapter and the stores wiring's ping. " +
         "The auth schema file also names app.oauth_session, the table its session.did foreign key points at, and nothing else.",
-      from: { path: "^(src|scripts)/", pathNot: "^src/(adapters/postgres/|adapters/auth/schema\\.ts$|main\\.ts$)" },
+      from: {
+        path: "^(src|scripts)/",
+        pathNot: "^src/(adapters/postgres/|adapters/auth/schema\\.ts$|wiring/stores\\.ts$)",
+      },
       to: { path: "^\\.\\./\\.\\./packages/db/" },
     },
     {
@@ -109,25 +106,38 @@ module.exports = {
       to: { dependencyTypes: ["core"], path: `^(node:)?(${IO_BUILTINS})(/|$)` },
     },
     {
-      name: "domain-no-vendor",
+      name: "outside-libraries-in-adapters",
       severity: "error",
-      comment: "A domain imports no package; vendor types stay inside their adapter.",
-      from: { path: "^src/domains/", pathNot: "\\.test\\.ts$" },
-      to: { dependencyTypes: ["npm", "npm-dev", "npm-peer", "npm-optional"] },
+      comment:
+        "Only adapters import outside libraries; routes and product rules call them through ports. The HTTP " +
+        "framework is the one exception, held to its own homes by sdk-home:elysia.",
+      from: { path: "^src/", pathNot: "^src/adapters/" },
+      to: {
+        dependencyTypes: ["npm", "npm-peer", "npm-optional"],
+        pathNot: "(^|/)node_modules/(elysia|@elysia/[^/]+)/",
+      },
     },
     {
-      name: "domain-test-dev-only",
+      name: "outside-libraries-in-adapters",
       severity: "error",
-      comment: "A domain's tests may use test tools (dev dependencies, such as fast-check), never a runtime package.",
-      from: { path: "^src/domains/.*\\.test\\.ts$" },
-      to: { dependencyTypes: ["npm", "npm-peer", "npm-optional"] },
+      comment: "Outside adapters, test tools (dev dependencies, such as fast-check) stay in tests.",
+      from: { path: "^src/", pathNot: ["^src/adapters/", "\\.test\\.ts$"] },
+      to: { dependencyTypes: ["npm-dev"], pathNot: "(^|/)node_modules/(elysia|@elysia/[^/]+)/" },
     },
     {
       name: "domain-inward-only",
       severity: "error",
       comment: "A domain never reaches an adapter, the HTTP layer or the composition root; they depend on it.",
       from: { path: "^src/domains/" },
-      to: { path: "^src/(adapters|modules|server)/|^src/main\\.ts$" },
+      to: { path: "^src/(adapters|modules|server|wiring)/|^src/main\\.ts$" },
+    },
+    {
+      name: "shared-inward-only",
+      severity: "error",
+      comment:
+        "Shared code underlies every layer, so it never reaches a domain, an adapter, the HTTP layer or the composition root.",
+      from: { path: "^src/shared/" },
+      to: { path: "^src/(domains|adapters|modules|server)/|^src/main\\.ts$" },
     },
     {
       name: "modules-through-ports",
@@ -135,7 +145,31 @@ module.exports = {
       comment:
         "A feature module reaches adapters only through the ports its service names; the composition root wires them.",
       from: { path: "^src/modules/" },
-      to: { path: "^src/adapters/|^src/main\\.ts$" },
+      to: { path: "^src/(adapters|wiring)/|^src/main\\.ts$" },
+    },
+    {
+      name: "wiring-from-entrypoints",
+      severity: "error",
+      comment: "The wiring (src/wiring/) builds each process's dependencies; only the processes' entry points call it.",
+      from: { path: "^src/", pathNot: "^src/(wiring/|[^/]+\\.ts$)" },
+      to: { path: "^src/wiring/" },
+    },
+    {
+      name: "server-imports",
+      severity: "error",
+      comment:
+        "The HTTP shell and the background jobs under src/server/ get their adapters from the wiring, never by import.",
+      from: { path: "^src/server/", pathNot: "\\.test\\.ts$" },
+      to: { path: "^src/adapters/" },
+    },
+    {
+      name: "adapters-through-contracts",
+      severity: "error",
+      comment:
+        "An adapter implements a port a module's contracts.ts names, and imports nothing else of the module " +
+        "(dependency inversion: the module owns the contract, the adapter depends on it).",
+      from: { path: "^src/adapters/", pathNot: "\\.test\\.ts$" },
+      to: { path: "^src/modules/", pathNot: "^src/modules/[^/]+/contracts\\.ts$" },
     },
     {
       name: "modules-meet-through-contracts",

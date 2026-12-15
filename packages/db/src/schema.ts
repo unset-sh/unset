@@ -104,7 +104,7 @@ export const notification = app.table(
     index("notification_user_created").on(table.userId, table.createdAt.desc()),
     check(
       "notification_reason",
-      sql`${table.reason} IN ('sign_in', 'follow_request', 'friend_request', 'follow_accepted', 'friend_accepted', 'follow_ended', 'friend_ended', 'follower_removed', 'chat_key_reset', 'chat_history_deleted', 'new_follower', 'plugin', 'community_join_request', 'community_accepted')`,
+      sql`${table.reason} IN ('sign_in', 'follow_request', 'friend_request', 'follow_accepted', 'friend_accepted', 'follow_ended', 'friend_ended', 'follower_removed', 'chat_key_reset', 'chat_history_deleted', 'new_follower', 'plugin', 'community_join_request', 'community_accepted', 'account_deletion_requested')`,
     ),
     check(
       "notification_text",
@@ -222,8 +222,13 @@ export const erasurePending = app.table(
       .default(sql`now()`),
     nextAt: timestamp("next_at", { withTimezone: true, mode: "date" }).notNull(),
     attempts: integer().notNull().default(0),
+    /** "deletion" when the member asked, "abandoned" when the sign-up sweep queued it. */
+    kind: text().notNull().default("deletion"),
   },
-  (table) => [index("erasure_pending_next_at").on(table.nextAt)],
+  (table) => [
+    index("erasure_pending_next_at").on(table.nextAt),
+    check("erasure_pending_kind", sql`${table.kind} IN ('deletion', 'abandoned')`),
+  ],
 );
 
 /**
@@ -288,9 +293,10 @@ export const discoverability = app.table(
 );
 
 /**
- * A member's installation of a plugin (apps/api domains/plugins): enabled or not, and the Core operations they granted
- * it. Authoritative: OpenFGA holds a projection, and a plugin's call needs both to allow, so a projection that lags
- * behind a revocation or a failed write never grants more than this row.
+ * A member's installation of a plugin (apps/api domains/plugins): enabled or not, the Core operations they granted it,
+ * and the author's DID they consented to (null on rows from before it was kept, filled at the next consent).
+ * Authoritative: OpenFGA holds a projection, and a plugin's call needs both to allow, so a projection that lags behind a
+ * revocation or a failed write never grants more than this row.
  */
 export const pluginInstallation = app.table(
   "plugin_installation",
@@ -299,6 +305,7 @@ export const pluginInstallation = app.table(
     plugin: text().notNull(),
     enabled: boolean().notNull(),
     operations: jsonb().notNull(),
+    author: text(),
     updatedAt: timestamp("updated_at", {
       withTimezone: true,
       mode: "date",

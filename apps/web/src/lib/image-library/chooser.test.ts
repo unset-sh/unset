@@ -17,7 +17,9 @@ const picture = (rkey: string): Listed => ({
 function held() {
   const waiting = new Map<string, (response: Response) => void>();
   const send = ((input: RequestInfo | URL) =>
-    new Promise<Response>((answer) => waiting.set(String(input), answer))) as typeof fetch;
+    new Promise<Response>((answer) =>
+      waiting.set(input instanceof Request ? input.url : input.toString(), answer),
+    )) as typeof fetch;
   const answer = (address: string, response: Response) => {
     const release = waiting.get(address);
     if (release === undefined) throw new Error(`nothing asked ${address}`);
@@ -83,5 +85,5 @@ test("a refused list says why", async () => {
   const chooser = new LibraryChooser(send);
   const listed = chooser.list(TAB);
   answer(TAB.list, new Response("nonsense", { status: 503 }));
-  expect(await listed).toEqual({ problem: expect.any(String) });
+  expect(await listed).toEqual({ problem: expect.any(String) as string });
 });

@@ -4,13 +4,16 @@
 import { isIP } from "node:net";
 import {
   type Config,
-  type Field,
   defineEntrypointConfig,
+  type Field,
+  hstsFields,
   int,
+  isDevOrTest,
   oneOf,
   optionalSecretFile,
   optionalUrl,
   origin,
+  type Rule,
   str,
   valkeyUser,
   withRule,
@@ -38,7 +41,7 @@ const TLS_KEYS = ["BACKEND_TLS_CERT", "BACKEND_TLS_KEY", "BACKEND_TLS_CA"] as co
 const backendHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   const set = TLS_KEYS.filter((key) => config[key] !== undefined).length;
   if (String(config.BACKEND_URL).startsWith("https:")) return set === TLS_KEYS.length;
-  return set === 0 && (config.UNSET_ENV === "dev" || config.UNSET_ENV === "test");
+  return set === 0 && isDevOrTest(config);
 };
 const backendConfig = {
   BACKEND_URL: withRule(origin({ protocols: ["http:", "https:"] }), backendHolds),
@@ -60,8 +63,8 @@ const valkeyHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   const url = config.VALKEY_URL;
   if (url === undefined)
     return VALKEY_SECRETS.every((key) => config[key] === undefined) && config.VALKEY_TLS_CA === undefined;
-  const tls = String(url).startsWith("rediss:");
-  const relaxed = config.UNSET_ENV === "dev" || config.UNSET_ENV === "test";
+  const tls = typeof url === "string" && url.startsWith("rediss:");
+  const relaxed = isDevOrTest(config);
   return VALKEY_SECRETS.every((key) => config[key] !== undefined) && (tls || relaxed) && (tls || !config.VALKEY_TLS_CA);
 };
 const sharedLimitConfig = {
@@ -81,30 +84,37 @@ const sharedLimitConfig = {
  */
 const chatOrigin: Field<string | undefined> = { ...origin({ protocols: ["https:", "http:"] }), optional: true };
 const chatSecure = (config: Readonly<Record<string, unknown>>): boolean =>
-  String(config.CHAT_ORIGIN).startsWith("https:") || config.UNSET_ENV === "dev" || config.UNSET_ENV === "test";
-const chatApart = (config: Readonly<Record<string, unknown>>): boolean =>
-  !URL.canParse(String(config.PUBLIC_ORIGIN)) ||
-  new URL(String(config.CHAT_ORIGIN)).origin !== new URL(String(config.PUBLIC_ORIGIN)).origin;
+  String(config.CHAT_ORIGIN).startsWith("https:") || isDevOrTest(config);
 const chatConfig = {
-  CHAT_ORIGIN: withRule(
-    chatOrigin,
-    (config) => config.CHAT_ORIGIN === undefined || (chatSecure(config) && chatApart(config)),
-  ),
+  CHAT_ORIGIN: withRule(chatOrigin, (config) => config.CHAT_ORIGIN === undefined || chatSecure(config)),
+};
+const chatApart: Rule<{ CHAT_ORIGIN: Field<string | undefined>; PUBLIC_ORIGIN: Field<string> }> = {
+  key: "CHAT_ORIGIN",
+  reason: "same_origin",
+  holds: (config) =>
+    config.CHAT_ORIGIN === undefined ||
+    !URL.canParse(config.PUBLIC_ORIGIN) ||
+    new URL(config.CHAT_ORIGIN).origin !== new URL(config.PUBLIC_ORIGIN).origin,
 };
 
-export const schema = defineEntrypointConfig("web", {
-  // Host processes stay on loopback unless deployment explicitly chooses another interface. A literal address
-  // avoids DNS changing the interface at boot; IPv6 zone identifiers are not deployment settings here.
-  LISTEN_HOST: withRule(str({ default: "127.0.0.1" }), (config) => {
-    const host = String(config.LISTEN_HOST);
-    return isIP(host) !== 0 && !host.includes("%");
-  }),
-  ...httpKitConfig,
-  ...searchConfig,
-  ...legalConfig,
-  ...backendConfig,
-  ...sharedLimitConfig,
-  ...chatConfig,
-});
+export const schema = defineEntrypointConfig(
+  "web",
+  {
+    // Host processes stay on loopback unless deployment explicitly chooses another interface. A literal address
+    // avoids DNS changing the interface at boot; IPv6 zone identifiers are not deployment settings here.
+    LISTEN_HOST: withRule(str({ default: "127.0.0.1" }), (config) => {
+      const host = String(config.LISTEN_HOST);
+      return isIP(host) !== 0 && !host.includes("%");
+    }),
+    ...httpKitConfig,
+    ...searchConfig,
+    ...hstsFields,
+    ...legalConfig,
+    ...backendConfig,
+    ...sharedLimitConfig,
+    ...chatConfig,
+  },
+  { rules: [chatApart] },
+);
 
 export type WebConfig = Config<(typeof schema)["fields"]>;

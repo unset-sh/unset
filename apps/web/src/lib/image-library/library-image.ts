@@ -6,7 +6,7 @@
 export type LibraryImageAddress = { readonly did: string; readonly rkey: string; readonly cid: string };
 
 const COLLECTION = "sh.unset.embed.image";
-// The shapes backend's route accepts (apps/api/src/modules/images/model.ts `LibraryImageParams`).
+// The shapes backend's route accepts (apps/api/src/modules/image/model.ts `LibraryImageParams`).
 export const DID = /^did:[a-z]+:[A-Za-z0-9._:%-]+$/;
 const RKEY = /^[A-Za-z0-9._:~-]{1,512}$/;
 export const CID = /^b[a-z2-7]{7,255}$/;

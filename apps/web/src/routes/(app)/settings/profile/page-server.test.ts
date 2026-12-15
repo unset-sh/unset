@@ -12,7 +12,7 @@ const event = (fields: Record<string, string>) =>
       body: new URLSearchParams(fields),
     }),
   }) as Parameters<NonNullable<typeof actions.default>>[0];
-const edits = () => editProfile.mock.calls.map((call) => call[1]);
+const edits = () => editProfile.mock.calls.map((call): unknown => call[1]);
 
 describe("a profile save sends only the fields the member changed", () => {
   beforeEach(() => {

@@ -15,7 +15,7 @@ const STACK = process.env["CHAT_STACK"] ?? "chatbrowser";
 const CONFIRM = `const Db = require("/app/node_modules/.pnpm/node_modules/better-sqlite3");
 new Db("/home/node/account.sqlite").prepare("update account set emailConfirmedAt = ? where did in (select did from actor where handle in (?, ?, ?, ?, ?))").run(new Date().toISOString(), ...process.argv.slice(1));`;
 const admin = readFileSync(
-  new URL("../../../deploy/environments/local/secrets/pds-admin-password", import.meta.url),
+  new URL("../../../deploy/environments/chatbrowser/secrets/pds-admin-password", import.meta.url),
   "utf8",
 ).trim();
 
@@ -26,7 +26,7 @@ export default async function members(config: FullConfig) {
   const made = await page.evaluate(
     async ({ admin, handles }) => {
       const auth = `Basic ${btoa(`admin:${admin}`)}`;
-      const call = async (method: string, init: RequestInit = {}) => {
+      const call = async (method: string, init: RequestInit = {}): Promise<unknown> => {
         const response = await fetch(`/xrpc/${method}`, init);
         if (!response.ok) throw new Error(`${method} answered ${response.status}`);
         return response.status === 200 && response.headers.get("content-type")?.includes("json") ? response.json() : {};

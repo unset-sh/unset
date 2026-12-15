@@ -5,6 +5,7 @@
 // host's: it is the group writing their membership in its members space, so it goes as the group, with a token
 // as-group.ts gets for the admin, and so is changing how people join, its config record in its meta space, and its
 // avatar, a picture uploaded as the group that its about record holds.
+import { tabsReadBy } from "../../../domains/communities/tabs.ts";
 import type { Did } from "../../../domains/identity/index.ts";
 import type {
   CommunityMember,
@@ -159,7 +160,7 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
   ): Promise<MemberResult<Answer>> => {
     const auth = await memberServiceAuth(options.pdsCall, options.did, member, method);
     if (!auth.ok) return auth;
-    const query = request.query === undefined ? "" : `?${new URLSearchParams(request.query)}`;
+    const query = request.query === undefined ? "" : `?${new URLSearchParams(request.query).toString()}`;
     try {
       const response = await hostFetch(new URL(`/xrpc/${method}${query}`, options.url), {
         method: request.body === undefined ? "GET" : "POST",
@@ -213,6 +214,10 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
       if (view === undefined || view.deactivated === true) return failed("not_found");
       const viewer = (view.viewer ?? {}) as Record<string, unknown>;
       const actions = Array.isArray(viewer.actions) ? viewer.actions : [];
+      const roles = (Array.isArray(viewer.roles) ? viewer.roles : []).flatMap((each: unknown) => {
+        const role = text((each as { role?: unknown } | null)?.role);
+        return role === undefined ? [] : [role];
+      });
       const policy = text(view.joinPolicy);
       const count = view.memberCount;
       const standing: Standing = {
@@ -220,6 +225,7 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
         ...(policy !== undefined && JOIN_POLICIES.includes(policy) ? { joinPolicy: policy as JoinPolicy } : {}),
         ...(typeof count === "number" && Number.isInteger(count) && count >= 0 ? { memberCount: count } : {}),
         admits: actions.includes("admit"),
+        tabs: tabsReadBy(viewer.member === true ? roles : []),
         ...(actions.includes("admit") ? { requests: requestsOf(answer.value.body.joinRequests) } : {}),
       };
       return { ok: true, value: standing };

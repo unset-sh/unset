@@ -28,6 +28,7 @@ import { EventStatus, Method } from "matrix-js-sdk/lib/matrix.js";
 import { type Chat, chatClient, openChat } from "../src/matrix/client.ts";
 import { ARCHIVE_TYPE } from "../src/matrix/recovery.ts";
 import { refusedCalls, watchMatrix } from "./matrix-calls.ts";
+import { story } from "./story.ts";
 
 const env = (key: string) => {
   const value = process.env[key];
@@ -293,7 +294,7 @@ afterAll(() => {
   globalThis.fetch = realFetch;
 });
 
-describe("two members chat end to end", () => {
+story("two members chat end to end", (test) => {
   test("0. a setup left before the key is confirmed leaves no identity: the next browser shows a fresh key", async () => {
     const carol = newMember();
     const first = await signIn(carol);

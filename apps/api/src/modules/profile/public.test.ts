@@ -1,8 +1,8 @@
 // GET /users/:actor/profile is public. The resolver's handle string is returned as-is, including handle.invalid.
 import { describe, expect, test } from "bun:test";
-import { internalApi } from "../../server/internal-api.ts";
-import { testDeps } from "../../server/test-deps.ts";
-import type { PublicCard } from "../../domains/profile/public-page.ts";
+import { internalApi } from "../../server/http/internal-api.ts";
+import { testDeps } from "../../server/http/test-deps.ts";
+import type { PublicCard } from "../../domains/page/public-page.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { DISCOVERABILITY_OFF, type Discoverability } from "../../domains/profile/discoverability.ts";
 import { DEFAULT_STYLE } from "../../domains/profile/style.ts";
@@ -90,7 +90,9 @@ describe("GET /users/:actor/profile", () => {
     const body = await response.text();
     expect(body).not.toContain("sourceUri");
     expect(body).not.toContain("/sh.unset.card/internal");
-    expect(JSON.parse(body).cards).toEqual([{ kind: "text", text: "Public", rkey: "internal" }]);
+    expect((JSON.parse(body) as { cards: unknown }).cards).toEqual([
+      { kind: "text", text: "Public", rkey: "internal" },
+    ]);
   });
 
   test("returns the markdown cards in order, as source text", async () => {

@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Decision } from "../../domains/authz/index.ts";
 import { type Did, type Handle, type HandleVerdict, parseDid } from "../../domains/identity/index.ts";
-import type { Visibility } from "../../domains/profile/visibility.ts";
+import type { Visibility } from "../../domains/page/visibility.ts";
 import {
   createDiscoverability,
   type Discoverability,
@@ -11,8 +11,8 @@ import {
   type DiscoverabilityStore,
   isAllOff,
 } from "../../domains/profile/discoverability.ts";
-import { internalApi } from "../../server/internal-api.ts";
-import { testDeps } from "../../server/test-deps.ts";
+import { internalApi } from "../../server/http/internal-api.ts";
+import { testDeps } from "../../server/http/test-deps.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const OTHER = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
@@ -42,7 +42,7 @@ type Setup = {
 };
 
 function app(setup: Setup = {}) {
-  const rows = setup.rows ?? new Map();
+  const rows = setup.rows ?? new Map<Did, Discoverability>();
   const discoverability = createDiscoverability({
     store: memoryStore(rows),
     pageVisibility: async (did) => {
