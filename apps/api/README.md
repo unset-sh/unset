@@ -15,7 +15,7 @@ same wiring.
 
 | Layer              | Folders | Holds                                                                        |
 | ------------------ | ------- | ---------------------------------------------------------------------------- |
-| `src/domains/`     | 16      | Product rules, no I/O                                                        |
+| `src/domains/`     | 14      | Product rules, no I/O                                                        |
 | `src/modules/`     | 27      | HTTP routes (`index.ts`), their schemas (`model.ts`) and contracts           |
 | `src/libs/`        | 23      | Vendor SDKs, Postgres, Valkey, the PDS and other outside systems             |
 | `src/server/http/` |         | The HTTP shell: the Elysia app, its listeners, schemas and problem documents |

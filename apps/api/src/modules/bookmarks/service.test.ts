@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../domains/identity/index.ts";
 import {
   BOOKMARK_LIMIT,
   bookmarkKey,
@@ -9,7 +9,7 @@ import {
   parseSubject,
   type Subject,
   subjectUri,
-} from "./bookmarks.ts";
+} from "./service.ts";
 
 const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;

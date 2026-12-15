@@ -1,7 +1,7 @@
 // The bookmark routes over an in-memory private space: saving, the subject filter, listing with owners, removing,
 // and the refusals.
 import { describe, expect, test } from "bun:test";
-import { createBookmarks } from "../../domains/bookmarks/bookmarks.ts";
+import { createBookmarks } from "./service.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { internalApi } from "../../server/http/internal-api.ts";
 import { testDeps, WEB_ORIGIN } from "../../server/http/test-deps/index.ts";
