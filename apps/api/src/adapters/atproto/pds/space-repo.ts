@@ -16,7 +16,7 @@ import {
   publicPage,
   type PublicRecordRead,
 } from "../../../domains/page/public-page.ts";
-import type { PrivateImagesPort } from "../../../modules/images/contracts.ts";
+import type { PrivateImagesPort } from "../../../modules/image/contracts.ts";
 import type { StoreFailure } from "../../../domains/profile/store.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "../../../domains/page/visibility.ts";
 import {
