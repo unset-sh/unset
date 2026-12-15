@@ -259,6 +259,13 @@ export function testDeps(
     },
     clearRecords: unused("clearRecords"),
     exportOf: unused("exportOf"),
+    deletionRequests: {
+      current: unused("deletionRequests.current"),
+      request: unused("deletionRequests.request"),
+      cancel: unused("deletionRequests.cancel"),
+      check: unused("deletionRequests.check"),
+      tellDeleted: unused("deletionRequests.tellDeleted"),
+    },
     webOrigin: WEB_ORIGIN,
     graphChanged: unused("graphChanged"),
     settingsChanged: unused("settingsChanged"),
