@@ -4,7 +4,7 @@ The steps below are the ones a change needs end to end, in order. They come from
 a lexicon, a route in the API, a call and a page in web. Skip a step only when your feature does not touch that layer.
 Where the folders sit and why is in [README.md](README.md#the-apps-and-their-boundaries).
 
-1. **Lexicon.** First reuse an existing lexicon if one fits (`packages/lexicons/AGENTS.md`); otherwise add or edit
+1. **Lexicon.** First reuse an approved lexicon if one fits (`packages/lexicons/AGENTS.md`); otherwise add or edit
    `packages/lexicons/lexicons/sh/unset/<area>/<name>.json`. A breaking change to a released schema is a new
    NSID (`packages/lexicons/AGENTS.md`). A record kept in a member's private space must also be listed in that space type's
    `collections` (mute and block are in `packages/lexicons/lexicons/sh/unset/space/private.json`), and in `UNSET_RECORD_COLLECTIONS` in

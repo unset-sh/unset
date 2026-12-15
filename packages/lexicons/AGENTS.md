@@ -22,11 +22,14 @@ The API currently uses `@atproto/api`; installing client guidance does not autho
 
 - AT Protocol contracts use Lexicon and XRPC. Apps consume `@unset-sh/lexicons`; the dependency boundary keeps `@atproto/lex-*` imports here.
 - Change source schemas and regenerate `src/gen/` and `types/` through the existing generator. Generated output is git-ignored, written by `bun run generate` (root, `check`, `build` and the app images) and never hand-edited.
-- Reuse before you define. When planning a feature, first look for a lexicon that already fits: AT Protocol's own
-  (`app.bsky.*`, `com.atproto.*`), [Lexicon Community](https://github.com/lexicon-community/lexicon) schemas, those in
-  [awesome-lexicons](https://github.com/lexicon-community/awesome-lexicons) and ones other apps already write. Reuse it so
-  records stay portable and readable by other apps. Define an `sh.unset.*` schema only when none fits, say why in the
-  PR, and consider proposing it to the Lexicon Community.
+- Reuse before you define. When planning a feature, first look for an approved lexicon from a trusted technical
+  community: AT Protocol's and Bluesky's core lexicons (`com.atproto.*`, `app.bsky.*`),
+  [Lexicon Community](https://lexicon.community) (`community.lexicon.*`) and [Standard.site](https://standard.site)
+  (`site.standard.*`, long-form posts). Assess one before adopting it: who maintains it, how many apps write it and
+  whether it is still updated; put that in the PR. Other lists, such as
+  [awesome-lexicons](https://github.com/lexicon-community/awesome-lexicons), are leads for Alex to approve, not approved
+  sources. Define an `sh.unset.*` schema only when none fits, say why in the PR, and consider proposing it to the
+  Lexicon Community.
 - A breaking schema change needs a new NSID. Check PDS/client consumers and record compatibility and data-portability implications.
   `bun scripts/lexicon-compat.ts` (root check and CI) fails one against `scripts/lexicon-compat.baseline.json`; after an
   allowed change, `bun scripts/lexicon-compat.ts --update` records the new shapes. A break that must ship anyway (a

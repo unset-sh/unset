@@ -69,7 +69,7 @@ a missing service, retry or accept a snapshot to turn red into green (T28).
   button is not permission.
 - Name each fact's source of truth, writers and privacy class. PDS records are authoritative; AppView and OpenFGA
   hold projections. A database transaction does not make cross-system writes atomic.
-- AT Protocol uses Lexicon and XRPC. Reuse an existing lexicon before defining one ([how](packages/lexicons/AGENTS.md)).
+- AT Protocol uses Lexicon and XRPC. Reuse an approved lexicon before defining one ([which](packages/lexicons/AGENTS.md)).
   Chat runs on Matrix behind the chat door on its own origin, with separate sessions and device-held keys;
   attachments live in RustFS ([open decision](deploy/services/rustfs/AGENTS.md)).
 - Background work belongs at the worker boundary with bounded retries, idempotency and timeouts. The API's hourly
