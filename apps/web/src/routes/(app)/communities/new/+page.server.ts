@@ -17,16 +17,18 @@ export const load: PageServerLoad = async ({ locals }) => {
   return { handleDomain: read.ok ? read.domain : null };
 };
 
-export const actions: Actions = {
+export const actions = {
   default: async ({ request, locals, cookies }) => {
     const member = locals.member;
     if (member === undefined) error(401, "login.session_ended");
     const form = await request.formData();
-    const name = String(form.get("name") ?? "")
-      .trim()
-      .toLowerCase();
-    const displayName = String(form.get("displayName") ?? "").trim();
-    const description = String(form.get("description") ?? "").trim();
+    const text = (name: string) => {
+      const value = form.get(name);
+      return typeof value === "string" ? value : "";
+    };
+    const name = text("name").trim().toLowerCase();
+    const displayName = text("displayName").trim();
+    const description = text("description").trim();
     const joinPolicy = joinPolicyOf(form.get("joinPolicy") ?? "open");
     const values = { name, displayName, description, joinPolicy: joinPolicy ?? "open" };
     if (!NAME.test(name))
@@ -46,4 +48,4 @@ export const actions: Actions = {
     }
     redirect(303, resolve("/(app)/communities/[actor=actor]", { actor: made.handle }));
   },
-};
+} satisfies Actions;

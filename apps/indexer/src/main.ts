@@ -1,6 +1,6 @@
 // The indexer's process: one reader of Tap's channel writing members' public sh.unset records into appview. Run as many
 // as load needs; Tap shares its channel among them and keeps each repo's events in order.
-import { bootOrExit, connectionOf, defineLogger, heartbeat, serveProbe } from "@unset-sh/server-kit";
+import { bootOrExit, connectionOf, defineLogger, heartbeat, onProcessEvents, probeAnswer } from "@unset-sh/server-kit";
 import { SQL } from "bun";
 import { configSchema } from "./config.ts";
 import { consume } from "./consume.ts";
@@ -22,25 +22,37 @@ const pool = new SQL({
 
 // Above the channel's one-minute reopen wait: Tap gone for three minutes, or a write hung that long, reads as down.
 const pulse = heartbeat(3 * 60_000);
-const probe = serveProbe(
-  async () =>
-    pulse.fresh() &&
-    (await pool`SELECT 1`.then(
-      () => true,
-      () => false,
-    )),
-  config.PROBE_PORT,
-);
-const stop = new AbortController();
-for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => stop.abort());
-const password = config.TAP_ADMIN_PASSWORD?.reveal();
-await consume({
-  url: new URL(config.TAP_URL),
-  store: createStore(pool),
-  log: (event, fields) => (event === "store_failed" ? log.warn(event, fields) : log.info(event, fields)),
-  ...(password === undefined ? {} : { authorization: `Basic ${btoa(`admin:${password}`)}` }),
-  signal: stop.signal,
-  beat: pulse.beat,
+const probe = Bun.serve({
+  hostname: "127.0.0.1",
+  port: config.PROBE_PORT,
+  fetch: probeAnswer(
+    async () =>
+      pulse.fresh() &&
+      (await pool`SELECT 1`.then(
+        () => true,
+        () => false,
+      )),
+  ),
 });
-await probe.stop();
-await pool.close();
+const shutdown = new AbortController();
+const password = config.TAP_ADMIN_PASSWORD?.reveal();
+const running = (async () => {
+  try {
+    await consume({
+      url: new URL(config.TAP_URL),
+      store: createStore(pool),
+      log: (event, fields) => (event === "store_failed" ? log.warn(event, fields) : log.info(event, fields)),
+      ...(password === undefined ? {} : { authorization: `Basic ${btoa(`admin:${password}`)}` }),
+      signal: shutdown.signal,
+      beat: pulse.beat,
+    });
+  } finally {
+    await probe.stop();
+    await pool.close();
+  }
+})();
+onProcessEvents(log, () => {
+  shutdown.abort();
+  return running;
+});
+await running;

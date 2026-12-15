@@ -12,6 +12,47 @@ export type ErasedMember = {
   readonly did: Did;
   /** Every session the member has, so rows keyed by a session id go too. */
   readonly sessionIds: readonly string[];
+  /** The erasure is already on record (the retry runs it), so it is not begun again and keeps its kind and start. */
+  readonly queued?: boolean;
+};
+
+/** Why an erasure was queued: the member deleted their account, or the sign-up sweep found it abandoned. */
+export type ErasureKind = "deletion" | "abandoned";
+
+export type RetryOutcome = "done" | "returned" | "failed";
+
+/**
+ * Erasures not yet confirmed finished. One is recorded before its first step and stays until the hourly retry finds the
+ * member's user gone, or the account signs in again; a retry and a sign-in for one DID never run at once.
+ */
+export type ErasedMembers = {
+  /**
+   * Records that `did`'s erasure began. A member's own deletion starts it again now and stays a deletion; the sweep
+   * queuing one already queued changes nothing, so a failing erasure keeps its spacing between tries.
+   */
+  begin(did: Did, kind?: ErasureKind): Promise<void>;
+  /** DIDs whose retry is due at `at`, the longest waiting first, at most `limit`. */
+  due(at: Date, limit: number): Promise<readonly Did[]>;
+  /**
+   * Runs `work` on the erasure (when and why it began, and which try this is), unless it is no longer due. "done"
+   * forgets it and keeps the DID erased; "returned" forgets both, the member being back; "failed" (or a throw) waits
+   * longer before the next try. `held` aborts if either lock goes with its connection, and `work` stops then. Answers
+   * the outcome, or "skipped".
+   */
+  retry(
+    did: Did,
+    at: Date,
+    work: (erasure: { since: Date; kind: ErasureKind; attempt: number; held: AbortSignal }) => Promise<RetryOutcome>,
+  ): Promise<RetryOutcome | "skipped">;
+  /**
+   * Forgets that `did` was erased: it signed in again, or `signedUp` as a new user after its old one was deleted. A
+   * deletion that began under a minute ago may still be running in its request, whose erasure takes at most 20 seconds,
+   * so a sign-in on the old user leaves it: a member who signs in within that minute of a deletion that then stalls is
+   * still erased by the retry about 15 minutes later.
+   */
+  returned(did: Did, signedUp: boolean): Promise<void>;
+  /** Runs `work` holding the DID's erasure lock, which a retry holds while it rechecks and erases. */
+  serialize<T>(did: Did, work: () => Promise<T>): Promise<T>;
 };
 
 /** The rows the API's own role keeps about a member, all deleted in one transaction (adapters/postgres). */
@@ -32,18 +73,25 @@ export type ErasurePorts = {
    */
   readonly forgetPlugins?: (did: Did) => Promise<void>;
   readonly rows: MemberRows;
+  /** Records the erasure before anything else, so the retry finds it whichever step stops it. */
+  readonly erased: Pick<ErasedMembers, "begin">;
   /** Revokes the AT Protocol grant and deletes its token set (adapters/atproto/oauth/grant.ts `end`). */
   readonly endGrant: (did: Did, deadline: AbortSignal) => Promise<void>;
   /**
    * Revokes unset's grants on communities that came through the member, at each group's host (adapters/atproto/group-
    * host/revoke.ts); the groups stay theirs.
    */
-  readonly endGroupGrants: (did: Did) => Promise<void>;
+  readonly endGroupGrants: (did: Did, deadline: AbortSignal) => Promise<void>;
   readonly facts: Pick<AuthzFacts, "forgetMember">;
+  /**
+   * Drops this process's cached DID document and handle verdict for the member once the erasure is done; other
+   * processes' copies expire within DID_DOC_CACHE_TTL_S and HANDLE_VERIFY_TTL_S.
+   */
+  readonly forgetCaches?: (did: Did) => void;
 };
 
 /** The step that did not finish. Nothing after it ran; everything before it is done and safe to repeat. */
-export type ErasureStep = "chat" | "groups" | "plugins" | "rows" | "grant" | "facts";
+export type ErasureStep = "start" | "chat" | "groups" | "plugins" | "rows" | "grant" | "facts";
 
 export class ErasureIncomplete extends Error {
   override readonly name = "ErasureIncomplete";
@@ -54,7 +102,7 @@ export class ErasureIncomplete extends Error {
   }
 }
 
-async function step(name: ErasureStep, run: () => Promise<void>): Promise<void> {
+async function stepOf(name: ErasureStep, run: () => Promise<void>): Promise<void> {
   try {
     await run();
   } catch (cause) {
@@ -64,6 +112,13 @@ async function step(name: ErasureStep, run: () => Promise<void>): Promise<void> 
 
 /** Erases `member`, or throws ErasureIncomplete naming the step that failed. */
 export async function eraseMember(ports: ErasurePorts, member: ErasedMember, deadline: AbortSignal): Promise<void> {
+  if (member.queued !== true) await stepOf("start", () => ports.erased.begin(member.did));
+  // Each later step starts only within the deadline, which a retry also ends when it loses its locks.
+  const step = (name: ErasureStep, run: () => Promise<void>) =>
+    stepOf(name, async () => {
+      deadline.throwIfAborted();
+      await run();
+    });
   const chatAndRows = async () => {
     await step("chat", async () => {
       // A live Matrix account would outlive its row, so it is erased first and a failure stops here. A row already marked
@@ -75,7 +130,7 @@ export async function eraseMember(ports: ErasurePorts, member: ErasedMember, dea
       if (ports.eraseChat === undefined) return void ports.chatUnconfigured?.();
       if (!(await ports.eraseChat(member.did))) throw new ErasureIncomplete("chat");
     });
-    await step("groups", () => ports.endGroupGrants(member.did));
+    await step("groups", () => ports.endGroupGrants(member.did, deadline));
     // Before the rows, whose installations a plugin's run needs.
     const forgetPlugins = ports.forgetPlugins;
     if (forgetPlugins !== undefined) await step("plugins", () => forgetPlugins(member.did));
@@ -87,4 +142,5 @@ export async function eraseMember(ports: ErasurePorts, member: ErasedMember, dea
   // pass is final.
   await chatAndRows();
   await step("facts", () => ports.facts.forgetMember(member.did));
+  ports.forgetCaches?.(member.did);
 }

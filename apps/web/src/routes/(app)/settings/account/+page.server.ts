@@ -1,7 +1,8 @@
 // GET /settings/account: the member's handle, DID, sign-in server and new-member limits. POST ?/delete: deletes the unset.sh account once
 // the member typed their handle (or DID); backend erases what unset.sh keeps and ends its grant. With `records=delete`
 // it first deletes what unset saved on their PDS, which only works while the grant lasts. A member with a way to
-// confirm uses it first (`passkey_required`); without script the page shows the code forms.
+// confirm uses it first (`passkey_required`); without script the page shows the code forms. One who cannot use it
+// asks for deletion instead (?/requestDeletion), which can be used after its wait and cancelled (?/cancelDeletion).
 import { type Cookies, fail, redirect } from "@sveltejs/kit";
 import { confirmsDeletion, type ShownAccount } from "#lib/account/confirm-delete.ts";
 import { ERROR_CODES, type ErrorCode, messageOf } from "#lib/errors/index.ts";
@@ -24,13 +25,18 @@ async function accountOf(member: Member, locals: App.Locals, cookies: Cookies): 
 }
 
 /** Codes the export download comes back with (./export/+server.ts); any other value is ignored. */
-const EXPORT_ERRORS = new Set<ErrorCode>(["export.sign_in_again", "export.forbidden", "export.unavailable"]);
+const EXPORT_ERRORS = new Set<ErrorCode>([
+  "export.sign_in_again",
+  "export.forbidden",
+  "export.passkey_required",
+  "export.unavailable",
+]);
 
 export const load: PageServerLoad = async ({ locals, cookies, url }) => {
   const asked = url.searchParams.get("export_error");
   const exportError = EXPORT_ERRORS.has(asked as ErrorCode) ? messageOf(asked as ErrorCode) : null;
   const member = memberOf(locals);
-  const [account, confirm, server, trust] = await Promise.all([
+  const [account, confirm, server, trust, deletion] = await Promise.all([
     accountOf(member, locals, cookies),
     confirmMethods(locals),
     services()
@@ -40,16 +46,43 @@ export const load: PageServerLoad = async ({ locals, cookies, url }) => {
       .accounts.trust(member.token, locals.deadline)
       .then((read) => (read.ok ? read.trust : null))
       .catch(() => null),
+    services()
+      .accounts.deletionState(member.token, locals.deadline)
+      .then((read) => (read.ok ? read.state : null))
+      .catch(() => null),
   ]);
-  return { account: typeof account === "string" ? null : account, confirm, server, trust, exportError };
+  return {
+    account: typeof account === "string" ? null : account,
+    confirm,
+    server,
+    trust,
+    deletion,
+    now: new Date().toISOString(),
+    exportError,
+    exportStepUp: asked === "export.passkey_required",
+  };
 };
 
-export const actions: Actions = {
+const requestRefused = (code: ErrorCode) => fail(ERROR_CODES[code].status, { requestError: messageOf(code) });
+
+export const actions = {
   // The passkey step deleting needs first (lib/server/passkey-check.ts).
   passkeyOptions,
   passkeyCheck,
   confirmCodeSend,
   codeCheck,
+
+  requestDeletion: async ({ locals, cookies }) => {
+    const asked = await services().accounts.requestDeletion(memberOf(locals).token, locals.deadline);
+    if (!asked.ok) return requestRefused(refusalCode(asked, cookies));
+    return { requested: true };
+  },
+
+  cancelDeletion: async ({ locals, cookies }) => {
+    const cancelled = await services().accounts.cancelDeletion(memberOf(locals).token, locals.deadline);
+    if (!cancelled.ok) return requestRefused(refusalCode(cancelled, cookies));
+    return { cancelled: true };
+  },
 
   /** Deletes the member's unset.sh account, once the typed confirmation names it. */
   delete: async ({ request, locals, cookies, setHeaders }) => {
@@ -78,4 +111,4 @@ export const actions: Actions = {
     dropCookie(cookies, "target");
     redirect(303, DELETED_PATH);
   },
-};
+} satisfies Actions;

@@ -26,8 +26,11 @@ export type Taken = PluginEvent & {
 
 /** Each method throws when the queue cannot answer. */
 export type EventQueue = {
-  /** Adds the event unless one with the same key was added within `dedupeMs`; true when added. */
-  publish(event: PluginEvent, key: string, dedupeMs: number): Promise<boolean>;
+  /**
+   * Adds the event unless one with the same key was added within `dedupeMs`: 0 when it was not added, otherwise how
+   * many events the queue holds now.
+   */
+  publish(event: PluginEvent, key: string, dedupeMs: number): Promise<number>;
   /**
    * Up to `count` events for `consumer`: those left unfinished for `retryMs` first, then new ones, waiting `blockMs`.
    */
@@ -94,7 +97,7 @@ export async function raiseFor(
       `${event}:${did}/${plugin}:${key}`,
       DAY_MS,
     );
-    if (published) queued++;
+    if (published > 0) queued++;
   }
   return queued;
 }
@@ -118,7 +121,7 @@ export async function schedule(ports: {
         const due = scheduledDue(event, did, plugin, now);
         if (due === null) continue;
         const input = { $type: event, at: due.at };
-        if (await ports.queue.publish({ did, plugin, event, input }, due.key, 2 * SCHEDULES[event])) queued++;
+        if ((await ports.queue.publish({ did, plugin, event, input }, due.key, 2 * SCHEDULES[event])) > 0) queued++;
       }
       if (page.length < PAGE) break;
       after = page.at(-1);

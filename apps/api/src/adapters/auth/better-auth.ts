@@ -13,8 +13,7 @@ import { mcp } from "@better-auth/mcp";
 import { bearer } from "better-auth/plugins/bearer";
 import { jwt } from "better-auth/plugins/jwt";
 import { twoFactor } from "better-auth/plugins/two-factor";
-import { and, eq, inArray, like, or } from "drizzle-orm";
-import type { ErasedMember } from "../../domains/account/erasure.ts";
+import { inArray, like, or } from "drizzle-orm";
 import { CONSENT_SCOPES } from "../../modules/agents/contracts.ts";
 import type { Fetch } from "../egress/index.ts";
 import type { AuthzFacts } from "../../domains/authz/index.ts";
@@ -22,7 +21,7 @@ import { type Did, parseDid } from "../../domains/identity/index.ts";
 import type { Secret } from "@unset-sh/server-kit";
 import type { Logger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
-import { atproto, PROVIDER_ID } from "./atproto-plugin.ts";
+import { atproto } from "./atproto-plugin.ts";
 import type { AuthDatabase } from "./database.ts";
 import * as schema from "./schema.ts";
 import type { AuthSecrets } from "./secrets.ts";
@@ -75,6 +74,10 @@ export const usedTotpKey = (userId: string) => `totp-used:${userId}`;
 /** An assertion made for one chat "Start setup again" hop, whose one-time value it holds, and how long it counts. */
 export const chatResetKey = (sessionId: string) => `chat-reset-step-up:${sessionId}`;
 export const CHAT_RESET_S = 60;
+export const JWKS_ROTATION_S = 90 * 24 * 60 * 60;
+export const JWKS_GRACE_S = 30 * 24 * 60 * 60;
+/** A member's request to delete their account without a confirmation, holding when it was made (deletion-requests.ts). */
+export const deletionRequestKey = (userId: string) => `account-delete-request:${userId}`;
 /** The plugin's assertion route, which would sign in; here it only confirms the member already signed in. */
 const VERIFY_AUTHENTICATION = "/passkey/verify-authentication";
 
@@ -103,10 +106,12 @@ export type AuthOptions = {
   /** Where a sign-in records that the member owns their profile and account (domains/authz). */
   readonly facts: Pick<AuthzFacts, "recordProfileOwner" | "recordAccountOwner">;
   /**
-   * Erases what unset.sh keeps about a member outside Better Auth's own tables (domains/account/erasure.ts), before
-   * Better Auth deletes the user. Throws when a step did not finish; the user then stays, so the member can try again.
+   * Erases everything unset.sh keeps about a user but the user row itself (user-erasure.ts), before Better Auth deletes
+   * it. Throws when a step did not finish; the user then stays, so the member can try again and the hourly retry finds it.
    */
-  readonly erase: (member: ErasedMember, deadline: AbortSignal) => Promise<void>;
+  readonly erase: (userId: string) => Promise<void>;
+  /** Forgets that the DID's account was erased, at each sign-in (app.erased_member); a failure fails the sign-in. */
+  readonly returned: (did: Did, signedUp: boolean) => Promise<void>;
   /**
    * Draws a new member's pending chat account after Better Auth inserts their atproto account; absent where chat is not
    * configured, so no chat row exists there (domains/chat/account.ts createChatAccountMaker `draw`).
@@ -116,9 +121,6 @@ export type AuthOptions = {
   readonly clientMetadataFetch: Fetch;
   readonly log: Logger;
 };
-
-/** How long an erasure may take: chat-admin's 5 s, the grant's revoke and the authorization engine, with room. */
-const ERASE_DEADLINE_MS = 20_000;
 
 /** Deletes the verification rows kept under `keys`, and the member's used-code tombstones (`usedTotpKey` plus a code hash). */
 export async function forgetVerifications(db: AuthDatabase["db"], userId: string, keys: readonly string[]) {
@@ -144,22 +146,6 @@ export const AGENT_CONNECT_PAGE = "/connect";
 export function createAuth(options: AuthOptions) {
   const { log } = options;
   if (options.secret === undefined && options.secrets === undefined) throw new Error("Better Auth has no secret");
-  const { db } = options.database;
-  /** The member behind a Better Auth user: their DID from the atproto account, and every session id they have. */
-  async function memberOf(userId: string): Promise<ErasedMember> {
-    const [linked] = await db
-      .select({ did: schema.account.accountId })
-      .from(schema.account)
-      .where(and(eq(schema.account.userId, userId), eq(schema.account.providerId, PROVIDER_ID)));
-    const did = parseDid(linked?.did ?? "");
-    // Every user is created with its atproto account (atproto-plugin.ts `atprotoCallback`); one without is refused.
-    if (did === null) throw new Error("erase: the user has no atproto account");
-    const sessions = await db
-      .select({ id: schema.session.id })
-      .from(schema.session)
-      .where(eq(schema.session.userId, userId));
-    return { userId, did, sessionIds: sessions.map((row) => row.id) };
-  }
   return betterAuth({
     appName: "unset",
     baseURL: options.webOrigin,
@@ -185,17 +171,7 @@ export function createAuth(options: AuthOptions) {
       },
       deleteUser: {
         enabled: true,
-        beforeDelete: async (user) => {
-          const member = await memberOf(user.id);
-          await options.erase(member, AbortSignal.timeout(ERASE_DEADLINE_MS));
-          // Passkey step-ups kept under the member's sessions (`stepUpKey`). Registration challenges last five minutes and are not looked for here.
-          const keys = [
-            ...member.sessionIds.flatMap((id) => [stepUpKey(id), chatResetKey(id), emailCodeKey(id)]),
-            codeFailuresKey(user.id),
-            codeDayKey(user.id),
-          ];
-          await forgetVerifications(db, user.id, keys);
-        },
+        beforeDelete: (user) => options.erase(user.id),
       },
     },
     account: { accountLinking: { enabled: false, disableImplicitLinking: true } },
@@ -220,7 +196,7 @@ export function createAuth(options: AuthOptions) {
         },
       },
       session: {
-        create: { before: async (_session, ctx) => (ctx?.path === VERIFY_AUTHENTICATION ? false : undefined) },
+        create: { before: (_session, ctx) => Promise.resolve(ctx?.path === VERIFY_AUTHENTICATION ? false : undefined) },
       },
     },
     telemetry: { enabled: false },
@@ -242,7 +218,7 @@ export function createAuth(options: AuthOptions) {
       // Agents: an OAuth 2.1 server for MCP clients, with access tokens bound to the MCP resource. Clients identify by
       // a Client ID Metadata Document fetched only from public addresses; dynamic registration is off. Only the paths
       // modules/agents lists are reachable, through web.
-      jwt({ disableSettingJwtHeader: true }),
+      jwt({ disableSettingJwtHeader: true, jwks: { rotationInterval: JWKS_ROTATION_S, gracePeriod: JWKS_GRACE_S } }),
       mcp({
         resource: agentResource(options.webOrigin),
         loginPage: AGENT_CONNECT_PAGE,
@@ -251,7 +227,7 @@ export function createAuth(options: AuthOptions) {
         allowDynamicClientRegistration: false,
       }),
       cimd({ fetchClientMetadataResource: options.clientMetadataFetch, metadataProfile: "mcp-2026-07-28" }),
-      atproto(options.grant, options.facts),
+      atproto(options.grant, options.facts, options.returned),
       // Passkeys and security keys (WebAuthn) with web's host as relying party. Every use asks for user verification,
       // so a passkey alone is two factors; a key that cannot verify its user is refused. Discoverable.
       // An authenticator app (TOTP) and backup codes as further ways to confirm, reached only through `auth.api`

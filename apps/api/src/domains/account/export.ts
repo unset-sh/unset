@@ -92,7 +92,7 @@ export type MemberExport = {
 } & AppHeld;
 
 /** The member's spaces and the collections they write there (docs/protocol/spaces.md); the chat key copy stays out. */
-export const SPACE_COLLECTIONS: Readonly<Record<string, readonly string[]>> = {
+export const SPACE_COLLECTIONS = {
   "sh.unset.space.private": [
     "sh.unset.actor.page",
     "sh.unset.card",
@@ -110,7 +110,7 @@ export const SPACE_COLLECTIONS: Readonly<Record<string, readonly string[]>> = {
   "sh.unset.space.followers": ["sh.unset.actor.page", "sh.unset.card", "sh.unset.embed.image"],
   "sh.unset.space.friends": ["sh.unset.actor.page", "sh.unset.card", "sh.unset.embed.image"],
   "sh.unset.space.chosen": ["sh.unset.actor.page", "sh.unset.card", "sh.unset.embed.image"],
-};
+} as const satisfies Readonly<Record<string, readonly string[]>>;
 
 /** Lists the records `repo` wrote in `space` as `viewer` (adapters/atproto/space-reader.ts `list`). */
 export type SpaceList = (
@@ -123,13 +123,21 @@ export type SpaceList = (
   | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
 >;
 
-/** Every collection of every space, read as the member; a space with no such record or space is empty, not unavailable. */
-export async function spacesOf(list: SpaceList, did: Did): Promise<HeldSpace[]> {
+/**
+ * The member's space of a type as their PDS names it (the private one has a key the PDS assigned), undefined when there
+ * is none, or null when the PDS cannot answer.
+ */
+export type SpaceFind = (did: Did, type: keyof typeof SPACE_COLLECTIONS) => Promise<string | undefined | null>;
+
+/** Every collection of every space, read as the member; a space they never made, or a collection with no records, is empty. */
+export async function spacesOf(find: SpaceFind, list: SpaceList, did: Did): Promise<HeldSpace[]> {
   return Promise.all(
-    Object.entries(SPACE_COLLECTIONS).map(async ([type, collections]): Promise<HeldSpace> => {
-      const space = `at:space/${did}/${type}/self`;
+    (Object.keys(SPACE_COLLECTIONS) as (keyof typeof SPACE_COLLECTIONS)[]).map(async (type): Promise<HeldSpace> => {
+      const space = await find(did, type).catch(() => null);
+      if (space === null) return { space: type, available: false };
       const records: { collection: string; rkey: string; value: unknown }[] = [];
-      for (const collection of collections) {
+      if (space === undefined) return { space: type, available: true, records };
+      for (const collection of SPACE_COLLECTIONS[type] as readonly string[]) {
         const listed = await list(did, space, did, collection).catch(
           () => ({ ok: false, reason: "unavailable" }) as const,
         );
@@ -181,6 +189,8 @@ export async function exportMember(
     ports.app(userId, did),
     ports.plugins(did),
     ports.spaces(did),
+    // An export without the chat server's part still goes out; main.ts logs the failure.
+    // ast-grep-ignore: no-silent-catch
     ports.chatServer(did).catch(() => undefined),
   ]);
   if (auth === null) return "no_session";

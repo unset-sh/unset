@@ -52,7 +52,7 @@ function membership(
         ok: true,
         value: {
           fetchHandler: async (path: string, init: RequestInit) => {
-            const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
+            const body = typeof init.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
             wrote.push({ space, path, body });
             return asTheGroup(path, body);
           },
@@ -337,6 +337,36 @@ describe("a member's dealings with groups", () => {
       ok: false,
       failure: "forbidden",
     });
+  });
+
+  test("when each member joined comes from the group's membership records, a page at a time", async () => {
+    const space = `at:space/${GROUP}/org.atgrp.members/self`;
+    const record = (did: string, createdAt: unknown, repo: string = GROUP) => ({
+      uri: `${space}/${GROUP}/org.atgrp.membership/${did}`,
+      repo,
+      value: { roles: ["member"], createdAt },
+    });
+    const { port, asked } = membership((_method, call) =>
+      call.query.get("cursor") === null
+        ? Response.json({ records: [record(ME, "2026-12-01T00:00:00.000Z"), record(ASKER, "soon")], cursor: "next" })
+        : call.query.get("cursor") === "next"
+          ? Response.json({ records: [record(ASKER, "2026-12-02T00:00:00Z")], cursor: "last" })
+          : Response.json({ records: [record(ASKER, "2026-12-03T00:00:00.000Z", ME)] }),
+    );
+    expect(await port.joined(ME, GROUP)).toEqual({
+      ok: true,
+      value: [
+        { did: ME, createdAt: "2026-12-01T00:00:00.000Z" },
+        { did: ASKER, createdAt: "2026-12-02T00:00:00.000Z" },
+      ],
+    });
+    expect(asked.map((call) => [call.method, call.query.get("space"), call.query.get("collection")])).toEqual([
+      ["org.atgrp.internal.listSpaceRecords", space, "org.atgrp.membership"],
+      ["org.atgrp.internal.listSpaceRecords", space, "org.atgrp.membership"],
+      ["org.atgrp.internal.listSpaceRecords", space, "org.atgrp.membership"],
+    ]);
+    const outsider = membership(() => Response.json({ error: "NotAuthorized" }, { status: 403 }));
+    expect(await outsider.port.joined(ME, GROUP)).toEqual({ ok: false, failure: "forbidden" });
   });
 
   test("a grant without the scope, an ended session and a host that is down each say so", async () => {

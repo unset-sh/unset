@@ -22,10 +22,11 @@
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import NewMemberLimits from "#lib/components/settings/new-member-limits.svelte";
+  import DeletionRequest from "#lib/components/settings/deletion-request.svelte";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
-  let confirmDialog = $state<ConfirmDialog>();
+  let confirmDialog = $state<ReturnType<typeof ConfirmDialog>>();
 
   const confirmation = $derived(data.account === null ? null : confirmationOf(data.account));
   /** Set by the passkey step when it did not finish; the server's own refusal otherwise. */
@@ -40,7 +41,21 @@
   const matches = $derived(data.account !== null && confirmsDeletion(typed, data.account));
   /** Delete waits for the typed text only once script runs; without it the server checks the text alone. */
   let scripted = $state(false);
-  onMount(() => (scripted = true));
+  let exportPrompt = $state<string | null>(null);
+  let exportStarted = $state(false);
+  onMount(() => {
+    scripted = true;
+    if (data.exportStepUp) void confirmExport();
+  });
+  async function confirmExport() {
+    const problem = (await confirmDialog?.ask()) ?? null;
+    if (problem !== null) {
+      exportPrompt = problem;
+      return;
+    }
+    exportStarted = true;
+    window.location.assign("/settings/account/export");
+  }
   /** The plain confirm forms' answer: after a refusal that asked for a confirmation, or one of their own posts. */
   const plainConfirm = $derived(
     form !== null && (form.stepUp === true || "sent" in form || "checked" in form || "error" in form)
@@ -51,6 +66,10 @@
         }
       : null,
   );
+  const canConfirm = $derived(
+    data.confirm !== null && (data.confirm.passkeys > 0 || data.confirm.authenticator || data.confirm.email !== null),
+  );
+  const requestError = $derived(form !== null && "requestError" in form ? String(form.requestError) : null);
   const serverHost = $derived(data.server === null ? null : new URL(data.server).host);
   // A second `stepUp` in a row is shown as the refusal it is, never another prompt.
   let stepping = false;
@@ -159,17 +178,32 @@
     </Card.Description>
   </Card.Header>
   <Card.Content class={action}>
-    <p class="m-0 text-sm text-muted-foreground">
-      Everything unset itself keeps about you as one file: your sign-ins and the address each came from, passkeys,
-      notifications, settings, plugins and chat. Secrets such as sign-in codes are never in it.
-    </p>
+    <div class="flex flex-col gap-2">
+      <p class="m-0 text-sm text-muted-foreground">
+        Everything unset itself keeps about you as one file: your sign-ins and the address each came from, passkeys,
+        notifications, settings, plugins and chat. Secrets such as sign-in codes are never in it.
+      </p>
+      <p role="status" class="m-0 text-sm">{exportStarted ? "Your download is starting." : ""}</p>
+    </div>
     <Button variant="outline" class="shrink-0" href="/settings/account/export" data-sveltekit-reload
       ><Icon name="download" size={16} />Download your unset data</Button
     >
   </Card.Content>
-  {#if data.exportError !== null}
+  {#if data.exportError !== null && !exportStarted && !(data.exportStepUp && plainConfirm?.checked)}
     <Card.Content>
-      <Alert.Root variant="destructive"><Alert.Description>{data.exportError}</Alert.Description></Alert.Root>
+      <Alert.Root variant="destructive"
+        ><Alert.Description>{exportPrompt ?? data.exportError}</Alert.Description></Alert.Root
+      >
+    </Card.Content>
+  {/if}
+  {#if data.exportStepUp && !scripted}
+    <Card.Content>
+      <ConfirmWithoutScript
+        methods={data.confirm}
+        answer={plainConfirm}
+        then="Download your unset data again."
+        query="export_error=export.passkey_required"
+      />
     </Card.Content>
   {/if}
   {#if data.server !== null && data.account !== null}
@@ -207,36 +241,34 @@
     </Card.Description>
   </Card.Header>
   <Card.Content class="flex flex-col gap-4">
-    <div class="grid gap-4 text-sm sm:grid-cols-2">
-      <div>
-        <h3 class="font-medium">Deleted from unset</h3>
-        <ul class="mt-1 list-disc ps-5 text-muted-foreground">
-          <li>Your unset account, passkeys and signed-in browsers</li>
-          <li>Your notifications</li>
-          <li>Your Messages account, which is closed for good</li>
-          <li>unset's permission to use your account</li>
-          <li>Your page on unset and our copy of your public page</li>
-        </ul>
+    {#if data.deletion !== null}
+      <div class="grid gap-4 text-sm sm:grid-cols-2">
+        <div>
+          <h3 class="font-medium">Deleted from unset</h3>
+          <ul class="mt-1 list-disc ps-5 text-muted-foreground">
+            {#each data.deletion.deleted as item (item)}
+              <li>{item}</li>
+            {/each}
+          </ul>
+        </div>
+        <div>
+          <h3 class="font-medium">Kept with your account provider</h3>
+          <ul class="mt-1 list-disc ps-5 text-muted-foreground">
+            {#each data.deletion.kept as item (item)}
+              <li>{item}</li>
+            {/each}
+          </ul>
+        </div>
       </div>
-      <div>
-        <h3 class="font-medium">Kept with your account provider</h3>
-        <ul class="mt-1 list-disc ps-5 text-muted-foreground">
-          <li>Your main account, handle and password</li>
-          {#if clearRecords}
-            <li>Anything other apps saved there</li>
-          {:else}
-            <li>Your page, cards and pictures, public and private</li>
-            <li>Your pictures, follows and friends</li>
-          {/if}
-        </ul>
-      </div>
-    </div>
+    {:else}
+      <LoadProblem title="The list of what deleting removes couldn't be loaded" />
+    {/if}
     <p class="m-0 text-sm text-muted-foreground">
       This cannot be undone. Signing in again later starts a new, empty unset account. Other apps and services on the
       network that copied your public page drop it on their own schedule; unset cannot remove those copies.
     </p>
     {#if confirmation !== null}
-      {#if plainConfirm !== null}
+      {#if plainConfirm !== null && !data.exportStepUp}
         <ConfirmWithoutScript
           methods={data.confirm}
           answer={plainConfirm}
@@ -284,6 +316,9 @@
           >
         </div>
       </form>
+      {#if data.deletion !== null}
+        <DeletionRequest deletion={data.deletion} {canConfirm} now={data.now} error={requestError} />
+      {/if}
       {#if form?.signInAgain}
         <form method="POST" action="/logout">
           <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out to sign in again</Button>

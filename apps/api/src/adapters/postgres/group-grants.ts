@@ -2,12 +2,12 @@
 // keeps for a group session, sealed to their row as oauth-stores.ts seals a member's. `forMember` gives the
 // library the get/set/del store it wants (`SimpleStore` keyed by the token set's `sub`, here the group's DID), bound
 // to the member who approved, so two members' grants on one group never meet.
-import { and, desc, eq, min, sql } from "drizzle-orm";
+import { and, desc, eq, gt, min, sql } from "drizzle-orm";
 import { compile, createDb, groupGrant } from "@unset-sh/db";
 import { SealError, type Sealer } from "@unset-sh/seal";
-import { AppError } from "../../shared/errors/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import type { SealedStore } from "./oauth-stores.ts";
+import { StoreError } from "../../shared/store-error.ts";
 import type { Pool } from "./pool.ts";
 import { sealedContext } from "./sealed-columns.ts";
 
@@ -18,6 +18,8 @@ export type GroupGrantStores<V> = {
   forMember(member: string): SealedStore<V>;
   /** The groups the member holds a grant on. */
   groupsOf(member: string): Promise<string[]>;
+  /** Up to `limit` members who hold a grant on the group, by DID, past `after` when given. */
+  holdersOf(group: string, limit: number, after?: string): Promise<string[]>;
   /** Up to `limit` groups any member holds a grant on, by their first grant, newest first. */
   newest(limit: number): Promise<string[]>;
 };
@@ -39,7 +41,7 @@ export function createGroupGrantStores<V extends BoundToKey>(options: {
       if (!(error instanceof SealError)) throw error;
       if (error.code === "seal.unknown_kid") {
         log.warn("oauth.unseal_key_missing", { kind: "group_grant" });
-        throw new AppError("service.unavailable", { cause: error });
+        throw new StoreError("store.unavailable", { cause: error });
       }
       log.warn("oauth.unseal_failed", { kind: "group_grant" });
       return undefined;
@@ -96,6 +98,22 @@ export function createGroupGrantStores<V extends BoundToKey>(options: {
         db.select({ groupDid: groupGrant.groupDid }).from(groupGrant).where(eq(groupGrant.memberDid, member)),
       );
       return rows.map((row) => row.group_did);
+    },
+    async holdersOf(group, limit, after) {
+      const rows = await compile<{ member_did: string }[]>(
+        pool,
+        db
+          .select({ memberDid: groupGrant.memberDid })
+          .from(groupGrant)
+          .where(
+            after === undefined
+              ? eq(groupGrant.groupDid, group)
+              : and(eq(groupGrant.groupDid, group), gt(groupGrant.memberDid, after)),
+          )
+          .orderBy(groupGrant.memberDid)
+          .limit(limit),
+      );
+      return rows.map((row) => row.member_did);
     },
     async newest(limit) {
       const rows = await compile<{ group_did: string }[]>(

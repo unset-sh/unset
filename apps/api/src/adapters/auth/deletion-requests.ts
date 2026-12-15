@@ -1,0 +1,155 @@
+// Deleting the account without a confirmation, for a member who has a way to confirm and cannot use it: a request kept
+// as one Better Auth verification row per member (`deletionRequestKey`), holding when it was made and lapsing with the
+// row. The request alone deletes nothing: DELETE /me/account accepts it once DELETE_WAIT_S has passed, from a session
+// signed in within ten minutes, and the erasure deletes it with the account, so a deletion that fails can be tried
+// again. Every session but the asking one gets a notice, sessions signed in later too, and any may cancel it.
+import {
+  DELETE_WAIT_S,
+  DELETE_WINDOW_S,
+  type DeletionRequest,
+  type DeletionRequestsPort,
+} from "../../modules/account/contracts.ts";
+import type { SendMail } from "../../modules/confirmation/contracts.ts";
+import { type Auth, deletionRequestKey, FIRST_PASSKEY_SIGN_IN_S } from "./better-auth.ts";
+import { changeGate } from "./confirmations.ts";
+
+const MAIL_DEADLINE_MS = 10_000;
+
+export type DeletionRequestOptions = {
+  /** Tells the member's sessions, all but `sessionId`, that a deletion was asked for (domains/notifications). */
+  readonly announce: (userId: string, sessionId: string) => Promise<void>;
+  readonly sendMail: SendMail | undefined;
+  /** Runs `work` while no other deletion or cancel for `userId` runs (a per-member advisory lock). */
+  readonly alone: <T>(userId: string, work: () => Promise<T>) => Promise<T>;
+  readonly now?: () => Date;
+};
+
+type Row = { readonly value: string; readonly expiresAt: Date | string };
+
+const requestOf = (row: Row): DeletionRequest => {
+  const requestedAt = new Date(row.value);
+  return {
+    requestedAt,
+    deletableFrom: new Date(requestedAt.getTime() + DELETE_WAIT_S * 1000),
+    expiresAt: new Date(row.expiresAt),
+  };
+};
+
+const when = (at: Date) => `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+
+export function createDeletionRequests(
+  auth: Auth,
+  { announce, sendMail, alone, now = () => new Date() }: DeletionRequestOptions,
+): DeletionRequestsPort {
+  const sessionOf = (headers: Headers) => auth.api.getSession({ headers, query: { disableCookieCache: true } });
+  type Found = NonNullable<Awaited<ReturnType<typeof sessionOf>>>;
+
+  const signedInLately = (found: Found) =>
+    now().getTime() - new Date(found.session.createdAt).getTime() < FIRST_PASSKEY_SIGN_IN_S * 1000;
+
+  const emailOf = (found: Found): string | null => {
+    const user = found.user as { securityEmail?: string | null; securityEmailVerifiedAt?: Date | null };
+    return user.securityEmailVerifiedAt ? (user.securityEmail ?? null) : null;
+  };
+
+  async function pending(userId: string): Promise<Row | null> {
+    const row = await (await auth.$context).internalAdapter.findVerificationValue(deletionRequestKey(userId));
+    return row !== null && new Date(row.expiresAt).getTime() > now().getTime() ? row : null;
+  }
+
+  async function mail(to: string, subject: string, text: string): Promise<void> {
+    if (sendMail === undefined) return;
+    await sendMail({ to, subject, text }, AbortSignal.timeout(MAIL_DEADLINE_MS));
+  }
+
+  return {
+    async current(headers) {
+      const found = await sessionOf(headers);
+      if (found === null) return "no_session";
+      const row = await pending(found.user.id);
+      return row === null ? null : requestOf(row);
+    },
+
+    async request(headers) {
+      const found = await sessionOf(headers);
+      if (found === null) return { ok: false, reason: "no_session" };
+      const gate = await changeGate(auth, headers);
+      if (gate === "no_session") return { ok: false, reason: gate };
+      if (gate !== "passkey_required") return { ok: false, reason: gate === null ? "not_needed" : gate };
+      if (!signedInLately(found)) return { ok: false, reason: "sign_in_again" };
+      const context = await auth.$context;
+      const identifier = deletionRequestKey(found.user.id);
+      const kept = await pending(found.user.id);
+      if (kept !== null) return { ok: true, created: false, request: requestOf(kept) };
+      // A lapsed row still holds its identifier, which would refuse every request after it.
+      await context.adapter.deleteMany({
+        model: "verification",
+        where: [
+          { field: "identifier", value: identifier },
+          { field: "expiresAt", operator: "lte", value: now() },
+        ],
+      });
+      const at = now();
+      const row = {
+        value: at.toISOString(),
+        expiresAt: new Date(at.getTime() + (DELETE_WAIT_S + DELETE_WINDOW_S) * 1000),
+      };
+      if (!(await context.internalAdapter.reserveVerificationValue({ identifier, ...row }))) {
+        const raced = await pending(found.user.id);
+        if (raced === null) throw new Error("deletion-request: neither kept nor found");
+        return { ok: true, created: false, request: requestOf(raced) };
+      }
+      const request = requestOf(row);
+      try {
+        await announce(found.user.id, found.session.id);
+      } catch (error) {
+        await context.internalAdapter.consumeVerificationValue(identifier);
+        throw error;
+      }
+      const email = emailOf(found);
+      if (email !== null) {
+        await mail(
+          email,
+          "Someone asked to delete your unset account",
+          `Someone signed in to your unset account asked to delete it without confirming it's you.\n\n` +
+            `It can be deleted from ${when(request.deletableFrom)} until ${when(request.expiresAt)}. ` +
+            "If it wasn't you, sign in to unset, open Settings, then Account, and cancel the request.\n",
+        );
+      }
+      return { ok: true, created: true, request };
+    },
+
+    async cancel(headers) {
+      const found = await sessionOf(headers);
+      if (found === null) return "no_session";
+      const userId = found.user.id;
+      return alone(userId, async () => {
+        const kept = await (await auth.$context).internalAdapter.consumeVerificationValue(deletionRequestKey(userId));
+        return kept !== null && new Date(kept.expiresAt).getTime() > now().getTime() ? "ok" : "not_found";
+      });
+    },
+
+    async deleteWith(headers, work) {
+      const first = await sessionOf(headers);
+      if (first === null) return { ok: false, reason: "no_session" };
+      return alone(first.user.id, async () => {
+        const found = await sessionOf(headers);
+        if (found === null) return { ok: false, reason: "no_session" } as const;
+        const row = await pending(found.user.id);
+        if (row === null) return { ok: false, reason: "none" } as const;
+        if (now().getTime() < requestOf(row).deletableFrom.getTime()) return { ok: false, reason: "waiting" } as const;
+        if (!signedInLately(found)) return { ok: false, reason: "sign_in_again" } as const;
+        return { ok: true, email: emailOf(found), result: await work() } as const;
+      });
+    },
+
+    async tellDeleted(email) {
+      await mail(
+        email,
+        "Your unset account was deleted",
+        "Your unset account was deleted, as asked from a browser signed in to it. Your account with your account provider is not " +
+          "affected. Signing in to unset again starts a new, empty account.\n",
+      );
+    },
+  };
+}

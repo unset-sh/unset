@@ -64,7 +64,7 @@
 </script>
 
 <svelte:window
-  onkeydown={(event) => {
+  onkeydown={(event: KeyboardEvent) => {
     if (desktop.current && event.target instanceof Node && panel?.contains(event.target)) escape(event);
   }}
 />

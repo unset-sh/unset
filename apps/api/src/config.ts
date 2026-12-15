@@ -12,13 +12,16 @@ import {
   defineEntrypointConfig,
   type Field,
   int,
+  isDevOrTest,
   list,
   optionalSecretFile,
+  optionalStr,
   optionalUrl,
   origin,
   secretFile,
   str,
   url,
+  valkeyUser,
   withRule,
 } from "@unset-sh/server-kit";
 
@@ -35,7 +38,7 @@ const plcUrl: Field<string> = {
 
 const HOSTNAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 const internalHostsHold = (config: Readonly<Record<string, unknown>>): boolean =>
-  config.UNSET_ENV === "dev" || config.UNSET_ENV === "test" || (config.INTERNAL_HOSTS as readonly string[]).length <= 1;
+  isDevOrTest(config) || (config.INTERNAL_HOSTS as readonly string[]).length <= 1;
 
 /** A From address: `name@host`, or `Name <name@host>`, with no line break. */
 const MAIL_FROM = /^(?:[^<>\r\n]{1,64} <[^\s@<>]+@[^\s@<>]+>|[^\s@<>]+@[^\s@<>]+)$/;
@@ -57,11 +60,7 @@ const oauthHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   const origin = String(config.WEB_ORIGIN);
   if (origin.startsWith("https:") && URL.canParse(origin))
     return new URL(origin).port === "" && config.ATPROTO_OAUTH_KEYSET !== undefined;
-  return (
-    (config.UNSET_ENV === "dev" || config.UNSET_ENV === "test") &&
-    LOOPBACK_ORIGIN.test(origin) &&
-    config.ATPROTO_OAUTH_KEYSET === undefined
-  );
+  return isDevOrTest(config) && LOOPBACK_ORIGIN.test(origin) && config.ATPROTO_OAUTH_KEYSET === undefined;
 };
 
 /**
@@ -73,7 +72,7 @@ const oauthHolds = (config: Readonly<Record<string, unknown>>): boolean => {
 const TLS_KEYS = ["INTERNAL_TLS_CERT", "INTERNAL_TLS_KEY", "INTERNAL_TLS_CLIENT_CA"] as const;
 const tlsHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   const set = TLS_KEYS.filter((key) => config[key] !== undefined).length;
-  return set === TLS_KEYS.length || (set === 0 && (config.UNSET_ENV === "dev" || config.UNSET_ENV === "test"));
+  return set === TLS_KEYS.length || (set === 0 && isDevOrTest(config));
 };
 const tlsFields = {
   INTERNAL_TLS_CERT: withRule(optionalSecretFile({ minBytes: 64 }), tlsHolds),
@@ -81,16 +80,13 @@ const tlsFields = {
   INTERNAL_TLS_CLIENT_CA: withRule(optionalSecretFile({ minBytes: 64 }), tlsHolds),
 };
 
-/** A Valkey ACL user name (https://valkey.io/topics/acl/); `default` is the user `requirepass` sets. */
-const VALKEY_USER = /[a-z][a-z0-9-]{0,63}/;
-
 /**
  * Picture uploads (domains/image/upload.ts): the image worker's origin and the CA that signed its certificate, and
  * the Valkey that keeps drafts. All optional together: with none, uploads answer `uploads_off`. The worker is
  * https with its CA outside dev and test, and the API shows INTERNAL_TLS_CERT and _KEY as its client certificate.
  */
 const uploadsHold = (config: Readonly<Record<string, unknown>>): boolean => {
-  const dev = config.UNSET_ENV === "dev" || config.UNSET_ENV === "test";
+  const dev = isDevOrTest(config);
   const worker = config.IMAGE_WORKER_URL;
   const valkey = config.VALKEY_URL;
   if (worker === undefined && valkey === undefined) {
@@ -124,15 +120,15 @@ const uploadFields = {
   VALKEY_QUEUE_URL: withRule(
     optionalUrl({ protocols: ["redis:", "rediss:"] }),
     (config) =>
-      config.VALKEY_QUEUE_URL === undefined ||
+      typeof config.VALKEY_QUEUE_URL !== "string" ||
       (typeof config.VALKEY_URL === "string" &&
-        new URL(config.VALKEY_URL).protocol === new URL(String(config.VALKEY_QUEUE_URL)).protocol),
+        new URL(config.VALKEY_URL).protocol === new URL(config.VALKEY_QUEUE_URL).protocol),
   ),
-  VALKEY_QUEUE_USER: str({ pattern: VALKEY_USER, default: "default" }),
+  VALKEY_QUEUE_USER: valkeyUser(),
   VALKEY_QUEUE_PASSWORD: withRule(optionalSecretFile({ minBytes: 32 }), (config) =>
     config.VALKEY_QUEUE_URL === undefined
       ? config.VALKEY_QUEUE_PASSWORD === undefined
-      : config.UNSET_ENV === "dev" || config.UNSET_ENV === "test" || config.VALKEY_QUEUE_PASSWORD !== undefined,
+      : isDevOrTest(config) || config.VALKEY_QUEUE_PASSWORD !== undefined,
   ),
 };
 
@@ -166,7 +162,7 @@ const pluginDataHolds = (config: Readonly<Record<string, unknown>>): boolean =>
   (config.PLUGIN_DATA_ACCESS_KEY === undefined) === (config.PLUGIN_DATA_SECRET_KEY === undefined) &&
   (config.PLUGIN_DATA_ACCESS_KEY === undefined || config.PLUGIN_STORE_URL !== undefined);
 /** A raw Ed25519 public key, base64url: 32 bytes are 43 characters. */
-const rawPublicKey: Field<string | undefined> = { ...str({ pattern: /[A-Za-z0-9_-]{43}/ }), optional: true };
+const rawPublicKey = optionalStr({ pattern: /[A-Za-z0-9_-]{43}/ });
 /** Our Ozone and its moderation DID, which the picture check trusts labels from: both or neither. */
 const ozoneHolds = (config: Readonly<Record<string, unknown>>): boolean =>
   (config.OZONE_URL === undefined) === (config.OZONE_DID === undefined);
@@ -180,7 +176,7 @@ const ozoneFields = {
    * Loopback and `.test` origins need no flag. Refused beside an Ozone, which always checks.
    */
   PICTURE_CHECK: withRule(
-    { ...str({ pattern: /skip/ }), optional: true } as Field<string | undefined>,
+    optionalStr({ pattern: /skip/ }),
     (config) => config.PICTURE_CHECK === undefined || config.OZONE_URL === undefined,
   ),
 };
@@ -194,7 +190,7 @@ const textSafetyFields = {
    * The known-abuse address and term list file the operator places (domains/text-safety/lists.ts). Unset, no address
    * is refused and no term flagged; a file that does not load refuses the start.
    */
-  TEXT_SAFETY_LISTS: { ...str({ pattern: /\/[^\0]{1,4095}/ }), optional: true } as Field<string | undefined>,
+  TEXT_SAFETY_LISTS: optionalStr({ pattern: /\/[^\0]{1,4095}/ }),
   /** The self-hosted text classifier (Text Embeddings Inference) inside the stack. Unset, text is not classified. */
   TEXT_CLASSIFIER_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), classifierHolds),
   /** The score, in percent, at which a label sends the text to review. */
@@ -213,10 +209,7 @@ const screenFields = {
    * The PDQ hash list every new picture is matched against (domains/image/safety.ts): one hash per line, optionally
    * followed by the list's name. Read at start; a damaged file stops the API. Unset, only test origins take uploads.
    */
-  PICTURE_HASH_LIST: withRule(
-    { ...str({ pattern: /\/[A-Za-z0-9._/-]+/ }), optional: true } as Field<string | undefined>,
-    screenHolds,
-  ),
+  PICTURE_HASH_LIST: withRule(optionalStr({ pattern: /\/[A-Za-z0-9._/-]+/ }), screenHolds),
   /**
    * The raw X25519 public key, base64url, that evidence packages are sealed to (domains/image/evidence.ts). Its private
    * half is kept offline by Alex and never by any service.
@@ -320,7 +313,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
    * test the URL may be a catcher with no login or TLS, such as Mailpit (`smtp://mailpit:1025`).
    */
   MAIL_SMTP_URL: withRule(optionalSecretFile({ minBytes: 8 }), mailHolds),
-  MAIL_FROM: withRule({ ...str({ pattern: MAIL_FROM }), optional: true } as Field<string | undefined>, mailHolds),
+  MAIL_FROM: withRule(optionalStr({ pattern: MAIL_FROM }), mailHolds),
   /**
    * The plugin runner (apps/plugin-runner), the package store (RustFS bucket plugin-packages) with the API's read-only
    * key, and the packages Core offers, each by the SHA-256 of its index. All four or none; unset, no plugin is offered.
@@ -360,11 +353,8 @@ export const backendConfig = defineEntrypointConfig("backend", {
    * The moderation service members' reports go to (Ozone's DID, the local OZONE_SERVER_DID). Unset, reporting answers
    * `reports_unavailable`.
    */
-  MODERATION_SERVICE_DID: {
-    ...str({ pattern: /^did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]+)$/ }),
-    optional: true,
-  } as Field<string | undefined>,
-  /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `serveProbe`). */
+  MODERATION_SERVICE_DID: optionalStr({ pattern: /^did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]+)$/ }),
+  /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `probeAnswer`). */
   PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
 });
 
@@ -381,7 +371,7 @@ const pictureCacheHolds = (config: Readonly<Record<string, unknown>>): boolean =
 };
 /** The proxy's client certificate to the worker: both files or neither, and both outside dev and test. */
 const proxyTlsHolds = (config: Readonly<Record<string, unknown>>): boolean => {
-  const dev = config.UNSET_ENV === "dev" || config.UNSET_ENV === "test";
+  const dev = isDevOrTest(config);
   const set = [config.INTERNAL_TLS_CERT, config.INTERNAL_TLS_KEY, config.IMAGE_WORKER_CA];
   const all = set.every((value) => value !== undefined);
   return all ? String(config.IMAGE_WORKER_URL).startsWith("https:") : dev && set.every((v) => v === undefined);
@@ -416,9 +406,7 @@ const WORKER_TLS = ["API_TLS_CERT", "API_TLS_KEY", "API_CA"] as const;
 const workerTlsHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   const set = WORKER_TLS.filter((key) => config[key] !== undefined).length;
   const https = String(config.API_INTERNAL_URL).startsWith("https:");
-  return (
-    (set === WORKER_TLS.length && https) || (set === 0 && (config.UNSET_ENV === "dev" || config.UNSET_ENV === "test"))
-  );
+  return (set === WORKER_TLS.length && https) || (set === 0 && isDevOrTest(config));
 };
 const workerTlsFile = () => withRule(optionalSecretFile({ minBytes: 64 }), workerTlsHolds);
 
@@ -438,16 +426,16 @@ export const pluginWorkerConfig = defineEntrypointConfig("plugin-worker", {
   PLUGIN_WORKER_SIGNING_KEY: requiredEd25519KeyFile(),
   /** The queue Valkey (VALKEY_QUEUE_URL in the API's configuration) as the worker's own ACL user, its password and CA. */
   VALKEY_URL: url({ protocols: ["redis:", "rediss:"] }),
-  VALKEY_USER: str({ pattern: VALKEY_USER, default: "default" }),
+  VALKEY_USER: valkeyUser(),
   VALKEY_PASSWORD: withRule(
     optionalSecretFile({ minBytes: 32 }),
-    (config) => config.UNSET_ENV === "dev" || config.UNSET_ENV === "test" || config.VALKEY_PASSWORD !== undefined,
+    (config) => isDevOrTest(config) || config.VALKEY_PASSWORD !== undefined,
   ),
   VALKEY_TLS_CA: withRule(
     optionalSecretFile({ minBytes: 64 }),
     (config) => config.VALKEY_TLS_CA === undefined || String(config.VALKEY_URL).startsWith("rediss:"),
   ),
   VALKEY_TIMEOUT_MS: int({ min: 10, max: 5_000, default: 1_000 }),
-  /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `serveProbe`). */
+  /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `probeAnswer`). */
   PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
 });

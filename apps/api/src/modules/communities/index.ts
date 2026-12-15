@@ -11,8 +11,10 @@ import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../
 import { type Did, isReservedName, parseDid } from "../../domains/identity/index.ts";
 import { authz, type AuthzDeps } from "../../server/authz.ts";
 import { ALWAYS, Problem, problem } from "../../server/problem.ts";
+import { activityPage, type ActivityEntry } from "../../domains/communities/activity.ts";
 import { checkAnswers, joinFormRecord, joinMessage } from "../../domains/communities/join-form.ts";
 import type { TrustPort } from "../trust/contracts.ts";
+import type { CommunityNotices } from "../../domains/communities/notices.ts";
 
 const BadTabBody = Problem(400, ["invalid_request"]);
 import {
@@ -54,6 +56,8 @@ import {
   PublicTabRefused,
   StandingBody,
   StandingRefused,
+  ActivityBody,
+  ActivityQuery,
   TabBody,
   TabParams,
   TabPicturesBody,
@@ -74,6 +78,7 @@ export type CommunityDeps = AuthzDeps & {
   readonly official?: (did: Did) => boolean;
   /** The automatic text checks on what a tab save writes (domains/text-safety). Left out, nothing is checked. */
   readonly textScreens?: (where: Where) => TextScreen;
+  readonly notices?: CommunityNotices;
 };
 
 const MEMBER_FAILURE_STATUS = {
@@ -130,13 +135,14 @@ export function communityRoutes({
   trust,
   official,
   textScreens = () => OPEN_SCREEN,
+  notices,
 }: CommunityDeps) {
   /** The group `actor` names, by unset's own view of the host: its DID, or the problem to answer. */
   const groupOf = async (actor: string) => {
     if (communities === undefined || membership === undefined)
       return { ok: false as const, failure: "unavailable" as const };
     const read = await communities(actor);
-    if (read.ok) return { ok: true as const, did: read.community.did, membership };
+    if (read.ok) return { ok: true as const, did: read.community.did, handle: read.community.handle, membership };
     const failure: MemberFailure = read.reason === "not_found" ? "not_found" : "host_unreachable";
     return { ok: false as const, failure };
   };
@@ -352,7 +358,7 @@ export function communityRoutes({
       },
       async ({ session, params, body, status }) => {
         if (images === undefined) return status(503, problem(503, "drafts_unavailable"));
-        const draft = await images.draft(session.did as Did, body.draft);
+        const draft = await images.draft(session.did, body.draft);
         if (draft === "unavailable") return status(503, problem(503, "drafts_unavailable"));
         if (draft === undefined) return status(404, problem(404, "image_draft_missing"));
         const group = await groupOf(params.actor);
@@ -558,6 +564,10 @@ export function communityRoutes({
         }
         const joined = await group.membership.join(session.did, group.did, message);
         if (!joined.ok) return refuseMember(status, joined.failure);
+        if (joined.value === "pending")
+          // The join stands whether or not admins hear of it; main.ts logs a failed notice.
+          // ast-grep-ignore: no-silent-catch
+          void notices?.requested(group.did, group.handle, session.did).catch(() => undefined);
         const after = await group.membership.standing(session.did, group.did);
         if (after.ok) return standingBody(group.did, after.value);
         return { did: group.did, status: joined.value, admits: false };
@@ -584,8 +594,11 @@ export function communityRoutes({
             ? status(503, problem(503, "communities_unavailable"))
             : refuseMember(status, group.failure);
         const left = await group.membership.leave(session.did, group.did);
-        if (left.ok) return status(204, undefined);
-        return refuseMember(status, left.failure);
+        if (!left.ok) return refuseMember(status, left.failure);
+        // The member has left whether or not their notices are cleared; main.ts logs a failure.
+        // ast-grep-ignore: no-silent-catch
+        void notices?.left(group.did, session.did).catch(() => undefined);
+        return status(204, undefined);
       },
     )
     .put(
@@ -612,8 +625,11 @@ export function communityRoutes({
             ? status(503, problem(503, "communities_unavailable"))
             : refuseMember(status, group.failure);
         const admitted = await group.membership.answer(session.did, group.did, requester, true);
-        if (admitted.ok) return status(204, undefined);
-        return refuseMember(status, admitted.failure);
+        if (!admitted.ok) return refuseMember(status, admitted.failure);
+        // The member is in whether or not they hear of it; main.ts logs a failed notice.
+        // ast-grep-ignore: no-silent-catch
+        void notices?.admitted(group.did, group.handle, requester).catch(() => undefined);
+        return status(204, undefined);
       },
     )
     .delete(
@@ -641,6 +657,66 @@ export function communityRoutes({
         const denied = await group.membership.answer(session.did, group.did, requester, false);
         if (denied.ok) return status(204, undefined);
         return refuseMember(status, denied.failure);
+      },
+    )
+    .get(
+      "/communities/:actor/activity",
+      {
+        caller: true,
+        params: CommunityParams,
+        query: ActivityQuery,
+        response: { ...memberRefusals, 200: ActivityBody },
+        detail: {
+          summary: "A community's activity",
+          description:
+            "What happened in the community `actor` names, newest first, fifty at a time: who joined (the first five " +
+            "thousand membership records the host lists), from the " +
+            "membership records in its members space, read as the caller, so `forbidden` unless the group host lets " +
+            "them read it; and, to a caller whose roles let them admit people, the requests waiting to join.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, query, status }) => {
+        const group = await groupOf(params.actor);
+        if (!group.ok)
+          return group.failure === "unavailable"
+            ? status(503, problem(503, "communities_unavailable"))
+            : refuseMember(status, group.failure);
+        const [joined, listed, standing] = await Promise.all([
+          group.membership.joined(session.did, group.did),
+          group.membership.members(session.did, group.did),
+          group.membership.standing(session.did, group.did),
+        ]);
+        if (!joined.ok) return refuseMember(status, joined.failure);
+        const handles = new Map(
+          (listed.ok ? listed.value : []).flatMap((member) =>
+            member.handle === undefined ? [] : [[member.did, member.handle] as const],
+          ),
+        );
+        const entries: ActivityEntry[] = [
+          ...joined.value.map(({ did, createdAt }) => {
+            const handle = handles.get(did);
+            return { kind: "joined" as const, did, at: createdAt, ...(handle === undefined ? {} : { handle }) };
+          }),
+          ...(standing.ok ? (standing.value.requests ?? []) : []).flatMap(({ did, handle, createdAt, message }) => {
+            const at = Date.parse(createdAt);
+            if (Number.isNaN(at)) return [];
+            return [
+              {
+                kind: "asked" as const,
+                did,
+                at: new Date(at).toISOString(),
+                ...(handle === undefined ? {} : { handle }),
+                ...(message === undefined ? {} : { message }),
+              },
+            ];
+          }),
+        ];
+        const page = activityPage(entries, query.cursor);
+        return {
+          data: page.entries.map((entry) => ({ ...entry })),
+          ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
+        };
       },
     )
     .get(
@@ -847,7 +923,7 @@ export function communityRoutes({
           body.documents,
           new Date().toISOString(),
           // A draft is the admin's own upload, kept under their DID; it is published as the group's.
-          images === undefined ? undefined : { draft: (_group, id) => images.draft(session.did as Did, id) },
+          images === undefined ? undefined : { draft: (_group, id) => images.draft(session.did, id) },
           textScreens({ author: session.did, space: `community ${group.did}, tab ${params.tab}` }),
         );
         return {

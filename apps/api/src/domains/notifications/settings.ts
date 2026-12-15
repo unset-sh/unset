@@ -1,5 +1,5 @@
 // Which senders a member wants shown and counted on the badge: sh.unset.notification.settings/self in their private
-// space (lexicons/sh/unset/notification/settings.json). Delivery reads a cached copy, never the PDS on each send; a
+// space (packages/lexicons/lexicons/sh/unset/notification/settings.json). Delivery reads a cached copy, never the PDS on each send; a
 // mute is a preference, so settings that cannot be read deliver as if nothing were muted.
 import { sh } from "@unset-sh/lexicons";
 import type { Did } from "../identity/index.ts";
@@ -10,7 +10,7 @@ export const SETTINGS_COLLECTION = sh.unset.notification.settings.$nsid;
 export const SETTINGS_KEY = "self";
 
 /** A sender: the account's own security, people (follows and friendships), or one plugin by its manifest name. */
-export type Source = "security" | "people" | `plugin:${string}`;
+export type Source = "security" | "people" | "communities" | `community:${Did}` | `plugin:${string}`;
 
 /** Sign-in and Messages key alerts: always shown and counted (Alex, 2026-12-10). */
 export const LOCKED: Source = "security";
@@ -22,27 +22,39 @@ export const DEFAULT_CHOICE: Choice = { show: true, badge: true };
 export type Settings = ReadonlyMap<Source, Choice>;
 
 const PLUGIN = /^plugin:[a-z][a-z0-9-]{1,39}$/;
+const COMMUNITY = /^community:did:plc:[a-z2-7]{24}$/;
+const COMMUNITY_REASONS: ReadonlySet<string> = new Set(["community_join_request", "community_accepted"]);
 const SECURITY_REASONS: ReadonlySet<string> = new Set(["sign_in", "chat_key_reset", "chat_history_deleted"]);
 const MAX_SOURCES = 500;
 
 /** A sender a member may change: people or a plugin. Security, and anything else, is null. */
 export function parseSource(raw: unknown): Exclude<Source, "security"> | null {
-  if (raw === "people") return raw;
-  return typeof raw === "string" && PLUGIN.test(raw) ? (raw as `plugin:${string}`) : null;
+  if (raw === "people" || raw === "communities") return raw;
+  if (typeof raw !== "string") return null;
+  if (COMMUNITY.test(raw)) return raw as `community:${Did}`;
+  return PLUGIN.test(raw) ? (raw as `plugin:${string}`) : null;
 }
 
 export const pluginSource = (name: string): `plugin:${string}` => `plugin:${name}`;
 
+export const communitySource = (group: Did): `community:${Did}` => `community:${group}`;
+
 /** Who sent a notification. */
-export function sourceOf(notification: Pick<Notification, "reason" | "plugin">): Source {
+export function sourceOf(notification: Pick<Notification, "reason" | "plugin" | "community">): Source {
   if (SECURITY_REASONS.has(notification.reason)) return "security";
+  if (COMMUNITY_REASONS.has(notification.reason))
+    return notification.community === undefined ? "communities" : communitySource(notification.community);
   if (notification.reason === "plugin") return pluginSource(notification.plugin ?? "");
   return "people";
 }
 
 /** What the member chose for `source`; security is always shown and counted. */
-export const choiceFor = (settings: Settings, source: Source): Choice =>
-  source === LOCKED ? DEFAULT_CHOICE : (settings.get(source) ?? DEFAULT_CHOICE);
+export const choiceFor = (settings: Settings, source: Source): Choice => {
+  if (source === LOCKED) return DEFAULT_CHOICE;
+  const own = settings.get(source);
+  if (own !== undefined) return own;
+  return source.startsWith("community:") ? (settings.get("communities") ?? DEFAULT_CHOICE) : DEFAULT_CHOICE;
+};
 
 const entriesOf = (stored: unknown): readonly unknown[] => {
   if (typeof stored !== "object" || stored === null || Array.isArray(stored)) return [];
@@ -91,7 +103,12 @@ export function withoutSource(existing: unknown, source: Source, now: string) {
 function recordOf(existing: unknown, settings: Settings, now: string) {
   const kept = typeof existing === "object" && existing !== null && !Array.isArray(existing) ? existing : {};
   const sources = [...settings]
-    .filter(([, choice]) => !choice.show || !choice.badge)
+    .filter(([source, choice]) => {
+      const fallback = source.startsWith("community:")
+        ? (settings.get("communities") ?? DEFAULT_CHOICE)
+        : DEFAULT_CHOICE;
+      return choice.show !== fallback.show || choice.badge !== fallback.badge;
+    })
     .map(([source, choice]) => ({ source, show: choice.show, badge: choice.badge }));
   if (sources.length > MAX_SOURCES) return null;
   return { ...kept, $type: SETTINGS_COLLECTION, sources, updatedAt: now };
@@ -111,13 +128,13 @@ export type SettingsStore = {
 export type Cached = { readonly kind: "read"; readonly settings: Settings } | { readonly kind: "unreadable" };
 
 export type SettingsCache = {
-  get(did: Did): Promise<Cached | null>;
+  readonly get: (did: Did) => Promise<Cached | null>;
   /** Replaces the copy: a save's, made under the member's lock. */
-  put(did: Did, value: Cached): Promise<void>;
+  readonly put: (did: Did, value: Cached) => Promise<void>;
   /** Stores the copy unless one is there, so a read made outside the lock never replaces a save's. */
-  fill(did: Did, value: Cached): Promise<void>;
+  readonly fill: (did: Did, value: Cached) => Promise<void>;
   /** Drops the copy, and keeps a read already in flight from filling it again with what it read. */
-  drop(did: Did): Promise<void>;
+  readonly drop: (did: Did) => Promise<void>;
 };
 
 type Failure = "session_ended" | "scope_missing" | "pds_unreachable" | "failed";
@@ -135,9 +152,13 @@ export type SettingsPorts = {
 };
 
 export function createNotificationSettings({ store, cache, serialize, watch, now }: SettingsPorts) {
+  // The cache and the watch log their own failures (server/notification-settings.ts); the record stays the truth.
+  // ast-grep-ignore: no-silent-catch
   const remember = (did: Did, value: Cached) => cache.put(did, value).catch(() => undefined);
   const fill = (did: Did, value: Cached) => {
+    // ast-grep-ignore: no-silent-catch
     if (value.kind === "read") void watch(did).catch(() => undefined);
+    // ast-grep-ignore: no-silent-catch
     return cache.fill(did, value).catch(() => undefined);
   };
   const rewrite = (did: Did, build: (existing: unknown) => Record<string, unknown> | null | "invalid") =>
@@ -149,6 +170,7 @@ export function createNotificationSettings({ store, cache, serialize, watch, now
       if (record === null) return { ok: true as const, settings: readSettings(loaded.value) };
       const saved = await store.saveOver(did, record, loaded.cid);
       if (!saved.ok) {
+        // ast-grep-ignore: no-silent-catch
         if (saved.failure === "conflict") await cache.drop(did).catch(() => undefined);
         return {
           ok: false as const,
@@ -156,6 +178,7 @@ export function createNotificationSettings({ store, cache, serialize, watch, now
         };
       }
       const settings = readSettings(record);
+      // ast-grep-ignore: no-silent-catch
       void watch(did).catch(() => undefined);
       await remember(did, { kind: "read", settings });
       return { ok: true as const, settings };
@@ -185,7 +208,7 @@ export function createNotificationSettings({ store, cache, serialize, watch, now
      * What to do with a notification for `did`: from the cache, filled from their space once on a miss. Settings that
      * cannot be read, or a cache that cannot answer, mean shown and counted.
      */
-    async choose(did: Did, notification: Pick<Notification, "reason" | "plugin">): Promise<Choice> {
+    choose: async (did: Did, notification: Pick<Notification, "reason" | "plugin" | "community">): Promise<Choice> => {
       const source = sourceOf(notification);
       if (source === LOCKED) return DEFAULT_CHOICE;
       let cached: Cached | null;

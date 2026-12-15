@@ -4,9 +4,12 @@
 import { describe, expect, test } from "bun:test";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
-import { cruise, type ICruiseResult } from "dependency-cruiser";
+import { cruise, type ICruiseOptions, type ICruiseResult, type IFlattenedRuleSet } from "dependency-cruiser";
 
-const config = createRequire(import.meta.url)("../.dependency-cruiser.cjs");
+const config = createRequire(import.meta.url)("../.dependency-cruiser.cjs") as {
+  options: ICruiseOptions;
+  forbidden: NonNullable<IFlattenedRuleSet["forbidden"]>;
+};
 const fixtures = resolve(import.meta.dir, "boundary-fixtures");
 
 async function violations(): Promise<Map<string, string[]>> {
@@ -34,8 +37,18 @@ describe("dependency-cruiser rules", () => {
     expect(found.get("src/adapters/demo/files.ts")).toContain("bun-home");
     // Not listed by the server, so Bun's isolated install cannot resolve it either; listed, its home rule refuses it.
     expect(found.get("src/adapters/openfga/client.ts")?.some((rule) => /openfga|unresolvable/.test(rule))).toBe(true);
+    expect(found.get("src/domains/demo/vendor.ts")).toEqual(["outside-libraries-in-adapters"]);
+    expect(found.get("src/domains/demo/tool.ts")).toEqual(["outside-libraries-in-adapters"]);
+    expect(found.get("src/domains/demo/tool.test.ts")).toBeUndefined();
     expect(found.get("src/modules/other/index.ts")).toContain("modules-meet-through-contracts");
     expect(found.get("src/modules/demo/uses-other.ts")).toBeUndefined();
     expect(found.get("src/modules/demo/model.ts")).toBeUndefined();
+    expect(found.get("src/server/reach-adapter.ts")).toEqual(["server-imports"]);
+    expect(found.get("src/server/page-sync.ts")).toBeUndefined();
+    expect(found.get("src/adapters/demo/module-service.ts")).toEqual(["adapters-through-contracts"]);
+    expect(found.get("src/adapters/demo/module-contract.ts")).toBeUndefined();
+    expect(found.get("src/cycle/value-first.ts")).toContain("no-circular");
+    expect(found.get("src/cycle/type-first.ts")).toBeUndefined();
+    expect(found.get("src/cycle/type-second.ts")).toBeUndefined();
   });
 });

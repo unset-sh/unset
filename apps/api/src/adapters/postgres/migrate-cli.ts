@@ -3,6 +3,7 @@
 // exits 78 (bootOrExit). After the migrations, and never when they fail, it sets the runtime roles' passwords from their
 // secret files in /run/secrets (roles.ts); a password failure exits 1.
 import { join } from "node:path";
+import { migrationsDir } from "@unset-sh/db";
 import { bootOrExit, defineConfig, oneOf, str } from "@unset-sh/server-kit";
 import { createLogger } from "../../shared/log/index.ts";
 import { connectionOf, postgresFields } from "./config.ts";
@@ -21,9 +22,12 @@ export const migrateConfig = defineConfig({
   ...postgresFields,
 });
 
-/** The migrations, and the repository root an index's `-- query:` file is looked up in. */
+/**
+ * The migrations, and the repository root an index's `-- query:` file is looked up in. The image's run skips that
+ * look-up, since the image holds only the API's own sources; migrate.test.ts makes it on every CI run.
+ */
 export const MIGRATIONS = {
-  dir: join(import.meta.dirname, "migrations"),
+  dir: migrationsDir,
   root: join(import.meta.dirname, "..", "..", ".."),
   checkQueryFiles: true,
 } as const;
@@ -44,7 +48,7 @@ if (import.meta.main) {
   const cfg = bootOrExit(migrateConfig);
   const log = createLogger({ service: "migrate", commit: cfg.UNSET_COMMIT, env: cfg.UNSET_ENV });
   const connection = connectionOf(cfg);
-  const result = await migrate({ connection, ...MIGRATIONS, log });
+  const result = await migrate({ connection, ...MIGRATIONS, checkQueryFiles: false, log });
   if (!result.ok) {
     process.stderr.write(describe(result));
     process.exitCode = result.exit;

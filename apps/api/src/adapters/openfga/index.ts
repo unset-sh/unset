@@ -13,7 +13,7 @@ import {
 import type * as Domain from "../../domains/authz/index.ts";
 import type { AuthzFacts, Authorizer } from "../../domains/authz/index.ts";
 import type { Secret } from "@unset-sh/server-kit";
-import { int, secretFile, str, url, withRule } from "@unset-sh/server-kit";
+import { int, isDevOrTest, secretFile, str, url, withRule } from "@unset-sh/server-kit";
 import type { Logger } from "../../shared/log/index.ts";
 import { grantOf, type Grant } from "@unset-sh/plugin-contract";
 import type { InstallationProjection } from "../../domains/plugins/index.ts";
@@ -43,7 +43,7 @@ const ULID = /[0-9A-HJKMNP-TV-Z]{26}/;
 const openFgaUrlIsLocalOrHttps = (config: Readonly<Record<string, unknown>>): boolean => {
   const value = config.OPENFGA_URL;
   if (typeof value !== "string") return false;
-  return config.UNSET_ENV === "dev" || config.UNSET_ENV === "test" || value.startsWith("https:");
+  return isDevOrTest(config) || value.startsWith("https:");
 };
 
 export const openFgaFields = {
@@ -81,9 +81,14 @@ export function createOpenFgaAuthz(options: OpenFgaOptions): {
   });
   const decide = openFgaAuthorizer(client);
   const writer = openFgaFactWriter(client);
-  const record = async (write: () => Promise<void>): Promise<void> => {
+  const record = async (
+    kind: "profile_owner" | "account_owner" | "profile_visibility" | "member" | "plugin_installation",
+    op: "record" | "retract" | "forget",
+    write: () => Promise<void>,
+  ): Promise<void> => {
     try {
       await write();
+      options.log.info("authz.fact_changed", { kind, phase: op });
     } catch (error) {
       // The class only. The SDK message can carry the request URL.
       options.log.warn("openfga.fact_failed", {
@@ -104,15 +109,17 @@ export function createOpenFgaAuthz(options: OpenFgaOptions): {
     },
     facts: {
       // Owner only: who else sees the profile is the member's choice, recorded when they make it.
-      recordProfileOwner: (did) => record(() => writer.record({ kind: "profile-owner", did })),
-      recordAccountOwner: (did) => record(() => writer.record({ kind: "account-owner", did })),
+      recordProfileOwner: (did) =>
+        record("profile_owner", "record", () => writer.record({ kind: "profile-owner", did })),
+      recordAccountOwner: (did) =>
+        record("account_owner", "record", () => writer.record({ kind: "account-owner", did })),
       recordProfileVisibility: (did, visibility) =>
-        record(() => writer.record({ kind: "profile-visibility", did, visibility })),
+        record("profile_visibility", "record", () => writer.record({ kind: "profile-visibility", did, visibility })),
       // Retracting the `public` level deletes every viewer tuple a level can write (`public` is the other two levels'
       // tuples and more), whichever level was recorded. Each retraction ignores a tuple already gone, so an erasure
       // cut short finishes on its next try.
       forgetMember: (did) =>
-        record(async () => {
+        record("member", "forget", async () => {
           await writer.retract({
             kind: "profile-visibility",
             did,
@@ -125,7 +132,7 @@ export function createOpenFgaAuthz(options: OpenFgaOptions): {
     },
     plugins: {
       project: (did, plugin, state) =>
-        record(() =>
+        record("plugin_installation", state === null ? "retract" : "record", () =>
           state === null
             ? writer.retract({
                 kind: "plugin-installation",

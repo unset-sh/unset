@@ -2,7 +2,8 @@
 // over pdsCall, on the member's own grant. The PDS includes `email` and `emailConfirmed` only when the grant allows
 // `account:email` read, and leaves both out otherwise (bluesky-social/atproto packages/pds/src/api/com/atproto/server/
 // getSession.ts `output()`), so a missing `emailConfirmed` is a grant without that scope, not an unconfirmed email.
-// Only `did` and `emailConfirmed` leave the call: the address is never read into a variable, kept or logged.
+// Only `did` and `emailConfirmed` leave the call: the address is never read into a variable, kept or logged. The one
+// exception is lost-passkey recovery's single send (docs/decisions/0004-recovery-proves-identity-inside-unset.md).
 import type { EmailAnswer } from "../../../domains/identity/email.ts";
 import type { Did } from "../../../domains/identity/index.ts";
 import type { PdsContext, PdsResult } from "./pds-call.ts";

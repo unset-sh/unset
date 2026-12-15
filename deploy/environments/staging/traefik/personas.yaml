@@ -1,0 +1,86 @@
+# The simulated testers' public names (apps/personas): each persona's Grok Bot, run by xAI, calls its container's /mcp
+# over the internet with the persona's bearer token, and /health answers the same way. The names sit under
+# *.staging.unset.ac, which already resolves to the Pangolin edge and passes TLS through to pdssecure, and the PDS
+# certificate's *.staging.unset.ac covers it (the same path as ozone and groups). Handles on that suffix look like
+# maya-okafor.staging.unset.ac, so tester-<id> cannot collide with one. The PDS router's one-label pattern also matches
+# these hosts, so every router here sits above it with an explicit priority.
+#
+# Observed address: Pangolin passes TLS through, so Traefik may see the connector, not the caller, as the peer (pdssecure
+# trusts no forwarded header). Rate limiting therefore counts per name, not per address, and the allow-list below does
+# nothing useful until the caller's address is known to reach Traefik; see apps/personas/docs/personas.md.
+http:
+  routers:
+    persona-maya:
+      entryPoints: [pdssecure]
+      rule: Host(`tester-maya.staging.unset.ac`) && (Path(`/mcp`) || Path(`/health`))
+      priority: 1000
+      middlewares: [request-id, personas-allowlist, personas-per-host]
+      service: persona-maya
+      tls: {}
+    persona-kenji:
+      entryPoints: [pdssecure]
+      rule: Host(`tester-kenji.staging.unset.ac`) && (Path(`/mcp`) || Path(`/health`))
+      priority: 1000
+      middlewares: [request-id, personas-allowlist, personas-per-host]
+      service: persona-kenji
+      tls: {}
+    persona-amara:
+      entryPoints: [pdssecure]
+      rule: Host(`tester-amara.staging.unset.ac`) && (Path(`/mcp`) || Path(`/health`))
+      priority: 1000
+      middlewares: [request-id, personas-allowlist, personas-per-host]
+      service: persona-amara
+      tls: {}
+    persona-jordan:
+      entryPoints: [pdssecure]
+      rule: Host(`tester-jordan.staging.unset.ac`) && (Path(`/mcp`) || Path(`/health`))
+      priority: 1000
+      middlewares: [request-id, personas-allowlist, personas-per-host]
+      service: persona-jordan
+      tls: {}
+    # Anything else on a tester's name is refused here and never reaches the PDS router or the tester.
+    persona-other:
+      entryPoints: [pdssecure]
+      rule: HostRegexp(`^tester-[a-z]+\.staging\.unset\.ac$`)
+      priority: 999
+      middlewares: [request-id]
+      service: noop@internal
+      tls: {}
+  middlewares:
+    # The caller's address must be in sourceRange. It starts as "any address" because Grok Bot's egress ranges are not
+    # published to us yet; to switch it on, replace both entries with the ranges xAI publishes (and check the address
+    # Traefik sees first). Do not leave a guessed range here: an empty list makes Traefik refuse the middleware and
+    # every tester router with it.
+    # https://doc.traefik.io/traefik/v3.7/reference/routing-configuration/http/middlewares/ipallowlist/
+    personas-allowlist:
+      ipAllowList:
+        sourceRange:
+          - 0.0.0.0/0
+          - ::/0
+    # One bucket for each tester name: a visit makes at most a few calls a step and a persona takes at most 35 steps, so
+    # 120 a minute with 60 at once is above a busy visit and far below a flood.
+    # https://doc.traefik.io/traefik/v3.7/reference/routing-configuration/http/middlewares/ratelimit/
+    personas-per-host:
+      rateLimit:
+        average: 120
+        period: 1m
+        burst: 60
+        sourceCriterion:
+          requestHost: true
+  services:
+    persona-maya:
+      loadBalancer:
+        servers:
+          - url: http://personas-maya:8080
+    persona-kenji:
+      loadBalancer:
+        servers:
+          - url: http://personas-kenji:8080
+    persona-amara:
+      loadBalancer:
+        servers:
+          - url: http://personas-amara:8080
+    persona-jordan:
+      loadBalancer:
+        servers:
+          - url: http://personas-jordan:8080

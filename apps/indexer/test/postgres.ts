@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SQL } from "bun";
 
-const MIGRATIONS = join(import.meta.dir, "../../api/src/adapters/postgres/migrations");
+const MIGRATIONS = join(import.meta.dir, "../../../packages/db/migrations");
 
 function connect(database: string, username: string, password: string, max = 1) {
   const { PGHOST, PGPORT } = process.env;
@@ -44,7 +44,6 @@ export async function startIndexDatabase() {
       readFileSync(join(MIGRATIONS, folder, "migration.sql"), "utf8").replaceAll("--> statement-breakpoint", ""),
     );
   }
-  await owner.close();
   const as = async (role: "indexer" | "backend") => {
     const password = secret();
     await admin.unsafe(`ALTER ROLE ${role} PASSWORD '${password}'`);
@@ -55,8 +54,10 @@ export async function startIndexDatabase() {
   return {
     indexer,
     backend,
+    /** The migrations' owner, for rows no runtime role may write here, such as an erasure on record. */
+    owner,
     stop: async () => {
-      await Promise.all([indexer.close(), backend.close()]);
+      await Promise.all([indexer.close(), backend.close(), owner.close()]);
       await admin.unsafe(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
       await admin.close();
     },

@@ -30,10 +30,10 @@ export const load: PageServerLoad = async ({ url, setHeaders, locals }) => {
   };
 };
 
-export const actions: Actions = {
+export const actions = {
   passkeyOptions,
   // A reset hop's assertion is made for its value: the API signs its reset ticket with nothing else.
   passkeyCheck: (event) => checkPasskey(event, true),
   confirmCodeSend,
   codeCheck: (event) => checkCode(event, true),
-};
+} satisfies Actions;

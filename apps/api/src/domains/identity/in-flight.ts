@@ -59,6 +59,7 @@ export function createInFlight<K, T>(max: number) {
         end(key);
         if (flights.get(key) === flight) flights.delete(key);
       });
+      // ast-grep-ignore: no-silent-catch
       flight.catch(() => {
         // Each caller handles the outcome it awaits; this stops a flight whose callers all detached from becoming an
         // unhandled rejection.

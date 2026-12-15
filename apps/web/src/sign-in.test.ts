@@ -47,7 +47,7 @@ let address = 0;
 const clientAddress = () => `203.0.113.${(address++ % 250) + 1}`;
 
 /** The stand-in backend's state: the nonce each sign-in started with, the live tokens, the profile, what it was sent. */
-const state = {
+const freshState = () => ({
   started: [] as { handle: string; nonce: string }[],
   tokens: new Set<string>(),
   displayName: undefined as string | undefined,
@@ -134,7 +134,8 @@ const state = {
   signUpClosed: false,
   /** The query of each `GET /search/people`, as web sent it. */
   peopleAsked: [] as string[],
-};
+});
+const state = freshState();
 
 const json = (status: number, body: unknown) => ({ status, body, type: "application/json" });
 const problem = (status: number, code: string) => ({
@@ -309,7 +310,7 @@ function answer(method: string, path: string, token: string | undefined, body: R
   }
   if (method === "GET" && path === "/me/style") return json(200, state.style);
   if (method === "PATCH" && path === "/me/style") {
-    state.style = { ...state.style, ...(body as Record<string, string>) };
+    state.style = { ...state.style, ...body };
     return json(200, state.style);
   }
   if (method === "GET" && path === "/me/preferences") return json(200, preferences());
@@ -504,35 +505,7 @@ afterAll(() => {
 });
 
 beforeEach(() => {
-  state.legal = CURRENT_LEGAL;
-  state.style = { accent: "default", typography: "default" };
-  state.callbackResult = undefined;
-  state.signUpClosed = false;
-  state.peopleAsked = [];
-  state.expiresAt = new Date(Date.now() + 3 * 86_400_000).toISOString();
-  state.broken = false;
-  state.profileWriteBroken = false;
-  state.profileReadBroken = false;
-  state.profileWriteDropped = false;
-  state.profileReadDropped = false;
-  state.notifications = [];
-  state.notificationsMissing = false;
-  state.email = "confirmed";
-  state.sessionDid = DID;
-  state.emailCheck = undefined;
-  state.publicPage = undefined;
-  state.publicPageBroken = false;
-  state.otherCards = [];
-  state.restricted = false;
-  state.unpublished = false;
-  state.ticketRefusal = null;
-  state.chatCount = 0;
-  state.chatSetup = null;
-  state.avatar = undefined;
-  state.visibility = "public";
-  state.search = { searchEngines: false, aiSearch: false };
-  state.searchRecordBroken = false;
-  state.calls.length = 0;
+  Object.assign(state, freshState(), { issued: state.issued, tokens: state.tokens });
 });
 
 /** A browser that has signed in through the form and the callback. */

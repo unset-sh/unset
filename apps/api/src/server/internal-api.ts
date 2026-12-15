@@ -113,14 +113,15 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
       set.headers["content-type"] = PROBLEM_CONTENT_TYPE;
       return status(404, problem(404, "not_found"));
     })
-    .onError("global", ({ set, status }) => {
+    .onError("global", ({ error, set, status }) => {
+      log?.logError(error);
       set.headers["content-type"] = PROBLEM_CONTENT_TYPE;
       return status(500, problem(500, "failed"));
     })
     // Label route refusals after handling; keep response mapping in Elysia. Error hooks set this header themselves.
     // Elysia 2's `status()` returns ElysiaStatus with the numeric `status` field.
     .onAfterHandle("global", ({ set, responseValue }) => {
-      const answered = responseValue instanceof ElysiaStatus ? responseValue.status : set.status;
+      const answered: unknown = responseValue instanceof ElysiaStatus ? responseValue.status : set.status;
       if (typeof answered === "number" && answered >= 400) set.headers["content-type"] = PROBLEM_CONTENT_TYPE;
     })
     // A cookie is a credential a browser attaches by itself, so a request carrying one must come from web's origin;

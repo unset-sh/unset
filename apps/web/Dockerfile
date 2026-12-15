@@ -26,6 +26,7 @@ COPY apps/chat/package.json apps/chat/
 COPY apps/chat-door/package.json apps/chat-door/
 COPY apps/image-worker/package.json apps/image-worker/
 COPY apps/indexer/package.json apps/indexer/
+COPY apps/personas/package.json apps/personas/
 COPY apps/plugin-hello/package.json apps/plugin-hello/
 COPY apps/plugin-runner/package.json apps/plugin-runner/
 COPY apps/web/package.json apps/web/
@@ -35,7 +36,7 @@ COPY packages/brand/package.json packages/brand/
 COPY packages/card-grid/package.json packages/card-grid/
 COPY packages/chat-envelope/package.json packages/chat-envelope/
 COPY packages/db/package.json packages/db/
-COPY packages/lex/package.json packages/lex/
+COPY packages/lexicons/package.json packages/lexicons/
 COPY packages/picture-metadata/package.json packages/picture-metadata/
 COPY packages/plugin-contract/package.json packages/plugin-contract/
 COPY packages/plugin-sdk/package.json packages/plugin-sdk/
@@ -53,18 +54,23 @@ COPY apps/web/src src
 COPY packages/authz/src/visibility.ts /app/packages/authz/src/visibility.ts
 # @unset-sh/avatar is the workspace's packages/avatar, imported as source; its tests stay out.
 COPY packages/avatar/src /app/packages/avatar/src
-# @unset-sh/brand is the workspace's packages/brand: the files its exports name, which the build bundles.
-COPY packages/brand/dist /app/packages/brand/dist
+# @unset-sh/brand is the workspace's packages/brand: its build's inputs, then the dist/ its exports name, which the
+# build bundles. Its devDependencies, the contract check among them, come with web's install.
+COPY packages/brand/src /app/packages/brand/src
+COPY packages/brand/scripts/build.mjs /app/packages/brand/scripts/
+COPY packages/brand/scripts/lib /app/packages/brand/scripts/lib
+COPY packages/brand/provenance/assets.json packages/brand/provenance/selection.md /app/packages/brand/provenance/
+COPY packages/brand/docs/decisions/0001-contract-and-guide.md packages/brand/docs/decisions/0003-design-system-carry-back.md /app/packages/brand/docs/decisions/
 COPY packages/brand/fonts /app/packages/brand/fonts
 COPY packages/brand/icons /app/packages/brand/icons
 COPY packages/brand/logo /app/packages/brand/logo
-COPY packages/brand/source.json /app/packages/brand/
+RUN bun /app/packages/brand/scripts/build.mjs
 # @unset-sh/card-grid is the workspace's packages/card-grid: its sources, which the build bundles.
 COPY packages/card-grid/src /app/packages/card-grid/src
 # @unset-sh/picture-metadata strips a picture in the browser before upload: its sources, which the build bundles.
 COPY packages/picture-metadata/src /app/packages/picture-metadata/src
 # @unset-sh/lexicons/crop is the crop rule the API applies too: one dependency-free source file, which the build bundles.
-COPY packages/lex/src/crop.ts /app/packages/lex/src/crop.ts
+COPY packages/lexicons/src/crop.ts /app/packages/lexicons/src/crop.ts
 # @unset-sh/ui: the shadcn-svelte components and icons, packaged to the dist/ its exports name, which the build
 # bundles; its tests stay out.
 COPY packages/ui/src /app/packages/ui/src
@@ -100,5 +106,5 @@ USER 65532:65532
 # there is no shell.
 HEALTHCHECK --interval=5s --timeout=3s --start-period=5s --retries=3 \
   CMD ["bun", "-e", "fetch(`http://127.0.0.1:${process.env.LISTEN_PORT}/health`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
-ENTRYPOINT ["bun"]
+ENTRYPOINT ["bun", "--no-env-file"]
 CMD ["server.ts"]

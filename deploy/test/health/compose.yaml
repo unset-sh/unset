@@ -1,0 +1,100 @@
+# The health-check stack for health.test.ts: the indexer from its own image and the plugin worker from the API image,
+# each with the image's own HEALTHCHECK, beside the Postgres, queue Valkey, Tap and API they depend on (Tap and the API as small stand-ins), and
+# OpenFGA with staging's metrics flags. The test owns its lifecycle (`up --wait`, then `down`) and builds the image when
+# it is missing; it needs only Docker. Local-only values, no secrets. After changing the API or the indexer, rebuild first:
+#   docker compose -f deploy/test/health/compose.yaml build indexer plugin-worker
+#   HEALTH_STACK=1 bun test ./deploy/test/health --timeout 900000
+name: unset-health
+services:
+  postgres:
+    image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
+    environment:
+      POSTGRES_PASSWORD: local-only-health-password
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      retries: 30
+    networks: [data]
+
+  valkey-queue:
+    image: valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420
+    command: ["valkey-server", "--requirepass", "local-only-health-valkey-password-0123456789", "--save", ""]
+    networks: [data]
+
+  # Stands in for Tap: a WebSocket channel at /channel that stays open and sends nothing.
+  tap:
+    image: oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643
+    command:
+      - -e
+      - Bun.serve({ port:2480, fetch:(r,s)=>s.upgrade(r)?undefined:new Response(null,{status:400}), websocket:{message(){}} })
+    networks: [index]
+
+  # Stands in for the API's internal listener: opens a worker session and has nothing to schedule.
+  api:
+    image: oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643
+    command:
+      - -e
+      - >-
+        Bun.serve({ port:8080, fetch:(r)=>new URL(r.url).pathname.endsWith('/session')
+        ? Response.json({ token:'t'.repeat(43), expiresAt:new Date(Date.now()+3600000).toISOString() })
+        : Response.json({ queued:0 }) })
+    networks: [data]
+
+  indexer:
+    build: { context: ../../.., dockerfile: apps/indexer/Dockerfile }
+    image: ${HEALTH_INDEXER_IMAGE:-unset-health-indexer:test}
+    environment:
+      UNSET_ENV: test
+      UNSET_SERVICE: indexer
+      UNSET_COMMIT: "1111111111111111111111111111111111111111"
+      LISTEN_PORT: "8080"
+      PG_HOST: postgres
+      PG_DATABASE: postgres
+      PG_USER: postgres
+      PG_SSLMODE: disable
+      PG_PASSWORD_FILE: /run/configs/pg_password
+      TAP_URL: http://tap:2480
+    configs: [{ source: pg_password, target: /run/configs/pg_password }]
+    networks: [index, data]
+    depends_on:
+      postgres: { condition: service_healthy }
+      tap: { condition: service_started }
+
+  plugin-worker:
+    build: { context: ../../.., dockerfile: apps/api/Dockerfile }
+    image: ${HEALTH_API_IMAGE:-unset-health-api:test}
+    command: ["src/plugin-worker.ts"]
+    environment:
+      UNSET_ENV: test
+      UNSET_SERVICE: plugin-worker
+      UNSET_COMMIT: "1111111111111111111111111111111111111111"
+      LISTEN_PORT: "8080"
+      API_INTERNAL_URL: http://api:8080
+      PLUGIN_WORKER_SIGNING_KEY_FILE: /run/configs/signing_key
+      VALKEY_URL: redis://valkey-queue:6379
+      VALKEY_PASSWORD_FILE: /run/configs/valkey_password
+    configs:
+      - { source: signing_key, target: /run/configs/signing_key }
+      - { source: valkey_password, target: /run/configs/valkey_password }
+    networks: [data]
+    depends_on:
+      indexer: { condition: service_started }
+      valkey-queue: { condition: service_started }
+      api: { condition: service_started }
+
+  openfga:
+    image: openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02
+    command: ["run", "--metrics-enabled=true", "--metrics-addr=0.0.0.0:2112"]
+    networks: [data]
+
+networks:
+  data:
+  index:
+
+configs:
+  pg_password:
+    content: local-only-health-password
+  valkey_password:
+    content: local-only-health-valkey-password-0123456789
+  signing_key:
+    file: ${HEALTH_SIGNING_KEY_FILE:?set by health.test.ts}

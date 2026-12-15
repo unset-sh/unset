@@ -3,10 +3,13 @@
 // path stops matching (Bun's install layout moved, a home was widened) fails here instead of passing everything.
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
-import { cruise, type ICruiseResult } from "dependency-cruiser";
+import { cruise, type ICruiseOptions, type ICruiseResult, type IFlattenedRuleSet } from "dependency-cruiser";
 import { describe, expect, test } from "vitest";
 
-const config = createRequire(import.meta.url)("../.dependency-cruiser.cjs");
+const config = createRequire(import.meta.url)("../.dependency-cruiser.cjs") as {
+  options: ICruiseOptions;
+  forbidden: NonNullable<IFlattenedRuleSet["forbidden"]>;
+};
 const fixtures = resolve(import.meta.dirname, "boundary-fixtures");
 
 async function violations(): Promise<Map<string, string[]>> {
@@ -33,5 +36,9 @@ describe("dependency-cruiser rules", () => {
     expect(found.get("src/lib/components/text-card/crepe.ts")).toContain("sdk-home:@milkdown/[^/]+");
     expect(found.get("src/lib/server/shared-store.ts")).toContain("bun-home");
     expect(found.get("src/lib/server/backend/client.ts")).toBeUndefined();
+    expect(found.get("src/lib/server/backend/runtime.ts")).toEqual(["api-type-only"]);
+    expect(found.get("src/cycle/value-first.ts")).toContain("no-circular");
+    expect(found.get("src/cycle/type-first.ts")).toBeUndefined();
+    expect(found.get("src/cycle/type-second.ts")).toBeUndefined();
   });
 });

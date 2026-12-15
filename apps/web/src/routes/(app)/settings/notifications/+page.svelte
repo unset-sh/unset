@@ -27,7 +27,14 @@
   };
 
   const sources = $derived(form && "sources" in form && form.sources ? form.sources : data.sources);
-  const core = $derived((sources ?? []).filter((source) => source.plugin === undefined));
+  const core = $derived(
+    (sources ?? []).filter(
+      (source) => source.plugin === undefined && source.community === undefined && source.source !== "communities",
+    ),
+  );
+  const communities = $derived(
+    (sources ?? []).filter((source) => source.community !== undefined || source.source === "communities"),
+  );
   const plugins = $derived((sources ?? []).filter((source) => source.plugin !== undefined));
   const error = $derived(form && "error" in form ? form.error : null);
   const saved = $derived(form && "saved" in form && form.saved === true);
@@ -39,7 +46,7 @@
 
 {#snippet row(source: NotificationSource, label: string, hint: string)}
   {@const id = idOf(source)}
-  <li class="flex flex-col gap-3 border-b py-4 last:border-b-0">
+  <li {id} class="flex scroll-mt-20 flex-col gap-3 border-b py-4 last:border-b-0">
     <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
       <h3 id="{id}-name" class="font-medium">{label}</h3>
       {#if source.plugin}
@@ -104,6 +111,31 @@
           {#each core as source (source.source)}
             {@const words = CORE[source.source] ?? { label: source.source, hint: "" }}
             {@render row(source, words.label, words.hint)}
+          {/each}
+        </ul>
+      </Card.Content>
+    </Card.Root>
+
+    <Card.Root role="region" aria-labelledby="communities-title">
+      <Card.Header>
+        <Card.Title><h2 id="communities-title">Communities</h2></Card.Title>
+        <Card.Description>
+          Requests to join a community you run, and being let into one. A community you change here keeps its own
+          choice; the rest follow "All communities". Requests still show in the community's Activity.
+        </Card.Description>
+      </Card.Header>
+      <Card.Content>
+        <ul class="m-0 list-none p-0">
+          {#each communities as source (source.source)}
+            {#if source.community === undefined}
+              {@render row(source, "All communities", "Every community you're in that has no choice of its own.")}
+            {:else}
+              {@render row(
+                source,
+                source.community.displayName ?? source.community.handle,
+                `Notices from @${source.community.handle}.`,
+              )}
+            {/if}
           {/each}
         </ul>
       </Card.Content>

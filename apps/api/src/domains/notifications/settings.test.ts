@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import type { Did } from "../identity/index.ts";
 import {
   type Cached,
+  choiceFor,
+  communitySource,
   createNotificationSettings,
+  parseSource,
   readSettings,
   type SettingsStore,
   sourceOf,
@@ -12,6 +15,8 @@ import {
 
 const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const NOW = "2026-12-10T12:00:00.000Z";
+const GROUP = "did:plc:gggggggggggggggggggggggg" as Did;
+const OTHER_GROUP = "did:plc:hhhhhhhhhhhhhhhhhhhhhhhh" as Did;
 
 function fakeStore(initial: unknown = null) {
   let value: unknown = initial;
@@ -131,6 +136,39 @@ describe("notification settings record", () => {
     expect(sourceOf({ reason: "chat_history_deleted" })).toBe("security");
     expect(sourceOf({ reason: "new_follower" })).toBe("people");
     expect(sourceOf({ reason: "plugin", plugin: "hello" })).toBe("plugin:hello");
+    expect(sourceOf({ reason: "community_join_request", community: GROUP })).toBe(`community:${GROUP}`);
+    expect(sourceOf({ reason: "community_accepted" })).toBe("communities");
+  });
+
+  test("a community's own choice wins over the communities one, which wins over the default", () => {
+    const settings = readSettings({
+      sources: [
+        { source: "communities", show: false },
+        { source: communitySource(GROUP), badge: false },
+      ],
+    });
+    expect(choiceFor(settings, communitySource(GROUP))).toEqual({ show: true, badge: false });
+    expect(choiceFor(settings, communitySource(OTHER_GROUP))).toEqual({ show: false, badge: true });
+    expect(choiceFor(settings, "communities")).toEqual({ show: false, badge: true });
+    expect(choiceFor(readSettings(null), communitySource(GROUP))).toEqual({ show: true, badge: true });
+  });
+
+  test("a community turned back on under muted communities keeps its entry; one that matches them drops it", () => {
+    const muted = withChanges(
+      { sources: [{ source: "communities", show: false }] },
+      [{ source: communitySource(GROUP), show: true, badge: true }],
+      NOW,
+    );
+    expect(choiceFor(readSettings(muted), communitySource(GROUP))).toEqual({ show: true, badge: true });
+    const back = withChanges(muted, [{ source: communitySource(GROUP), show: false }], NOW);
+    expect((back as { sources: unknown[] }).sources).toEqual([{ source: "communities", show: false, badge: true }]);
+  });
+
+  test("a community sender names a DID that fits the record", () => {
+    expect(parseSource("communities")).toBe("communities");
+    expect(parseSource(`community:${GROUP}`)).toBe(`community:${GROUP}`);
+    expect(parseSource("community:riders.c.unset.test")).toBeNull();
+    expect(parseSource(`community:did:web:${"a".repeat(60)}`)).toBeNull();
   });
 });
 
@@ -215,7 +253,7 @@ describe("delivery", () => {
         await held;
         return read;
       },
-      saveOver: fake.store.saveOver,
+      saveOver: fake.store.saveOver.bind(fake.store),
     };
     const delivering = settingsWith(slow, cache).choose(did, { reason: "new_follower" });
     expect((await settingsWith(fake.store, cache).edit(did, [{ source: "people", show: false }])).ok).toBe(true);
@@ -263,7 +301,7 @@ describe("saving", () => {
   test("a save over a record changed since it was read is refused", async () => {
     const fake = fakeStore({ sources: [] });
     const store: SettingsStore = {
-      load: fake.store.load,
+      load: fake.store.load.bind(fake.store),
       async saveOver(d, record, cid) {
         fake.changeElsewhere({ sources: [{ source: "people", badge: false }] });
         return fake.store.saveOver(d, record, cid);

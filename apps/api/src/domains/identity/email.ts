@@ -1,6 +1,7 @@
 // Whether a member's email is confirmed, as their own PDS says (com.atproto.server.getSession `emailConfirmed`). Only
 // the answer is cached, on Better Auth's `user.emailVerified` and `user.emailCheckedAt`; the gate it feeds is
-// anti-abuse, not access control. Pure apart from its ports.
+// anti-abuse, not access control. Pure apart from its ports. The address itself is read only for lost-passkey recovery
+// (docs/decisions/0004-recovery-proves-identity-inside-unset.md).
 import type { Did } from "./syntax.ts";
 
 /** How long a cached answer is used before the PDS is asked again. */
@@ -141,7 +142,9 @@ export function createEmailConfirmation(ports: EmailPorts) {
       hold(member.userId, at + ASKING_S * 1000);
       const asking = ask(member);
       if (fresh || member.cache.checkedAt === null) return asking;
-      asking.catch(() => undefined); // a throwing saveFailed must not escape unhandled
+      // A throwing saveFailed must not escape unhandled; the next check asks again.
+      // ast-grep-ignore: no-silent-catch
+      asking.catch(() => undefined);
       return { status: cachedStatus(member.cache), asked: null };
     },
   };

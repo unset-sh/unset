@@ -20,6 +20,17 @@ declare global {
     interface PageData {
       seo?: import("./lib/seo.ts").PageSeo;
       sharing?: import("./lib/seo.ts").SharingCard;
+      /** Settings › Accessibility's "Hide counts" (root layout). */
+      hideCounts?: boolean;
+      /** The signed-in member's DID, or null when signed out (root layout). */
+      ownActor?: string | null;
+      /** The page's colours and type, on a page that draws a member's page. */
+      style?: import("./lib/page-style/choices.ts").PageStyle | null;
+      /** The search page's query and filters, which the tab row keeps across categories. */
+      query?: string;
+      filters?: import("./lib/search.ts").SearchFilters | null;
+      filterCapabilities?: import("./lib/search.ts").SearchCapabilities | null;
+      defaultEngines?: readonly string[];
     }
   }
 }

@@ -1,6 +1,7 @@
 // Module boundaries for backend (CLAUDE.md "Rules").
-// Domains model product capabilities and import no framework, vendor SDK or I/O built-in: I/O reaches them as a
-// port another layer implements. Each vendor SDK is imported in exactly one place, so swapping it stays local.
+// Only adapters import outside libraries; the HTTP framework in its controllers is the one exception. Domains model
+// product capabilities and import no I/O built-in: I/O reaches them as a port another layer implements. Each vendor SDK
+// is imported in exactly one place, so swapping it stays local.
 
 /** Each vendor SDK and the one folder (or file) allowed to import it. A new SDK is a new row, in the same PR. */
 const SDK_HOMES = [
@@ -33,15 +34,11 @@ const SDK_HOMES = [
 /** Built-ins a domain may not import: I/O arrives as a passed-in dependency. */
 const IO_BUILTINS = "fs|net|http|https|http2|dgram|dns|tls|child_process|worker_threads";
 
+const sharedRules = require("../../.dependency-cruiser.shared.cjs");
+
 module.exports = {
   forbidden: [
-    {
-      name: "no-circular",
-      severity: "error",
-      comment: "A cycle means two modules share one responsibility; split it out instead.",
-      from: {},
-      to: { circular: true },
-    },
+    ...sharedRules(),
     // Bun's isolated install resolves a package to the workspace root's node_modules/.bun/<name>@<version>/node_modules/
     // <name>/, so each rule matches the package's own folder wherever it sits, not only a local node_modules. The rules
     // govern this app's own files; a workspace package the server imports keeps its own (root .dependency-cruiser.cjs).
@@ -106,18 +103,23 @@ module.exports = {
       to: { dependencyTypes: ["core"], path: `^(node:)?(${IO_BUILTINS})(/|$)` },
     },
     {
-      name: "domain-no-vendor",
+      name: "outside-libraries-in-adapters",
       severity: "error",
-      comment: "A domain imports no package; vendor types stay inside their adapter.",
-      from: { path: "^src/domains/", pathNot: "\\.test\\.ts$" },
-      to: { dependencyTypes: ["npm", "npm-dev", "npm-peer", "npm-optional"] },
+      comment:
+        "Only adapters import outside libraries; routes and product rules call them through ports. The HTTP " +
+        "framework is the one exception, held to its own homes by sdk-home:elysia.",
+      from: { path: "^src/", pathNot: "^src/adapters/" },
+      to: {
+        dependencyTypes: ["npm", "npm-peer", "npm-optional"],
+        pathNot: "(^|/)node_modules/(elysia|@elysia/[^/]+)/",
+      },
     },
     {
-      name: "domain-test-dev-only",
+      name: "outside-libraries-in-adapters",
       severity: "error",
-      comment: "A domain's tests may use test tools (dev dependencies, such as fast-check), never a runtime package.",
-      from: { path: "^src/domains/.*\\.test\\.ts$" },
-      to: { dependencyTypes: ["npm", "npm-peer", "npm-optional"] },
+      comment: "Outside adapters, test tools (dev dependencies, such as fast-check) stay in tests.",
+      from: { path: "^src/", pathNot: ["^src/adapters/", "\\.test\\.ts$"] },
+      to: { dependencyTypes: ["npm-dev"], pathNot: "(^|/)node_modules/(elysia|@elysia/[^/]+)/" },
     },
     {
       name: "domain-inward-only",
@@ -125,6 +127,14 @@ module.exports = {
       comment: "A domain never reaches an adapter, the HTTP layer or the composition root; they depend on it.",
       from: { path: "^src/domains/" },
       to: { path: "^src/(adapters|modules|server)/|^src/main\\.ts$" },
+    },
+    {
+      name: "shared-inward-only",
+      severity: "error",
+      comment:
+        "Shared code underlies every layer, so it never reaches a domain, an adapter, the HTTP layer or the composition root.",
+      from: { path: "^src/shared/" },
+      to: { path: "^src/(domains|adapters|modules|server)/|^src/main\\.ts$" },
     },
     {
       name: "modules-through-ports",
@@ -135,18 +145,34 @@ module.exports = {
       to: { path: "^src/adapters/|^src/main\\.ts$" },
     },
     {
+      name: "server-imports",
+      severity: "error",
+      comment:
+        "The HTTP shell reaches adapters only from the runtime pieces every process shares; P20 moves these and tightens the rule.",
+      from: {
+        path: "^src/server/",
+        pathNot: [
+          "^src/server/(atproto-runtime|graph-worker|notification-settings|page-lock|page-sync|picture-check)\\.ts$",
+          "\\.test\\.ts$",
+        ],
+      },
+      to: { path: "^src/adapters/" },
+    },
+    {
+      name: "adapters-through-contracts",
+      severity: "error",
+      comment:
+        "An adapter implements a port a module's contracts.ts names, and imports nothing else of the module " +
+        "(dependency inversion: the module owns the contract, the adapter depends on it).",
+      from: { path: "^src/adapters/", pathNot: "\\.test\\.ts$" },
+      to: { path: "^src/modules/", pathNot: "^src/modules/[^/]+/contracts\\.ts$" },
+    },
+    {
       name: "modules-meet-through-contracts",
       severity: "error",
       comment: "A feature module reaches another module only through that module's contracts.ts.",
       from: { path: "^src/modules/([^/]+)/" },
       to: { path: "^src/modules/", pathNot: ["^src/modules/$1/", "^src/modules/[^/]+/contracts\\.ts$"] },
-    },
-    {
-      name: "not-to-unresolvable",
-      severity: "error",
-      comment: "An import that resolves to nothing is a typo or a missing dependency.",
-      from: {},
-      to: { couldNotResolve: true },
     },
   ],
   options: {

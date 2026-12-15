@@ -18,15 +18,16 @@ plain S3 settings, so moving the backups somewhere else changes configuration on
 - `skip`: left out, with the reason on the line. `tap-data` is skipped because Tap resyncs from the PDS, and
   `valkey-queue-data` because it only holds short-lived queue work.
 
-| Volume            | Kind  | Holds                                                   |
-| ----------------- | ----- | ------------------------------------------------------- |
-| `postgres-data`   | pg    | databases `unset` and `openfga`                         |
-| `synapse-data`    | pg    | Synapse's database                                      |
-| `plc-data`        | pg    | the test PLC directory (groups' DID histories)          |
-| `ozone-data`      | pg    | Ozone's database                                        |
-| `pds-data`        | files | the PDS's SQLite files and blobs: members' private data |
-| `group-host-data` | files | every group's database, blobs and signing keys          |
-| `rustfs-data`     | files | the app's objects (chat media, plugin packages, caches) |
+| Volume             | Kind  | Holds                                                        |
+| ------------------ | ----- | ------------------------------------------------------------ |
+| `postgres-data`    | pg    | databases `unset` and `openfga`                              |
+| `synapse-data`     | pg    | Synapse's database                                           |
+| `plc-data`         | pg    | the test PLC directory (groups' DID histories)               |
+| `ozone-data`       | pg    | Ozone's database                                             |
+| `pds-data`         | files | the PDS's SQLite files and blobs: members' private data      |
+| `group-host-data`  | files | every group's database, blobs and signing keys               |
+| `rustfs-data`      | files | the app's objects (chat media, plugin packages, caches)      |
+| `personas-*-state` | files | each tester's sign-in, passkeys, browser profiles and memory |
 
 A run makes one snapshot tagged `nightly`, with host `unset-staging`. Dumps sit under `/data/dumps` and each `files`
 volume under `/data/<name>`. Then the run keeps 7 daily and 4 weekly snapshots (about 5 weeks) and prunes the rest.

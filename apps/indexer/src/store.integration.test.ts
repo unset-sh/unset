@@ -8,12 +8,12 @@ import { createStore } from "./store.ts";
 
 const DID = "did:plc:6yr5pi7d3q3ttn36dyswl4zp";
 const CID = "bafyreifrkdbnkvfjujntdaeigolnrjj3srrs53tfixjhmacclps72qlov4";
-const card = (rev: string, text: string): TapEvent => ({
+const card = (rev: string, text: string, rkey = "3n3nteahpxc2o"): TapEvent => ({
   id: 1,
   type: "record",
   did: DID,
   collection: "sh.unset.card",
-  rkey: "3n3nteahpxc2o",
+  rkey,
   rev,
   write: { action: "update", cid: CID, value: { $type: "sh.unset.card", text } },
 });
@@ -24,8 +24,8 @@ beforeAll(async () => {
 });
 afterAll(() => db.stop());
 
-const stored = async () =>
-  (await db.backend`SELECT rev, value->>'text' AS text FROM appview.record WHERE did = ${DID}`) as {
+const stored = async (rkey: string) =>
+  (await db.backend`SELECT rev, value->>'text' AS text FROM appview.record WHERE did = ${DID} AND rkey = ${rkey}`) as {
     rev: string;
     text: string;
   }[];
@@ -36,16 +36,18 @@ describe("the index", () => {
     await store.apply(card("3n3pfgfshrz2d", "second"));
     await store.apply(card("3n3ntgxp46p2d", "first"));
     await store.apply(card("3n3pfgfshrz2d", "second"));
-    expect(await stored()).toEqual([{ rev: "3n3pfgfshrz2d", text: "second" }]);
+    expect(await stored("3n3nteahpxc2o")).toEqual([{ rev: "3n3pfgfshrz2d", text: "second" }]);
   });
 
   test("a delete at a newer revision removes the record; one at an older revision does not", async () => {
     const store = createStore(db.indexer);
-    const del = (rev: string): TapEvent => ({ ...card(rev, ""), write: { action: "delete" } }) as TapEvent;
+    const RKEY = "3n3nteahpxc2p";
+    const del = (rev: string): TapEvent => ({ ...card(rev, "", RKEY), write: { action: "delete" } }) as TapEvent;
+    await store.apply(card("3n3pfgfshrz2d", "kept", RKEY));
     await store.apply(del("3n3ntgxp46p2d"));
-    expect(await stored()).toHaveLength(1);
+    expect(await stored(RKEY)).toHaveLength(1);
     await store.apply(del("3n3pfgfshrz2e"));
-    expect(await stored()).toEqual([]);
+    expect(await stored(RKEY)).toEqual([]);
   });
 
   test("an identity is stored and replaced", async () => {
@@ -53,9 +55,42 @@ describe("the index", () => {
     const identity = { id: 2, type: "identity" as const, did: DID, handle: "t.example", status: "active" };
     await store.apply({ ...identity, active: true });
     await store.apply({ ...identity, active: false, status: "deactivated" });
-    expect(await db.backend`SELECT active, status FROM appview.account`).toEqual([
+    expect(await db.backend`SELECT active, status FROM appview.account WHERE did = ${DID}`).toEqual([
       { active: false, status: "deactivated" },
     ]);
+  });
+
+  test("a record of an erased member is not stored, and storing resumes once they sign in again", async () => {
+    const ERASED = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee";
+    const store = createStore(db.indexer);
+    const theirs = (rev: string): TapEvent => ({ ...card(rev, "back"), did: ERASED });
+    const count = async () =>
+      ((await db.backend`SELECT count(*)::int AS n FROM appview.record WHERE did = ${ERASED}`) as { n: number }[])[0]
+        ?.n;
+    const accounts = async () =>
+      ((await db.backend`SELECT count(*)::int AS n FROM appview.account WHERE did = ${ERASED}`) as { n: number }[])[0]
+        ?.n;
+    await db.owner`INSERT INTO app.erased_member (did) VALUES (${ERASED})`;
+    await store.apply(theirs("3n3ntgxp46p2d"));
+    await store.apply({ id: 5, type: "identity", did: ERASED, handle: "e.example", active: true, status: "active" });
+    expect(await count()).toBe(0);
+    expect(await accounts()).toBe(0);
+    await db.owner`DELETE FROM app.erased_member WHERE did = ${ERASED}`;
+    await store.apply(theirs("3n3ntgxp46p2e"));
+    expect(await count()).toBe(1);
+  });
+
+  test("an account its host deleted loses its records; a deactivated one keeps them", async () => {
+    const GONE = "did:plc:gggggggggggggggggggggggg";
+    const store = createStore(db.indexer);
+    await store.apply({ ...card("3n3ntgxp46p2d", "x"), did: GONE });
+    const identity = { id: 4, type: "identity" as const, did: GONE, handle: "g.example", active: false };
+    const count = async () =>
+      ((await db.backend`SELECT count(*)::int AS n FROM appview.record WHERE did = ${GONE}`) as { n: number }[])[0]?.n;
+    await store.apply({ ...identity, status: "deactivated" });
+    expect(await count()).toBe(1);
+    await store.apply({ ...identity, status: "deleted" });
+    expect(await count()).toBe(0);
   });
 
   test("a main page joins the change queue only when its visibility changes", async () => {
@@ -102,7 +137,7 @@ describe("the index", () => {
         rkey: "x",
         action: "create",
         cid: CID,
-        record: { $type: "sh.unset.card" },
+        record: { $type: "sh.unset.card", content: { $type: "sh.unset.card.code", text: "x" } },
       },
     });
     expect(await handle(raw, createStore(db.indexer), (event) => logs.push(event))).toBe('{"type":"ack","id":9}');

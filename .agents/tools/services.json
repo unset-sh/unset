@@ -536,26 +536,26 @@
       "service": "postgresql",
       "endpoint": "127.0.0.1:5432",
       "source": "@ROOT@/compose.yaml:18",
-      "scope": "Disposable test dependencies; not deploy/environments/local"
+      "scope": "Disposable test dependencies"
     },
     {
       "service": "rustfs",
-      "endpoint": "http://127.0.0.1:9000",
+      "endpoint": "http://127.0.0.1:9100",
       "region": "us-east-1",
-      "sources": ["@ROOT@/compose.yaml:30", "@ROOT@/deploy/environments/local/compose.yaml:27"]
+      "source": "@ROOT@/compose.yaml:85"
     },
     {
       "service": "openfga",
       "endpoint": "http://127.0.0.1:8080",
-      "source": "@ROOT@/deploy/environments/local/compose.yaml:12"
+      "source": "@ROOT@/compose.yaml:12"
     }
   ],
   "excluded_by_user": [
     "Sentry: newly installed runtime and task-created local state removed; existing global settings and projects untouched."
   ],
   "homelab": {
-    "deepwiki": "deploy/services/deepwiki/validation.json",
-    "langfuse": "deploy/services/langfuse/validation.json",
+    "deepwiki": ".agents/tools/deepwiki/service/validation.json",
+    "langfuse": ".agents/tools/langfuse/service/validation.json",
     "deepwiki_langfuse_instrumentation": false,
     "public_route": false
   }

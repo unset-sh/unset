@@ -5,6 +5,7 @@ import { connect, createServer as createNetServer } from "node:net";
 import { describe, expect, test } from "vitest";
 
 const SHUTDOWN = new URL("./shutdown.ts", import.meta.url).href;
+const SERVER_KIT = new URL("../../../../../../packages/server-kit/src/process.ts", import.meta.url).href;
 
 /** A port nothing listens on, so the child's public origin can name it (the host check strips only that port). */
 const freePort = () =>
@@ -20,17 +21,19 @@ async function serve(
   graceMs: number,
 ): Promise<{ child: ChildProcess; port: Promise<number>; exit: Promise<number | null> }> {
   const free = await freePort();
-  // The child wires drain and exitOnSignals around a plain node:http server, as apps/web/server.ts does.
+  // The child wires drain and onProcessEvents around a plain node:http server, as apps/web/server.ts does.
   const code = `
     import { createServer } from "node:http";
-    import { drain, exitOnSignals } from ${JSON.stringify(SHUTDOWN)};
+    import { drain } from ${JSON.stringify(SHUTDOWN)};
+    import { onProcessEvents } from ${JSON.stringify(SERVER_KIT)};
     let inFlight = 0;
     const server = createServer((request, response) => {
       inFlight += 1;
       response.once("close", () => { inFlight -= 1; });
       if (request.url === "/slow") setTimeout(() => response.end("done"), 300);
     });
-    exitOnSignals(() => drain(server, { graceMs: ${graceMs}, inFlight: () => inFlight, hooks: [] }), (c) => process.exit(c));
+    const log = { info: () => undefined, error: () => undefined, logError: () => undefined };
+    onProcessEvents(log, () => drain(server, { graceMs: ${graceMs}, inFlight: () => inFlight, hooks: [] }), { graceMs: 10000 });
     server.listen(${free}, "127.0.0.1", () => process.stdout.write(${free} + "\\n"));
   `;
   const child = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: ["ignore", "pipe", "inherit"] });

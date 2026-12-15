@@ -8,6 +8,7 @@
 import type { Did } from "../../../domains/identity/index.ts";
 import type {
   CommunityMember,
+  Joined,
   JoinPolicy,
   JoinRequest,
   MemberCommunity,
@@ -34,7 +35,10 @@ export const MEMBER_METHODS = {
   leave: "org.atgrp.leaveGroup",
   cancel: "org.atgrp.cancelJoinRequest",
   deny: "org.atgrp.denyJoinRequest",
+  records: "org.atgrp.internal.listSpaceRecords",
 } as const;
+const MEMBERSHIP = "org.atgrp.membership";
+const MOST_PAGES = 50;
 
 /** A group's members space, where its memberships are. */
 export const membersSpace = (group: Did) => `at:space/${group}/org.atgrp.members/self`;
@@ -87,6 +91,7 @@ function refusal(answer: Answer): MemberFailure {
     case "LastConfigurer":
       return "last_admin";
     case "Forbidden":
+    case "NotAuthorized":
     case "NotAssignable":
     case "NotAMember":
     case "JoinRequestNotFound":
@@ -154,7 +159,7 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
   ): Promise<MemberResult<Answer>> => {
     const auth = await memberServiceAuth(options.pdsCall, options.did, member, method);
     if (!auth.ok) return auth;
-    const query = request.query === undefined ? "" : `?${new URLSearchParams(request.query)}`;
+    const query = request.query === undefined ? "" : `?${new URLSearchParams(request.query).toString()}`;
     try {
       const response = await hostFetch(new URL(`/xrpc/${method}${query}`, options.url), {
         method: request.body === undefined ? "GET" : "POST",
@@ -338,6 +343,38 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
         const { status, error: name } = error as { status?: unknown; error?: unknown };
         return failed(refusal({ status: typeof status === "number" ? status : 502, body: { error: name } }));
       }
+    },
+
+    async joined(member, group) {
+      const space = membersSpace(group);
+      const prefix = `${space}/${group}/${MEMBERSHIP}/`;
+      const joined: Joined[] = [];
+      let cursor: string | undefined;
+      for (let pages = 0; pages < MOST_PAGES; pages++) {
+        const answer = await call(member, MEMBER_METHODS.records, {
+          query: {
+            group,
+            space,
+            collection: MEMBERSHIP,
+            limit: String(PAGE),
+            ...(cursor === undefined ? {} : { cursor }),
+          },
+        });
+        if (!answer.ok) return answer;
+        const records = Array.isArray(answer.value.body.records) ? (answer.value.body.records as unknown[]) : [];
+        for (const record of records) {
+          const { uri, repo, value } = (record ?? {}) as { uri?: unknown; repo?: unknown; value?: unknown };
+          if (repo !== group || typeof uri !== "string" || !uri.startsWith(prefix)) continue;
+          const did = uri.slice(prefix.length);
+          const createdAt = (value as { createdAt?: unknown } | null)?.createdAt;
+          const at = typeof createdAt === "string" ? Date.parse(createdAt) : Number.NaN;
+          if (!isDid(did) || Number.isNaN(at)) continue;
+          joined.push({ did, createdAt: new Date(at).toISOString() });
+        }
+        if (typeof answer.value.body.cursor !== "string") break;
+        cursor = answer.value.body.cursor;
+      }
+      return { ok: true, value: joined };
     },
 
     async members(member, group) {

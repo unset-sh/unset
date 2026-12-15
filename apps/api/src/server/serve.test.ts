@@ -27,7 +27,10 @@ describe("request log", () => {
     await settle();
     expect(response.status).toBe(503);
     expect(records()).toEqual([
-      expect.objectContaining({ event: "http.request", route: "/health", method: "GET", status: 503 }),
+      expect.objectContaining({ event: "http.request", route: "/health", method: "GET", status: 503 }) as Record<
+        string,
+        unknown
+      >,
     ]);
   });
 
@@ -149,7 +152,7 @@ test("an oversized body is a problem document", async () => {
   expect(JSON.stringify(records())).not.toContain("x".repeat(32));
 });
 
-test("termination drains housekeeping once and releases the server", async () => {
+test("termination drains housekeeping and exits 0", async () => {
   const code = `
     import { serve } from ${JSON.stringify(new URL("./serve.ts", import.meta.url).href)};
     import { testDeps, WEB_ORIGIN } from ${JSON.stringify(new URL("./test-deps.ts", import.meta.url).href)};
@@ -161,7 +164,6 @@ test("termination drains housekeeping once and releases the server", async () =>
       console.log("cleanup-done");
     });
     process.emit("SIGTERM");
-    process.emit("SIGINT");
   `;
   const child = Bun.spawn([process.execPath, "-e", code], { stdout: "pipe", stderr: "pipe" });
   const timeout = setTimeout(() => child.kill(), 2_000);

@@ -66,7 +66,7 @@ function withJwk<V extends { dpopKey: Key }, S extends { dpopJwk: PrivateJwk }>(
       const saved = await store.get(key, options);
       if (saved === undefined) return undefined;
       const { dpopJwk, ...rest } = saved;
-      return { ...rest, dpopKey: await JoseKey.fromJWK(dpopJwk as Record<string, unknown>) } as unknown as V;
+      return { ...rest, dpopKey: await JoseKey.fromJWK(dpopJwk) } as unknown as V;
     },
     async set(key, value) {
       const { dpopKey, ...rest } = value;
@@ -210,6 +210,11 @@ export type OAuthClientOptions = {
   readonly sessionStore: SavedStore<SavedSession>;
   /** The advisory lock (src/adapters/postgres/lock.ts createRequestLock), so two replicas never spend one refresh. */
   readonly requestLock: RuntimeLock;
+  /**
+   * The lock for unset's grants on communities (`clientFor`), outside any member's sign-in scope: an erasure revokes
+   * them while it holds the member's own. Defaults to `requestLock`.
+   */
+  readonly groupLock?: RuntimeLock;
   /** The egress guard's libraryFetch: the `atproto` policy. */
   readonly fetch: Fetch;
   readonly network: IdentityNetwork;
@@ -219,9 +224,9 @@ export type OAuthClientOptions = {
 
 /** A cache that never holds anything, so every identity lookup reaches the domain's resolvers. */
 const NO_CACHE = {
-  get: async () => undefined,
-  set: async () => undefined,
-  del: async () => undefined,
+  get: () => Promise.resolve(undefined),
+  set: () => Promise.resolve(),
+  del: () => Promise.resolve(),
 };
 
 /**
@@ -234,14 +239,14 @@ export async function createOAuthClient(options: OAuthClientOptions) {
     options.log.info("oauth.session_deleted", { reason: deletedBecause(cause) });
   };
   const keyset = await signingKeys(options.redirectUri, options.signingKeyset);
-  const build = (sessionStore: SavedStore<SavedSession>) =>
+  const build = (sessionStore: SavedStore<SavedSession>, requestLock: RuntimeLock) =>
     new OAuthClient({
       responseMode: "query",
       clientMetadata: clientMetadata(options.redirectUri),
       ...(keyset ? { keyset } : {}),
       stateStore: withJwk<InternalStateData, SavedState>(options.stateStore),
       sessionStore: withJwk<Session, SavedSession>(sessionStore),
-      runtimeImplementation: runtimeImplementation(options.requestLock),
+      runtimeImplementation: runtimeImplementation(requestLock),
       // The library's Fetch type is Bun's `typeof fetch`, which adds `preconnect`; it does nothing here, since it would
       // open a socket outside the guard. boundAtprotoFetch counts the response before the library parses it.
       fetch: Object.assign(boundAtprotoFetch(options.fetch), {
@@ -256,11 +261,12 @@ export async function createOAuthClient(options: OAuthClientOptions) {
       allowHttp: false,
       onSessionDeleted,
     });
-  const client = build(options.sessionStore);
+  const client = build(options.sessionStore, options.requestLock);
   /**
    * The same client over another store: unset's grants on communities through one member (group-grants.ts), keyed by
    * group DID, which must never share the members' own store.
    */
-  const clientFor = (sessionStore: SavedStore<SavedSession>) => build(sessionStore);
+  const clientFor = (sessionStore: SavedStore<SavedSession>) =>
+    build(sessionStore, options.groupLock ?? options.requestLock);
   return { client, metadata: publicMetadata(client), onSessionDeleted, clientFor };
 }

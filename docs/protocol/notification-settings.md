@@ -17,6 +17,11 @@ The list is built from what can send, not written by hand:
 - **Security**: new sign-ins and changes to the member's Messages key. Always shown and counted, and drawn locked
   (Alex, 2026-12-10). The record can't turn it off.
 - **People**: follows, follow requests and friend requests.
+- **Communities**: requests to join a community the member admits people to, and being let into one. One
+  "All communities" row, and one row for each community the member is in (`community:<group DID>`, from the group
+  host's `getActorGroups`), which follows the All communities row until changed. The community page's bell opens its
+  row. Hiding a community here only keeps it out of the member's inbox: its requests still show on the community's
+  Activity tab. If the group host can't list the member's communities, only the All communities row is drawn.
 - **Each plugin the member installed that holds the notify grant**. A plugin that loses the grant leaves the list.
   Its page links to the plugin's permissions, where the grant itself is taken away. Hiding a plugin doesn't change
   its grant.
@@ -24,17 +29,17 @@ The list is built from what can send, not written by hand:
 ## The record
 
 The member's choices are one `sh.unset.notification.settings` record with the key `self`
-(`lexicons/sh/unset/notification/settings.json`), kept in their private space (`sh.unset.space.private`) beside their
+(`packages/lexicons/lexicons/sh/unset/notification/settings.json`), kept in their private space (`sh.unset.space.private`) beside their
 other preferences.
 
-- `sources` holds one entry for each sender the member changed: `source` (`people` or `plugin:<name>`), `show` and
-  `badge`. A sender with no entry is shown and counted. A sender set back to both on leaves the record.
+- `sources` holds one entry for each sender the member changed: `source` (`people`, `communities`, `community:<group DID>` or `plugin:<name>`), `show` and
+  `badge`. A sender with no entry is shown and counted (a community follows the `communities` entry). A sender set back to both on leaves the record, and a community set back to what `communities` says leaves it too.
 - Readers keep the first entry for a sender and ignore entries they don't know.
 - A save sends only the senders changed on the page. The API reads the record, applies the changes and writes it
   back, holding a per-member lock. Space writes take no `swapRecord` (`com.atproto.space.putRecord` in
   `@atproto/pds` 0.6.4), so the record's CID is read again just before the write, and a record changed elsewhere in
   between answers `conflict`.
-- Removing a plugin drops its entry.
+- Removing a plugin drops its entry, and leaving a community drops that community's.
 
 ## Delivery
 

@@ -16,6 +16,7 @@
   import ConfirmMethods from "#lib/components/confirm/confirm-methods.svelte";
   import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import { removalTarget } from "#lib/passkey/removal.ts";
+  import { scopeSentence } from "#lib/agents/request.ts";
   import { enhance } from "$app/forms";
   import { onMount, tick } from "svelte";
   import { page } from "$app/state";
@@ -24,7 +25,7 @@
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
-  let confirmDialog = $state<ConfirmDialog>();
+  let confirmDialog = $state<ReturnType<typeof ConfirmDialog>>();
   const ask = async (passkeyOnly = false) => (await confirmDialog?.ask(passkeyOnly)) ?? null;
 
   /** Whether this browser can add one: script runs, and it has WebAuthn's JSON methods. */
@@ -94,7 +95,7 @@
     busy = true;
     return async ({ result, update }) => {
       if (await steppedUp(result, startForm)) return;
-      const options = result.type === "success" ? result.data?.["options"] : undefined;
+      const options: unknown = result.type === "success" ? result.data?.["options"] : undefined;
       if (options === undefined) {
         busy = false;
         return update();
@@ -184,7 +185,24 @@
     `${new Date(iso).toLocaleString("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} UTC`;
   const row = "flex flex-col gap-3 py-4 first:pt-0 last:pb-0";
   const deviceRow = "flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between";
-  const devicesError = $derived(form?.devicesError ?? data.devicesError);
+  let devicesPrompt = $state<string | null>(null);
+  const devicesError = $derived(devicesPrompt ?? form?.devicesError ?? data.devicesError);
+  let endOthersForm = $state<HTMLFormElement>();
+  let endingOthers = $state(false);
+  let endOthersOpen = $state(false);
+  const endOthersFocus = focusReturn();
+  const endedOthers: SubmitFunction = () => {
+    devicesPrompt = null;
+    endingOthers = true;
+    return async ({ result, update }) => {
+      endOthersOpen = false;
+      endingOthers = false;
+      if (await steppedUp(result, endOthersForm, (problem) => (devicesPrompt = problem))) return;
+      await update();
+      await endOthersFocus.settle();
+    };
+  };
+  const allowed = (scopes: readonly string[]) => scopes.map(scopeSentence).join(" ");
   const deviceSignInAgain = $derived(form?.deviceSignInAgain ?? data.deviceSignInAgain);
 </script>
 
@@ -474,7 +492,101 @@
         <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out to sign in again</Button>
       </form>
     {/if}
-    <p role="status" class="mt-4 empty:mt-0">{form?.ended ? "That browser is signed out." : ""}</p>
+    <p role="status" class="mt-4 empty:mt-0">
+      {form?.ended
+        ? "That browser is signed out."
+        : form?.endedOthers
+          ? "Every other browser is signed out, and your agents are disconnected."
+          : ""}
+    </p>
+  </Card.Content>
+  {#if data.devices !== null && data.devices.some((device) => !device.current)}
+    <Card.Footer>
+      <form method="POST" action="?/endOthers" bind:this={endOthersForm} use:enhance={endedOthers}>
+        <Button
+          type="submit"
+          variant="outline"
+          disabled={endingOthers}
+          onclick={(event: MouseEvent) => {
+            event.preventDefault();
+            endOthersFocus.from(event.currentTarget as HTMLElement);
+            endOthersOpen = true;
+          }}><Icon name="signout" size={16} />Sign out everywhere else</Button
+        >
+      </form>
+    </Card.Footer>
+  {/if}
+</Card.Root>
+
+<AlertDialog.Root
+  open={endOthersOpen && !confirming}
+  onOpenChange={(open) => !open && !endingOthers && (endOthersOpen = false)}
+>
+  <AlertDialog.Content onCloseAutoFocus={endOthersFocus.restore}>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Sign out everywhere else?</AlertDialog.Title>
+      <AlertDialog.Description>
+        Every other browser is signed out, and for now every agent you connected is disconnected too. This browser stays
+        signed in. You may be asked to confirm it's you first.
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel disabled={endingOthers}>Cancel</AlertDialog.Cancel>
+      <AlertDialog.Action variant="destructive" disabled={endingOthers} onclick={() => endOthersForm?.requestSubmit()}
+        >Sign out everywhere else</AlertDialog.Action
+      >
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>
+
+<Card.Root class="w-full" role="region" aria-labelledby="agents-title">
+  <Card.Header>
+    <Card.Title><h2 id="agents-title">Connected apps</h2></Card.Title>
+    <Card.Description>
+      Apps and AI agents you allowed to act for you. Signing out doesn't disconnect them. Disconnect one and it loses
+      access at once.
+    </Card.Description>
+  </Card.Header>
+  <Card.Content>
+    {#if data.agents === null}
+      <LoadProblem title="Your connected apps couldn't be loaded" />
+    {:else if data.agents.length === 0}
+      <p class="text-sm text-muted-foreground">No apps are connected.</p>
+    {:else}
+      <ul class="m-0 list-none divide-y p-0">
+        {#each data.agents as agent (agent.clientId)}
+          {@const name = agent.name ?? "Unnamed app"}
+          <li class={deviceRow}>
+            <div class="flex items-start gap-3">
+              <Icon name="apps" size={24} class="mt-0.5 shrink-0 text-muted-foreground" />
+              <div class="flex flex-col gap-1">
+                <span class="font-medium">{name}</span>
+                {#if agent.connectedAt || agent.lastUsedAt}
+                  <span class="text-sm text-muted-foreground">
+                    {#if agent.connectedAt}
+                      Connected <time datetime={agent.connectedAt}>{moment(agent.connectedAt)}</time>
+                    {/if}
+                    {#if agent.connectedAt && agent.lastUsedAt}·{/if}
+                    {#if agent.lastUsedAt}
+                      Last used <time datetime={agent.lastUsedAt}>{moment(agent.lastUsedAt)}</time>
+                    {/if}
+                  </span>
+                {/if}
+                <span class="text-sm text-muted-foreground">{allowed(agent.scopes)}</span>
+              </div>
+            </div>
+            <form method="POST" action="?/disconnect">
+              <input type="hidden" name="clientId" value={agent.clientId} />
+              <Button type="submit" variant="outline"><Icon name="remove" size={16} />Disconnect {name}</Button>
+            </form>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if form?.agentsError}<Alert.Root variant="destructive" class="mt-4" tabindex={-1} {@attach focus}
+        ><Alert.Description>{form.agentsError}</Alert.Description></Alert.Root
+      >{/if}
+    <p role="status" class="mt-4 empty:mt-0">{form?.disconnected ? "That app is disconnected." : ""}</p>
   </Card.Content>
 </Card.Root>
 

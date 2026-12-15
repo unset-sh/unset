@@ -24,7 +24,7 @@
   "scripts": {
     "build": "bun scripts/clean.ts dist && tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "bun test --coverage --coverage-reporter=text --coverage-reporter=lcov",
+    "test": "bun test --randomize --coverage --coverage-reporter=text --coverage-reporter=lcov",
     "check": "bun run typecheck && bun run build && bun run test",
     "gallery": "bun gallery/build.ts",
     "gallery:update": "bun gallery/build.ts --update"
@@ -32,11 +32,11 @@
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "5.3.0",
     "@fontsource-variable/space-grotesk": "5.3.0",
-    "@takumi-rs/core": "2.22.1",
+    "@takumi-rs/core": "catalog:",
     "@unset-sh/brand": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "26.6.5",
-    "typescript": "7.0.2"
+    "typescript": "catalog:ts7"
   }
 }

@@ -12,7 +12,14 @@ import { getAuthenticatorName } from "@better-auth/passkey";
 import { APIError } from "better-auth/api";
 import type { PasskeySummary, PasskeysPort } from "../../modules/passkey/contracts.ts";
 import { chatResetKey, SESSION_FRESH_AGE_S, type Auth } from "./better-auth.ts";
-import { changeGate, confirmationState, keepConfirmation } from "./confirmations.ts";
+import {
+  changeGate,
+  confirmationState,
+  gatedChange,
+  keepConfirmation,
+  type MethodChanges,
+  takeConfirmation,
+} from "./confirmations.ts";
 
 type AssertionResponse = NonNullable<Parameters<Auth["api"]["verifyPasskeyAuthentication"]>[0]>["body"]["response"];
 
@@ -40,8 +47,11 @@ const summary = (p: Stored): PasskeySummary => {
 };
 
 /** Better Auth's refusal by its code, or null for anything else, which is thrown on. */
-const refusal = (error: unknown): string | null =>
-  error instanceof APIError ? String((error.body as { code?: unknown } | undefined)?.code ?? error.status) : null;
+const refusal = (error: unknown): string | null => {
+  if (!(error instanceof APIError)) return null;
+  const code = (error.body as { code?: unknown } | undefined)?.code;
+  return typeof code === "string" ? code : String(error.status);
+};
 
 const isSession = (code: string | null) => code === "UNAUTHORIZED" || code === "SESSION_REQUIRED";
 
@@ -51,7 +61,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** Cookie-octet (RFC 6265): the set the passkey model's `ceremony` pattern requires, checked again where the Cookie header is written. */
 const COOKIE_OCTET = /^[\u0021\u0023-\u002B\u002D-\u003A\u003C-\u005B\u005D-\u007E]{1,512}$/;
 
-export function createPasskeys(auth: Auth): PasskeysPort {
+export function createPasskeys(auth: Auth, alone: MethodChanges): PasskeysPort {
   /** The challenge cookie's full name, with the prefix Better Auth gives it on an https origin. */
   const cookieName = auth.$context.then((context) => context.createAuthCookie(CHALLENGE_COOKIE).name);
 
@@ -97,6 +107,8 @@ export function createPasskeys(auth: Auth): PasskeysPort {
     // A fresh confirmation, not the session's age, is what deleting the account needs (accounts.ts); refused here,
     // before records=delete clears the PDS.
     gate: (headers) => changeGate(auth, headers),
+
+    takeStepUp: (headers) => takeConfirmation(auth, headers),
 
     stepUp: async (headers, options) => (await confirmationState(auth, headers, options?.passkeyOnly === true)).state,
 
@@ -190,15 +202,20 @@ export function createPasskeys(auth: Auth): PasskeysPort {
 
     async finishRegistration(headers, { ceremony, response, name }) {
       if (!COOKIE_OCTET.test(ceremony)) return { ok: false, reason: "refused" };
-      // Checked again here: this is the write, and a passkey may have been added since the start.
-      const gate = await changeGate(auth, headers);
-      if (gate !== null) return { ok: false, reason: gate };
       try {
-        const passkey = (await auth.api.verifyPasskeyRegistration({
-          headers: await withCeremony(headers, ceremony),
-          body: { response, ...(name === undefined ? {} : { name }) },
-        })) as Stored;
-        return { ok: true, passkey: summary(passkey) };
+        // Checked again here, alone for the member: this is the write, and a passkey may have been added since the start.
+        const added = await gatedChange(
+          auth,
+          alone,
+          headers,
+          async () =>
+            (await auth.api.verifyPasskeyRegistration({
+              headers: await withCeremony(headers, ceremony),
+              body: { response, ...(name === undefined ? {} : { name }) },
+            })) as Stored,
+        );
+        if (typeof added === "string") return { ok: false, reason: added };
+        return { ok: true, passkey: summary(added) };
       } catch (error) {
         const code = refusal(error);
         if (code === "SESSION_NOT_FRESH") return { ok: false, reason: "sign_in_again" };

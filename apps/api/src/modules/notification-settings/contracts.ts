@@ -10,6 +10,7 @@ export type SourceView = Choice & {
   readonly source: Source;
   readonly locked: boolean;
   readonly plugin?: { readonly name: string; readonly title: string };
+  readonly community?: { readonly did: Did; readonly handle: string; readonly displayName?: string };
 };
 
 export type NotificationSettingsPort = {

@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { EmailCheck } from "../domains/identity/email.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
 import { DEFAULT_STYLE } from "../domains/profile/style.ts";
+import { createCommunityNotices } from "../domains/communities/notices.ts";
 import { type NotificationId, PAGE_LIMIT } from "../domains/notifications/notifications.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { WEBAUTHN_JSON_BYTES } from "../modules/passkey/model.ts";
@@ -11,6 +12,7 @@ import { internalApi } from "./internal-api.ts";
 import { MAX_REQUEST_BODY_BYTES, createServer } from "./serve.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps.ts";
 import type { OAuthClientMetadata } from "../modules/session/contracts.ts";
+import type { PasskeysPort } from "../modules/passkey/contracts.ts";
 
 /** A browser nonce: 32 bytes, base64url. */
 const NONCE = `${"A".repeat(42)}Q`;
@@ -122,6 +124,32 @@ describe("OAuth client discovery", () => {
       reason: "response",
     });
     expect(lines.join("")).not.toContain(marker);
+  });
+
+  test("an error no handler catches is logged by kind and request id, and answers 500 failed", async () => {
+    const lines: string[] = [];
+    const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: (l) => lines.push(l) });
+    const reqId = "0f8e2b9c-4d1a-4e6f-9a3b-7c5d1e2f3a4b";
+    const leaked = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const response = await createServer(
+      testDeps({
+        oauthClientMetadata: () => {
+          throw new RangeError(leaked);
+        },
+      }),
+      log,
+    ).handle(new Request("http://backend/auth/oauth-client-metadata", { headers: { "x-request-id": reqId } }));
+    expect(response.status).toBe(500);
+    expect(await problemOf(response)).toEqual({
+      type: "about:blank",
+      title: "Internal Server Error",
+      status: 500,
+      code: "failed",
+    });
+    const errors = lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((l) => l.level === "error");
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ event: "error", kind: "RangeError", reqId });
+    expect(lines.join("")).not.toContain(leaked);
   });
 
   test("private_jwk_fields_cannot_cross_the_response_contract", async () => {
@@ -1162,6 +1190,149 @@ describe("a member and their communities", () => {
     expect(answered).toHaveLength(3);
   });
 
+  test("a request waiting reaches the admin's inbox once, and letting someone in reaches theirs", async () => {
+    const ADMIN = parseDid("did:plc:dddddddddddddddddddddddd") as Did;
+    const inbox: [Did, string, string | undefined][] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          standing: async () => ({ ok: true, value: { status: "none", joinPolicy: "approval", admits: false } }),
+          join: async () => ({ ok: true, value: "pending" }),
+          answer: async () => ({ ok: true, value: null }),
+        }),
+        joinForms: { read: async () => ({ ok: true, value: { rules: [], questions: [] } }), write: unusedWrite },
+        notices: createCommunityNotices({
+          holders: async () => [ADMIN],
+          admits: async (member) => member === ADMIN,
+          tell: async (to, reason, _group, topic) => {
+            inbox.push([to, reason, topic]);
+          },
+          forget: async () => undefined,
+        }),
+      }),
+    );
+    expect((await call(app, "PUT", "/me/communities/riders.c.unset.test")).status).toBe(200);
+    await Bun.sleep(0);
+    expect(inbox).toEqual([[ADMIN, "community_join_request", "riders.c.unset.test"]]);
+    expect((await call(app, "PUT", `/communities/riders.c.unset.test/members/${OTHER}`)).status).toBe(204);
+    await Bun.sleep(0);
+    expect(inbox).toEqual([
+      [ADMIN, "community_join_request", "riders.c.unset.test"],
+      [OTHER, "community_accepted", "riders.c.unset.test"],
+    ]);
+  });
+
+  test("leaving forgets the caller's notification choices for that community", async () => {
+    const forgot: [Did, Did][] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({ leave: async () => ({ ok: true, value: null }) }),
+        notices: createCommunityNotices({
+          holders: async () => [],
+          admits: async () => false,
+          tell: async () => undefined,
+          forget: async (member, group) => {
+            forgot.push([member, group]);
+          },
+        }),
+      }),
+    );
+    expect((await call(app, "DELETE", "/me/communities/riders.c.unset.test")).status).toBe(204);
+    await Bun.sleep(0);
+    expect(forgot).toEqual([[ME, GROUP]]);
+  });
+
+  test("activity lists joins to members, adds waiting requests for admins, and is forbidden to others", async () => {
+    let admits = true;
+    let member = true;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          joined: async () =>
+            member
+              ? { ok: true, value: [{ did: ME, createdAt: "2026-12-01T00:00:00.000Z" }] }
+              : { ok: false, failure: "forbidden" },
+          members: async () => ({ ok: true, value: [{ did: ME, handle: "me.unset.test", roles: ["member"] }] }),
+          standing: async () => ({
+            ok: true,
+            value: admits
+              ? {
+                  status: "member",
+                  admits: true,
+                  requests: [{ did: OTHER, createdAt: "2026-12-02T00:00:00.000Z", message: "Hello" }],
+                }
+              : { status: "member", admits: false },
+          }),
+        }),
+      }),
+    );
+    const read = async () => call(app, "GET", "/communities/riders.c.unset.test/activity");
+    expect(await (await read()).json()).toEqual({
+      data: [
+        { kind: "asked", did: OTHER, at: "2026-12-02T00:00:00.000Z", message: "Hello" },
+        { kind: "joined", did: ME, handle: "me.unset.test", at: "2026-12-01T00:00:00.000Z" },
+      ],
+    });
+    admits = false;
+    expect(await (await read()).json()).toEqual({
+      data: [{ kind: "joined", did: ME, handle: "me.unset.test", at: "2026-12-01T00:00:00.000Z" }],
+    });
+    member = false;
+    expect((await read()).status).toBe(403);
+  });
+
+  test("activity says the host is unreachable rather than showing nothing", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          joined: async () => ({ ok: false, failure: "host_unreachable" }),
+          members: async () => ({ ok: false, failure: "host_unreachable" }),
+          standing: async () => ({ ok: false, failure: "host_unreachable" }),
+        }),
+      }),
+    );
+    expect((await call(app, "GET", "/communities/riders.c.unset.test/activity")).status).toBe(503);
+  });
+
+  test("activity orders joins and requests by when they happened, whatever form the host wrote the time in", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          joined: async () => ({ ok: true, value: [{ did: ME, createdAt: "2026-12-01T10:00:00.000Z" }] }),
+          members: async () => ({ ok: true, value: [] }),
+          standing: async () => ({
+            ok: true,
+            value: {
+              status: "member",
+              admits: true,
+              requests: [
+                { did: OTHER, createdAt: "2026-12-01T09:00:00Z" },
+                { did: OTHER, createdAt: "not a time" },
+              ],
+            },
+          }),
+        }),
+      }),
+    );
+    const body = (await (await call(app, "GET", "/communities/riders.c.unset.test/activity")).json()) as {
+      data: unknown[];
+    };
+    expect(body.data).toEqual([
+      { kind: "joined", did: ME, at: "2026-12-01T10:00:00.000Z" },
+      { kind: "asked", did: OTHER, at: "2026-12-01T09:00:00.000Z" },
+    ]);
+  });
+
   test("an admin's picture draft becomes the community's avatar; an old draft or a forbidden admin is refused", async () => {
     const DRAFT_ID = "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f";
     const WEBP = new Uint8Array([1, 2, 3]);
@@ -1747,6 +1918,29 @@ describe("who sees the caller's profile", () => {
       ["get", ME],
       ["set", ME, "owner-only"],
     ]);
+  });
+
+  test("a level that left a card where it was answers how many and queues the page for the graph worker", async () => {
+    const queued: Did[] = [];
+    const settled = (unread: boolean) =>
+      internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: allowed,
+          // An unreadable page moves nothing and counts one card left (card-visibility.ts rehomeCards).
+          cards: {
+            loadPage: async () => (unread ? { ok: false, failure: "pds_unreachable" } : { ok: true, value: null }),
+          },
+          pages: { set: async (_did, visibility) => ({ ok: true, visibility }) },
+          pageChanges: { enqueue: async (did) => void queued.push(did) },
+        }),
+      );
+    const left = await patch(settled(true), { visibility: "owner-only" });
+    expect(await left.json()).toEqual({ visibility: "owner-only", unmoved: 1 });
+    expect(queued).toEqual([ME]);
+    const moved = await patch(settled(false), { visibility: "owner-only" });
+    expect(await moved.json()).toEqual({ visibility: "owner-only" });
+    expect(queued).toEqual([ME]);
   });
 
   test("a level the lexicon does not know, or none, never reaches the operation", async () => {
@@ -2736,6 +2930,7 @@ describe("the caller's signed-in browsers", () => {
   const routes = [
     ["GET", "/me/sessions"],
     ["DELETE", "/me/sessions/x"],
+    ["DELETE", "/me/sessions"],
   ] as const;
   const send = (app: ReturnType<typeof internalApi>, [method, path]: (typeof routes)[number]) =>
     app.handle(new Request(`http://backend${path}`, { method }));
@@ -2780,6 +2975,202 @@ describe("the caller's signed-in browsers", () => {
   test("without a session, every route is 401 before the authorizer is asked", async () => {
     const app = internalApi(testDeps({ sessions: { current: async () => null } }));
     for (const route of routes) expect((await send(app, route)).status).toBe(401);
+  });
+
+  test("signing out every other browser needs a fresh confirmation first", async () => {
+    for (const [gate, status, code, ended] of [
+      ["passkey_required", 403, "passkey_required", 0],
+      ["sign_in_again", 403, "sign_in_again", 0],
+      ["no_session", 401, "no_session", 0],
+      [null, 204, undefined, 1],
+    ] as const) {
+      let calls = 0;
+      const app = internalApi(
+        testDeps({
+          sessions: {
+            current: async () => ({ did: ME, expiresAt: new Date() }),
+            endOthers: async () => {
+              calls += 1;
+              return { ended: ["other"] };
+            },
+          },
+          passkeys: { gate: async () => gate },
+          authorizer: { may: async () => "allow" },
+        }),
+      );
+      const response = await send(app, ["DELETE", "/me/sessions"]);
+      expect([response.status, calls]).toEqual([status, ended]);
+      if (code !== undefined) expect(((await problemOf(response)) as { code: string }).code).toBe(code);
+    }
+  });
+});
+
+describe("downloading the caller's data", () => {
+  const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  const app = (passkeys: Partial<Pick<PasskeysPort, "gate" | "takeStepUp">>, gathered: { count: number }) =>
+    internalApi(
+      testDeps({
+        sessions: { current: async () => ({ did: ME, expiresAt: new Date() }) },
+        authorizer: { may: async () => "allow" },
+        passkeys: { gate: async () => null, takeStepUp: async () => null, ...passkeys },
+        exportOf: async () => {
+          gathered.count += 1;
+          return "no_session";
+        },
+      }),
+    );
+  const download = (api: ReturnType<typeof app>) => api.handle(new Request("http://backend/me/export"));
+
+  test("a confirmation comes first, and a refusal gathers nothing", async () => {
+    for (const [gate, status, code] of [
+      ["passkey_required", 403, "passkey_required"],
+      ["sign_in_again", 403, "sign_in_again"],
+      ["no_session", 401, "no_session"],
+    ] as const) {
+      const gathered = { count: 0 };
+      const response = await download(app({ gate: async () => gate }, gathered));
+      expect([response.status, gathered.count]).toEqual([status, 0]);
+      expect(((await problemOf(response)) as { code: string }).code).toBe(code);
+    }
+  });
+
+  test("the confirmation is used up before anything is gathered, and one already used is refused", async () => {
+    const gathered = { count: 0 };
+    let taken = 0;
+    const api = app({ takeStepUp: async () => (++taken === 1 ? null : "passkey_required") }, gathered);
+    expect((await download(api)).status).toBe(401);
+    const again = await download(api);
+    expect([again.status, gathered.count, taken]).toEqual([403, 1, 2]);
+    expect(((await problemOf(again)) as { code: string }).code).toBe("passkey_required");
+  });
+
+  test("a confirmation store that does not answer fails closed and gathers nothing", async () => {
+    for (const passkeys of [
+      {
+        gate: async () => {
+          throw new Error("down");
+        },
+      },
+      {
+        takeStepUp: async () => {
+          throw new Error("down");
+        },
+      },
+    ]) {
+      const gathered = { count: 0 };
+      const response = await download(app(passkeys, gathered));
+      expect([response.status, gathered.count]).toEqual([500, 0]);
+    }
+  });
+});
+
+describe("the caller's agents", () => {
+  const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  const routes = [
+    ["GET", "/me/agents"],
+    ["DELETE", "/me/agents/client-1"],
+  ] as const;
+  const send = (app: ReturnType<typeof internalApi>, [method, path]: (typeof routes)[number]) =>
+    app.handle(new Request(`http://backend${path}`, { method }));
+
+  test("every route asks to manage the caller's own account's security, and a refusal reaches no agent", async () => {
+    for (const [decision, status, code] of [
+      ["deny", 403, "forbidden"],
+      ["unavailable", 503, "authorization_unavailable"],
+    ] as const) {
+      const asked: unknown[] = [];
+      // testDeps' agents.list and agents.disconnect fail the test if called, so reaching one fails here.
+      const app = internalApi(
+        testDeps({
+          sessions: {
+            current: async () => ({ did: ME, expiresAt: new Date() }),
+          },
+          authorizer: {
+            may: async (_principal, action, resource) => {
+              asked.push({ action, resource });
+              return decision;
+            },
+          },
+        }),
+      );
+      for (const route of routes) {
+        const response = await send(app, route);
+        expect({
+          route,
+          status: response.status,
+          code: ((await problemOf(response)) as { code: string }).code,
+        }).toEqual({ route, status, code });
+      }
+      expect(asked).toEqual(
+        routes.map(() => ({
+          action: "manage_security",
+          resource: { kind: "account", id: ME },
+        })),
+      );
+    }
+  });
+
+  test("without a session, every route is 401 before the authorizer is asked", async () => {
+    const asked: unknown[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: { current: async () => null },
+        authorizer: {
+          may: async (...args) => (asked.push(args), "allow" as const),
+        },
+      }),
+    );
+    for (const route of routes) expect((await send(app, route)).status).toBe(401);
+    expect(asked).toEqual([]);
+  });
+
+  test("passes the caller's headers and the client id on, and maps each outcome", async () => {
+    const seen: string[] = [];
+    const base = testDeps({
+      sessions: { current: async () => ({ did: ME, expiresAt: new Date() }) },
+      authorizer: { may: async () => "allow" as const },
+    });
+    const app = (outcome: "ok" | "not_found" | "no_session") =>
+      internalApi({
+        ...base,
+        agents: {
+          ...base.agents,
+          list: async () => ({
+            ok: true,
+            agents: [
+              {
+                clientId: "client-1",
+                name: "Agent",
+                scopes: ["profile.read"],
+                connectedAt: "2026-12-14T00:00:00.000Z",
+              },
+            ],
+          }),
+          disconnect: async (_headers, clientId) => {
+            seen.push(clientId);
+            return outcome;
+          },
+        },
+      });
+    const listed = await send(app("ok"), routes[0]);
+    expect(await listed.json()).toEqual({
+      data: [
+        {
+          clientId: "client-1",
+          name: "Agent",
+          scopes: ["profile.read"],
+          connectedAt: "2026-12-14T00:00:00.000Z",
+        },
+      ],
+    });
+    expect((await send(app("ok"), routes[1])).status).toBe(204);
+    expect((await send(app("not_found"), routes[1])).status).toBe(404);
+    expect((await send(app("no_session"), routes[1])).status).toBe(401);
+    const encoded = await app("ok").handle(
+      new Request("http://backend/me/agents/https%3A%2F%2Fagent.example%2Fc.json", { method: "DELETE" }),
+    );
+    expect(encoded.status).toBe(204);
+    expect(seen).toEqual(["client-1", "client-1", "client-1", "https://agent.example/c.json"]);
   });
 });
 
@@ -2837,7 +3228,7 @@ describe("deleting the caller's account", () => {
         testDeps({
           sessions: signedIn,
           authorizer: { may: async () => "allow" },
-          passkeys: { gate: async () => null },
+          passkeys: { gate: async () => null, takeStepUp: async () => null },
           accounts: {
             delete: async (headers) => {
               seen.push(headers.get("authorization"));
@@ -2869,12 +3260,13 @@ describe("deleting the caller's account", () => {
         testDeps({
           sessions: signedIn,
           authorizer: { may: async () => "allow" },
-          passkeys: { gate: async () => gate },
+          passkeys: { gate: async () => gate, takeStepUp: async () => null },
           clearRecords: async () => {
             cleared += 1;
             return "ok";
           },
           accounts: { delete: async () => "ok" },
+          deletionRequests: { ...testDeps().deletionRequests, deleteWith: async () => ({ ok: false, reason: "none" }) },
         }),
       );
       const response = await remove(app, {}, "?records=delete");
@@ -2883,13 +3275,220 @@ describe("deleting the caller's account", () => {
     }
   });
 
+  test("a member who cannot confirm deletes with a request once it has waited, and is told by mail", async () => {
+    for (const [taken, status, code, deletes] of [
+      [{ ok: false, reason: "none" }, 403, "passkey_required", 0],
+      [{ ok: false, reason: "waiting" }, 403, "deletion_waiting", 0],
+      [{ ok: false, reason: "sign_in_again" }, 403, "sign_in_again", 0],
+      [{ ok: false, reason: "no_session" }, 401, "no_session", 0],
+      [{ ok: true, email: "me@example.com" }, 204, undefined, 1],
+      [{ ok: true, email: null }, 204, undefined, 1],
+    ] as const) {
+      let deleted = 0;
+      const told: string[] = [];
+      const app = internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: { may: async () => "allow" },
+          passkeys: { gate: async () => "passkey_required", takeStepUp: async () => "passkey_required" },
+          accounts: {
+            delete: async () => {
+              deleted += 1;
+              return "ok";
+            },
+          },
+          deletionRequests: {
+            ...testDeps().deletionRequests,
+            deleteWith: async (_headers, work) => (taken.ok ? { ...taken, result: await work() } : taken),
+            tellDeleted: async (email) => void told.push(email),
+          },
+        }),
+      );
+      const response = await remove(app);
+      expect([response.status, deleted]).toEqual([status, deletes]);
+      if (code !== undefined) expect(((await problemOf(response)) as { code: string }).code).toBe(code);
+      expect(told).toEqual(taken.ok && taken.email !== null ? [taken.email] : []);
+    }
+  });
+
+  test("a deletion that erases nothing answers 503 and tells nobody", async () => {
+    for (const records of ["failed", "session_ended"] as const) {
+      const told: string[] = [];
+      const app = internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: { may: async () => "allow" },
+          passkeys: { gate: async () => "passkey_required", takeStepUp: async () => "passkey_required" },
+          clearRecords: async () => records,
+          deletionRequests: {
+            ...testDeps().deletionRequests,
+            deleteWith: async (_headers, work) => ({ ok: true, email: "me@example.com", result: await work() }),
+            tellDeleted: async (email) => void told.push(email),
+          },
+        }),
+      );
+      const response = await remove(app, {}, "?records=delete");
+      expect(response.status).toBe(records === "failed" ? 503 : 401);
+      expect(((await problemOf(response)) as { code: string }).code).toBe(
+        records === "failed" ? "records_failed" : "no_session",
+      );
+      expect(told).toEqual([]);
+    }
+  });
+
+  test("a deletion request is asked for, read and cancelled as the caller", async () => {
+    const times = {
+      requestedAt: new Date("2026-12-14T23:00:00Z"),
+      deletableFrom: new Date("2026-12-17T23:00:00Z"),
+      expiresAt: new Date("2026-12-24T23:00:00Z"),
+    };
+    const iso = {
+      requestedAt: "2026-12-14T23:00:00.000Z",
+      deletableFrom: "2026-12-17T23:00:00.000Z",
+      expiresAt: "2026-12-24T23:00:00.000Z",
+    };
+    const asked: unknown[] = [];
+    let pending: typeof times | null = null;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: {
+          may: async (_principal, action, resource) => {
+            asked.push({ action, resource });
+            return "allow";
+          },
+        },
+        deletionRequests: {
+          ...testDeps().deletionRequests,
+          current: async () => pending,
+          request: async () => {
+            const created = pending === null;
+            pending = times;
+            return { ok: true, created, request: times };
+          },
+          cancel: async () => {
+            const had = pending !== null;
+            pending = null;
+            return had ? "ok" : "not_found";
+          },
+        },
+      }),
+    );
+    const call = (method: string) => app.handle(new Request("http://backend/me/account/deletion-request", { method }));
+    const none = (await (await call("GET")).json()) as Record<string, unknown>;
+    expect(none["request"]).toBeNull();
+    expect(none["waitS"]).toBe(72 * 60 * 60);
+    expect(none["windowS"]).toBe(7 * 24 * 60 * 60);
+    expect((none["deleted"] as string[]).length).toBeGreaterThan(0);
+    expect((none["kept"] as string[]).length).toBeGreaterThan(0);
+    const first = await call("POST");
+    expect([first.status, await first.json()]).toEqual([201, iso]);
+    const again = await call("POST");
+    expect([again.status, await again.json()]).toEqual([200, iso]);
+    expect(((await (await call("GET")).json()) as Record<string, unknown>)["request"]).toEqual(iso);
+    expect((await call("DELETE")).status).toBe(204);
+    const gone = await call("DELETE");
+    expect([gone.status, ((await problemOf(gone)) as { code: string }).code]).toEqual([404, "not_found"]);
+    expect(new Set(asked.map((a) => JSON.stringify(a)))).toEqual(
+      new Set([JSON.stringify({ action: "delete", resource: { kind: "account", id: ME } })]),
+    );
+  });
+
+  test("a deletion request refused is its problem", async () => {
+    for (const [reason, status] of [
+      ["sign_in_again", 403],
+      ["not_needed", 403],
+      ["no_session", 401],
+    ] as const) {
+      const app = internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: { may: async () => "allow" },
+          deletionRequests: { ...testDeps().deletionRequests, request: async () => ({ ok: false, reason }) },
+        }),
+      );
+      const response = await app.handle(new Request("http://backend/me/account/deletion-request", { method: "POST" }));
+      expect([response.status, ((await problemOf(response)) as { code: string }).code]).toEqual([status, reason]);
+    }
+  });
+
+  test("the deletion request routes need a session and the caller's own account, and a refusal reaches no request", async () => {
+    // testDeps' deletion requests fail the test if called, so reaching one fails here.
+    const call = (app: ReturnType<typeof internalApi>, method: string) =>
+      app.handle(new Request("http://backend/me/account/deletion-request", { method }));
+    for (const [deps, status, code] of [
+      [{ sessions: { current: async () => null } }, 401, "no_session"],
+      [{ sessions: signedIn, authorizer: { may: async () => "deny" as const } }, 403, "forbidden"],
+      [
+        { sessions: signedIn, authorizer: { may: async () => "unavailable" as const } },
+        503,
+        "authorization_unavailable",
+      ],
+    ] as const) {
+      const app = internalApi(testDeps(deps));
+      for (const method of ["GET", "POST", "DELETE"]) {
+        const response = await call(app, method);
+        expect({
+          method,
+          status: response.status,
+          code: ((await problemOf(response)) as { code: string }).code,
+        }).toEqual({ method, status, code });
+      }
+    }
+  });
+
+  test("a deletion confirmation works once, so a retry after a failure asks for a new one", async () => {
+    const confirmations = new Set(["Bearer t.s"]);
+    let deletes = 0;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: { may: async () => "allow" },
+        passkeys: {
+          gate: async () => null,
+          takeStepUp: async (headers) =>
+            confirmations.delete(headers.get("authorization") ?? "") ? null : "passkey_required",
+        },
+        accounts: {
+          delete: async () => {
+            deletes += 1;
+            return "failed";
+          },
+        },
+      }),
+    );
+    const first = await remove(app, { authorization: "Bearer t.s" });
+    const second = await remove(app, { authorization: "Bearer t.s" });
+    expect([first.status, second.status, deletes]).toEqual([503, 403, 1]);
+    expect(((await problemOf(second)) as { code: string }).code).toBe("passkey_required");
+  });
+
+  test("a session that ends before its confirmation is taken is 401 and deletes nothing", async () => {
+    let deletes = 0;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: { may: async () => "allow" },
+        passkeys: { gate: async () => null, takeStepUp: async () => "no_session" },
+        accounts: {
+          delete: async () => {
+            deletes += 1;
+            return "ok";
+          },
+        },
+      }),
+    );
+    const response = await remove(app);
+    expect([response.status, deletes]).toEqual([401, 0]);
+  });
+
   test("only the caller's own records are cleared, whatever the request names", async () => {
     const cleared: Did[] = [];
     const app = internalApi(
       testDeps({
         sessions: signedIn,
         authorizer: { may: async () => "allow" },
-        passkeys: { gate: async () => null },
+        passkeys: { gate: async () => null, takeStepUp: async () => null },
         clearRecords: async (did) => {
           cleared.push(did);
           return "ok";
@@ -2914,7 +3513,7 @@ describe("deleting the caller's account", () => {
         testDeps({
           sessions: signedIn,
           authorizer: { may: async () => "allow" },
-          passkeys: { gate: async () => null },
+          passkeys: { gate: async () => null, takeStepUp: async () => null },
           clearRecords: async (did) => {
             asked.push(did);
             return cleared;
@@ -3250,7 +3849,7 @@ describe("route access", () => {
     "POST /visitor-reports": { subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", reason: "spam" },
     "POST /communities": { name: "riders", displayName: "Riders" },
     "PUT /me/discoverability": { searchEngines: true, aiSearch: false },
-    "PUT /me/plugins/:name": { operations: [] },
+    "PUT /me/plugins/:name": { operations: [], author: "did:web:unset.sh" },
     "PUT /me/plugins/:name/settings": { values: {} },
     "POST /me/plugins/:name/invoke": { input: null },
     "PATCH /me/page/documents": { documents: [] },
@@ -3367,7 +3966,7 @@ describe("route access", () => {
       expect({
         route,
         status: response.status,
-        body: JSON.parse(text),
+        body: JSON.parse(text) as unknown,
       }).toEqual({
         route,
         status: 503,
@@ -3440,7 +4039,7 @@ describe("route access", () => {
             ? "?" +
                 new URLSearchParams({
                   path: "/image?url=https://example.com/a&h=" + "a".repeat(64),
-                })
+                }).toString()
             : "",
         )
         .concat(route === "GET /discoverable-profiles" ? "?for=ai-search" : "")
@@ -3889,12 +4488,17 @@ describe("people search", () => {
     handle: "bea.test",
     displayName: "Bea",
   };
-  const hiding = (blocked: string[] = [], muted: string[] = []) =>
+  const hiding = (blocked: string[] = [], muted: string[] = [], blockedMe: string[] = [], unreadable: string[] = []) =>
     ({
       hidden: async () => ({
         ok: true,
         value: { blocked: new Set(blocked), muted: new Set(muted) },
       }),
+      safety: async (owner: string, viewer: string) => {
+        expect(viewer).toBe(ME);
+        if (unreadable.includes(owner)) return { ok: false, failure: "pds_unreachable" };
+        return { ok: true, value: { blocked: blockedMe.includes(owner), muted: false } };
+      },
     }) as never;
 
   test("a member gets the people the query finds, and the latest edits without one", async () => {
@@ -4022,6 +4626,23 @@ describe("people search", () => {
     } as never);
     expect(down.status).toBe(503);
   });
+
+  test("people who blocked the member, or whose blocks cannot be read, are left out of the page", async () => {
+    const found = (graph: never) =>
+      find(
+        internalApi(
+          testDeps({
+            sessions: signedIn,
+            graph,
+            searchPeople: async () => ({ people: [ADA, BEA], more: true }),
+          }),
+        ),
+        "?q=a",
+      );
+    expect(await (await found(hiding([], [], [ADA.did]))).json()).toEqual({ data: [BEA], cursor: "2" });
+    expect(await (await found(hiding([], [], [], [BEA.did]))).json()).toEqual({ data: [ADA], cursor: "2" });
+    expect(await (await found(hiding())).json()).toEqual({ data: [ADA, BEA], cursor: "2" });
+  });
 });
 
 const SEARCH_CAPS = {
@@ -4063,7 +4684,7 @@ describe("web search", () => {
     current: async () => ({ did: ME, expiresAt: new Date() }),
   };
   const search = (app: ReturnType<typeof internalApi>, q: string) =>
-    app.handle(new Request(`http://backend/search/web?${new URLSearchParams({ q })}`));
+    app.handle(new Request(`http://backend/search/web?${new URLSearchParams({ q }).toString()}`));
   const RESULT = {
     title: "Bun",
     url: "https://bun.sh/",
@@ -4223,7 +4844,9 @@ describe("search capabilities and media", () => {
           },
         }),
       );
-      const response = await app.handle(new Request("http://backend/search/media?" + new URLSearchParams({ path })));
+      const response = await app.handle(
+        new Request("http://backend/search/media?" + new URLSearchParams({ path }).toString()),
+      );
       expect(response.status).toBe(ok ? 200 : 503);
       if (ok) {
         expect(response.headers.get("x-image-content-type")).toBe("image/png");

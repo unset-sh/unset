@@ -135,7 +135,7 @@ async function start(listing: "off" | "on"): Promise<Site> {
 /** Read the emitted head without depending on attribute order or a browser having hydrated it. */
 function tags(html: string, name: "meta" | "link"): Record<string, string>[] {
   return [...html.matchAll(new RegExp(`<${name}\\b[^>]*>`, "g"))].map(([tag]) =>
-    Object.fromEntries([...tag.matchAll(/([\w:-]+)="([^"]*)"/g)].map(([, key, value]) => [key, value])),
+    Object.fromEntries([...tag.matchAll(/([\w:-]+)="([^"]*)"/g)].map(([, key, value]) => [key ?? "", value ?? ""])),
   );
 }
 
@@ -171,9 +171,9 @@ afterAll(() => {
 describe.each(["off", "on"] as const)("search listing %s", (listing) => {
   const get = (path: string, options?: Options) => sites[listing].call(path, options);
 
-  // First in its block: web keeps a listing it read for five minutes (lib/server/listing-cache.ts), so this needs a
-  // process that has not read one yet.
   test("a_listing_that_cannot_be_read_answers_503_and_one_that_was_read_is_kept", async () => {
+    const fresh = await start(listing);
+    const get = (path: string) => fresh.call(path);
     const paths = ["/robots.txt", "/sitemap.xml"];
     backendState.listingBroken = true;
     try {
@@ -193,7 +193,7 @@ describe.each(["off", "on"] as const)("search listing %s", (listing) => {
     } finally {
       backendState.listingBroken = false;
     }
-  });
+  }, 30_000);
 
   test("home_content_and_metadata_are_present_in_the_initial_html", async () => {
     const answer = await get("/?utm_source=campaign&return=https%3A%2F%2Fevil.example", {

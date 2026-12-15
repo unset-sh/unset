@@ -1,6 +1,6 @@
 // The AppView index as `backend` reads it (appview-index.ts, migration appview), against real Postgres: an indexed
 // record answers, a missing one is a miss for the PDS to fill, and an account its host no longer serves answers none.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAppviewIndex } from "./appview-index.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
@@ -13,16 +13,20 @@ beforeAll(async () => {
   postgres = await startTestPostgres();
   database = await postgres.migratedDatabase();
   index = createAppviewIndex(await postgres.connectAs(database, "backend", 2));
-  await postgres.sql(
+});
+afterAll(() => postgres.stop());
+beforeEach(() => postgres.empty(database));
+
+const indexAda = () =>
+  postgres.sql(
     database,
     `INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
        VALUES ('${DID}', 'sh.unset.actor.profile', 'self', 'bafy', '3n3pfgfshrz2d', '{"$type":"sh.unset.actor.profile","displayName":"Ada"}')`,
   );
-});
-afterAll(() => postgres.stop());
 
 describe("the AppView index", () => {
   test("answers an indexed record, and misses one it has not got", async () => {
+    await indexAda();
     expect(await index.read(DID, "sh.unset.actor.profile", "self")).toEqual({
       ok: true,
       value: { $type: "sh.unset.actor.profile", displayName: "Ada" },
@@ -31,6 +35,7 @@ describe("the AppView index", () => {
   });
 
   test("answers nothing for an account its host stopped serving", async () => {
+    await indexAda();
     await postgres.sql(
       database,
       `INSERT INTO appview.account (did, active, status) VALUES ('${DID}', false, 'takendown')`,
@@ -75,6 +80,33 @@ describe("the AppView index", () => {
     // Someone who deleted their unset.sh account is no longer listed, though the index still holds their profile.
     await postgres.sql(database, `INSERT INTO app.erased_member (did) VALUES ('did:plc:aaaaaaaaaaaaaaaaaaaaaaaa')`);
     expect(await handles("ada")).toEqual(["adafriends.test", "grace.test"]);
+  });
+
+  test("leaves out people whose main page only its owner may see", async () => {
+    const pages = [
+      ["did:plc:mmmmmmmmmmmmmmmmmmmmmmma", "nopage.test", null],
+      ["did:plc:mmmmmmmmmmmmmmmmmmmmmmmb", "nolevel.test", "{}"],
+      ["did:plc:mmmmmmmmmmmmmmmmmmmmmmmc", "public.test", '{"visibility":"public"}'],
+      ["did:plc:mmmmmmmmmmmmmmmmmmmmmmmd", "owneronly.test", '{"visibility":"owner-only"}'],
+      ["did:plc:mmmmmmmmmmmmmmmmmmmmmmme", "onlyme.test", '{"visibility":"only-me"}'],
+      ["did:plc:mmmmmmmmmmmmmmmmmmmmmmmf", "unknown.test", '{"visibility":"everyone"}'],
+      ["did:plc:mmmmmmmmmmmmmmmmmmmmmmmg", "nulllevel.test", '{"visibility":null}'],
+      ["did:plc:mmmmmmmmmmmmmmmmmmmmmmmh", "numberlevel.test", '{"visibility":5}'],
+    ] as const;
+    for (const [did, handle, page] of pages) {
+      await postgres.sql(
+        database,
+        `INSERT INTO appview.account (did, handle, active, status) VALUES ('${did}', '${handle}', true, 'active');
+         INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
+           VALUES ('${did}', 'sh.unset.actor.profile', 'self', 'bafy', '3n3pfgfshrz2d', '{"displayName":"Audience"}')` +
+          (page === null
+            ? ""
+            : `; INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
+                 VALUES ('${did}', 'sh.unset.actor.page', 'self', 'bafy', '3n3pfgfshrz2d', '${page}')`),
+      );
+    }
+    const handles = (await index.people("audience", 20, [])).map((row) => row.handle);
+    expect(new Set(handles)).toEqual(new Set(["nopage.test", "nolevel.test", "public.test"]));
   });
 
   test("lists the newest profiles first by the createdAt they record, a future or malformed one last", async () => {

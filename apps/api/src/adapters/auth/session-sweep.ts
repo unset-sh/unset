@@ -7,9 +7,11 @@
 // A live session's sign-in address is cleared 30 days after the sign-in.
 import { and, eq, exists, gt, lte, ne, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { parseDid } from "../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../domains/identity/index.ts";
+import type { Logger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
 import type { AuthDatabase } from "./database.ts";
+import { createGrantChecks, type LiveGrants } from "./grant-checks.ts";
 import { session } from "./schema.ts";
 
 /** How long a session keeps the address it signed in from. */
@@ -18,9 +20,15 @@ const ADDRESS_KEPT = "30 days";
 /** Grants ended per run; the rest wait for the next run, so one run stays within its deadline. */
 const GRANTS_PER_RUN = 50;
 
-export function createSessionSweep(database: AuthDatabase, grant: Pick<Grant, "endIfLast">) {
+export function createSessionSweep(
+  database: AuthDatabase,
+  grant: Pick<Grant, "endIfLast">,
+  grants: LiveGrants,
+  log: Logger,
+) {
   const { db } = database;
   const live = sql`now()`;
+  const checkGrants = createGrantChecks(grants, log);
   return async (options: { readonly signal?: AbortSignal } = {}): Promise<number> => {
     const signal = options.signal ?? AbortSignal.timeout(60_000);
     const other = alias(session, "other");
@@ -50,6 +58,12 @@ export function createSessionSweep(database: AuthDatabase, grant: Pick<Grant, "e
         failed.push(error); // its rows stay, so the next run finds it again
       }
     }
+    let refused = 0;
+    if (!signal.aborted) {
+      const liveDids = await db.selectDistinct({ did: session.did }).from(session).where(gt(session.expiresAt, live));
+      const members = liveDids.map((row) => parseDid(row.did)).filter((did): did is Did => did !== null);
+      refused = await checkGrants(members, signal);
+    }
     const withLive = alias(session, "live");
     const deleted = await db.delete(session).where(
       and(
@@ -67,6 +81,6 @@ export function createSessionSweep(database: AuthDatabase, grant: Pick<Grant, "e
       .set({ ipAddress: "" })
       .where(and(lte(session.createdAt, sql`now() - ${ADDRESS_KEPT}::interval`), ne(session.ipAddress, "")));
     if (failed.length > 0) throw new AggregateError(failed, `${failed.length} grants not ended`);
-    return ended + (deleted.rowCount ?? 0) + (cleared.rowCount ?? 0);
+    return ended + refused + (deleted.rowCount ?? 0) + (cleared.rowCount ?? 0);
   };
 }

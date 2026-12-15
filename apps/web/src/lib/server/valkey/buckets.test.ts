@@ -1,6 +1,7 @@
 // The shared buckets against a real Valkey (`docker compose up -d` locally; tooling's check starts one in CI from
 // valkey-image). Like the Postgres and OpenFGA tests, it fails, never skips, without one: VALKEY_URL and
 // VALKEY_PASSWORD name it.
+import { RedisClient } from "bun";
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, test } from "vitest";
 import { createValkeyBuckets } from "./buckets.ts";
@@ -10,9 +11,10 @@ const password = process.env.VALKEY_PASSWORD;
 if (!url || !password) throw new Error("buckets.test.ts needs a Valkey: set VALKEY_URL and VALKEY_PASSWORD");
 
 const open: { close(): void }[] = [];
-async function connected(options: { url?: string; password?: string; timeoutMs?: number } = {}) {
+async function connected(options: { url?: string; username?: string; password?: string; timeoutMs?: number } = {}) {
   const buckets = createValkeyBuckets({
     url: options.url ?? (url as string),
+    ...(options.username === undefined ? {} : { username: options.username }),
     password: options.password ?? (password as string),
     timeoutMs: options.timeoutMs ?? 1_000,
   });
@@ -65,6 +67,24 @@ describe("valkey buckets", () => {
     expect(await a.take([one])).toEqual({ ok: true });
     expect(await b.take([one])).toEqual({ ok: true });
     expect((await a.take([one])).ok).toBe(false);
+  });
+
+  test("an_acl_user_limited_to_rl_keys_takes", async () => {
+    const admin = new URL(url);
+    admin.password = encodeURIComponent(password);
+    const client = new RedisClient(admin.href);
+    const username = `web-${randomUUID()}`;
+    const secret = randomUUID();
+    await client.send("ACL", ["SETUSER", username, "on", `>${secret}`, "~rl:*", "+@all", "-@dangerous"]);
+    try {
+      const web = await connected({ username, password: secret });
+      expect(await web.take([bucket(1)])).toEqual({ ok: true });
+      const stranger = await connected({ username: `other-${username}`, password: secret });
+      await expect(stranger.take([bucket(1)])).rejects.toThrow();
+    } finally {
+      await client.send("ACL", ["DELUSER", username]);
+      client.close();
+    }
   });
 
   test("a_wrong_password_or_a_missing_server_rejects", async () => {

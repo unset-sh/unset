@@ -177,7 +177,7 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report, trust }:
             "The member's chat localpart when their chat account is ready, whatever their page privacy and whether " +
             "they blocked the caller: a request still needs their acceptance, and one from a blocked caller never " +
             "reaches them. A DID that is not a member and a member without a ready chat account answer the same " +
-            "`not_found`.",
+            "`not_found`. Who is a member with chat is visible to any signed-in caller by design.",
           tags: ["chat"],
         },
       },
@@ -391,7 +391,7 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report, trust }:
         const verified = await chat.doorVerifyPasskey(body.envelope, body.assertion);
         if (verified === "unavailable") return status(503, problem(503, "chat_unavailable"));
         if (verified === null) return status(401, problem(401, "passkey_refused"));
-        return { credentialId: verified };
+        return { credentialId: verified.credentialId };
       },
     )
     .post(

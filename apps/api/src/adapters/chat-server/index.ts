@@ -76,7 +76,7 @@ const isUpload = (item: unknown): item is { media_id: MediaId; key: string } =>
   typeof item.key === "string" &&
   MEDIA_KEY.test(item.key);
 const DEVICE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-const done = async () => true;
+const done = () => Promise.resolve(true);
 /** A device id of the door's form (16 of A-Z0-9) for the API's own short sign-in. */
 const serverDevice = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => DEVICE_ALPHABET[byte % 36]).join("");
@@ -115,12 +115,17 @@ export function createChatServer(options: {
       ...fields,
     });
   /** A sign-in on `deviceId`: its token, "deactivated" for an account Synapse closed, or null. */
-  async function signIn(localpart: Localpart, deviceId: string): Promise<string | "deactivated" | null> {
+  async function signIn(
+    localpart: Localpart,
+    deviceId: string,
+  ): Promise<{ readonly token: string } | "deactivated" | null> {
     const traded = await call("/_synapse/client/unset/server-login", { ticket: await ticket(options.sign, localpart) });
     if (typeof traded.body.login_token !== "string") return null;
     const answer = await call("/login", { type: "m.login.token", token: traded.body.login_token, device_id: deviceId });
     if (answer.status === 403 && answer.body.errcode === "M_USER_DEACTIVATED") return "deactivated";
-    return answer.status === 200 && typeof answer.body.access_token === "string" ? answer.body.access_token : null;
+    return answer.status === 200 && typeof answer.body.access_token === "string"
+      ? { token: answer.body.access_token }
+      : null;
   }
   /**
    * Runs `job` signed in on `deviceId`, then logs that sign-in out whatever `job` did, so no token outlives it; an account
@@ -132,7 +137,7 @@ export function createChatServer(options: {
     try {
       const signed = await signIn(localpart, deviceId);
       if (signed === "deactivated") return true;
-      token = signed;
+      token = signed?.token ?? null;
       kept = token !== null && (await job(token));
     } catch {
       // A throw is a no; the sign-in is still logged out below.
@@ -141,6 +146,24 @@ export function createChatServer(options: {
   }
   // `/logout` deletes the device it is called with, every token on it included; 401 means the token is already gone.
   const logOut = async (token: string) => [200, 401].includes((await call("/logout", {}, token)).status);
+
+  /** Deletes the member's key backup versions below the current one (`older`) or through it (`all`), then empties the archive. */
+  const deleteBackups = (localpart: Localpart, which: "older" | "all") =>
+    signedIn(localpart, serverDevice(), async (token) => {
+      const userId = (await call("/account/whoami", undefined, token)).body.user_id;
+      if (typeof userId !== "string") return false;
+      const current = await call("/room_keys/version", undefined, token);
+      if (current.status !== 200 && current.status !== 404) return false;
+      const version = current.status === 200 ? Number(current.body.version) : 0;
+      if (!Number.isSafeInteger(version)) return false;
+      const last = which === "all" ? version : version - 1;
+      for (let number = 1; number <= last; number++) {
+        const gone = await call(`/room_keys/version/${number}`, undefined, token, "DELETE");
+        if (gone.status !== 200 && gone.status !== 404) return false;
+      }
+      const path = `/user/${encodeURIComponent(userId)}/account_data/${ARCHIVE_TYPE}`;
+      return (await call(path, { vaults: [] }, token, "PUT")).status === 200;
+    });
 
   return {
     // The first sign-in makes the user (ticket_login.py); logging it out deletes its device, so none is left behind.
@@ -206,21 +229,8 @@ export function createChatServer(options: {
     },
     // Every version below the current one, by number (Synapse numbers a member's versions 1, 2, ...): the archive any
     // chat token could once rewrite names nothing here. The archive is emptied last, so a failure leaves it for a retry.
-    deleteHistory: (localpart) =>
-      signedIn(localpart, serverDevice(), async (token) => {
-        const userId = (await call("/account/whoami", undefined, token)).body.user_id;
-        if (typeof userId !== "string") return false;
-        const current = await call("/room_keys/version", undefined, token);
-        if (current.status !== 200 && current.status !== 404) return false;
-        const below = current.status === 200 ? Number(current.body.version) : 0;
-        if (!Number.isSafeInteger(below)) return false;
-        for (let version = 1; version < below; version++) {
-          const gone = await call(`/room_keys/version/${version}`, undefined, token, "DELETE");
-          if (gone.status !== 200 && gone.status !== 404) return false;
-        }
-        const path = `/user/${encodeURIComponent(userId)}/account_data/${ARCHIVE_TYPE}`;
-        return (await call(path, { vaults: [] }, token, "PUT")).status === 200;
-      }),
+    deleteHistory: (localpart) => deleteBackups(localpart, "older"),
+    deleteAllBackups: (localpart) => deleteBackups(localpart, "all"),
     async held(localpart) {
       const own = serverDevice();
       let found: Awaited<ReturnType<ChatServer["held"]>> = null;

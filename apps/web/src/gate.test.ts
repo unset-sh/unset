@@ -1,6 +1,6 @@
 // The request gate on the built server (`bun server.ts`): host check, headers, per-group CSP, method and body checks,
 // address limit, log line and drain. With no build this file fails, it never skips.
-import { type ChildProcess, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
@@ -16,8 +16,6 @@ const ORIGIN = `https://${HOST}`;
 type Answer = { status: number; headers: Record<string, string | string[] | undefined>; body: string };
 
 let port = 0;
-let web: ChildProcess;
-let output = "";
 let address = 0;
 /** A fresh client address the trusted proxy names, so no test shares another's bucket. */
 const clientAddress = () => `198.51.100.${(address++ % 250) + 1}`;
@@ -36,13 +34,19 @@ function freePort(): Promise<number> {
 /** One request over loopback, with the Host and headers given exactly (fetch would set its own Host). */
 function call(
   path: string,
-  options: { method?: string; host?: string | null; headers?: Record<string, string>; body?: string } = {},
+  options: {
+    method?: string;
+    host?: string | null;
+    headers?: Record<string, string>;
+    body?: string;
+    port?: number;
+  } = {},
 ) {
   const headers: Record<string, string> = { "x-forwarded-for": clientAddress(), ...options.headers };
   if (options.host !== null) headers.host = options.host ?? HOST;
   return new Promise<Answer>((done, fail) => {
     const req = httpRequest(
-      { host: "127.0.0.1", port, path, method: options.method ?? "GET", headers, setHost: false },
+      { host: "127.0.0.1", port: options.port ?? port, path, method: options.method ?? "GET", headers, setHost: false },
       (res) => {
         let body = "";
         res.setEncoding("utf8");
@@ -57,17 +61,17 @@ function call(
   });
 }
 
-beforeAll(async () => {
-  if (!existsSync(join(WEB, "build", "handler.js"))) throw new Error("no build: run `bun run build` first");
-  port = await freePort();
-  web = spawn("bun", ["server.ts"], {
+async function startWeb() {
+  const listen = await freePort();
+  const log = { text: "" };
+  const child = spawn("bun", ["server.ts"], {
     cwd: WEB,
     env: {
       PATH: process.env.PATH ?? "",
       UNSET_ENV: "test",
       UNSET_SERVICE: "web",
       UNSET_COMMIT: "c".repeat(40),
-      LISTEN_PORT: String(port),
+      LISTEN_PORT: String(listen),
       PUBLIC_ORIGIN: ORIGIN,
       HTTP_ALLOWED_HOSTS: HOST,
       TRUSTED_PROXY_MODE: "header",
@@ -77,25 +81,33 @@ beforeAll(async () => {
       BACKEND_URL: "http://127.0.0.1:9",
     },
   });
-  web.stdout?.on("data", (chunk: Buffer) => {
-    output += chunk.toString("utf8");
+  child.stdout?.on("data", (chunk: Buffer) => {
+    log.text += chunk.toString("utf8");
   });
-  web.stderr?.on("data", (chunk: Buffer) => {
-    output += chunk.toString("utf8");
+  child.stderr?.on("data", (chunk: Buffer) => {
+    log.text += chunk.toString("utf8");
   });
   for (let tries = 0; ; tries += 1) {
-    const ready = await call("/health").then(
+    const ready = await call("/health", { port: listen }).then(
       (answer) => answer.status === 200,
       () => false,
     );
     if (ready) break;
-    if (tries > 100 || web.exitCode !== null) throw new Error(`web did not start:\n${output}`);
+    if (tries > 100 || child.exitCode !== null) throw new Error(`web did not start:\n${log.text}`);
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
+  return { child, port: listen, log };
+}
+
+let shared: Awaited<ReturnType<typeof startWeb>>;
+beforeAll(async () => {
+  if (!existsSync(join(WEB, "build", "handler.js"))) throw new Error("no build: run `bun run build` first");
+  shared = await startWeb();
+  port = shared.port;
 }, 30_000);
 
 afterAll(() => {
-  if (web.exitCode === null) web.kill("SIGKILL");
+  if (shared.child.exitCode === null) shared.child.kill("SIGKILL");
 });
 
 const SECURITY = {
@@ -104,7 +116,7 @@ const SECURITY = {
   "cross-origin-opener-policy": "same-origin",
   "cross-origin-resource-policy": "same-origin",
   "x-frame-options": "DENY",
-  "strict-transport-security": "max-age=63072000; includeSubDomains",
+  "strict-transport-security": "max-age=86400; includeSubDomains",
   "x-robots-tag": "noindex",
 };
 
@@ -386,6 +398,75 @@ describe("requests", () => {
   });
 });
 
+describe("browser error reports", () => {
+  const send = (body: string, headers: Record<string, string> = {}) =>
+    call("/client-errors", {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        "content-type": "application/x-www-form-urlencoded",
+        "content-length": String(Buffer.byteLength(body)),
+        ...headers,
+      },
+      body,
+    });
+
+  test("a_report_is_logged_by_route_kind_and_status_and_answered_204", async () => {
+    const from = shared.log.text.length;
+    const answer = await send("route=%2F(app)%2Fsettings%2Fprofile&kind=TypeError&status=500");
+    expect(answer.status).toBe(204);
+    expect(answer.body).toBe("");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const line = shared.log.text
+      .slice(from)
+      .trim()
+      .split("\n")
+      .map((text) => JSON.parse(text) as Record<string, unknown>)
+      .find((record) => record.event === "client.error");
+    expect(line).toMatchObject({ level: "warn", route: "/(app)/settings/profile", kind: "TypeError", status: 500 });
+  });
+
+  test("a_report_that_is_not_exactly_the_three_fields_is_refused_and_not_logged", async () => {
+    const before = shared.log.text.split('"event":"client.error"').length;
+    for (const body of [
+      "route=%2Fno-such-route&kind=TypeError&status=0",
+      "route=%2Fwww.example.com%2Fsecret&kind=TypeError&status=0",
+      "route=%2Funmatched&kind=Type+Error&status=0",
+      "route=%2Funmatched&kind=TypeError&status=700",
+      "route=%2Funmatched&kind=TypeError&status=0&message=alice",
+      "route=%2Funmatched&route=%2Funmatched&kind=TypeError",
+      "route=%2Funmatched&kind=TypeError",
+    ])
+      expect((await send(body)).status).toBe(400);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(shared.log.text.split('"event":"client.error"').length).toBe(before);
+    expect(shared.log.text).not.toContain("alice");
+    expect(shared.log.text).not.toContain("www.example.com");
+  });
+
+  test("a_report_over_512_bytes_json_or_from_another_origin_is_refused", async () => {
+    const big = `route=%2Funmatched&kind=TypeError&status=0&pad=${"x".repeat(512)}`;
+    expect((await send(big, { connection: "close" })).status).toBe(413);
+    const json = JSON.stringify({ route: "/unmatched", kind: "TypeError", status: 0 });
+    expect((await send(json, { "content-type": "application/json" })).status).toBe(415);
+    const multipart = await send("--b\r\n\r\n--b--\r\n", { "content-type": "multipart/form-data; boundary=b" });
+    expect(multipart.status).toBe(415);
+    expect((await send("route=%2Funmatched&kind=TypeError&status=0", { origin: "https://evil.example" })).status).toBe(
+      403,
+    );
+  });
+
+  test("one_address_is_limited_to_10_reports", async () => {
+    const statuses: number[] = [];
+    for (let index = 0; index < 11; index++)
+      statuses.push(
+        (await send("route=%2Funmatched&kind=TypeError&status=0", { "x-forwarded-for": "203.0.113.9" })).status,
+      );
+    expect(statuses.slice(0, 10).every((status) => status === 204)).toBe(true);
+    expect(statuses[10]).toBe(429);
+  });
+});
+
 describe("picture uploads", () => {
   // A declared body that is never sent: each request closes its connection, so none is reused for the next test.
   const form = (length: number) => ({
@@ -536,23 +617,24 @@ describe("policies and logs", () => {
     for (const path of ["/settings/profile", "/settings/privacy"]) expect((await call(path)).status).toBe(303);
     await call("/a-path-that-names-someone?handle=alice.example.com", { headers: { "x-forwarded-for": "192.0.2.77" } });
     await new Promise((resolve) => setTimeout(resolve, 100));
-    const lines = output.trim().split("\n");
+    const lines = shared.log.text.trim().split("\n");
     expect(lines.length).toBeGreaterThan(0);
     for (const line of lines) {
       const record = JSON.parse(line) as Record<string, unknown>;
       expect(record.svc).toBe("web");
     }
     for (const route of ["/(app)/settings/profile", "/(app)/settings/privacy", "/unmatched"])
-      expect(output).toContain(`"route":"${route}"`);
+      expect(shared.log.text).toContain(`"route":"${route}"`);
     for (const leak of ["192.0.2.77", "198.51.100.", "alice", "a-path-that-names-someone", "evil.example"]) {
-      expect(output).not.toContain(leak);
+      expect(shared.log.text).not.toContain(leak);
     }
   });
 
   test("the_process_drains_and_exits_0", async () => {
-    const exited = new Promise<number | null>((done) => web.once("exit", (code) => done(code)));
-    web.kill("SIGTERM");
+    const own = await startWeb();
+    const exited = new Promise<number | null>((done) => own.child.once("exit", (code) => done(code)));
+    own.child.kill("SIGTERM");
     expect(await exited).toBe(0);
-    expect(output).toContain('"event":"http.drain"');
-  });
+    expect(own.log.text).toContain('"event":"http.drain"');
+  }, 30_000);
 });

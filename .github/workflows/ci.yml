@@ -3,12 +3,13 @@ name: ci
 # A pull request runs the folders it changes and the folders that depend on them.
 # `changes` reads that from each package.json (scripts/affected-workspaces.ts). A push to
 # staging or main runs every folder. A merge-queue entry runs the folders its commit changes from the
-# queue's base. Each folder calls tooling's check at one commit.
+# queue's base. Each folder is one row of the `workspaces` matrix, from its entry in .github/ci-workspaces.json,
+# and calls tooling's check at one commit.
 # `ci` is the status check to require: a skipped folder does not leave a required check pending.
 
 on:
   pull_request:
-    branches: [staging, main]
+    branches: [staging, main, chat]
   push:
     branches: [staging, main]
   # The staging merge queue. A required check must report on merge_group, or a queued pull request never
@@ -33,28 +34,9 @@ jobs:
       run:
         shell: bash # -o pipefail, so a failed command before a pipe fails the step
     outputs:
-      api: ${{ steps.affected.outputs.api }}
-      authz: ${{ steps.affected.outputs.authz }}
-      avatar: ${{ steps.affected.outputs.avatar }}
-      brand: ${{ steps.affected.outputs.brand }}
-      card-grid: ${{ steps.affected.outputs.card-grid }}
-      chat: ${{ steps.affected.outputs.chat }}
-      chat-door: ${{ steps.affected.outputs.chat-door }}
-      chat-envelope: ${{ steps.affected.outputs.chat-envelope }}
-      db: ${{ steps.affected.outputs.db }}
-      image-worker: ${{ steps.affected.outputs.image-worker }}
-      indexer: ${{ steps.affected.outputs.indexer }}
-      plugin-hello: ${{ steps.affected.outputs.plugin-hello }}
-      plugin-runner: ${{ steps.affected.outputs.plugin-runner }}
-      lex: ${{ steps.affected.outputs.lex }}
-      picture-metadata: ${{ steps.affected.outputs.picture-metadata }}
-      plugin-contract: ${{ steps.affected.outputs.plugin-contract }}
-      plugin-sdk: ${{ steps.affected.outputs.plugin-sdk }}
-      rendering: ${{ steps.affected.outputs.rendering }}
-      seal: ${{ steps.affected.outputs.seal }}
-      server-kit: ${{ steps.affected.outputs.server-kit }}
-      ui: ${{ steps.affected.outputs.ui }}
-      web: ${{ steps.affected.outputs.web }}
+      # The affected workspaces' rows of .github/ci-workspaces.json, as ci-check.yml inputs, and whether there are any.
+      matrix: ${{ steps.affected.outputs.matrix }}
+      any: ${{ steps.affected.outputs.any }}
     steps:
       # pull_request checks out the merge commit, merge_group the queue entry's commit
       # (actions/checkout v7.0.1). fetch-depth 0 keeps the base commit, which the default depth of 1 does not.
@@ -96,13 +78,16 @@ jobs:
     with:
       install: true
       # Advisory check reads bun.lock via `bun audit` and scripts/audit-advisories.baseline.json.
+      # lexicon-compat.ts fails a lexicon change the atproto evolution rules forbid (scripts/lexicon-compat.baseline.json).
       # A new advisory fails. A triaged advisory that the registry no longer reports does not.
-      # `bun test ./scripts` runs only the root scripts/ tests (release-age, advisories, agent assets, affected workspaces);
+      # `bun test ./scripts` runs only the root scripts/ tests (release-age, advisories, affected workspaces); bunfig skips
+      # scripts/agents/, which agents.yml runs;
+      # deploy/test/health/staging-ports.test.ts checks staging's compose keeps worker health checks and metrics ports internal;
       # a bare `scripts` is a substring filter that also matches apps/*/scripts. The workspace jobs run their own tests;
       # a bare root `bun test` would need Postgres, OpenFGA, Valkey and Synapse, which this job lacks (docs/testing.md).
       # generate-coolify.py --check runs on every change: staging's compose extends deploy/services/, so a change there
       # can leave the Coolify copy stale too. It only renders (`docker compose config`); no daemon is needed.
-      command: bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun run unused && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun test ./scripts && bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts && python3 .agents/tools/export-clients.py --check && python3 deploy/environments/staging/generate-coolify.py --check
+      command: bun fmt --check && bun packages/brand/scripts/build.mjs --check && bun run generate && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun run unused && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun scripts/lexicon-compat.ts && bun test ./scripts ./deploy/test/health/staging-ports.test.ts && python3 deploy/environments/staging/generate-coolify.py --check
 
   scan:
     runs-on: ubuntu-24.04
@@ -130,313 +115,44 @@ jobs:
       - name: Gitleaks, OSV-Scanner, Trivy, Semgrep and ast-grep
         run: SCAN_TOOLS="$RUNNER_TEMP/scan" sh scripts/scan/scan.sh
 
-  api:
+  # One job per affected workspace, from its entry in .github/ci-workspaces.json: the services it starts (an empty image
+  # starts none), the packages it builds first, its command and its coverage floor.
+  workspaces:
+    name: ${{ matrix.id }}
     needs: changes
-    if: needs.changes.outputs.api == 'true'
+    if: needs.changes.outputs.any == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.matrix) }}
     uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
       install: true
-      # check runs bun test. The OpenFGA adapter test fails, rather than skips, without a server,
-      # so this job starts OpenFGA as well as Postgres.
-      # openfga v1.23.0, index digest read from docker.io on 2026-11-27.
-      openfga-image: openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02
-      # Postgres 18, as the previous check ran it.
-      postgres-image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
-      # apps/api's picture draft tests (apps/api/src/adapters/valkey/), the Valkey web's job runs.
-      valkey-image: valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420
-      # The API draws the generated avatar with @unset-sh/rendering, whose exports name its built dist/, so it is built
-      # first: the type check, the boundary rules and the tests resolve it there.
-      command: bun run --filter @unset-sh/rendering build && bun run --filter @unset-sh/api check && bun scripts/coverage-floor.ts api
+      command: ${{ matrix['command'] }}
+      timeout-minutes: ${{ matrix['timeout-minutes'] }}
+      postgres-image: ${{ matrix['postgres-image'] }}
+      openfga-image: ${{ matrix['openfga-image'] }}
+      valkey-image: ${{ matrix['valkey-image'] }}
 
-  web:
-    needs: changes
-    if: needs.changes.outputs.web == 'true'
+  # A staging push only: builds the API image and runs the indexer and plugin worker under Docker until their health checks
+  # turn unhealthy (deploy/test/health, about 10 minutes with the build). Not in `ci`'s needs, so it never gates a merge.
+  health-stack:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/staging'
     uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
     permissions:
       contents: read
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
       install: true
-      # Web imports @unset-sh/ui's packaged dist/, built first. check builds the app. Vitest then runs web's tests,
-      # which fail without that build.
-      # The shared rate-limit tests fail, rather than skip, without Valkey. 9.0.8, tag digest read from Docker Hub
-      # on 2026-11-26, the image compose.yaml runs.
-      valkey-image: valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420
-      command: bun run --filter @unset-sh/ui build && bun run --filter @unset-sh/web check && bun run --filter @unset-sh/web test && bun scripts/coverage-floor.ts web
-
-  avatar:
-    needs: changes
-    if: needs.changes.outputs.avatar == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
-    permissions:
-      contents: read
-      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
-    with:
-      install: true
-      command: bun run --filter @unset-sh/avatar check && bun test --coverage --coverage-dir packages/avatar/coverage packages/avatar && bun scripts/coverage-floor.ts avatar
-
-  authz:
-    needs: changes
-    if: needs.changes.outputs.authz == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
-    permissions:
-      contents: read
-      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
-    with:
-      install: true
-      # check is the type check. The OpenFGA tests are `bun test`, and they fail without a server.
-      openfga-image: openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02
-      command: bun run --filter @unset-sh/authz check && bun test --coverage --coverage-dir packages/authz/coverage packages/authz && bun scripts/coverage-floor.ts authz
-
-  brand:
-    needs: changes
-    if: needs.changes.outputs.brand == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
-    permissions:
-      contents: read
-      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
-    with:
-      install: true
-      command: bun run --filter @unset-sh/brand check
-
-  card-grid:
-    needs: changes
-    if: needs.changes.outputs.card-grid == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
-    permissions:
-      contents: read
-      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
-    with:
-      install: true
-      command: bun run --filter @unset-sh/card-grid check && bun test --coverage --coverage-dir packages/card-grid/coverage packages/card-grid && bun scripts/coverage-floor.ts card-grid
-
-  chat:
-    needs: changes
-    if: needs.changes.outputs.chat == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
-    permissions:
-      contents: read
-      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
-    with:
-      install: true
-      # @unset-sh/ui's packaged dist/, which the page imports; then svelte-check, boundaries, the core and matrix
-      # tests, and the page's Vite build that the door serves. Then the Synapse black-box tests: the policy's
-      # (apps/chat-server-policy/test) and the page's end to end (apps/chat/test), against the root compose `chat`
-      # profile and the 90-second Synapse, built from this commit (apps/chat-server-policy/AGENTS.md). Project
-      # unset-fulltest is the database container name the tests exec into. The door's store in passkey-unlock needs
-      # Postgres.
-      postgres-image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
       timeout-minutes: 40
-      command: >-
-        bun run --filter @unset-sh/ui build && bun run --filter @unset-sh/chat check && bun scripts/coverage-floor.ts chat &&
-        docker compose -p unset-fulltest --profile chat up -d --build --wait synapse rustfs &&
-        docker compose -f apps/chat-server-policy/test/compose.yaml up -d --wait &&
-        SYNAPSE_URL=http://127.0.0.1:8008 SYNAPSE_EXPIRY_URL=http://127.0.0.1:8009 RUSTFS_URL=http://127.0.0.1:9100
-        bun test ./apps/chat-server-policy/test ./apps/chat/test
-
-  chat-door:
-    needs: changes
-    if: needs.changes.outputs.chat-door == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
-    permissions:
-      contents: read
-      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
-    with:
-      install: true
-      # The store tests (test/) run against Postgres with the API's migrations; the image the api job runs.
-      postgres-image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
-      command: bun run --filter @unset-sh/chat-door check && bun scripts/coverage-floor.ts chat-door
-
-  chat-envelope:
-    needs: changes
-    if: needs.changes.outputs.chat-envelope == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
-    permissions:
-      contents: read
-      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
-    with:
-      install: true
-      command: bun run --filter @unset-sh/chat-envelope check && bun test --coverage --coverage-dir packages/chat-envelope/coverage packages/chat-envelope && bun scripts/coverage-floor.ts chat-envelope
-
-  db:
-    needs: changes
-    if: needs.changes.outputs.db == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
-    permissions:
-      contents: read
-      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
-    with:
-      install: true
-      command: bun run --filter @unset-sh/db check
-
-  image-worker:
-    needs: changes
-    if: needs.changes.outputs.image-worker == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
-    permissions:
-      contents: read
-      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
-    with:
-      install: true
-      command: bun run --filter @unset-sh/image-worker check && bun scripts/coverage-floor.ts image-worker
-
-  plugin-hello:
-    needs: changes
-    if: needs.changes.outputs.plugin-hello == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
-    permissions:
-      contents: read
-      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
-    with:
-      install: true
-      command: bun run --filter @unset-sh/plugin-hello check && bun scripts/coverage-floor.ts plugin-hello
-
-  plugin-runner:
-    needs: changes
-    if: needs.changes.outputs.plugin-runner == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
-    permissions:
-      contents: read
-      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
-    with:
-      install: true
-      command: bun run --filter @unset-sh/plugin-runner check && bun scripts/coverage-floor.ts plugin-runner
-
-  indexer:
-    needs: changes
-    if: needs.changes.outputs.indexer == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
-    permissions:
-      contents: read
-      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
-    with:
-      install: true
-      # The store tests run against Postgres with the API's migrations; the image the api job runs.
-      postgres-image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
-      command: bun run --filter @unset-sh/indexer check && bun scripts/coverage-floor.ts indexer
-
-  lex:
-    needs: changes
-    if: needs.changes.outputs.lex == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
-    permissions:
-      contents: read
-      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
-    with:
-      install: true
-      command: bun run --filter @unset-sh/lexicons check && bun test --coverage --coverage-dir packages/lex/coverage packages/lex && bun scripts/coverage-floor.ts lex
-
-  picture-metadata:
-    needs: changes
-    if: needs.changes.outputs.picture-metadata == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
-    permissions:
-      contents: read
-      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
-    with:
-      install: true
-      command: bun run --filter @unset-sh/picture-metadata check && bun test --coverage --coverage-dir packages/picture-metadata/coverage packages/picture-metadata && bun scripts/coverage-floor.ts picture-metadata
-
-  plugin-contract:
-    needs: changes
-    if: needs.changes.outputs.plugin-contract == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
-    permissions:
-      contents: read
-      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
-    with:
-      install: true
-      command: bun run --filter @unset-sh/plugin-contract check && bun scripts/coverage-floor.ts plugin-contract
-
-  plugin-sdk:
-    needs: changes
-    if: needs.changes.outputs.plugin-sdk == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
-    permissions:
-      contents: read
-      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
-    with:
-      install: true
-      command: bun run --filter @unset-sh/plugin-sdk check && bun scripts/coverage-floor.ts plugin-sdk
-
-  rendering:
-    needs: changes
-    if: needs.changes.outputs.rendering == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
-    permissions:
-      contents: read
-      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
-    with:
-      install: true
-      command: bun run --filter @unset-sh/rendering check && bun scripts/coverage-floor.ts rendering
-
-  seal:
-    needs: changes
-    if: needs.changes.outputs.seal == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
-    permissions:
-      contents: read
-      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
-    with:
-      install: true
-      command: bun run --filter @unset-sh/seal check && bun test --coverage --coverage-dir packages/seal/coverage packages/seal && bun scripts/coverage-floor.ts seal
-
-  server-kit:
-    needs: changes
-    if: needs.changes.outputs.server-kit == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
-    permissions:
-      contents: read
-      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
-    with:
-      install: true
-      command: bun run --filter @unset-sh/server-kit check && bun test --coverage --coverage-dir packages/server-kit/coverage packages/server-kit && bun scripts/coverage-floor.ts server-kit
-
-  ui:
-    needs: changes
-    if: needs.changes.outputs.ui == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
-    permissions:
-      contents: read
-      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
-    with:
-      install: true
-      # svelte-check, and the shadcn-svelte copies' hashes against brand's pinned gallery.
-      command: bun run --filter @unset-sh/ui check && bun test packages/ui
+      command: HEALTH_STACK=1 bun test ./deploy/test/health --timeout 900000
 
   ci:
     name: ci
-    needs:
-      [
-        changes,
-        root,
-        scan,
-        api,
-        web,
-        authz,
-        avatar,
-        brand,
-        card-grid,
-        chat,
-        chat-door,
-        chat-envelope,
-        db,
-        image-worker,
-        indexer,
-        plugin-hello,
-        plugin-runner,
-        lex,
-        picture-metadata,
-        plugin-contract,
-        plugin-sdk,
-        rendering,
-        seal,
-        server-kit,
-        ui,
-      ]
+    needs: [changes, root, scan, workspaces]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -460,48 +176,6 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           ROOT: ${{ needs.root.result }}
           SCAN: ${{ needs.scan.result }}
-          AUTHZ: ${{ needs.authz.result }}
-          AUTHZ_AFFECTED: ${{ needs.changes.outputs.authz }}
-          AVATAR: ${{ needs.avatar.result }}
-          AVATAR_AFFECTED: ${{ needs.changes.outputs.avatar }}
-          API: ${{ needs.api.result }}
-          API_AFFECTED: ${{ needs.changes.outputs.api }}
-          BRAND: ${{ needs.brand.result }}
-          BRAND_AFFECTED: ${{ needs.changes.outputs.brand }}
-          CARD_GRID: ${{ needs.card-grid.result }}
-          CARD_GRID_AFFECTED: ${{ needs.changes.outputs.card-grid }}
-          CHAT: ${{ needs.chat.result }}
-          CHAT_AFFECTED: ${{ needs.changes.outputs.chat }}
-          CHAT_DOOR: ${{ needs.chat-door.result }}
-          CHAT_DOOR_AFFECTED: ${{ needs.changes.outputs.chat-door }}
-          CHAT_ENVELOPE: ${{ needs.chat-envelope.result }}
-          CHAT_ENVELOPE_AFFECTED: ${{ needs.changes.outputs.chat-envelope }}
-          DB: ${{ needs.db.result }}
-          DB_AFFECTED: ${{ needs.changes.outputs.db }}
-          IMAGE_WORKER: ${{ needs.image-worker.result }}
-          IMAGE_WORKER_AFFECTED: ${{ needs.changes.outputs.image-worker }}
-          INDEXER: ${{ needs.indexer.result }}
-          INDEXER_AFFECTED: ${{ needs.changes.outputs.indexer }}
-          PLUGIN_HELLO: ${{ needs.plugin-hello.result }}
-          PLUGIN_HELLO_AFFECTED: ${{ needs.changes.outputs.plugin-hello }}
-          PLUGIN_RUNNER: ${{ needs.plugin-runner.result }}
-          PLUGIN_RUNNER_AFFECTED: ${{ needs.changes.outputs.plugin-runner }}
-          LEX: ${{ needs.lex.result }}
-          LEX_AFFECTED: ${{ needs.changes.outputs.lex }}
-          PICTURE_METADATA: ${{ needs.picture-metadata.result }}
-          PICTURE_METADATA_AFFECTED: ${{ needs.changes.outputs.picture-metadata }}
-          PLUGIN_CONTRACT: ${{ needs.plugin-contract.result }}
-          PLUGIN_CONTRACT_AFFECTED: ${{ needs.changes.outputs.plugin-contract }}
-          PLUGIN_SDK: ${{ needs.plugin-sdk.result }}
-          PLUGIN_SDK_AFFECTED: ${{ needs.changes.outputs.plugin-sdk }}
-          RENDERING: ${{ needs.rendering.result }}
-          RENDERING_AFFECTED: ${{ needs.changes.outputs.rendering }}
-          SEAL: ${{ needs.seal.result }}
-          SEAL_AFFECTED: ${{ needs.changes.outputs.seal }}
-          SERVER_KIT: ${{ needs.server-kit.result }}
-          SERVER_KIT_AFFECTED: ${{ needs.changes.outputs.server-kit }}
-          UI: ${{ needs.ui.result }}
-          UI_AFFECTED: ${{ needs.changes.outputs.ui }}
-          WEB: ${{ needs.web.result }}
-          WEB_AFFECTED: ${{ needs.changes.outputs.web }}
+          WORKSPACES: ${{ needs.workspaces.result }}
+          WORKSPACES_AFFECTED: ${{ needs.changes.outputs.any }}
         run: bun scripts/affected-workspaces.ts --gate

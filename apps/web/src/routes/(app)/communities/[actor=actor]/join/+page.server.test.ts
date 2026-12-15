@@ -73,7 +73,7 @@ test("sending the answers asks to join and goes back to the community; a refusal
   accounts.askToJoinCommunity.mockResolvedValue({ ok: false, code: "community.answers_needed" });
   expect(await send(["Fun", ""])).toMatchObject({
     status: 400,
-    data: { answers: ["Fun", ""], error: expect.stringContaining("Answer each question") },
+    data: { answers: ["Fun", ""], error: expect.stringContaining("Answer each question") as unknown },
   });
   expect(isRedirect(await send(["Fun"], null))).toBe(true);
 });

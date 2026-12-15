@@ -9,6 +9,7 @@
 !apps/chat-door/package.json
 !apps/image-worker/package.json
 !apps/indexer/package.json
+!apps/personas/package.json
 !apps/plugin-hello/package.json
 !apps/plugin-runner/package.json
 !apps/web/package.json
@@ -18,7 +19,7 @@
 !packages/card-grid/package.json
 !packages/chat-envelope/package.json
 !packages/db/package.json
-!packages/lex/package.json
+!packages/lexicons/package.json
 !packages/picture-metadata/package.json
 !packages/plugin-contract/package.json
 !packages/plugin-sdk/package.json
@@ -31,8 +32,15 @@
 !apps/chat/index.html
 !apps/chat/vite.config.ts
 !apps/chat/src/
-!packages/brand/dist/
+!packages/brand/src/
+!packages/brand/scripts/build.mjs
+!packages/brand/scripts/lib/
+!packages/brand/provenance/assets.json
+!packages/brand/provenance/selection.md
+!packages/brand/docs/decisions/0001-contract-and-guide.md
+!packages/brand/docs/decisions/0003-design-system-carry-back.md
 !packages/brand/fonts/
+!packages/brand/logo/
 !packages/brand/icons/
 !packages/chat-envelope/src/
 !packages/picture-metadata/src/

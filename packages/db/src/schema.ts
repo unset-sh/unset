@@ -104,7 +104,7 @@ export const notification = app.table(
     index("notification_user_created").on(table.userId, table.createdAt.desc()),
     check(
       "notification_reason",
-      sql`${table.reason} IN ('sign_in', 'follow_request', 'friend_request', 'follow_accepted', 'friend_accepted', 'follow_ended', 'friend_ended', 'follower_removed', 'chat_key_reset', 'chat_history_deleted', 'new_follower', 'plugin')`,
+      sql`${table.reason} IN ('sign_in', 'follow_request', 'friend_request', 'follow_accepted', 'friend_accepted', 'follow_ended', 'friend_ended', 'follower_removed', 'chat_key_reset', 'chat_history_deleted', 'new_follower', 'plugin', 'community_join_request', 'community_accepted', 'account_deletion_requested')`,
     ),
     check(
       "notification_text",
@@ -209,6 +209,29 @@ export const erasedMember = app.table("erased_member", {
 });
 
 /**
+ * An erasure not yet confirmed finished: recorded before its first step, deleted once the retry finds the member's
+ * Better Auth user gone, or when the account signs in again (apps/api adapters/postgres/erased-members.ts). `since` is
+ * when it began, so a user created later is never erased; `next_at` and `attempts` space out the retries.
+ */
+export const erasurePending = app.table(
+  "erasure_pending",
+  {
+    did: did().primaryKey(),
+    since: timestamp({ withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+    nextAt: timestamp("next_at", { withTimezone: true, mode: "date" }).notNull(),
+    attempts: integer().notNull().default(0),
+    /** "deletion" when the member asked, "abandoned" when the sign-up sweep queued it. */
+    kind: text().notNull().default("deletion"),
+  },
+  (table) => [
+    index("erasure_pending_next_at").on(table.nextAt),
+    check("erasure_pending_kind", sql`${table.kind} IN ('deletion', 'abandoned')`),
+  ],
+);
+
+/**
  * A member's standing as a new account (apps/api domains/trust): limited, held by a report, restricted by a moderator,
  * or lifted. Only the resulting state is kept, never the ways that lifted it. `lifts_at` is seven days after they
  * joined; `checked_at` is when the ways were last looked at.
@@ -270,9 +293,10 @@ export const discoverability = app.table(
 );
 
 /**
- * A member's installation of a plugin (apps/api domains/plugins): enabled or not, and the Core operations they granted
- * it. Authoritative: OpenFGA holds a projection, and a plugin's call needs both to allow, so a projection that lags
- * behind a revocation or a failed write never grants more than this row.
+ * A member's installation of a plugin (apps/api domains/plugins): enabled or not, the Core operations they granted it,
+ * and the author's DID they consented to (null on rows from before it was kept, filled at the next consent).
+ * Authoritative: OpenFGA holds a projection, and a plugin's call needs both to allow, so a projection that lags behind a
+ * revocation or a failed write never grants more than this row.
  */
 export const pluginInstallation = app.table(
   "plugin_installation",
@@ -281,6 +305,7 @@ export const pluginInstallation = app.table(
     plugin: text().notNull(),
     enabled: boolean().notNull(),
     operations: jsonb().notNull(),
+    author: text(),
     updatedAt: timestamp("updated_at", {
       withTimezone: true,
       mode: "date",

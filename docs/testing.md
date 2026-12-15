@@ -1,5 +1,7 @@
 # Running the tests
 
+The rules every test follows, T1 to T35, are in [rules/testing.md](rules/testing.md). This page says how to run them.
+
 `bun run test` at the repository root runs every test suite. Plain `bun test` runs only the Bun suites and stops with
 an error for any test whose service is not running. `bun run check` calls `bun run test --strict`.
 
@@ -16,26 +18,72 @@ answers. The rest are listed under `NOT RUN` in the summary with the command tha
 any `NOT RUN` into a failing exit code, so a run that skipped a service cannot pass for a full one. Not every
 `NOT RUN` line is a service: the Node tests in `.agents/tools/` appear there too until the runtime is installed.
 
-Build first: web's tests need `bun run --filter @unset-sh/ui build` and `bun run --filter @unset-sh/web build`
+Build first: brand's `dist/` is built, not committed, so start with `bun run --filter @unset-sh/brand build`. Web's tests
+need `bun run --filter @unset-sh/ui build` and `bun run --filter @unset-sh/web build`
 (`bun run --filter @unset-sh/web check` does the second), and the API's need `bun run --filter @unset-sh/rendering build`.
 Without them the tests fail rather than skip.
+
+## Random order
+
+Every suite runs its tests in random order: `randomize = true` in `bunfig.toml` for `bun test` from the root, the
+`--randomize` flag in each workspace's own `bun test` scripts (Bun reads `bunfig.toml` only from the folder it runs
+in), and `sequence.shuffle` in web's Vitest config. `scripts/test-order.test.ts` fails if one of them goes. A test sets
+up everything it needs and never relies on one before it: Postgres tests empty their database before each test
+(`empty` in `apps/api/src/adapters/postgres/test-database.ts`, which truncates every table outside the `drizzle`
+schema, so rows a migration seeds go too; no migration seeds any today), and a fake's state goes back to its start in
+`beforeEach`. Chat's end-to-end suites against Synapse follow two members through steps that build on each other, so
+each such run is one test: `story` in `apps/chat/test/story.ts` runs its steps in the order written. A failure prints
+the order's seed: `bun test --randomize --seed=<seed> <file>` or, for web,
+`vitest run --sequence.shuffle --sequence.seed=<seed> <file>` replays it.
 
 ## Coverage
 
 Each workspace's tests run with coverage in CI and write `coverage/lcov.info` in that workspace: the apps' `test`
 scripts pass `--coverage`, the packages' jobs run `bun test --coverage --coverage-dir packages/<name>/coverage
 packages/<name>`, and web's Vitest writes it through `@vitest/coverage-v8`. `bun scripts/coverage-floor.ts <workspace>`
-then totals the lines of that workspace's own files and fails below its floor in the script. Floors are the measured
+then totals the lines of that workspace's own files and fails below its `coverageFloor` in
+`.github/ci-workspaces.json`. Floors are the measured
 coverage rounded down to 5%; raise one when the tests do. Generated lexicon code and test files are not counted.
+
+## Full-stack run
+
+`.github/workflows/full-stack.yml` runs what the root suites cannot: web's Playwright projects (`chat`, `no-js`,
+`iphone`, `pixel`) and the real-PDS checks (space copy, spaces, PDS contract), against `deploy/environments/chatbrowser` built from the pushed commit,
+and, in a second job, the Synapse suites (`./apps/chat-server-policy/test` and `./apps/chat/test`), so they run even
+when nothing in chat changed.
+It runs on every push to `staging`, nightly at 04:41 UTC and by hand (`workflow_dispatch`), never on pull requests,
+by Alex's decision. A failed run keeps the Playwright results and the stack's logs as the `full-stack-results` artifact for
+7 days. How to run the same steps locally: [deploy/README.md](../deploy/README.md#run-the-real-pds-check) and
+[Web end-to-end projects](#web-end-to-end-projects).
+
+## Web end-to-end projects
+
+`bun run e2e` (Playwright, `apps/web/e2e/`) runs four projects against `deploy/environments/chatbrowser` after its
+`up.sh`:
+
+- `chat`: the chat browser test.
+- `no-js` (`e2e/no-js/`): sign-in, pictures and the safety menu with JavaScript off.
+- `iphone` (WebKit) and `pixel` (Chromium) (`e2e/phone/`): sign-in and setup, a text card, the card editor, a community
+  and the Messages box on a phone. The missing finger drag for text-card blocks is marked `test.fail`.
+
+`--project` picks one. Adding another Playwright suite needs Alex's approval. `.github/workflows/real-phones.yml` opens
+staging's signed-out pages nightly in Chrome on an Android emulator and Safari on an iOS Simulator
+(`apps/web/e2e/real-phones/`, run with `bun`, not `bun run e2e`); screenshots are its artifacts.
+
+Playwright files end in `.e2e.ts` and Bun's end in `.test.ts`, so neither runner picks up the other's. In CI a stray
+`test.only` fails the run. A failed test keeps its trace and is not retried: the chat and phone suites run in serial
+mode on accounts set up once, so a retry would replay the whole suite on used accounts (T29 allows one retry, not
+required). `scripts/testing-rules.test.ts` checks these settings and that no Bun test retries.
 
 ## Which tests need which service
 
-| Service  | Tests                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Turned on by                                                                                                       | Start                                                                                                                                                                                                                                                                                      |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Postgres | `apps/api/src/adapters/auth/*.integration.test.ts`, `apps/api/src/adapters/postgres/*.integration.test.ts`, `migrate.test.ts`, `roles.test.ts` and `schema.test.ts` in `apps/api/src/adapters/postgres/`, `apps/api/src/server/chat-contact.integration.test.ts`, `apps/api/src/server/sign-in.integration.test.ts`, `apps/indexer/src/store.integration.test.ts`, `apps/chat-door/test/store.integration.test.ts`, `apps/chat/test/passkey-unlock.test.ts` (also needs Synapse) | `PGHOST` and `PGUSER` (superuser); `PGPORT`, `PGPASSWORD`, `PGDATABASE` if not default                             | `docker compose up -d postgres`, then `PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=local-only`                                                                                                                                                                                             |
-| Valkey   | `apps/api/src/adapters/valkey/*.test.ts`, `apps/web/src/lib/server/valkey/buckets.test.ts` (Vitest)                                                                                                                                                                                                                                                                                                                                                                              | `VALKEY_URL` and `VALKEY_PASSWORD`                                                                                 | `docker compose up -d valkey`, then `VALKEY_URL=redis://127.0.0.1:6379 VALKEY_PASSWORD=local-only-valkey-password-for-tests`                                                                                                                                                               |
-| OpenFGA  | `apps/api/src/adapters/openfga/authz.integration.test.ts`, `apps/api/src/adapters/plugin-runner/runner.integration.test.ts`, `packages/authz/src/openfga/model.test.ts`, `packages/authz/src/openfga/openfga.test.ts`                                                                                                                                                                                                                                                            | A server answering `/healthz` at `FGA_URL` (default `http://127.0.0.1:8080`); `FGA_KEY` (default `local-only-key`) | `docker compose up -d openfga`                                                                                                                                                                                                                                                             |
-| Synapse  | `apps/chat-server-policy/test/*.test.ts` and `apps/chat/test/*.test.ts`, black-box tests against the `chat` profile of the root `compose.yaml`, with RustFS for attachments and a second Synapse whose sessions end after 90 seconds                                                                                                                                                                                                                                             | `SYNAPSE_URL`, `SYNAPSE_EXPIRY_URL` and `RUSTFS_URL`; `SERVER_NAME` if not `unset.test`                            | `docker compose -p unset-fulltest --profile chat up -d --build --wait synapse rustfs`, then `docker compose -f apps/chat-server-policy/test/compose.yaml up -d --wait`, then `SYNAPSE_URL=http://127.0.0.1:8008 SYNAPSE_EXPIRY_URL=http://127.0.0.1:8009 RUSTFS_URL=http://127.0.0.1:9100` |
+| Service  | Tests                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Turned on by                                                                                                               | Start                                                                                                                                                                                                                                                                                      |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Postgres | `apps/api/src/main.test.ts` (boot), `apps/api/src/adapters/auth/*.integration.test.ts`, `apps/api/src/adapters/postgres/*.integration.test.ts`, `migrate.test.ts`, `roles.test.ts` and `schema.test.ts` in `apps/api/src/adapters/postgres/`, `apps/api/src/server/chat-contact.integration.test.ts`, `apps/api/src/server/sign-in.integration.test.ts`, `apps/indexer/src/store.integration.test.ts`, `apps/chat-door/test/*.integration.test.ts`, `apps/chat/test/passkey-unlock.test.ts` (also needs Synapse) | `PGHOST` and `PGUSER` (superuser); `PGPORT`, `PGPASSWORD`, `PGDATABASE` if not default                                     | `docker compose up -d postgres`, then `PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=local-only`                                                                                                                                                                                             |
+| Valkey   | `apps/api/src/main.test.ts` (boot), `apps/api/src/adapters/valkey/*.test.ts`, `apps/web/src/lib/server/valkey/buckets.test.ts` (Vitest)                                                                                                                                                                                                                                                                                                                                                                          | `VALKEY_URL` and `VALKEY_PASSWORD`                                                                                         | `docker compose up -d valkey`, then `VALKEY_URL=redis://127.0.0.1:6379 VALKEY_PASSWORD=local-only-valkey-password-for-tests`                                                                                                                                                               |
+| OpenFGA  | `apps/api/src/main.test.ts` (boot), `apps/api/src/adapters/openfga/authz.integration.test.ts`, `apps/api/src/adapters/plugin-runner/runner.integration.test.ts`, `packages/authz/src/openfga/model.test.ts`, `packages/authz/src/openfga/openfga.test.ts`                                                                                                                                                                                                                                                        | A server answering `/healthz` at `FGA_URL` (default `http://127.0.0.1:8080`); `FGA_KEY` (default `local-only-openfga-key`) | `docker compose up -d openfga`                                                                                                                                                                                                                                                             |
+| Synapse  | `apps/chat-server-policy/test/*.test.ts` and `apps/chat/test/*.test.ts`, black-box tests against the `chat` profile of the root `compose.yaml`, with RustFS for attachments and a second Synapse whose sessions end after 90 seconds                                                                                                                                                                                                                                                                             | `SYNAPSE_URL`, `SYNAPSE_EXPIRY_URL` and `RUSTFS_URL`; `SERVER_NAME` if not `unset.test`                                    | `docker compose -p unset-fulltest --profile chat up -d --build --wait synapse rustfs`, then `docker compose -f apps/chat-server-policy/test/compose.yaml up -d --wait`, then `SYNAPSE_URL=http://127.0.0.1:8008 SYNAPSE_EXPIRY_URL=http://127.0.0.1:8009 RUSTFS_URL=http://127.0.0.1:9100` |
+| Docker   | `deploy/test/health/health.test.ts`, black-box health checks: the indexer and plugin worker from the API image turn healthy, then unhealthy when Postgres, Tap or the queue Valkey stops answering (about 5 minutes); OpenFGA metrics answer only inside its network                                                                                                                                                                                                                                             | `HEALTH_STACK=1`                                                                                                           | Docker only: the test starts and removes `deploy/test/health/compose.yaml` itself, building the API image when it is missing                                                                                                                                                               |
 
 The project name `unset-fulltest` is the one the Synapse tests expect for the database container they run commands in
 (`SYNAPSE_DB_CONTAINER`). Every other test needs no service. Postgres tests make their own databases and drop them, so a
@@ -44,10 +92,78 @@ shared server is safe; do not delete a compose volume to fix a failing test.
 The table follows `scripts/test-services.ts`, which `bun run test` reads. `scripts/test-services.test.ts` fails when a
 test that reads one of these variables, or starts a test database, is missing from it.
 
+## Fakes and the checks that hold them to real services
+
+Unit tests answer for outside services with fakes. Each fake below has a check that asks the real service the same
+calls, so a fake that drifts from the real answer fails somewhere. `bun run check:pds` runs the `.check.ts` files against
+the chatbrowser stack (`deploy/environments/chatbrowser`), and the nightly full-stack run runs them too.
+`pds-contract.check.ts` holds each JSON answer to its output lexicon with `lexicons.assertValidXrpcOutput` from
+`@atproto/api`, and reads it with the API's own adapters.
+
+| Fake                                                                                                                                                              | In                                                                                                                                         | Checked by                                                                                                        |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| PDS repo and blob calls: `com.atproto.repo.*` (`uploadBlob`, `putRecord`, `getRecord`, `createRecord`, `applyWrites`, `deleteRecord`), `com.atproto.sync.getBlob` | `apps/api/src/adapters/atproto/pds/*.test.ts`, `public-image.test.ts`, `adapters/egress/request-caps.test.ts`                              | `apps/api/src/adapters/atproto/pds-contract.check.ts`                                                             |
+| PDS spaces: `com.atproto.space.*`                                                                                                                                 | `adapters/atproto/pds/space-repo.test.ts`, `space-reader.test.ts`, `modules/space-sync/routes.test.ts`, `server/internal-api.test.ts`      | `apps/api/src/adapters/atproto/spaces.check.ts`, `deploy/environments/chatbrowser/space-copy.check.ts`            |
+| PLC directory documents and `com.atproto.identity.resolveHandle`                                                                                                  | `domains/identity/*.test.ts`, `adapters/atproto/identity-network.test.ts`, `adapters/atproto/oauth/*.test.ts`, `adapters/egress/*.test.ts` | `pds-contract.check.ts`                                                                                           |
+| Ozone: `com.atproto.moderation.createReport` through the member's PDS, `com.atproto.label.queryLabels`                                                            | `adapters/ozone/*.test.ts`, `adapters/atproto/oauth/scopes.test.ts`                                                                        | `pds-contract.check.ts`                                                                                           |
+| Plugin call answers (`sh.unset.plugin.*`)                                                                                                                         | `domains/plugins/index.test.ts`, `adapters/plugin-runner/runner.integration.test.ts`                                                       | `lexiconCheckedCall` in `apps/api/src/shared/xrpc-output.ts`: every answer the tests see meets its output lexicon |
+
+No check yet: the group host's `com.atproto.space.*` and `resolveHandle` (`adapters/atproto/group-host/*.test.ts`), since
+the chatbrowser stack runs no group host, and `app.bsky.actor.getProfile` (`adapters/atproto/network-history.test.ts`),
+since it runs no Bluesky app view. OpenFGA has no fake: its tests use a real OpenFGA.
+
 ## In CI
 
-Each workspace's CI job runs its own `check` and `bun test <path>` with the services that job starts. The Synapse tests
-run in the `chat` job. The root `bun run test` is the local command that combines them.
+Each workspace is one row of the `workspaces` matrix job in `ci.yml`, built from its entry in
+`.github/ci-workspaces.json`: the services it starts, the packages it builds before its command, its command, its time
+limit and its coverage floor. Services are named once there, each image pinned by digest, the same images
+`compose.yaml` runs, with the variables tooling's check sets for them (Postgres: `PGHOST`, `PGPORT`, `PGUSER`,
+`PGDATABASE`; OpenFGA: `FGA_URL`, `FGA_KEY`; Valkey: `VALKEY_URL`, `VALKEY_PASSWORD`). The `changes` job reads the
+changed files and prints the affected rows (`scripts/affected-workspaces.ts`); the `ci` gate requires `changes`, `root`,
+`scan` and `workspaces`. To match CI locally, start the same services and build the same packages first:
+
+- `api`: services `openfga`, `postgres`, `valkey`; builds first `@unset-sh/brand`, `@unset-sh/rendering`
+- `authz`: services `openfga`; builds first none
+- `avatar`: services none; builds first none
+- `brand`: services none; builds first none
+- `card-grid`: services none; builds first none
+- `chat`: services none; builds first `@unset-sh/brand`, `@unset-sh/ui`
+- `chat-synapse` (beside `chat`): services `postgres`
+- `chat-door`: services `postgres`; builds first none
+- `chat-envelope`: services none; builds first none
+- `db`: services none; builds first none
+- `image-worker`: services none; builds first none
+- `indexer`: services `postgres`; builds first none
+- `lexicons`: services none; builds first none
+- `personas`: services none; builds first none
+- `picture-metadata`: services none; builds first none
+- `plugin-contract`: services none; builds first none
+- `plugin-hello`: services none; builds first none
+- `plugin-runner`: services none; builds first none
+- `plugin-sdk`: services none; builds first none
+- `rendering`: services none; builds first `@unset-sh/brand`
+- `seal`: services none; builds first none
+- `server-kit`: services none; builds first none
+- `ui`: services none; builds first none
+- `web`: services `valkey`; builds first `@unset-sh/brand`, `@unset-sh/ui`
+
+An entry's `alongside` jobs are rows of their own that run whenever that workspace's row runs, in parallel with it.
+`chat-synapse` runs the Synapse tests (40 minutes), so a pull request runs them only when it selects `chat`: a change in
+`apps/chat`, `apps/chat-door`, `apps/chat-server-policy`, or a file listed for `chat` in `PATH_READERS`. A push to
+`staging` runs them, and `.github/workflows/full-stack.yml` runs them again nightly. These ten files in
+`apps/chat/test` need Synapse, and a bare `bun test` without it fails them by design: `attachments`,
+`block-stops-chat`, `lost-everything`, `passkey-unlock`, `reactions`, `session-expiry` (also `SYNAPSE_EXPIRY_URL`),
+`setup-restart`, `space-copy`, `two-members` and `verify` (each `<name>.test.ts`). Start Synapse as the table above
+says, then run `bun test ./apps/chat-server-policy/test ./apps/chat/test`.
+
+## IPv6 loopback
+
+Three tests listen on or dial `::1`: `silent_address_gives_way_to_the_next` in
+`apps/api/src/adapters/egress/dial.test.ts`, and `default_ipv4_loopback` and `explicit_ipv6_loopback` in
+`apps/web/src/listen.test.ts`. They ask `ipv6Loopback()` from `@unset-sh/server-kit/test-net` first, and are skipped,
+under a name that says they need IPv6 loopback, on a machine that cannot listen on `::1` (many containers and cloud
+sandboxes). With `REQUIRE_IPV6=1` a missing `::1` fails the file instead. The `api` and `web` rows set it through
+`set` in `.github/ci-workspaces.json`, so CI never skips them.
 
 ## Repository scans
 
@@ -60,6 +176,25 @@ checked against its SHA-256) and in Semgrep's and ast-grep's lockfiles under `.a
 them in `.agents/tools/.runtime/scan` from `.agents/tools/setup-cloud.sh`; `scan.sh` reads that folder unless
 `SCAN_TOOLS` names another. The release pins are Linux x86_64 only.
 
-A finding that cannot be fixed at once is accepted with a dated reason: `osv-scanner.toml` (`effectiveUntil`),
+A finding that cannot be fixed at once is accepted with a dated reason that names the control limiting it and its
+owner, as `.github/workflows/AGENTS.md` asks: `osv-scanner.toml` (`effectiveUntil`),
 `trivyignore.yaml` (`expired_at`) or `.gitleaksignore` (one fingerprint per commit, file, rule and line). An expired
 entry fails the scan again.
+
+## Weekly
+
+`.github/workflows/weekly.yml` runs on Mondays and on demand:
+
+- `bun scripts/prerelease-watch.ts` lists every exact prerelease pin (the root catalog's release candidates and any
+  workspace's), the OSV advisories filed against each package name, and whether npm has a newer stable release, as a
+  table in the job summary. It fails on an advisory not triaged in `scripts/scan/osv-scanner.toml`, since advisory
+  ranges often miss a prerelease.
+- `sh scripts/scan/scan.sh` on the week's code, so a new advisory against an unchanged lockfile still shows.
+- `bun run mutation`: Stryker (`scripts/scan/stryker.config.json`) on `packages/authz`, the permission code, with
+  OpenFGA running. It reruns `bun test packages/authz` once per mutant in a sandbox copy, so it is slow and kept to
+  one package. The score goes to the job summary and the reports to the `check-output` artifact. `thresholds.break`
+  fails the job below 90%, the score of 2026-12-14 (91%) rounded down to 5. Locally: `docker compose up -d openfga`, then `bun run mutation`.
+- `bun run mutation:api`: the same on the API's permission code (`scripts/scan/stryker.api.config.json`): its OpenFGA
+  adapter (`apps/api/src/adapters/openfga/index.ts`) and route authorization (`apps/api/src/server/authz.ts`), through
+  their own tests and the config tests. Baseline of 2026-12-14: 79.21% (141 of 178 mutants), the adapter 71.13% and
+  `authz.ts` 88.89%, in about 5 minutes. `thresholds.break` is unset until the tests raise the score.

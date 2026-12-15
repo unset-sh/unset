@@ -4,11 +4,11 @@ The steps below are the ones a change needs end to end, in order. They come from
 a lexicon, a route in the API, a call and a page in web. Skip a step only when your feature does not touch that layer.
 Where the folders sit and why is in [README.md](README.md#the-apps-and-their-boundaries).
 
-1. **Lexicon.** Add or edit `lexicons/sh/unset/<area>/<name>.json`. A breaking change to a released schema is a new
-   NSID (`packages/lex/AGENTS.md`). A record kept in a member's private space must also be listed in that space type's
-   `collections` (mute and block are in `lexicons/sh/unset/space/private.json`), and in `UNSET_RECORD_COLLECTIONS` in
+1. **Lexicon.** Add or edit `packages/lexicons/lexicons/sh/unset/<area>/<name>.json`. A breaking change to a released schema is a new
+   NSID (`packages/lexicons/AGENTS.md`). A record kept in a member's private space must also be listed in that space type's
+   `collections` (mute and block are in `packages/lexicons/lexicons/sh/unset/space/private.json`), and in `UNSET_RECORD_COLLECTIONS` in
    `apps/api/src/adapters/atproto/pds/space-repo.ts`, whose test fails when the two lists differ.
-2. **Generate.** `bun run generate` in `packages/lex`. Both `src/generated/` and `types/` are committed; the package's
+2. **Generate.** `bun run generate` in `packages/lexicons`. Both `src/generated/` and `types/` are committed; the package's
    `bun run check` fails when they are stale.
 3. **Rule.** The behaviour goes in `apps/api/src/domains/<area>/` with its test (`graph.ts`, `graph.test.ts`). An
    outside system (PDS, Postgres) is a port the domain names and an adapter in `apps/api/src/adapters/` implements.
@@ -24,11 +24,19 @@ Where the folders sit and why is in [README.md](README.md#the-apps-and-their-bou
    words in `messages.ts`; otherwise the page shows a generic error.
 8. **OAuth scope.** A record written to the member's own PDS repo needs a `repo:` scope in
    `apps/api/src/adapters/atproto/oauth/scopes.ts` (`scopes.test.ts` covers it). Records in a space type already in
-   `lexicons/sh/unset/authSpaces.json` are covered by step 1. A missing scope fails only against a real PDS.
+   `packages/lexicons/lexicons/sh/unset/authSpaces.json` are covered by step 1. A missing scope fails only against a real PDS.
 9. **Web call.** `apps/web/src/lib/server/backend/<area>.ts` calls the route through Eden and maps its codes
    (see `relationships.ts`), with a test beside it.
 10. **Web page.** `apps/web/src/routes/(app)/<path>/` with `+page.server.ts` and `+page.svelte`, using the
     shadcn-svelte components from `packages/ui` and the brand tokens. The page must work without JavaScript: a form
     posting to an action, not a fetch.
-11. **Check.** `bun run check` in each package you touched (`packages/lex`, `apps/api`, `apps/web`), then
+11. **Check.** `bun run check` in each package you touched (`packages/lexicons`, `apps/api`, `apps/web`), then
     `bun run check` at the root with `docker compose up -d` running.
+
+## Code two workspaces need
+
+Code two workspaces need lives once, in a package under `packages/` that each depends on with `workspace:*`. Never copy
+a file between apps: move it to an existing package that owns that concern, or add one. A new package needs its CI job
+(`.github/ci-workspaces.json`), a `COPY` line in each Dockerfile that builds a workspace using it, an entry in
+`knip.jsonc`, its own `AGENTS.md` and a row in [docs/README.md](README.md), as `packages/server-kit` has for the
+config loader and logger.

@@ -1,4 +1,4 @@
-// Bookmarks: what a member saved to find again (lexicons/sh/unset/bookmark.json), by their own hand (pages and cards) or
+// Bookmarks: what a member saved to find again (packages/lexicons/lexicons/sh/unset/bookmark.json), by their own hand (pages and cards) or
 // through a plugin (any record, or a place in the plugin's page). Each is a record in the member's private space, keyed
 // by a hash of what it names, so saving twice keeps one and the owner of what was saved never learns of it. unset stores
 // nothing else about them.
@@ -140,6 +140,8 @@ function localQueue(): <T>(member: Did, work: () => Promise<T>) => Promise<T> {
   const queues = new Map<Did, Promise<unknown>>();
   return <T>(member: Did, work: () => Promise<T>): Promise<T> => {
     const next = (queues.get(member) ?? Promise.resolve()).then(work, work);
+    // The work's own caller gets its failure; the queue only waits for it to settle.
+    // ast-grep-ignore: no-silent-catch
     const settled = next.catch(() => {});
     queues.set(member, settled);
     void settled.then(() => {

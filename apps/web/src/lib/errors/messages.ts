@@ -150,11 +150,13 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "devices.unavailable": "Your devices could not be read or signed out right now. Try again.",
   "plugins.not_found": "That plugin is not installed, or is no longer offered.",
   "plugins.not_requested": "That plugin did not ask for that permission.",
+  "plugins.author_changed": "That plugin now comes from another author. Check what it may do, then add it again.",
   "plugins.forbidden": "You can't change plugins from this session.",
   "plugins.unavailable": "Plugins can't be reached right now. Try again.",
   "agents.expired": "This request has expired or was already answered. Start connecting again from the app.",
   "agents.forbidden": "You can't connect apps from this session.",
   "agents.unavailable": "Connecting apps isn't available right now. Try again.",
+  "agents.not_found": "That app is already disconnected. Reload to see your connected apps.",
   "plugins.not_removed":
     "The plugin's permissions are off, but what it stored for you couldn't be deleted yet, so it is still listed. Remove it again to finish.",
   "plugins.sign_in_again":
@@ -166,12 +168,19 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "account.sign_in_again": "To delete your account, sign out and sign in again, then come back within ten minutes.",
   "account.forbidden": "Your account is not allowed to delete itself.",
   "account.unavailable": "Your account could not be deleted right now. Nothing was deleted. Try again.",
+  "account.deletion_waiting":
+    "Your deletion request is still waiting. You can delete your account once its 72 hours are up.",
+  "account.request_sign_in_again":
+    "To ask for deletion, sign out and sign in again, then come back within ten minutes.",
+  "account.not_needed": "You can delete your account now, below. No request is needed.",
+  "account.no_request": "There is no deletion request to cancel.",
   "account.records_failed":
     "Not everything unset saved in your account could be deleted. Your unset account is still here. Try again.",
   "account.delete_failed":
     "Your account could not be fully deleted just now. Try again. If you are signed out, sign in and try again.",
-  "export.sign_in_again": "To download your data, sign out and sign in again, then download it within a day.",
+  "export.sign_in_again": "To download your data, sign out and sign in again, then download it straight away.",
   "export.forbidden": "Your account is not allowed to download its data.",
+  "export.passkey_required": "Confirm it's you, then download your data again.",
   "export.unavailable": "Your data could not be gathered right now. Nothing is missing from your account. Try again.",
   "notifications.forbidden": "Your account is not allowed to see its notifications.",
   "notifications.unavailable": "Your notifications could not be read or changed right now. Try again.",

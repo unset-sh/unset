@@ -98,7 +98,8 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
 - A host check. A request for a host that is not allowed gets 421, and one with no host gets 400. `/health` is
   exempt, so the container probe always reaches it.
 - Security headers on every response, files and refusals included: a Content-Security-Policy, `nosniff`,
-  `same-origin` referrer and cross-origin policies, `DENY` framing and HSTS.
+  `same-origin` referrer and cross-origin policies, `DENY` framing and HSTS (`HSTS_MAX_AGE_S`,
+  `HSTS_INCLUDE_SUBDOMAINS`, `HSTS_PRELOAD`; one day with subdomains and no preload unless set).
 - A rate limit per client address and a site-wide ceiling. In `socket` mode the site-wide and per-member limits
   remain, and forwarded addresses are not client keys. Sign-in (`POST /login` and `GET /auth/callback`) is limited per
   browser by the `__Host-login_attempt` cookie, with the shared sign-in ceiling as a backstop. Web mints that cookie
@@ -120,6 +121,13 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
 - A deadline. Past it the visitor gets 503.
 - One log line per response, naming the route template, the method, the status and the time taken. It never holds
   the path, a query, an address or an account.
+- Browser errors. An error no page handled in the browser (`hooks.client.ts`: the `handleError` hook and the window's
+  `error` and `unhandledrejection` events) is sent to `POST /client-errors` with `sendBeacon`, at most five a page
+  load, as a form of exactly `route` (the SvelteKit route id), `kind` (the error's class) and `status` (the page's
+  status, or 0 outside a navigation). Its message and the URL are never sent. The route takes at most 512 bytes, refuses
+  an unknown route id, a kind that is not one word or any other field with 400, logs `client.error` and answers 204.
+  Its limit, `clientErrors`, is 10 a minute for one address under a site-wide ceiling; in `socket` mode only the
+  ceiling applies.
 - Step times. The route limit, the session read, the member's limit, every call to backend (named after the account
   method, such as `notifications` or `chat-count`) and the page's own render (`resolve`) are timed. The response
   carries them as a `Server-Timing` header (`session;dur=42.1`), so a browser's network panel shows them, and the log
@@ -216,6 +224,9 @@ member's click so the popup is allowed) and `blocked` (the shell reloads its dat
 { did }`, `menu { open }`, `shown { shown }`, `theme { theme }` and `log_out`. The sign-in ticket never passes through
 the shell: on `sign_in` it only points the frame at web's `GET /chat/sign-in`.
 
+The frame is allowed scripts and same-origin, which is safe only because unset.cc is another origin: web refuses to
+start when `CHAT_ORIGIN` names its own `PUBLIC_ORIGIN`.
+
 ## Search and sharing
 
 The welcome page's title, description, canonical URL, sharing tags and WebSite structured data are present in its
@@ -251,7 +262,8 @@ does not remove existing results.
 See [Adding public page metadata](seo.md) for the route and content requirements.
 
 `/health` answers 200 with only `{"status":"ok"}` while the server runs, and 503 once it is draining. SIGTERM stops
-new connections, lets requests in flight finish within the grace period, and exits 0.
+new connections, lets requests in flight finish within the grace period, and exits 0; it exits 1 when requests had to
+be cut, and at once on a second signal. An unhandled rejection is logged and drains the same way, then exits 1.
 
 ### Crawler tokens
 

@@ -20,7 +20,7 @@ test("the server renders the plugin's frame without its source", () => {
   const { body } = render(Page, {
     props: {
       data: base as never,
-      params: { name: "hello" } as never,
+      params: { name: "hello" },
       form: null,
     },
   });
@@ -33,14 +33,14 @@ test("the page says which permissions the plugin asks for that the member has no
   const asked = render(Page, {
     props: {
       data: { ...data, notAllowed: ["Send you notices"] } as never,
-      params: { name: "hello" } as never,
+      params: { name: "hello" },
       form: null,
     },
   }).body;
   expect(asked).toContain("Send you notices");
   expect(asked).toContain("/settings/plugins");
   const none = render(Page, {
-    props: { data: { ...data, notAllowed: [] } as never, params: { name: "hello" } as never, form: null },
+    props: { data: { ...data, notAllowed: [] } as never, params: { name: "hello" }, form: null },
   }).body;
   expect(none).not.toContain("not allowed");
 });
@@ -54,8 +54,8 @@ test("the page draws the plugin's options from its manifest, with the member's v
   const { body } = render(Page, {
     props: {
       data: { ...base, settings, values: { digest: true, greeting: "Hi", tone: "Plain" } } as never,
-      params: { name: "hello" } as never,
-      form: { settingsSaved: true } as never,
+      params: { name: "hello" },
+      form: { settingsSaved: true },
     },
   });
   expect(body).toContain('action="?/settings"');
@@ -64,13 +64,13 @@ test("the page draws the plugin's options from its manifest, with the member's v
   expect(body).toMatch(/<input[^>]*value="Hi"[^>]*name="greeting"/);
   expect(body).toMatch(/<select[^>]*name="tone"/);
   expect(body).toContain("Options saved.");
-  const none = render(Page, { props: { data: base as never, params: { name: "hello" } as never, form: null } }).body;
+  const none = render(Page, { props: { data: base as never, params: { name: "hello" }, form: null } }).body;
   expect(none).not.toContain("?/settings");
 });
 
 test("options that failed to load say so with Try again, and the frame still loads", () => {
   const { body } = render(Page, {
-    props: { data: { ...base, settings: null } as never, params: { name: "hello" } as never, form: null },
+    props: { data: { ...base, settings: null } as never, params: { name: "hello" }, form: null },
   });
   expect(body).toContain("This plugin's options couldn't be loaded");
   expect(body).toMatch(/<a[^>]*href="\/plugins\/hello"[^>]*>[\s\S]*?Try again/);

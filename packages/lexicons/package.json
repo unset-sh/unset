@@ -1,0 +1,53 @@
+{
+  "name": "@unset-sh/lexicons",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./src/index.ts"
+    },
+    "./crop": {
+      "types": "./src/crop.ts",
+      "default": "./src/crop.ts"
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && bun ../../scripts/stage-package.ts",
+    "pack:check": "bun run build && cd dist && bun pm pack --dry-run",
+    "check": "tsc -p . && bun scripts/generate.ts --check",
+    "generate": "bun scripts/generate.ts"
+  },
+  "dependencies": {
+    "@atproto/lex-cbor": "0.1.11",
+    "@atproto/lex-data": "0.1.11",
+    "@atproto/lex-json": "0.1.11",
+    "@atproto/lex-schema": "0.4.0"
+  },
+  "devDependencies": {
+    "@atproto/lex": "0.8.0",
+    "@atproto/lex-builder": "0.1.24",
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/unset-sh/unset.git",
+    "directory": "packages/lexicons"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org",
+    "exports": {
+      ".": {
+        "types": "./index.d.ts",
+        "default": "./index.js"
+      },
+      "./crop": {
+        "types": "./crop.d.ts",
+        "default": "./crop.js"
+      }
+    }
+  }
+}
