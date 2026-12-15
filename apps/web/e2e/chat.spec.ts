@@ -266,6 +266,15 @@ async function follow(member: Member, other: Member) {
   await expect(member.page.getByRole("button", { name: /^Following / })).toBeVisible();
 }
 
+/** Presses Load older messages, as a member would, until `text` shows: a new browser opens at the latest page. */
+async function seeInHistory(frame: FrameLocator, text: string) {
+  const older = frame.getByRole("button", { name: "Load older messages" });
+  await expect(async () => {
+    if (await older.isVisible()) await older.click();
+    await expect(frame.getByRole("list", { name: "Messages" })).toContainText(text, { timeout: 2_000 });
+  }).toPass();
+}
+
 /** Presses Message on the open profile; the box opens that chat's window, signing in first on a fresh page. */
 async function openChatWith(member: Member) {
   const before = await signCount(member);
@@ -427,13 +436,7 @@ test("4. A's new browser with the same passkeys: one prompt unlocks and history 
   await readyBox(a.page, "desktop");
   // The one conversation, with B; B never saved a name, so it reads "Unset member".
   await frame.getByRole("listitem").getByRole("button").first().click();
-  const older = frame.getByRole("button", { name: "Load older messages" });
-  await expect(async () => {
-    if (await older.isVisible()) await older.click();
-    await expect(frame.getByRole("list", { name: "Messages" })).toContainText("Hello A, request accepted.", {
-      timeout: 2_000,
-    });
-  }).toPass();
+  await seeInHistory(frame, "Hello A, request accepted.");
   expect(await signCount(a)).toBe(before + 1);
   await shot(a.page, "4-a-unlocked-history");
 });
@@ -459,7 +462,7 @@ test("5. A fresh browser unlocks with the recovery key instead", async () => {
   await expect(rowsOf(frame)).toBeVisible();
   // The one conversation, with B; B never saved a name, so it reads "Unset member".
   await frame.getByRole("listitem").getByRole("button").first().click();
-  await expect(frame.getByRole("list", { name: "Messages" })).toContainText("Hello B, nice to meet you.");
+  await seeInHistory(frame, "Hello B, nice to meet you.");
   await shot(a.page, "5-a-unlocked-history");
 });
 
