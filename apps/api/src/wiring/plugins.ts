@@ -19,8 +19,8 @@ import { type MemberEvent, type PluginEvent, raiseFor, schedule } from "../domai
 import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS } from "../domains/plugins/index.ts";
 import { createWorkerSessions } from "../domains/plugins/worker-session.ts";
 import { createNotificationSettingsService } from "../modules/notification-settings/service.ts";
-import { pluginNotices } from "../server/plugin-notices.ts";
-import { servePluginCalls } from "../server/serve.ts";
+import { pluginNotices } from "../server/jobs/plugin-notices.ts";
+import { servePluginCalls } from "../server/http/serve.ts";
 import type { Bookmarks } from "./bookmarks.ts";
 import type { Communities } from "./communities.ts";
 import type { GraphWiring } from "./graph.ts";

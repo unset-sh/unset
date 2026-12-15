@@ -2,9 +2,9 @@
 import { t } from "elysia";
 import { LOCALPART } from "../../domains/chat/account.ts";
 import { DOOR_STATE } from "../../domains/chat/ticket.ts";
-import { Problem } from "../../server/problem.ts";
+import { Problem } from "../../server/http/problem.ts";
 import { REASONS } from "../../domains/moderation/report.ts";
-import { closed } from "../../server/schema.ts";
+import { closed } from "../../server/http/schema.ts";
 
 /**
  * `stepUp`: the member chose their recovery key, so the unset.sh passkey step-up gates even with a chat passkey.

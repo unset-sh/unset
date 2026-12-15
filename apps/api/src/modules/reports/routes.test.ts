@@ -2,8 +2,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
 import type { ServiceReport } from "../../domains/moderation/report.ts";
-import { internalApi } from "../../server/internal-api.ts";
-import { testDeps, WEB_ORIGIN } from "../../server/test-deps.ts";
+import { internalApi } from "../../server/http/internal-api.ts";
+import { testDeps, WEB_ORIGIN } from "../../server/http/test-deps.ts";
 
 const OWNER = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const CARD = `at://${OWNER}/sh.unset.card/3jzfcijpj2z2a`;

@@ -135,7 +135,7 @@ describe("the build context", () => {
     .filter((file) => file.endsWith(".ts"));
 
   test("leaves out the tests and their helpers", () => {
-    for (const file of ["src/main.test.ts", "src/server/test-deps.ts", "src/adapters/egress/remote.fake.ts"]) {
+    for (const file of ["src/main.test.ts", "src/server/http/test-deps.ts", "src/adapters/egress/remote.fake.ts"]) {
       expect(sources).toContain(file);
       expect(included(`${APP}/${file}`)).toBe(false);
     }

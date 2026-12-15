@@ -1,8 +1,8 @@
 // The community routes' request and response schemas.
 import { t } from "elysia";
-import { Problem } from "../../server/problem.ts";
-import { cardSchema } from "../../server/card-schema.ts";
-import { closed, Layout } from "../../server/schema.ts";
+import { Problem } from "../../server/http/problem.ts";
+import { cardSchema } from "../../server/http/card-schema.ts";
+import { closed, Layout } from "../../server/http/schema.ts";
 import { LISTED_ANSWER } from "./contracts.ts";
 
 const JoinPolicyField = t.UnionEnum(["open", "approval", "invite"]);

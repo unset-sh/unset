@@ -2,8 +2,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
 import { createStyles, DEFAULT_STYLE } from "../../domains/profile/style.ts";
-import { internalApi } from "../../server/internal-api.ts";
-import { testDeps, WEB_ORIGIN } from "../../server/test-deps.ts";
+import { internalApi } from "../../server/http/internal-api.ts";
+import { testDeps, WEB_ORIGIN } from "../../server/http/test-deps.ts";
 import type { StylesPort } from "./contracts.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;

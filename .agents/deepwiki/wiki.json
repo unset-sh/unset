@@ -86,9 +86,9 @@
       "files": [
         "apps/api/src/main.ts",
         "apps/api/src/main.test.ts",
-        "apps/api/src/server/internal-api.ts",
-        "apps/api/src/server/serve.ts",
-        "apps/api/src/server/serve.test.ts",
+        "apps/api/src/server/http/internal-api.ts",
+        "apps/api/src/server/http/serve.ts",
+        "apps/api/src/server/http/serve.test.ts",
         "apps/api/src/modules/health/index.ts",
         "apps/api/src/modules/health/model.ts",
         "apps/api/src/modules/profile/service.ts",
@@ -107,11 +107,11 @@
         "apps/api/docs/api-conventions.md",
         "apps/api/package.json",
         "bunfig.toml",
-        "apps/api/src/server/openapi.ts",
-        "apps/api/src/server/openapi.test.ts",
-        "apps/api/src/server/problem.ts",
-        "apps/api/src/server/schema.ts",
-        "apps/api/src/server/internal-api.ts",
+        "apps/api/src/server/http/openapi.ts",
+        "apps/api/src/server/http/openapi.test.ts",
+        "apps/api/src/server/http/problem.ts",
+        "apps/api/src/server/http/schema.ts",
+        "apps/api/src/server/http/internal-api.ts",
         "apps/api/src/modules/profile/index.ts",
         "apps/api/src/modules/profile/model.ts",
         "apps/api/scripts/app-type.ts",
@@ -297,7 +297,7 @@
         "packages/authz/src/openfga/openfga.test.ts",
         "apps/api/src/adapters/openfga/index.ts",
         "apps/api/src/adapters/openfga/errors.test.ts",
-        "apps/api/src/server/internal-api.ts",
+        "apps/api/src/server/http/internal-api.ts",
         "apps/api/src/modules/profile/index.ts",
         "apps/api/src/modules/page/index.ts",
         "apps/api/src/domains/profile/operations.ts"
@@ -405,7 +405,7 @@
         "packages/server-kit/src/scrub.ts",
         "packages/server-kit/src/scrub.test.ts",
         "packages/server-kit/src/logger.hardening.test.ts",
-        "apps/api/src/server/problem.ts"
+        "apps/api/src/server/http/problem.ts"
       ]
     },
     {

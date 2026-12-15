@@ -18,7 +18,7 @@ import { createPool } from "../adapters/postgres/pool.ts";
 import { answers, clientOf } from "../adapters/valkey/client.ts";
 import type { BackendConfig } from "../config.ts";
 import { createHandleVerifier } from "../domains/identity/index.ts";
-import { createAtprotoRuntime } from "../server/atproto-runtime.ts";
+import { createAtprotoRuntime } from "./atproto-runtime.ts";
 import type { Logger } from "../shared/log/index.ts";
 
 export type Base = { readonly config: BackendConfig; readonly log: Logger };

@@ -334,7 +334,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
    * session (modules/plugin-worker). Unset, or without Valkey or plugins, the worker's routes answer `plugin_worker_off`.
    */
   PLUGIN_WORKER_PUBLIC_KEY: rawPublicKey,
-  /** The plugin runner's calls to Core (server/serve.ts `servePluginCalls`), when plugins are configured. */
+  /** The plugin runner's calls to Core (server/http/serve.ts `servePluginCalls`), when plugins are configured. */
   PLUGIN_CALLS_PORT: int({ min: 1024, max: 65535, default: 8082 }),
   /**
    * The key the picture proxy checks links with (src/picture-proxy.ts, the same file). Unset, search results carry no

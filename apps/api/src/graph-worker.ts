@@ -2,8 +2,8 @@
 // authorizer in line with each main page whose visibility the index saw change.
 import { bootOrExit, exitOnConfigError, heartbeat, onProcessEvents, probeAnswer } from "@unset-sh/server-kit";
 import { backendConfig } from "./config.ts";
-import { createAtprotoRuntime } from "./server/atproto-runtime.ts";
-import { NOTIFIED_SWEEP_MS, runGraphWorker, UNNOTIFIED_SWEEP_MS } from "./server/graph-worker.ts";
+import { createAtprotoRuntime } from "./wiring/atproto-runtime.ts";
+import { NOTIFIED_SWEEP_MS, runGraphWorker, UNNOTIFIED_SWEEP_MS } from "./server/jobs/graph-worker.ts";
 import { createLogger, warnOnFailure } from "./shared/log/index.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { createPool } from "./adapters/postgres/pool.ts";
@@ -13,7 +13,7 @@ import { createMemberUser } from "./adapters/auth/member-user.ts";
 import { createNotificationStore } from "./adapters/postgres/notification-store.ts";
 import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
 import { createHandleVerifier } from "./domains/identity/index.ts";
-import { reportPageSync, runPageSync, syncPage } from "./server/page-sync.ts";
+import { reportPageSync, runPageSync, syncPage } from "./server/jobs/page-sync.ts";
 import { wireGraph } from "./wiring/graph.ts";
 import { wireImages } from "./wiring/images.ts";
 import { wirePageCards } from "./wiring/page-cards.ts";

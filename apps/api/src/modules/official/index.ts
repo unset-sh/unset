@@ -1,9 +1,9 @@
 // Unset's own accounts, by DID, so web and chat can mark them with the official badge. Public; the list is the
 // OFFICIAL_ACCOUNTS setting.
 import { Elysia, t } from "elysia";
-import { authz, type AuthzDeps } from "../../server/authz.ts";
-import { ALWAYS, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
-import { closed } from "../../server/schema.ts";
+import { authz, type AuthzDeps } from "../../server/http/authz.ts";
+import { ALWAYS, UNTRUSTED_ORIGIN } from "../../server/http/problem.ts";
+import { closed } from "../../server/http/schema.ts";
 
 export type OfficialDeps = AuthzDeps & {
   /** Left out, no account is official. */

@@ -6,15 +6,15 @@
 /** Each vendor SDK and the one folder (or file) allowed to import it. A new SDK is a new row, in the same PR. */
 const SDK_HOMES = [
   // The HTTP framework: each feature module's controller (index.ts) and schemas (model.ts) but never its service; the
-  // HTTP shell in src/server/, named file by file (the composition root internal-api.ts, the listener serve.ts, and the
+  // HTTP shell in src/server/http/, named file by file (the composition root internal-api.ts, the listener serve.ts, and the
   // problem and schema pieces every model shares, the authz macros and their test, and live documentation); and the published
-  // type with the script that declares it. A new file in src/server/ that needs Elysia is a new name here, reviewed with it.
+  // type with the script that declares it. A new file in src/server/http/ that needs Elysia is a new name here, reviewed with it.
   {
     sdk: "elysia",
-    home: "^(src/server/(internal-api|serve|problem|schema|card-schema|document-schema|openapi|authz(\\.test)?)\\.ts$|src/modules/[^/]+/(index|model)\\.ts$|scripts/app-type\\.ts$)",
+    home: "^(src/server/http/(internal-api|serve|problem|schema|card-schema|document-schema|openapi|authz(\\.test)?)\\.ts$|src/modules/[^/]+/(index|model)\\.ts$|scripts/app-type\\.ts$)",
   },
   // Elysia's OpenAPI plugin serves documentation; Eden calls the published type in its test.
-  { sdk: "@elysia/[^/]+", home: "^(src/server/openapi\\.ts$|scripts/app-types\\.test\\.ts$)" },
+  { sdk: "@elysia/[^/]+", home: "^(src/server/http/openapi\\.ts$|scripts/app-types\\.test\\.ts$)" },
   // The authorization engine's SDK belongs to packages/authz/src/openfga/ (root .dependency-cruiser.cjs);
   // the server reaches it only through @unset-sh/authz, so no file here may import it.
   { sdk: "@openfga/[^/]+", home: "^$" },
@@ -158,14 +158,8 @@ module.exports = {
       name: "server-imports",
       severity: "error",
       comment:
-        "The HTTP shell reaches adapters only from the runtime pieces every process shares; P20 moves these and tightens the rule.",
-      from: {
-        path: "^src/server/",
-        pathNot: [
-          "^src/server/(atproto-runtime|graph-worker|notification-settings|page-sync|picture-check)\\.ts$",
-          "\\.test\\.ts$",
-        ],
-      },
+        "The HTTP shell and the background jobs under src/server/ get their adapters from the wiring, never by import.",
+      from: { path: "^src/server/", pathNot: "\\.test\\.ts$" },
       to: { path: "^src/adapters/" },
     },
     {

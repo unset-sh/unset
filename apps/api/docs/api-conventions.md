@@ -81,7 +81,7 @@ Lexicon and XRPC (`/xrpc/<nsid>`) rather than these REST conventions.
 
 A refusal answers an RFC 9457 problem document (`content-type: application/problem+json`,
 <https://www.rfc-editor.org/rfc/rfc9457>), the same shape on every route, from one shared schema and one error
-mapper in `src/server/`:
+mapper in `src/server/http/`:
 
 ```json
 {
@@ -244,7 +244,7 @@ bundle, review hosted, CDN and proxy access separately, and do not add a second 
 Elysia v2 is approved. Use the exact Elysia, Eden and OpenAPI versions in the manifests. Route options precede the
 handler in three-argument calls. Verify hook scope, class-based error mapping and schema composition against the
 installed release. Each route group accepts its ports and returns one specific `new Elysia({ name })` chain, because
-generic factories widen Eden types. `src/server/internal-api.ts` mounts the groups.
+generic factories widen Eden types. `src/server/http/internal-api.ts` mounts the groups.
 
 Logs never carry a DID, handle, email, address or token, so a route's log line names its outcome only.
 

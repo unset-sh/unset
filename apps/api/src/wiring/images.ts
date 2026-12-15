@@ -10,7 +10,7 @@ import { checkedRead } from "../domains/image/served.ts";
 import { IMAGE_COLLECTION } from "../domains/page/page-commit.ts";
 import { PROFILE_COLLECTION } from "../domains/profile/profile.ts";
 import { MAIN_PAGE } from "../domains/page/visibility.ts";
-import { createPictureCheck } from "../server/picture-check.ts";
+import { createPictureCheck } from "./picture-check.ts";
 import { warnOnFailure } from "../shared/log/index.ts";
 import type { Stores } from "./stores.ts";
 
