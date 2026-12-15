@@ -165,9 +165,11 @@ Proposed, for open question 7:
 
 - Email codes: six digits, valid 10 minutes and 5 tries, bound to the session that asked, one send a minute: the
   existing `EMAIL_CODE_S`, `EMAIL_RESEND_S` and `EMAIL_CODE_TRIES` (`confirmations.ts:33-36`).
-- Codes and the recovery key are stored as a keyed hash (HMAC with a sealed server key). Today's email codes are a
-  bare `sha256(code)` (`confirmations.ts:247`); a six-digit code has a million values, so anyone who reads the
-  verification table reverses it at once. That fix is its own pull request, ahead of this work.
+- Codes and the recovery key are stored as an HMAC-SHA256 under a key derived with HKDF from Better Auth's current
+  secret, each with its own label, as email codes are since #921 (`codeHasher` in `confirmations.ts`; label
+  `unset:email-code:v1`). Before #921 they were a bare SHA-256, which a six-digit code's million values reverse at
+  once. A secret rotation leaves live codes unprovable, which costs a ten-minute code nothing; the recovery key's
+  verifier is a long-lived row, so it is keyed on a secret that rotations keep (open question 7).
 - The member-wide lockouts apply to codes and the recovery key alike: `codeFailuresKey` and `codeDayKey`
   (`better-auth.ts:69-71`, used against `LOCK_AFTER`, `LOCK_S` and `WRONG_CODES_A_DAY` at `confirmations.ts:28-32`).
   When the lockout's store cannot answer, recovery refuses: no code is checked and no key is tried.
@@ -256,7 +258,8 @@ These are answered before this record is accepted.
    with `prompt: "consent"` and the full `SCOPE`; test whether the reference PDS offers the optional scope again.
 6. **P11 request.** Does a pending deletion request end when a recovery succeeds? Proposal: yes, with a notice.
 7. **Numbers.** Code length, lifetime, tries and daily caps; the recovery key's length and format; the keyed-hash or
-   DID cap question above.
+   DID cap question above; and the recovery key's hash key: derived from every versioned Better Auth secret and
+   checked against each, or a dedicated sealed key that is never rotated without rehashing.
 8. **Existing members.** Is the recovery-key prompt for existing members dismissible for good, or does it return?
    Proposal: it returns once a month until they save one.
 9. **Staging and tests.** What staging's own PDS needs to send its confirmation mails (P11 step 1, waiting on the mail
