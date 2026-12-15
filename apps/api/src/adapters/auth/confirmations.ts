@@ -175,16 +175,19 @@ const sha256 = (text: string) => createHash("sha256").update(text).digest();
 
 /**
  * An email code as stored: an HMAC under a key derived from Better Auth's current secret, since a six-digit code's bare
- * hash is reversed by trying all million. A secret rotation leaves the codes sent before it unprovable.
+ * hash is reversed by trying all million, over the session and purpose it was sent for, so a stored value proves
+ * nothing anywhere else. A secret rotation leaves the codes sent before it unprovable.
  */
 function codeHasher(secret: string) {
   const key = Buffer.from(hkdfSync("sha256", secret, "", "unset:email-code:v1", 32));
-  const hash = (code: string) => createHmac("sha256", key).update(code).digest();
+  type For = { readonly sessionId: string; readonly purpose: EmailCode["purpose"] };
+  const hash = (to: For, code: string) =>
+    createHmac("sha256", key).update(`${to.sessionId}\0${to.purpose}\0${code}`).digest();
   return {
-    hash: (code: string) => hash(code).toString("hex"),
-    same: (hex: string, code: string) => {
+    hash: (to: For, code: string) => hash(to, code).toString("hex"),
+    same: (hex: string, to: For, code: string) => {
       const stored = Buffer.from(hex, "hex");
-      const given = hash(code);
+      const given = hash(to, code);
       return stored.length === given.length && timingSafeEqual(stored, given);
     },
   };
@@ -201,7 +204,8 @@ export function createConfirmations(
   alone: MethodChanges,
 ): ConfirmationsPort {
   const context = auth.$context;
-  const codes = async () => codeHasher((await context).secret);
+  let hasher: Promise<ReturnType<typeof codeHasher>> | undefined;
+  const codes = () => (hasher ??= context.then((ctx) => codeHasher(ctx.secret)));
 
   /**
    * The two-factor plugin swaps the caller's session for a new one when `twoFactorEnabled` is false. Web holds that
@@ -257,7 +261,7 @@ export function createConfirmations(
     if (!(await attempts.spend(sends, EMAIL_CODES_A_DAY, DAY_S))) return "daily_limit" as const;
     const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
     const value: EmailCode = {
-      hash: (await codes()).hash(code),
+      hash: (await codes()).hash({ sessionId: found.session.id, purpose }, code),
       tries: 0,
       purpose,
       email,
@@ -281,7 +285,8 @@ export function createConfirmations(
     if (kept === null || new Date(kept.expiresAt).getTime() <= Date.now()) return "code_expired" as const;
     const value = JSON.parse(kept.value) as EmailCode;
     if (value.purpose !== purpose || value.tries >= EMAIL_CODE_TRIES) return "code_expired" as const;
-    if ((await codes()).same(value.hash, code)) return { email: value.email, first: value.first === true };
+    if ((await codes()).same(value.hash, { sessionId: found.session.id, purpose }, code))
+      return { email: value.email, first: value.first === true };
     await adapter.createVerificationValue({
       identifier: emailCodeKey(found.session.id),
       value: JSON.stringify({ ...value, tries: value.tries + 1 }),
