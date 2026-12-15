@@ -301,7 +301,7 @@
     "packages/chat-envelope": {
       "name": "@unset-sh/chat-envelope",
       "dependencies": {
-        "jose": "6.2.17",
+        "jose": "catalog:",
       },
       "devDependencies": {
         "@types/bun": "catalog:",
@@ -384,6 +384,7 @@
       "name": "@unset-sh/seal",
       "dependencies": {
         "@unset-sh/server-kit": "workspace:*",
+        "jose": "catalog:",
       },
       "devDependencies": {
         "@types/bun": "catalog:",
@@ -446,6 +447,7 @@
     "drizzle-orm": "1.0.0-rc.6",
     "elysia": "2.0.0-rc.6",
     "fast-check": "4.10.2",
+    "jose": "6.2.17",
     "matrix-js-sdk": "43.0.0",
     "shiki": "3.20.0",
     "svelte": "5.57.3",
