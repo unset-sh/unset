@@ -1,0 +1,56 @@
+# Config and observability rules
+
+Read this before adding a setting, a log line or a `catch`. `packages/server-kit` already provides the config loader,
+the `Secret` type, the JSON logger and the health probe.
+
+## Config
+
+- Settings that change between environments come from environment variables. One variable per behaviour.
+- Each process reads its settings once at start, through its config module (built on `@unset-sh/server-kit`), checked
+  against a schema and frozen. Code elsewhere never reads `process.env` or `Bun.env`.
+- A missing or invalid setting stops the process at start, naming the setting, never its value.
+- `.env.example` lists every variable with a safe example. Bun's automatic `.env` loading is off in production.
+
+## Secrets
+
+- Never in code, images, logs or test fixtures that look real. Secrets arrive as files (`<KEY>_FILE`) that the
+  operator places.
+- In code a secret is a `Secret`: printing it gives `[secret]`, and only `reveal()` gives the value.
+- Gitleaks runs in CI's scan job and in `sh scripts/scan/scan.sh`. A leaked secret is rotated, not just deleted.
+- Test: the repo could go public tomorrow and nothing would need rotating.
+
+## Logs
+
+- One JSON line per event on stdout, through server-kit's logger. No `console.log` in app code.
+- Each line carries time, level, event, service and the request and trace IDs. Level names follow OpenTelemetry
+  (DEBUG, INFO, WARN, ERROR, FATAL).
+- Always log sign-ins, permission refusals, failed validation and errors. Never log secrets, tokens, IP addresses or
+  free text from members.
+
+## Errors
+
+- Every `catch` does one of three things: handles the error with a comment saying why that is safe, rethrows it with
+  context, or logs it at ERROR.
+- The API has one global Elysia error handler that turns errors into problem responses. An unhandled error logs at
+  FATAL and stops the process.
+
+## Traces
+
+- Traces start at Traefik ([0019](../decisions/0019-tracing-comes-from-traefik-and-opentelemetry.md)) and follow
+  OpenTelemetry over OTLP. Each process passes the trace context on to the next call.
+- Trace headers from outside (`traceparent`, `tracestate`, `baggage`) are removed at the Pangolin gate, so outsiders
+  can't join our traces.
+- Route handlers are named functions, so spans have readable names.
+
+## Health checks
+
+- Every long-running process answers health checks, on a listener the platform can reach.
+- Liveness (`/health/live`): the process is running. It checks no dependencies.
+- Readiness (`/health/ready`): the process can serve now. It answers 503 until its dependencies are up. Today's API
+  `/health` is a readiness check.
+- A worker loop keeps a heartbeat, so a stuck loop reads as down.
+
+## What to watch
+
+- The four golden signals per service: traffic, errors, latency and saturation.
+- Alerts fire on what members feel (errors, slow pages), not on causes. Dashboards and alert rules live in the repo.
