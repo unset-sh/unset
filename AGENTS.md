@@ -11,24 +11,23 @@ accessibility, portability and interoperable social and messaging protocols.
   manifests, `bun.lock` and [docs/stack.md](docs/stack.md). The installed version wins over a skill's advice; say so.
 - Plugins, skills, specialists and reviews: [.agents/workflow.md](.agents/workflow.md). Load every skill whose
   description matches the task. Agent-tool changes follow [.agents/AGENTS.md](.agents/AGENTS.md).
+- Decisions: each record's rule in one line, [at a glance](docs/decisions/README.md#rules-at-a-glance); read it first.
 
 ## Commands
 
 `bun run check` runs format, lint, boundaries, unused code, advisories and every test ([docs/testing.md](docs/testing.md));
 `bun run format` formats; `bun run check:agents` checks agent assets (advisory in CI). Run the full checks before you report.
+Any agent may run `sh scripts/scan/scan.sh` (scanners) and `bun run mutation` / `mutation:api` (Stryker) repo-wide.
 
 ## How to treat the rules in this repo
 
-The rules here and in docs/decisions are strong defaults. Follow them as
-far as you can. They are not a script to follow word for word.
+The rules here and in docs/decisions are strong defaults: follow them as far as you can, not word for word.
 
 When a rule doesn't fit the task:
 
 1. Don't break it silently, and don't force it where it makes the code worse.
-2. Say which rule, why it doesn't fit here, and what you did instead,
-   in your reply and in the PR description.
-3. If the same case will come up again, propose a change: a new ADR in
-   docs/decisions with status "proposed", or an edit to this file.
+2. Say which rule, why it doesn't fit here, and what you did instead, in your reply and in the PR description.
+3. If the same case will come up again, propose a change: a new "proposed" ADR in docs/decisions, or an edit here.
 
 Hard rules have no local exceptions. Only an accepted ADR changes them:
 
@@ -36,9 +35,7 @@ Hard rules have no local exceptions. Only an accepted ADR changes them:
 - Never skip or weaken an auth or permission check.
 - Never run a destructive data change without being asked.
 
-When rules conflict: the nearest AGENTS.md wins over this one, an ADR
-wins over general conventions, and the person's explicit instruction
-wins over all of them.
+When rules conflict, the nearest AGENTS.md beats this one, an ADR beats conventions, the person's word beats all.
 
 Simplicity first: make the smallest change that solves the problem. Don't add a dependency, package or abstraction
 without saying why in the PR.
@@ -52,6 +49,9 @@ without saying why in the PR.
 - No bypass, forged identity or "lock down later" path; never weaken a check to pass. Stop and ask before a design
   choice or anything expensive to reverse: a data model, public contract, licence, security mechanism or top-level
   folder. When one of Alex's calls looks wrong, say so with evidence; once he decides, follow it.
+- Before you write code ([0022](docs/decisions/0022-built-ins-and-proven-packages-first.md)): built-ins (Bun's docs,
+  then the framework's and the web platform's), then a proven package ([toolbox](docs/toolbox.md), then npm), our own
+  code last; the PR says what you checked. No homemade crypto: Web Crypto, then jose, @atproto/crypto or Noble.
 
 ## Testing
 
