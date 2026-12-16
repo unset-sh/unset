@@ -9,7 +9,8 @@ the `Secret` type, the JSON logger and the health probe.
 - Each process reads its settings once at start, through its config module (built on `@unset-sh/server-kit`), checked
   against a schema and frozen. Code elsewhere never reads `process.env` or `Bun.env`.
 - A missing or invalid setting stops the process at start, naming the setting, never its value.
-- `.env.example` lists every variable with a safe example. Bun's automatic `.env` loading is off in production.
+- [docs/env](../env/) lists every variable of each app, generated from its config by `scripts/env-tables.ts`. Bun's
+  automatic `.env` loading is off in production.
 
 ## Secrets
 
@@ -22,8 +23,8 @@ the `Secret` type, the JSON logger and the health probe.
 ## Logs
 
 - One JSON line per event on stdout, through server-kit's logger. No `console.log` in app code.
-- Each line carries time, level, event, service and the request and trace IDs. Level names follow OpenTelemetry
-  (DEBUG, INFO, WARN, ERROR, FATAL).
+- Each line carries time, level, event, service and the request and trace IDs. Level names follow OpenTelemetry;
+  server-kit's logger has `info`, `warn` and `error` today, and DEBUG and FATAL come when a process needs them.
 - Always log sign-ins, permission refusals, failed validation and errors. Never log secrets, tokens, IP addresses or
   free text from members.
 
@@ -45,9 +46,10 @@ the `Secret` type, the JSON logger and the health probe.
 ## Health checks
 
 - Every long-running process answers health checks, on a listener the platform can reach.
-- Liveness (`/health/live`): the process is running. It checks no dependencies.
-- Readiness (`/health/ready`): the process can serve now. It answers 503 until its dependencies are up. Today's API
-  `/health` is a readiness check.
+- Today every process answers `GET /health` through server-kit's probe, as a readiness check: it answers 503 until
+  its dependencies are up.
+- The target splits it in two: liveness (`/health/live`, the process is running, no dependency checks) and readiness
+  (`/health/ready`, the process can serve now).
 - A worker loop keeps a heartbeat, so a stuck loop reads as down.
 
 ## What to watch

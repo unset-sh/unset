@@ -48,7 +48,7 @@ Tests live next to the code they test, and the file name says what kind of test 
 | End to end                | `e2e/` inside each app, one file per journey          | `journey-name.e2e.ts`        | Playwright     |
 | Shared fixtures and fakes | One internal package, for example `packages/test-kit` | Named for what they build    | Imported       |
 
-- **T7 One suffix per kind.** Bun picks up `*.test.ts`, `*_test.ts`, `*.spec.ts` and `*_spec.ts` by default ([Bun docs](https://bun.com/docs/test/discovery)). Use only `.test.ts` for Bun. Playwright files use `.e2e.ts` with a matching `testMatch` and live in each app's `e2e/` folder, and `**/e2e/**` goes in Bun's `pathIgnorePatterns`, so neither runner picks up the other's files.
+- **T7 One suffix per kind.** Bun picks up `*.test.ts`, `*_test.ts`, `*.spec.ts` and `*_spec.ts` by default ([Bun docs](https://bun.com/docs/test/discovery)). Use only `.test.ts` for Bun. Playwright files use `.e2e.ts` with a matching `testMatch` and live in each app's `e2e/` folder; Bun's default patterns don't match `.e2e.ts`, so neither runner picks up the other's files.
 - **T8 Names describe behavior.** The `describe` names the unit or route; each test name is a sentence about the behavior, such as `returns 403 when the viewer is not a member`. "A test's name should summarize the behavior it is testing" ([SWE ch. 12](https://abseil.io/resources/swe-book/html/ch12.html)).
 - **T9 One home for test helpers.** Factories, the local PDS network, seed data and fakes live in the test-kit package, the way atproto keeps them in `dev-env` ([atproto](https://github.com/bluesky-social/atproto)). Packages don't copy each other's helpers.
 

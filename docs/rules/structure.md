@@ -46,6 +46,8 @@ rule that needs a third exception gets rewritten in an ADR. A cycle is never an 
 
 ## Checks in CI
 
-The `ci` workflow runs `bun install --frozen-lockfile`, then `bun run check`: type checks, `bun run boundaries`
-(dependency-cruiser) and every test. The dependency-cruiser config forbids cycles, an app importing another app, a
-package importing an app, and one module folder importing another. Its paths follow the folders above.
+The `ci` workflow's root job runs `bun run check:repo`, which includes type checks and `bun run boundaries`
+(dependency-cruiser over packages and scripts); its workspace jobs run each app's own check and tests. Locally,
+`bun run check` runs all of it. The dependency-cruiser configs (the root one, `.dependency-cruiser.shared.cjs` and each
+app's own) forbid cycles, an app importing another app, a package importing an app, and one module folder importing
+another. Their paths follow the folders above.
