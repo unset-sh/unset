@@ -4,11 +4,15 @@ Status: proposed, accepted (date, Alex's words), or superseded by NNNN. Date: YY
 
 ## Context
 
-What forces a choice now: the problem, the constraints and the evidence.
+Why we have to decide: the problem, the forces and the evidence. Give the reason, not a description of today's code.
 
 ## Decision
 
-What was decided, in a few sentences.
+What we will do, written as directives: "We will…".
+
+## Exceptions
+
+When it's fine to depart from this decision, and how to record that.
 
 ## Consequences
 
@@ -21,3 +25,7 @@ Each option weighed and why it was not chosen.
 ## Revisit when
 
 Optional: the signal that should reopen this decision.
+
+## Sources
+
+The official docs this decision follows.
