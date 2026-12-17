@@ -4,6 +4,8 @@ Unset combines a personal site and profile with private, encrypted direct messag
 
 Source and deployment definitions establish what exists, not which revision a running environment currently uses. See the [deployment guide](../deploy/README.md) for environment setup and the [roadmap](roadmap.md) for planned work, including broader messaging and communities.
 
+For a feature-by-feature view of the current implementation and its limitations, see [what exists today](current-status.md).
+
 ## Start with your task
 
 - **Guides:** [running web](../apps/web/docs/site/running.md), the [deployment guide](../deploy/README.md), [adding a feature](adding-a-feature.md), [running the tests](testing.md), [writing a plugin](plugins.md) and [agents and the MCP server](agents.md).

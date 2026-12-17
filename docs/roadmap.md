@@ -66,7 +66,9 @@ Self-hosting, federation, portable infrastructure and third-party modules.
 
 You can move your PDS onto a server you run, for a family or on your own. A community can run on its own infrastructure and federate. Unset reuses open protocols for this, rather than inventing new ones: AT Protocol for identity and records, Matrix for messaging, and [ActivityPub](https://www.w3.org/TR/activitypub/) where interoperability calls for it.
 
-### Modules
+### Mini-app hub
+
+The aim is privacy and ownership made easy: people can tailor their experience by choosing the mini apps they need, without having to assemble or administer the underlying services. The hub is planned; the current plugin foundation is described in the [plugin guide](plugins.md).
 
 Optional applications, from Unset or from independent developers, plug into the interface through documented contracts, and each contract is permission-controlled. A Privacy Center, for privacy audits, is one of them.
 
