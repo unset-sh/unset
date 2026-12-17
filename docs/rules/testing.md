@@ -25,6 +25,8 @@ Most tests by count are small unit tests, but every API route also gets a real i
 | Authorization model | Every OpenFGA relation, allowed and denied                                                           | Small  | fga model test | Every relation       |
 | End to end          | The few user journeys that define the product, in a browser                                          | Large  | Playwright     | About 5%, a handful  |
 
+SvelteKit apps (today `apps/web`) run their unit and component tests with Vitest on Node, the runner SvelteKit sets up. Server code and packages use bun test.
+
 The shares are a guide, not a quota. Google suggests 80/15/5 by count; Dodds puts the most weight on integration because it gives the most confidence per hour. These rules take both: cheap unit tests for logic, and at least one integration test for everything a user or another service can call.
 
 - **T1 Push tests down.** Prove each behavior at the lowest level that can prove it. When an end-to-end test finds a bug and no lower test fails, add the lower test ([Fowler / Vocke](https://martinfowler.com/articles/practical-test-pyramid.html)).
@@ -41,12 +43,12 @@ Tests live next to the code they test, and the file name says what kind of test 
 | Kind                      | Where                                                 | File name                    | Runner         |
 | ------------------------- | ----------------------------------------------------- | ---------------------------- | -------------- |
 | Unit                      | Beside the source file, in the same package           | `thing.test.ts`              | bun test       |
-| Integration               | Beside the route or service it covers                 | `thing.int.test.ts`          | bun test       |
+| Integration               | Beside the route or service it covers                 | `thing.integration.test.ts`  | bun test       |
 | Authorization model       | Beside the OpenFGA model                              | `model.fga` and `*.fga.yaml` | fga model test |
-| End to end                | `e2e/` at the repo root, one file per journey         | `journey-name.e2e.ts`        | Playwright     |
+| End to end                | `e2e/` inside each app, one file per journey          | `journey-name.e2e.ts`        | Playwright     |
 | Shared fixtures and fakes | One internal package, for example `packages/test-kit` | Named for what they build    | Imported       |
 
-- **T7 One suffix per kind.** Bun picks up `*.test.ts`, `*_test.ts`, `*.spec.ts` and `*_spec.ts` by default ([Bun docs](https://bun.com/docs/test/discovery)). Use only `.test.ts` for Bun. Playwright files use `.e2e.ts` with a matching `testMatch`, and `e2e/**` goes in Bun's `pathIgnorePatterns`, so neither runner picks up the other's files.
+- **T7 One suffix per kind.** Bun picks up `*.test.ts`, `*_test.ts`, `*.spec.ts` and `*_spec.ts` by default ([Bun docs](https://bun.com/docs/test/discovery)). Use only `.test.ts` for Bun. Playwright files use `.e2e.ts` with a matching `testMatch` and live in each app's `e2e/` folder; Bun's default patterns don't match `.e2e.ts`, so neither runner picks up the other's files.
 - **T8 Names describe behavior.** The `describe` names the unit or route; each test name is a sentence about the behavior, such as `returns 403 when the viewer is not a member`. "A test's name should summarize the behavior it is testing" ([SWE ch. 12](https://abseil.io/resources/swe-book/html/ch12.html)).
 - **T9 One home for test helpers.** Factories, the local PDS network, seed data and fakes live in the test-kit package, the way atproto keeps them in `dev-env` ([atproto](https://github.com/bluesky-social/atproto)). Packages don't copy each other's helpers.
 
