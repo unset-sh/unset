@@ -111,7 +111,7 @@ or event bus. Each follows the same rule, and a new queue follows it too:
 
 - Delivery is at least once. A consumer can see the same work twice, after a crash, a deploy or a slow run.
 - Each consumer is idempotent by its key: the DID for `page_change` and `graph_due`, the dedupe key for plugin events
-  (`plugin-event:<key>`, set by the publish script), and the record's `rev` for the indexer (`apps/indexer/src/store.ts`).
+  (`plugin-event:<key>`, set by the publish script), and the record's `rev` for the indexer (`src/libs/postgres/appview-ingest.ts`).
 - A consumer claims work with a lease and deletes it only once the work is done. `page_change` pushes `due_at` out by
   the lease and deletes only while that lease still holds, so a crash leaves the row to come back, and a change queued
   again during the run is not lost. The plugin stream's pending entries play the same part: an unfinished delivery is
