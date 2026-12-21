@@ -4,12 +4,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { filesIn, read } from "./repo.mjs";
 
-const ELEMENTS = new Set(["svg", "g", "path", "rect"]);
-const ATTRIBUTES = new Set(["xmlns", "viewBox", "fill", "fill-rule", "d", "transform", "width", "height"]);
-// Platinum and Onyx, and the pure white and black of the print-only files (guidelines/logo.md).
-// The one exception: the favicon's style picks Onyx or Platinum by the device's theme (decision 0005).
-const FAVICON_STYLE = "<style>path{fill:#0a090c}@media (prefers-color-scheme:dark){path{fill:#f0edee}}</style>";
-const FILLS = new Set(["#f0edee", "#0a090c", "#ffffff", "#000000"]);
+const ELEMENTS = new Set(["svg", "g", "path", "circle", "rect"]);
+const ATTRIBUTES = new Set([
+  "xmlns", "viewBox", "fill", "fill-rule", "d", "transform", "width", "height", "cx", "cy", "r",
+  "stroke", "stroke-width", "stroke-linejoin", "stroke-linecap",
+]);
+// The on-light and on-dark logo colours (guidelines/logo.md). The one exception: the favicon's style picks
+// one of them by the device's theme (decision 0005).
+const FAVICON_STYLE = "<style>path{fill:#202020}@media (prefers-color-scheme:dark){path{fill:#eeeeee}}</style>";
+const PAINTS = new Set(["#202020", "#eeeeee", "none"]);
 
 const svgs = [...filesIn("logo"), ...filesIn("icons")].filter((path) => path.endsWith(".svg"));
 const pngs = [...filesIn("logo"), ...filesIn("icons")].filter((path) => path.endsWith(".png"));
@@ -41,7 +44,7 @@ for (const path of svgs) {
       const leftover = rest.replaceAll(/\s+([\w:-]+)="([^"]*)"/g, (_, attribute, value) => {
         assert.ok(ATTRIBUTES.has(attribute), `attribute ${attribute} on <${name}>`);
         if (attribute === "xmlns") assert.equal(value, "http://www.w3.org/2000/svg");
-        if (attribute === "fill") assert.ok(FILLS.has(value), `fill ${value}`);
+        if (attribute === "fill" || attribute === "stroke") assert.ok(PAINTS.has(value), `${attribute} ${value}`);
         return "";
       });
       assert.equal(leftover, "", `<${name}> has only quoted attributes`);
@@ -53,7 +56,6 @@ for (const path of svgs) {
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const PNG_SIZES = {
   "icons/unset-apple-touch-icon.png": 180,
-  "logo/unset-mark-source.png": 1080,
   "logo/unset-link-card.png": [1200, 630],
 };
 

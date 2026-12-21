@@ -9,7 +9,7 @@ const change = fn => { const copy = structuredClone(contract); fn(copy); return 
 
 test('the schema validates the complete authored contract', () => {
   const resolve = createResolver(contract, schema);
-  assert.equal(resolve('component.button.primary.background', 'light'), '#555c5e');
+  assert.equal(resolve('component.button.primary.background', 'light'), '#202020');
   assert.equal(resolve('component.button.primary.background', 'dark', true), 'var(--primary)');
 });
 
@@ -47,12 +47,12 @@ test('a member page accent too dark to read fails the build', () => {
   assert.throws(() => checkContrast(dim, createResolver(dim)), /page-accent-blue on color.ground/);
 });
 
-test('links, actions and syntax have independent roles in both themes', () => {
+test('links take the text colour and syntax keeps its own hues in both themes', () => {
   const resolve = createResolver(contract);
   for (const theme of ['light', 'dark']) {
-    assert.notEqual(resolve('color.link', theme), resolve('component.button.primary.background', theme));
-    assert.notEqual(resolve('color.link', theme), resolve('color.link-visited', theme));
-    assert.notEqual(resolve('code.keyword', theme), resolve('color.link-visited', theme));
+    assert.equal(resolve('color.link', theme), resolve('color.ink', theme));
+    assert.equal(resolve('color.link-visited', theme), resolve('color.ink', theme));
+    assert.notEqual(resolve('code.keyword', theme), resolve('color.link', theme));
   }
 });
 
