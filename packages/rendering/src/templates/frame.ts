@@ -78,9 +78,9 @@ export function portrait(
   );
 }
 
-const MARK_HEIGHT = 24;
+const MARK_HEIGHT = 34;
 
-/** The line along the bottom: a note on the left, the mark and "unset.sh" on the right. */
+/** The line along the bottom: a note on the left, the unset.sh lockup on the right. */
 export function footer(look: Look, note: string): Node {
   return box(
     {
@@ -97,9 +97,8 @@ export function footer(look: Look, note: string): Node {
     },
     [
       text(note, mono(look, 22.2, { colour: look.palette.inkMuted })),
-      box({ flexDirection: "row", alignItems: "center", gap: 18, flexShrink: 0 }, [
+      box({ flexShrink: 0 }, [
         image(look.mark.svg, { width: MARK_HEIGHT * look.mark.widthPerHeight, height: MARK_HEIGHT }),
-        text("unset.sh", display(look, 34.8, 500, 1, { colour: look.palette.ink, tracking: -0.055 })),
       ]),
     ],
   );
