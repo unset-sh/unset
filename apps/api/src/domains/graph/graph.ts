@@ -16,7 +16,7 @@ import { createChosen } from "./chosen.ts";
 import { createContext } from "./context.ts";
 import { createFollows } from "./follows.ts";
 import { createFriendships } from "./friendships.ts";
-import { createInbox } from "./inbox.ts";
+import { createInbox, PAGE_PATIENCE_MS } from "./inbox.ts";
 import { createPublisher } from "./publish.ts";
 import { fail, type GraphPorts, type Kind, type Notice, type Outcome, type Request, type State } from "./types.ts";
 
@@ -32,6 +32,7 @@ export {
   MUTE,
   NOTICE,
   spaceOf,
+  UNREAD,
   type Failure,
   type GraphPorts,
 } from "./types.ts";
@@ -75,9 +76,8 @@ export function createGraph(ports: GraphPorts) {
 
     removeFollower: follows.removeFollower,
     ensureInbox: inbox.ensureInbox,
-    fetchInbox: inbox.fetchInbox,
     settleInbox: inbox.settleInbox,
-    reconcile: inbox.reconcile,
+    sendPending: inbox.sendPending,
     sync: inbox.sync,
     ...blocks,
     ...chosen,
@@ -99,17 +99,23 @@ export function createGraph(ports: GraphPorts) {
     end: locked(publishing(graph.end)),
     answer: locked(publishing(graph.answer)),
     removeFollower: locked(publishing(graph.removeFollower)),
-    /** The remote reads run outside the lock, so a slow host cannot hold up the member's block or answer. */
-    async inbox(me: Did): Promise<Outcome<{ requests: Request[]; notices: Notice[] }>> {
+    /**
+     * One part of the inbox, from the start or after `cursor`; the `cursor` it answers asks for the next part. The
+     * remote reads run outside the lock, so a slow host cannot hold up the member's block or answer.
+     */
+    async inbox(
+      me: Did,
+      cursor?: string,
+    ): Promise<Outcome<{ requests: Request[]; notices: Notice[]; cursor?: string }>> {
       try {
         const space = await locked(graph.ensureInbox)(me);
         if (!space.ok) return space;
-        const fetched = await graph.fetchInbox(me, space.value, true);
+        const fetched = await inbox.fetchInbox(me, space.value, cursor, PAGE_PATIENCE_MS);
         if (!fetched.ok) return fetched;
         const settled = await locked(publishing(graph.settleInbox))(me, fetched.value);
-        return settled.ok
-          ? { ok: true, value: { requests: settled.value.requests, notices: settled.value.notices } }
-          : settled;
+        if (!settled.ok) return settled;
+        const { requests, notices, cursor: next } = settled.value;
+        return { ok: true, value: { requests, notices, ...(next === undefined ? {} : { cursor: next }) } };
       } catch {
         return fail("failed");
       }
@@ -122,11 +128,20 @@ export function createGraph(ports: GraphPorts) {
     mute: locked(graph.mute),
     chosen: locked(graph.chosen),
     choose: locked(graph.choose),
-    reconcile: locked(async (me: Did) => {
-      const result = await graph.reconcile(me);
-      const published = await publish(me, true);
-      return result.ok && !published.ok ? published : result;
-    }),
+    /**
+     * Retries portable deliveries, consumes inbox updates and takes blocked accounts off the member's lists; used by
+     * the standalone worker too. One run takes the inbox writers it has time for and the next goes on after them. As in
+     * `inbox`, the lock is free while other people's hosts are read.
+     */
+    async reconcile(me: Did): Promise<Outcome<string | null>> {
+      const sent = await locked(graph.sendPending)(me);
+      const fetched = sent.ok ? await inbox.fetchNext(me, sent.value.space).catch(() => fail("failed")) : sent;
+      return locked(async (): Promise<Outcome<string | null>> => {
+        const result = !sent.ok ? sent : !fetched.ok ? fetched : await inbox.settleNext(me, sent.value, fetched.value);
+        const published = await publish(me, true);
+        return result.ok && !published.ok ? published : result;
+      })(me);
+    },
     /** After the member changes publicFollows or publicFriends: publishes, or clears, both lists. */
     publish: locked((me: Did) => publish(me, true)),
   };

@@ -1,3 +1,4 @@
+import { UNREAD } from "../../domains/graph/graph.ts";
 import type { Did } from "../../domains/identity/index.ts";
 
 type Due = { readonly did: Did; readonly attempts: number };
@@ -36,7 +37,10 @@ export function createGraphWorker(
     if (result.ok) {
       // `later` logs its own failure; the daily sweep finds the member again.
       // ast-grep-ignore: no-silent-catch
-      if (result.value === null) await ports.later(did, 0, DELIVERED_MS).catch(() => undefined);
+      if (result.value === null) await ports.later(did, attempts, DELIVERED_MS).catch(() => undefined);
+      // Not a failure: anyone can leave something unreadable in an inbox, and backing off would delay everyone else's.
+      // ast-grep-ignore: no-silent-catch
+      if (result.value === UNREAD) await ports.later(did, 0, Math.min(sweepMs, RETRY_MAX_MS)).catch(() => undefined);
       return true;
     }
     const wait = Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** Math.min(attempts, 20));

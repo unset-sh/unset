@@ -59,7 +59,11 @@ function memberPds(pages: Pages, { callTimeoutMs, most = 300 }: { callTimeoutMs?
 }
 
 /** A reader whose network holds `writers` in the member's inbox and answers their listings with `pages`. */
-async function network(pdsCall: ReturnType<typeof memberPds>["pdsCall"], pages: (repo: Did) => Pages) {
+async function network(
+  pdsCall: ReturnType<typeof memberPds>["pdsCall"],
+  pages: (repo: Did) => Pages,
+  writers: Pages = () => Response.json({ repos: [{ repo: STRANGER }, { repo: FRIEND }] }),
+) {
   const key = (await P256Keypair.create()).did().slice("did:key:".length);
   const asked: string[] = [];
   const reader = createSpaceReader({
@@ -80,7 +84,7 @@ async function network(pdsCall: ReturnType<typeof memberPds>["pdsCall"], pages: 
       const method = url.pathname.slice("/xrpc/com.atproto.space.".length);
       const repo = url.searchParams.get("repo") as Did;
       if (method === "authorizeSpaceSync") return Response.json({ credential: "credential" });
-      if (method === "listWriters") return Response.json({ repos: [{ repo: STRANGER }, { repo: FRIEND }] });
+      if (method === "listWriters") return writers(url.searchParams);
       if (method === "getRecord") {
         return repo === FRIEND && url.searchParams.get("collection") === "sh.unset.graph.friendRequest"
           ? Response.json({ cid: CID, value: { subject: ME, createdAt: "2026-12-05T12:00:00.000Z", requestId: "r1" } })
@@ -221,6 +225,29 @@ describe("records others wrote in a space", () => {
       value: { requests: [{ did: FRIEND, kind: "friend", createdAt: "2026-12-05T12:00:00.000Z" }], notices: [] },
     });
     expect(asked.filter((repo) => repo === STRANGER)).toHaveLength(1);
+  });
+
+  test("have writers named a page at a time, without those removed, and never a page longer than asked", async () => {
+    const removed = { $type: "com.atproto.space.defs#repoRemoved", repo: STRANGER };
+    const { pdsCall } = memberPds(full(0));
+    const { reader } = await network(
+      pdsCall,
+      () => full(0),
+      (query) => {
+        if (query.get("cursor") === "long") return Response.json({ repos: [], cursor: "x".repeat(513) });
+        if (query.get("cursor") === "same") return Response.json({ repos: [], cursor: "same" });
+        const page = [removed, { repo: FRIEND }].slice(
+          0,
+          query.get("cursor") === "full" ? 2 : Number(query.get("limit")),
+        );
+        return Response.json({ repos: page, cursor: "next" });
+      },
+    );
+    expect(await reader.writers(ME, space, 2)).toEqual({ ok: true, repos: [FRIEND], cursor: "next" });
+    expect(await reader.writers(ME, space, 1)).toEqual({ ok: true, repos: [], cursor: "next" });
+    expect(await reader.writers(ME, space, 1, "same")).toEqual({ ok: true, repos: [] });
+    expect(await reader.writers(ME, space, 1, "full")).toEqual({ ok: false, reason: "unavailable" });
+    expect(await reader.writers(ME, space, 1, "long")).toEqual({ ok: false, reason: "unavailable" });
   });
 
   test("take from one bound for a whole export", async () => {

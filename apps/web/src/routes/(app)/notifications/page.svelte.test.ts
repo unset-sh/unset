@@ -108,6 +108,20 @@ test("a failed load says so with a way to try again, never 'No notifications yet
   expect(screen.queryByText(/No notifications yet/)).not.toBeInTheDocument();
 });
 
+test("a long inbox says more requests are left and leads to them, and an empty part never says there are none", () => {
+  render(Page, {
+    props: {
+      data: { ...listed, filter: "requests", part: "3kaaa", nextPart: "3kbbb" },
+      form: null,
+    } as unknown as Props,
+  });
+  expect(screen.getByRole("heading", { name: "No requests found so far" })).toBeInTheDocument();
+  expect(screen.queryByText(/No pending requests/)).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Show more requests" }).getAttribute("href")).toMatch(
+    /f=requests&more=3kbbb$/,
+  );
+});
+
 test("failed requests get the same problem with a Try again link, never 'No pending requests'", () => {
   at.url = new URL("https://unset.test/notifications?f=requests");
   render(Page, {

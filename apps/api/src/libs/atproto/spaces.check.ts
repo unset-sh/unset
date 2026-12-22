@@ -63,12 +63,12 @@ test("the inbox takes a record from anyone, lists its writers to the owner only,
   expect(await reader().discoverInbox(owner)).toEqual({ ok: true, space });
 
   expect((await foreign.put(writer, space, NOTE, "hello", note("a request"))).ok).toBe(true);
-  expect(await reader().writers(owner, space)).toEqual({ ok: true, repos: [writer] });
+  expect(await reader().writers(owner, space, 100)).toMatchObject({ ok: true, repos: [writer] });
   expect(await reader().read(owner, space, writer, NOTE, "hello")).toMatchObject({
     ok: true,
     value: { text: "a request" },
   });
-  expect((await reader().writers(stranger, space)).ok).toBe(false);
+  expect((await reader().writers(stranger, space, 100)).ok).toBe(false);
   expect((await reader().read(stranger, space, writer, NOTE, "hello")).ok).toBe(false);
 
   expect((await foreign.remove(writer, space, NOTE, "hello")).ok).toBe(true);

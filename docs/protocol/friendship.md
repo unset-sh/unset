@@ -80,7 +80,13 @@ bun run --cwd apps/api graph:worker
 
 Run it with the same backend configuration, OAuth keys and database access as the API. It does not start an HTTP listener. It enumerates saved grants in pages of 100, processes two accounts concurrently, and checks authorization before reconciliation. Successful complete passes wait 30 seconds; failures back off from 20 seconds to five minutes. Revoked grants cannot be used to keep synchronizing.
 
-Anyone can write to an inbox, so one read takes at most 200 notices and 256 KiB from each writer and follows at most 1,000 writers. A writer past that is skipped, as one whose host does not answer; an inbox past it is unavailable. No list is ever cut short and used as if it were whole.
+Anyone can write to an inbox, from as many accounts as they like, so no number of writers may shut it. Each writer has their own share of a read: 200 notices and 256 KiB. A read names writers eight at a time, in the order of their last write, and stops after 8 seconds or 1,000 writers. A blocked or removed writer costs only their name.
+
+- **Opening Notifications** shows what one read found. When writers are left, `GET /me/inbox` answers a `cursor` and the page links to the next part. A host that takes over 5 seconds is passed over.
+- **The worker** goes on where its last run stopped, 30 seconds later, until every writer is read. It keeps the place in memory, so a restart begins that inbox again.
+- **A writer who cannot be read**, or who left more than their share, is never taken for one who left nothing. The worker reads the inbox again within the hour, and nobody else's requests wait for it.
+
+The member's lock is free while other people's hosts are read.
 
 API and worker operations share a per-account PostgreSQL advisory lock, with a separate pool to avoid starving OAuth refresh locks. This serializes Unset replicas; it is not a transaction across PDS hosts, does not fence external applications, and does not guarantee exclusivity after a database lock connection is lost. Compatible apps must preserve idempotency and identity checks. Shutdown stops scheduling accounts and waits for active reconciliation to settle.
 

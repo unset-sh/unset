@@ -47,8 +47,8 @@ function context(): PdsContext {
   return { memo: new Map(), deadline: AbortSignal.timeout(15_000), deadlineAt: performance.now() + 15_000 };
 }
 
-/** How many writers one inbox read follows; an inbox with more is unavailable. */
-const MAX_WRITERS = 1_000;
+/** The longest cursor taken from a space host; a caller hands it back in an address. */
+const MAX_CURSOR = 512;
 
 /** One call's pages all end by this time, so a host that answers a page at a time cannot hold a read for minutes. */
 const SCAN_DEADLINE_MS = 15_000;
@@ -267,32 +267,41 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       }
     },
 
-    /** The repos that have written to `space` and still count there (not removed), read as `viewer`. */
+    /**
+     * One page of the repos that have written to `space`, at most `limit`, read as `viewer`; those removed are left
+     * out. The PDS lists them by their last write, oldest first, so `cursor` also leads to whoever wrote since.
+     */
     async writers(
       viewer: Did,
       space: string,
+      limit: number,
+      cursor?: string,
     ): Promise<
-      | { readonly ok: true; readonly repos: readonly Did[] }
+      | { readonly ok: true; readonly repos: readonly Did[]; readonly cursor?: string }
       | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
     > {
       const authority = spaceAuthority(space);
       if (authority === undefined) return { ok: false, reason: "not_found" };
       const auth = await signed(viewer, space, authority, undefined);
       if (!auth.ok) return auth;
-      const found: Did[] = [];
-      const signal = AbortSignal.timeout(SCAN_DEADLINE_MS);
       try {
-        const pages = pagesOf(
-          "repos",
-          (cursor) => ask(auth, auth.host, "com.atproto.space.listWriters", { space, limit: 100, ...cursor }, signal),
-          { ...listingAllowance(), records: MAX_WRITERS },
+        const query = { space, limit, ...(cursor === undefined ? {} : { cursor }) };
+        const page = parseWithin(
+          await ask(auth, auth.host, "com.atproto.space.listWriters", query),
+          listingAllowance(),
         );
-        for await (const page of pages) {
-          for (const { $type, repo } of page) {
-            if (typeof repo === "string" && $type !== "com.atproto.space.defs#repoRemoved") found.push(repo as Did);
-          }
-        }
-        return { ok: true, repos: found };
+        const entries: unknown = page.repos;
+        const next = page.cursor;
+        if (!Array.isArray(entries) || entries.length > limit) return { ok: false, reason: "unavailable" };
+        if (typeof next === "string" && next.length > MAX_CURSOR) return { ok: false, reason: "unavailable" };
+        const repos = (entries as readonly (Json | null)[]).flatMap((entry) =>
+          typeof entry?.repo === "string" && entry.$type !== "com.atproto.space.defs#repoRemoved"
+            ? [entry.repo as Did]
+            : [],
+        );
+        return typeof next !== "string" || next === "" || next === cursor
+          ? { ok: true, repos }
+          : { ok: true, repos, cursor: next };
       } catch (error) {
         return failed(error);
       }

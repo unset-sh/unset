@@ -96,11 +96,14 @@ export type GraphPorts = {
       | { readonly ok: true; readonly records: readonly { rkey: string; value: unknown }[] }
       | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
     >;
+    /** One page of the accounts that wrote in `space`, at most `limit` names; `cursor` asks for the ones after it. */
     writers(
       viewer: Did,
       space: string,
+      limit: number,
+      cursor?: string,
     ): Promise<
-      | { readonly ok: true; readonly repos: readonly Did[] }
+      | { readonly ok: true; readonly repos: readonly Did[]; readonly cursor?: string }
       | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
     >;
   };
@@ -144,6 +147,9 @@ export const grantGone = (failure: Failure) => failure === "session_ended" || fa
 /** The caller's answer for a step taken with the other account's grant. */
 export const theirs = (failure: Failure): Failure => (grantGone(failure) ? "inbox_missing" : failure);
 export const OK = { ok: true as const, value: undefined };
+
+/** `reconcile`'s answer when every writer was tried and some could not be read, so they are tried again later. */
+export const UNREAD = "unread";
 
 export type Request = { readonly did: Did; readonly kind: Kind; readonly createdAt: string };
 export type Notice = { readonly did: Did; readonly kind: NoticeKind; readonly createdAt: string };

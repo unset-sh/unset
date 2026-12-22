@@ -1,4 +1,5 @@
 // The member's inbox space: reading what others left there, and bringing the member's own records up to date from it.
+import { within } from "../../shared/within.ts";
 import type { Did } from "../identity/index.ts";
 import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../profile/preferences.ts";
 import type { Blocks } from "./blocks.ts";
@@ -16,6 +17,7 @@ import {
   NOTICE,
   OK,
   REQUEST,
+  UNREAD,
   endingsFirst,
   fail,
   field,
@@ -31,25 +33,40 @@ import {
   type Request,
 } from "./types.ts";
 
-/** How many inbox writers are read at once. */
+/** How many inbox writers are named, and read, at once. */
 const READ_BATCH = 8;
 
-/** How long one inbox read starts new batches of writers; the rest wait for the next load. */
-const READ_BUDGET_MS = 15_000;
+/**
+ * How long one inbox read starts new batches of writers, and how long it then applies what they left. With
+ * PAGE_PATIENCE_MS and the askers' names (modules/graph), a page load stays below the web's 30 s for a request.
+ */
+const READ_BUDGET_MS = 8_000;
+
+/** How long a page load waits for one batch of writers; a host slower than that is left to `reconcile`. */
+export const PAGE_PATIENCE_MS = 5_000;
+
+/** The most writers one read takes, so what they left fits in memory (150 MB at `writerShare` each). */
+const MOST_WRITERS = 1_000;
 
 /**
  * What one writer may leave in one inbox read: far more than two people's requests and notices to each other come to
  * (a notice is about 300 bytes). Anyone may write there, so each has their own share and none can use up another's; a
- * writer past it is one whose host does not answer. All 1,000 writers the reader follows fit in memory at that.
+ * writer past it is one whose host does not answer.
  */
 const writerShare = (): Allowance => ({ memory: 256 * 1024, records: 200 });
 
-/** What `fetchInbox` read for each writer: their requests and notices. */
-type Fetched = readonly {
+/** What one writer left: their requests and notices. `unread` when some of it could not be read. */
+type Left = {
   readonly writer: Did;
   readonly requests: Readonly<Record<"follow" | "friend", Read>>;
-  readonly left: readonly { readonly value: unknown }[];
-}[];
+  readonly notices: readonly { readonly value: unknown }[];
+  readonly unread: boolean;
+};
+/** What one read of the inbox took, batch by batch, each with the cursor that asks for it; `cursor` asks for the rest. */
+type Fetched = {
+  readonly batches: readonly { readonly from: string | undefined; readonly writers: readonly Left[] }[];
+  readonly cursor: string | undefined;
+};
 
 /** The fields the inbox uses, so a record's other content is not held while the rest is read. */
 function used(value: unknown): Readonly<Record<string, unknown>> {
@@ -59,20 +76,24 @@ function used(value: unknown): Readonly<Record<string, unknown>> {
 const usedOf = (read: Read): Read => (read.ok ? { ok: true, value: used(read.value) } : read);
 
 /**
- * `read` for each item, READ_BATCH at a time, in the items' order, until `until` (a time in ms).
- * shortcut: items past the budget are skipped for this load; callers shuffle, so each load reaches a fresh few, but
- * an inbox with many slow writers needs several loads to be read whole. Keep a per-member cursor if that shows up.
+ * What a visit to the inbox found. `later`: a notice waits on a host that could not be reached. `unread`: a writer
+ * could not be read. `cursor`: where to go on, when writers are left.
  */
-async function inBatches<T, R>(items: readonly T[], until: number, read: (item: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = [];
-  for (let at = 0; at < items.length && Date.now() < until; at += READ_BATCH) {
-    out.push(...(await Promise.all(items.slice(at, at + READ_BATCH).map(read))));
-  }
-  return out;
-}
+type Settled = {
+  readonly requests: Request[];
+  readonly notices: Notice[];
+  readonly later: boolean;
+  readonly unread: boolean;
+  readonly cursor?: string;
+};
 
-/** What a visit to the inbox found; `later` when a notice waits on a host that could not be reached. */
-type Settled = { requests: Request[]; notices: Notice[]; later: boolean };
+/** What `reconcile` sent before it reads the inbox. */
+type Sent = {
+  readonly space: string;
+  readonly waiting: readonly string[];
+  readonly delivered: boolean;
+  readonly pending: boolean;
+};
 
 export function createInbox(
   { own, members, now, reader }: Context,
@@ -82,6 +103,11 @@ export function createInbox(
 ) {
   const { hidden } = blocks;
   const { applyFriend, deliver, sendRequest } = friendships;
+  /**
+   * Where each member's `reconcile` goes on, and what its runs so far could not finish. Kept in memory only: a restart
+   * starts that member's inbox over.
+   */
+  const places = new Map<Did, { readonly cursor: string; readonly later: boolean; readonly unread: boolean }>();
 
   /**
    * Brings the member's records in line with one notice from `from`, sent at `at`. Answers whether the notice is one
@@ -161,49 +187,58 @@ export function createInbox(
     return made.ok ? { ok: true, value: spaceOf(me, INBOX) } : fail(made.failure);
   }
 
-  /**
-   * What each writer left in the member's inbox space: the remote half of `inbox`. It writes nothing, so a caller
-   * need not hold the member's lock while it waits on other people's hosts. `lenient` (a page load) gives up on a
-   * slow or failing host and starts writers in random order, so slow ones cannot keep the rest unread; without it
-   * (reconcile) every writer is read and a read error fails the call.
-   */
-  async function fetchInbox(me: Did, space: string, lenient = false): Promise<Outcome<Fetched>> {
-    const writers = await reader.writers(me, space);
-    if (!writers.ok) return fail(writers.reason === "unavailable" ? "pds_unreachable" : "failed");
-    const shut = await hidden(me);
-    if (!shut.ok) return shut;
-    // A blocked account's records stay unread, written before the block or past a host that does not bar them.
-    const open = writers.repos.filter((writer) => writer !== me && !shut.value.blocked.has(writer));
-    if (lenient) {
-      for (let i = open.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [open[i], open[j]] = [open[j] as Did, open[i] as Did];
-      }
-    }
-    // A host that answers nothing costs that writer's notices and requests this load, not the whole inbox.
+  /** What `writer` left in `space`. A host that fails, or takes longer than `patience`, costs only its own writer. */
+  async function readWriter(me: Did, space: string, writer: Did, patience: number | undefined): Promise<Left> {
+    const share = writerShare();
     const unreadable = { ok: false as const, reason: "unavailable" as const };
-    const soft = <T>(work: Promise<T>) => (lenient ? work.catch(() => unreadable) : work);
-    const until = lenient ? Date.now() + READ_BUDGET_MS : Infinity;
-    const read = await inBatches(open, until, async (writer) => {
-      const share = writerShare();
+    const ask = async () => {
       const [follow, friend] = await Promise.all([
-        soft(reader.read(me, space, writer, REQUEST.follow, "self", share)),
-        soft(reader.read(me, space, writer, REQUEST.friend, "self", share)),
+        reader.read(me, space, writer, REQUEST.follow, "self", share).catch(() => unreadable),
+        reader.read(me, space, writer, REQUEST.friend, "self", share).catch(() => unreadable),
       ]);
-      const left = await soft(reader.list(me, space, writer, NOTICE, share));
+      const left = await reader.list(me, space, writer, NOTICE, share).catch(() => unreadable);
       return {
         writer,
         requests: { follow: usedOf(follow), friend: usedOf(friend) },
-        left: left.ok ? left.records.map(({ value }) => ({ value: used(value) })) : [],
+        notices: left.ok ? left.records.map(({ value }) => ({ value: used(value) })) : [],
+        unread: [follow, friend, left].some((read) => !read.ok && read.reason !== "not_found"),
       };
-    });
-    return { ok: true, value: read };
+    };
+    const requests = { follow: unreadable, friend: unreadable };
+    return within(ask(), patience, { writer, requests, notices: [], unread: true });
+  }
+
+  /**
+   * What the writers after `from` left in the member's inbox space: the remote half of `inbox`. It writes nothing, so
+   * a caller need not hold the member's lock while it waits on other people's hosts. Anyone writes an inbox, from as
+   * many accounts as they like, so it takes the writers it has time and room for and says where to go on.
+   */
+  async function fetchInbox(me: Did, space: string, from?: string, patience?: number): Promise<Outcome<Fetched>> {
+    const shut = await hidden(me);
+    if (!shut.ok) return shut;
+    const until = Date.now() + READ_BUDGET_MS;
+    const batches: { from: string | undefined; writers: readonly Left[] }[] = [];
+    let cursor = from;
+    let read = 0;
+    do {
+      const page = await reader.writers(me, space, READ_BATCH, cursor);
+      if (!page.ok && batches.length > 0) break;
+      if (!page.ok) return fail(page.reason === "unavailable" ? "pds_unreachable" : "failed");
+      // A blocked account's records stay unread, written before the block or past a host that does not bar them.
+      const open = page.repos.filter((writer) => writer !== me && !shut.value.blocked.has(writer));
+      const writers = await Promise.all(open.map((writer) => readWriter(me, space, writer, patience)));
+      batches.push({ from: cursor, writers });
+      cursor = page.cursor;
+      read += open.length;
+    } while (cursor !== undefined && read < MOST_WRITERS && Date.now() < until);
+    return { ok: true, value: { batches, cursor } };
   }
 
   /**
    * The member's inbox, from what `fetchInbox` read: friend requests not yet answered (follow requests left by an
    * older version are approved on the way), and the notices others left, which bring the member's own records up to
-   * date. Everything here is the member's own records, so it runs under their lock.
+   * date. Everything here is the member's own records, so it runs under their lock; past its time it leaves the
+   * batches it has not begun for the next visit.
    */
   async function settleInbox(me: Did, fetched: Fetched): Promise<Outcome<Settled>> {
     const shut = await hidden(me);
@@ -217,13 +252,17 @@ export function createInbox(
     // Requests the member's friendRequests preference shuts out stay unread, wherever they were written from.
     const admitted = (writer: Did) =>
       friendRequests === "anyone" || (followers?.ok === true && followers.value.includes(writer));
-    const requests: Request[] = [];
+    // By writer and kind: a writer who wrote again during the read is listed twice.
+    const requests = new Map<string, Request>();
     const notices: Notice[] = [];
     let later = false;
+    let unread = false;
+    let cursor = fetched.cursor;
+    const until = Date.now() + READ_BUDGET_MS;
     // What they lead to (an approval, a notice applied) is written one after another, since each write is a commit
     // to the member's own repo.
-    for (const { writer, requests: sent, left } of fetched) {
-      if (blocked.has(writer)) continue;
+    const settle = async ({ writer, requests: sent, notices: left }: Left): Promise<Outcome> => {
+      if (blocked.has(writer)) return OK;
       const asked = await Promise.all(
         (["follow", "friend"] as const).map(async (kind) => {
           const request = sent[kind];
@@ -274,12 +313,25 @@ export function createInbox(
         )
           continue;
         if (!muted.has(writer) && admitted(writer))
-          requests.push({ did: writer, kind: request.kind, createdAt: request.createdAt });
+          requests.set(`${request.kind}:${writer}`, { did: writer, kind: request.kind, createdAt: request.createdAt });
+      }
+      return OK;
+    };
+    for (const [at, batch] of fetched.batches.entries()) {
+      if (at > 0 && Date.now() >= until) {
+        cursor = batch.from;
+        break;
+      }
+      for (const left of batch.writers) {
+        if (left.unread) unread = true;
+        const settled = await settle(left);
+        if (!settled.ok) return settled;
       }
     }
-    requests.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+    const asked = [...requests.values()].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
     notices.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
-    return { ok: true, value: { requests, notices, later } };
+    const rest = cursor === undefined ? {} : { cursor };
+    return { ok: true, value: { requests: asked, notices, later, unread, ...rest } };
   }
 
   /**
@@ -308,21 +360,8 @@ export function createInbox(
     return bar.ok ? { ok: true, value: true } : fail(bar.failure);
   }
 
-  /** The member's inbox, read now (a caller that already holds the lock). */
-  async function inbox(me: Did): Promise<Outcome<Settled>> {
-    const space = await ensureInbox(me);
-    if (!space.ok) return space;
-    const fetched = await fetchInbox(me, space.value);
-    return fetched.ok ? settleInbox(me, fetched.value) : fetched;
-  }
-
-  /**
-   * Retry portable deliveries, consume inbox updates and take blocked accounts off the member's lists; used by the
-   * standalone worker too. Its value says what the visit saw when nothing moved: unanswered requests, notices and
-   * requests still waiting on the other side. Null when a delivery went out or a list was repaired, so the next visit
-   * should come soon.
-   */
-  async function reconcile(me: Did): Promise<Outcome<string | null>> {
+  /** The first part of `reconcile`, under the member's lock: retries what the member's side still has to send. */
+  async function sendPending(me: Did): Promise<Outcome<Sent>> {
     const deliveries = await own.list(me, DELIVERY);
     if (!deliveries.ok) return fail(deliveries.failure);
     let pending = false;
@@ -348,16 +387,46 @@ export function createInbox(
         if (!sent.ok) pending = true;
       }
     }
-    const settled = await inbox(me);
+    const space = await ensureInbox(me);
+    if (!space.ok) return space;
+    return { ok: true, value: { space: space.value, waiting, delivered: deliveries.value.length > 0, pending } };
+  }
+
+  /** What the next writers left for `reconcile`, from where its last run stopped. */
+  async function fetchNext(me: Did, space: string): Promise<Outcome<Fetched>> {
+    const place = places.get(me);
+    const fetched = await fetchInbox(me, space, place?.cursor);
+    // The host may no longer know the cursor, so a failed run starts over.
+    if (!fetched.ok) places.delete(me);
+    return fetched;
+  }
+
+  /**
+   * The last part of `reconcile`, under the member's lock: applies what `fetchNext` read and takes blocked accounts off
+   * the member's lists. Its value says what the visit saw when nothing moved: unanswered requests, notices and requests
+   * still waiting on the other side. Null when a delivery went out, a list was repaired or writers are left, so the
+   * next visit should come soon; UNREAD when a writer could not be read.
+   */
+  async function settleNext(me: Did, sent: Sent, fetched: Fetched): Promise<Outcome<string | null>> {
+    const place = places.get(me);
+    places.delete(me);
+    const settled = await settleInbox(me, fetched);
     if (!settled.ok) return settled;
     const repaired = await repairLists(me);
     if (!repaired.ok) return repaired;
-    if (pending || settled.value.later) return fail("pds_unreachable");
-    if (deliveries.value.length > 0 || repaired.value) return { ok: true, value: null };
+    const later = settled.value.later || place?.later === true;
+    const unread = settled.value.unread || place?.unread === true;
+    if (settled.value.cursor !== undefined) {
+      places.set(me, { cursor: settled.value.cursor, later, unread });
+      return { ok: true, value: null };
+    }
+    if (sent.pending || later) return fail("pds_unreachable");
+    if (sent.delivered || repaired.value) return { ok: true, value: null };
+    if (unread) return { ok: true, value: UNREAD };
     const seen = [...settled.value.requests, ...settled.value.notices].map(
       (item) => `${item.did}:${item.kind}:${item.createdAt}`,
     );
-    return { ok: true, value: JSON.stringify([waiting, seen]) };
+    return { ok: true, value: JSON.stringify([sent.waiting, seen]) };
   }
 
   /**
@@ -389,5 +458,5 @@ export function createInbox(
     return OK;
   }
 
-  return { ensureInbox, fetchInbox, settleInbox, inbox, reconcile, sync };
+  return { ensureInbox, fetchInbox, settleInbox, sendPending, fetchNext, settleNext, sync };
 }
