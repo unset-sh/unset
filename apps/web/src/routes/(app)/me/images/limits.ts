@@ -9,6 +9,9 @@ export const MAX_UPLOAD_BODY = MAX_PICTURE_BYTES + ENVELOPE_BYTES;
 /** How long receiving may take: the largest body at 4 Mbit/s (60 s) plus 5 s. A slower link gets `http.deadline`. */
 export const BODY_READ_MS = Math.ceil((MAX_UPLOAD_BODY * 8) / 4_000_000) * 1000 + 5_000;
 
+/** How long after `http.deadline` a body still arriving is cut off, and its upload's place given back. */
+export const CUT_AFTER_MS = 1_000;
+
 /** How long backend may take once the body is read: conversion (apps/api IMAGE_WORKER_TIMEOUT_MS, 30 s) plus 10 s. */
 export const BACKEND_MS = 40_000;
 
