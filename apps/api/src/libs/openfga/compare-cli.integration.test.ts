@@ -77,11 +77,8 @@ async function compared(over: Record<string, string> = {}) {
   return { code, counts: out === "" ? null : (JSON.parse(out) as unknown) };
 }
 
-test("two stores that were told the same are the same", async () => {
+test("two stores that were told the same agree, until only one holds a level, an owner or a plugin's grant", async () => {
   expect(await compared()).toEqual({ code: 0, counts: { missing: {}, extra: {} } });
-});
-
-test("a level, an owner or a plugin's grant that only one of them holds fails it", async () => {
   // More than one page of the store's own list, so the last of it is read too.
   const others = Array.from({ length: 60 }, (_, n) => `did:plc:${String(n).padStart(24, "a")}` as Did);
   for (const did of others) await access.facts.recordProfileOwner(did);
