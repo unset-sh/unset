@@ -229,13 +229,15 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
         response: { 200: StateBody, ...refusals },
         detail: {
           summary: "Withdraw a request, unfollow, or end a friendship",
-          description: "An accepted follow or friendship ends with a notice in the other account's inbox.",
+          description:
+            "An accepted follow or friendship ends with a notice in the other account's inbox. Unfollowing holds from " +
+            'now on, as taking someone off "People I choose" does.',
           tags: ["graph"],
         },
       },
       async ({ session, params, status }) => {
         const ended = await graph.end(session.did, params.actor as Did, params.kind);
-        return ended.ok ? { state: "none" as const } : refusal(status, ended.failure);
+        return ended.ok ? { state: "none" as const, ...waitingOf(ended.value) } : refusal(status, ended.failure);
       },
     )
     .get(
@@ -295,12 +297,13 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
         response: { 200: StateBody, ...refusals },
         detail: {
           summary: "Stop an account following the caller",
+          description: 'Holds from now on, as taking someone off "People I choose" does. They can follow again.',
           tags: ["graph"],
         },
       },
       async ({ session, params, status }) => {
         const removed = await graph.removeFollower(session.did, params.did as Did);
-        return removed.ok ? { state: "none" as const } : refusal(status, removed.failure);
+        return removed.ok ? { state: "none" as const, ...waitingOf(removed.value) } : refusal(status, removed.failure);
       },
     )
     .get(

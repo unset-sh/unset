@@ -538,12 +538,18 @@ flowchart TD
 
 ### What a member ended
 
-Taking someone off the people chosen is recorded in `app.access_ended` before anything else
+Taking someone off the people chosen or the followers, and unfollowing, is recorded in `app.access_ended` before anything else
 ([0025](../../../docs/decisions/0025-ended-access-holds-before-the-records-say-so.md)). `domains/graph/ended.ts` says who
 is kept out by a row, `domains/graph/removals.ts` finishes it, and `libs/postgres/access-ended.ts` stores it.
 
 - The row, a visit in a minute and a new version of the page are one transaction, made before the lock is asked for.
 - The request then changes the records under the member's lock. When that fails it answers `waiting`, and the visit goes on.
+- Until then every read of a relationship holds to the row: whose page someone may read, both sides of a follow, who
+  counts as a follower and the public copies.
+- An unfollow is finished once the other member's list is right or they are told; their own visit then does it.
+- Whoever was taken off the followers may follow again at once, which ends the removal.
+- A follow made in another app after an unfollow, before that is finished, is a `conflict`: the record stays, and through
+  unset it counts for nothing until the member follows, or unfollows, again.
 - A visit finishes what its member ended before it does anything else.
 - Each look at who is due adds members with something unfinished and a grant but no visit, which is how one who signs in
   again after losing the grant is found.

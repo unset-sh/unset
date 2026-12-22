@@ -1,6 +1,7 @@
 // The people a member chooses for their "People I choose" pages.
 import type { Did } from "../identity/index.ts";
 import type { Context } from "./context.ts";
+import { DONE, type Finished } from "./ended.ts";
 import { BLOCK, CHOSEN_LIMIT, OK, fail, type Outcome } from "./types.ts";
 
 const CHOSEN = "sh.unset.space.chosen";
@@ -34,12 +35,12 @@ export function createChosen({ own, members, ended }: Context) {
   }
 
   /** Takes `other` off the list, and is done once the member's server lists them no more. */
-  async function takeOff(me: Did, other: Did): Promise<Outcome> {
+  async function takeOff(me: Did, other: Did): Promise<Outcome<Finished>> {
     const removed = await members.remove(me, CHOSEN, [other]);
     if (!removed.ok) return fail(removed.failure);
     const listed = await members.list(me, CHOSEN);
     if (!listed.ok) return fail(listed.failure);
-    return listed.value.includes(other) ? fail("failed") : OK;
+    return listed.value.includes(other) ? fail("failed") : DONE;
   }
 
   return { chosen, choose, takeOff };

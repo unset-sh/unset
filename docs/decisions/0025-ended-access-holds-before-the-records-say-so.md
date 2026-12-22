@@ -26,6 +26,8 @@ state. The records stay the only place that says who is connected.
 - **A row ends on evidence, never on age.** It goes once the records are seen to say the same.
 - **The newest ask wins.** Letting someone in again first finishes what was ended before. When it was ended after that
   was asked, nobody is let in.
+- **Another app may have changed it.** When a retry finds that a record was made anew since, the record stays, the row
+  is marked as a conflict and keeps the person out, and only the member's next choice ends it.
 - **Losing the grant keeps it.** The member is asked to sign in again as for any other write, and the row is finished once they have.
 - **The member is told what is true.** When their data server does not answer, unset says that it holds and that the
   server is still to be told, not that it failed.

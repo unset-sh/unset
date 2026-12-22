@@ -1,6 +1,7 @@
 // A member's follows: the follow itself, their side of it, ending it and the notices to the other account.
 import type { Did } from "../identity/index.ts";
 import type { Context } from "./context.ts";
+import { DONE, type Ended, type Finished, followEndedBy, madeSince, STANDS } from "./ended.ts";
 import {
   BLOCK,
   FOLLOW,
@@ -21,7 +22,7 @@ import {
   type Failure,
 } from "./types.ts";
 
-export function createFollows({ ports, own, foreign, members, now, tell }: Context) {
+export function createFollows({ ports, own, foreign, members, ended: endings, now, tell }: Context) {
   /** Takes back a follow whose listing failed; a failure to take it back is the one answered. */
   async function undo(me: Did, other: Did, failure: Failure): Promise<Outcome<State>> {
     const undone = await own.remove(me, FOLLOW, other);
@@ -30,20 +31,30 @@ export function createFollows({ ports, own, foreign, members, now, tell }: Conte
 
   /**
    * A follow, made at once on both sides. When `other` blocked the member only the member's side is made, so the
-   * block is never revealed; `unblock` adds them to the followers then.
+   * block is never revealed; `unblock` adds them to the followers then. An earlier removal by `other` that is not
+   * finished is over with it: anyone may follow again.
    */
   async function follow(me: Did, other: Did): Promise<Outcome<State>> {
     if (!(await ports.isMember(other))) return fail("inbox_missing");
+    const removal = async () =>
+      (await endings.between(me, other)).find((each) => each.actor === other && each.action === "remove_follower");
+    const removed = await removal();
     const [blocked, current] = await Promise.all([own.get(other, BLOCK, me), side(me, other, "follow")]);
     if (!blocked.ok) return fail(theirs(blocked.failure));
     if (!current.ok) return current;
     const made = current.value !== "accepted";
     if (made) {
+      const at = now();
+      // Later than the removal, whichever clock is behind, or it would count as the follow that was removed.
+      const createdAt =
+        removed === undefined || madeSince(at, removed.askedAt)
+          ? at
+          : new Date(Date.parse(removed.askedAt) + 1).toISOString();
       const kept = await own.put(me, FOLLOW, other, {
         $type: FOLLOW,
         subject: other,
         state: "accepted",
-        createdAt: now(),
+        createdAt,
       });
       if (!kept.ok) return fail(kept.failure);
     }
@@ -54,6 +65,11 @@ export function createFollows({ ports, own, foreign, members, now, tell }: Conte
       const since = await own.get(other, BLOCK, me);
       if (!since.ok || since.value !== null) await members.remove(other, "sh.unset.space.followers", [me]);
       if (!since.ok) return made ? undo(me, other, theirs(since.failure)) : fail(theirs(since.failure));
+      // Finished while this went on, the removal took the member off again.
+      if (removed !== undefined && !(await endings.clear(removed)) && (await removal()) === undefined) {
+        const again = await members.add(other, "sh.unset.space.followers", [me]);
+        if (!again.ok) return made ? undo(me, other, theirs(again.failure)) : fail(theirs(again.failure));
+      }
     }
     if (!made) return current;
     // The follow is made; the notification is best-effort and must not delay the answer.
@@ -62,19 +78,24 @@ export function createFollows({ ports, own, foreign, members, now, tell }: Conte
     return { ok: true, value: "accepted" };
   }
 
-  const notify = (from: Did, to: Did, kind: "follow-ended" | "follower-removed") =>
-    foreign.put(from, spaceOf(to, INBOX), NOTICE, ports.newKey(), {
-      $type: NOTICE,
-      subject: to,
-      kind,
-      createdAt: now(),
-    });
+  /** `key` names the notice, so sending it again changes nothing. */
+  const notify = (
+    from: Did,
+    to: Did,
+    kind: "follow-ended" | "follower-removed",
+    createdAt = now(),
+    key = ports.newKey(),
+  ) => foreign.put(from, spaceOf(to, INBOX), NOTICE, key, { $type: NOTICE, subject: to, kind, createdAt });
 
-  /** The member's side of a relationship with `other`. */
+  /** The member's side of a relationship with `other`: none once either ended it, before the record is gone. */
   async function side(me: Did, other: Did, kind: Kind): Promise<Outcome<State>> {
     const held = await own.get(me, SIDE[kind], other);
     if (!held.ok) return fail(held.failure);
     if (held.value === null) return { ok: true, value: "none" };
+    if (kind === "follow") {
+      const ended = await endings.between(me, other);
+      if (followEndedBy(ended, me, other, field(held.value.value, "createdAt"))) return { ok: true, value: "none" };
+    }
     return {
       ok: true,
       value:
@@ -88,36 +109,55 @@ export function createFollows({ ports, own, foreign, members, now, tell }: Conte
     };
   }
 
-  /** Ends a follow the member made, telling the other account when it had accepted. */
-  async function end(me: Did, other: Did): Promise<Outcome> {
-    const current = await side(me, other, "follow");
-    if (!current.ok) return current;
-    if (current.value === "accepted") {
-      // Off the followers list at once, with `other`'s grant; the notice keeps any other app in step. With that grant
-      // gone, the follow still ends on the member's side.
-      const dropped = await members.remove(other, "sh.unset.space.followers", [me]);
-      if (!dropped.ok && !grantGone(dropped.failure)) return fail(dropped.failure);
+  /**
+   * Brings the records in line with a follow the member ended: off the followers list with `other`'s grant, or `other`
+   * told, whose own visit then does it, and then the follow itself goes. A follow made since, which on a retry another
+   * app must have done (`first` is the request itself), is not ended: the member is not followed through unset until
+   * they say which they want.
+   */
+  async function finishUnfollow(ended: Ended, first: boolean): Promise<Outcome<Finished>> {
+    const { actor: me, other, askedAt, version } = ended;
+    const held = await own.get(me, FOLLOW, other);
+    if (!held.ok) return fail(held.failure);
+    const record = held.value?.value;
+    if (!first && madeSince(field(record, "createdAt"), askedAt)) {
+      await endings.update(ended, { state: "conflict", attempt: null });
+      return STANDS;
     }
-
     const withdrawn = await foreign.remove(me, spaceOf(other, INBOX), FOLLOW_REQUEST, "self");
     if (!withdrawn.ok && withdrawn.failure !== "failed") return fail(withdrawn.failure);
-    if (current.value === "accepted") {
-      const told = await notify(me, other, "follow-ended");
+    if (held.value === null) return DONE;
+    if (stateOf(record) === "accepted") {
+      const dropped = await members.remove(other, "sh.unset.space.followers", [me]);
+      const told = await notify(me, other, "follow-ended", askedAt, version);
       if (!told.ok) return fail(told.failure);
+      // Told, their side follows by itself, unless their server only said no.
+      if (!dropped.ok && !grantGone(dropped.failure) && dropped.failure !== "pds_unreachable")
+        return fail(dropped.failure);
     }
     const removed = await own.remove(me, FOLLOW, other);
-    return removed.ok ? OK : fail(removed.failure);
+    return removed.ok ? DONE : fail(removed.failure);
   }
 
-  /** Stops `other` following the member, and tells them. */
-  async function removeFollower(me: Did, other: Did): Promise<Outcome> {
+  /** Brings the records in line with a follower the member took off: off the list, and told. */
+  async function finishRemoveFollower({ actor: me, other, askedAt, version }: Ended): Promise<Outcome<Finished>> {
     const dropped = await members.remove(me, "sh.unset.space.followers", [other]);
     if (!dropped.ok) return fail(dropped.failure);
-    const told = await notify(me, other, "follower-removed");
-    return told.ok ? OK : fail(told.failure);
+    const told = await notify(me, other, "follower-removed", askedAt, version);
+    return told.ok ? DONE : fail(told.failure);
   }
 
-  return { follow, side, notify, end, removeFollower };
+  /** `other` followed again while the member's removal of them was being finished, which took them off once more. */
+  async function followedAgain({ actor: me, other, askedAt }: Ended): Promise<Outcome> {
+    const [follow, blocked] = await Promise.all([own.get(other, FOLLOW, me), own.get(me, BLOCK, other)]);
+    if (!follow.ok) return fail(theirs(follow.failure));
+    if (!blocked.ok) return fail(blocked.failure);
+    if (blocked.value !== null || !madeSince(field(follow.value?.value, "createdAt"), askedAt)) return OK;
+    const added = await members.add(me, "sh.unset.space.followers", [other]);
+    return added.ok ? OK : fail(added.failure);
+  }
+
+  return { follow, side, notify, finishUnfollow, finishRemoveFollower, followedAgain };
 }
 
 export type Follows = ReturnType<typeof createFollows>;

@@ -2,16 +2,17 @@
 import type { Did } from "../identity/index.ts";
 import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../profile/preferences.ts";
 import type { Context } from "./context.ts";
+import { followEndedBy } from "./ended.ts";
 import { OK, SIDE, fail, field, stateOf, type Failure, type Outcome } from "./types.ts";
 
 /** Failures that come before anything is written. */
 const REFUSED: ReadonlySet<Failure> = new Set(["self", "blocked", "requests_closed"]);
 
-export function createPublisher({ ports, own, now }: Context) {
+export function createPublisher({ ports, own, ended, now }: Context) {
   /**
    * Brings the public copies in the member's repo in line with their private space and their publicFollows and
    * publicFriends preferences: each accepted follow or friendship as the same lexicon's record, keyed by the other
-   * account's DID (packages/lexicons/lexicons/sh/unset/graph/follow.json). The private space stays the record; a copy is redone from it.
+   * account's DID (packages/lexicons/lexicons/sh/unset/graph/follow.json), without one that has ended before its record says so. The private space stays the record; a copy is redone from it.
    * A list turned off is cleared only when `cleared` (its preference just changed, or a reconcile retries a clear that
    * failed), so other steps cost no reads.
    */
@@ -20,6 +21,7 @@ export function createPublisher({ ports, own, now }: Context) {
     if (repo === undefined) return OK;
     const stored = await own.get(me, PREFERENCES_COLLECTION, PREFERENCES_KEY);
     if (!stored.ok) return fail(stored.failure);
+    const over = await ended.of(me);
     const preferences = readPreferences(stored.value?.value ?? null);
     for (const kind of ["follow", "friend"] as const) {
       const collection = SIDE[kind];
@@ -30,7 +32,10 @@ export function createPublisher({ ports, own, now }: Context) {
       const wanted = new Map(
         held.value
           .filter((record) =>
-            kind === "follow" ? stateOf(record.value) === "accepted" : field(record.value, "state") === "accepted",
+            kind === "follow"
+              ? stateOf(record.value) === "accepted" &&
+                !followEndedBy(over, me, record.rkey, field(record.value, "createdAt"))
+              : field(record.value, "state") === "accepted",
           )
           .map((record) => {
             const at = field(record.value, "createdAt");

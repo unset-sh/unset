@@ -1,7 +1,8 @@
 // The ports every graph step shares, with the inbox reader that drops records off their lexicon, and `tell`.
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../identity/index.ts";
-import { BLOCK, FRIEND_REQUEST, MUTE, NOTICE, type GraphPorts, type TellReason } from "./types.ts";
+import { lostFollowers } from "./ended.ts";
+import { BLOCK, fail, FRIEND_REQUEST, MUTE, NOTICE, type GraphPorts, type Outcome, type TellReason } from "./types.ts";
 
 const lex = sh.unset.graph;
 
@@ -32,6 +33,8 @@ export type Context = {
   readonly tell: (to: Did, reason: TellReason, about: Did) => Promise<void>;
   /** Takes `about`'s friend request out of `to`'s notification list; false when that failed. */
   readonly untell: (to: Did, about: Did) => Promise<boolean>;
+  /** Who follows `me`, without those whose follow has ended although they are still listed. */
+  readonly followers: (me: Did) => Promise<Outcome<readonly string[]>>;
 };
 
 export function createContext(ports: GraphPorts): Context {
@@ -72,5 +75,11 @@ export function createContext(ports: GraphPorts): Context {
     // A block made while a request was announced has already taken back what it found, so it is read again.
     if (reason === "friend_request" && (await shutOut(to, about))) await untell(to, about);
   };
-  return { ports, own, foreign, members, ended, now, reader, tell, untell };
+  const followers = async (me: Did): Promise<Outcome<readonly string[]>> => {
+    const listed = await members.list(me, "sh.unset.space.followers");
+    if (!listed.ok) return fail(listed.failure);
+    const lost = lostFollowers(await ended.of(me), me);
+    return { ok: true, value: listed.value.filter((did) => !lost.has(did)) };
+  };
+  return { ports, own, foreign, members, ended, now, reader, tell, untell, followers };
 }

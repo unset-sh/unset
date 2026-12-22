@@ -805,14 +805,14 @@ export type Accounts = {
     },
     deadline: AbortSignal,
   ): Promise<{ ok: true } | Refusal>;
-  /** Follows `did` or asks them to be friends (`ask: true`), or withdraws or ends it. */
+  /** Follows `did` or asks them to be friends (`ask: true`), or withdraws or ends it; `waiting` as in `setChosen`. */
   relate(
     token: string,
     did: string,
     kind: "follow" | "friend",
     ask: boolean,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; state: Relation } | Refusal>;
+  ): Promise<{ ok: true; state: Relation; waiting?: true } | Refusal>;
   /** Any account's DID and handle, by handle or DID; it need not use unset. */
   identity(
     actor: string,
@@ -821,8 +821,10 @@ export type Accounts = {
   ): Promise<{ ok: true; did: string; handle?: string } | Refusal>;
   /** Who the member picked for their "People I choose" pages, by DID. */
   chosen(token: string, deadline: AbortSignal): Promise<{ ok: true; members: readonly string[] } | Refusal>;
-  /** Adds `did` to who the member picked (`on: true`), or takes it off; anyone on the network. */
-  /** `waiting`: it holds on unset, and the member's data server is still to be told. */
+  /**
+   * Adds `did` to who the member picked (`on: true`), or takes it off; anyone on the network. `waiting`: it holds on
+   * unset, and the member's data server is still to be told.
+   */
   setChosen(
     token: string,
     did: string,

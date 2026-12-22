@@ -229,6 +229,20 @@ const ENDINGS: readonly Ending[] = [
     letIn: (api) => api.send(OWNER, "PUT", `/me/chosen/${READER}`),
     end: (api) => api.send(OWNER, "DELETE", `/me/chosen/${READER}`),
   },
+  {
+    name: "taken off the followers",
+    audience: "followers",
+    actor: OWNER,
+    letIn: (api) => api.send(READER, "PUT", `/users/${OWNER}/follow`),
+    end: (api) => api.send(OWNER, "DELETE", `/me/followers/${READER}`),
+  },
+  {
+    name: "an unfollow",
+    audience: "followers",
+    actor: READER,
+    letIn: (api) => api.send(READER, "PUT", `/users/${OWNER}/follow`),
+    end: (api) => api.send(READER, "DELETE", `/users/${OWNER}/follow`),
+  },
 ];
 const unfinished = async () => Number(await sql("SELECT count(*) FROM app.access_ended"));
 const listed = (audience: Audience) => servers.world.list(OWNER, listOf(audience)).has(READER);
@@ -334,5 +348,103 @@ describe("the people chosen", () => {
       ["remove_chosen", READER],
     ]);
     expect((await held(crypto.randomUUID(), READER)).removals).toEqual([]);
+  });
+});
+
+describe("follows", () => {
+  const follow = (api: Copy) => api.send(READER, "PUT", `/users/${OWNER}/follow`);
+  const unfollow = (api: Copy) => api.send(READER, "DELETE", `/users/${OWNER}/follow`);
+  const record = `${READER} sh.unset.graph.follow ${OWNER}`;
+
+  test("an unfollow is over at once while the other's server is away, whose own visit then drops the follower", async () => {
+    const api = copy();
+    await follow(api);
+    servers.away.add(OWNER);
+    expect((await unfollow(api)).body).toEqual({ state: "none" });
+    expect(await unfinished()).toBe(0);
+    servers.away.clear();
+    expect(await api.shown()).toEqual([]);
+    await api.graph.reconcile(OWNER);
+    expect(listed("followers")).toBe(false);
+  });
+
+  test("a follow another app makes before an unfollow is finished stays, and lets nobody in until the member says so", async () => {
+    const api = copy();
+    await follow(api);
+    servers.away.add(READER);
+    await unfollow(api);
+    servers.away.clear();
+    const createdAt = new Date(Date.now() + 1_000).toISOString();
+    const made = { $type: "sh.unset.graph.follow", subject: OWNER, state: "accepted", createdAt };
+    servers.world.own.set(record, made);
+    expect((await api.graph.reconcile(READER)).ok).toBe(true);
+    expect(servers.world.own.get(record)).toEqual(made);
+    expect(await sql("SELECT state FROM app.access_ended")).toBe("conflict");
+    expect(await api.shown()).toEqual([]);
+    await follow(api);
+    expect({ shown: await api.shown(), unfinished: await unfinished() }).toEqual({
+      shown: ["followers"],
+      unfinished: 0,
+    });
+  });
+
+  test("whoever was taken off is not let in by a follow made in another app before that is finished", async () => {
+    const api = copy();
+    await follow(api);
+    servers.away.add(OWNER);
+    await api.send(OWNER, "DELETE", `/me/followers/${READER}`);
+    servers.away.clear();
+    const createdAt = new Date(Date.now() + 1_000).toISOString();
+    servers.world.own.set(record, { $type: "sh.unset.graph.follow", subject: OWNER, state: "accepted", createdAt });
+    expect(listed("followers")).toBe(true);
+    expect(await api.shown()).toEqual([]);
+  });
+
+  test("both people's sides say that a follow has ended before its record does", async () => {
+    const api = copy();
+    const side = async () => (await api.send(READER, "GET", `/users/${OWNER}/relationship`)).body.follow;
+    for (const [actor, end] of [
+      [OWNER, () => api.send(OWNER, "DELETE", `/me/followers/${READER}`)],
+      [READER, () => unfollow(api)],
+    ] as const) {
+      // As opening the page does, which takes in what the other left.
+      expect(await side()).toBe("none");
+      await follow(api);
+      expect(await side()).toBe("accepted");
+      servers.away.add(actor);
+      await end();
+      servers.away.clear();
+      expect(servers.world.own.has(record)).toBe(true);
+      expect(await side()).toBe("none");
+      await api.graph.reconcile(actor);
+    }
+  });
+
+  test("whoever was taken off and follows again while that is being finished is a follower", async () => {
+    const [one, two] = [copy(), copy(1)];
+    await follow(one);
+    const held = servers.hold("foreign.put", OWNER);
+    const removing = one.send(OWNER, "DELETE", `/me/followers/${READER}`);
+    await held.reached;
+    expect(await two.shown()).toEqual([]);
+    expect((await follow(two)).body).toEqual({ state: "accepted" });
+    held.release();
+    expect((await removing).status).toBe(200);
+    expect(await two.shown()).toEqual(["followers"]);
+    await two.graph.reconcile(READER);
+    await two.graph.reconcile(OWNER);
+    expect(await two.shown()).toEqual(["followers"]);
+  });
+
+  test("whoever was taken off and followed again just before that is finished is put back on the list", async () => {
+    const [one, two] = [copy(), copy(1)];
+    await follow(one);
+    const held = servers.hold("members.remove", OWNER);
+    const removing = one.send(OWNER, "DELETE", `/me/followers/${READER}`);
+    await held.reached;
+    await follow(two);
+    held.release();
+    expect((await removing).status).toBe(200);
+    expect({ listed: listed("followers"), shown: await two.shown() }).toEqual({ listed: true, shown: ["followers"] });
   });
 });

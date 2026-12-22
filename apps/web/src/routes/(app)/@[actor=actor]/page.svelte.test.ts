@@ -34,6 +34,15 @@ test("a failed follow goes into the one status line that is always there", () =>
   expect(lines(after.container)[0]).toHaveTextContent("The service is unavailable.");
 });
 
+test("an unfollow the member's data server has not heard of says that it holds and what is left", () => {
+  const form = { kind: "follow", state: "none", waiting: true, actor: "ada.example.com" };
+  const { container } = render(Page, { props: { data, form } as unknown as Props });
+  expect(container.querySelector("p[role=status]")).toHaveTextContent(
+    "You no longer follow Ada. We're still telling your data server.",
+  );
+  expect(screen.getByRole("button", { name: "Follow Ada" })).toBeInTheDocument();
+});
+
 test("a follow just made shows as Following though the relationship read has not caught up", () => {
   const followed = render(Page, {
     props: { data, form: { kind: "follow", state: "accepted", actor: "ada.example.com" } } as unknown as Props,

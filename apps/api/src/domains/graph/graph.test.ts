@@ -46,7 +46,7 @@ describe("follows", () => {
   test("unfollowing takes the follower off the list at once", async () => {
     const { graph, list } = world();
     await graph.ask(A, B, "follow");
-    expect(await graph.end(A, B, "follow")).toEqual({ ok: true, value: undefined });
+    expect(await graph.end(A, B, "follow")).toEqual({ ok: true, value: { waiting: false } });
     expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
     expect(await graph.side(A, B, "follow")).toEqual({ ok: true, value: "none" });
   });
@@ -57,7 +57,7 @@ describe("follows", () => {
     gone.add(C);
     expect(await graph.ask(A, C, "follow")).toEqual({ ok: false, failure: "inbox_missing" });
     gone.add(B);
-    expect(await graph.end(A, B, "follow")).toEqual({ ok: true, value: undefined });
+    expect(await graph.end(A, B, "follow")).toEqual({ ok: true, value: { waiting: false } });
     expect(await graph.side(A, B, "follow")).toEqual({ ok: true, value: "none" });
     gone.delete(B);
     expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
@@ -391,6 +391,31 @@ describe("blocks and mutes", () => {
     expect(asked.ok && typeof asked.value === "string" && asked.value !== (first.ok ? first.value : "")).toBe(true);
   });
 
+  test("a follow that ended is in no public copy, also while its own record cannot be taken away", async () => {
+    const { graph, own, repo, ports } = world();
+    own.set(`${A} sh.unset.actor.preferences self`, { publicFollows: true });
+    await graph.ask(A, B, "follow");
+    expect(repo.has(`${A} sh.unset.graph.follow ${B}`)).toBe(true);
+    const remove = ports.own.remove.bind(ports.own);
+    ports.own.remove = () => Promise.resolve({ ok: false, failure: "pds_unreachable" });
+    expect(await graph.end(A, B, "follow")).toEqual({ ok: true, value: { waiting: true } });
+    expect(own.has(`${A} sh.unset.graph.follow ${B}`)).toBe(true);
+    await graph.publish(A);
+    expect(repo.has(`${A} sh.unset.graph.follow ${B}`)).toBe(false);
+    ports.own.remove = remove;
+    expect((await graph.reconcile(A)).ok).toBe(true);
+    expect(own.has(`${A} sh.unset.graph.follow ${B}`)).toBe(false);
+  });
+
+  test("whoever was taken off the followers may not ask to be friends as one, although still listed", async () => {
+    const { graph, own, ports } = world();
+    own.set(`${B} sh.unset.actor.preferences self`, { friendRequests: "followers" });
+    await graph.ask(A, B, "follow");
+    ports.members.remove = () => Promise.resolve({ ok: false, failure: "pds_unreachable" });
+    expect(await graph.removeFollower(B, A)).toEqual({ ok: true, value: { waiting: true } });
+    expect(await graph.ask(A, B, "friend")).toEqual({ ok: false, failure: "requests_closed" });
+  });
+
   test("a block whose list removal failed is finished by the next reconcile, which then settles", async () => {
     const { graph, list, ports } = world();
     await graph.ask(B, A, "follow");
@@ -416,7 +441,7 @@ describe("blocks and mutes", () => {
     const { graph, list, gone } = world();
     await graph.ask(A, B, "follow");
     gone.add(B);
-    expect(await graph.end(A, B, "follow")).toEqual({ ok: true, value: undefined });
+    expect(await graph.end(A, B, "follow")).toEqual({ ok: true, value: { waiting: false } });
     gone.delete(B);
     expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
     expect((await graph.reconcile(B)).ok).toBe(true);
@@ -1282,7 +1307,7 @@ describe("bringing a relationship up to date from what the other account left", 
     w.spaces.set(`${inboxOf(B)} ${A} sh.unset.graph.notice k1`, notice("friend-accepted", requestId));
     const synced = w.graph.sync(B, A);
     await Bun.sleep(5);
-    expect(await step(w)).toEqual({ ok: true, value: undefined });
+    expect((await step(w)).ok).toBe(true);
     w.release();
     expect((await synced).ok).toBe(true);
     expect(await w.graph.side(B, A, "friend")).toEqual({ ok: true, value: "none" });

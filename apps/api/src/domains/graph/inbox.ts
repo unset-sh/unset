@@ -143,7 +143,11 @@ type Sent = {
   readonly pending: boolean;
 };
 
-export function createInbox({ own, members, now, reader }: Context, friendships: Friendships, blocks: Blocks) {
+export function createInbox(
+  { own, members, now, reader, followers: followersOf }: Context,
+  friendships: Friendships,
+  blocks: Blocks,
+) {
   const { hidden } = blocks;
   const { applyFriend, deliver, sendRequest } = friendships;
   /**
@@ -294,7 +298,7 @@ export function createInbox({ own, members, now, reader }: Context, friendships:
     const prefs = await own.get(me, PREFERENCES_COLLECTION, PREFERENCES_KEY);
     if (!prefs.ok) return fail(prefs.failure);
     const { friendRequests } = readPreferences(prefs.value?.value ?? null);
-    const followers = friendRequests === "followers" ? await members.list(me, "sh.unset.space.followers") : undefined;
+    const followers = friendRequests === "followers" ? await followersOf(me) : undefined;
     if (followers !== undefined && !followers.ok) return fail(followers.failure);
     // Requests the member's friendRequests preference shuts out stay unread, wherever they were written from.
     const admitted = (writer: Did) =>

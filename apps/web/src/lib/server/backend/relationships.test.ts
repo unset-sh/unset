@@ -139,6 +139,12 @@ describe("backend relationships characterization", () => {
     expect(seen[0]?.signal).toBe(signal);
   });
 
+  test("relate says when the member's data server is still to be told", async () => {
+    const { accounts } = over(200, { state: "none", waiting: true });
+    const ended = await accounts.relate(TOKEN, DID, "follow", false, deadline());
+    expect(ended).toEqual({ ok: true, state: "none", waiting: true });
+  });
+
   test("setChosen says when the member's data server is still to be told", async () => {
     const { accounts } = over(200, { on: false, waiting: true });
     expect(await accounts.setChosen(TOKEN, DID, false, deadline())).toEqual({ ok: true, waiting: true });

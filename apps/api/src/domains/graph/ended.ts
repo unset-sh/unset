@@ -6,7 +6,7 @@ import type { Did } from "../identity/index.ts";
 import type { Audience } from "../profile/audience.ts";
 
 /** What the member asked for. Each says who loses what, which an "unfollow" and a "remove follower" do differently. */
-export type EndedAction = "remove_chosen";
+export type EndedAction = "remove_chosen" | "remove_follower" | "unfollow";
 
 /**
  * `pending`: writes of the member's own are left. `settling`: theirs are done, and the other person's records are still
@@ -26,6 +26,11 @@ export type Ended = {
   readonly attempt: string | null;
 };
 
+/** What finishing one came to: its records say it too, or the row stands without anything left to try. */
+export type Finished = "done" | "stands";
+export const DONE = { ok: true as const, value: "done" as const };
+export const STANDS = { ok: true as const, value: "stands" as const };
+
 /** Every method throws when the store cannot answer. */
 export type AccessEnded = {
   /** What either of two people ended with the other. */
@@ -41,20 +46,53 @@ export type AccessEnded = {
     ask: Pick<Ended, "actor" | "other" | "action" | "askedAt">,
     pages: readonly Did[],
   ) => Promise<{ readonly ended: Ended; readonly finished: () => Promise<void> }>;
+  /** Moves `ended` along; false when it is gone or was asked for again. */
+  readonly update: (ended: Ended, now: Pick<Ended, "state" | "attempt">) => Promise<boolean>;
   /** Forgets `ended`; false when it is gone or was asked for again. */
   readonly clear: (ended: Ended) => Promise<boolean>;
 };
 
 /** Whose pages show someone less from the moment this is asked. */
-export function pagesClosed({ actor }: Pick<Ended, "actor" | "other" | "action">): readonly Did[] {
-  return [actor];
+export function pagesClosed({ actor, other, action }: Pick<Ended, "actor" | "other" | "action">): readonly Did[] {
+  return action === "unfollow" ? [other] : [actor];
 }
 
-/** The audiences of `owner` whose pages `viewer` may not read, whatever the member lists still say. */
+/** Whether `at`, a record's `createdAt`, is after `askedAt`. A record that does not say is taken for an older one. */
+export const madeSince = (at: unknown, askedAt: string): boolean =>
+  typeof at === "string" && Date.parse(at) > Date.parse(askedAt);
+
+/**
+ * Whether `me`'s follow of `other`, made at `createdAt`, has ended whatever the record says: `me` ended it, or `other`
+ * took them off. After the latter a new follow is a new one: anyone may follow anyone.
+ */
+export const followEndedBy = (ended: readonly Ended[], me: Did, other: string, createdAt: unknown): boolean =>
+  ended.some(
+    (each) =>
+      (each.action === "unfollow" && each.actor === me && each.other === other) ||
+      (each.action === "remove_follower" &&
+        each.actor === other &&
+        each.other === me &&
+        !madeSince(createdAt, each.askedAt)),
+  );
+
+/** Who is still on `me`'s followers list and is a follower no more. */
+export const lostFollowers = (ended: readonly Ended[], me: Did): ReadonlySet<string> =>
+  new Set(
+    ended.flatMap(({ actor, other, action }) =>
+      action === "remove_follower" && actor === me ? [other] : action === "unfollow" && other === me ? [actor] : [],
+    ),
+  );
+
+/**
+ * The audiences of `owner` whose pages `viewer` may not read, whatever the member lists still say. What the viewer ended
+ * shows in their own side (`followEndedBy`), which a page for followers or friends asks as well.
+ */
 export function closedAudiences(ended: readonly Ended[], owner: Did, viewer: Did): ReadonlySet<Audience> {
   const closed = new Set<Audience>();
   for (const { actor, other, action } of ended) {
-    if (action === "remove_chosen" && actor === owner && other === viewer) closed.add("chosen");
+    if (actor !== owner || other !== viewer) continue;
+    if (action === "remove_chosen") closed.add("chosen");
+    if (action === "remove_follower") closed.add("followers");
   }
   return closed;
 }

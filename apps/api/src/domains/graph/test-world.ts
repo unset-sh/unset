@@ -151,6 +151,11 @@ export function endedInMemory(ahead = new Set<Did>()): AccessEnded {
       const finished = () => Promise.resolve(void ahead.delete(ask.actor));
       return Promise.resolve({ ended, finished });
     },
+    update: (ended, now) => {
+      const same = rows.get(keyOf(ended))?.version === ended.version;
+      if (same) rows.set(keyOf(ended), { ...ended, ...now });
+      return Promise.resolve(same);
+    },
     clear: (ended) => Promise.resolve(rows.get(keyOf(ended))?.version === ended.version && rows.delete(keyOf(ended))),
   };
 }

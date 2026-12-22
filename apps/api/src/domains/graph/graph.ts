@@ -15,7 +15,7 @@ import type { Audience } from "../profile/audience.ts";
 import { createBlocks } from "./blocks.ts";
 import { createChosen } from "./chosen.ts";
 import { createContext } from "./context.ts";
-import { closedAudiences } from "./ended.ts";
+import { closedAudiences, type EndedAction } from "./ended.ts";
 import { createFollows } from "./follows.ts";
 import { createFriendships } from "./friendships.ts";
 import { createInbox, PAGE_PATIENCE_MS, SYNC_PATIENCE_MS, type Visit } from "./inbox.ts";
@@ -48,7 +48,11 @@ export function createGraph(ports: GraphPorts) {
   const blocks = createBlocks(ctx, follows, friendships);
   const inbox = createInbox(ctx, friendships, blocks);
   const chosen = createChosen(ctx);
-  const removals = createRemovals(ctx, { remove_chosen: ({ actor, other }) => chosen.takeOff(actor, other) });
+  const removals = createRemovals(ctx, {
+    remove_chosen: { finish: ({ actor, other }) => chosen.takeOff(actor, other) },
+    remove_follower: { finish: follows.finishRemoveFollower, overtaken: follows.followedAgain },
+    unfollow: { finish: follows.finishUnfollow },
+  });
   const { publish, publishing } = createPublisher(ctx);
 
   const graph = {
@@ -64,10 +68,6 @@ export function createGraph(ports: GraphPorts) {
       return kind === "follow" ? follows.follow(me, other) : friendships.ask(me, other);
     },
 
-    /** Withdraws a request, or ends a follow or a friendship, telling the other account when it had accepted. */
-    end: (me: Did, other: Did, kind: Kind): Promise<Outcome> =>
-      kind === "friend" ? friendships.end(me, other) : follows.end(me, other),
-
     /** Answers a friend request the member received: approving makes them friends and tells the asker. */
     answer: async (me: Did, other: Did, approved: boolean): Promise<Outcome> => {
       const answered = await friendships.answer(me, other, approved, inbox.sync);
@@ -76,7 +76,6 @@ export function createGraph(ports: GraphPorts) {
       return answered;
     },
 
-    removeFollower: follows.removeFollower,
     ensureInbox: inbox.ensureInbox,
     settleInbox: inbox.settleInbox,
     sendPending: inbox.sendPending,
@@ -104,12 +103,35 @@ export function createGraph(ports: GraphPorts) {
     (me: Did, ...args: Args): Promise<Outcome<T>> =>
       read(me, ...args).catch(() => fail("failed"));
   const unchoose = removals.remove("remove_chosen", locked);
+  /** Ends a relationship, and brings the public copies in line. */
+  const removing = (action: EndedAction) =>
+    removals.remove(action, (work) =>
+      locked(async (me: Did) => {
+        const done = await work(me);
+        return done.ok ? publish(me) : done;
+      }),
+    );
+  const unfollow = removing("unfollow");
   return {
     side: reading(graph.side),
-    ask: locked(publishing(graph.ask)),
-    end: locked(publishing(graph.end)),
+    /** As `ask` above, once an earlier end of the same is finished. */
+    ask: async (me: Did, other: Did, kind: Kind): Promise<Outcome<State>> => {
+      const known = await ctx.ended.between(me, other).catch(() => null);
+      if (known === null) return fail("failed");
+      return locked(async () => {
+        const first = kind === "follow" ? await removals.finishFirst(me, other, "unfollow", known) : OK;
+        return first.ok ? publishing(graph.ask)(me, other, kind) : first;
+      })(me);
+    },
+    /** Withdraws a request, or ends a follow or a friendship, telling the other account when it had accepted. */
+    end: async (me: Did, other: Did, kind: Kind): Promise<Outcome<Removed>> => {
+      if (kind === "follow") return unfollow(me, other);
+      const ended = await locked(publishing(friendships.end))(me, other);
+      return ended.ok ? { ok: true, value: { waiting: false } } : ended;
+    },
     answer: locked(publishing(graph.answer)),
-    removeFollower: locked(publishing(graph.removeFollower)),
+    /** Stops `other` following the member, and tells them. */
+    removeFollower: removing("remove_follower"),
     /**
      * One part of the inbox, from the start or after `cursor`; the `cursor` it answers asks for the next part. The
      * remote reads run outside the lock, so a slow host cannot hold up the member's block or answer.

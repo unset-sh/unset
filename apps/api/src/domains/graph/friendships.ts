@@ -32,7 +32,7 @@ const peerOf = (record: unknown) => {
 };
 
 export function createFriendships(
-  { ports, own, foreign, members, now, reader, tell, untell }: Context,
+  { ports, own, foreign, members, now, reader, tell, untell, followers: followersOf }: Context,
   follows: Follows,
 ) {
   const { side } = follows;
@@ -43,7 +43,7 @@ export function createFriendships(
     if (!stored.ok) return fail(stored.failure);
     const { friendRequests } = readPreferences(stored.value?.value ?? null);
     if (friendRequests !== "followers") return { ok: true, value: friendRequests === "anyone" };
-    const followers = await members.list(me, "sh.unset.space.followers");
+    const followers = await followersOf(me);
     return followers.ok ? { ok: true, value: followers.value.includes(from) } : fail(followers.failure);
   }
 

@@ -50,6 +50,13 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
         },
       };
     },
+    async update({ actor, other, action, version }, { state, attempt }) {
+      const moved = (await pool`
+        UPDATE app.access_ended SET state = ${state}, attempt = ${attempt}
+         WHERE actor = ${actor} AND other = ${other} AND action = ${action} AND version = ${version}::uuid
+        RETURNING 1`) as unknown[];
+      return moved.length > 0;
+    },
     async clear({ actor, other, action, version }) {
       const gone = (await pool`
         DELETE FROM app.access_ended

@@ -2,24 +2,31 @@
 // request that asked tries at once, and the graph job goes on after a failure. Both hold the member's lock.
 import type { Did } from "../identity/index.ts";
 import type { Context } from "./context.ts";
-import { type Ended, type EndedAction, pagesClosed } from "./ended.ts";
+import { type Ended, type EndedAction, type Finished, pagesClosed } from "./ended.ts";
 import { fail, grantGone, OK, type Outcome } from "./types.ts";
 
 /** `waiting`: nobody gets in any more, and a data server is still to be told. */
 export type Removed = { readonly waiting: boolean };
 
-/** Brings the records in line with `ended`; ok only once they are seen to be. Safe to repeat. */
-type Finish = (ended: Ended) => Promise<Outcome>;
+type Finisher = {
+  /** Brings the records in line with `ended`. Safe to repeat; `first` is the request's own try, right after the ask. */
+  readonly finish: (ended: Ended, first: boolean) => Promise<Outcome<Finished>>;
+  /** The other person did what they may do again while it was being finished, so what that gave them is put back. */
+  readonly overtaken?: (ended: Ended) => Promise<Outcome>;
+};
 
-export function createRemovals({ ended, now }: Context, finishers: Readonly<Record<EndedAction, Finish>>) {
+export function createRemovals({ ended, now }: Context, finishers: Readonly<Record<EndedAction, Finisher>>) {
   const standing = async ({ actor, other, action }: Pick<Ended, "actor" | "other" | "action">) =>
     (await ended.between(actor, other)).find((each) => each.actor === actor && each.action === action);
 
   /** Finishes `each` and forgets it, unless it was asked for again meanwhile, which is not finished then. */
-  async function finish(each: Ended): Promise<Outcome> {
-    const done = await finishers[each.action](each);
+  async function finish(each: Ended, first = false): Promise<Outcome> {
+    const { finish: bring, overtaken } = finishers[each.action];
+    const done = await bring(each, first);
     if (!done.ok) return done;
-    return (await ended.clear(each)) || (await standing(each)) === undefined ? OK : fail("failed");
+    if (done.value === "stands" || (await ended.clear(each))) return OK;
+    if ((await standing(each)) !== undefined) return fail("failed");
+    return overtaken === undefined ? OK : overtaken(each);
   }
 
   /** Everything `me` ended and is not finished; one that fails does not hold up the others. */
@@ -35,12 +42,15 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
 
   /**
    * Before `me` lets `other` in again: finishes what `known`, read when they asked for that, says was ended. Someone
-   * who asked to end it since wins, so nothing is given then.
+   * who asked to end it since wins, so nothing is given then. One that only waits for the member to say what they want
+   * is answered by this.
    */
   async function finishFirst(me: Did, other: Did, action: EndedAction, known: readonly Ended[]): Promise<Outcome> {
     const held = await standing({ actor: me, other, action });
     if (held === undefined) return OK;
-    return known.some(({ version }) => version === held.version) ? finish(held) : fail("failed");
+    if (!known.some(({ version }) => version === held.version)) return fail("failed");
+    if (held.state === "conflict") return (await ended.clear(held)) ? OK : fail("failed");
+    return finish(held);
   }
 
   /**
@@ -56,7 +66,7 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
       if (begun === null) return fail("failed");
       const done = await locked(async () => {
         const held = await standing(ask);
-        return held?.version === begun.ended.version ? finish(held) : OK;
+        return held?.version === begun.ended.version ? finish(held, true) : OK;
       })(me);
       if (!done.ok) return grantGone(done.failure) ? done : { ok: true, value: { waiting: true } };
       // The port logs its own failure; the visit then finds nothing left to do.
