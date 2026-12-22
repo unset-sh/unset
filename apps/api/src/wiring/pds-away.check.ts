@@ -3,37 +3,37 @@
 // the Postgres PGHOST names. The PDS runs in the container PDS_CONTAINER names, which this stops and starts, so it must
 // be one nobody else uses. Only the sign-ins, OpenFGA and the follow records stand in.
 //   PDS_CONTAINER=my-pds SPACES_PDS=http://127.0.0.1:2583 SPACES_PLC=http://127.0.0.1:2582 SPACES_HANDLE_DOMAIN=.test \
-//     SPACES_OPEN_SIGN_UP=true bun test ./apps/api/src/libs/atproto/pds-away.check.ts
+//     SPACES_OPEN_SIGN_UP=true bun test ./apps/api/src/wiring/pds-away.check.ts
 // It fails, not skips, without them.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { createPublicPages } from "../../domains/authz/public-page.ts";
-import type { Did } from "../../domains/identity/index.ts";
-import { CARD_COLLECTION } from "../../domains/page/public-page.ts";
-import { IMAGE_COLLECTION } from "../../domains/page/page-commit.ts";
-import { PAGE_COLLECTION } from "../../domains/page/visibility.ts";
-import { DISCOVERABILITY_OFF } from "../../domains/profile/discoverability.ts";
-import { createProfiles } from "../../domains/profile/operations.ts";
-import { PROFILE_COLLECTION } from "../../domains/profile/profile.ts";
-import { STYLE_COLLECTION } from "../../domains/profile/style.ts";
-import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps } from "../../server/http/test-deps/index.ts";
-import type { Logger } from "../../shared/log/index.ts";
-import { wirePageCards } from "../../wiring/page-cards.ts";
-import { createAppviewIndex } from "../postgres/appview-index.ts";
-import { createIndexWriter } from "../postgres/appview-ingest.ts";
-import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../postgres/authorizer.ts";
-import type { Pool } from "../postgres/pool.ts";
-import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
-import { agentOf, identity, newAccount, PDS } from "./accounts.check.ts";
-import { createAudiencePages } from "./audience-pages.ts";
-import { createCardRepo } from "./pds/card-repo.ts";
-import { memberClient } from "./pds/repo-client.ts";
-import { createProfileStore } from "./pds/profile-store.ts";
-import type { PdsCall } from "./pds/repo-record.ts";
-import { createMemberLists, createPrivatePages } from "./pds/space-repo.ts";
-import { createPublicProfiles } from "./public-profile.ts";
-import { createSpaceReader } from "./space-reader.ts";
+import { createPublicPages } from "../domains/authz/public-page.ts";
+import type { Did } from "../domains/identity/index.ts";
+import { CARD_COLLECTION } from "../domains/page/public-page.ts";
+import { IMAGE_COLLECTION } from "../domains/page/page-commit.ts";
+import { PAGE_COLLECTION } from "../domains/page/visibility.ts";
+import { DISCOVERABILITY_OFF } from "../domains/profile/discoverability.ts";
+import { createProfiles } from "../domains/profile/operations.ts";
+import { PROFILE_COLLECTION } from "../domains/profile/profile.ts";
+import { STYLE_COLLECTION } from "../domains/profile/style.ts";
+import { internalApi } from "../server/http/internal-api.ts";
+import { testDeps } from "../server/http/test-deps/index.ts";
+import type { Logger } from "../shared/log/index.ts";
+import { wirePageCards } from "./page-cards.ts";
+import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
+import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
+import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
+import type { Pool } from "../libs/postgres/pool.ts";
+import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { agentOf, identity, newAccount, PDS } from "../libs/atproto/accounts.check.ts";
+import { createAudiencePages } from "../libs/atproto/audience-pages.ts";
+import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
+import { memberClient } from "../libs/atproto/pds/repo-client.ts";
+import { createProfileStore } from "../libs/atproto/pds/profile-store.ts";
+import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
+import { createMemberLists, createPrivatePages } from "../libs/atproto/pds/space-repo.ts";
+import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
+import { createSpaceReader } from "../libs/atproto/space-reader.ts";
 
 type Json = Record<string, unknown>;
 
