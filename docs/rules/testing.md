@@ -54,6 +54,9 @@ Tests live next to the code they test, and the file name says what kind of test 
 
 ## What runs in CI on every PR
 
+This section states the target. What CI runs today, including that the browser tests do not run on pull requests, is in
+[Running the tests](../testing.md#in-ci) and its [full-stack run](../testing.md#full-stack-run).
+
 Every PR runs all five checks below, and a PR cannot merge unless all of them pass. Running end to end on every PR gives the author feedback directly, which Google prefers wherever the tests are hermetic enough ([SWE ch. 14](https://abseil.io/resources/swe-book/html/ch14.html)).
 
 1. **Static:** typecheck the whole monorepo and lint, including `@typescript-eslint/no-floating-promises` ([Playwright best practices](https://playwright.dev/docs/best-practices)).

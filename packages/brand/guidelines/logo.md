@@ -17,7 +17,7 @@ Default link preview:
 
 The card is authored in `scripts/build-link-card.mjs` from the current contract and the on-dark F2 file. `bun run asset:link-card` regenerates the image and its provenance using the exact build-only Takumi version. Inspect it before running `bun run build` and `bun run check`. The package ships the static image; consumers do not install or run the renderer. Rebuilding on another platform may change PNG bytes and requires reviewing the resulting asset.
 
-Favicon and app icons (decision 0005: transparent backgrounds):
+Favicon and app icons ([decision 0009](../../../docs/decisions/0009-brand-transparent-assets.md): transparent backgrounds):
 
 - `unset-favicon.svg` — one leaf pair from 07. It draws in `#202020` and switches to `#eeeeee` when the device prefers dark (`prefers-color-scheme`), so it reads on light and dark browser tabs.
 - `unset-app-icon.svg` — the on-dark 07 centred in a transparent square; the source of the PNG below.

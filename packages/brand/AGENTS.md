@@ -32,7 +32,7 @@ table features. These routes do not select additional libraries.
 
 ## Publication
 
-None. The package is private and lives only here (decision 0004): no release, registry, sync or Pages
+None. The package is private and lives only here ([decision 0008](../../docs/decisions/0008-brand-monorepo-only.md)): no release, registry, sync or Pages
 deployment. Workspace consumers use `workspace:*`. Note user-facing changes in `CHANGELOG.md` under Unreleased.
 
 ## Completion checks

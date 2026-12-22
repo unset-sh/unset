@@ -59,11 +59,13 @@ Source layout and rules:
 From the repository root, `bun install`. Then, in this folder:
 
 ```sh
-bun run check   # svelte-check on TypeScript 7 (--tsgo), dependency-cruiser boundaries, vite build
-bun run test    # Vitest under Bun (the root's bun test skips apps/web)
+bun run check   # prepare, svelte-check on TypeScript 7 (--tsgo), dependency-cruiser boundaries, vite build
+bun run test    # prepare, vite build, Vitest on Node with coverage (the root's bun test skips apps/web)
 bun run dev     # Vite's dev server
 bun run start   # bun server.ts, after bun run build
 ```
+
+`check` and `test` first generate what web depends on, so they work on a clean checkout ([Testing](../../docs/testing.md)).
 
 `bun run e2e` runs Playwright (`e2e/`) against `deploy/environments/chatbrowser` after its `up.sh`; see
 [Testing](../../docs/testing.md#web-end-to-end-projects). Gate tests need the build. Valkey tests need their disposable
