@@ -72,6 +72,8 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 512m
+    # No swap: a plugin that fills the memory is killed at once instead of slowing the other runs down.
+    memswap_limit: 512m
     pids_limit: 256
 
   # The web app (apps/web).
