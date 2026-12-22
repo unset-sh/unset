@@ -178,7 +178,7 @@ async function runPageJob({ pool, lockPool, identity, pdsCall }: SignedIn) {
     {
       log: silent,
       pool,
-      pageJobLockPool: lockPool,
+      lockPool,
       pdsCall,
       // The old PDS is not on the network: it is read with the grant alone.
       guard: createNetGuardWith(

@@ -5,6 +5,7 @@ import { countProfileLevels, createProfileLevels, createStandings, ERASED } from
 import { createEligibility } from "../libs/postgres/eligibility.ts";
 import { type PageChanges, STUCK_TRIES } from "../libs/postgres/page-changes.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
+import { JOB_WAIT_MS } from "../libs/postgres/work-lease.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
 import { checkAccounts } from "../server/jobs/account-checks.ts";
 import { reportPageTry, syncPage, tryPage } from "../server/jobs/page-job.ts";
@@ -22,6 +23,8 @@ const MEMBERS = "members";
 const ACCOUNTS = "accounts";
 /** Pages asked for in one look; the rest are still the longest waiting at the next. */
 const LOOK = 500;
+/** One try at a page, its turn on the page included. */
+const TRY_MS = 5 * 60_000;
 
 type PageWorkDeps = {
   readonly log: Logger;
@@ -82,7 +85,7 @@ export function wirePageTry({
           did,
           async () => {
             const value = await work();
-            if (!pageLease.held()) throw new Error("page lock lost");
+            if (!pageLease.held()) throw new Error("page lease lost");
             return value;
           },
           async () => !signal.aborted && (await eligibility(did)) !== "gone",
@@ -94,14 +97,22 @@ export function wirePageTry({
 
 /** Starts the job. `prompt` has a page looked at now; a queue that did not take it only leaves that to the next look. */
 export function wirePageJob(
-  { log, pool, pageJobLockPool, pdsCall, guard, identity, queued, accountChecks }: PageJobStores,
+  { log, pool, lockPool, pdsCall, guard, identity, queued, accountChecks }: PageJobStores,
   images: Pick<Images, "libraryImages" | "privateImages">,
   jobs: JobsWiring,
 ) {
   // No member is at hand to sign in again, so what the public repo holds is read without their grant too.
   const { publicRepos, hostStatus } = wirePublicRepos(guard, identity);
   const { pageLease, pageChanges, narrowings, unpublished, finishPage, confirmPage } = wirePageCards(
-    { log, pool, pageLockPool: pageJobLockPool, pdsCall, facts: queued.facts, publicRepos },
+    {
+      log,
+      pool,
+      lockPool,
+      pdsCall,
+      facts: queued.facts,
+      publicRepos,
+      leaseTimes: { waitMs: JOB_WAIT_MS, totalMs: TRY_MS },
+    },
     images,
   );
   const page = wirePageTry({
@@ -146,7 +157,7 @@ export function wirePageJob(
 
   const started = jobs?.start({
     name: "page",
-    timeoutMs: 5 * 60_000,
+    timeoutMs: TRY_MS,
     // One PDS that does not answer holds one of them up.
     concurrency: 2,
     sweeps: [
@@ -183,8 +194,7 @@ export function wirePageJob(
   };
 }
 
-type PageJobStores = Pick<
-  Stores,
-  "log" | "pool" | "pageJobLockPool" | "pdsCall" | "guard" | "queued" | "accountChecks"
-> & { readonly identity: Pick<Stores["identity"], "pdsOf"> };
+type PageJobStores = Pick<Stores, "log" | "pool" | "lockPool" | "pdsCall" | "guard" | "queued" | "accountChecks"> & {
+  readonly identity: Pick<Stores["identity"], "pdsOf">;
+};
 export type PageJob = ReturnType<typeof wirePageJob>;

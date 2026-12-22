@@ -44,7 +44,6 @@ async function startProcess() {
   const grants = await createMemberGrants({
     pool,
     lockPool,
-    groupLockPool: lockPool,
     sealer,
     log: silent,
     redirectUri: "http://127.0.0.1:8080/auth/callback",

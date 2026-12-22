@@ -24,7 +24,7 @@ import { createMemberExport } from "../../libs/postgres/member-export.ts";
 import { createMemberRows } from "../../libs/postgres/member-rows.ts";
 import { createErasedMembers } from "../../libs/postgres/erased-members.ts";
 import { createErasureRetry, createSignUpSweep, createUserErasure } from "../../libs/auth/user-erasure.ts";
-import { createRequestLock, LockError } from "../../libs/postgres/lock.ts";
+import { createRequestLock, LeaseError } from "../../libs/postgres/work-lease.ts";
 import { createOAuthSessionStore, oauthSessionExists } from "../../libs/postgres/oauth-stores.ts";
 import type { Pool } from "../../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
@@ -195,7 +195,7 @@ beforeAll(async () => {
   const requestLock = createRequestLock({ pool: lockPool, log });
   const signInLock = createSignInLock({
     store: { ...store, keyOf: keyOfSet },
-    lock: (...asked) => (lockDown ? Promise.reject(new LockError("lock.timeout")) : requestLock(...asked)),
+    lock: (...asked) => (lockDown ? Promise.reject(new LeaseError("lease.busy")) : requestLock(...asked)),
   });
   signInLockOf = () => signInLock;
   const grant = standInGrant(signInLock);
@@ -220,6 +220,7 @@ beforeAll(async () => {
         ).erase,
         rows: createMemberRows(backend),
         erased: erasedMembers,
+        stillAlone: signInLock.stillHeld,
         endGrant: (did, signal) => grant.end(did, signal),
         endGroupGrants: () => endingGroups(),
         facts,

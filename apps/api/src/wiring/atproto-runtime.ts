@@ -10,10 +10,10 @@ import {
 } from "../libs/atproto/oauth/oauth-client.ts";
 import { createRenewals } from "../libs/atproto/oauth/renewals.ts";
 import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
+import { createLastCheck } from "../libs/atproto/pds/last-check.ts";
 import { createPdsCall } from "../libs/atproto/pds/pds-call.ts";
 import { createNetGuard, libraryFetch } from "../libs/egress/index.ts";
 import type { GroupGrantStore } from "../libs/postgres/group-grants.ts";
-import { createRequestLock } from "../libs/postgres/lock.ts";
 import { createMembers } from "../libs/postgres/members.ts";
 import {
   createOAuthSessionStore,
@@ -23,19 +23,14 @@ import {
   oauthSessionExists,
 } from "../libs/postgres/oauth-stores.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
+import { createRequestLock } from "../libs/postgres/work-lease.ts";
 import { createSealer, type Sealer } from "@unset-sh/seal";
 import { oauthRedirectUri, type BackendConfig } from "../config.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { timedStep } from "../shared/log/steps.ts";
 
 /** Token restoration, sealing, refresh locks, network policy and the one identity resolver. */
-export async function createAtprotoRuntime(
-  config: BackendConfig,
-  pool: Pool,
-  lockPool: Pool,
-  log: Logger,
-  groupLockPool: Pool = lockPool,
-) {
+export async function createAtprotoRuntime(config: BackendConfig, pool: Pool, lockPool: Pool, log: Logger) {
   const sealer = createSealer(config.SEAL_KEYRING);
   const guard = createNetGuard({
     internalHosts: config.INTERNAL_HOSTS,
@@ -63,7 +58,6 @@ export async function createAtprotoRuntime(
   const grants = await createMemberGrants({
     pool,
     lockPool,
-    groupLockPool,
     sealer,
     log,
     redirectUri: oauthRedirectUri(config.WEB_ORIGIN),
@@ -75,27 +69,31 @@ export async function createAtprotoRuntime(
   return { sealer, guard, identity, ...grants };
 }
 
+/** A sign-out, or an account's deletion with the member's records on their PDS. */
+const ENDING_MS = 5 * 60_000;
+
 type MemberGrantsOptions = Pick<
   OAuthClientOptions,
   "redirectUri" | "signingKeyset" | "fetch" | "identityResolver" | "knownPds" | "log"
 > & {
   readonly pool: Pool;
   readonly lockPool: Pool;
-  readonly groupLockPool: Pool;
   readonly sealer: Sealer;
 };
 
 /** The members' OAuth grants over Postgres: their stores and locks, the client on them, and the calls that use them. */
 export async function createMemberGrants(options: MemberGrantsOptions) {
-  const { pool, lockPool, groupLockPool, sealer, log } = options;
+  const { pool, lockPool, sealer, log } = options;
   const sessionStore = createOAuthSessionStore<SavedSession>({ pool, sealer, log });
   const stateStore = createOAuthStateStore<SavedState>({ pool, sealer, log });
   // The library reaches the token sets and its lock through the sign-in lock, so a sign-in replaces an account's token
   // set in place and a last sign-out cannot race it (sign-in-lock.ts).
   const requestLock = createRequestLock({ pool: lockPool, log });
-  const exclusiveLock = createRequestLock({ pool: lockPool, log }, { keepAlive: true });
-  const groupLock = createRequestLock({ pool: groupLockPool, log });
+  const exclusiveLock = createRequestLock({ pool: lockPool, log }, { totalMs: ENDING_MS });
   const renewals = createRenewals();
+  const lastCheck = createLastCheck();
+  /** The library's work under an account's lock: a renewal, which is no write under the caller's own lease. */
+  const renewing = <T>(work: () => T | PromiseLike<T>) => renewals.under(() => lastCheck.notFor(work));
   const signInLock = createSignInLock({
     store: {
       ...sessionStore,
@@ -115,9 +113,9 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
     ...(options.signingKeyset ? { signingKeyset: options.signingKeyset } : {}),
     stateStore,
     sessionStore: signInLock.tokenSets,
-    requestLock: (name, fn) => signInLock.requestLock(name, renewals.under(fn)),
-    groupLock: (name, fn) => groupLock(name, renewals.under(fn)),
-    fetch: renewals.fetch(options.fetch),
+    requestLock: (name, fn) => signInLock.requestLock(name, renewing(fn)),
+    groupLock: (name, fn) => requestLock(name, renewing(fn)),
+    fetch: renewals.fetch(lastCheck.fetch(options.fetch)),
     identityResolver: options.identityResolver,
     knownPds: options.knownPds,
     log,
@@ -129,6 +127,7 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
     attempt: (use, session) => signInLock.attempt(use, session === undefined ? undefined : keyOfSession(session)),
     endSessions: (did) => signInLock.tokenSets.del(did),
     tokenSetRemains: (did) => oauthSessionExists(pool, did),
+    lastCheck,
     log,
   });
   const pdsCall: typeof untimed = (ctx, did, op, opts) => timedStep("pds", () => untimed(ctx, did, op, opts));

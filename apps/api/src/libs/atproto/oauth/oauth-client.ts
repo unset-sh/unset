@@ -1,5 +1,5 @@
 // The one atproto OAuth client. DPoP-bound tokens; state and token sets live in the sealed Postgres stores
-// (postgres/oauth-stores.ts); a refresh is serialised across replicas by the advisory lock; every request goes through
+// (postgres/oauth-stores.ts); a refresh is serialised across replicas by a lease; every request goes through
 // the egress guard; identities resolve through the shared resolver (../identity.ts). Localhost uses atproto's
 // loopback exception; HTTPS uses private_key_jwt with an API-only keyset the operator places.
 import { JoseKey } from "@atproto/jwk-jose";
@@ -250,7 +250,7 @@ export type OAuthClientOptions = {
   readonly signingKeyset?: Secret;
   readonly stateStore: SavedStore<SavedState>;
   readonly sessionStore: SavedStore<SavedSession>;
-  /** The advisory lock (src/libs/postgres/lock.ts createRequestLock), so two replicas never spend one refresh. */
+  /** A lease (src/libs/postgres/work-lease.ts createRequestLock), so two replicas never spend one refresh. */
   readonly requestLock: RuntimeLock;
   /**
    * The lock for unset's grants on communities (`clientFor`), outside any member's sign-in scope: an erasure revokes

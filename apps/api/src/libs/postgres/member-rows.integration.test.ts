@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
 import { createMemberRows } from "./member-rows.ts";
+import { eraseRows } from "./test-erasure.ts";
 import { createNotificationStore } from "./notification-store.ts";
 import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
@@ -74,12 +75,17 @@ const countsOf = async (member: Awaited<ReturnType<typeof seed>>) =>
 describe("member rows", () => {
   test("forgets every row of one member and none of another's, and forgetting again is harmless", async () => {
     const [gone, kept] = [await seed("a"), await seed("b")];
-    const rows = createMemberRows(backend);
-    await rows.forget(gone);
-    await rows.forget(gone);
+    await eraseRows(backend, gone);
+    await eraseRows(backend, gone);
     expect(await countsOf(gone)).toBe("0|0|0|0|0|0|0|0|0|0|0|0|0");
     expect(await countsOf(kept)).toBe("1|1|2|1|1|1|1|1|1|2|1|1|1");
     expect(await admin(`SELECT did FROM app.erased_member`)).toBe(gone.did);
+  });
+
+  test("nothing goes once the member signed in again, which took their erasure off the record", async () => {
+    const back = await seed("i");
+    await expect(createMemberRows(backend).forget(back)).rejects.toThrow("not on record");
+    expect(await countsOf(back)).toBe("1|1|2|1|1|1|1|1|1|2|1|1|1");
   });
 
   test("other members' notifications naming the member by DID or handle go; others' and their own stay", async () => {
@@ -91,7 +97,7 @@ describe("member rows", () => {
         ('${other.userId}', 'friend_request', 'd.test'),
         ('${other.userId}', 'follow_request', '${kept}'),
         ('${other.userId}', 'chat_key_reset', 'd.test')`);
-    await createMemberRows(backend).forget(gone);
+    await eraseRows(backend, gone);
     expect(
       await admin(`SELECT reason || ' ' || coalesce(topic, '-') FROM app.notification
         WHERE user_id = '${other.userId}' ORDER BY reason`),
@@ -105,7 +111,7 @@ describe("member rows", () => {
     await inbox.insert(other.userId, { reason: "new_follower", ...about }, new Date());
     await inbox.insertUnder(other.userId, { reason: "friend_request", ...about }, 1, 24);
     await inbox.insert(other.userId, { reason: "new_follower", topic: "g.test", about: other.did }, new Date());
-    await createMemberRows(backend).forget(gone);
+    await eraseRows(backend, gone);
     expect(
       await admin(`SELECT reason || ' ' || about FROM app.notification
         WHERE user_id = '${other.userId}' AND topic IS NOT NULL`),
@@ -114,7 +120,7 @@ describe("member rows", () => {
 
   test("a member with no session left still loses the rest", async () => {
     const member = await seed("c");
-    await createMemberRows(backend).forget({ ...member, sessionIds: [] });
+    await eraseRows(backend, { ...member, sessionIds: [] });
     expect(await countsOf(member)).toBe("0|0|2|0|0|0|0|0|0|0|0|0|0");
   });
 

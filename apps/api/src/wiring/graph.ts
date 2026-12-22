@@ -14,10 +14,12 @@ import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
 import { createSpaceReader } from "../libs/atproto/space-reader.ts";
 import { libraryFetch } from "../libs/egress/index.ts";
 import { createGraphDue } from "../libs/postgres/graph-due.ts";
-import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { LockNamespace } from "../libs/postgres/lock.ts";
 import { createMembers } from "../libs/postgres/members.ts";
+import { JOB_WAIT_MS, leaseOn, type LeaseTimes } from "../libs/postgres/work-lease.ts";
 import type { Did } from "../domains/identity/index.ts";
 import { createGraph } from "../domains/graph/graph.ts";
+import { createPageLease } from "../domains/page/page-lease.ts";
 import { createSpaceNotify, watchedSpace } from "../domains/graph/space-notify.ts";
 import { notify } from "../domains/notifications/notifications.ts";
 import {
@@ -27,7 +29,7 @@ import {
   PREFERENCES_KEY,
 } from "../domains/profile/preferences.ts";
 import { UNNOTIFIED_SWEEP_MS } from "../server/jobs/graph-visit.ts";
-import { type GraphJob, type GraphJobPorts, wireGraphJob } from "./graph-job.ts";
+import { type GraphJob, type GraphJobPorts, VISIT_MS, wireGraphJob } from "./graph-job.ts";
 import type { JobsWiring } from "./jobs.ts";
 import { memberNotificationSettings } from "./notification-settings.ts";
 import { type Logger, warnOf, warnOnFailure } from "../shared/log/index.ts";
@@ -48,8 +50,8 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     config,
     log,
     pool,
-    graphLockPool,
-    graphJobLockPool,
+    lockPool,
+    settingsLockPool,
     pdsCall,
     guard,
     valkey,
@@ -96,7 +98,12 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
   });
   // Which senders' notifications the member wants shown and counted, from their private space; delivery reads the
   // copy, which every copy of the API shares.
-  const notificationSettings = memberNotificationSettings(pdsCall, valkey, { pool: graphLockPool, log }, spaceReader);
+  const notificationSettings = memberNotificationSettings(
+    pdsCall,
+    valkey,
+    { pool: settingsLockPool, log },
+    spaceReader,
+  );
   const ports: GraphJobPorts = {
     ...spaces,
     reader: spaceReader,
@@ -107,10 +114,14 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     newKey: newRecordKey,
     now: () => new Date().toISOString(),
   };
+  // One change at a time to whom a member follows, admits or blocks, in every process, their preferences included.
+  const holdGraph = (times?: LeaseTimes) => leaseOn({ pool: lockPool, log }, LockNamespace.graph, times);
+  const lease = createPageLease(holdGraph());
+  const leasedCall = underLease(pdsCall, lease);
   const graph = createGraph({
     ...ports,
-    serialize: (did, fn) =>
-      withAdvisoryLock({ pool: graphLockPool, log }, LockNamespace.graph, did, fn, { keepAlive: true }),
+    ...memberSpaces(leasedCall, log),
+    serialize: lease.run,
     chat: (me, other, on) => chatBlocks.keep(me, other, on),
   });
   const job = wireGraphJob(
@@ -120,15 +131,14 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
       graphDue,
       notified: spaceNotify !== undefined,
       ports: (lease) => ({ ...ports, ...memberSpaces(underLease(pdsCall, lease), log) }),
-      hold: (did, work, onLost) =>
-        withAdvisoryLock({ pool: graphJobLockPool, log }, LockNamespace.graph, did, work, { keepAlive: true, onLost }),
+      hold: holdGraph({ waitMs: JOB_WAIT_MS, totalMs: VISIT_MS }),
       pdsOf: (did) => identity.pdsOf(did),
     },
     jobs,
   );
   ({ prompt } = job);
   const memberPreferences = createPreferences(
-    createPrivateRecord(pdsCall, PREFERENCES_COLLECTION, PREFERENCES_KEY),
+    createPrivateRecord(leasedCall, PREFERENCES_COLLECTION, PREFERENCES_KEY),
     () => new Date().toISOString(),
   );
   return {
@@ -144,12 +154,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
       settingsChanged: (did: Did) => notificationSettings.changedElsewhere(did),
       graph,
       audiencePages: createAudiencePages(spaceReader),
-      preferences: lockedPreferences(
-        memberPreferences,
-        (did, fn) => withAdvisoryLock({ pool: graphLockPool, log }, LockNamespace.graph, did, fn),
-        graph.publish,
-        ahead,
-      ),
+      preferences: lockedPreferences(memberPreferences, lease.run, graph.publish, ahead),
     },
   };
 }
@@ -199,8 +204,8 @@ type GraphDeps = Pick<
   | "config"
   | "log"
   | "pool"
-  | "graphLockPool"
-  | "graphJobLockPool"
+  | "lockPool"
+  | "settingsLockPool"
   | "pdsCall"
   | "guard"
   | "valkey"

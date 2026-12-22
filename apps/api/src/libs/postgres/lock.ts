@@ -1,5 +1,6 @@
-// The per-key advisory lock: work keyed on one DID, above all an OAuth token refresh, runs in at most one place at a
-// time across every backend replica, so two replicas never spend the same refresh token. A transaction-level lock in
+// The per-key advisory lock: work keyed on one member runs in at most one place at a time across every backend replica.
+// It holds a connection for as long as the work runs, so work that calls other servers takes a lease instead
+// (work-lease.ts), unless its writes have no guard of their own (docs/decisions/0026). A transaction-level lock in
 // the two-int4 key space (namespace, hashtext(key)), which never overlaps the migration runner's bigint lock and which
 // Postgres releases when the transaction ends. On Bun.sql each lock is one `sql.begin` transaction on its own pool, so
 // waiting on a lock never takes a connection from normal queries.
@@ -170,7 +171,7 @@ export async function withAdvisoryLock<T>(
       }
       await tx`SELECT set_config('statement_timeout', ${String(roleTimeout[0]?.value ?? "0")}, true)`;
       left();
-      // Page saves and erasure retries make many bounded calls, so they opt out of the idle timeout: the lock lives until
+      // Plugin installs and bookmark changes make many bounded calls, so they opt out of the idle timeout: the lock lives until
       // fn finishes or the connection is lost. The watchdog still reports long holds.
       const ask = async (): Promise<boolean> => {
         if (lost) return false;
@@ -195,18 +196,6 @@ export async function withAdvisoryLock<T>(
   }
   const outcome = await (running as Promise<Outcome<T>>);
   return settle(outcome);
-}
-
-/**
- * The OAuth client's `requestLock` (the library's `RuntimeLock`); `keepAlive` holds it until `fn` ends, and `onLost`
- * hears of a lock that went with its connection first.
- */
-export function createRequestLock(lock: LockPool, options: { keepAlive?: boolean } = {}) {
-  return <T>(name: string, fn: () => T | PromiseLike<T>, onLost?: () => void): Promise<T> =>
-    withAdvisoryLock(lock, LockNamespace.oauth, name, async () => fn(), {
-      ...options,
-      ...(onLost === undefined ? {} : { onLost }),
-    });
 }
 
 /** Whether `query` succeeds within `ms`: a connection cut without a word leaves it waiting. */

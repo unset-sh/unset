@@ -37,7 +37,7 @@ if (import.meta.main) {
     write: (line) => process.stdout.write(line),
   });
   const pool = createPool({ connection: options.postgres, service: options.copy, max: 4, connectTimeoutS: 5 });
-  const pageJobLockPool = createPool({
+  const lockPool = createPool({
     connection: options.postgres,
     service: `${options.copy}-lock`,
     max: 2,
@@ -63,7 +63,7 @@ if (import.meta.main) {
     {
       log,
       pool,
-      pageJobLockPool,
+      lockPool,
       pdsCall: callsTo(options.pds, options.members, log),
       guard: createNetGuard({ internalHosts: [], allowLoopback: true, commit: "a".repeat(40) }),
       identity: { pdsOf: () => Promise.resolve(new URL(options.pds)) },

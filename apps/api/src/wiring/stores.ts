@@ -25,9 +25,9 @@ export type Base = { readonly config: BackendConfig; readonly log: Logger };
 export async function wireStores({ config, log }: Base) {
   const database = createDatabase(config);
   const { ready: _databaseReady, ...pools } = database;
-  const { pool, lockPool, groupLockPool } = pools;
+  const { pool, lockPool } = pools;
   const authDatabase = createAuthConnection(config);
-  const runtime = await createAtprotoRuntime(config, pool, lockPool, log, groupLockPool).catch(exitOnConfigError);
+  const runtime = await createAtprotoRuntime(config, pool, lockPool, log).catch(exitOnConfigError);
   const serviceIdentity = await loadServiceIdentity(config.WEB_ORIGIN, config.SERVICE_SIGNING_KEY).catch(
     exitOnConfigError,
   );

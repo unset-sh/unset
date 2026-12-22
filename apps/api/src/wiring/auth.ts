@@ -54,8 +54,8 @@ export function wireAuth(
     log,
     pool,
     lockPool,
-    erasureLockPool,
     deletionLockPool,
+    confirmationLockPool,
     authDatabase,
     pdsCall,
     facts,
@@ -71,7 +71,7 @@ export function wireAuth(
     signUpServer: config.SIGN_UP_SERVER,
     log,
   });
-  const erasedMembers = createErasedMembers(pool, { pool: erasureLockPool, log }, signInLock.exclusive);
+  const erasedMembers = createErasedMembers(pool, { pool: lockPool, log }, signInLock.exclusive);
   // A member who deletes their account (domains/account/erasure.ts), and the hourly retry of one that stopped
   // part-way. Their chat goes through the chat lifecycle; the cache is the identity resolver's.
   const eraseUser = createUserErasure(authDatabase, (member, deadline) =>
@@ -83,6 +83,7 @@ export function wireAuth(
         ...(plugins === undefined ? {} : { forgetPlugins: (did: Did) => plugins.forget(did) }),
         rows: createMemberRows(pool),
         erased: erasedMembers,
+        stillAlone: signInLock.stillHeld,
         endGrant: (did, signal) => grant.end(did, signal),
         endGroupGrants: createGroupGrantRevocation({
           grants: groupGrants,
@@ -122,7 +123,7 @@ export function wireAuth(
     log,
   });
   const methodChanges: MethodChanges = (userId, work) =>
-    withAdvisoryLock({ pool: lockPool, log }, LockNamespace.confirmationMethods, userId, work);
+    withAdvisoryLock({ pool: confirmationLockPool, log }, LockNamespace.confirmationMethods, userId, work);
   const passkeys = createPasskeys(auth, methodChanges);
   // Confirmation codes by email, when a mail server is configured; a bad URL refuses boot.
   const sendMail = createMail(config, isDevOrTest(config));

@@ -3,7 +3,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createGraph, type GraphPorts } from "../domains/graph/graph.ts";
 import type { Did } from "../domains/identity/index.ts";
 import type { Logger } from "../shared/log/index.ts";
-import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { LockNamespace } from "../libs/postgres/lock.ts";
+import { leaseOn } from "../libs/postgres/work-lease.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 
@@ -31,7 +32,7 @@ function graphWith(gate: Promise<void>, listsAtOnce: boolean) {
   const done = async () => ok(undefined);
   const at = (did: Did) => (did === SLOW || did === SLOWER ? gate : Promise.resolve());
   const ports: GraphPorts = {
-    serialize: (did, work) => withAdvisoryLock({ pool, log }, LockNamespace.graph, did, work, { keepAlive: true }),
+    serialize: (did, work) => leaseOn({ pool, log }, LockNamespace.graph)(did, work),
     own: { get: async (did) => (await at(did), ok(null)), list: async () => ok([]), put: done, remove: done },
     foreign: { put: done, remove: done },
     members: {

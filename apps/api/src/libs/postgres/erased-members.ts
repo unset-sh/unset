@@ -1,11 +1,12 @@
 // Erasures as `backend` keeps them: app.erasure_pending until the retry confirms one finished, app.erased_member (written
-// by member-rows.ts) after. A retry holds the account's sign-in lock, then the erasure lock; a sign-in holds the same
-// sign-in lock from its callback to its session and takes the erasure lock inside it, so a member signing in again
+// by member-rows.ts) after. A retry holds the account's sign-in lock, then the erasure lease; a sign-in holds the same
+// sign-in lock from its callback to its session and takes the erasure lease inside it, so a member signing in again
 // never races the retry that would erase them.
 import type { ErasedMembers, ErasureKind } from "../../domains/account/erasure.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { type LockPool, LockNamespace, withAdvisoryLock } from "./lock.ts";
+import { type LockPool, LockNamespace } from "./lock.ts";
 import type { Pool } from "./pool.ts";
+import { leaseOn } from "./work-lease.ts";
 
 /** How long after it began an erasure may still be running in its request, so the retry leaves it. */
 const FIRST_RETRY = "15 minutes";
@@ -32,13 +33,8 @@ const comeBack = (tx: Pool, did: Did) => tx`
 export type SignInExclusive = <T>(did: Did, work: (lost: AbortSignal) => Promise<T>) => Promise<T>;
 
 export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInExclusive): ErasedMembers {
-  const exclusive = <T>(did: Did, work: () => Promise<T>, onLost?: () => void) =>
-    withAdvisoryLock(lock, LockNamespace.erasure, did, work, {
-      waitMs: 30_000,
-      holdMs: 60_000,
-      keepAlive: true,
-      ...(onLost === undefined ? {} : { onLost }),
-    });
+  // An erasure takes up to a minute with the calls it makes; a sign-in meanwhile waits for half of one.
+  const exclusive = leaseOn(lock, LockNamespace.erasure, { waitMs: 30_000, totalMs: 2 * 60_000 });
   return {
     async begin(did, kind = "deletion") {
       await pool`
@@ -94,7 +90,7 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
         );
       });
     },
-    serialize: exclusive,
+    serialize: (did, work) => exclusive(did, work),
     returned(did, signedUp) {
       return exclusive(did, async () => {
         await pool.begin(async (tx) => {

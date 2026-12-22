@@ -25,6 +25,9 @@ export function createMemberRows(pool: Pool): MemberRows {
   return {
     async forget(member: ErasedMember) {
       await pool.begin(async (tx) => {
+        // A sign-in takes the erasure off the record (erased-members.ts `returned`), and waits here for one under way.
+        const onRecord = await tx<unknown[]>`SELECT 1 FROM app.erasure_pending WHERE did = ${member.did} FOR SHARE`;
+        if (onRecord.length === 0) throw new Error("erasure: not on record");
         // A notice being written for or about them lands first, and goes with the rest (notification-store.ts).
         await tx`SELECT pg_advisory_xact_lock(${LockNamespace.memberRows}::int4, hashtext(${member.did}))`;
         await tx`DELETE FROM app.notification WHERE user_id = ${member.userId}::uuid`;

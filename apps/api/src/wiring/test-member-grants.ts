@@ -23,7 +23,6 @@ export const memberGrants = (
 ) =>
   createMemberGrants({
     ...pools,
-    groupLockPool: pools.lockPool,
     sealer,
     log: silent,
     redirectUri: "https://unset.example/auth/callback",

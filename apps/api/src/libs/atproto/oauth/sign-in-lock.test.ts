@@ -49,7 +49,7 @@ function world(options: { failSet?: boolean; exclusiveLock?: NamedLock } = {}) {
     const run = queue.then(async () => {
       log.push(name === NAME ? "lock" : `lock ${name}`);
       try {
-        return await fn();
+        return await fn(async () => true);
       } finally {
         log.push("unlock");
       }
@@ -169,7 +169,7 @@ describe("signInLock", () => {
     const used: string[] = [];
     const exclusiveLock: NamedLock = async (name, fn) => {
       used.push(name);
-      return await fn();
+      return await fn(async () => true);
     };
     const { tokenSets, requestLock, exclusive } = world({ exclusiveLock });
     await exclusive(DID, () => requestLock(NAME, () => tokenSets.get(DID)));
@@ -178,7 +178,7 @@ describe("signInLock", () => {
 
   test("an_exclusive_scope_hears_when_its_lock_is_lost", async () => {
     const exclusiveLock: NamedLock = async (_name, fn, onLost) => {
-      const result = fn();
+      const result = fn(async () => true);
       onLost?.();
       return await result;
     };

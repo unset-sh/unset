@@ -2,7 +2,7 @@
 // row in `app.work_lease` with an end by Postgres's clock, renewed while the work runs, so no connection is held
 // meanwhile. Two rules keep it safe: only a clear answer from Postgres that came in time counts, and a finished row stays
 // for a while. A lease cannot call back a request that has left, so what the work writes elsewhere keeps its own guard.
-import { type LockNamespace, type LockPool, milliseconds, namespaceName, queuesFor, takePlace } from "./lock.ts";
+import { LockNamespace, type LockPool, milliseconds, namespaceName, queuesFor, takePlace } from "./lock.ts";
 import type { Pool } from "./pool.ts";
 import { untilAbort } from "./until-abort.ts";
 
@@ -28,6 +28,11 @@ export type Lease = {
   /** Asks Postgres, and on a yes the lease starts anew: for right before each write to another server. */
   readonly stillHeld: () => Promise<boolean>;
 };
+
+export type LeaseTimes = { readonly waitMs?: number; readonly leaseMs?: number; readonly totalMs?: number };
+
+/** For a job, which nobody is waiting on: it outwaits the lease that a killed process left behind. */
+export const JOB_WAIT_MS = 20_000;
 
 type Claim = {
   readonly pool: Pool;
@@ -56,7 +61,7 @@ export async function withLease<T>(
   namespace: LockNamespace,
   key: string,
   work: (lease: Lease) => Promise<T>,
-  options: { waitMs?: number; leaseMs?: number; totalMs?: number } = {},
+  options: LeaseTimes = {},
 ): Promise<T> {
   const until = performance.now() + milliseconds(options.waitMs ?? 5_000);
   const leaseMs = milliseconds(options.leaseMs ?? 15_000);
@@ -101,6 +106,39 @@ export async function withLease<T>(
   } finally {
     endTurn();
   }
+}
+
+/** Work that hears of a lost turn by a call and asks for it by a function: the shape the page's lease takes. */
+export type HoldLease = <T>(
+  key: string,
+  work: (stillHeld: () => Promise<boolean>) => Promise<T>,
+  onLost?: () => void,
+) => Promise<T>;
+
+/** `withLease` for one kind of work. A lease whose total time is over counts as lost. */
+export const leaseOn =
+  (lock: LockPool, namespace: LockNamespace, times: LeaseTimes = {}): HoldLease =>
+  (key, work, onLost) =>
+    withLease(
+      lock,
+      namespace,
+      key,
+      ({ signal, stillHeld }) => {
+        if (onLost !== undefined) signal.addEventListener("abort", onLost, { once: true });
+        return work(stillHeld);
+      },
+      times,
+    );
+
+/** The OAuth client's `requestLock` (the library's `RuntimeLock`), whose work can also ask whether it still has its turn. */
+export function createRequestLock(lock: LockPool, times: LeaseTimes = {}) {
+  // Another replica waits this long for a renewal under way (docs/libs.md, "Sign-in lock").
+  const hold = leaseOn(lock, LockNamespace.oauth, { waitMs: 10_000, ...times });
+  return <T>(
+    name: string,
+    fn: (stillHeld: () => Promise<boolean>) => T | PromiseLike<T>,
+    onLost?: () => void,
+  ): Promise<T> => hold(name, async (stillHeld) => fn(stillHeld), onLost);
 }
 
 /** A process's work on one thing, one after the other: when the last of it ends, and since when it kept others out. */
