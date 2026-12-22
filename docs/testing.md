@@ -215,9 +215,11 @@ entry fails the scan again.
 - `sh scripts/scan/scan.sh` on the week's code, so a new advisory against an unchanged lockfile still shows.
 - `bun run mutation`: Stryker (`scripts/scan/stryker.config.json`) on `packages/authz`, the permission code, with
   OpenFGA running. It reruns `bun test packages/authz` once per mutant in a sandbox copy, so it is slow and kept to
-  one package. The score goes to the job summary and the reports to the `check-output` artifact. `thresholds.break`
+  one package. `scripts/mutation-score.ts` puts each mutation run's score in the job summary, below the threshold
+  too, and fails when no mutant ran against the tests; the reports go to the `check-output` artifact. `thresholds.break`
   fails the job below 90%, the score of 2026-12-14 (91%) rounded down to 5. `low` sits at `break`, so a red score
-  in the report is exactly a failing one, and `high` at 95%. Locally: `docker compose up -d openfga`, then `bun run mutation`.
+  in the report is exactly a failing one, and `high` at 95%. Locally: `docker compose up -d openfga`, then
+  `bun run mutation`; both mutation commands generate the lexicons first.
 - `bun run mutation:api`: the same on the API's permission code (`scripts/scan/stryker.api.config.json`): its OpenFGA
   adapter (`apps/api/src/libs/openfga/index.ts`) and route authorization (`apps/api/src/server/http/route-guards.ts`), through
   their own tests and the config tests. Score of 2026-12-15: 78.24% (133 of 170 mutants), the adapter 68.54% and
