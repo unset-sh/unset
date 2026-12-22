@@ -62,7 +62,8 @@ What this does not stop:
 | Staging (today) | One runner container | `mem_limit` 512 MiB, `cpus` 0.5 and `pids_limit` 256, shared by at most four runs; read-only root |
 | Production      | Open                 | At least what the k3s section below asks for, for each run or package                             |
 
-An idle run is about 17 MiB of its own memory and 11 threads, so four fit with room to spare.
+A run that does nothing is about 12 MiB of its own memory and 11 threads; the runner with four of them measured under
+100 MiB and 60 threads on arm64.
 
 ## Production on k3s
 
