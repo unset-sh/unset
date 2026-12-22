@@ -102,11 +102,17 @@ export function createPageChanges(pool: Pool) {
           DELETE FROM appview.page_change
           WHERE did = ${did} AND version = ${version}::uuid AND due_at = ${dueAt}::timestamptz`;
     },
-    /** Queues every signed-in member's page. */
+    /**
+     * Queues every signed-in member's page, and each page whose level its own record has not confirmed: it is closed to
+     * everyone but its owner until it was read, whether they are signed in or not.
+     */
     sweep: async (): Promise<void> => {
       await pool`
         INSERT INTO appview.page_change (did)
-        SELECT DISTINCT did FROM app.oauth_session
+        SELECT did FROM app.oauth_session
+        UNION
+        SELECT m.did FROM app.member m LEFT JOIN app.profile_level l ON l.did = m.did
+         WHERE l.verified IS NOT TRUE AND NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = m.did)
         ON CONFLICT (did) DO NOTHING`;
     },
     /** How many pages are still queued after `STUCK_TRIES`. */

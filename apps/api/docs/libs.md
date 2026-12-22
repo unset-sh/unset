@@ -337,7 +337,8 @@ flowchart TD
 - **A look that fails** is logged as `page.look_failed` and is not counted in `jobsExhausted`: the next one is five
   seconds away.
 - **Everyone is looked at once a day** (03:30 UTC) and at each start: every signed-in member's page is queued, so
-  anything lost outside these rules is repaired within a day. The same run logs `authz.levels`.
+  anything lost outside these rules is repaired within a day. So is each page whose level its own record has not
+  confirmed, signed in or not: Postgres keeps it closed to others until it was read. The same run logs `authz.levels`.
 - **An account reported active again** is asked about at its own PDS every ten seconds (`server/jobs/account-checks.ts`).
 
 [`page-job.integration.test.ts`](../src/wiring/page-job.integration.test.ts) kills, pauses and doubles the process, empties

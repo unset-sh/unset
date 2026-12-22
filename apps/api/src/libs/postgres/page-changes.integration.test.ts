@@ -161,3 +161,18 @@ test("sweep queues every signed-in member once, and leaves what is queued as it 
   await queue.sweep();
   expect(await queued()).toBe(`${DID}:3\n${OTHER}:0`);
 });
+
+test("sweep also queues members who are signed in nowhere, until their page's own record confirmed its level", async () => {
+  const members = { confirmed: "c", copied: "d", missing: "e", erased: "f" };
+  const didOf = (letter: string) => `did:plc:${letter.repeat(24)}`;
+  for (const letter of Object.values(members))
+    await sql(`WITH u AS (INSERT INTO auth."user" (name, email, "emailVerified")
+        VALUES ('', encode(sha256('${letter}'), 'hex') || '@did.invalid', false) RETURNING id)
+      INSERT INTO auth.account ("accountId", "providerId", "userId", "updatedAt")
+        SELECT '${didOf(letter)}', 'atproto', id, now() FROM u`);
+  await sql(`INSERT INTO app.erased_member (did) VALUES ('${didOf(members.erased)}');
+    INSERT INTO app.profile_level (did, visibility, verified)
+      VALUES ('${didOf(members.confirmed)}', 'public', true), ('${didOf(members.copied)}', 'public', false)`);
+  await queue.sweep();
+  expect(await queued()).toBe(`${didOf(members.copied)}:0\n${didOf(members.missing)}:0`);
+});
