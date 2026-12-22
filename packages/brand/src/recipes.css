@@ -366,9 +366,14 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-picture-now] > :nth-child(2):has(> span) {display:grid}
 [data-recipes="true"] [data-picture-now] > :nth-child(2) > span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 [data-recipes="true"] [data-more] {background:var(--foreground);color:var(--background);font-weight:var(--font-weight-bold);font-size:1.25rem;font-variant-numeric:tabular-nums}
-[data-recipes="true"] [data-carousel-controls] {position:absolute;inset:auto .6rem .6rem;display:flex;align-items:center;justify-content:space-between;gap:.4rem;pointer-events:none}
+/* The controls stop short of the card's bottom-end corner, where a round button or the editor's resize corner reaches
+   in by its own size less the .5rem it hangs over the edge; a card too narrow for one row puts the count above. */
+[data-recipes="true"] [data-carousel-controls] {position:absolute;inset:auto calc(var(--control-height-small) - .25rem) .6rem .6rem;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.4rem;pointer-events:none}
+@media(pointer:coarse) {[data-recipes="true"] [data-carousel-controls] {inset-inline-end:calc(var(--target-large) - .25rem)}}
 [data-recipes="true"] [data-carousel-controls] > * {pointer-events:auto}
-[data-recipes="true"] [data-carousel-controls] [data-slot="button"] {background:var(--background)}
+/* An outline button here lies on a picture of any colour, so it brings the page's ground and the 3:1 control edge. */
+[data-recipes="true"] [data-carousel-controls] .cn-button.cn-button-variant-outline.cn-button-variant-outline {background-color:var(--background);border-color:var(--input)}
+[data-recipes="true"] [data-carousel-controls] .cn-button.cn-button-variant-outline.cn-button-variant-outline:hover {background-color:var(--accent)}
 [data-recipes="true"] [data-carousel-arrows] {display:flex;gap:.25rem}
 [data-recipes="true"] [data-carousel-count] {font:var(--font-weight-medium) .75rem var(--font-mono);font-variant-numeric:tabular-nums;background:var(--background);color:var(--foreground);padding:.25rem .5rem;border-radius:var(--radius-sm)}
 /* Links: data-link-list rows (icon, label, data-arrow) or data-link-icons icon-only tiles; in the editor items may be buttons. */

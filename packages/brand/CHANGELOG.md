@@ -14,6 +14,7 @@ workspace apps read it directly. These are the changes since v0.1.1, gathered fr
 - Card board: the actions button shows while its cell is hovered or holds focus, and on every cell on a touch screen, so a mouse user no longer needs a right-click to find Size, Style and Delete.
 - Projects: in a container narrower than two items (a phone), the projects stack and scroll down instead of sitting in a sideways row where only the first showed.
 - Links: a long label in a link row wraps instead of being cut off, and its icon and arrow no longer shrink away. In a list under 11rem wide (a card one column wide) the arrow is left out, so ordinary words fit whole.
+- Pictures: the carousel's arrows have the page's ground and a 3:1 edge, so they show on a picture of any colour, and the controls stay clear of a button on the card's bottom-end corner.
 - Pictures: a new picture's file name and size stand above the carousel's controls instead of under "Add picture", in place of the icon.
 - The generated avatar's glyphs can no longer be selected, so they stay out of copied text.
 - Add `NativeCheckbox` and `NativeRadioGroup` (gallery `src/lib/components/native-checkbox/` and `native-radio-group/`): shadcn-svelte's Checkbox and RadioGroup, with the same props, look and check icon, drawn on native inputs so forms work with no script. A checked native input keeps the primary fill (`extensions.css`).

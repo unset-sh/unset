@@ -269,6 +269,65 @@ const boardOf = (on: Page) =>
     return (await Promise.all(cards)).sort((a, b) => a.top - b.top).map(({ says }) => says);
   });
 
+/** The buttons and links on the board whose target shares ground with another's, as pairs of names. */
+const coveredControls = (on: Page) =>
+  on.locator("[data-card-board]").evaluate((board) => {
+    const targets = [...board.querySelectorAll("button, a[href]")].map((control) => ({
+      name: control.getAttribute("aria-label") ?? control.textContent.trim(),
+      box: control.getBoundingClientRect(),
+    }));
+    return targets.flatMap((one, index) =>
+      targets
+        .slice(index + 1)
+        .filter(
+          ({ box }) =>
+            one.box.left < box.right &&
+            box.left < one.box.right &&
+            one.box.top < box.bottom &&
+            box.top < one.box.bottom,
+        )
+        .map((other) => `${one.name} / ${other.name}`),
+    );
+  });
+
+/**
+ * The picture arrows too faint to see whatever picture lies under them. An opaque ground makes the drawing on it and
+ * the edge around it independent of the picture; ground or edge then has to stand out from black and from white.
+ */
+const faintArrows = (on: Page) =>
+  on.locator("[data-carousel-arrows] button").evaluateAll((arrows) => {
+    const context = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
+    if (context === null) throw new Error("no canvas");
+    const read = (colour: string) => {
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = colour;
+      context.fillRect(0, 0, 1, 1);
+      const [red = 0, green = 0, blue = 0, alpha = 0] = context.getImageData(0, 0, 1, 1).data;
+      const light = [red, green, blue].map((value) => {
+        const part = value / 255;
+        return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+      });
+      return { alpha, light: 0.2126 * (light[0] ?? 0) + 0.7152 * (light[1] ?? 0) + 0.0722 * (light[2] ?? 0) };
+    };
+    const contrast = (a: { light: number }, b: { light: number }) =>
+      (Math.max(a.light, b.light) + 0.05) / (Math.min(a.light, b.light) + 0.05);
+    return arrows.flatMap((arrow) => {
+      const style = getComputedStyle(arrow);
+      const [ground, edge, drawing] = [style.backgroundColor, style.borderTopColor, style.color].map(read);
+      if (ground === undefined || edge === undefined || drawing === undefined) return ["no colours"];
+      const least = Math.min(
+        contrast(drawing, ground),
+        contrast(edge, ground),
+        ...["black", "white"].map((picture) =>
+          Math.max(contrast(ground, read(picture)), contrast(edge, read(picture))),
+        ),
+      );
+      return ground.alpha === 255 && least >= 3
+        ? []
+        : [`${arrow.textContent.trim()}: ground ${ground.alpha / 255} opaque, ${least.toFixed(1)}:1`];
+    });
+  });
+
 test("7. Moved cards and removed pictures are the same once saved, for the member and a visitor, on phone and desktop", async ({
   browser,
 }) => {
@@ -370,8 +429,12 @@ test("7. Moved cards and removed pictures are the same once saved, for the membe
   const removed = [words, "bowl again 60, alone", "mug 40, 1 / 2"];
   await everyoneSees(removed, removed);
   for (const visitor of [phoneVisitor, deskVisitor]) {
-    // By key: the card's own menu lies over the middle of this button.
-    await visitor.getByRole("button", { name: "Next picture" }).press("Enter");
+    expect(await coveredControls(visitor), "controls under another control").toEqual([]);
+    for (const colorScheme of ["light", "dark"] as const) {
+      await visitor.emulateMedia({ colorScheme });
+      expect(await faintArrows(visitor), colorScheme).toEqual([]);
+    }
+    await visitor.getByRole("button", { name: "Next picture" }).click();
     await expect.poll(() => boardOf(visitor)).toEqual([words, "bowl again 60, alone", "stall 80, 2 / 2"]);
   }
 

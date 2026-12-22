@@ -33,6 +33,8 @@ type's widest size (`data-columns` 1 to 5, default 3).
 - Pictures: `data-pictures` with `data-layout="one|mosaic|carousel"`. Each tile is `data-picture` (an `<img>`,
   or a placeholder `<div>` holding an icon); `data-more` is the last mosaic tile's "+N". A carousel's controls
   row is `data-carousel-controls`, its arrows `data-carousel-arrows`, its counter `data-carousel-count`.
+  The row leaves the card's bottom-end corner free for a round button there, and an outline button in it has the
+  page's ground and the `--input` edge, so it shows on a picture of any colour.
   `data-layout="edit"` is the editor's layout: square tiles (a `<button data-picture>`, each with its own
   missing-alt tag), scrolling down past the card's height, with the add tile (`data-role="add-item"`) last. In a
   bled card the grid keeps a .5rem inset so tiles clear the edge and rounded corners.
