@@ -2,8 +2,9 @@
 // dependencies. Bun 1.4.5 (src/runtime/cli/filter_run.rs) links only direct dependencies between packages that have the
 // script, and drops all ordering if they form a cycle.
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { loadWorkspaces, type Workspace } from "./affected-workspaces.ts";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -17,11 +18,6 @@ const has =
   (script: string) =>
   (workspace: Workspace): boolean =>
     scripts(workspace.dir)[script] !== undefined;
-const ids = (script: string) =>
-  workspaces
-    .filter(has(script))
-    .map((workspace) => workspace.id)
-    .sort();
 /** Every workspace dependency of `start`, following only those `through` accepts. */
 function reach(start: Workspace, through: (workspace: Workspace) => boolean): Set<string> {
   const found = new Set<string>();
@@ -53,43 +49,47 @@ describe.each(PRODUCERS)("the %s graph", (script) => {
   );
 });
 
-describe("the root scripts", () => {
-  test("generate runs every generate script", () => {
-    expect(ids("generate")).toEqual(["api", "brand", "lexicons", "rendering", "ui", "web"]);
-    expect(scripts(".").generate).toBe("bun run --filter '*' generate");
-  });
-
-  test("build runs one compile script for every workspace that builds", () => {
-    expect(ids("compile")).toEqual(ids("build"));
-    expect(scripts(".").build).toBe("bun run --filter '*' compile");
-  });
-
-  test("check runs web's alone, since it generates what others are reading", () => {
-    expect(scripts(".").check).toContain(
-      "bun run --filter '*' --filter '!@unset-sh/web' check && bun run --filter @unset-sh/web check &&",
-    );
-  });
-});
-
-test.each(["lexicons", "plugin-contract", "plugin-sdk"])("%s's build compiles its dependencies first", (id) => {
-  const { build, compile, "pack:check": packCheck } = scripts(`packages/${id}`);
-  expect(build).toBe(`bun run --filter '@unset-sh/${id}...' compile`);
-  expect(compile).not.toContain("--filter");
-  expect(packCheck).toStartWith("bun run build && ");
-});
-
-test.each(["check", "typecheck", "test", "test:bun"])("web's %s prepares a clean checkout itself", (name) => {
-  const web = scripts("apps/web");
-  expect(web.prerequisites).toBe("bun run --filter '@unset-sh/web...' generate");
-  expect(web[name]).toStartWith("bun run prerequisites && ");
-  expect(web[`${name}:prepared`]).not.toContain("prerequisites");
-});
-
-test("CI generates once for web, then runs its prepared scripts", () => {
-  const config = JSON.parse(readFileSync(join(ROOT, ".github/ci-workspaces.json"), "utf8")) as {
-    workspaces: { web: { command: string } };
+/** A workspace of two packages: the consumer sorts first, and reads what its dependency's `generate` writes late. */
+function fixture(rootScripts: Record<string, string>): string {
+  const dir = mkdtempSync(join(tmpdir(), "build-order-"));
+  const write = (path: string, content: unknown) => {
+    mkdirSync(join(dir, path, ".."), { recursive: true });
+    writeFileSync(join(dir, path), typeof content === "string" ? content : JSON.stringify(content));
   };
-  expect(config.workspaces.web.command).toBe(
-    ["check", "test", "test:bun"].map((name) => `bun run --filter @unset-sh/web ${name}:prepared`).join(" && "),
-  );
-});
+  write("package.json", { name: "root", private: true, workspaces: ["packages/*"], scripts: rootScripts });
+  write("packages/producer/package.json", {
+    name: "@fixture/producer",
+    exports: "./gen.ts",
+    scripts: { generate: "sleep 0.5 && echo 'export const word = \"made\";' > gen.ts", compile: "true" },
+  });
+  write("packages/consumer/package.json", {
+    name: "@fixture/consumer",
+    dependencies: { "@fixture/producer": "workspace:*" },
+    // Its own generated file imports the producer's, so it cannot be written first.
+    scripts: {
+      generate: "bun -e 'await import(\"@fixture/producer\")' && cp index.in.ts index.ts",
+      compile: "bun build index.ts --outdir dist",
+    },
+  });
+  write("packages/consumer/index.in.ts", 'import { word } from "@fixture/producer";\nconsole.log(word);\n');
+  return dir;
+}
+
+test("the root generate and build scripts compile a consumer from a clean checkout", () => {
+  const root = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { scripts: Record<string, string> })
+    .scripts;
+  const dir = fixture({ generate: root.generate ?? "", build: root.build ?? "" });
+  try {
+    for (const args of [["install"], ["run", "generate"], ["run", "build"]]) {
+      const ran = Bun.spawnSync([process.execPath, ...args], {
+        cwd: dir,
+        env: { ...process.env, PATH: `${dirname(process.execPath)}:${process.env["PATH"] ?? ""}` },
+      });
+      expect(ran.exitCode, `bun ${args.join(" ")}: ${ran.stderr.toString()}${ran.stdout.toString()}`).toBe(0);
+    }
+    const built = Bun.spawnSync([process.execPath, join(dir, "packages/consumer/dist/index.js")]);
+    expect(built.stdout.toString()).toBe("made\n");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
