@@ -3010,7 +3010,7 @@
       "extensions"
     ],
     "framework": {
-      "svelte": "5.57.3",
+      "svelte": "5.59.2",
       "bitsUi": "2.20.6",
       "shadcnSnapshot": "c3b21a62055c7d7b97a220eb5a9efb4d1b7fc8fc",
       "recipe": "Vega"
