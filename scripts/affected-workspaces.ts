@@ -35,6 +35,8 @@ const WORKSPACES_JOB = "workspaces";
 const PATH_READERS: Record<string, string[]> = {
   // The door's and chat's store tests apply the migrations in packages/db from their SQL files.
   "packages/db/migrations": ["chat", "chat-door"],
+  // The publish builds of the three published packages end in this script.
+  "scripts/stage-package.ts": ["lexicons", "plugin-contract", "plugin-sdk"],
   // The API's runner integration test starts the runner.
   "apps/plugin-runner": ["api"],
   // chat brings its chat-synapse row, the Synapse black-box tests: the real door, the policy image, the API's

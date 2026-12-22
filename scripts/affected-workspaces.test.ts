@@ -266,6 +266,12 @@ describe("this repository", () => {
     expect(sorted(affectedIds(["apps/api/src/libs/postgres/migrations-old.ts"], workspaces))).toEqual(["api", "web"]);
   });
 
+  test("the publish step the three published packages share rechecks each of them", () => {
+    const selected = sorted(affectedIds(["scripts/stage-package.ts"], loadWorkspaces(repo)));
+    expect(selected).toEqual(expect.arrayContaining(["lexicons", "plugin-contract", "plugin-sdk"]));
+    expect(selected).not.toContain("brand");
+  });
+
   test("a file the chat job's Synapse tests read rechecks chat", () => {
     for (const file of [
       "apps/api/src/libs/chat-server/index.ts",
