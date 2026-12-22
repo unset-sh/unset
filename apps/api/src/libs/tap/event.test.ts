@@ -131,6 +131,23 @@ describe("a Tap message", () => {
     });
   });
 
+  test("what is nested too deep is never parsed, so a page whose deep part is broken still keeps its visibility", () => {
+    const page = { $type: "sh.unset.actor.page", visibility: "only-me" };
+    const event = { collection: "sh.unset.actor.page", rkey: "self", action: "update", cid: CID };
+    const raw = record({ ...event, record: { note: 'a "quoted" ]} \\', deep: "DEEP", ...page } });
+    const broken = raw.replace('"DEEP"', `{"a":${"[".repeat(200)}"]\\"", no JSON${"]".repeat(200)}}`);
+    expect(parseEvent(broken)).toEqual({
+      ok: false,
+      id: 7,
+      reason: "too_deep",
+      instead: {
+        ...dropped("sh.unset.actor.page"),
+        rkey: "self",
+        write: { action: "update", cid: CID, value: { note: 'a "quoted" ]} \\', ...page } },
+      },
+    });
+  });
+
   test("a record with a malformed blob link is refused as lexicon", () => {
     const image = {
       $type: "sh.unset.embed.image",

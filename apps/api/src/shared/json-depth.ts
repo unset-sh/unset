@@ -38,3 +38,26 @@ export function nestedTooDeep(bytes: Uint8Array): boolean {
   }
   return false;
 }
+
+/** `json` with every object and list below its first `levels` replaced by null, so what is nested deeper is not parsed. */
+export function cutBelow(json: string, levels: number): string {
+  let kept = "";
+  let from = 0;
+  let level = 0;
+  let inText = false;
+  for (let at = 0; at < json.length; at += 1) {
+    const char = json[at];
+    if (inText) {
+      if (char === "\\") at += 1;
+      else if (char === '"') inText = false;
+    } else if (char === '"') inText = true;
+    else if (char === "[" || char === "{") {
+      if (level === levels) kept += `${json.slice(from, at)}null`;
+      level += 1;
+    } else if (char === "]" || char === "}") {
+      level -= 1;
+      if (level === levels) from = at + 1;
+    }
+  }
+  return level > levels ? kept : kept + json.slice(from);
+}
