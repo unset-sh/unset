@@ -331,6 +331,42 @@
       "reason": "The range has no upper end, but it was fixed in 7.2.9, 8.0.3 and 8.1.1 in April 2025, before the first 9.0 (October 2025). Both Valkeys are on internal networks that only our own services join."
     },
     {
+      "id": "GHSA-3885-pq5f-788j",
+      "of": "valkey/valkey 9.0.9",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range has one end for each release line; ours was fixed in 9.0.8, as the advisory says and its release notes list (CVE-2026-130822)."
+    },
+    {
+      "id": "GHSA-f4q9-j22m-xqq9",
+      "of": "valkey/valkey 9.0.9",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range has one end for each release line; ours was fixed in 9.0.7, as the advisory says and its release notes list."
+    },
+    {
+      "id": "GHSA-jcj7-v34w-v9vv",
+      "of": "valkey/valkey 9.0.9",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range has one end for each release line; ours was fixed in 9.0.6, as the advisory says and its release notes list."
+    },
+    {
+      "id": "GHSA-mvcj-73cw-22m4",
+      "of": "valkey/valkey 9.0.9",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range has one end for each release line; ours was fixed in 9.0.5, as the advisory says and its release notes list (CVE-2026-63639)."
+    },
+    {
+      "id": "GHSA-53mc-f3m3-99vh",
+      "of": "valkey/valkey 9.0.9",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range has one end for each release line; ours was fixed in 9.0.5, as the advisory says and its release notes list (CVE-2026-56684)."
+    },
+    {
+      "id": "GHSA-93p9-5vc7-8wgr",
+      "of": "valkey/valkey 9.0.9",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range has one end for each release line; ours was fixed in 9.0.3, as the advisory says and its release notes list (CVE-2026-27623)."
+    },
+    {
       "id": "GHSA-gw32-9rmw-qwww",
       "of": "svelte 5.59.2",
       "until": "2027-02-20T00:00:00Z",
