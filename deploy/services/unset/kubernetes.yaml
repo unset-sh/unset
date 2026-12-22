@@ -5,6 +5,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: migrate
+  namespace: unset
   labels: { unset.sh/phase: migrate }
 spec:
   backoffLimit: 4
@@ -13,10 +14,21 @@ spec:
       labels: { app: migrate }
     spec:
       restartPolicy: Never
-      securityContext: { runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532 }
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+        }
       containers:
         - name: migrate
-          image: unset/api
+          image: unset/api:release
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           args: [/app/packages/db/src/migrate-cli.ts]
           envFrom: [{ configMapRef: { name: release } }, { configMapRef: { name: postgres-client } }]
           env:
@@ -32,6 +44,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: api
+  namespace: unset
   labels: { unset.sh/phase: app }
 spec:
   selector: { app: api }
@@ -41,6 +54,7 @@ apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: api
+  namespace: unset
   labels: { unset.sh/phase: app }
 spec:
   minAvailable: 1
@@ -50,6 +64,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: api
+  namespace: unset
   labels: { unset.sh/phase: app }
 spec:
   replicas: 2
@@ -61,7 +76,16 @@ spec:
       labels: { app: api }
     spec:
       terminationGracePeriodSeconds: 45
-      securityContext: { runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532 }
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+        }
       topologySpreadConstraints:
         - {
             maxSkew: 1,
@@ -71,7 +95,9 @@ spec:
           }
       containers:
         - name: api
-          image: unset/api
+          image: unset/api:release
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           envFrom:
             [
               { configMapRef: { name: release } },
@@ -111,6 +137,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: graph-worker
+  namespace: unset
   labels: { unset.sh/phase: app }
 spec:
   replicas: 1
@@ -120,10 +147,21 @@ spec:
     metadata:
       labels: { app: graph-worker }
     spec:
-      securityContext: { runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532 }
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+        }
       containers:
         - name: graph-worker
-          image: unset/api
+          image: unset/api:release
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           args: [src/graph-worker.ts]
           envFrom:
             [
@@ -160,6 +198,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: indexer
+  namespace: unset
   labels: { unset.sh/phase: app }
 spec:
   # The one consumer of Tap's channel: the old one is gone before a new one starts.
@@ -170,10 +209,21 @@ spec:
     metadata:
       labels: { app: indexer }
     spec:
-      securityContext: { runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532 }
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+        }
       containers:
         - name: indexer
-          image: unset/api
+          image: unset/api:release
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           args: [src/indexer.ts]
           envFrom: [{ configMapRef: { name: release } }, { configMapRef: { name: postgres-client } }]
           env:
@@ -207,6 +257,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: plugin-worker
+  namespace: unset
   labels: { unset.sh/phase: app }
 spec:
   replicas: 1
@@ -216,10 +267,21 @@ spec:
     metadata:
       labels: { app: plugin-worker }
     spec:
-      securityContext: { runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532 }
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+        }
       containers:
         - name: plugin-worker
-          image: unset/api
+          image: unset/api:release
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           args: [src/plugin-worker.ts]
           envFrom: [{ configMapRef: { name: release } }]
           env:
@@ -258,6 +320,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: plugin-runner
+  namespace: unset
   labels: { unset.sh/phase: app }
 spec:
   selector: { app: plugin-runner }
@@ -267,6 +330,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: plugin-runner
+  namespace: unset
   labels: { unset.sh/phase: app }
 spec:
   replicas: 1
@@ -281,11 +345,20 @@ spec:
       # It opens no connection, so it gets no DNS.
       dnsPolicy: None
       dnsConfig: { nameservers: [127.0.0.1] }
-      securityContext: { runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532 }
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+        }
       initContainers:
         # Its own node's kubelet, and the Kubernetes API of any node: neither may be reached once the rules hold.
         - name: await-policy
-          image: unset/plugin-runner
+          image: unset/plugin-runner:release
           args: [/etc/await-policy/await-policy.ts]
           env:
             - { name: NODE, valueFrom: { fieldRef: { fieldPath: status.hostIP } } }
@@ -296,7 +369,9 @@ spec:
           volumeMounts: [{ name: await-policy, mountPath: /etc/await-policy, readOnly: true }]
       containers:
         - name: plugin-runner
-          image: unset/plugin-runner
+          image: unset/plugin-runner:release
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           envFrom: [{ configMapRef: { name: release } }]
           env:
             - { name: UNSET_SERVICE, value: plugin-runner }
@@ -315,6 +390,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: plugin-hello
+  namespace: unset
   labels: { unset.sh/phase: plugin-hello }
 spec:
   backoffLimit: 4
@@ -323,10 +399,21 @@ spec:
       labels: { app: plugin-hello }
     spec:
       restartPolicy: OnFailure
-      securityContext: { runAsUser: 65534, runAsGroup: 65534, fsGroup: 65534 }
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65534,
+          runAsGroup: 65534,
+          fsGroup: 65534,
+          seccompProfile: { type: RuntimeDefault },
+        }
       containers:
         - name: publish
-          image: unset/plugin-hello
+          image: unset/plugin-hello:release
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           command: [/usr/local/bin/bun, /etc/plugin-store/publish.ts, /plugin]
           env:
             - { name: PLUGIN_STORE_URL, value: "http://rustfs:9000" }
@@ -346,6 +433,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: image-worker
+  namespace: unset
   labels: { unset.sh/phase: app }
 spec:
   selector: { app: image-worker }
@@ -355,6 +443,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: image-worker
+  namespace: unset
   labels: { unset.sh/phase: app }
 spec:
   replicas: 1
@@ -368,11 +457,20 @@ spec:
       # It opens no connection, so it gets no DNS.
       dnsPolicy: None
       dnsConfig: { nameservers: [127.0.0.1] }
-      securityContext: { runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532 }
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+        }
       initContainers:
         # Its own node's kubelet, and the Kubernetes API of any node: neither may be reached once the rules hold.
         - name: await-policy
-          image: unset/image-worker
+          image: unset/image-worker:release
           args: [/etc/await-policy/await-policy.ts]
           env:
             - { name: NODE, valueFrom: { fieldRef: { fieldPath: status.hostIP } } }
@@ -383,7 +481,9 @@ spec:
           volumeMounts: [{ name: await-policy, mountPath: /etc/await-policy, readOnly: true }]
       containers:
         - name: image-worker
-          image: unset/image-worker
+          image: unset/image-worker:release
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           envFrom: [{ configMapRef: { name: release } }]
           env:
             - { name: UNSET_SERVICE, value: image-worker }
@@ -418,6 +518,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: web
+  namespace: unset
   labels: { unset.sh/phase: app }
 spec:
   selector: { app: web }
@@ -430,6 +531,7 @@ apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: web
+  namespace: unset
   labels: { unset.sh/phase: app }
 spec:
   minAvailable: 1
@@ -439,6 +541,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: web
+  namespace: unset
   labels: { unset.sh/phase: app }
 spec:
   replicas: 2
@@ -448,7 +551,16 @@ spec:
       labels: { app: web }
     spec:
       terminationGracePeriodSeconds: 45
-      securityContext: { runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532 }
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+        }
       topologySpreadConstraints:
         - {
             maxSkew: 1,
@@ -458,7 +570,9 @@ spec:
           }
       containers:
         - name: web
-          image: unset/web
+          image: unset/web:release
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           envFrom: [{ configMapRef: { name: release } }, { configMapRef: { name: web } }]
           ports: [{ containerPort: 3000 }]
           readinessProbe: { httpGet: { path: /health, port: 3000 }, timeoutSeconds: 3 }
