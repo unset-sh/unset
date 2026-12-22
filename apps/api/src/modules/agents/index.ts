@@ -135,7 +135,7 @@ export function plugin({ sessions, authorizer, agents }: AgentDeps) {
           summary: "The agents that can act for the caller",
           description:
             "Every client the caller allowed, the most recently allowed first, with the scopes allowed, when it " +
-            "connected and when it last got a token (`lastUsedAt`, absent before its first).",
+            "connected and when it last got a token (`lastUsedAt`, absent when none is stored: an expired one is deleted).",
           tags: ["agents"],
         },
       },

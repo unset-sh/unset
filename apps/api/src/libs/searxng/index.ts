@@ -23,10 +23,14 @@ import {
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'", nbsp: " " };
 
+/** The most of an engine's title or snippet that is read; what is shown is far shorter. */
+const MAX_SOURCE_TEXT = 10_000;
+
 /** Plain text: some engines send markup and entities in titles and snippets, which would show up raw. */
 function text(value: unknown, max: number): string | null {
   if (typeof value !== "string") return null;
   return value
+    .slice(0, MAX_SOURCE_TEXT)
     .replace(/<[^>]*>/g, "")
     .replace(/&(amp|lt|gt|quot|apos|#39|nbsp);/g, (_, name: string) => ENTITIES[name] ?? "")
     .replace(/\s+/g, " ")

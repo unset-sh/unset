@@ -257,7 +257,8 @@ describe("advisory lock", () => {
       // Postgres ends the transaction's connection under it; the lock goes with it.
       await side`SELECT pg_terminate_backend(pid) FROM pg_locks
                   WHERE locktype = 'advisory' AND classid = ${LockNamespace.oauth} AND objsubid = 2
-                    AND pid <> pg_backend_pid()`;
+                    AND pid <> pg_backend_pid()
+          AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`;
       await sleep(200);
       return 42;
     });
@@ -339,7 +340,8 @@ describe("advisory lock", () => {
       async () => {
         await side`SELECT pg_terminate_backend(pid) FROM pg_locks
         WHERE locktype = 'advisory' AND classid = ${LockNamespace.pageAudience} AND objsubid = 2
-          AND pid <> pg_backend_pid()`;
+          AND pid <> pg_backend_pid()
+          AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`;
         await sleep(200);
         return { saved: ["canonical-card"], stopped: lost > 0 };
       },

@@ -76,6 +76,19 @@ and decompressed bytes are all capped. Idempotent requests give each address but
 before trying the next; a POST keeps its whole deadline on one address, since a timeout does not prove the request was
 not applied.
 
+## Answers from AT Protocol servers (`libs/atproto/bounded-fetch.ts`)
+
+Anyone can run a PDS, so every answer is bounded before it is parsed: 1 MiB, 10 seconds, and 100 levels of objects and
+lists, since code that walks a record calls itself for each level. The indexer checks the depth of its messages too,
+before it parses them (`shared/json-depth.ts`), and the text checks read as deep and refuse to save what is deeper.
+Only the erasure's listings that it reads for the record keys alone take any depth, so such a record is deleted like
+any other. The deliveries and member lists that name the people a member wrote to keep the bound: when one of those
+cannot be read, the erasure deletes none of them and reports that it did not finish.
+
+A listing takes many answers, so `listing.ts` bounds their sum: 10,000 entries and about 16 MiB once parsed. A page too
+large for one answer is asked for again with 10 entries, then with 1. A listing that passes a bound is unavailable,
+never empty or cut short.
+
 ## Valkey (`libs/valkey`)
 
 Every store in `libs/valkey` reaches Valkey through `clientOf` in `client.ts`, so all of them behave alike when Valkey
@@ -245,7 +258,9 @@ or event bus. Each follows the same rule, and a new queue follows it too:
 - A consumer claims work with a lease and deletes it only once the work is done. `page_change` pushes `due_at` out by
   the lease and deletes only while that lease still holds, so a crash leaves the row to come back, and a change queued
   again during the run is not lost. The plugin stream's pending entries play the same part: an unfinished delivery is
-  claimed again once idle.
+  claimed again once idle. `graph_due` claims for 15 minutes, and its row keeps the place where a visit stopped in a
+  member's inbox (`place`), so the next one goes on there. A visit that outlives its claim changes nothing in the row
+  once another has claimed it.
 - A `page_change` run holds the page's own lease throughout (`domains/page/page-lease.ts`, wired in
   `wiring/page-sync.ts`). It first copies the level Postgres holds to OpenFGA when that narrows the page, which needs nothing from the member's PDS.
   Then it syncs the level with the page record, read from the public repo when the member's grant does not read it, and moves each card
@@ -303,7 +318,7 @@ adapter, with tests against RustFS (`deploy/services/rustfs`) or the provider ch
 
 This stays until N29 ([what changes](../../../docs/current-status.md#rules-that-are-changing)).
 
-Expired OAuth state, the notification sweep, the expired-session sweep, evidence retention, the erasure retry and the
-abandoned sign-up sweep run at API startup and hourly. They are the accepted narrow housekeeping exceptions to the
+Expired OAuth state, the notification sweep, the expired-session sweep, evidence retention, the erasure retry, the
+abandoned sign-up sweep and the sweep of agents' expired tokens run at API startup and hourly. They are the accepted narrow housekeeping exceptions to the
 worker boundary, and reads enforce each expiry without them. Other independent background work keeps the worker
 boundary, idempotency and partial-failure recovery.

@@ -16,9 +16,9 @@ import { createChosen } from "./chosen.ts";
 import { createContext } from "./context.ts";
 import { createFollows } from "./follows.ts";
 import { createFriendships } from "./friendships.ts";
-import { createInbox } from "./inbox.ts";
+import { createInbox, PAGE_PATIENCE_MS, SYNC_PATIENCE_MS, type Visit } from "./inbox.ts";
 import { createPublisher } from "./publish.ts";
-import { fail, type GraphPorts, type Kind, type Notice, type Outcome, type Request, type State } from "./types.ts";
+import { fail, OK, type GraphPorts, type Kind, type Notice, type Outcome, type Request, type State } from "./types.ts";
 
 export {
   ANSWER,
@@ -32,6 +32,7 @@ export {
   MUTE,
   NOTICE,
   spaceOf,
+  UNREAD,
   type Failure,
   type GraphPorts,
 } from "./types.ts";
@@ -41,7 +42,7 @@ export function createGraph(ports: GraphPorts) {
   const follows = createFollows(ctx);
   const friendships = createFriendships(ctx, follows);
   const blocks = createBlocks(ctx, follows, friendships);
-  const inbox = createInbox(ctx, follows, friendships, blocks);
+  const inbox = createInbox(ctx, friendships, blocks);
   const chosen = createChosen(ctx);
   const { publish, publishing } = createPublisher(ctx);
 
@@ -75,10 +76,9 @@ export function createGraph(ports: GraphPorts) {
 
     removeFollower: follows.removeFollower,
     ensureInbox: inbox.ensureInbox,
-    fetchInbox: inbox.fetchInbox,
     settleInbox: inbox.settleInbox,
-    reconcile: inbox.reconcile,
-    sync: inbox.sync,
+    sendPending: inbox.sendPending,
+    applyNotices: inbox.applyNotices,
     ...blocks,
     ...chosen,
   };
@@ -93,40 +93,84 @@ export function createGraph(ports: GraphPorts) {
         return fail("failed");
       }
     };
+  /**
+   * A read of what one member's own records say now, which no lock makes truer. Others ask it about a member too, and
+   * that member's server may be slow, so it holds none.
+   */
+  const reading =
+    <Args extends readonly unknown[], T>(read: (me: Did, ...args: Args) => Promise<Outcome<T>>) =>
+    (me: Did, ...args: Args): Promise<Outcome<T>> =>
+      read(me, ...args).catch(() => fail("failed"));
   return {
-    side: locked(graph.side),
+    side: reading(graph.side),
     ask: locked(publishing(graph.ask)),
     end: locked(publishing(graph.end)),
     answer: locked(publishing(graph.answer)),
     removeFollower: locked(publishing(graph.removeFollower)),
-    /** The remote reads run outside the lock, so a slow host cannot hold up the member's block or answer. */
-    async inbox(me: Did): Promise<Outcome<{ requests: Request[]; notices: Notice[] }>> {
+    /**
+     * One part of the inbox, from the start or after `cursor`; the `cursor` it answers asks for the next part. The
+     * remote reads run outside the lock, so a slow host cannot hold up the member's block or answer.
+     */
+    async inbox(
+      me: Did,
+      cursor?: string,
+    ): Promise<Outcome<{ requests: Request[]; notices: Notice[]; cursor?: string }>> {
       try {
         const space = await locked(graph.ensureInbox)(me);
         if (!space.ok) return space;
-        const fetched = await graph.fetchInbox(me, space.value, true);
+        const fetched = await inbox.fetchInbox(me, space.value, cursor, PAGE_PATIENCE_MS);
         if (!fetched.ok) return fetched;
         const settled = await locked(publishing(graph.settleInbox))(me, fetched.value);
-        return settled.ok
-          ? { ok: true, value: { requests: settled.value.requests, notices: settled.value.notices } }
-          : settled;
+        if (!settled.ok) return settled;
+        const { requests, notices, cursor: next } = settled.value;
+        return { ok: true, value: { requests, notices, ...(next === undefined ? {} : { cursor: next }) } };
       } catch {
         return fail("failed");
       }
     },
     hidden: locked(graph.hidden),
-    safety: locked(graph.safety),
+    safety: reading(graph.safety),
     block: locked(publishing(graph.block)),
-    sync: locked(graph.sync),
+    /**
+     * Brings the member's side with `other` up to date from the notices `other` left them: a profile shows a follow or
+     * friendship accepted, or ended, as soon as it is. As in `inbox`, the lock is free while `other`'s host is read.
+     */
+    sync: reading(async (me: Did, other: Did): Promise<Outcome> => {
+      const left = await inbox.noticesFrom(me, other, SYNC_PATIENCE_MS);
+      if (!left.ok) return left;
+      return left.value.length === 0 ? OK : locked(graph.applyNotices)(me, other, left.value);
+    }),
     unblock: locked(graph.unblock),
     mute: locked(graph.mute),
     chosen: locked(graph.chosen),
     choose: locked(graph.choose),
-    reconcile: locked(async (me: Did) => {
-      const result = await graph.reconcile(me);
-      const published = await publish(me, true);
-      return result.ok && !published.ok ? published : result;
-    }),
+    /**
+     * Retries portable deliveries, consumes inbox updates and takes blocked accounts off the member's lists; used by
+     * the standalone worker too. One run takes the inbox writers it has time for and answers the `place` the next one
+     * goes on from; the caller keeps it. As in `inbox`, the lock is free while other people's hosts are read.
+     */
+    async reconcile(me: Did, place?: string): Promise<Visit> {
+      const sent = await locked(graph.sendPending)(me);
+      const fetched = sent.ok ? await inbox.fetchNext(me, sent.value.space, place).catch(() => fail("failed")) : sent;
+      let next = place;
+      const settle = async (): Promise<Outcome<string | null>> => {
+        if (!sent.ok) return sent;
+        if (!fetched.ok) {
+          // The host may no longer know the cursor, so a failed read starts over.
+          next = undefined;
+          return fetched;
+        }
+        const visit = await inbox.settleNext(me, sent.value, fetched.value, place);
+        next = visit.place;
+        return visit;
+      };
+      const result = await locked(async (): Promise<Outcome<string | null>> => {
+        const settled = await settle();
+        const published = await publish(me, true);
+        return settled.ok && !published.ok ? published : settled;
+      })(me);
+      return next === undefined ? result : { ...result, place: next };
+    },
     /** After the member changes publicFollows or publicFriends: publishes, or clears, both lists. */
     publish: locked((me: Did) => publish(me, true)),
   };

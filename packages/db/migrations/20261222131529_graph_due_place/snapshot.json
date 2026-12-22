@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "d0cb5bb8-f0c8-4f19-8ca9-214938ca0fec",
+  "prevIds": [
+    "7cc29843-2639-4721-b1e7-446ec0ab3348"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "graph_due",
+        "place"
+      ],
+      "writes": [
+        "s|col|app.graph_due.place",
+        "n|col|app.graph_due.place",
+        "e|col|app.graph_due.place"
+      ],
+      "reads": [
+        "n|tbl|app.graph_due",
+        "n|sch|app"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "graph_due",
+        "name": "place",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

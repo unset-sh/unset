@@ -329,6 +329,8 @@ export type Inbox = {
     readonly newMember?: true;
   })[];
   readonly notices: readonly (Person & { readonly kind: string; readonly createdAt: string })[];
+  /** Asks for the next part, when this one is not the last. */
+  readonly cursor?: string;
 };
 
 /** An article page's title, description, day and picture, each when the page names one. */
@@ -799,7 +801,8 @@ export type Accounts = {
   /** Adds `did` to who the member picked (`on: true`), or takes it off; anyone on the network. */
   setChosen(token: string, did: string, on: boolean, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** Requests and notices others left for the member, read now. */
-  inbox(token: string, deadline: AbortSignal): Promise<{ ok: true; inbox: Inbox } | Refusal>;
+  /** One part of the member's inbox: the first, or the one `cursor` asks for. */
+  inbox(token: string, deadline: AbortSignal, cursor?: string): Promise<{ ok: true; inbox: Inbox } | Refusal>;
   /** Approves or denies one request. */
   answer(
     token: string,

@@ -29,6 +29,13 @@ export const policies = definePolicies({
     { capacity: 120, refillPerSec: 2, scope: "ip" },
     { capacity: 3_000, refillPerSec: 50, scope: "global" },
   ],
+  // The agent calls that look an agent up by the address it names (authorize, token, revoke), which anyone may send. The
+  // authorization server fetches at most 120 such addresses a minute for everybody, made-up ones too, so one address
+  // gets 20 at once and 20 a minute of the three together. Members of one hosted agent share its address.
+  agentClients: [
+    { capacity: 20, refillPerSec: 20 / 60, scope: "ip" },
+    { capacity: 3_000, refillPerSec: 50, scope: "global" },
+  ],
   login: [{ capacity: 10, refillPerSec: 10 / 60, scope: "ip" }],
   // "Sign in again" (routes/login/again): a signed-in member starts a new authorization at their account's server. The
   // page limits, and 5 at once and 10 an hour for one member; the session names them, so no sign-in key is needed.

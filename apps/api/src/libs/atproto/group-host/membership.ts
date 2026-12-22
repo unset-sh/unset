@@ -3,8 +3,9 @@
 // (com.atproto.server.getServiceAuth), so the host answers as it would the member themselves: it alone decides who is
 // in a group and what their roles allow. requestJoin needs no atproto-proxy. Admitting someone is no method of the
 // host's: it is the group writing their membership in its members space, so it goes as the group, with a token
-// as-group.ts gets for the admin, and so is changing how people join, its config record in its meta space, and its
-// avatar, a picture uploaded as the group that its about record holds.
+// as-group.ts gets for the admin; the host refuses it for anyone with no request waiting (JoinRequestNotFound,
+// group-host v0.13.0 crates/group-host/src/member_writes.rs). So is changing how people join, its config record in its
+// meta space, and its avatar, a picture uploaded as the group that its about record holds.
 import { tabsReadBy } from "../../../domains/communities/tabs.ts";
 import type { Did } from "../../../domains/identity/index.ts";
 import type {

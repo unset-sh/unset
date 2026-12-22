@@ -1,6 +1,6 @@
 // WebP: copies the RIFF chunks that draw a still picture (VP8X, ICCP, ALPH, VP8, VP8L) and drops the rest; an
 // animated file is refused. See docs/formats.md.
-import { Animated, ascii, concat, fourcc, le32, Malformed, slice, startsWith, u32 } from "./bytes.ts";
+import { Animated, ascii, Copy, fourcc, le32, Malformed, slice, startsWith, u32 } from "./bytes.ts";
 import { orientationOf, orientationTiff } from "./exif.ts";
 
 const KEPT = new Set(["VP8X", "ICCP", "ALPH", "VP8 ", "VP8L"]);
@@ -14,40 +14,44 @@ export function isWebp(bytes: Uint8Array): boolean {
   return startsWith(bytes, "RIFF") && startsWith(bytes, "WEBP", 8);
 }
 
-function chunk(type: string, data: Uint8Array): Uint8Array {
-  const padding = data.byteLength % 2 === 1 ? [Uint8Array.of(0)] : [];
-  return concat([ascii(type), le32(data.byteLength), data, ...padding]);
-}
-
 export function stripWebp(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   const end = 8 + u32(bytes, 4, true);
   const riff = slice(bytes, 0, end);
-  const kept: { type: string; data: Uint8Array }[] = [];
+  const out = new Copy(riff);
+  out.append(ascii("RIFF\0\0\0\0WEBP"));
+  let first: string | undefined;
   let orientation: number | undefined;
   let at = 12;
   while (at < end) {
     const type = fourcc(riff, at);
     const size = u32(riff, at + 4, true);
+    const start = at;
+    const stop = at + 8 + size;
+    if (stop > end || (type === "VP8X" && size === 0)) throw new Malformed();
     // The last chunk's padding byte may be missing; it is written back below.
-    const data = slice(riff, at + 8, at + 8 + size);
-    at += 8 + size + (size % 2);
+    at = stop + (size % 2);
     if (type === "ANIM" || type === "ANMF") throw new Animated();
-    if (type === "EXIF") orientation ??= orientationOf(data);
-    if (KEPT.has(type)) kept.push({ type, data });
+    if (type === "EXIF") orientation ??= orientationOf(slice(riff, start + 8, stop));
+    if (!KEPT.has(type)) continue;
+    first ??= type;
+    out.keep(start, stop);
+    if (size % 2 === 1) out.byte(0);
   }
-  const first = kept[0];
   if (first === undefined) throw new Malformed();
-  if (first.type === "VP8X") {
-    const flags = first.data[0] ?? 0;
+  if (first === "VP8X") {
+    // Its flags are the first byte of its data.
+    const flags = out.at(20) ?? 0;
     if (flags & ANIMATION_FLAG) throw new Animated();
-    // A copy, so the caller's bytes are left as they were.
-    const header = first.data.slice();
     const turned = (orientation ?? 1) !== 1;
-    header[0] = (flags & ~(XMP_FLAG | EXIF_FLAG)) | (turned ? EXIF_FLAG : 0);
-    kept[0] = { type: "VP8X", data: header };
+    out.replace(20, (flags & ~(XMP_FLAG | EXIF_FLAG)) | (turned ? EXIF_FLAG : 0));
     // EXIF comes after the image data, as the specification's extended file layout puts it.
-    if (turned) kept.push({ type: "EXIF", data: orientationTiff(orientation ?? 1) });
+    if (turned) {
+      const tiff = orientationTiff(orientation ?? 1);
+      out.append(ascii("EXIF"));
+      out.append(le32(tiff.byteLength));
+      out.append(tiff);
+    }
   }
-  const body = concat([ascii("WEBP"), ...kept.map(({ type, data }) => chunk(type, data))]);
-  return concat([ascii("RIFF"), le32(body.byteLength), body]);
+  for (const [at, byte] of le32(out.length - 8).entries()) out.replace(4 + at, byte);
+  return out.done();
 }

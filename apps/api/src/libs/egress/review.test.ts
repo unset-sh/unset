@@ -62,6 +62,8 @@ const EXPECTED: readonly (readonly [string, string])[] = [
   ["64:ff9b:2::", "reserved"],
   ["100::ffff:ffff:ffff:ffff", "reserved"],
   ["100:0:0:1::", "reserved"],
+  ["100:0:0:1:ffff:ffff:ffff:ffff", "reserved"],
+  ["100:0:0:2::", "reserved"],
   ["1fff:ffff::", "reserved"],
   ["2000::", "public"],
   ["2001:1ff:ffff::", "reserved"],
@@ -125,10 +127,10 @@ describe("names", () => {
     expect(calls).toEqual([]);
   });
 
-  test("a very long host is judged at once", () => {
-    const started = performance.now();
-    expect(isPublicHost(`pds${".".repeat(80_000)}example`)).toBe(false);
-    expect(performance.now() - started).toBeLessThan(500);
+  test("a host with many dots inside is judged as fast as another of its length", () => {
+    const began = performance.now();
+    for (const end of ["example", "INTERNAL.."]) expect(isPublicHost(`pds${".".repeat(80_000)}${end}`)).toBe(false);
+    expect(performance.now() - began).toBeLessThan(500);
   });
 });
 

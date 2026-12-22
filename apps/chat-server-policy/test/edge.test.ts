@@ -275,9 +275,10 @@ test("staging isolates the PDS listener from every web and chat router", async (
   for (const [name, port] of [
     ["websecure", 8443],
     ["pdssecure", 8444],
+    ["pdsapex", "127.0.0.1:8445"],
     ["pdsinternal", 443],
   ] as const) {
-    expect(command).toContain(`--entrypoints.${name}.address=:${port}`);
+    expect(command).toContain(`--entrypoints.${name}.address=${typeof port === "number" ? `:${port}` : port}`);
     expect(command).toContain(`--entrypoints.${name}.http.tls=true`);
     expect(command).toContain(`--entrypoints.${name}.http.aliasheadersstrategy=delete`);
   }
@@ -301,9 +302,11 @@ test("staging isolates the PDS listener from every web and chat router", async (
       const expected =
         name === "pds-internal"
           ? ["pdsinternal"]
-          : onPdsListener.has(String(router.service))
-            ? ["pdssecure"]
-            : ["websecure"];
+          : name === "pds" || name === "pds-passwords"
+            ? ["pdsapex"]
+            : onPdsListener.has(String(router.service))
+              ? ["pdssecure"]
+              : ["websecure"];
       expect(entryPoints).toEqual(expected);
       routes.push({
         name,
@@ -327,7 +330,13 @@ test("staging isolates the PDS listener from every web and chat router", async (
   expect(selected("pdssecure", "club.c.staging.unset.name", "/").map((r) => r.service)).toEqual(["group-host"]);
   expect(selected("websecure", "groups.staging.unset.ac", "/")).toEqual([]);
   expect(selected("websecure", "ozone.staging.unset.ac", "/")).toEqual([]);
-  expect(selected("pdssecure", "tester.staging.unset.name", "/").map((r) => r.service)).toEqual(["pds"]);
+  // A handle's own name answers the identity check and nothing else.
+  const identity = "/.well-known/atproto-did";
+  for (const host of ["tester.staging.unset.name", "tester.staging.unset.ac"]) {
+    expect(selected("pdssecure", host, identity).map((r) => r.service)).toEqual(["pds"]);
+    for (const path of ["/", "/oauth/authorize", "/xrpc/com.atproto.server.createSession"])
+      expect(selected("pdssecure", host, path)).toEqual([]);
+  }
   for (const tester of testers) {
     const host = `tester-${tester.slice("persona-".length)}.staging.unset.ac`;
     for (const path of ["/mcp", "/health"])
@@ -339,8 +348,9 @@ test("staging isolates the PDS listener from every web and chat router", async (
     expect(selected("websecure", host, "/mcp")).toEqual([]);
   }
   // The old host remains routed; the predeployment DNS TXT bridge preserves its existing identity.
-  expect(selected("pdssecure", "tester.staging.unset.ac", "/").map((r) => r.service)).toEqual(["pds"]);
-  expect(selected("pdssecure", "staging.unset.ac", "/").map((r) => r.service)).toEqual(["pds"]);
+  expect(selected("pdsapex", "staging.unset.ac", "/").map((r) => r.service)).toEqual(["pds"]);
+  // Its own name is answered only where the TLS name chose the listener, not by a Host header on a handle's connection.
+  expect(selected("pdssecure", "staging.unset.ac", "/")).toEqual([]);
   for (const host of ["staging.unset.ac", "tester.staging.unset.name"])
     for (const path of [
       "/xrpc/com.atproto.admin.deleteAccount",
@@ -350,7 +360,8 @@ test("staging isolates the PDS listener from every web and chat router", async (
       "/xrpc/com.atproto.ADMIN.deleteAccount",
       "/xrpc/COM.ATPROTO.SERVER.CREATEINVITECODE",
     ])
-      for (const entryPoint of ["pdssecure", "pdsinternal"]) expect(selected(entryPoint, host, path)).toEqual([]);
+      for (const entryPoint of ["pdssecure", "pdsapex", "pdsinternal"])
+        expect(selected(entryPoint, host, path)).toEqual([]);
   expect(selected("pdsinternal", "staging.unset.ac", "/xrpc/com.atproto.repo.getRecord").map((r) => r.service)).toEqual(
     ["pds"],
   );
@@ -358,7 +369,7 @@ test("staging isolates the PDS listener from every web and chat router", async (
   expect(selected("pdsinternal", "groups.staging.unset.ac", "/")).toEqual([]);
   expect(selected("pdsinternal", "staging.unset.sh", "/")).toEqual([]);
   expect(selected("pdsinternal", "tester.staging.unset.name", "/")).toEqual([]);
-  expect(selected("pdssecure", "staging.unset.ac", "/xrpc/com.atproto.server.createAccount")).toHaveLength(1);
+  expect(selected("pdsapex", "staging.unset.ac", "/xrpc/com.atproto.server.createAccount")).toHaveLength(1);
   expect(selected("websecure", "tester.staging.unset.name", "/")).toEqual([]);
   expect(selected("websecure", "tester.staging.unset.ac", "/")).toEqual([]);
   expect(selected("pdssecure", "tester.staging.unset.name.attacker.example", "/")).toEqual([]);
@@ -369,13 +380,14 @@ test("staging isolates the PDS listener from every web and chat router", async (
 });
 
 // deploy/environments/staging/traefik/README.md, "Limit requests per client address".
-test("staging limits the sign-in pages per visitor address, keyed on the address Pangolin forwards", async () => {
+test("staging trusts forwarded addresses only where Pangolin writes them, and limits the sign-in pages by them", async () => {
   const compose = (await parse("deploy/environments/staging/compose.coolify.yaml")) as {
     services: Record<string, { command?: string[] }>;
   };
   const command = compose.services.traefik?.command ?? [];
   expect(command.filter((arg) => arg.includes("forwardedheaders"))).toEqual([
     "--entrypoints.websecure.forwardedheaders.trustedips=172.21.0.0/16",
+    "--entrypoints.pdsapex.forwardedheaders.trustedips=127.0.0.1/32",
   ]);
   const web = (await parse("deploy/environments/staging/traefik/web.yaml")) as Dynamic;
   const routers = Object.entries(web.http?.routers ?? {}).map(([name, router]) => ({

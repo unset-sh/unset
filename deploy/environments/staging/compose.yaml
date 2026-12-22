@@ -32,7 +32,7 @@ networks:
   # The API and SearXNG only (deploy/services/searxng).
   search:
     internal: true
-  # SearXNG and Smokescreen only, with no route out. Docker's default address pools are used up on the VM, so this
+  # SearXNG and its Smokescreen only, with no route out. Docker's default address pools are used up on the VM, so this
   # network and Smokescreen's way out name their own, beside chat's.
   searxng-proxy:
     internal: true
@@ -44,8 +44,9 @@ networks:
       config:
         - subnet: 10.250.38.128/28
   egress: {}
-  # Tap alone, for plc.directory.
-  tap-egress: {}
+  # Tap and its Smokescreen only, with no route out: plc.directory and members' servers are reached through it.
+  tap-egress:
+    internal: true
   pds-egress: {}
   pds:
     internal: true

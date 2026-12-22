@@ -1,9 +1,10 @@
 // Response limits for the fetch handed to @atproto (GHSA-mrhx-c7xc-m3w5). Those libraries read a response and then
 // validate it with zod 3, which builds one issue per failing array element and has no fixed 3.x release. This wraps
 // the egress fetch the OAuth client already uses. It is not a second HTTP client. A body over 1 MiB is refused
-// before any parse (`BodyTooLargeError`), and a call with no deadline still ends.
-import { readCapped, untilAbort } from "@unset-sh/server-kit";
-import type { Fetch } from "../egress/index.ts";
+// before any parse (`BodyTooLargeError`), as is JSON nested too deep to walk, and a call with no deadline still ends.
+import { BodyTooLargeError, readCapped, untilAbort } from "@unset-sh/server-kit";
+import { nestedTooDeep } from "../../shared/json-depth.ts";
+import { type Fetch, NetGuardError } from "../egress/index.ts";
 
 /** One mebibyte, the same response cap libraryFetch asks the egress guard for. */
 export const ATPROTO_RESPONSE_MAX_BYTES = 1024 * 1024;
@@ -24,6 +25,7 @@ async function counted(response: Response, signal: AbortSignal): Promise<Respons
   if (signal.aborted) throw signal.reason instanceof Error ? signal.reason : new Error("AbortError");
   if (response.body === null) return response;
   const bytes = await readCapped(response, ATPROTO_RESPONSE_MAX_BYTES, signal);
+  if (nestedTooDeep(bytes)) throw new Error("The answer is nested too deep");
   return new Response(NULL_BODY_STATUSES.has(response.status) ? null : bytes, {
     status: response.status,
     statusText: response.statusText,
@@ -32,9 +34,10 @@ async function counted(response: Response, signal: AbortSignal): Promise<Respons
 }
 
 /**
- * `fetch` with a 1 MiB response cap and a deadline. A caller signal still aborts the call; the deadline is what
- * ends it when that signal is only cancellation, or when the caller passed none. The body is counted and then
- * returned unparsed. Over the cap, this throws and the caller's `response.json()` never runs.
+ * `fetch` with a 1 MiB response cap, a bound on how deep its JSON is nested, and a deadline. A caller signal still
+ * aborts the call; the deadline is what ends it when that signal is only cancellation, or when the caller passed none.
+ * The body is counted and then returned unparsed. Over the cap, this throws and the caller's `response.json()` never
+ * runs.
  */
 export function boundAtprotoFetch(guarded: Fetch, timeoutMs = ATPROTO_FETCH_TIMEOUT_MS): Fetch {
   return async (input, init) => {
@@ -47,6 +50,10 @@ export function boundAtprotoFetch(guarded: Fetch, timeoutMs = ATPROTO_FETCH_TIME
     try {
       const response = await untilAbort(guarded(input, { ...init, signal }), signal);
       return await counted(response, signal);
+    } catch (error) {
+      // The guard under this has the same cap and meets the body first; callers know one error for both.
+      if (!(error instanceof NetGuardError) || error.code !== "egress.too_large") throw error;
+      throw new BodyTooLargeError(ATPROTO_RESPONSE_MAX_BYTES);
     } finally {
       clearTimeout(timer);
     }
