@@ -84,6 +84,7 @@ export async function wirePlugins(
           runner: createPluginRunner({
             url: config.PLUGIN_RUNNER_URL,
             timeoutMs: PLUGIN_RUN_TIMEOUT_MS,
+            onCall: (fields) => log.info("plugin.call", fields),
           }),
           authorizer,
           blockedBy: async (owner, viewer) => {

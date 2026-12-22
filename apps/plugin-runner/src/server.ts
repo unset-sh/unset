@@ -1,11 +1,19 @@
-// The runner's HTTP side: the WebSocket `/run` runs one call of a package's module in a workerd isolate and answers its
-// outcome. The run's token stays here and never reaches the isolate. It checks no caller: the API is its only one.
+// The runner's HTTP side: the WebSocket `/run` carries one run of a package's module. The API sends the run, the runner
+// sends each Core call the plugin makes and reads its answer, and the outcome ends it. The socket is what says whose run
+// a call is, so no message names one. It checks no caller: the API is its only one.
+//
+// An API that does not take calls on the socket sends no `calls: "socket"`: its run's calls go to its plugin-call
+// listener with the run's token (core.ts), which never reaches the isolate.
 import type { RunOutcome } from "@unset-sh/plugin-sdk";
 import { isRequestId } from "@unset-sh/server-kit";
 import type { CoreCall } from "./core.ts";
-import type { WorkerdRunner } from "./workerd.ts";
+import type { Call, WorkerdRunner } from "./workerd.ts";
 
 const MAX_TIMEOUT_MS = 30_000;
+/** How long the runner waits for Core's answer to one call: Core's own deadline plus room for the network. */
+export const ANSWER_TIMEOUT_MS = 6_000;
+/** The largest message Core may answer a call with; past it the plugin is answered `unavailable`. */
+const MAX_ANSWER = 1 << 20;
 /** A package's name: the SHA-256 of its index. */
 const PLUGIN = /^[0-9a-f]{64}$/;
 /** A run token: 32 bytes, base64url. */
@@ -15,89 +23,148 @@ export const MAX_RUNS = 4;
 /** Runs at once of one plugin, so no plugin takes every slot; a run past it answers `unavailable`. */
 export const MAX_PER_PLUGIN = 2;
 
-type Socket = Bun.ServerWebSocket<{ abort: AbortController }>;
+const unavailable = { ok: false, error: "unavailable" } as const;
+
+/** One API connection: the run it carries once asked for, and the plugin's calls waiting for Core's answer, by id. */
+type Connection = {
+  readonly abort: AbortController;
+  readonly waiting: Map<number, (answer: unknown) => void>;
+  asked: boolean;
+};
+type Socket = Bun.ServerWebSocket<Connection>;
+
+type RunMessage = {
+  readonly plugin: string;
+  readonly module: string;
+  readonly input: unknown;
+  readonly timeoutMs: number;
+  readonly reqId?: string;
+  /** Null when the API takes the plugin's calls on this socket. */
+  readonly token: string | null;
+};
 
 /** One line per run: how it ended, how long it took and the request id the API gave it. */
 export type Report = (fields: { readonly reason: string; readonly ms: number; readonly reqId?: string }) => void;
 
+function parseMessage(raw: string): Readonly<Record<string, unknown>> | null {
+  try {
+    const message: unknown = JSON.parse(raw);
+    return typeof message === "object" && message !== null ? (message as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseRun(message: Readonly<Record<string, unknown>>): RunMessage | null {
+  const { type, plugin, module, calls, token, timeoutMs, reqId } = message;
+  if (type !== "run" || typeof plugin !== "string" || !PLUGIN.test(plugin) || typeof module !== "string") return null;
+  const overSocket = calls === "socket";
+  if (!overSocket && (typeof token !== "string" || !TOKEN.test(token))) return null;
+  return {
+    plugin,
+    module,
+    input: message.input,
+    timeoutMs: typeof timeoutMs === "number" ? Math.min(timeoutMs, MAX_TIMEOUT_MS) : 10_000,
+    token: overSocket ? null : (token as string),
+    ...(isRequestId(reqId) ? { reqId } : {}),
+  };
+}
+
+/** Sends one call to Core over the run's socket; `unavailable` when no answer comes in time or the socket closes. */
+function askOverSocket(ws: Socket, { id, operation, input }: Call): Promise<unknown> {
+  const { waiting, abort } = ws.data;
+  if (abort.signal.aborted) return Promise.resolve(unavailable);
+  return new Promise((resolve) => {
+    const settle = (answer: unknown) => {
+      clearTimeout(timer);
+      waiting.delete(id);
+      resolve(answer);
+    };
+    const timer = setTimeout(() => settle(unavailable), ANSWER_TIMEOUT_MS);
+    waiting.set(id, settle);
+    ws.send(JSON.stringify({ type: "call", id, operation, input }));
+  });
+}
+
 export function runnerServer(isolates: WorkerdRunner, core: CoreCall, report: Report = () => undefined) {
   let running = 0;
   const perPlugin = new Map<string, number>();
+
+  /** Takes one of the slots for `plugin`, or answers null when none is free; the slot frees when called. */
+  const takeSlot = (plugin: string): (() => void) | null => {
+    const ofPlugin = perPlugin.get(plugin) ?? 0;
+    if (running >= MAX_RUNS || ofPlugin >= MAX_PER_PLUGIN) return null;
+    running += 1;
+    perPlugin.set(plugin, ofPlugin + 1);
+    return () => {
+      running -= 1;
+      const left = (perPlugin.get(plugin) ?? 1) - 1;
+      if (left === 0) perPlugin.delete(plugin);
+      else perPlugin.set(plugin, left);
+    };
+  };
+
+  const start = async (ws: Socket, { plugin, module, input, timeoutMs, token, reqId }: RunMessage): Promise<void> => {
+    const started = performance.now();
+    const ended = (reason: string) =>
+      report({ reason, ms: Math.round(performance.now() - started), ...(reqId === undefined ? {} : { reqId }) });
+    const free = takeSlot(plugin);
+    if (free === null) {
+      ended("unavailable");
+      ws.send(JSON.stringify({ type: "outcome", outcome: unavailable }));
+      return ws.close();
+    }
+    const { signal } = ws.data.abort;
+    let outcome: RunOutcome;
+    try {
+      outcome = await isolates.run({
+        plugin,
+        backend: module,
+        input,
+        timeoutMs,
+        signal,
+        onCall: (call) => (token === null ? askOverSocket(ws, call) : core(token, call, signal, reqId)),
+      });
+    } catch {
+      ended("failed");
+      return ws.close();
+    } finally {
+      free();
+    }
+    ended(outcome.ok ? "ok" : outcome.error);
+    ws.send(JSON.stringify({ type: "outcome", outcome }));
+    ws.close();
+  };
+
+  /** Core's answer to one call; false when the message is not one. An answer nobody waits for any more is dropped. */
+  const answer = (ws: Socket, raw: string): boolean => {
+    const message = parseMessage(raw);
+    if (message?.type !== "answer" || typeof message.id !== "number") return false;
+    ws.data.waiting.get(message.id)?.(raw.length > MAX_ANSWER ? unavailable : message.result);
+    return true;
+  };
+
   return {
-    fetch(request: Request, server: Bun.Server<Socket["data"]>) {
+    fetch(request: Request, server: Bun.Server<Connection>) {
       const url = new URL(request.url);
       if (url.pathname === "/health") return new Response("ok");
-      if (url.pathname === "/run" && server.upgrade(request, { data: { abort: new AbortController() } }))
-        return undefined;
+      const data = { abort: new AbortController(), waiting: new Map(), asked: false };
+      if (url.pathname === "/run" && server.upgrade(request, { data })) return undefined;
       return new Response(null, { status: 404 });
     },
     websocket: {
       maxPayloadLength: 2 << 20,
       message(ws: Socket, raw: string | Buffer) {
-        let message: {
-          type?: unknown;
-          plugin?: unknown;
-          module?: unknown;
-          token?: unknown;
-          input?: unknown;
-          timeoutMs?: unknown;
-          reqId?: unknown;
-        };
-        try {
-          message = JSON.parse(String(raw)) as typeof message;
-        } catch {
-          return ws.close(1003);
-        }
-        const { plugin, module, token } = message;
-        const reqId = isRequestId(message.reqId) ? message.reqId : undefined;
-        if (
-          message.type !== "run" ||
-          typeof plugin !== "string" ||
-          !PLUGIN.test(plugin) ||
-          typeof module !== "string" ||
-          typeof token !== "string" ||
-          !TOKEN.test(token)
-        )
-          return ws.close(1003);
-        const timeoutMs = typeof message.timeoutMs === "number" ? Math.min(message.timeoutMs, MAX_TIMEOUT_MS) : 10_000;
-        const started = performance.now();
-        const ended = (reason: string) =>
-          report({ reason, ms: Math.round(performance.now() - started), ...(reqId === undefined ? {} : { reqId }) });
-        const ofPlugin = perPlugin.get(plugin) ?? 0;
-        if (running >= MAX_RUNS || ofPlugin >= MAX_PER_PLUGIN) {
-          ws.send(JSON.stringify({ type: "outcome", outcome: { ok: false, error: "unavailable" } }));
-          ended("unavailable");
-          return ws.close();
-        }
-        running += 1;
-        perPlugin.set(plugin, ofPlugin + 1);
-        const ran: Promise<RunOutcome> = isolates.run({
-          plugin,
-          backend: module,
-          input: message.input,
-          timeoutMs,
-          signal: ws.data.abort.signal,
-          onCall: (call) => core(token, call, ws.data.abort.signal, reqId),
-        });
-        void ran
-          .then((outcome) => {
-            ended(outcome.ok ? "ok" : outcome.error);
-            ws.send(JSON.stringify({ type: "outcome", outcome }));
-            ws.close();
-          })
-          .catch(() => {
-            ended("failed");
-            ws.close();
-          })
-          .finally(() => {
-            running -= 1;
-            const left = (perPlugin.get(plugin) ?? 1) - 1;
-            if (left === 0) perPlugin.delete(plugin);
-            else perPlugin.set(plugin, left);
-          });
+        const text = String(raw);
+        if (ws.data.asked) return answer(ws, text) ? undefined : ws.close(1003);
+        ws.data.asked = true;
+        const run = parseRun(parseMessage(text) ?? {});
+        if (run === null) return ws.close(1003);
+        void start(ws, run);
       },
       close(ws: Socket) {
         ws.data.abort.abort();
+        for (const settle of ws.data.waiting.values()) settle(unavailable);
       },
     },
   };

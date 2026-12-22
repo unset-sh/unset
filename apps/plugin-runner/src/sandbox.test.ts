@@ -88,8 +88,97 @@ describe("the runner server", () => {
     expect((await send({ ...run, token: "short" })).code).toBe(1003);
   });
 
+  test("takes one run on a socket, and stops it when asked for another", async () => {
+    const ws = new WebSocket(`ws://127.0.0.1:${server.port}/run`);
+    const messages: unknown[] = [];
+    const closed = new Promise<number>((resolve) => (ws.onclose = (event) => resolve(event.code)));
+    ws.onmessage = (event) => messages.push(event.data);
+    const run = { type: "run", plugin: "c".repeat(64), module: "export default () => new Promise(() => {});" };
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ ...run, calls: "socket" }));
+      ws.send(JSON.stringify({ ...run, calls: "socket" }));
+    };
+    expect(await closed).toBe(1003);
+    expect(messages).toEqual([]);
+  });
+
   test("has no file route", async () => {
     expect((await fetch(`http://127.0.0.1:${server.port}/files?path=manifest.json`)).status).toBe(404);
+  });
+});
+
+const SPIN = "export default () => { for (;;); };";
+const TWO_CALLS =
+  'export default async (input, core) => [await core.call("one", input), await core.call("two", input)];';
+
+describe("a run whose API takes its calls on the socket", () => {
+  /** Runs `module` over a socket of its own; `answer` is Core's side of each call, or closes the socket. */
+  const runOver = (module: string, answer: (call: { operation: unknown; input: unknown }) => unknown, input = {}) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${server.port}/run`);
+    const calls: unknown[] = [];
+    const ended = new Promise<unknown>((resolve) => {
+      ws.onmessage = (event) => {
+        const message = JSON.parse(String(event.data)) as { type: string; id: number; outcome?: unknown };
+        if (message.type === "outcome") return resolve(message.outcome);
+        calls.push(message);
+        const result = answer(message as never);
+        if (result !== undefined) ws.send(JSON.stringify({ type: "answer", id: message.id, result }));
+      };
+      ws.onclose = (event) => resolve(event.code);
+    });
+    ws.onopen = () =>
+      ws.send(
+        JSON.stringify({ type: "run", plugin: "e".repeat(64), module, calls: "socket", input, timeoutMs: 5_000 }),
+      );
+    return { ws, calls, ended };
+  };
+
+  test("sends each call there, with no token anywhere, and none to the listener", async () => {
+    seen.length = 0;
+    const { calls, ended } = runOver(TWO_CALLS, ({ operation }) => ({ ok: true, value: operation }));
+    expect(await ended).toEqual({
+      ok: true,
+      value: [
+        { ok: true, value: "one" },
+        { ok: true, value: "two" },
+      ],
+    });
+    expect(calls).toEqual([
+      { type: "call", id: 1, operation: "one", input: {} },
+      { type: "call", id: 2, operation: "two", input: {} },
+    ]);
+    expect(seen).toEqual([]);
+  });
+
+  test("keeps two runs of one plugin at once to their own calls and answers", async () => {
+    const [alice, bob] = ["alice", "bob"].map((name) =>
+      runOver(TWO_CALLS, ({ input }) => ({ ok: true, value: { answeredTo: name, input } }), { name }),
+    );
+    const answered = (name: string) => ({ ok: true, value: { answeredTo: name, input: { name } } });
+    expect(await alice?.ended).toEqual({ ok: true, value: [answered("alice"), answered("alice")] });
+    expect(await bob?.ended).toEqual({ ok: true, value: [answered("bob"), answered("bob")] });
+  });
+
+  test("ignores an answer to a call it did not make, and one given twice", async () => {
+    const { ws, ended } = runOver(TWO_CALLS, ({ operation }) => {
+      ws.send(JSON.stringify({ type: "answer", id: 99, result: "forged" }));
+      ws.send(JSON.stringify({ type: "answer", id: 1, result: operation }));
+      return operation === "one" ? "again" : operation;
+    });
+    expect(await ended).toEqual({ ok: true, value: ["one", "two"] });
+  });
+
+  test("stops when the API disconnects, spinning or waiting for an answer, and frees its slot", async () => {
+    reported.length = 0;
+    for (let round = 0; round < 3; round += 1) {
+      const waiting = runOver(TWO_CALLS, () => void waiting.ws.close());
+      const spinning = runOver(SPIN, () => undefined);
+      await waiting.ended;
+      spinning.ws.close();
+      while (reported.length < 2 * (round + 1)) await Bun.sleep(5);
+    }
+    expect(new Set(reported.map(({ reason }) => reason))).toEqual(new Set(["cancelled"]));
+    expect(await runOver("export default () => 1;", () => undefined).ended).toEqual({ ok: true, value: 1 });
   });
 });
 

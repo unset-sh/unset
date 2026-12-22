@@ -104,11 +104,14 @@ export type PluginRunner = {
   /** How long a run may take; the runner stops it then. */
   readonly timeoutMs: number;
   /**
-   * Runs the plugin's bundled `module` once; `plugin` names the package, whose runs share a process. `token` is the
-   * runner's credential for each call to Core.
+   * Runs the plugin's bundled `module` once; `plugin` names the package. `call` answers each call this run's plugin makes
+   * to Core; `token` is an older runner's credential for the same calls, made on the plugin-call listener.
    */
-  run(plugin: string, module: string, input: unknown, token: string): Promise<RunOutcome>;
+  run(plugin: string, module: string, input: unknown, token: string, call: RunCall): Promise<RunOutcome>;
 };
+
+/** Answers one call a run's plugin makes to Core: the run it was made for decides whose it is. */
+export type RunCall = (operation: unknown, input: unknown) => Promise<OperationResult>;
 
 /** How long a run may take, in the API and the plugin worker alike. */
 export const PLUGIN_RUN_TIMEOUT_MS = LIMITS.runMs;
@@ -538,7 +541,9 @@ export function createPlugins(ports: PluginPorts) {
         operations: found.state.operations.filter((op) => found.manifest.operations.includes(op)),
         expires: now() + deadline,
       });
-      return await ports.runner.run(found.package, module, input, token);
+      const issued = token;
+      const call: RunCall = (operation, sent) => answer(issued, operation, sent);
+      return await ports.runner.run(found.package, module, input, issued, call);
     } catch (error) {
       ports.log?.logError(error);
       return { ok: false, error: "unavailable" };
