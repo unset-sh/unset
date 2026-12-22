@@ -51,6 +51,8 @@ The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail stops
   egress guard refuses the private address an HTTPS check would reach. The guard itself is unchanged.
 - **`PICTURE_CHECK=skip`**: no Ozone runs, and every account is a test account.
 - **The visitor's address** is the connection's, as Traefik sees it; nothing sits in front.
+- **Two copies of web and the API.** Each edge pod keeps to one copy of web, whose session answers live ten seconds in
+  its own memory. The API's pools are small because the `backend` role may hold 40 connections.
 - **Between nodes** the pod network is not encrypted. Postgres, Valkey, OpenFGA, the API and the image worker use TLS
   themselves; the edge to web and the PDS, the API to the plugin runner and RustFS, and Tap's connections do not.
 
@@ -59,4 +61,5 @@ The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail stops
 Web, the API, OpenFGA, `handle-dns`, Postgres and Traefik keep answering from the other nodes; there is no shared
 address, so a client moves to another node itself. One copy each, down until rescheduled: the PDS, Tap, the indexer, the
 graph worker, the plugin worker and runner, the image worker, RustFS, both Valkeys, the PLC directory with its database,
-Mailpit and the image registry.
+Mailpit and the image registry. A node that never ran one of them pulls its image from the registry, which may be moving
+too: in one drain two pods waited three minutes for that.

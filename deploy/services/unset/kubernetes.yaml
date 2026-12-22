@@ -391,6 +391,9 @@ metadata:
   labels: { unset.sh/phase: app }
 spec:
   selector: { app: web }
+  # Each edge pod stays with one copy of web. A copy keeps a session's answer for ten seconds (session-cache.ts), so a
+  # member who just accepted the terms on one was sent back to them by the other.
+  sessionAffinity: ClientIP
   ports: [{ port: 3000 }]
 ---
 apiVersion: policy/v1
