@@ -58,8 +58,8 @@
     "generate": "bun run --filter @unset-sh/lexicons generate && bun run --filter @unset-sh/brand build && bun run --filter @unset-sh/rendering build && bun run --filter @unset-sh/ui build && bun run --cwd apps/api app-types && cd apps/web && bunx svelte-kit sync",
     "lint": "bun run generate && bun --bun eslint . --max-warnings 0",
     "unused": "bun --bun knip",
-    "mutation": "stryker run scripts/scan/stryker.config.json",
-    "mutation:api": "stryker run scripts/scan/stryker.api.config.json"
+    "mutation": "bun run --filter @unset-sh/lexicons generate && stryker run scripts/scan/stryker.config.json",
+    "mutation:api": "bun run --filter @unset-sh/lexicons generate && stryker run scripts/scan/stryker.api.config.json"
   },
   "overrides": {
     "cross-spawn": "7.1.2",

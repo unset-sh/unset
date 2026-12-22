@@ -70,7 +70,16 @@ coverage rounded down to 5%; raise one when the tests do. Generated lexicon code
 and, in a second job, the Synapse suites (`./apps/chat-server-policy/test` and `./apps/chat/test`), so they run even
 when nothing in chat changed.
 It runs on every push to `staging`, nightly at 04:41 UTC and by hand (`workflow_dispatch`), never on pull requests,
-by Alex's decision. A failed run keeps the Playwright results and the stack's logs as the `full-stack-results` artifact for
+by Alex's decision.
+
+The job summary has a table per Playwright project (passed, expected failures, failed, flaky, skipped, did not run)
+with the names of tests that failed, were flaky or did not run; `scripts/playwright-summary.ts` writes it from
+Playwright's JSON report. The `non-chat-browser` job passes only when every project other than `chat`, including any
+added later, ran at least one test with none failed or left unrun and no error happened outside a test, so a failing
+chat test does not hide them. It adds no leniency: the run, which promotion reads
+(`.github/scripts/require-full-stack-green.sh`), fails when any job fails.
+
+A failed run keeps the Playwright results and the stack's logs as the `full-stack-results` artifact for
 7 days. How to run the same steps locally: [deploy/README.md](../deploy/README.md#run-the-real-pds-check) and
 [Web end-to-end projects](#web-end-to-end-projects).
 
@@ -216,9 +225,12 @@ entry fails the scan again.
 - `sh scripts/scan/scan.sh` on the week's code, so a new advisory against an unchanged lockfile still shows.
 - `bun run mutation`: Stryker (`scripts/scan/stryker.config.json`) on `packages/authz`, the permission code, with
   OpenFGA running. It reruns `bun test packages/authz` once per mutant in a sandbox copy, so it is slow and kept to
-  one package. The score goes to the job summary and the reports to the `check-output` artifact. `thresholds.break`
+  one package. `scripts/mutation-score.ts` puts each mutation run's score in the job summary, below the threshold
+  too, and fails when no mutant ran against the tests; the reports go to the `check-output` artifact. `thresholds.break`
   fails the job below 90%, the score of 2026-12-14 (91%) rounded down to 5. `low` sits at `break`, so a red score
-  in the report is exactly a failing one, and `high` at 95%. Locally: `docker compose up -d openfga`, then `bun run mutation`.
+  in the report is exactly a failing one, and `high` at 95%. Locally: `docker compose up -d openfga`, then
+  `bun run mutation`; both mutation commands generate the lexicons first. Local runs are incremental and reuse earlier
+  results from `reports/`; the weekly run passes `--force`, so every mutant runs.
 - `bun run mutation:api`: the same on the API's permission code (`scripts/scan/stryker.api.config.json`): its OpenFGA
   adapter (`apps/api/src/libs/openfga/index.ts`) and route authorization (`apps/api/src/server/http/route-guards.ts`), through
   their own tests and the config tests. Score of 2026-12-15: 78.24% (133 of 170 mutants), the adapter 68.54% and
