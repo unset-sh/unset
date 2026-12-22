@@ -8,6 +8,9 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { messageOf } from "#lib/errors/index.ts";
+import { openedForOf } from "#lib/server/http/policy.ts";
+import { ROUTES } from "#lib/server/http/routes.ts";
+import { naming } from "#lib/shell/opened-for.ts";
 import { readPage } from "./read-page.ts";
 
 const WEB = join(import.meta.dirname, "..");
@@ -517,6 +520,11 @@ class Browser {
       else this.jar.set(name, value);
     }
     return answer;
+  }
+
+  /** What a form on a page this member opened posts: its address names them, as `asOpened` writes it. */
+  send(path: string, options: Parameters<Browser["call"]>[1]): Promise<Answer> {
+    return this.call(naming(path, state.sessionDid), options);
   }
 }
 
@@ -1126,11 +1134,11 @@ describe("the profile", () => {
 
   test("the_display_name_is_saved_and_a_refusal_is_shown", async () => {
     const browser = await signedIn();
-    const saved = await browser.call("/settings/profile", { form: { displayName: "  Alice  " } });
+    const saved = await browser.send("/settings/profile", { form: { displayName: "  Alice  " } });
     expect(saved.status).toBe(200);
     expect(saved.body).toContain("Saved.");
     expect(state.displayName).toBe("Alice");
-    const long = await browser.call("/settings/profile", { form: { displayName: "a".repeat(65) } });
+    const long = await browser.send("/settings/profile", { form: { displayName: "a".repeat(65) } });
     expect(long.status).toBe(400);
     expect(long.body).toContain("Display name is too long. Use up to 64 characters.");
     expect(state.displayName).toBe("Alice");
@@ -1139,9 +1147,9 @@ describe("the profile", () => {
   test("the_description_keeps_its_line_breaks_and_a_refusal_shows_under_it", async () => {
     const browser = await signedIn();
     const form = { displayName: "Alice", description: " Designer\r\nand writer " };
-    expect((await browser.call("/settings/profile", { form })).status).toBe(200);
+    expect((await browser.send("/settings/profile", { form })).status).toBe(200);
     expect(state.description).toBe("Designer\nand writer");
-    const long = await browser.call("/settings/profile", {
+    const long = await browser.send("/settings/profile", {
       form: { displayName: "Alice", description: "a".repeat(257) },
     });
     expect(long.status).toBe(400);
@@ -1154,7 +1162,7 @@ describe("the profile", () => {
     // 256 graphemes of three UTF-8 bytes each, each byte sent as %XX: past the old 4 KiB limit, within the lexicon.
     const browser = await signedIn();
     const description = "日".repeat(256);
-    const saved = await browser.call("/settings/profile", { form: { displayName: "Alice", description } });
+    const saved = await browser.send("/settings/profile", { form: { displayName: "Alice", description } });
     expect(saved.status).toBe(200);
     expect(state.description).toBe(description);
   });
@@ -1189,7 +1197,7 @@ describe("who sees the profile", () => {
     expect(page.status).toBe(200);
     // The older owner-only reads as Only me.
     expect(page.body).toMatch(/value="only-me"[^>]*\schecked(?![\w:-])/);
-    const saved = await browser.call("/settings/privacy?/visibility", {
+    const saved = await browser.send("/settings/privacy?/visibility", {
       form: { visibility: "followers", publicFollowsWas: "false", publicFriendsWas: "false", publicFriends: "on" },
     });
     expect(saved.status).toBe(200);
@@ -1201,7 +1209,7 @@ describe("who sees the profile", () => {
   test("the_audience_saves_without_the_lists_when_the_form_did_not_show_them", async () => {
     state.preferences = { publicFollows: true, publicFriends: true };
     const browser = await signedIn();
-    const saved = await browser.call("/settings/privacy?/visibility", { form: { visibility: "public" } });
+    const saved = await browser.send("/settings/privacy?/visibility", { form: { visibility: "public" } });
     expect(saved.status).toBe(200);
     expect(state.preferences).toMatchObject({ publicFollows: true, publicFriends: true });
   });
@@ -1210,7 +1218,7 @@ describe("who sees the profile", () => {
     state.visibility = "public";
     const browser = await signedIn();
     state.calls.length = 0;
-    const refused = await browser.call("/settings/privacy?/visibility", { form: { visibility: "signed-in" } });
+    const refused = await browser.send("/settings/privacy?/visibility", { form: { visibility: "signed-in" } });
     expect(refused.status).toBe(400);
     // The page is read again to show the form; nothing is sent to change it.
     expect(
@@ -1253,7 +1261,7 @@ describe("a change to fewer people that is not over", () => {
 
   test("saving says it is in effect, asks for no other save, and says the member may have to choose", async () => {
     state.saveUnfinished = "moving";
-    const saved = await (await signedIn()).call("/settings/privacy?/visibility", { form: { visibility: "only-me" } });
+    const saved = await (await signedIn()).send("/settings/privacy?/visibility", { form: { visibility: "only-me" } });
     expect(saved.body).toContain("It is in effect now.");
     expect(saved.body).not.toContain("Save again");
     expect(saved.body.replace(/\s+/g, " ")).toContain("If a card needs a choice from you, the editor asks you.");
@@ -1264,7 +1272,7 @@ describe("a change to fewer people that is not over", () => {
     state.pageUnfinished = "conflict";
     const browser = await signedIn();
     expect((await browser.call("/settings/privacy")).body).toContain("Save who can see your page again");
-    const saved = await browser.call("/settings/privacy?/visibility", { form: { visibility: "public" } });
+    const saved = await browser.send("/settings/privacy?/visibility", { form: { visibility: "public" } });
     expect(saved.body).not.toContain("Save who can see your page again");
   });
 
@@ -1294,10 +1302,10 @@ describe("first-run setup", () => {
     expect(roadmap.status).toBe(200);
     expect(roadmap.body).toContain("Pick up where you left off");
     // Saving the profile goes on to the privacy page, the rest of the profile step.
-    const saved = await browser.call("/setup/profile", { form: { displayName: "River", description: "" } });
+    const saved = await browser.send("/setup/profile", { form: { displayName: "River", description: "" } });
     expect(saved.headers.location).toBe("/setup/privacy");
     // Saving privacy goes to the first required step left: the passkey.
-    const privacy = await browser.call("/setup/privacy?/visibility", { form: { visibility: "friends" } });
+    const privacy = await browser.send("/setup/privacy?/visibility", { form: { visibility: "friends" } });
     expect(privacy.headers.location).toBe("/setup/passkey");
     expect((await browser.call("/setup")).body).toContain("Pick up where you left off");
     state.passkeys = [{ id: "p1", synced: true, createdAt: new Date().toISOString() }];
@@ -1366,7 +1374,7 @@ describe("search and AI", () => {
     expect(page.body).toContain("Discovery through search and AI");
     expect(page.body).not.toMatch(/name="searchEngines"[^>]*\schecked(?![\w:-])/);
     expect(page.body).toContain("robots.txt");
-    const saved = await browser.call("/settings/privacy?/search", {
+    const saved = await browser.send("/settings/privacy?/search", {
       form: { searchEngines: "on", title: "  Ada  ", description: "" },
     });
     expect(saved.status).toBe(200);
@@ -1378,7 +1386,7 @@ describe("search and AI", () => {
   test("a_refused_title_names_its_field_and_keeps_what_was_typed", async () => {
     const browser = await signedIn();
     const long = "x".repeat(71);
-    const refused = await browser.call("/settings/privacy?/search", { form: { aiSearch: "on", title: long } });
+    const refused = await browser.send("/settings/privacy?/search", { form: { aiSearch: "on", title: long } });
     expect(refused.status).toBe(400);
     expect(refused.body).toContain('id="search-title-error"');
     expect(refused.body).toContain(`value="${long}"`);
@@ -1390,7 +1398,7 @@ describe("search and AI", () => {
   test("a_switch_that_is_not_a_checkbox_never_reaches_backend", async () => {
     const browser = await signedIn();
     state.calls.length = 0;
-    const refused = await browser.call("/settings/privacy?/search", { form: { searchEngines: "yes" } });
+    const refused = await browser.send("/settings/privacy?/search", { form: { searchEngines: "yes" } });
     expect(refused.status).toBe(400);
     expect(saves()).toEqual([]);
   });
@@ -1398,7 +1406,7 @@ describe("search and AI", () => {
   test("a_level_that_could_not_be_recorded_says_nothing_was_saved", async () => {
     const browser = await signedIn();
     state.searchRecordBroken = true;
-    const refused = await browser.call("/settings/privacy?/search", { form: { searchEngines: "on" } });
+    const refused = await browser.send("/settings/privacy?/search", { form: { searchEngines: "on" } });
     expect(refused.status).toBe(503);
     expect(refused.body).toContain("could not be read or saved");
     expect(state.search).toEqual({ searchEngines: false, aiSearch: false });
@@ -1470,7 +1478,7 @@ describe("the app shell", () => {
     const forms = [
       ...page.body.matchAll(/<form[^>]*method="POST"[^>]*action="([^"]+)"[^>]*hidden[^>]*>([\s\S]*?)<\/form>/g),
     ];
-    const themes = forms.filter((form) => form[1] === "/settings/appearance");
+    const themes = forms.filter((form) => form[1] === naming("/settings/appearance", DID));
     expect(themes).toHaveLength(3);
     for (const theme of ["dark", "light", "system"]) {
       const form = themes.find((entry) => entry[2]?.includes(`value="${theme}"`));
@@ -1533,14 +1541,14 @@ describe("the app shell", () => {
   test("appearance_saves_the_theme_in_this_browser_and_every_page_wears_it", async () => {
     const browser = await signedIn();
     expect((await browser.call("/settings/appearance")).body).toMatch(/id="theme-system"[^>]*\schecked(?![\w:-])/);
-    const saved = await browser.call("/settings/appearance", { form: { theme: "light" } });
+    const saved = await browser.send("/settings/appearance", { form: { theme: "light" } });
     expect(saved.status).toBe(200);
     expect(browser.jar.get("__Host-theme")).toBe("light");
     expect(String(saved.headers["set-cookie"])).toMatch(
       /__Host-theme=light; Max-Age=31536000; Path=\/; HttpOnly; Secure; SameSite=Lax/,
     );
     expect((await browser.call("/settings/profile")).body).toMatch(/<html [^>]*data-theme="light"/);
-    const refused = await browser.call("/settings/appearance", { form: { theme: "blue" } });
+    const refused = await browser.send("/settings/appearance", { form: { theme: "blue" } });
     expect(refused.status).toBe(400);
     expect(browser.jar.get("__Host-theme")).toBe("light");
   });
@@ -1549,7 +1557,7 @@ describe("the app shell", () => {
     const browser = await signedIn();
     expect((await browser.call("/settings/appearance")).body).toMatch(/id="accent-default"[^>]*\schecked(?![\w:-])/);
     state.calls.length = 0;
-    const saved = await browser.call("/settings/appearance", {
+    const saved = await browser.send("/settings/appearance", {
       form: { accent: "violet", typography: "default", "was-accent": "default", "was-typography": "default" },
     });
     expect(saved.status).toBe(200);
@@ -1559,13 +1567,13 @@ describe("the app shell", () => {
     expect(saved.body).toMatch(/id="accent-violet"[^>]*\schecked(?![\w:-])/);
     expect(browser.jar.get("__Host-theme")).toBeUndefined();
     state.calls.length = 0;
-    const same = await browser.call("/settings/appearance", {
+    const same = await browser.send("/settings/appearance", {
       form: { accent: "violet", typography: "default", "was-accent": "violet", "was-typography": "default" },
     });
     expect(same.body).toContain("No changes.");
     expect(same.body).not.toContain("Your page shows it now");
     expect(state.calls.filter((call) => call.path === "/me/style" && call.method !== "GET")).toEqual([]);
-    const refused = await browser.call("/settings/appearance", { form: { accent: "crimson", typography: "default" } });
+    const refused = await browser.send("/settings/appearance", { form: { accent: "crimson", typography: "default" } });
     expect(refused.status).toBe(400);
     expect(state.style.accent).toBe("violet");
   });
@@ -1577,14 +1585,14 @@ describe("the app shell", () => {
     try {
       // The store is away for the save and for the read after it: the form is still there, as it was filled in.
       state.styleRefusal = { status: 503, code: "pds_unreachable", reads: false };
-      const away = await browser.call("/settings/appearance", { form: chosen });
+      const away = await browser.send("/settings/appearance", { form: chosen });
       expect(away.body).toContain("could not be read or saved right now");
       expect(away.body).toMatch(checked("accent-orange"));
       expect(away.body).toMatch(/name="was-accent" value="default"/);
       // It changed elsewhere: the choice stays beside what the page has now, which only the next save replaces.
       state.style = { accent: "green", typography: "classic" };
       state.styleRefusal = { status: 409, code: "conflict", reads: true };
-      const conflict = await browser.call("/settings/appearance", { form: chosen });
+      const conflict = await browser.send("/settings/appearance", { form: chosen });
       expect(conflict.status).toBe(409);
       expect(conflict.body).toMatch(checked("accent-orange"));
       expect(conflict.body).toMatch(checked("type-classic"));
@@ -1648,7 +1656,7 @@ describe("the app shell", () => {
       [{ upTo: id }, true],
     ]);
     expect((await browser.call("/home")).body).not.toContain("waiting");
-    const dismissed = await browser.call("/notifications?/dismiss", { form: { id } });
+    const dismissed = await browser.send("/notifications?/dismiss", { form: { id } });
     expect([dismissed.status, dismissed.headers.location]).toEqual([303, "/notifications"]);
     expect(state.notifications).toEqual([]);
     expect((await browser.call("/notifications")).body).toContain("No notifications yet");
@@ -1763,7 +1771,7 @@ describe("the confirmed-email gate", () => {
     }
     // A form post to a member route is sent too, before it reaches backend.
     const before = state.calls.length;
-    expect((await browser.call("/settings/appearance", { form: { theme: "light" } })).headers.location).toBe(
+    expect((await browser.send("/settings/appearance", { form: { theme: "light" } })).headers.location).toBe(
       "/setup/email",
     );
     expect(state.calls.slice(before).map((call) => call.path)).toEqual(["/me/session"]);
@@ -1831,7 +1839,7 @@ describe("appearance POST responses", () => {
       ["system", "light dark"],
       ["dark", "dark"],
     ] as const) {
-      const saved = await browser.call("/settings/appearance", { form: { theme } });
+      const saved = await browser.send("/settings/appearance", { form: { theme } });
       expect(saved.status).toBe(200);
       expect(browser.jar.get("__Host-theme")).toBe(theme);
       expect(saved.body).toContain(`data-theme="${theme}"`);
@@ -1855,7 +1863,7 @@ describe("appearance POST responses", () => {
     const browser = await signedIn();
     for (const cookie of ["blue", "dark; __Host-theme=system"]) {
       browser.jar.set("__Host-theme", cookie);
-      const saved = await browser.call("/settings/appearance", { form: { theme: "light" } });
+      const saved = await browser.send("/settings/appearance", { form: { theme: "light" } });
       expect(saved.status).toBe(200);
       expect(browser.jar.get("__Host-theme")).toBe("light");
       expect(saved.body).toContain('data-theme="light"');
@@ -1928,7 +1936,7 @@ describe("rejected profile drafts", () => {
   test("backend_validation_keeps_both_submitted_fields", async () => {
     const browser = await signedIn();
     const description = "x".repeat(257);
-    const refused = await browser.call("/settings/profile", { form: { displayName: "Edited name", description } });
+    const refused = await browser.send("/settings/profile", { form: { displayName: "Edited name", description } });
     expect(refused.status).toBe(400);
     expect(refused.body.match(/<input[^>]*name="displayName"[^>]*>/)?.[0]).toContain('value="Edited name"');
     expect(refused.body).toMatch(new RegExp(`<textarea[^>]*name="description"[^>]*>${description}</textarea>`));
@@ -1939,7 +1947,7 @@ describe("rejected profile drafts", () => {
   test("local_validation_keeps_the_later_field_and_an_empty_value", async () => {
     const browser = await signedIn();
     const displayName = "x".repeat(641);
-    const refused = await browser.call("/settings/profile", { form: { displayName, description: "" } });
+    const refused = await browser.send("/settings/profile", { form: { displayName, description: "" } });
     expect(refused.status).toBe(400);
     expect(refused.body).toContain(`value="${displayName}"`);
     expect(refused.body).toMatch(/<textarea[^>]*name="description"[^>]*><\/textarea>/);
@@ -1950,7 +1958,7 @@ describe("rejected profile drafts", () => {
     const browser = await signedIn();
     state.profileWriteBroken = true;
     state.profileReadBroken = readFails;
-    const refused = await browser.call("/settings/profile", {
+    const refused = await browser.send("/settings/profile", {
       form: { displayName: "", description: "Draft <text> & more\r\nsecond line" },
     });
     expect(refused.status).toBe(503);
@@ -1966,7 +1974,7 @@ describe("rejected profile drafts", () => {
     const browser = await signedIn();
     state.profileWriteDropped = true;
     state.profileReadDropped = readDrops;
-    const refused = await browser.call("/settings/profile", {
+    const refused = await browser.send("/settings/profile", {
       form: { displayName: "Edited name", description: "Draft description" },
     });
     expect(refused.status).toBe(503);
@@ -1988,11 +1996,123 @@ describe("rejected profile drafts", () => {
       ["displayName", "second"],
       ["description", "Keep this draft"],
     ]);
-    const refused = await browser.call("/settings/profile", { form });
+    const refused = await browser.send("/settings/profile", { form });
     expect(refused.status).toBe(400);
     expect(refused.body).toMatch(/<textarea[^>]*name="description"[^>]*>Keep this draft<\/textarea>/);
     expect(state.displayName).toBe("Original name");
     expect(state.description).toBe("Original description");
+  });
+});
+
+describe("a window opened for one member, after another signed in", () => {
+  const SECOND = "did:plc:cccccccccccccccccccccccc";
+  const COMMUNITY = `/communities/${OTHER}`;
+  /** Where each route that takes only its own member's window is posted to. */
+  const POSTS: Record<string, string> = {
+    "/(app)/@[actor=actor]": `/@${OTHER}?/follow`,
+    "/(app)/communities/[actor=actor]": `${COMMUNITY}?tab=public&/save`,
+    "/(app)/communities/[actor=actor]/avatar": `${COMMUNITY}/avatar`,
+    "/(app)/communities/[actor=actor]/join": `${COMMUNITY}/join`,
+    "/(app)/communities/[actor=actor]/settings": `${COMMUNITY}/settings?/save`,
+    "/(app)/communities/new": "/communities/new",
+    "/(app)/me/@[actor=actor]": `/me/@${DID}?/save`,
+    "/(app)/me/avatar": "/me/avatar",
+    "/(app)/me/bookmarks": "/me/bookmarks?/remove",
+    "/(app)/me/cards/[rkey]/visibility": "/me/cards/3jzfcijpj2z2a/visibility",
+    "/(app)/me/images": "/me/images",
+    "/(app)/me/pictures": "/me/pictures?/add",
+    "/(app)/me/pictures/library": "/me/pictures/library",
+    "/(app)/notifications": "/notifications?/answer",
+    "/(app)/plugins/[name]": "/plugins/weather?/invoke",
+    "/(app)/settings/account": "/settings/account?/requestDeletion",
+    "/(app)/settings/appearance": "/settings/appearance",
+    "/(app)/settings/blocked": "/settings/blocked?/unblock",
+    "/(app)/settings/notifications": "/settings/notifications?/save",
+    "/(app)/settings/plugins": "/settings/plugins?/save",
+    "/(app)/settings/privacy": "/settings/privacy?/visibility",
+    "/(app)/settings/profile": "/settings/profile",
+    "/(app)/settings/search": "/settings/search?/save",
+    "/(app)/settings/security": "/settings/security?/remove",
+    "/(app)/settings/security/message-history": "/settings/security/message-history?/save",
+    "/connect": "/connect?client_id=x",
+    "/setup/authenticator": "/setup/authenticator?/start",
+    "/setup/passkey": "/setup/passkey?/register",
+    "/setup/privacy": "/setup/privacy?/visibility",
+    "/setup/profile": "/setup/profile",
+    "/setup/security-email": "/setup/security-email?/send",
+  };
+  const writes = () => state.calls.filter((call) => call.method !== "GET");
+
+  test("every such route is posted to here", () => {
+    const own = Object.entries(ROUTES).filter(([, policy]) => "openedFor" in policy);
+    expect(Object.keys(POSTS).sort()).toEqual(own.map(([route]) => route).sort());
+  });
+
+  test.each(Object.values(POSTS))("%s changes nothing for the member signed in now", async (path) => {
+    const browser = await signedIn();
+    state.sessionDid = SECOND;
+    state.calls = [];
+    // The first member's window, and one that does not say whose it is.
+    for (const address of [naming(path, DID), path]) {
+      const refused = await browser.call(address, { form: { visibility: "only-me" }, headers: { accept: "*/*" } });
+      expect([refused.status, refused.body.trim()]).toEqual([409, "account.changed"]);
+    }
+    expect(writes()).toEqual([]);
+  });
+
+  test("the editor's save is told so as a form answer, and goes through once its member is signed in again", async () => {
+    const browser = await signedIn();
+    const save = {
+      form: { documents: JSON.stringify({ documents: [{ kind: "text", surface: "filled", text: "Mine." }] }) },
+      headers: { accept: "application/json", "x-sveltekit-action": "true" },
+    };
+    state.sessionDid = SECOND;
+    const refused = await browser.call(naming(`/me/@${DID}?/save`, DID), save);
+    expect(JSON.parse(refused.body)).toMatchObject({ type: "failure", status: 409 });
+    expect(refused.body).toContain("signed in to another account");
+    expect(state.documentWrites).toEqual([]);
+    state.sessionDid = DID;
+    await browser.call(naming(`/me/@${DID}?/save`, DID), save);
+    expect(state.documentWrites).toHaveLength(1);
+  });
+
+  test("each form on a page that posts to such a route names the member it was drawn for", async () => {
+    const browser = await signedIn();
+    state.passkeys = [{ id: "one", synced: true, createdAt: "2026-11-01T00:00:00.000Z" }];
+    const pages = [
+      `/@${OTHER}`,
+      `/@${OTHER}?confirm=block`,
+      `/@${OTHER}?confirm=report`,
+      `/me/@${DID}`,
+      "/me/pictures",
+      "/home",
+      ...Object.keys(ROUTES)
+        .filter((route) => /^\/\(app\)\/(settings|notifications|communities\/new|me\/bookmarks)/.test(route))
+        .map((route) => route.replace("/(app)", "")),
+      "/setup/authenticator",
+      "/setup/passkey",
+      "/setup/privacy",
+      "/setup/profile",
+      "/setup/security-email",
+    ];
+    let named = 0;
+    for (const path of pages) {
+      const answer = await browser.call(path);
+      if (answer.status !== 200) continue;
+      const page = parsed(answer);
+      const senders = [
+        ...[...page.querySelectorAll('form[method="POST" i]')].map((form) => form.getAttribute("action")),
+        ...[...page.querySelectorAll("[formaction]")].map((button) => button.getAttribute("formaction")),
+      ];
+      for (const action of senders) {
+        const to = new URL(action ?? "", new URL(path, ORIGIN));
+        const route = Object.entries(POSTS).find(([, post]) => new URL(post, ORIGIN).pathname === to.pathname);
+        if (route === undefined) continue;
+        expect(openedForOf(to), `${path}: ${action}`).toBe(DID);
+        named += 1;
+      }
+    }
+    expect(named).toBeGreaterThan(40);
   });
 });
 
@@ -2002,14 +2122,14 @@ describe("the owner's page", () => {
   test("a picture draft becomes the avatar, shown by its CID, and no draft goes back to the generated one", async () => {
     const browser = await signedIn();
     const DRAFT = "6f1c9a2e-0b3d-4c5e-8f7a-1b2c3d4e5f60";
-    expect((await browser.call("/me/avatar", { form: { draft: DRAFT } })).status).toBe(204);
+    expect((await browser.send("/me/avatar", { form: { draft: DRAFT } })).status).toBe(204);
     expect(state.calls.at(-1)?.body).toEqual({ avatar: DRAFT });
     const settings = await browser.call("/settings/profile");
     expect(settings.body).toContain(`avatars/${DID}?v=${CHOSEN}"`);
     expect(settings.body).toContain("Remove picture");
-    expect((await browser.call("/me/avatar", { form: {} })).status).toBe(204);
+    expect((await browser.send("/me/avatar", { form: {} })).status).toBe(204);
     expect(state.avatar).toBeUndefined();
-    const refused = await browser.call("/me/avatar", { form: { draft: "../../me/page" } });
+    const refused = await browser.send("/me/avatar", { form: { draft: "../../me/page" } });
     expect({ status: refused.status, body: refused.body.trim() }).toEqual({ status: 400, body: "profile.invalid" });
   });
 
@@ -2037,7 +2157,7 @@ describe("the owner's page", () => {
   test("save posts only the changed markdown and stays on the page", async () => {
     const browser = await signedIn();
     state.displayName = "Ada";
-    const saved = await browser.call(`/me/@alice.example.com?/save`, {
+    const saved = await browser.send(`/me/@alice.example.com?/save`, {
       form: new URLSearchParams([
         ["op", "edit"],
         ["rkey", "3jzfcijpj2z2a"],
@@ -2057,7 +2177,7 @@ describe("the owner's page", () => {
   test("save posts a card's layout and surface, a place and a delete in the order sent", async () => {
     state.documentWrites.length = 0;
     const browser = await signedIn();
-    const saved = await browser.call(`/me/@alice.example.com?/save`, {
+    const saved = await browser.send(`/me/@alice.example.com?/save`, {
       form: new URLSearchParams([
         ["op", "edit"],
         ["rkey", "3jzfcijpj2z2a"],
@@ -2102,7 +2222,7 @@ describe("the owner's page", () => {
     state.documentWrites.length = 0;
     const browser = await signedIn();
     state.displayName = "Ada";
-    const saved = await browser.call(`/me/@alice.example.com?/save`, {
+    const saved = await browser.send(`/me/@alice.example.com?/save`, {
       form: new URLSearchParams([
         ["op", "edit"],
         ["rkey", ""],
@@ -2134,7 +2254,7 @@ describe("the owner's page", () => {
       ["surface", ""],
       ["content", json],
     ];
-    const saved = await browser.call(`/me/@alice.example.com?/save`, {
+    const saved = await browser.send(`/me/@alice.example.com?/save`, {
       form: new URLSearchParams(entry(JSON.stringify(content))),
     });
     expect(saved.status).toBe(200);
@@ -2142,7 +2262,7 @@ describe("the owner's page", () => {
       [{ rkey: "3jzfcijpj2z2d", cid: CID, content, layout: { x: 0, y: 2, w: 2, h: 2 } }],
     ]);
     const unknown = { ...content, items: [{ uri: "https://a.example/", icon: "twitter" }] };
-    const refused = await browser.call(`/me/@alice.example.com?/save`, {
+    const refused = await browser.send(`/me/@alice.example.com?/save`, {
       form: new URLSearchParams(entry(JSON.stringify(unknown))),
     });
     expect(refused.status).toBe(400);
@@ -2156,7 +2276,7 @@ describe("the owner's page", () => {
       ["3jzfcijpj2z2a", ""],
       ["", CID],
     ] as const) {
-      const refused = await browser.call(`/me/@alice.example.com?/save`, {
+      const refused = await browser.send(`/me/@alice.example.com?/save`, {
         form: new URLSearchParams([
           ["op", "edit"],
           ["rkey", rkey],
@@ -2462,7 +2582,7 @@ describe("chat", () => {
     expect(loaded.body).toContain(`src="${player}"`);
     const member = await signedIn();
     state.preferences = { ...state.preferences, externalContent: "never" };
-    const never = await member.call(`/@alice.example.com?/outside`, { form: { address: song } });
+    const never = await member.send(`/@alice.example.com?/outside`, { form: { address: song } });
     expect(never.body).not.toContain(player);
     expect(never.body).not.toContain('action="?/outside"');
     expect(never.body).toContain("Content from other sites is off");
@@ -2472,17 +2592,17 @@ describe("chat", () => {
     const browser = await signedIn();
     const menu = (await browser.call(`/@${OTHER}`)).body;
     expect(menu).toMatch(/popovertarget="[^"]+"/);
-    expect(menu).toContain('action="?/mute"');
+    expect(menu).toContain(`action="${naming("?/mute", DID)}"`);
     expect(menu).toContain("?confirm=block");
     expect(menu).toContain("?confirm=report");
     expect(menu).not.toContain("Send report");
     expect((await browser.call(`/@${OTHER}?confirm=block`)).body).toContain(`Block`);
     const reportForm = (await browser.call(`/@${OTHER}?confirm=report`)).body;
-    expect(reportForm).toContain('action="?/report"');
+    expect(reportForm).toContain(`action="${naming("?/report", DID)}"`);
     expect(reportForm).toContain("Send report");
     expect(reportForm).toMatch(/<input[^>]*type="radio"[^>]*name="reason"[^>]*value="child_safety"/);
     expect(reportForm).toContain("https://www.cybertip.ca/en/report/");
-    const refused = await browser.call(`/@${OTHER}?/report`, { form: new URLSearchParams([["did", OTHER]]) });
+    const refused = await browser.send(`/@${OTHER}?/report`, { form: new URLSearchParams([["did", OTHER]]) });
     expect(refused.body).toContain("Choose what is wrong.");
     expect(refused.body).toContain("Send report");
   });

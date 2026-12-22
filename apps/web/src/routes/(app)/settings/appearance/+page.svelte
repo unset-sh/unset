@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { settingsTitle } from "#lib/shell/settings.ts";
   import { pending } from "#lib/components/pending.ts";
   // Settings › Appearance: the theme and the page's look, each a form saved on its own. With no script each is a plain
@@ -147,7 +148,14 @@
     >
   </Card.Header>
   <Card.Content>
-    <form {@attach pending} method="POST" id="appearance-form" aria-busy={saving.theme} use:enhance={saveTheme}>
+    <form
+      {@attach pending}
+      method="POST"
+      action={asOpened("")}
+      id="appearance-form"
+      aria-busy={saving.theme}
+      use:enhance={saveTheme}
+    >
       <Field.Set>
         <Field.Legend class="sr-only">Theme</Field.Legend>
         <NativeRadioGroup.Root
@@ -208,6 +216,7 @@
       <form
         {@attach pending}
         method="POST"
+        action={asOpened("")}
         id="look-form"
         class="flex flex-col gap-6"
         aria-busy={saving.look}

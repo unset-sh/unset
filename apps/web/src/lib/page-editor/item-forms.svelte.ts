@@ -1,4 +1,5 @@
 // The forms inside cards: which item's form is open, picture uploads, and what a card body needs to edit its items.
+import { asOpened } from "#lib/shell/opened-for.ts";
 import { tick } from "svelte";
 import { SvelteSet } from "svelte/reactivity";
 import { resolve } from "$app/paths";
@@ -89,8 +90,8 @@ export class ItemForms {
       // A library picture is drafted from its own record, not uploaded again.
       const answer =
         file instanceof LibraryFile
-          ? await reusePicture(file, resolve("/(app)/me/pictures/library"))
-          : await uploadPicture(file, resolve("/(app)/me/images"));
+          ? await reusePicture(file, asOpened(resolve("/(app)/me/pictures/library")))
+          : await uploadPicture(file, asOpened(resolve("/(app)/me/images")));
       if (answer.ok) {
         const { file, name, size, width, height } = answer;
         this.uploads[answer.draft] = { file, name, size, width, height };

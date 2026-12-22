@@ -3,6 +3,7 @@
   form that posts to the target's save action. The page draws its header, and its audience preview when it has one.
 -->
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { tick, type Snippet } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
   import { enhance } from "$app/forms";
@@ -88,7 +89,7 @@
 
 <form
   method="POST"
-  action={target.action}
+  action={asOpened(target.action)}
   class="flex flex-col gap-4"
   bind:this={flow.saveForm}
   use:enhance={flow.save}

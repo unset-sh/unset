@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { focus } from "#lib/components/keep-focus.ts";
   import { pending } from "#lib/components/pending.ts";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -29,7 +30,13 @@
     <Card.Description>A community has its own address and members. You start it, so you run it.</Card.Description>
   </Card.Header>
   <Card.Content>
-    <form {@attach pending} method="POST" class="flex flex-col gap-6" onsubmit={() => (starting = true)}>
+    <form
+      {@attach pending}
+      method="POST"
+      action={asOpened("")}
+      class="flex flex-col gap-6"
+      onsubmit={() => (starting = true)}
+    >
       {#if form?.error}
         <Alert.Root variant="destructive" role="alert" tabindex={-1} {@attach focus}>
           <Alert.Description>{form.error}</Alert.Description>

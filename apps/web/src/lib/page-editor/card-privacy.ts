@@ -1,4 +1,5 @@
 // Who sees one saved card: sent at once rather than with the next save.
+import { asOpened } from "#lib/shell/opened-for.ts";
 import { resolve } from "$app/paths";
 import { isErrorCode, messageOf } from "#lib/errors/index.ts";
 import { type CardPrivacy, PRIVACY_NAMES } from "#lib/page-editor/card-actions.ts";
@@ -19,7 +20,7 @@ export async function setPrivacy(
   body.append("cid", keep ?? draft.cid);
   if (keep !== undefined) body.append("keep", "yes");
   body.append("visibility", level ?? "");
-  const response = await fetch(resolve("/(app)/me/cards/[rkey]/visibility", { rkey: draft.rkey }), {
+  const response = await fetch(asOpened(resolve("/(app)/me/cards/[rkey]/visibility", { rkey: draft.rkey })), {
     method: "POST",
     body,
     redirect: "manual",

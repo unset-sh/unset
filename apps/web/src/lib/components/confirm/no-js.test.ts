@@ -1,7 +1,9 @@
 // confirm-without-script.svelte as the server renders it: plain forms with no script.
 import { render } from "svelte/server";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import ConfirmWithoutScript from "./confirm-without-script.svelte";
+
+vi.mock("$app/state", () => ({ page: {} }));
 
 const all = { passkeys: 1, authenticator: true, backupCodes: 3, email: "me@example.invalid" };
 const then = "Then delete.";

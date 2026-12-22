@@ -7,6 +7,7 @@
   navigates: a redirect or refusal shows as a line in the palette.
 -->
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { hasName, profileName } from "#lib/profile/path.ts";
   import OfficialBadge from "#lib/profile/official-badge.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
@@ -169,7 +170,7 @@
 {#if variant === "dialog"}
   {#each actions as command (command.id)}
     {#if "theme" in command}
-      <form method="POST" action={command.action} hidden id="palette-{command.id}" use:enhance={submitted}>
+      <form method="POST" action={asOpened(command.action)} hidden id="palette-{command.id}" use:enhance={submitted}>
         <input type="hidden" name="theme" value={command.theme} />
       </form>
     {:else}

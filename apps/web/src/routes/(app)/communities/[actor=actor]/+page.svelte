@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { CARD_TYPES } from "@unset-sh/card-grid";
@@ -93,7 +94,7 @@
       {#if data.shell.signedIn && standing?.status === "member"}
         <Badge variant="secondary">Member</Badge>
       {:else if data.shell.signedIn && standing?.status === "pending"}
-        <form {@attach pending} method="POST" action={withQuery("/withdraw")}>
+        <form {@attach pending} method="POST" action={asOpened(withQuery("/withdraw"))}>
           <Button type="submit" size="sm" variant="outline">Withdraw request</Button>
         </form>
       {:else if data.shell.signedIn && standing?.joinPolicy === "approval"}
@@ -101,7 +102,7 @@
           >Ask to join</Button
         >
       {:else if data.shell.signedIn && standing !== null && standing.joinPolicy !== "invite"}
-        <form {@attach pending} method="POST" action={withQuery("/join")}>
+        <form {@attach pending} method="POST" action={asOpened(withQuery("/join"))}>
           <Button type="submit" size="sm">Join</Button>
         </form>
       {/if}
@@ -283,11 +284,11 @@
                   {/if}
                 </span>
                 <span class="flex gap-2">
-                  <form {@attach pending} method="POST" action={withQuery("/admit")}>
+                  <form {@attach pending} method="POST" action={asOpened(withQuery("/admit"))}>
                     <input type="hidden" name="did" value={request.did} />
                     <Button type="submit" size="sm" aria-label="Let {who} in">Let in</Button>
                   </form>
-                  <form {@attach pending} method="POST" action={withQuery("/decline")}>
+                  <form {@attach pending} method="POST" action={asOpened(withQuery("/decline"))}>
                     <input type="hidden" name="did" value={request.did} />
                     <Button type="submit" size="sm" variant="outline" aria-label="Decline {who}">Decline</Button>
                   </form>
@@ -339,7 +340,7 @@
     {#if onlyAdmin}
       <p class="text-sm text-muted-foreground">You're its only admin, so you can't leave yet.</p>
     {:else}
-      <form {@attach pending} method="POST" action={withQuery("/leave")} class="self-start">
+      <form {@attach pending} method="POST" action={asOpened(withQuery("/leave"))} class="self-start">
         <Button type="submit" variant="outline" size="sm">Leave {name}</Button>
       </form>
     {/if}

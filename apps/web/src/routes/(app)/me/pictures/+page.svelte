@@ -2,6 +2,7 @@
   // Your pictures, newest first with the avatar first. A picture is private until a card uses it. Adding sends the file to
   // POST /me/images first; with script off a plain form posts there and comes back with ?added or ?error. A tile opens
   // its picture via ?open=<file>. Delete always asks first.
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { tick } from "svelte";
   import { enhance } from "$app/forms";
   import { messageOf, readErrorParam } from "#lib/errors/index.ts";
@@ -106,7 +107,7 @@
     if (file === undefined || adding !== null) return;
     adding = file.name;
     addFailure = null;
-    const answer = await uploadPicture(file, resolve("/(app)/me/images"));
+    const answer = await uploadPicture(file, asOpened(resolve("/(app)/me/images")));
     if (answer.ok) {
       draft = answer.draft;
       await tick();
@@ -151,7 +152,7 @@
       <form
         bind:this={addForm}
         method="POST"
-        action="?/add"
+        action={asOpened("?/add")}
         hidden
         use:enhance={() =>
           async ({ update }) => {
@@ -167,7 +168,7 @@
       <noscript>
         <form
           method="POST"
-          action="{resolve('/(app)/me/images')}?then=pictures"
+          action={asOpened(`${resolve("/(app)/me/images")}?then=pictures`)}
           enctype="multipart/form-data"
           class="flex flex-wrap items-center gap-2"
         >
@@ -258,7 +259,7 @@
               label="Download this picture"
             />
           </div>
-          <form method="POST" action="?/delete" use:enhance class="flex flex-col gap-3 border-t pt-4">
+          <form method="POST" action={asOpened("?/delete")} use:enhance class="flex flex-col gap-3 border-t pt-4">
             <input type="hidden" name="file" value={selected.file} />
             {#if confirming}
               <input type="hidden" name="confirm" value="yes" />

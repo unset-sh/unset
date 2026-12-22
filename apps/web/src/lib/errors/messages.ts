@@ -164,6 +164,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "plugins.setting_invalid": "One of the options is not a value this plugin takes. Check them and save again.",
   "plugins.settings_full": "This plugin has stored as much as it may for you, so your options could not be saved.",
   "plugins.settings_unavailable": "This plugin's options can't be read or saved right now. Try again.",
+  "account.changed":
+    "This browser is signed in to another account now, so nothing was changed. Sign in to this page's account again in another tab and send it once more, or copy what you want to keep and reload.",
   "account.confirm_mismatch": "That does not match. Type it exactly as shown to delete your account.",
   "account.sign_in_again": "To delete your account, sign out and sign in again, then come back within ten minutes.",
   "account.forbidden": "Your account is not allowed to delete itself.",
