@@ -282,6 +282,15 @@ describe.each(OVERTAKING)("a public level overtaken on its way to OpenFGA by %s"
     await staysClosed(did);
   });
 
+  test("is put right at the worker's first pass when the member's PDS does not answer", async () => {
+    const did = await member();
+    const died = gate();
+    void record(did, "public", facts({ openFga: overtaken(overtake, died.pass) }));
+    await died.reached;
+    await workerPass({ store: { load: async () => ({ ok: false, failure: "session_ended" }) } });
+    expect(await open(did)).toEqual(CLOSED);
+  });
+
   test("is put right however long OpenFGA stays away, and whatever the member's PDS answers", async () => {
     const did = await member();
     const died = gate();
@@ -370,6 +379,18 @@ test("a change whose lock is known to be lost records no level", async () => {
   });
   expect(await lease.run(did, () => operations.sync(did))).toBe(false);
   expect(await open(did)).toEqual(CLOSED);
+});
+
+test("a narrowing the member's PDS did not take leaves the page as open as its record still says", async () => {
+  const did = await member();
+  putPage(did, "public");
+  await record(did, "public");
+  const { lease, operations } = backend({ store: { save: async () => ({ ok: false, failure: "pds_unreachable" }) } });
+  expect(await lease.run(did, () => operations.set(did, "owner-only"))).toEqual({
+    ok: false,
+    reason: "pds_unreachable",
+  });
+  expect(await open(did)).toEqual(OPEN);
 });
 
 test("the worker syncing a page while its member narrows it leaves it narrowed", async () => {
