@@ -152,11 +152,13 @@ give up.
   the card is gone for everyone even while the index gets no events. An edited card shows its old words until the index
   hears of it.
 - If Postgres cannot say what is unfinished, everyone but the member gets 503.
-- A request already on its way when the member closes a page or card may still show what was open when it asked. It never
-  gets words written after that: once the private cards are read, the table is asked again, and if a change began in
-  between, that answer leaves them out (`modules/profile/visible-cards.ts`). A finished row stays for this too. When a
-  row goes because the page or card is open to everyone again, the member's `REOPENED` row gets a new version, so a
-  close and a reopening in between are seen as well.
+- A request already on its way when the member closes a page or card does not show what was closed. Before anyone else is
+  answered with cards or a picture, Postgres is asked whether a change began since the page was read, or the account is
+  gone (`modules/profile/visible-cards.ts` `narrowedSince`). If so, the page is read once more; a second change, or no
+  answer, is 503. A finished row stays for this too. When a row goes because the page or card is open to everyone again,
+  the member's `REOPENED` row gets a new version, so a close and a reopening in between are seen as well.
+- That last question does not cover someone taken off an audience: the member list is on the owner's PDS, which asks it
+  when it gives out a space credential, and `libs/atproto/space-reader.ts` keeps one for 10 seconds.
 - Taking the public copy away never writes over a private one. If another app changed that copy and took it off the page
   meanwhile, it goes back on the page with its new content, and the member is asked who sees it.
 - What the member writes for fewer people is not sent to the public repo. A new card goes where the page's level puts

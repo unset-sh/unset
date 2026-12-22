@@ -13,7 +13,7 @@ import { isIP } from "node:net";
 import { deviceLabel } from "../../domains/identity/device-label.ts";
 import type { UploadContext } from "../../domains/image/safety.ts";
 import type { CommunityAvatarsPort, CommunityImagesPort, LibraryImagesPort, PrivateImagesPort } from "./contracts.ts";
-import type { MembersPort, PublicProfilesPort, VisibleCardsPort } from "../profile/contracts.ts";
+import type { MembersPort, OwnerPage, PublicProfilesPort, VisibleCardsPort } from "../profile/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import type { TrustPort } from "../trust/contracts.ts";
 import {
@@ -86,23 +86,46 @@ export function plugin({
   };
   /**
    * Whether `viewer` may have this version of `owner`'s picture: the owner always, anyone else only with a card they
-   * are shown that names it. The repo can hold a picture no card shows any more, and is no reason to serve it.
+   * are shown that names it, on the `page` answered. The repo can hold a picture no card shows any more, and is no
+   * reason to serve it.
    */
   const pictureShown = async (
     viewer: Did | null,
     owner: Did,
     rkey: string,
     cid: string,
-  ): Promise<"yes" | "no" | "unavailable"> => {
-    if (viewer === owner) return "yes";
+  ): Promise<{ readonly page: OwnerPage } | "no" | "unavailable"> => {
     const page = await publicProfiles.read(owner);
     if (!page.ok) return page.reason === "not_found" || page.reason === "no_records" ? "no" : "unavailable";
     // What a visitor is shown everyone is, so most pictures need no question about the viewer.
     const open = await visibleCards.seen(null, owner, page);
-    if (open.ok && showsImage(open.cards, owner, rkey, cid)) return "yes";
+    if (open.ok && showsImage(open.cards, owner, rkey, cid)) return { page };
     const seen = viewer === null ? open : await visibleCards.seen(viewer, owner, page);
     if (!seen.ok) return "unavailable";
-    return showsImage(seen.cards, owner, rkey, cid) ? "yes" : "no";
+    return showsImage(seen.cards, owner, rkey, cid) ? { page } : "no";
+  };
+  /** The file as `viewer` may have it once it is read; asked `again` when fewer people may see the page by then. */
+  const memberPicture = async (
+    viewer: Did | null,
+    owner: Did,
+    rkey: string,
+    cid: string,
+    again = true,
+  ): ReturnType<LibraryImagesPort["read"]> => {
+    const shown =
+      viewer === owner ? "own" : await pictureShown(viewer, owner, rkey, cid).catch(() => "unavailable" as const);
+    if (shown === "unavailable") return { ok: false, reason: "unavailable" };
+    if (shown === "no") return { ok: false, reason: "not_found" };
+    let file = await libraryImages.read(owner, rkey, cid);
+    // Not in the repo: a picture in the owner's personal space, which only a signed-in caller is given.
+    if (viewer !== null && !file.ok && file.reason === "not_found")
+      file = await privateImages.read(owner, rkey, cid, viewer);
+    if (shown === "own" || !file.ok) return file;
+    const narrowed = await visibleCards.narrowedSince(owner, shown.page);
+    if (narrowed === "no") return file;
+    return narrowed === "yes" && again
+      ? memberPicture(viewer, owner, rkey, cid, false)
+      : { ok: false, reason: "unavailable" };
   };
   // One conversion per member at a time in this process, so one account cannot take several of the worker's slots.
   // It cannot bound memory: Elysia has read the body before the handler runs. The server bounds that before the body
@@ -151,14 +174,7 @@ export function plugin({
           result = await communityImages(group, params.rkey, params.cid, viewer?.did);
         } else {
           const viewer = (await sessions.current(request.headers))?.did ?? null;
-          const member = params.actor as Did;
-          const shown = await pictureShown(viewer, member, params.rkey, params.cid).catch(() => "unavailable" as const);
-          if (shown === "unavailable") return status(503, problem(503, "pds_unreachable"));
-          if (shown === "no") return status(404, problem(404, "not_found"));
-          result = await libraryImages.read(member, params.rkey, params.cid);
-          // Not in the repo: a picture in the owner's personal space, which only a signed-in caller is given.
-          if (viewer !== null && !result.ok && result.reason === "not_found")
-            result = await privateImages.read(member, params.rkey, params.cid, viewer);
+          result = await memberPicture(viewer, params.actor as Did, params.rkey, params.cid);
         }
         if (result.ok) {
           set.headers["content-type"] = "application/octet-stream";
