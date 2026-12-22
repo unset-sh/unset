@@ -1,23 +1,17 @@
 // The runner's HTTP side: the WebSocket `/run` carries one run of a package's module. The API sends the run, the runner
 // sends each Core call the plugin makes and reads its answer, and the outcome ends it. The socket is what says whose run
 // a call is, so no message names one. It checks no caller: the API is its only one.
-//
-// An API that does not take calls on the socket sends a token and no `calls: "socket"`: its run's calls go to its
-// plugin-call listener with that token (core.ts), which never reaches the isolate.
 import type { RunOutcome } from "@unset-sh/plugin-sdk";
 import { isRequestId } from "@unset-sh/server-kit";
-import type { CoreCall } from "./core.ts";
 import type { Call, WorkerdRunner } from "./workerd.ts";
 
 const MAX_TIMEOUT_MS = 30_000;
 /** How long the runner waits for Core's answer to one call: Core's own deadline plus room for the network. */
-export const ANSWER_TIMEOUT_MS = 6_000;
+const ANSWER_TIMEOUT_MS = 6_000;
 /** The largest message Core may answer a call with; past it the plugin is answered `unavailable`. */
 const MAX_ANSWER = 1 << 20;
 /** A package's name: the SHA-256 of its index. */
 const PLUGIN = /^[0-9a-f]{64}$/;
-/** A run token: 32 bytes, base64url. */
-const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 /** Runs at once across every plugin, each a workerd process; a run past it answers `unavailable`. */
 export const MAX_RUNS = 4;
 /** Runs at once of one plugin, so no plugin takes every slot; a run past it answers `unavailable`. */
@@ -39,8 +33,6 @@ type RunMessage = {
   readonly input: unknown;
   readonly timeoutMs: number;
   readonly reqId?: string;
-  /** Null when the API takes the plugin's calls on this socket. */
-  readonly token: string | null;
 };
 
 /** One line per run: how it ended, how long it took and the request id the API gave it. */
@@ -56,22 +48,19 @@ function parseMessage(raw: string): Readonly<Record<string, unknown>> | null {
 }
 
 function parseRun(message: Readonly<Record<string, unknown>>): RunMessage | null {
-  const { type, plugin, module, calls, token, timeoutMs, reqId } = message;
+  const { type, plugin, module, timeoutMs, reqId } = message;
   if (type !== "run" || typeof plugin !== "string" || !PLUGIN.test(plugin) || typeof module !== "string") return null;
-  const overSocket = calls === "socket" || token === undefined;
-  if (!overSocket && (typeof token !== "string" || !TOKEN.test(token))) return null;
   return {
     plugin,
     module,
     input: message.input,
     timeoutMs: typeof timeoutMs === "number" ? Math.min(timeoutMs, MAX_TIMEOUT_MS) : 10_000,
-    token: overSocket ? null : (token as string),
     ...(isRequestId(reqId) ? { reqId } : {}),
   };
 }
 
 /** Sends one call to Core over the run's socket; `unavailable` when no answer comes in time or the socket closes. */
-function askOverSocket(ws: Socket, { id, operation, input }: Call): Promise<unknown> {
+function askCore(ws: Socket, { id, operation, input }: Call): Promise<unknown> {
   const { waiting, abort } = ws.data;
   if (abort.signal.aborted) return Promise.resolve(unavailable);
   return new Promise((resolve) => {
@@ -86,7 +75,7 @@ function askOverSocket(ws: Socket, { id, operation, input }: Call): Promise<unkn
   });
 }
 
-export function runnerServer(isolates: WorkerdRunner, core: CoreCall, report: Report = () => undefined) {
+export function runnerServer(isolates: WorkerdRunner, report: Report = () => undefined) {
   let running = 0;
   const perPlugin = new Map<string, number>();
 
@@ -104,7 +93,7 @@ export function runnerServer(isolates: WorkerdRunner, core: CoreCall, report: Re
     };
   };
 
-  const start = async (ws: Socket, { plugin, module, input, timeoutMs, token, reqId }: RunMessage): Promise<void> => {
+  const start = async (ws: Socket, { plugin, module, input, timeoutMs, reqId }: RunMessage): Promise<void> => {
     const started = performance.now();
     const ended = (reason: string) =>
       report({ reason, ms: Math.round(performance.now() - started), ...(reqId === undefined ? {} : { reqId }) });
@@ -114,7 +103,6 @@ export function runnerServer(isolates: WorkerdRunner, core: CoreCall, report: Re
       ws.send(JSON.stringify({ type: "outcome", outcome: unavailable }));
       return ws.close();
     }
-    const { signal } = ws.data.abort;
     let outcome: RunOutcome;
     try {
       outcome = await isolates.run({
@@ -122,8 +110,8 @@ export function runnerServer(isolates: WorkerdRunner, core: CoreCall, report: Re
         backend: module,
         input,
         timeoutMs,
-        signal,
-        onCall: (call) => (token === null ? askOverSocket(ws, call) : core(token, call, signal, reqId)),
+        signal: ws.data.abort.signal,
+        onCall: (call) => askCore(ws, call),
       });
     } catch {
       ended("failed");

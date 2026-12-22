@@ -178,12 +178,12 @@ sequence-classification model served by Text Embeddings Inference inside the sta
 ## Plugins
 
 A plugin is a package of one name and exact version, its UI and backend stored by hash, that Core runs for one
-member's installation of it. Each run gets a run token from Core (`RunGrant`): who the plugin acts for, which package,
-the operations granted when the run began, its call budget and the run's deadline. The runner presents it as the
-bearer credential of each call it makes to Core over HTTPS (`server/plugin-calls.ts`); plugin code never holds it, nor
-any session.
+member's installation of it. Core keeps what each run stands for (`Run`): who the plugin acts for, the operations
+granted when the run began, its call budget and its deadline. The API process that started a run holds it, and answers
+the calls that arrive on that run's WebSocket (`libs/plugin-sandbox`). The runner and the plugin are given no token or
+session.
 
-The plugin reaches Core only through `call`, which answers an operation only for a live token that names it, after
+The plugin reaches Core only through its run, which answers an operation only while the run lasts and was granted it, after
 three more checks: the installation record (the authority) is enabled and holds the operation; OpenFGA's projection of
 it agrees; and the member may do it on the resource. Installing writes the record first, so until the projection
 agrees every call is refused. When the projection write fails, the earlier record (or none) is put back and its

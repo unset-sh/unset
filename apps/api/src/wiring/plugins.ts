@@ -1,6 +1,6 @@
 // Plugins run in the plugin runner, from packages in RustFS read with the API's read-only key; all of it or none. Their
-// stored values sit in the same RustFS behind the API's own key to bucket plugin-data, their events on the queue
-// Valkey, and the runner's calls to Core arrive on their own listener.
+// stored values sit in the same RustFS behind the API's own key to bucket plugin-data, and their events on the queue
+// Valkey.
 import { type Did, parseDid } from "../domains/identity/index.ts";
 import { guardedFetch, internalPolicy } from "../libs/egress/index.ts";
 import { createPluginData, pluginDataPolicy } from "../libs/plugin-data/index.ts";
@@ -12,7 +12,7 @@ import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
 import { createPluginEvents } from "../libs/valkey/plugin-events.ts";
 import { createNoticeLimit } from "../libs/valkey/plugin-notices.ts";
-import { createPluginRuns } from "../libs/valkey/plugin-runs.ts";
+import { createRunSlots } from "../libs/valkey/plugin-run-slots.ts";
 import { createWorkerTokenStore } from "../libs/valkey/worker-tokens.ts";
 import { pluginSource } from "../domains/notifications/settings.ts";
 import { type MemberEvent, type PluginEvent, raiseFor, schedule } from "../domains/plugins/events.ts";
@@ -20,7 +20,6 @@ import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS 
 import { createWorkerSessions } from "../domains/plugins/worker-session.ts";
 import { createNotificationSettingsService } from "../modules/notification-settings/service.ts";
 import { pluginNotices } from "../server/jobs/plugin-notices.ts";
-import { servePluginCalls } from "../server/http/serve.ts";
 import type { Bookmarks } from "../modules/bookmarks/service.ts";
 import type { Communities } from "./communities.ts";
 import type { GraphWiring } from "./graph.ts";
@@ -44,7 +43,6 @@ export async function wirePlugins(
     pluginProjection,
     publicProfiles,
     handles,
-    tls,
   } = stores;
   const pluginStore =
     config.PLUGIN_STORE_URL && config.PLUGIN_STORE_ACCESS_KEY && config.PLUGIN_STORE_SECRET_KEY
@@ -98,8 +96,8 @@ export async function wirePlugins(
             withAdvisoryLock({ pool: pluginInstallLockPool, log }, LockNamespace.pluginInstall, key, work, {
               keepAlive: true,
             }),
-          // With Valkey, run tokens are shared by every API process whose broker a run's calls may reach.
-          ...(queueValkey === undefined ? {} : { runs: createPluginRuns(queueValkey) }),
+          // With Valkey, a member's places are counted across every API process.
+          ...(queueValkey === undefined ? {} : { slots: createRunSlots(queueValkey) }),
           onRollbackFailed: () => log.error("plugin.install_rollback_failed"),
           handleOf: async (author) => {
             const did = parseDid(author);
@@ -178,12 +176,9 @@ export async function wirePlugins(
           held: (id: string) => pluginEvents.held(id),
           runEvent: ({ did, plugin, event, input }: PluginEvent) => plugins.runEvent(did, plugin, event, input),
         };
-  // The runner's calls to Core, admitted by run token on their own listener.
-  const pluginCalls = plugins === undefined ? undefined : servePluginCalls(plugins, config.PLUGIN_CALLS_PORT, log, tls);
   return {
     plugins,
     raisePluginEvent,
-    pluginCalls,
     routes: {
       // Removing a plugin also drops its notification settings entry; a failure leaves an entry nothing reads.
       plugins:

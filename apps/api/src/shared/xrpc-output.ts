@@ -31,10 +31,10 @@ type Answer = { ok: true; value: unknown } | { ok: false };
 
 /** `call`, with every successful answer held to its method's output lexicon. */
 export function lexiconCheckedCall<A extends Answer>(
-  call: (token: unknown, operation: unknown, input: unknown) => Promise<A>,
-): (token: unknown, operation: unknown, input: unknown) => Promise<A> {
-  return async (token, operation, input) => {
-    const answer = await call(token, operation, input);
+  call: (operation: unknown, input: unknown) => Promise<A>,
+): (operation: unknown, input: unknown) => Promise<A> {
+  return async (operation, input) => {
+    const answer = await call(operation, input);
     if (answer.ok) xrpcOutput(String(operation), answer.value);
     return answer;
   };

@@ -61,11 +61,11 @@ services:
     <<: *api
     command: ["src/indexer.ts"]
 
-  # Runs plugin calls for the API (apps/plugin-runner), each in a new workerd isolate with no network and no bindings,
-  # one workerd process per plugin, from the module the API sends. It has no Docker socket, holds no secret, and only
-  # the API reaches it, on `plugins`.
-  # shortcut: on the shared staging VM every plugin's process shares this container's limits; production gives each
-  # plugin its own pod and limits (apps/plugin-runner/docs/isolation.md).
+  # Runs plugin calls for the API (apps/plugin-runner), each in a workerd process of its own with no network and
+  # no bindings, from the module the API sends. It has no Docker socket, holds no secret, and only the API reaches it, on
+  # `plugins`.
+  # shortcut: on the shared staging VM the four runs it takes at once share this container's limits; what production
+  # gives each run is open (apps/plugin-runner/docs/isolation.md).
   plugin-runner:
     read_only: true
     tmpfs: [/tmp]

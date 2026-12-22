@@ -60,7 +60,7 @@ export function createPluginRunner(options: PluginRunnerOptions): PluginRunner {
 
   return {
     timeoutMs: options.timeoutMs,
-    run(plugin, module, input, token, call) {
+    run(plugin, module, input, call) {
       return new Promise<RunOutcome>((resolve) => {
         const reqId = currentRequestId();
         const ws = new WebSocket(`${base.replace(/^http/, "ws")}/run`);
@@ -88,9 +88,6 @@ export function createPluginRunner(options: PluginRunnerOptions): PluginRunner {
               type: "run",
               plugin,
               module,
-              // A runner that knows no calls on the socket ignores this and presents the token to the listener instead.
-              calls: "socket",
-              token,
               input,
               timeoutMs: options.timeoutMs,
               reqId,

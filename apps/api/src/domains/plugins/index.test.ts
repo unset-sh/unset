@@ -11,15 +11,20 @@ import {
   type PluginNotice,
   type PluginPorts,
   RUN_GRACE_MS,
+  type RunCall,
   type RunOutcome,
 } from "./index.ts";
 import { lexiconCheckedCall } from "../../shared/xrpc-output.ts";
 
 /** The plugins domain, with every answer to a plugin's call held to the method's output lexicon. */
-const createPlugins = (ports: PluginPorts) => {
-  const plugins = createUncheckedPlugins(ports);
-  return { ...plugins, call: lexiconCheckedCall(plugins.call) };
-};
+const createPlugins = (ports: PluginPorts) =>
+  createUncheckedPlugins({
+    ...ports,
+    runner: {
+      timeoutMs: ports.runner.timeoutMs,
+      run: (plugin, module, input, call) => ports.runner.run(plugin, module, input, lexiconCheckedCall(call)),
+    },
+  });
 
 /** Core's bookmark operations for a test that calls none of them. */
 const noBookmarks: Pick<CoreOperations, "saveBookmark" | "listBookmarks" | "removeBookmark" | "clearBookmarkPlaces"> = {
@@ -98,12 +103,12 @@ test(`a member past ${MAX_RUNS_PER_MEMBER} runs at once is answered unavailable,
   expect(await again).toEqual({ ok: true, value: null });
 });
 
-describe("a run token", () => {
+describe("a run's calls to Core", () => {
   const notes = { name: "notes", operations: ["sh.unset.plugin.profile.read"] } as unknown as Manifest;
   let granted: string[] = ["sh.unset.plugin.profile.read"];
   let clock = 0;
-  /** A runner that keeps each run's token, and ends the run when `end` is called. */
-  const runs: { token: string; end: () => void }[] = [];
+  /** A runner that keeps each run's way to call Core, and ends the run when `end` is called. */
+  const runs: { call: RunCall; end: () => void }[] = [];
   const ports = (): PluginPorts => ({
     catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
     packages: { file: async () => "export default () => null;" },
@@ -117,8 +122,8 @@ describe("a run token", () => {
     projection: { project: async () => {} },
     runner: {
       timeoutMs: 1_000,
-      run: (_plugin, _module, _input, token) =>
-        new Promise<RunOutcome>((done) => runs.push({ token, end: () => done({ ok: true, value: null }) })),
+      run: (_plugin, _module, _input, call) =>
+        new Promise<RunOutcome>((done) => runs.push({ call, end: () => done({ ok: true, value: null }) })),
     },
     authorizer: { may: async () => "allow", ready: async () => true },
     blockedBy: async () => false,
@@ -128,7 +133,7 @@ describe("a run token", () => {
   const read = { ok: true, value: { did: ALICE } } as const;
   const denied = { ok: false, error: "denied" } as const;
 
-  test("names who the plugin acts for, and nothing the caller says does", async () => {
+  test("act for the member whose run it is, and nothing the plugin says changes that", async () => {
     runs.length = 0;
     const plugins = createPlugins(ports());
     const alice = plugins.invoke(ALICE, "notes", null);
@@ -136,12 +141,9 @@ describe("a run token", () => {
     await Bun.sleep(0);
     const [a, b] = runs;
     if (a === undefined || b === undefined) throw new Error("no runs");
-    expect(a.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(a.token).not.toBe(b.token);
-    expect(await plugins.call(a.token, "sh.unset.plugin.profile.read", {})).toEqual(read);
-    expect(await plugins.call(b.token, "sh.unset.plugin.profile.read", {})).toEqual({ ok: true, value: { did: BOB } });
-    expect(await plugins.call("forged", "sh.unset.plugin.profile.read", {})).toEqual(denied);
-    expect(await plugins.call(undefined, "sh.unset.plugin.profile.read", {})).toEqual(denied);
+    expect(await a.call("sh.unset.plugin.profile.read", {})).toEqual(read);
+    expect(await b.call("sh.unset.plugin.profile.read", {})).toEqual({ ok: true, value: { did: BOB } });
+    expect(await a.call("sh.unset.plugin.profile.read", { member: BOB, plugin: "other" })).toEqual(read);
     a.end();
     b.end();
     await Promise.all([alice, bob]);
@@ -157,7 +159,7 @@ describe("a run token", () => {
     await Bun.sleep(0);
     const [a] = runs;
     if (a === undefined) throw new Error("no run");
-    const call = (operation: string, input: unknown) => plugins.call(a.token, operation, input);
+    const call = (operation: string, input: unknown) => a.call(operation, input);
     expect(await call("sh.unset.plugin.profile.read", { did: "not a did" })).toEqual({ ok: false, error: "invalid" });
     expect(await call("sh.unset.plugin.profile.read", { did: BOB })).toEqual({ ok: false, error: "not_found" });
     expect(await call("sh.unset.plugin.notify", { text: "hi" })).toEqual({ ok: false, error: "undeclared" });
@@ -190,8 +192,7 @@ describe("a run token", () => {
     await Bun.sleep(0);
     const [a] = runs;
     if (a === undefined) throw new Error("no run");
-    const call = (did?: string) =>
-      plugins.call(a.token, "sh.unset.plugin.profile.read", did === undefined ? {} : { did });
+    const call = (did?: string) => a.call("sh.unset.plugin.profile.read", did === undefined ? {} : { did });
     expect(await call(BOB)).toEqual({ ok: true, value: { did: BOB } });
     expect(await call(CAROL)).toEqual(denied);
     expect(await call()).toEqual(read);
@@ -211,13 +212,36 @@ describe("a run token", () => {
     if (ended === undefined || late === undefined) throw new Error("no runs");
     ended.end();
     await first;
-    expect(await plugins.call(ended.token, "sh.unset.plugin.profile.read", {})).toEqual(denied);
+    expect(await ended.call("sh.unset.plugin.profile.read", {})).toEqual(denied);
     clock = 1_000 + RUN_GRACE_MS - 1;
-    expect(await plugins.call(late.token, "sh.unset.plugin.profile.read", {})).toEqual(read);
+    expect(await late.call("sh.unset.plugin.profile.read", {})).toEqual(read);
     clock = 1_000 + RUN_GRACE_MS;
-    expect(await plugins.call(late.token, "sh.unset.plugin.profile.read", {})).toEqual(denied);
+    expect(await late.call("sh.unset.plugin.profile.read", {})).toEqual(denied);
     late.end();
     await second;
+  });
+
+  test("change nothing when the run ended while they were being checked", async () => {
+    runs.length = 0;
+    clock = 0;
+    granted = ["sh.unset.plugin.profile.read"];
+    const checked = Promise.withResolvers<"allow">();
+    let read = 0;
+    const plugins = createPlugins({
+      ...ports(),
+      authorizer: { may: () => checked.promise, ready: async () => true },
+      core: { readProfile: async () => ((read += 1), null), notify: async () => "sent", ...noBookmarks },
+    });
+    const pending = plugins.invoke(ALICE, "notes", null);
+    await Bun.sleep(0);
+    const [run] = runs;
+    if (run === undefined) throw new Error("no run");
+    const late = run.call("sh.unset.plugin.profile.read", {});
+    run.end();
+    await pending;
+    checked.resolve("allow");
+    expect(await late).toEqual(denied);
+    expect(read).toBe(0);
   });
 
   test("stops answering once its run has made MAX_CALLS calls", async () => {
@@ -229,9 +253,8 @@ describe("a run token", () => {
     await Bun.sleep(0);
     const [run] = runs;
     if (run === undefined) throw new Error("no run");
-    for (let i = 0; i < MAX_CALLS; i++)
-      expect(await plugins.call(run.token, "sh.unset.plugin.profile.read", {})).toEqual(read);
-    expect(await plugins.call(run.token, "sh.unset.plugin.profile.read", {})).toEqual(denied);
+    for (let i = 0; i < MAX_CALLS; i++) expect(await run.call("sh.unset.plugin.profile.read", {})).toEqual(read);
+    expect(await run.call("sh.unset.plugin.profile.read", {})).toEqual(denied);
     run.end();
     await pending;
   });
@@ -246,7 +269,7 @@ describe("a run token", () => {
     const [run] = runs;
     if (run === undefined) throw new Error("no run");
     granted = ["sh.unset.plugin.profile.read"];
-    expect(await plugins.call(run.token, "sh.unset.plugin.profile.read", {})).toEqual(denied);
+    expect(await run.call("sh.unset.plugin.profile.read", {})).toEqual(denied);
     run.end();
     await pending;
   });
@@ -273,7 +296,7 @@ describe("storage", () => {
     projection?: PluginPorts["projection"];
     serialize?: PluginPorts["serialize"];
   }) => {
-    const runs: { token: string; end: () => void }[] = [];
+    const runs: { call: RunCall; end: () => void }[] = [];
     const removed: string[] = [];
     const plugins = createPlugins({
       catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
@@ -288,8 +311,8 @@ describe("storage", () => {
       projection: options.projection ?? { project: async () => {} },
       runner: {
         timeoutMs: 1_000,
-        run: (_plugin, _module, _input, token) =>
-          new Promise<RunOutcome>((done) => runs.push({ token, end: () => done({ ok: true, value: null }) })),
+        run: (_plugin, _module, _input, call) =>
+          new Promise<RunOutcome>((done) => runs.push({ call, end: () => done({ ok: true, value: null }) })),
       },
       authorizer: { may: async () => (options.fga ?? "allow") as "allow", ready: async () => true },
       blockedBy: async () => false,
@@ -303,7 +326,7 @@ describe("storage", () => {
       const run = runs.at(-1);
       if (run === undefined) throw new Error("no run");
       return {
-        call: (operation: string, input: unknown) => plugins.call(run.token, operation, input),
+        call: (operation: string, input: unknown) => run.call(operation, input),
         end: async () => (run.end(), await pending),
       };
     };
@@ -501,7 +524,7 @@ describe("storage", () => {
 describe("notify", () => {
   const notes = { name: "notes", title: "Notes", operations: ["sh.unset.plugin.notify"] } as unknown as Manifest;
   const setup = (answer: () => Promise<"sent" | "rate_limited" | "no_inbox">, fga = "allow") => {
-    const runs: { token: string; end: () => void }[] = [];
+    const runs: { call: RunCall; end: () => void }[] = [];
     const sent: [Did, string, PluginNotice][] = [];
     const plugins = createPlugins({
       catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
@@ -516,8 +539,8 @@ describe("notify", () => {
       projection: { project: async () => {} },
       runner: {
         timeoutMs: 1_000,
-        run: (_plugin, _module, _input, token) =>
-          new Promise<RunOutcome>((done) => runs.push({ token, end: () => done({ ok: true, value: null }) })),
+        run: (_plugin, _module, _input, call) =>
+          new Promise<RunOutcome>((done) => runs.push({ call, end: () => done({ ok: true, value: null }) })),
       },
       authorizer: { may: async () => fga as "allow", ready: async () => true },
       blockedBy: async () => false,
@@ -534,7 +557,7 @@ describe("notify", () => {
     await Bun.sleep(0);
     const run = s.runs.at(-1);
     if (run === undefined) throw new Error("no run");
-    const result = await s.plugins.call(run.token, "sh.unset.plugin.notify", input);
+    const result = await run.call("sh.unset.plugin.notify", input);
     run.end();
     await pending;
     return result;
@@ -590,6 +613,8 @@ describe("an event run", () => {
   const notes = { name: "notes", title: "Notes", operations: [HOURLY] } as unknown as Manifest;
   const setup = (granted: string[], fga = "allow") => {
     const inputs: unknown[] = [];
+    /** What Core answers the plugin when it calls the event itself. */
+    const answers: unknown[] = [];
     const plugins = createPlugins({
       catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
       packages: { file: async () => "export default () => null;" },
@@ -601,18 +626,26 @@ describe("an event run", () => {
         granting: async () => [],
       },
       projection: { project: async () => {} },
-      runner: { timeoutMs: 1_000, run: async (_p, _m, input) => (inputs.push(input), { ok: true, value: "done" }) },
+      runner: {
+        timeoutMs: 1_000,
+        run: async (_plugin, _module, input, call) => {
+          inputs.push(input);
+          answers.push(await call(HOURLY, {}));
+          return { ok: true, value: "done" };
+        },
+      },
       authorizer: { may: async () => fga as "allow", ready: async () => true },
       blockedBy: async () => false,
       core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
     });
-    return { plugins, inputs };
+    return { plugins, inputs, answers };
   };
 
   test("runs only for a member who granted the event, as OpenFGA agrees, and the plugin cannot call it", async () => {
     const yes = setup([HOURLY]);
     expect(await yes.plugins.runEvent(ALICE, "notes", HOURLY, { at: "t" })).toEqual({ ok: true, value: "done" });
     expect(yes.inputs).toEqual([{ at: "t" }]);
+    expect(yes.answers).toEqual([{ ok: false, error: "undeclared" }]);
     expect(await setup([]).plugins.runEvent(ALICE, "notes", HOURLY, {})).toBeNull();
     expect(await setup([HOURLY], "deny").plugins.runEvent(ALICE, "notes", HOURLY, {})).toBeNull();
     expect(await setup([HOURLY], "unavailable").plugins.runEvent(ALICE, "notes", HOURLY, {})).toEqual({
@@ -620,7 +653,6 @@ describe("an event run", () => {
       error: "unavailable",
     });
     expect(await yes.plugins.runEvent(ALICE, "other", HOURLY, {})).toBeNull();
-    expect(await yes.plugins.call("forged", HOURLY, {})).toEqual({ ok: false, error: "denied" });
   });
 });
 
@@ -654,7 +686,7 @@ describe("bookmarks", () => {
   const notes = { name: "notes", title: "Notes", operations: [ADD, LIST, REMOVE] } as unknown as Manifest;
   const POST = "at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/app.bsky.feed.post/3l";
   const setup = (over: Partial<CoreOperations> = {}, granted: string[] = [ADD, LIST, REMOVE]) => {
-    const runs: { token: string; end: () => void }[] = [];
+    const runs: { call: RunCall; end: () => void }[] = [];
     const asked: unknown[][] = [];
     const removed: string[] = [];
     const plugins = createPlugins({
@@ -670,8 +702,8 @@ describe("bookmarks", () => {
       projection: { project: async () => {} },
       runner: {
         timeoutMs: 1_000,
-        run: (_plugin, _module, _input, token) =>
-          new Promise<RunOutcome>((done) => runs.push({ token, end: () => done({ ok: true, value: null }) })),
+        run: (_plugin, _module, _input, call) =>
+          new Promise<RunOutcome>((done) => runs.push({ call, end: () => done({ ok: true, value: null }) })),
       },
       authorizer: { may: async () => "allow", ready: async () => true },
       blockedBy: async () => false,
@@ -688,7 +720,7 @@ describe("bookmarks", () => {
       await Bun.sleep(0);
       const run = runs.at(-1);
       if (run === undefined) throw new Error("no run");
-      const result = await plugins.call(run.token, operation, input);
+      const result = await run.call(operation, input);
       run.end();
       await pending;
       return result;
@@ -932,7 +964,7 @@ describe("an author change", () => {
   const READ = "sh.unset.plugin.profile.read";
   const HOURLY = "sh.unset.plugin.event.hourly";
   const byNew = { name: "hello", author: NEW, operations: [READ, HOURLY], settings: [] } as unknown as Manifest;
-  const setup = (stored: InstallationState | null, run?: (token: string) => Promise<RunOutcome>) => {
+  const setup = (stored: InstallationState | null, run?: (call: RunCall) => Promise<RunOutcome>) => {
     let row = stored;
     const ports: PluginPorts = {
       catalog: { list: async () => [{ package: "p", manifest: byNew, backend: "b", ui: "u" }] },
@@ -951,7 +983,7 @@ describe("an author change", () => {
       projection: { project: async () => {} },
       runner: {
         timeoutMs: 1_000,
-        run: async (_plugin, _module, _input, token) => (run === undefined ? { ok: true, value: "ran" } : run(token)),
+        run: async (_plugin, _module, _input, call) => (run === undefined ? { ok: true, value: "ran" } : run(call)),
       },
       authorizer: { may: async () => "allow", ready: async () => true },
       blockedBy: async () => false,
@@ -1022,9 +1054,9 @@ describe("an author change", () => {
     expect(await plugins.settings(ALICE, "hello")).toBeNull();
 
     let answer: unknown;
-    const current = setup({ ...changed, author: NEW }, async (token) => {
+    const current = setup({ ...changed, author: NEW }, async (call) => {
       current.setRow(changed);
-      answer = await current.plugins.call(token, READ, {});
+      answer = await call(READ, {});
       return { ok: true, value: null };
     });
     await current.plugins.invoke(ALICE, "hello", null);

@@ -24,7 +24,6 @@ These are the settings that nothing else documents. Ranges are in `config.ts`. T
 | `CHAT_PAGE_DIR`                                        | chat-door                                 | `/app/apps/chat/dist` | The built chat page. In production it must hold `index.html`     |
 | `TAP_ADMIN_PASSWORD`                                   | indexer                                   | none                  | Secret. Tap's admin password, sent as basic auth                 |
 | `LISTEN_PORT`                                          | plugin-runner                             | 8080                  | Where the API reaches the runner                                 |
-| `CORE_URL`                                             | plugin-runner                             | none, required        | The API's plugin-call listener, https or http to loopback        |
 | `FGA_URL`, `FGA_STORE_ID`, `FGA_KEY` or `FGA_KEY_FILE` | `bun run write-model` in `packages/authz` | none                  | The store to write the model to (see `packages/authz/AGENTS.md`) |
 
 There is no `.env.example`. `deploy/environments/staging/staging.env.example` lists only the image digests.

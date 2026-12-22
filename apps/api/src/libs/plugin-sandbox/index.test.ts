@@ -5,7 +5,6 @@ import { RUN_GRACE_MS, type RunCall } from "../../domains/plugins/index.ts";
 import { createPluginRunner, MAX_CALL_BYTES, MAX_CALLS_IN_FLIGHT } from "./index.ts";
 
 const PLUGIN = "p".repeat(64);
-const TOKEN = "t".repeat(43);
 type Socket = Bun.ServerWebSocket<undefined>;
 type Received = { type: string; id?: number; input?: unknown; result?: unknown };
 /** What the runner does with each message from the API. */
@@ -33,7 +32,6 @@ const runWith = (call: RunCall, options: { timeoutMs?: number; callTimeoutMs?: n
     PLUGIN,
     "m",
     null,
-    TOKEN,
     call,
   );
 
@@ -53,7 +51,7 @@ const calling = (...inputs: unknown[]) => {
   };
 };
 
-test("a run sends its module and asks for its calls on the socket, and answers the runner's outcome", async () => {
+test("a run sends its module and no credential, and answers the runner's outcome", async () => {
   let run: unknown;
   onMessage = (ws, message) => ((run = message), say(ws, DONE));
   expect(await runWith(nobody)).toEqual({ ok: true, value: "done" });
@@ -61,8 +59,6 @@ test("a run sends its module and asks for its calls on the socket, and answers t
     type: "run",
     plugin: PLUGIN,
     module: "m",
-    calls: "socket",
-    token: TOKEN,
     input: null,
     timeoutMs: 5_000,
   });
