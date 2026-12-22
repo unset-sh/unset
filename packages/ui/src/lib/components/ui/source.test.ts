@@ -36,7 +36,14 @@ describe("copied components", () => {
       .map((file) => relative(PACKAGE, join(import.meta.dirname, file)))
       .filter((path) => /\.(svelte|ts|md)$/.test(path) && !path.endsWith("source.test.ts"));
     const recorded = new Set(source.files.map((file) => file.path));
-    for (const path of here) expect(recorded.has(path), path).toBe(true);
+    const unrecorded = (paths: readonly string[]) => paths.filter((path) => !recorded.has(path));
+    // Every recorded file of this folder is among those looked at, so a new one beside them would be too.
+    const folder = relative(PACKAGE, import.meta.dirname);
+    const inFolder = [...recorded].filter((path) => path.startsWith(`${folder}/`));
+    expect(inFolder.length).toBeGreaterThan(0);
+    expect(inFolder.filter((path) => !here.includes(path))).toEqual([]);
+    expect(unrecorded(here)).toEqual([]);
+    expect(unrecorded([...here, `${folder}/planted.svelte`])).toEqual([`${folder}/planted.svelte`]);
   });
 
   test("the_rewrites_are_what_components_json_tells_the_cli", () => {

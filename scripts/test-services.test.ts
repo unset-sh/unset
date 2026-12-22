@@ -25,14 +25,27 @@ test("every pattern names at least one test file", () => {
   }
 });
 
+/** The services `source` reaches that `path` is not listed under. */
+const unlistedIn = (path: string, source: string) =>
+  (Object.entries(markers) as [Service, RegExp][])
+    .filter(([service, marker]) => marker.test(source) && !servicesNeededBy(path).includes(service))
+    .map(([service]) => `${path}: ${service}`);
+
 test("a test that reads a service's variables is listed under that service", async () => {
   const unlisted: string[] = [];
   for (const path of testFiles) {
     if (path.startsWith("apps/web/")) continue;
-    const source = await Bun.file(join(root, path)).text();
-    for (const [service, marker] of Object.entries(markers) as [Service, RegExp][]) {
-      if (marker.test(source) && !servicesNeededBy(path).includes(service)) unlisted.push(`${path}: ${service}`);
-    }
+    unlisted.push(...unlistedIn(path, await Bun.file(join(root, path)).text()));
   }
   expect(unlisted).toEqual([]);
+});
+
+test.each<[Service, string]>([
+  ["postgres", "await startTestPostgres()"],
+  ["valkey", "process.env.VALKEY_URL"],
+  ["openfga", "await startTestOpenFga(fetch)"],
+  ["synapse", 'env("SYNAPSE_URL")'],
+  ["docker", "process.env.HEALTH_STACK"],
+])("an unlisted test that uses %s is found", (service, source) => {
+  expect(unlistedIn("apps/api/src/planted.test.ts", source)).toEqual([`apps/api/src/planted.test.ts: ${service}`]);
 });
