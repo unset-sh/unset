@@ -197,12 +197,12 @@ test("an erasure waits for a notice being written, and then takes it", async () 
       key === "begin"
         ? (work: (tx: Pool) => Promise<unknown>) =>
             pool.begin(async (tx) => {
-              const value = await work(tx as unknown as Pool);
+              const value = await work(tx);
               written.resolve();
               await go.promise;
               return value;
             })
-        : Reflect.get(pool, key),
+        : (Reflect.get(pool, key) as unknown),
   });
   const kept = createNotificationStore(slow).insertUnder(userId, { reason: "new_follower", about }, 1, 24, [
     reader,
