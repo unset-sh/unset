@@ -226,7 +226,7 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
   answer, is 503. A finished row stays for this too. When a row goes because the page or card is open to everyone again,
   the member's `REOPENED` row gets a new version, so a close and a reopening in between are seen as well.
 - That last question does not cover someone taken off an audience: the member list is on the owner's PDS, which asks it
-  when it gives out a space credential, and `libs/atproto/space-reader.ts` keeps one for 10 seconds.
+  when it gives out a space credential, and `libs/atproto/space-reader.ts` keeps one for a single request.
 - Taking the public copy away never writes over a private one. If another app changed that copy and took it off the page
   meanwhile, it goes back on the page with its new content, and the member is asked who sees it.
 - What the member writes for fewer people is not sent to the public repo. A new card goes where the page's level puts

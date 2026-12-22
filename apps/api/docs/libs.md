@@ -95,12 +95,36 @@ before it hands over the answer, because the library does not wrap an error from
 Everything in a public repo is read and written with the official client, `@atproto/lex-client`, typed by the
 `com.atproto` lexicons that `packages/lexicons` generates. `publicClient` asks with no session; `memberClient` runs on
 the session `pdsCall` gives an operation, so the token, the DPoP proof and the deadline are the same whichever client
-sends. No other file builds a client (`pds-call.guard.test.ts`). `@atproto/api` stays for spaces (until N22), service
-tokens and reports.
+sends. No other file builds a client (`pds-call.guard.test.ts`). `@atproto/api` stays for service
+tokens, reports and the list of what a repo holds.
 
 The client reads an answer of any size, so it only ever gets a fetch that has already counted the bytes and the depth.
 Its own listing has no bound on pages, so listings stay in `listing.ts`. A file may be larger than 1 MiB; an error in
 place of one may not (`boundFileFetch`). The client never asks twice: `pdsCall` decides that.
+
+## Spaces (`libs/atproto/pds/space-client.ts` and `space-reader.ts`)
+
+Spaces go through the same client with the methods of `@atproto/lex-space`. An account's own repo in a space, a group's
+included, is read and written over its session (`space-client.ts`). Someone else's is read with a credential from the
+space's host, which the package's `SpaceReader` asks for, signs with and renews (`space-reader.ts`).
+
+What the package leaves open, the API adds:
+
+- **One reader for each request.** The host checks its member list when it gives a credential, not on each read. A
+  reader keeps its credentials to itself, one for each viewer and space. `onePerCall` makes a new one for each call, and
+  its `visit` gives one to a run that reads many records.
+- **Whole listings.** The package's iterators end without an error at a repeated cursor and have no limit, so each page
+  goes through `listing.ts`.
+- **Records as they were sent.** The client refuses a whole answer for one record outside the data model. It parses only
+  what surrounds the records of a listing (`as-sent.ts`), so an odd record costs itself.
+- **Addresses.** A host is where the identity resolver says the account is, through the egress guard, whatever else the
+  account's document names.
+- **Conflicts.** The space methods take no swap, so the
+  [fence](../../../docs/decisions/0024-a-fence-orders-writes-to-a-members-spaces.md) and the check of the revision
+  before a write stay.
+
+A read whose credential is refused, or whose record fails its MAC, is sent once more by the package with a new
+credential or key, inside the same 15 seconds. Nothing else is asked twice outside `pdsCall`.
 
 A public read (`public-record.ts`) has four outcomes, and one never stands for another:
 

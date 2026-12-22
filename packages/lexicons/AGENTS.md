@@ -7,16 +7,16 @@ See the [specialist guide](../../.agents/specialists/README.md) for ownership an
 
 ## Task routing
 
-| When                                                            | Read                                                   | Tools when needed                                                                                        |
-| --------------------------------------------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
-| Changing generation, manifests or resolvers                     | [lex-setup](../../.agents/skills/lex-setup/SKILL.md)   | Installed package generator through `bun run generate`; `bun run check` generates and type-checks.       |
-| Defining schemas or validating/consuming generated schema types | [lex-schema](../../.agents/skills/lex-schema/SKILL.md) | Package schema/type checks and API consumer tests; Serena research for uses.                             |
-| Encoding CIDs, blobs, bytes, CBOR, DIDs, AT URIs or dates       | [lex-data](../../.agents/skills/lex-data/SKILL.md)     | Package validation tests and official protocol references; no AT Protocol MCP is configured.             |
-| Implementing or reviewing an XRPC client                        | [lex-client](../../.agents/skills/lex-client/SKILL.md) | The API's [client files](../../apps/api/docs/libs.md) and official XRPC references; spaces wait for N22. |
+| When                                                            | Read                                                   | Tools when needed                                                                                  |
+| --------------------------------------------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| Changing generation, manifests or resolvers                     | [lex-setup](../../.agents/skills/lex-setup/SKILL.md)   | Installed package generator through `bun run generate`; `bun run check` generates and type-checks. |
+| Defining schemas or validating/consuming generated schema types | [lex-schema](../../.agents/skills/lex-schema/SKILL.md) | Package schema/type checks and API consumer tests; Serena research for uses.                       |
+| Encoding CIDs, blobs, bytes, CBOR, DIDs, AT URIs or dates       | [lex-data](../../.agents/skills/lex-data/SKILL.md)     | Package validation tests and official protocol references; no AT Protocol MCP is configured.       |
+| Implementing or reviewing an XRPC client                        | [lex-client](../../.agents/skills/lex-client/SKILL.md) | The API's [client files](../../apps/api/docs/libs.md) and official XRPC references.                |
 
 Map upstream repository paths/scripts to this package's installed versions and Bun commands.
 Resolve missing upstream style-guide/sibling references in the pinned upstream repository.
-The API uses `@atproto/lex-client` for public records and files, and `@atproto/api` for the rest until N22.
+The API uses `@atproto/lex-client` for records and files, `@atproto/lex-space` for spaces, and `@atproto/api` for the rest.
 
 ## Local rules
 
