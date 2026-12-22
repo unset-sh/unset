@@ -2,7 +2,7 @@
 // Postgres are the real ones. The members' spaces, inboxes and lists are the test's (domains/graph/test-world.ts), asked
 // over HTTP, so processes share them and the test can hold a call or take their hosts away.
 import type { Connection } from "@unset-sh/server-kit";
-import type { GraphPorts } from "../domains/graph/graph.ts";
+import { createGraph, type GraphPorts } from "../domains/graph/graph.ts";
 import type { Did } from "../domains/identity/index.ts";
 import { loopbackFetch } from "../libs/egress/test-loopback.ts";
 import { createAccessEnded } from "../libs/postgres/access-ended.ts";
@@ -25,6 +25,12 @@ export type GraphAppOptions = {
   readonly copy: string;
   /** Whether hosts tell of changes. */
   readonly notified: boolean;
+  /** What one member asks of this process, as over HTTP, instead of it having the graph job. */
+  readonly ask?: {
+    readonly step: "ask" | "choose" | "unblock" | "answer";
+    readonly me: Did;
+    readonly other: Did;
+  };
   /** How far this process's clock is wrong. */
   readonly clockMs?: number;
 };
@@ -73,6 +79,20 @@ if (import.meta.main) {
     max: 2,
     connectTimeoutS: 5,
   });
+  const ports: GraphPorts = { ...portsAt(options.hosts), ended: createAccessEnded(pool) };
+  if (options.ask !== undefined) {
+    const { step, me, other } = options.ask;
+    const graph = createGraph({
+      ...ports,
+      serialize: (did, work) =>
+        withAdvisoryLock({ pool: locks, log }, LockNamespace.graph, did, work, { keepAlive: true }),
+    });
+    if (step === "ask") await graph.ask(me, other, "follow");
+    if (step === "choose") await graph.choose(me, other, true);
+    if (step === "unblock") await graph.unblock(me, other);
+    if (step === "answer") await graph.answer(me, other, true);
+    process.exit(0);
+  }
   const jobs = createJobs({ valkey: options.valkey, log, prefix: options.prefix, lockMs: 1_000, restoreEveryMs: 500 });
   const { prompt } = wireGraphJob(
     {
@@ -80,7 +100,7 @@ if (import.meta.main) {
       pool,
       graphDue: createGraphDue(pool),
       notified: options.notified,
-      ports: { ...portsAt(options.hosts), ended: createAccessEnded(pool) },
+      ports,
       hold: (did, work, onLost) =>
         withAdvisoryLock({ pool: locks, log }, LockNamespace.graph, did, work, { keepAlive: true, onLost }),
       pdsOf: () => Promise.resolve(new URL(options.hosts)),

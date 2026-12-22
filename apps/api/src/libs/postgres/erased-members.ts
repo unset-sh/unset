@@ -3,6 +3,7 @@
 // sign-in lock from its callback to its session and takes the erasure lock inside it, so a member signing in again
 // never races the retry that would erase them.
 import type { ErasedMembers, ErasureKind } from "../../domains/account/erasure.ts";
+import { ENDED } from "../../domains/page/narrowing.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { type LockPool, LockNamespace, withAdvisoryLock } from "./lock.ts";
 import type { Pool } from "./pool.ts";
@@ -22,7 +23,12 @@ const comeBack = (tx: Pool, did: Did) => tx`
   WITH back AS (
     DELETE FROM app.erased_member
      WHERE did = ${did} AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})
-    RETURNING did)
+    RETURNING did),
+  -- Whoever was being let in before the erasure is not let in after it (access-ended.ts versions).
+  anew AS (
+    INSERT INTO app.page_narrowing (did, card, level, state, due_at)
+    SELECT did, ${ENDED}, 'public', 'finished', now() FROM back
+    ON CONFLICT (did, card) DO UPDATE SET version = pg_catalog.gen_random_uuid())
   INSERT INTO app.profile_level (did, visibility, verified, read_at)
   SELECT did, 'owner-only', false, clock_timestamp() FROM back
   ON CONFLICT (did) DO UPDATE

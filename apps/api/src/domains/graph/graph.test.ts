@@ -1,5 +1,6 @@
 // Two members asking, answering and ending, over an in-memory stand-in for their private spaces, inboxes and lists.
 import { describe, expect, jest, setSystemTime, test } from "bun:test";
+import { isEnded } from "./ended.ts";
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../identity/index.ts";
 import { CHOSEN_LIMIT, createGraph, type Graph, type GraphPorts, UNREAD } from "./graph.ts";
@@ -503,7 +504,7 @@ describe("blocks and mutes", () => {
     gone.delete(B);
     gone.add(A);
     // The notice alone, as another app leaves it: only what the follower ended through unset is known to be over.
-    for (const each of await ports.ended.of(A)) await ports.ended.clear(each);
+    for (const each of (await ports.ended.of(A)).filter(isEnded)) await ports.ended.clear(each);
     expect((await graph.reconcile(B)).ok).toBe(true);
     expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
   });

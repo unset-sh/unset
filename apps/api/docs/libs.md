@@ -443,12 +443,12 @@ inside the API.
 
 Three tables remember what is left; the queue holds DIDs and nothing else.
 
-| Table                  | A row means                                             | Ends when                                                          |
-| ---------------------- | ------------------------------------------------------- | ------------------------------------------------------------------ |
-| `appview.page_change`  | Look at this page                                       | A try that began after the last ask found it right                 |
-| `app.page_narrowing`   | A change to fewer people is unfinished, or was finished | [Its own states](domains.md#changes-to-fewer-people)               |
-| `app.page_unpublished` | The audiences' copies may differ from the page          | [A publication finished](domains.md#copies-the-audiences-are-owed) |
-| `app.access_ended`     | What a member ended is not in the records yet           | [The records say the same](#what-a-member-ended)                   |
+| Table                  | A row means                                                                                    | Ends when                                                          |
+| ---------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `appview.page_change`  | Look at this page                                                                              | A try that began after the last ask found it right                 |
+| `app.page_narrowing`   | A change to fewer people is unfinished, or was finished                                        | [Its own states](domains.md#changes-to-fewer-people)               |
+| `app.page_unpublished` | The audiences' copies may differ from the page                                                 | [A publication finished](domains.md#copies-the-audiences-are-owed) |
+| `app.access_ended`     | What a member ended is not in the records yet, or a list someone was put on is not checked yet | [The records say the same](#what-a-member-ended)                   |
 
 ```mermaid
 flowchart TD
@@ -549,10 +549,24 @@ is kept out by a row, `domains/graph/removals.ts` finishes it, and `libs/postgre
   counts as a follower and the public copies.
 - Each ask gives the member who made it a new version, in `app.page_narrowing` under `/ended`, which stays when the row is
   gone. A step that lets someone in reads both people's versions before it waits for the lock and compares them inside
-  it, and again after a write to the other member's list. So what was asked for last holds even when it is finished by
-  then. An unrelated end by one of the two in that moment stops the step as well, and the member tries again.
-- The first try too leaves alone what another app made after the member asked. Which record they meant is read before the
-  lock is waited for, so a clock that runs ahead does not matter.
+  it. So what was asked for last holds even when it is finished by then. An unrelated end by one of the two in that moment
+  stops the step as well, and the member tries again.
+- `admit` (`domains/graph/context.ts`) is the only way onto a list; the type of `members` has no `add` for anything else.
+  In one transaction it compares the versions once more, sees that neither account is erased, and writes a row
+  `admit_followers`, `admit_friends` or `admit_chosen` with the list's owner as `actor`. After the write to the list it
+  forgets the row, or takes the person off again when the row is `stale`.
+- Each ending makes the rows it contradicts `stale`, in its own transaction (`GIVES_UP` in `ended.ts`). A `stale` row
+  closes that list to that person like an ending. One that is not stale changes nothing for readers.
+- A row that stays was left by a process that died, or by an answer that never came. The owner's next visit reads the
+  list and both people's records and takes off who is not wanted. It keeps the row for 45 seconds after the write began,
+  since a request may still land, and looks once more.
+- Which record the member meant is read before the ask is recorded and kept in the row's `record`. Every try leaves any
+  other record alone, whatever its date. The read waits two seconds at most; without it a record made after the ask is
+  another.
+- Asking again for an unfollow whose own record is gone keeps the record named before, so the other member's list is still
+  seen to.
+- PDS 0.6.0 takes no condition on a write to a space (`swapRecord` is not read by its `space.deleteRecord`, `putRecord` or
+  `applyWrites`). A record that another app writes between the last read and the delete goes with it.
 - An unfollow is finished once the other member's list no longer names the member. When their grant cannot see to that,
   the row is `settling` until their own visit has.
 - A notice that an inbox refuses for good, or whose server has not answered for a week, keeps nothing going: the list

@@ -1,15 +1,50 @@
 // What members ended and is not finished (domains/graph/ended.ts), in app.access_ended as `backend`. An ask, the graph
 // job's visit that finishes it and the new version of each page it closes for someone are one transaction: none of them
 // is there without the others. Every later change names the version it read, so one that comes late touches no newer ask.
-import { type AccessEnded, closesTheirs, type Ended, type EndedAction } from "../../domains/graph/ended.ts";
+import {
+  type AccessEnded,
+  type AdmittingList,
+  type Closing,
+  closesTheirs,
+  type Ended,
+  type EndedAction,
+  GIVES_UP,
+  type Seen,
+} from "../../domains/graph/ended.ts";
 import { ENDED, REOPENED } from "../../domains/page/narrowing.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { askAhead, createGraphDue } from "./graph-due.ts";
 import { LockNamespace } from "./lock.ts";
 import type { Pool } from "./pool.ts";
 
-type Row = Omit<Ended, "askedAt"> & { readonly askedAt: Date };
-const endedOf = (row: Row): Ended => ({ ...row, askedAt: row.askedAt.toISOString() });
+type Row = Omit<Ended, "askedAt" | "record"> & { readonly askedAt: Date; readonly record: string | null };
+const endedOf = ({ askedAt, record, ...row }: Row): Ended => ({
+  ...row,
+  askedAt: askedAt.toISOString(),
+  record: record === null ? undefined : (JSON.parse(record) as Seen),
+});
+/** A stale admission has an ending's columns, and only its action and the two people mean anything. */
+const closingOf = (row: Row): Closing => endedOf(row);
+
+/** `record` as it is kept; another app may write a time or an id of any length, and then only its time counts. */
+const recordText = (seen: Seen | undefined): string | null => {
+  const text = seen === undefined ? null : JSON.stringify(seen);
+  return text !== null && text.length <= 512 ? text : null;
+};
+
+const ADMIT = {
+  "sh.unset.space.followers": "admit_followers",
+  "sh.unset.space.friends": "admit_friends",
+  "sh.unset.space.chosen": "admit_chosen",
+} as const satisfies Record<AdmittingList, string>;
+const listOf = (action: string): AdmittingList =>
+  (Object.keys(ADMIT) as AdmittingList[]).find((list) => ADMIT[list] === action) ?? "sh.unset.space.followers";
+
+/**
+ * How long a write to a list may still be on its way after the process that sent it died: a call to a data server ends
+ * after 15 seconds (../atproto/pds/space-client.ts `context`).
+ */
+const LANDS_S = 45;
 
 export function createAccessEnded(pool: Pool): AccessEnded & {
   /**
@@ -22,28 +57,27 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
   return {
     async between(one, other) {
       const rows = (await pool`
-        SELECT actor, other, action, version, asked_at AS "askedAt", state, attempt FROM app.access_ended
-         WHERE (actor = ${one} AND other = ${other}) OR (actor = ${other} AND other = ${one})`) as Row[];
-      return rows.map(endedOf);
+        SELECT actor, other, action, version, asked_at AS "askedAt", state, attempt, record FROM app.access_ended a
+         WHERE ((actor = ${one} AND other = ${other}) OR (actor = ${other} AND other = ${one}))
+           AND (action NOT LIKE 'admit%' OR state = 'stale')`) as Row[];
+      return rows.map(closingOf);
     },
     async of(did) {
       const rows = (await pool`
-        SELECT actor, other, action, version, asked_at AS "askedAt", state, attempt FROM app.access_ended
-         WHERE actor = ${did} OR other = ${did} ORDER BY asked_at`) as Row[];
-      return rows.map(endedOf);
+        SELECT actor, other, action, version, asked_at AS "askedAt", state, attempt, record FROM app.access_ended a
+         WHERE (actor = ${did} OR other = ${did})
+           AND (action NOT LIKE 'admit%' OR state = 'stale')
+         ORDER BY asked_at`) as Row[];
+      return rows.map(closingOf);
     },
-    async begin({ actor, other, actions, askedAt }) {
+    async begin({ actor, other, actions, askedAt, records = {} }) {
       const { rows, kept, asked } = await pool.begin(async (tx) => {
         await holdAccounts(tx, [actor, other]);
-        const [gone] = (await tx`
-          SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${actor})
-              OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${actor}) AS actor,
-            EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${other})
-              OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${other}) AS other`) as {
-          actor: boolean;
-          other: boolean;
-        }[];
-        if (gone === undefined) throw new Error("access end not recorded");
+        for (const action of actions) {
+          await outdated(tx, actor, other, GIVES_UP[action].own);
+          await outdated(tx, other, actor, GIVES_UP[action].theirs);
+        }
+        const gone = { actor: await isErased(tx, [actor]), other: await isErased(tx, [other]) };
         if (!gone.actor) await versionChanged(tx, actor);
         if (gone.actor || gone.other) {
           const unkept = (action: EndedAction): Ended => ({
@@ -54,18 +88,21 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
             askedAt,
             state: "pending",
             attempt: null,
+            record: records[action],
           });
           return { rows: actions.map(unkept), kept: false, asked: null };
         }
         const rows: Ended[] = [];
         for (const action of actions) {
           const [row] = (await tx`
-            INSERT INTO app.access_ended AS held (actor, other, action, asked_at)
-            VALUES (${actor}, ${other}, ${action}, ${askedAt}::timestamptz)
+            INSERT INTO app.access_ended AS held (actor, other, action, asked_at, record)
+            VALUES (${actor}, ${other}, ${action}, ${askedAt}::timestamptz, ${recordText(records[action])}::text)
             ON CONFLICT (actor, other, action) DO UPDATE
             SET version = pg_catalog.gen_random_uuid(), asked_at = EXCLUDED.asked_at, state = 'pending',
-              attempt = NULL
-            RETURNING actor, other, action, version, asked_at AS "askedAt", state, attempt`) as Row[];
+              attempt = NULL,
+              -- Nothing there any more: what was meant before may still be on the other person's list.
+              record = CASE WHEN EXCLUDED.record = 'null' THEN held.record ELSE EXCLUDED.record END
+            RETURNING actor, other, action, version, asked_at AS "askedAt", state, attempt, record`) as Row[];
           if (row === undefined) throw new Error("access end not recorded");
           rows.push(endedOf(row));
         }
@@ -81,10 +118,83 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
       };
     },
     async versions(one, other) {
+      const [since, erased] = await Promise.all([endedVersions(pool, one, other), isErased(pool, [one, other])]);
+      return erased ? `${since} erased` : since;
+    },
+    async admitting({ owner, person, list, since, made }) {
+      const action = ADMIT[list];
+      const asked = await pool.begin(async (tx) => {
+        await holdAccounts(tx, [owner, person]);
+        if (await isErased(tx, [owner, person])) return null;
+        if ((await endedVersions(tx, owner, person)) !== since) return null;
+        const [row] = (await tx`
+          INSERT INTO app.access_ended AS held (actor, other, action, asked_at, attempt)
+          VALUES (${owner}, ${person}, ${action}, clock_timestamp(), ${made})
+          ON CONFLICT (actor, other, action) DO UPDATE
+          -- Another write to the list may still be on its way, so this one's end is not the end of both.
+          SET version = pg_catalog.gen_random_uuid(), asked_at = EXCLUDED.asked_at, state = 'pending',
+            attempt = EXCLUDED.attempt
+          RETURNING version, old.version IS NULL AS alone`) as { version: string; alone: boolean }[];
+        if (row === undefined) throw new Error("admission not recorded");
+        return { ...row, visit: await askAhead(tx, owner) };
+      });
+      if (asked === null) return null;
+      const forget = (sql: Pool) =>
+        sql`
+        DELETE FROM app.access_ended WHERE actor = ${owner} AND other = ${person} AND action = ${action}
+          AND version = ${asked.version}::uuid RETURNING 1` as Promise<unknown[]>;
+      const unasked = async () => {
+        if (asked.visit !== null) await due.finished(asked.visit);
+      };
+      return {
+        takenOff: async () => {
+          if (asked.alone && (await forget(pool)).length > 0) await unasked();
+        },
+        stands: async () => {
+          const found = await pool.begin(async (tx) => {
+            await holdAccounts(tx, [owner, person]);
+            if (await isErased(tx, [owner, person])) return "ended";
+            const [row] = (await tx`
+              SELECT state FROM app.access_ended WHERE actor = ${owner} AND other = ${person} AND action = ${action}
+                AND version = ${asked.version}::uuid`) as { state: string }[];
+            // Another attempt took its place, or it was checked already.
+            if (row === undefined) return (await endedVersions(tx, owner, person)) === since ? "left" : "ended";
+            if (row.state === "stale") return "ended";
+            if (!asked.alone) return "left";
+            await forget(tx);
+            return "checked";
+          });
+          if (found === "checked") await unasked();
+          return found !== "ended";
+        },
+      };
+    },
+    async admissions(owner) {
       const rows = (await pool`
-        SELECT version FROM app.page_narrowing
-         WHERE did IN (${one}, ${other}) AND card = ${ENDED} ORDER BY did`) as { version: string }[];
-      return rows.map(({ version }) => version).join(" ");
+        SELECT other, action, version, state, attempt,
+          asked_at > clock_timestamp() - make_interval(secs => ${LANDS_S}) AS recent
+          FROM app.access_ended WHERE actor = ${owner} AND action LIKE 'admit%' ORDER BY asked_at`) as {
+        other: Did;
+        action: string;
+        version: string;
+        state: string;
+        attempt: string | null;
+        recent: boolean;
+      }[];
+      return rows.map(({ other, action, version, state, attempt, recent }) => ({
+        owner,
+        person: other,
+        list: listOf(action),
+        version,
+        made: attempt,
+        stale: state === "stale",
+        recent,
+      }));
+    },
+    async forget({ owner, person, list, version }) {
+      await pool`
+        DELETE FROM app.access_ended WHERE actor = ${owner} AND other = ${person} AND action = ${ADMIT[list]}
+          AND version = ${version}::uuid`;
     },
     async update({ actor, other, action, version }, { state, attempt }) {
       const moved = (await pool`
@@ -104,7 +214,7 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
       await pool`
         INSERT INTO app.graph_due (did)
         SELECT DISTINCT a.did
-          FROM (SELECT CASE state WHEN 'pending' THEN actor ELSE other END AS did FROM app.access_ended
+          FROM (SELECT CASE WHEN state = 'pending' OR action LIKE 'admit%' THEN actor ELSE other END AS did FROM app.access_ended
                  WHERE state <> 'conflict') a
          WHERE EXISTS (SELECT 1 FROM app.oauth_session o WHERE o.did = a.did)
            AND NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = a.did)
@@ -120,6 +230,33 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
 export async function holdAccounts(sql: Pool, dids: readonly Did[]): Promise<void> {
   for (const did of [...new Set(dids)].sort())
     await sql`SELECT pg_advisory_xact_lock(${LockNamespace.accessEnded}::int4, hashtext(${did}))`;
+}
+
+/** What puts `person` on `lists` of `owner` and is not checked yet lets them in no more. */
+async function outdated(sql: Pool, owner: Did, person: Did, lists: readonly AdmittingList[]): Promise<void> {
+  if (lists.length === 0) return;
+  await sql`
+    UPDATE app.access_ended SET state = 'stale'
+     WHERE actor = ${owner} AND other = ${person} AND action = ANY(${lists.map((list) => ADMIT[list])}::text[])`;
+}
+
+/** What the two had ended by now, as `/ended` versions. */
+async function endedVersions(sql: Pool, one: Did, other: Did): Promise<string> {
+  const [row] = (await sql`
+    SELECT coalesce(string_agg(version::text, ' ' ORDER BY did), '') AS versions FROM app.page_narrowing
+     WHERE did IN (${one}, ${other}) AND card = ${ENDED}`) as { versions: string }[];
+  if (row === undefined) throw new Error("versions not read");
+  return row.versions;
+}
+
+/** Whether the account of any of `dids` is erased, or being erased. */
+async function isErased(sql: Pool, dids: readonly Did[]): Promise<boolean> {
+  const [row] = (await sql`
+    SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ANY(${dids}::text[]))
+        OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ANY(${dids}::text[])) AS erased`) as {
+    erased: boolean;
+  }[];
+  return row?.erased !== false;
 }
 
 /** Gives the member who ended something a new version (`versions`), which their page's readers see too. */

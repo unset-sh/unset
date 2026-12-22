@@ -1,6 +1,6 @@
 // Test support: an in-memory stand-in for members' private spaces, inboxes, lists and public repos, as the graph's ports.
 import type { Did } from "../identity/index.ts";
-import type { AccessEnded, Ended } from "./ended.ts";
+import { type AccessEnded, type Closing, type Ended, GIVES_UP, type LeftAdmission } from "./ended.ts";
 import { createGraph, type GraphPorts } from "./graph.ts";
 
 export const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
@@ -139,17 +139,42 @@ export function endedInMemory(ahead = new Set<Did>()): AccessEnded {
   const rows = new Map<string, Ended>();
   const versions = new Map<Did, string>();
   const keyOf = ({ actor, other, action }: Pick<Ended, "actor" | "other" | "action">) => `${actor} ${other} ${action}`;
-  const holding = (did: Did) => [...rows.values()].filter((row) => row.actor === did || row.other === did);
+  const admissions = new Map<string, LeftAdmission>();
+  const versionsOf = (one: Did, other: Did) =>
+    [one, other]
+      .sort()
+      .map((did) => versions.get(did))
+      .join(" ");
+  const holding = (did: Did): Closing[] => [
+    ...[...rows.values()].filter((row) => row.actor === did || row.other === did),
+    ...[...admissions.values()]
+      .filter(({ stale, owner, person }) => stale && (owner === did || person === did))
+      .map(({ owner, person, list }) => ({
+        actor: owner,
+        other: person,
+        action: list.replace("sh.unset.space.", "admit_") as "admit_followers",
+      })),
+  ];
   return {
     of: (did) => Promise.resolve(holding(did)),
     between: (one, other) => Promise.resolve(holding(one).filter((row) => row.actor === other || row.other === other)),
-    begin: ({ actions, ...ask }) => {
+    begin: ({ actions, records = {}, ...ask }) => {
+      for (const [key, each] of admissions)
+        for (const action of actions) {
+          const { own, theirs } = GIVES_UP[action];
+          const [mine, others] = [
+            each.owner === ask.actor && each.person === ask.other && own.includes(each.list),
+            each.owner === ask.other && each.person === ask.actor && theirs.includes(each.list),
+          ];
+          if (mine || others) admissions.set(key, { ...each, stale: true });
+        }
       const ended = actions.map((action): Ended => ({
         ...ask,
         action,
         version: crypto.randomUUID(),
         state: "pending",
         attempt: null,
+        record: records[action] === null ? (rows.get(keyOf({ ...ask, action }))?.record ?? null) : records[action],
       }));
       for (const each of ended) rows.set(keyOf(each), each);
       versions.set(ask.actor, crypto.randomUUID());
@@ -157,13 +182,30 @@ export function endedInMemory(ahead = new Set<Did>()): AccessEnded {
       const finished = () => Promise.resolve(void ahead.delete(ask.actor));
       return Promise.resolve({ ended, kept: true, finished });
     },
-    versions: (one, other) =>
-      Promise.resolve(
-        [one, other]
-          .sort()
-          .map((did) => versions.get(did))
-          .join(" "),
-      ),
+    versions: (one, other) => Promise.resolve(versionsOf(one, other)),
+    admitting: ({ since, ...ask }) => {
+      if (since !== versionsOf(ask.owner, ask.person)) return Promise.resolve(null);
+      const key = `${ask.owner} ${ask.person} ${ask.list}`;
+      const version = crypto.randomUUID();
+      admissions.set(key, { ...ask, version, stale: false, recent: false });
+      return Promise.resolve({
+        takenOff: () => {
+          if (admissions.get(key)?.version === version) admissions.delete(key);
+          return Promise.resolve();
+        },
+        stands: () => {
+          const held = admissions.get(key);
+          const stands = held?.version === version && !held.stale;
+          if (stands) admissions.delete(key);
+          return Promise.resolve(stands);
+        },
+      });
+    },
+    admissions: (owner) => Promise.resolve([...admissions.values()].filter((each) => each.owner === owner)),
+    forget: ({ owner, person, list }) => {
+      admissions.delete(`${owner} ${person} ${list}`);
+      return Promise.resolve();
+    },
     update: (ended, now) => {
       const same = rows.get(keyOf(ended))?.version === ended.version;
       if (same) rows.set(keyOf(ended), { ...ended, ...now });

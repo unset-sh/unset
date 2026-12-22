@@ -36,7 +36,9 @@ export function createMemberExport(pool: Pool) {
       // Only what the member asked for: what others ended with them is not theirs to know.
       pool`
         SELECT action AS "ended", other AS "with", asked_at AS "askedAt"
-          FROM app.access_ended WHERE actor = ${did} ORDER BY asked_at` as Promise<AppHeld["removals"]>,
+          FROM app.access_ended WHERE actor = ${did} AND action NOT LIKE 'admit%' ORDER BY asked_at` as Promise<
+        AppHeld["removals"]
+      >,
     ]);
     const [choices] = search;
     return {

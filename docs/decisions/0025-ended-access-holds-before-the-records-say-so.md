@@ -13,7 +13,8 @@ member ends something can also still carry what that person may no longer see.
 
 We will record what a member ends in Postgres, in `app.access_ended`, before any other write and before waiting for a
 lock. A row holds the member who asked, the person it is about, what was ended, a version, when it was asked and its
-state. The records stay the only place that says who is connected.
+state. The records stay the only place that says who is connected. The same table holds a second kind of row, a note that
+someone is being put on a list which has not been checked since.
 
 - **It only takes access away.** While a row stands, the person gets nothing through that relationship, whatever the
   member lists say. No row, state or retry gives access.
@@ -26,9 +27,21 @@ state. The records stay the only place that says who is connected.
 - **A row ends on evidence, never on age.** It goes once the records are seen to say the same.
 - **The newest ask wins, also when it is finished.** Letting someone in again first finishes what was ended before. The
   order of two asks does not rest on the row, which goes: each ask gives the member who made it a new version that stays.
-  When it changed after someone was to be let in, nobody is.
-- **Another app may have changed it.** When any try finds that a record was made anew since, the record stays, the row
-  is marked as a conflict and keeps the person out, and only the member's next choice ends it.
+  When it changed after someone was to be let in, nobody is. An erasure of either account counts as well, and so does
+  coming back after one.
+- **An addition that lost has to be asked again.** The member sees that it could not be done and to try again. Unset does
+  not repeat it by itself, because it cannot know that the addition is still wanted after the ending.
+- **A list is noted before it is written, and checked after.** One function puts people on lists. It compares the versions
+  and writes the note in one transaction, then writes to the list, and forgets the note once neither person ended it
+  meanwhile. An ending marks the note of the same two people, and from then on that list counts for nothing. A process
+  that dies in between leaves the note, and the graph job looks at the list: it takes off someone who is not wanted there
+  by both people's records, and never adds anyone.
+- **Another app may have changed it.** Which record the member means is read before the row is written, for at most two
+  seconds, and kept in it. When any try finds another one, whatever its date, that record stays, the row is marked as a
+  conflict and keeps the person out, and only the member's next choice ends it. When it could not be read in time, a
+  record made after the ask counts as another.
+- **A notice is given up after seven days.** When the other person's server has not answered for that long, unset stops
+  telling them. The list is right by then, and the row still ends on what the records say.
 - **A block is more than one ending.** The block and the end of the member's own follow and friendship are recorded
   together. What a block hides, and what an unblock brings back, stay as they were.
 - **Losing the grant keeps it.** The member is asked to sign in again as for any other write, and the row is finished once they have.
@@ -52,8 +65,18 @@ account has nothing at unset to read with; if it joins again, it is on the list 
 An older API image does not know the table. A rollback first finishes the rows
 ([staging guide](../../deploy/environments/staging/README.md)).
 
-When either of two people ends anything, with anyone, in the moment one of them lets the other in, that step fails and
-has to be asked again. A version for each pair would avoid it, but would keep for good who once ended something with whom.
+When either of two people ends anything, with anyone, between the start of a step that lets the other in and its note,
+that step fails and has to be asked again. A version for each pair would avoid it, but would keep for good who once ended
+something with whom.
+
+Inside unset a list that is not checked shows nobody anything once the relationship ended. Another app that reads the space
+itself asks only the space host. When the process died just then, that app can be let in until the graph job has looked:
+about a minute, and longer while the owner's data server is away or the owner has to sign in again. A
+credential it got by then works until it expires.
+
+One gap is left. A space's `deleteRecord`, `putRecord` and `applyWrites` take no condition on PDS 0.6.0, so a follow that
+another app makes between our last read and our delete is deleted with the old one. The member then does not follow, and
+can again. A friendship replaced in that moment is written over in the same way.
 
 ## Alternatives considered
 
@@ -65,7 +88,7 @@ has to be asked again. A version for each pair would avoid it, but would keep fo
 
 ## Revisit when
 
-Space hosts can withdraw a credential they gave out.
+Space hosts can withdraw a credential they gave out, or a space's writes take a condition on the record they replace.
 
 ## Sources
 

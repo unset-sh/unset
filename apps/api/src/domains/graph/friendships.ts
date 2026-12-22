@@ -52,6 +52,8 @@ export function createFriendships({
   followers: followersOf,
   ended: endings,
   blocked: hasBlocked,
+  watch,
+  admit,
 }: Context) {
   /** Whether `me`'s friendRequests preference (sh.unset.actor.preferences) lets `from` ask, read with `me`'s grant. */
   async function admits(me: Did, from: Did): Promise<Outcome<boolean>> {
@@ -116,6 +118,7 @@ export function createFriendships({
       return { local: fail("failed"), delivered: false };
     }
     const did = other as Did;
+    const watching = await watch(me, did);
     const held = await own.get(me, FRIEND, did);
     if (!held.ok) return { local: fail(held.failure), delivered: false };
     const current = held.value?.value;
@@ -195,7 +198,7 @@ export function createFriendships({
         ...peer,
       });
       if (!accepted.ok) return { local: fail(accepted.failure), delivered: false };
-      const admitted = await members.add(me, "sh.unset.space.friends", [did]);
+      const admitted = await admit(me, did, "sh.unset.space.friends", watching);
       if (!admitted.ok) return { local: fail(admitted.failure), delivered: false };
     }
     const sent = await foreign.put(me, spaceOf(did, INBOX), NOTICE, key, {
@@ -220,7 +223,7 @@ export function createFriendships({
   /** Whether either of the two ended the friendship `requestId`, or one that is not known yet, and it is unfinished. */
   const endedMeanwhile = async (me: Did, other: Did, requestId: string | undefined): Promise<boolean> =>
     (await endings.between(me, other)).some(
-      ({ action, attempt }) => action === "end_friendship" && ofAttempt({ requestId }, attempt),
+      (each) => each.action === "end_friendship" && ofAttempt({ requestId }, each.attempt),
     );
 
   /** Ends the friendship or request `record` is about, and no other made meanwhile (`deliver` compares). */
@@ -341,13 +344,13 @@ export function createFriendships({
    * `other` still has it as accepted until they read that, so it stands (`settling`) until their records say the same
    * (`settleEnd`). One another app made since is not ended.
    */
-  async function finishEnd(ended: Ended, seen?: Seen): Promise<Outcome<Finished>> {
+  async function finishEnd(ended: Ended): Promise<Outcome<Finished>> {
     const { actor: me, other } = ended;
     const held = await own.get(me, FRIEND, other);
     if (!held.ok) return fail(held.failure);
     const record = held.value?.value;
     const state = field(record, "state");
-    if (state !== "ended" && madeElsewhere(record, ended, seen)) {
+    if (state !== "ended" && madeElsewhere(record, ended)) {
       await endings.update(ended, { state: "conflict", attempt: null });
       return STANDS;
     }
@@ -451,6 +454,7 @@ export function createFriendships({
     requestId?: string,
     peerRequestId?: string,
   ): Promise<Outcome<boolean>> {
+    const watching = await watch(me, from);
     const held = await own.get(me, FRIEND, from);
     if (!held.ok) return fail(held.failure);
     if (held.value === null) {
@@ -520,7 +524,7 @@ export function createFriendships({
       ...peerOf(current),
     });
     if (!accepted.ok) return fail(accepted.failure);
-    const added = await members.add(me, "sh.unset.space.friends", [from]);
+    const added = await admit(me, from, "sh.unset.space.friends", watching);
     return added.ok ? { ok: true, value: true } : fail(added.failure);
   }
 

@@ -300,7 +300,10 @@ const befriend = async (api: Copy) => {
 const visits = async (api: Copy) => {
   for (const did of [OWNER, READER, OWNER, READER]) await api.graph.reconcile(did);
 };
-const unfinished = async () => Number(await sql("SELECT count(*) FROM app.access_ended"));
+const unfinished = async () =>
+  Number(await sql("SELECT count(*) FROM app.access_ended WHERE action NOT LIKE 'admit%'"));
+/** Lists somebody was being put on, which nobody has checked since. */
+const unchecked = async () => Number(await sql("SELECT count(*) FROM app.access_ended WHERE action LIKE 'admit%'"));
 const listed = (audience: Audience) => servers.world.list(OWNER, listOf(audience)).has(READER);
 
 describe.each(ENDINGS)("$name", ({ audience, actor, letIn, end }) => {
@@ -402,7 +405,7 @@ describe("the people chosen", () => {
     while ((await unfinished()) === 0) await Bun.sleep(5);
     expect(await two.shown()).toEqual([]);
     held.release();
-    expect((await Promise.all([adding, removing])).map(({ status }) => status)).toEqual([200, 200]);
+    expect((await Promise.all([adding, removing])).map(({ status }) => status)).toEqual([502, 200]);
     expect({ listed: listed("chosen"), unfinished: await unfinished() }).toEqual({ listed: false, unfinished: 0 });
   });
 
@@ -734,9 +737,13 @@ describe("what was asked last holds, however long the other took", () => {
     });
   const later = () => new Date(Date.now() + 1_000).toISOString();
 
-  test("a follow another app makes while an unfollow waits is not taken away", async () => {
+  test.each([
+    ["later", 1_000],
+    ["earlier, by a clock that is behind", -60_000],
+  ])("a follow another app makes while an unfollow waits is not taken away, dated %s", async (_when, by) => {
     await follow(copy());
-    const made = { $type: "sh.unset.graph.follow", subject: OWNER, state: "accepted", createdAt: later() };
+    const createdAt = new Date(Date.now() + by).toISOString();
+    const made = { $type: "sh.unset.graph.follow", subject: OWNER, state: "accepted", createdAt };
     await waitingFor(() => servers.world.own.set(record, made)).end(READER, OWNER, "follow");
     expect(servers.world.own.get(record)).toEqual(made);
     expect(await sql("SELECT state FROM app.access_ended")).toBe("conflict");
@@ -772,6 +779,140 @@ describe("what was asked last holds, however long the other took", () => {
   });
 });
 
+describe("someone let in by a process that stopped before it checked", () => {
+  const follow = (api: Copy) => api.send(READER, "PUT", `/users/${OWNER}/follow`);
+  const record = `${READER} sh.unset.graph.follow ${OWNER}`;
+  /** A minute on, when a write to a list has landed or never will. */
+  const minutePasses = () => sql("UPDATE app.access_ended SET asked_at = asked_at - interval '1 minute'");
+  /** `letIn`, whose write to the owner's list lands, and which then hears and does nothing more. */
+  const dieAfterAdding = async (letIn: (api: Copy) => Promise<unknown>) => {
+    const { members: lists } = servers.ports;
+    const added = Promise.withResolvers<void>();
+    (servers.ports as { members: typeof lists }).members = {
+      ...lists,
+      add: async (...args) => {
+        await lists.add(...args);
+        added.resolve();
+        return new Promise(() => undefined);
+      },
+    };
+    void letIn(copy());
+    await added.promise;
+    (servers.ports as { members: typeof lists }).members = lists;
+    // The dead process's lock goes with its connection.
+    await sql(
+      "SELECT pg_terminate_backend(l.pid) FROM pg_locks l WHERE l.locktype = 'advisory' AND l.pid <> pg_backend_pid()",
+    );
+  };
+
+  test("is shown nothing once the other removed them, and is off the list after the next visit", async () => {
+    await dieAfterAdding(follow);
+    const api = copy(1);
+    // The removal is done and forgotten, and then a write that was still on its way lands.
+    await api.send(OWNER, "DELETE", `/me/followers/${READER}`);
+    servers.world.list(OWNER, listOf("followers")).add(READER);
+    servers.world.own.set(record, { subject: OWNER, state: "accepted", createdAt: new Date().toISOString() });
+    expect({ unfinished: await unfinished(), unchecked: await unchecked() }).toEqual({ unfinished: 0, unchecked: 1 });
+    expect(await api.shown()).toEqual([]);
+    expect(await api.graph.reconcile(OWNER)).toMatchObject({ ok: true, value: null });
+    expect({ listed: listed("followers"), unchecked: await unchecked() }).toEqual({ listed: false, unchecked: 1 });
+    await minutePasses();
+    await api.graph.reconcile(OWNER);
+    expect({ listed: listed("followers"), unchecked: await unchecked() }).toEqual({ listed: false, unchecked: 0 });
+  });
+
+  test("stays when nobody ended anything, whoever else the owner removed", async () => {
+    await dieAfterAdding(follow);
+    const api = copy(1);
+    await api.send(OWNER, "DELETE", `/me/followers/did:plc:${"c".repeat(24)}`);
+    expect(await api.shown()).toEqual(["followers"]);
+    await minutePasses();
+    await api.graph.reconcile(OWNER);
+    expect({ shown: await api.shown(), unchecked: await unchecked() }).toEqual({ shown: ["followers"], unchecked: 0 });
+  });
+
+  test("is taken off when their follow is gone by then, and is never put on", async () => {
+    await dieAfterAdding(follow);
+    servers.world.own.delete(record);
+    await minutePasses();
+    await copy(1).graph.reconcile(OWNER);
+    expect({ listed: listed("followers"), unchecked: await unchecked() }).toEqual({ listed: false, unchecked: 0 });
+    await dieAfterAdding(follow);
+    servers.world.list(OWNER, listOf("followers")).delete(READER);
+    await minutePasses();
+    await copy(1).graph.reconcile(OWNER);
+    expect({ listed: listed("followers"), unchecked: await unchecked() }).toEqual({ listed: false, unchecked: 0 });
+  });
+
+  test("follows again after the removal, and that holds", async () => {
+    await dieAfterAdding(follow);
+    const api = copy(1);
+    await api.send(OWNER, "DELETE", `/me/followers/${READER}`);
+    expect((await follow(api)).body).toEqual({ state: "accepted" });
+    expect(await api.shown()).toEqual(["followers"]);
+    await minutePasses();
+    await visits(api);
+    expect({ shown: await api.shown(), unchecked: await unchecked() }).toEqual({ shown: ["followers"], unchecked: 0 });
+  });
+
+  test("the owner's own data and hidden people say nothing of it", async () => {
+    await dieAfterAdding(follow);
+    const held = createMemberExport(pool);
+    for (const did of [OWNER, READER]) expect((await held(crypto.randomUUID(), did)).removals).toEqual([]);
+  });
+});
+
+describe("an ask whose process stopped once it was recorded", () => {
+  const record = `${READER} sh.unset.graph.follow ${OWNER}`;
+  test("ends the follow it was about, and none that took its place, whatever its date", async () => {
+    const api = copy();
+    await api.send(READER, "PUT", `/users/${OWNER}/follow`);
+    const dying = createGraph({ ...servers.ports, serialize: () => Promise.reject(new Error("died")) });
+    await dying.end(READER, OWNER, "follow");
+    const made = { subject: OWNER, state: "accepted", createdAt: "2026-01-01T00:00:00.000Z" };
+    servers.world.own.set(record, made);
+    await api.graph.reconcile(READER);
+    expect({ kept: servers.world.own.get(record), state: await sql("SELECT state FROM app.access_ended") }).toEqual({
+      kept: made,
+      state: "conflict",
+    });
+    expect(await api.shown()).toEqual([]);
+  });
+
+  test("an unfollow asked for twice still waits for the other's list", async () => {
+    const api = copy();
+    await api.send(READER, "PUT", `/users/${OWNER}/follow`);
+    servers.world.gone.add(OWNER);
+    for (const _ of [1, 2]) await api.send(READER, "DELETE", `/users/${OWNER}/follow`);
+    expect(await sql("SELECT state FROM app.access_ended")).toBe("settling");
+    servers.world.gone.clear();
+    await api.graph.reconcile(OWNER);
+    expect({ listed: listed("followers"), unfinished: await unfinished() }).toEqual({ listed: false, unfinished: 0 });
+  });
+});
+
+describe("an erasure while someone is being let in", () => {
+  test.each([
+    ["the follower", READER],
+    ["the followed", OWNER],
+  ])("of %s leaves them on no list, though neither ended anything", async (_who, did) => {
+    const [one, two] = [copy(), copy(1)];
+    const held = servers.hold("members.add", OWNER);
+    const following = one.send(READER, "PUT", `/users/${OWNER}/follow`);
+    await held.reached;
+    await sql(`INSERT INTO app.erased_member (did) VALUES ('${did}'); DELETE FROM app.access_ended`);
+    try {
+      held.release();
+      expect((await following).status).toBe(502);
+      expect({ listed: listed("followers"), unchecked: await unchecked() }).toEqual({ listed: false, unchecked: 0 });
+      expect((await two.graph.ask(READER, OWNER, "follow")).ok).toBe(false);
+      expect(listed("followers")).toBe(false);
+    } finally {
+      await sql("DELETE FROM app.erased_member");
+    }
+  });
+});
+
 describe("a notice that is refused for good", () => {
   const follow = (api: Copy) => api.send(READER, "PUT", `/users/${OWNER}/follow`);
   const refuse = (failure: "failed" | "pds_unreachable" = "failed") => {
@@ -785,6 +926,7 @@ describe("a notice that is refused for good", () => {
     if (held !== undefined) {
       const createdAt = new Date(Date.parse(held.createdAt) - days * 86_400_000).toISOString();
       servers.world.own.set(record, { ...held, createdAt });
+      await sql(`UPDATE app.access_ended SET record = replace(record, '${held.createdAt}', '${createdAt}')`);
     }
     await sql(`UPDATE app.access_ended SET asked_at = asked_at - interval '${days} days'`);
   };

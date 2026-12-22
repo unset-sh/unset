@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { messageOf } from "../../errors/messages.ts";
 import { TOKEN, deadline, over, problem, respondWith } from "./accounts-test-fixtures.ts";
 
 const DID = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
@@ -217,6 +218,17 @@ describe("backend relationships characterization", () => {
     await expect(accounts.chosen(TOKEN, deadline())).rejects.toThrow("service.unavailable");
     await expect(accounts.setChosen(TOKEN, DID, true, deadline())).rejects.toThrow("service.unavailable");
     await expect(accounts.answer(TOKEN, DID, true, deadline())).rejects.toThrow("service.unavailable");
+  });
+
+  test("an addition that lost to a removal asks the member to try again", async () => {
+    const lost = () => over(502, problem(502, "failed")).accounts;
+    for (const answer of [
+      await lost().relate(TOKEN, DID, "follow", true, deadline()),
+      await lost().setChosen(TOKEN, DID, true, deadline()),
+      await lost().answer(TOKEN, DID, true, deadline()),
+    ])
+      expect(answer).toEqual({ ok: false, code: "graph.unavailable" });
+    expect(messageOf("graph.unavailable")).toContain("Try again");
   });
 
   test("relationship refusals keep endpoint-specific meanings", async () => {

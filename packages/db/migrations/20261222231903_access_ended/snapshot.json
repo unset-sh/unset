@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "10",
   "dialect": "postgres",
-  "id": "755a539f-0c9a-4679-be52-edf37b50200a",
+  "id": "ddeeba47-36a7-4a29-85fa-663182ab70a6",
   "prevIds": [
     "cde8d443-4a3c-4871-964d-17b61d6e6edb"
   ],
@@ -175,6 +175,22 @@
       "row": {
         "schema": "app",
         "table": "access_ended",
+        "name": "record",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "access_ended",
         "name": "access_ended_other",
         "nameExplicit": true,
         "columns": [
@@ -221,7 +237,17 @@
         "schema": "app",
         "table": "access_ended",
         "name": "access_ended_action",
-        "value": "\"action\" IN ('remove_chosen', 'remove_follower', 'unfollow', 'end_friendship', 'block')",
+        "value": "\"action\" IN ('remove_chosen', 'remove_follower', 'unfollow', 'end_friendship', 'block', 'admit_followers', 'admit_friends', 'admit_chosen')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "access_ended",
+        "name": "access_ended_record",
+        "value": "length(\"record\") <= 512",
         "entityType": "checks"
       }
     },
@@ -231,7 +257,7 @@
         "schema": "app",
         "table": "access_ended",
         "name": "access_ended_state",
-        "value": "\"state\" IN ('pending', 'settling', 'conflict')",
+        "value": "\"state\" IN ('pending', 'settling', 'conflict', 'stale')",
         "entityType": "checks"
       }
     },

@@ -224,6 +224,74 @@ test("a removal recorded by a process that died before any write is finished wit
   expect(chosen()).toBe(false);
 }, 60_000);
 
+const lists = (owner: Did) =>
+  ["followers", "friends", "chosen"].filter((each) =>
+    hosts.world.list(owner, `sh.unset.space.${each}`).has(owner === A ? B : A),
+  );
+test.each([
+  {
+    letIn: "a follow",
+    ask: { step: "ask", me: A, other: B } as const,
+    end: () => graph.removeFollower(B, A),
+    kept: ["followers"],
+  },
+  {
+    letIn: "a choice",
+    ask: { step: "choose", me: B, other: A } as const,
+    end: () => graph.choose(B, A, false),
+    kept: ["chosen"],
+  },
+  {
+    letIn: "an unblock",
+    before: async () => {
+      await graph.block(B, A);
+      await graph.ask(A, B, "follow");
+    },
+    ask: { step: "unblock", me: B, other: A } as const,
+    end: () => graph.end(A, B, "follow"),
+    kept: ["followers"],
+  },
+  {
+    letIn: "an accepted friend request",
+    before: () => graph.ask(A, B, "friend"),
+    ask: { step: "answer", me: B, other: A } as const,
+    end: () => graph.end(A, B, "friend"),
+    kept: ["friends"],
+  },
+])(
+  "$letIn killed between the list and its check is undone only when it was ended",
+  async ({ before, ask, end, kept }) => {
+    for (const ending of [false, true]) {
+      await before?.();
+      const held = hosts.holdNext("before", "members.add");
+      const app = start("dies", { ask });
+      await held.reached;
+      // Ended while the write is on its way: all the ending had to do is done before that lands.
+      if (ending) expect((await end()).ok).toBe(true);
+      await app.kill();
+      held.release();
+      await until(() => lists(B).length > 0);
+      expect(lists(B)).toEqual([...kept]);
+      const closed = await graph.closed(A, B);
+      expect(closed.ok ? [...closed.value].map(String) : closed).toEqual(ending ? [...kept] : []);
+      const job = start("job");
+      // Finishing the acceptance adds her once more, and that is checked as well; a minute passes each time.
+      await until(async () => {
+        await sql(`UPDATE app.access_ended SET asked_at = asked_at - interval '1 minute';
+        UPDATE app.graph_due SET due_at = now() WHERE due_at BETWEEN now() AND now() + interval '1 minute'`);
+        return (await unfinished()) === 0;
+      });
+      expect(lists(B)).toEqual(ending ? [] : [...kept]);
+      await job.kill();
+      await sql("DELETE FROM app.graph_due");
+      hosts.world.spaces.clear();
+      hosts.world.own.clear();
+      for (const each of kept) hosts.world.list(B, `sh.unset.space.${each}`).clear();
+    }
+  },
+  90_000,
+);
+
 test("a removal waits for a grant that was lost, and goes on by itself once the member is back", async () => {
   await graph.choose(A, B, true);
   await sql(`DELETE FROM app.oauth_session WHERE did = '${A}'`);

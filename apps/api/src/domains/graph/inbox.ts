@@ -4,7 +4,7 @@ import type { Did } from "../identity/index.ts";
 import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../profile/preferences.ts";
 import type { Blocks } from "./blocks.ts";
 import type { Context } from "./context.ts";
-import { type Ended, ofAttempt } from "./ended.ts";
+import { type LeftAdmission, type Ended, ofAttempt } from "./ended.ts";
 import type { Friendships } from "./friendships.ts";
 import {
   ANSWER,
@@ -32,6 +32,7 @@ import {
   type Outcome,
   type Read,
   type Request,
+  stateOf,
 } from "./types.ts";
 
 /** How many inbox writers are named, and read, at once. */
@@ -144,7 +145,7 @@ type Sent = {
 };
 
 export function createInbox(
-  { own, members, now, reader, ended, blocked: hasBlocked, followers: followersOf }: Context,
+  { own, members, now, reader, ended, blocked: hasBlocked, followers: followersOf, watch, admit }: Context,
   friendships: Friendships,
   blocks: Blocks,
 ) {
@@ -196,6 +197,7 @@ export function createInbox(
    * holding up the rest of it. `sure`: it is known that the follow of then is gone (`settleUnfollow`).
    */
   async function followEnded(me: Did, from: Did, at: string, sure = false): Promise<Outcome<boolean | "later">> {
+    const watching = await watch(me, from);
     const theirs = await own.get(from, FOLLOW, me);
     if (!theirs.ok && (!sure || theirs.failure === "pds_unreachable"))
       return { ok: true, value: theirs.failure === "pds_unreachable" ? "later" : false };
@@ -211,7 +213,7 @@ export function createInbox(
     if (!again.ok && sure) return { ok: true, value: true };
     if (!again.ok) {
       if (wasListed) {
-        const back = await members.add(me, "sh.unset.space.followers", [from]);
+        const back = await admit(me, from, "sh.unset.space.followers", watching);
         if (!back.ok) return fail(back.failure);
       }
       return { ok: true, value: again.failure === "pds_unreachable" ? "later" : false };
@@ -221,7 +223,7 @@ export function createInbox(
     const blocked = await hasBlocked(me, from);
     if (!blocked.ok) return fail(blocked.failure);
     if (blocked.value) return { ok: true, value: true };
-    const restored = await members.add(me, "sh.unset.space.followers", [from]);
+    const restored = await admit(me, from, "sh.unset.space.followers", watching);
     return restored.ok ? { ok: true, value: true } : fail(restored.failure);
   }
 
@@ -230,6 +232,63 @@ export function createInbox(
     const applied = await followEnded(me, actor, askedAt, true);
     if (!applied.ok) return applied;
     return applied.value === "later" ? fail("pds_unreachable") : OK;
+  }
+
+  /** Whether both still want what `admission` gives, by their records; someone chosen is wanted until taken off. */
+  async function wanted({ owner, person, list, stale }: LeftAdmission): Promise<Outcome<boolean>> {
+    if (stale) return { ok: true, value: false };
+    if (list === "sh.unset.space.chosen") return { ok: true, value: true };
+    if (list === "sh.unset.space.friends") {
+      const held = await own.get(owner, FRIEND, person);
+      return held.ok ? { ok: true, value: field(held.value?.value, "state") === "accepted" } : fail(held.failure);
+    }
+    const held = await own.get(person, FOLLOW, owner);
+    if (held.ok) return { ok: true, value: held.value !== null && stateOf(held.value.value) === "accepted" };
+    // The follow was made before the list was written, and nobody can have ended it here without that grant.
+    return held.failure === "pds_unreachable" ? fail(held.failure) : { ok: true, value: true };
+  }
+
+  /** Takes off again a follow that `stale` made and that ended before it was finished. */
+  async function dropFollow({ owner, person, made }: LeftAdmission): Promise<Outcome> {
+    if (made === null) return OK;
+    const held = await own.get(person, FOLLOW, owner);
+    if (!held.ok) return held.failure === "pds_unreachable" ? fail(held.failure) : OK;
+    if (field(held.value?.value, "createdAt") !== made) return OK;
+    const removed = await own.remove(person, FOLLOW, owner);
+    return removed.ok || removed.failure !== "pds_unreachable" ? OK : fail(removed.failure);
+  }
+
+  /** Takes whoever is not wanted off the list `admission` is about, and forgets it. False while that is too early. */
+  async function settleAdmission(admission: LeftAdmission): Promise<Outcome<boolean>> {
+    const { owner, person, list, stale, recent } = admission;
+    const keep = await wanted(admission);
+    if (!keep.ok) return keep;
+    if (!keep.value) {
+      const off = await members.remove(owner, list, [person]);
+      if (!off.ok) return fail(off.failure);
+      const listed = await members.list(owner, list);
+      if (!listed.ok) return fail(listed.failure);
+      if (listed.value.includes(person)) return fail("failed");
+      const dropped = stale ? await dropFollow(admission) : OK;
+      if (!dropped.ok) return dropped;
+    }
+    // The write may still be on its way, so the list is looked at once more.
+    if (!recent) await ended.forget(admission);
+    return { ok: true, value: !recent };
+  }
+
+  /**
+   * Checks the member's lists for whoever was being let in when the process died, and takes off who is not wanted
+   * there. Nobody is ever added. False when there is more to do soon; one that fails does not hold up the others.
+   */
+  async function settleAdmissions(me: Did): Promise<Outcome<boolean>> {
+    let result: Outcome<boolean> = { ok: true, value: true };
+    for (const admission of await ended.admissions(me)) {
+      const done = await settleAdmission(admission);
+      if (!done.ok) result = done;
+      else if (result.ok && !done.value) result = done;
+    }
+    return result;
   }
 
   /** The member's inbox space, made if it is not there yet. */
@@ -364,7 +423,7 @@ export function createInbox(
       if (ended && sameAttempt(held.value?.value, asked.requestId)) return OK;
       const { requestId } = asked;
       const taken = over.some(
-        (each) => each.actor === writer && each.action === "end_friendship" && ofAttempt({ requestId }, each.attempt),
+        (each) => each.action === "end_friendship" && each.actor === writer && ofAttempt({ requestId }, each.attempt),
       );
       if (!taken && !muted.has(writer) && admitted(writer))
         requests.set(writer, { did: writer, kind: "friend", createdAt: asked.createdAt });
@@ -547,5 +606,6 @@ export function createInbox(
     applyNotices,
     sync,
     settleUnfollow,
+    settleAdmissions,
   };
 }

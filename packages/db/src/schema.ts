@@ -287,7 +287,11 @@ export const pageUnpublished = app.table("page_unpublished", {
  * Access a member has taken back and whose records may still say otherwise (apps/api domains/graph/ended.ts): written
  * before any of those records changes, and gone once they say the same. It only ever takes access away and never says
  * that two people are connected. `actor` asked for it about `other`; `version` names one ask. `attempt` is the
- * friendship it ends, once that is known.
+ * friendship it ends, once that is known, and `record` names the record they meant, by its time and request.
+ *
+ * An `admit_*` row is the other half: `other` is being put on a list of `actor`'s, so it stands from before that write
+ * until the list was checked. It takes nothing away until an ending makes it `stale`. `attempt` is then when the follow
+ * it is for was made.
  */
 export const accessEnded = app.table(
   "access_ended",
@@ -301,15 +305,17 @@ export const accessEnded = app.table(
     askedAt: timestamp("asked_at", { withTimezone: true, mode: "date" }).notNull(),
     state: text().notNull().default("pending"),
     attempt: text(),
+    record: text(),
   },
   (table) => [
     primaryKey({ name: "access_ended_key", columns: [table.actor, table.other, table.action] }),
     index("access_ended_other").on(table.other, table.actor),
     check(
       "access_ended_action",
-      sql`${table.action} IN ('remove_chosen', 'remove_follower', 'unfollow', 'end_friendship', 'block')`,
+      sql`${table.action} IN ('remove_chosen', 'remove_follower', 'unfollow', 'end_friendship', 'block', 'admit_followers', 'admit_friends', 'admit_chosen')`,
     ),
-    check("access_ended_state", sql`${table.state} IN ('pending', 'settling', 'conflict')`),
+    check("access_ended_record", sql`length(${table.record}) <= 512`),
+    check("access_ended_state", sql`${table.state} IN ('pending', 'settling', 'conflict', 'stale')`),
     check("access_ended_attempt", sql`length(${table.attempt}) <= 128`),
   ],
 );

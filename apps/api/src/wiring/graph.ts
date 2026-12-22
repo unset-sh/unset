@@ -127,8 +127,10 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     createPrivateRecord(pdsCall, PREFERENCES_COLLECTION, PREFERENCES_KEY),
     () => new Date().toISOString(),
   );
+  // Only `graph` puts anyone on a list: it records that first, and checks the list after.
+  const { add: _admits, ...listsOnly } = memberLists;
   return {
-    memberLists,
+    memberLists: listsOnly,
     spaceNotify,
     spaceReader,
     notificationSettings,

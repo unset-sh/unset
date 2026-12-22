@@ -1,6 +1,6 @@
 // Blocks and mutes: the records in the member's private space and what a block ends.
 import type { Did } from "../identity/index.ts";
-import type { Context } from "./context.ts";
+import type { Context, Watch } from "./context.ts";
 import { DONE, type Ended, type Finished } from "./ended.ts";
 import type { Follows } from "./follows.ts";
 import type { Friendships } from "./friendships.ts";
@@ -20,11 +20,11 @@ import {
 } from "./types.ts";
 
 export function createBlocks(
-  { ports, own, members, ended, now, tell, untell, blocked: hasBlocked }: Context,
+  { ports, own, members, ended, now, tell, untell, blocked: hasBlocked, admit }: Context,
   follows: Follows,
   friendships: Friendships,
 ) {
-  const { notify, admit } = follows;
+  const { notify } = follows;
   const { sendRequest } = friendships;
 
   /** Whom the member blocked, from the moment they asked, and muted. The adapter reads every page or returns a failure. */
@@ -84,14 +84,14 @@ export function createBlocks(
    * Lifts a block: lets `other` write to the inbox again. Nothing the block ended comes back, but a follow or friend
    * request `other` made while blocked goes through now, read with their grant; with it gone they stay as they were.
    */
-  async function unblock(me: Did, other: Did, unchanged: () => Promise<boolean>): Promise<Outcome> {
+  async function unblock(me: Did, other: Did, watching: Watch): Promise<Outcome> {
     const opened = await members.remove(me, INBOX, [other]);
     if (!opened.ok) return fail(opened.failure);
     const removed = await own.remove(me, BLOCK, other);
     if (!removed.ok) return fail(removed.failure);
     const [follows, asked] = await Promise.all([own.get(other, FOLLOW, me), own.get(other, FRIEND, me)]);
     if (follows.ok && follows.value !== null && stateOf(follows.value.value) === "accepted") {
-      const added = await admit(me, other, unchanged);
+      const added = await admit(me, other, "sh.unset.space.followers", watching);
       if (!added.ok) return added;
       await tell(me, "new_follower", other);
     }

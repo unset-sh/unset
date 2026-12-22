@@ -1,8 +1,18 @@
 // The ports every graph step shares, with the inbox reader that drops records off their lexicon, and `tell`.
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../identity/index.ts";
-import { blockEnded, lostFollowers } from "./ended.ts";
-import { BLOCK, fail, FRIEND_REQUEST, MUTE, NOTICE, type GraphPorts, type Outcome, type TellReason } from "./types.ts";
+import { type AdmittingList, blockEnded, lostFollowers } from "./ended.ts";
+import {
+  BLOCK,
+  fail,
+  FRIEND_REQUEST,
+  MUTE,
+  NOTICE,
+  OK,
+  type GraphPorts,
+  type Outcome,
+  type TellReason,
+} from "./types.ts";
 
 const lex = sh.unset.graph;
 
@@ -22,11 +32,19 @@ function lexical(collection: string, value: unknown): boolean {
   }
 }
 
+/** What two people had ended when a step that lets one of them in began. */
+export type Watch = {
+  readonly since: string;
+  /** Whether neither has ended anything since, finished or not. */
+  readonly unchanged: () => Promise<boolean>;
+};
+
 export type Context = {
-  readonly ports: GraphPorts;
+  /** Without the lists: only `admit` puts someone on one. */
+  readonly ports: Omit<GraphPorts, "members">;
   readonly own: GraphPorts["own"];
   readonly foreign: GraphPorts["foreign"];
-  readonly members: GraphPorts["members"];
+  readonly members: Omit<GraphPorts["members"], "add">;
   readonly ended: GraphPorts["ended"];
   readonly now: () => string;
   readonly reader: GraphPorts["reader"];
@@ -35,8 +53,13 @@ export type Context = {
   readonly untell: (to: Did, about: Did) => Promise<boolean>;
   /** Whether `me` blocked `other`, from the moment they asked for it. */
   readonly blocked: (me: Did, other: Did) => Promise<Outcome<boolean>>;
-  /** From now on: answers whether neither of the two has ended anything since, finished or not. */
-  readonly watch: (one: Did, other: Did) => Promise<() => Promise<boolean>>;
+  readonly watch: (one: Did, other: Did) => Promise<Watch>;
+  /**
+   * Puts `person` on `list` of `owner`, the only way there is. What either ended since `watch` was taken wins: they are
+   * not put there, or taken off again, and it fails. A process that dies in between leaves the graph job to do that
+   * (`settleAdmissions`), and until then the list counts for nothing here. `made`: when the follow it is for was made.
+   */
+  readonly admit: (owner: Did, person: Did, list: AdmittingList, watch: Watch, made?: string) => Promise<Outcome>;
   /** Who follows `me`, without those whose follow has ended although they are still listed. */
   readonly followers: (me: Did) => Promise<Outcome<readonly string[]>>;
 };
@@ -68,9 +91,22 @@ export function createContext(ports: GraphPorts): Context {
     return held.ok ? { ok: true, value: held.value !== null } : fail(held.failure);
   };
 
-  const watch = async (one: Did, other: Did) => {
-    const before = await ended.versions(one, other);
-    return async () => (await ended.versions(one, other)) === before;
+  const watch = async (one: Did, other: Did): Promise<Watch> => {
+    const since = await ended.versions(one, other);
+    return { since, unchanged: async () => (await ended.versions(one, other)) === since };
+  };
+
+  const admit: Context["admit"] = async (owner, person, list, { since }, made) => {
+    const admission = await ended.admitting({ owner, person, list, since, made: made ?? null });
+    if (admission === null) return fail("failed");
+    const added = await members.add(owner, list, [person]);
+    // It may have landed all the same, so the graph job looks at the list.
+    if (!added.ok) return fail(added.failure);
+    if (await admission.stands()) return OK;
+    const off = await members.remove(owner, list, [person]);
+    if (!off.ok) return fail(off.failure);
+    await admission.takenOff();
+    return fail("failed");
   };
 
   /** Whether `to` blocked or muted `about`; true when that cannot be read. */
@@ -97,5 +133,5 @@ export function createContext(ports: GraphPorts): Context {
     if (!listed.ok) return fail(listed.failure);
     return { ok: true, value: listed.value.filter((did) => !lost.has(did)) };
   };
-  return { ports, own, foreign, members, ended, now, reader, tell, untell, blocked, watch, followers };
+  return { ports, own, foreign, members, ended, now, reader, tell, untell, blocked, watch, admit, followers };
 }

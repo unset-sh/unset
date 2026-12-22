@@ -3,12 +3,15 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
 import { createAccessEnded } from "./access-ended.ts";
+import { createErasedMembers } from "./erased-members.ts";
 import { createMemberRows } from "./member-rows.ts";
 import type { Pool } from "./pool.ts";
+import { createLogger } from "../../shared/log/index.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 const ACTOR = `did:plc:${"a".repeat(24)}` as Did;
 const OTHER = `did:plc:${"b".repeat(24)}` as Did;
+const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
 let postgres: TestPostgres;
 let database: string;
 let pool: Pool;
@@ -80,4 +83,41 @@ test("the version of who asked is new after each ask, and stays when the row is 
   const after = await ended.versions(ACTOR, OTHER);
   expect(after).not.toBe(before);
   expect(await ended.versions(OTHER, ACTOR)).toBe(after);
+});
+
+const admission = (since: string) =>
+  ({ owner: OTHER, person: ACTOR, list: "sh.unset.space.followers", made: null, since }) as const;
+
+test.each([ACTOR, OTHER])(
+  "nobody is let in from before an erasure, nor after the account came back: %s",
+  async (did) => {
+    const ended = createAccessEnded(pool);
+    const since = await ended.versions(ACTOR, OTHER);
+    await erase(did);
+    expect(await ended.versions(ACTOR, OTHER)).not.toBe(since);
+    expect(await ended.admitting(admission(since))).toBe(null);
+    const lock = { pool, log };
+    await createErasedMembers(pool, lock, (_did, work) => work(new AbortController().signal)).returned(did, true);
+    expect(await sql("SELECT count(*) FROM app.erased_member")).toBe("0");
+    expect(await ended.versions(ACTOR, OTHER)).not.toBe(since);
+    expect(await ended.admitting(admission(since))).toBe(null);
+    expect(await rows()).toBe(0);
+  },
+);
+
+test("a write to a list is noted before it and forgotten after, and leaves no visit to make", async () => {
+  const ended = createAccessEnded(pool);
+  const asked = await ended.admitting(admission(await ended.versions(ACTOR, OTHER)));
+  expect([await rows(), await sql("SELECT did FROM app.graph_due")]).toEqual([1, OTHER]);
+  expect(await asked?.stands()).toBe(true);
+  expect([await rows(), await sql("SELECT count(*) FROM app.graph_due")]).toEqual([0, "0"]);
+});
+
+test("one that overlaps another leaves the list to be looked at, and what ended the first holds for it", async () => {
+  const ended = createAccessEnded(pool);
+  const first = await ended.admitting(admission(await ended.versions(ACTOR, OTHER)));
+  await ended.begin({ actor: OTHER, other: ACTOR, actions: ["remove_follower"], askedAt: new Date().toISOString() });
+  const second = await ended.admitting(admission(await ended.versions(ACTOR, OTHER)));
+  expect([await first?.stands(), await second?.stands()]).toEqual([false, true]);
+  expect(await ended.admissions(OTHER)).toMatchObject([{ person: ACTOR, stale: false, recent: true }]);
 });
