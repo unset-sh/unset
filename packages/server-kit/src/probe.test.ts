@@ -53,6 +53,32 @@ describe("probeAnswer", () => {
     });
     expect(await (await probeAnswer(() => Promise.resolve(true))(at("/health"))).json()).toEqual({ status: "ok" });
   });
+
+  test("shows_counts_that_never_change_the_status", async () => {
+    const shown = probeAnswer(
+      () => Promise.resolve(true),
+      undefined,
+      () => Promise.resolve({ waiting: 3 }),
+    );
+    const answer = await shown(at("/health"));
+    expect([answer.status, await answer.json()]).toEqual([200, { status: "ok", waiting: 3 }]);
+    const failing = probeAnswer(
+      () => Promise.resolve(true),
+      undefined,
+      () => Promise.reject(new Error("queue down")),
+    );
+    const without = await failing(at("/health"));
+    expect([without.status, await without.json()]).toEqual([200, { status: "ok" }]);
+  });
+
+  test("answers_without_counts_that_take_over_a_second", async () => {
+    const answer = probeAnswer(
+      () => Promise.resolve(true),
+      undefined,
+      () => new Promise(() => undefined),
+    );
+    expect(await (await answer(at("/health"))).json()).toEqual({ status: "ok" });
+  }, 3_000);
 });
 
 describe("heartbeat", () => {
