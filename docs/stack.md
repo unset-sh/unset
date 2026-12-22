@@ -45,7 +45,7 @@ requirements, including removal of undeclared JSON fields before handlers and ge
 
 Elysia publishes no release notes for its candidates, and advisories written for 1.x say nothing about them. Before
 `2.0.0-rc.10` was adopted, the cases of those advisories were tried on it, and
-`apps/api/src/server/http/elysia-contract.test.ts` keeps the ones the routes rely on: a refusal holds on every kind of
+`apps/api/src/server/http/route-guards.test.ts` keeps the ones the routes rely on: a refusal holds on every kind of
 route, a query limit is enforced, and an undeclared field reaches neither the handler nor the answer. For example,
 `2.0.0-rc.6` accepted `?size=5` where the schema allowed only 1.
 
