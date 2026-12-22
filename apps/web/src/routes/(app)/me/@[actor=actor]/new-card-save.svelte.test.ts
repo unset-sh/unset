@@ -59,6 +59,8 @@ let version: number;
  */
 let fates: ("answer" | "lose" | "hold" | "late" | "part" | "unconfirmed" | "drop")[];
 let release: () => void;
+/** Whether the page can be read again: after a save, a failed read leaves the editor with the cards it had. */
+let readable: boolean;
 /** The write that is running: the page takes one at a time, so the next waits for it. */
 let writing: Promise<unknown>;
 let view: ReturnType<typeof render>;
@@ -116,6 +118,7 @@ beforeEach(() => {
   sent = [];
   version = 1;
   fates = [];
+  readable = true;
   writing = Promise.resolve();
   server.submit = async (form) => {
     const fate = fates.shift() ?? "answer";
@@ -136,7 +139,11 @@ beforeEach(() => {
     const conflicts = entries.map(({ rkey }, index) => ({ rkey, index }));
     const save = fate === "answer" ? written : { saved: [], deleted: [], conflicts, refused: [] };
     const answer = { error: null, save: { unsaved: [], ...save } };
-    return { result: { type: "success" }, update: () => view.rerender({ data: dataNow(), form: answer } as never) };
+    return {
+      result: { type: "success" },
+      update: () =>
+        view.rerender({ data: readable ? dataNow() : { ...dataNow(), cards: null }, form: answer } as never),
+    };
   };
   view = render(Page, { props: { data: dataNow(), form: null } as never });
 });
@@ -507,4 +514,176 @@ test("on a page whose level could not be read, nothing is saved for others befor
   await pressSave();
   await screen.findByText("Saved");
   expect(cards()).toEqual(["Clay, Glaze"]);
+});
+
+// The save flow's table in docs/site/profile-editor.md, "Who a save is for" and "A save with no answer".
+const warning = /public now.*anyone could read it/;
+/** The warnings in the save bar, one for each card. */
+const warnings = () => screen.queryAllByText(warning, { selector: "#save-bar li" });
+const warned = (count = 1) => waitFor(() => expect(warnings()).toHaveLength(count));
+/** Time for a save nobody asked for to go out and be written. */
+const settle = () => new Promise((done) => setTimeout(done, 50));
+/** Another window changes who sees the page, and this one reads it again. */
+const pageBecomes = async (page: Visibility) => {
+  level = page;
+  await view.rerender({ data: dataNow(), form: null } as never);
+};
+/** Presses Save, runs `during` while the save is out, and lets its answer come. */
+const saveWhile = async (during: () => Promise<void>) => {
+  const answer = server.submit;
+  let letGo = (): void => undefined;
+  server.submit = async (form) => {
+    await new Promise<void>((give) => (letGo = give));
+    return answer(form);
+  };
+  await fireEvent.click(await screen.findByRole("button", { name: /^Save/ }));
+  await during();
+  server.submit = answer;
+  letGo();
+};
+
+test("refused as wider: typing on, during the save or after it, neither hides the warning nor publishes", async () => {
+  open("only-me", skills());
+  await addSkill("Secret");
+  level = "public";
+  await saveWhile(() => addSkill("More"));
+  await warned();
+  await addSkill("Yet more");
+  expect(warnings()).toHaveLength(1);
+  expect(cards()).toEqual(["Clay"]);
+  await pressSave();
+  await screen.findByText("Saved");
+  expect(cards()).toEqual(["Clay, Secret, More, Yet more"]);
+});
+
+test("unsaved: public, then private, then public again: the words written in private are not saved for everyone", async () => {
+  open("public", skills());
+  await addSkill("Open");
+  await pageBecomes("only-me");
+  await addSkill("Secret");
+  await pageBecomes("public");
+  await pressSave();
+  await warned();
+  expect(cards()).toEqual(["Clay"]);
+});
+
+test("refused as wider: one card's warning says nothing for a card added meanwhile", async () => {
+  open("only-me", skills());
+  await addSkill("Secret");
+  level = "public";
+  await saveWhile(() => addSkills("Diary"));
+  await warned();
+  await pressSave();
+  // The first card was accepted; the second gets its own warning.
+  await waitFor(() => expect(cards()).toEqual(["Clay, Secret"]));
+  await warned();
+  await pressSave();
+  await screen.findByText("Saved");
+  expect(cards()).toEqual(["Clay, Secret", "Diary"]);
+});
+
+test("refused as wider: the warning goes once the page is read and nobody more would read the card", async () => {
+  open("only-me", skills());
+  await addSkill("Secret");
+  level = "public";
+  await pressSave();
+  await warned();
+  await pageBecomes("only-me");
+  await warned(0);
+  level = "public";
+  await pressSave();
+  await warned();
+  expect(cards()).toEqual(["Clay"]);
+});
+
+test("refused as wider, and the page cannot be read: each press asks once and publishes nothing", async () => {
+  open("only-me", skills());
+  await addSkill("Secret");
+  level = "public";
+  readable = false;
+  for (const presses of [1, 2]) {
+    await pressSave();
+    expect(await screen.findAllByText(/More people could read this card now/)).not.toHaveLength(0);
+    await settle();
+    expect(sent).toHaveLength(presses);
+  }
+  expect(cards()).toEqual(["Clay"]);
+  readable = true;
+  await pressSave();
+  await warned();
+  await pressSave();
+  await screen.findByText("Saved");
+  expect(cards()).toEqual(["Clay, Secret"]);
+});
+
+test("Sign out's save is not a press of Save: with the warning on the screen it publishes nothing", async () => {
+  open("only-me", skills());
+  await addSkill("Secret");
+  level = "public";
+  await pressSave();
+  await warned();
+  expect(await pendingSave()?.()).toBe(false);
+  expect(cards()).toEqual(["Clay"]);
+});
+
+test("a warning behind another alert is not accepted by the next press", async () => {
+  open("only-me", skills());
+  await addSkill("Secret");
+  level = "public";
+  const answer = server.submit;
+  server.submit = async (form) => {
+    const { result } = (await answer(form)) as { result: object };
+    const save = { saved: [], deleted: [], conflicts: [], unsaved: [], stopped: "pds_unreachable" };
+    const refused = [{ rkey: CARD, index: 0, code: "audience_widened" }];
+    const form_ = { error: null, save: { ...save, refused } };
+    return { result, update: () => view.rerender({ data: dataNow(), form: form_ } as never) };
+  };
+  await pressSave();
+  await screen.findByText("Save incomplete");
+  expect(warnings()).toEqual([]);
+  server.submit = answer;
+  await pressSave();
+  await warned();
+  expect(cards()).toEqual(["Clay"]);
+});
+
+test("unanswered, and the page cannot be read: nothing is sent again without a press, and Save stays on offer", async () => {
+  await typeWords("Half a thought");
+  fates = ["lose"];
+  await pressSave();
+  await lost();
+  await typeWords("");
+  readable = false;
+  for (const presses of [2, 3]) {
+    await pressSave();
+    await settle();
+    expect(sent).toHaveLength(presses);
+    expect(await screen.findByRole("button", { name: /^Save/ })).toBeEnabled();
+  }
+  expect(pendingSave()).not.toBeNull();
+  // Read again, the page shows the card the lost save made, and it goes, as it was emptied.
+  readable = true;
+  await pressSave();
+  await waitFor(() => expect(cards()).toEqual([]));
+  await waitFor(() => expect(pendingSave()).toBeNull());
+  expect(sent).toHaveLength(5);
+}, 60_000);
+
+test("unanswered: a page read from before that save settles nothing", async () => {
+  await addSkills("Clay");
+  fates = ["hold"];
+  await pressSave();
+  // Read while the save is out, before it is written.
+  await view.rerender({ data: dataNow(), form: null } as never);
+  release();
+  await lost();
+  await removeCard();
+  readable = false;
+  await pressSave();
+  await settle();
+  expect(sent).toHaveLength(2);
+  expect(pendingSave()).not.toBeNull();
+  readable = true;
+  await pressSave();
+  await waitFor(() => expect(cards()).toEqual([]));
 });

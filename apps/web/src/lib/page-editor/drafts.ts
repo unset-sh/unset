@@ -382,6 +382,15 @@ export function draftsAfterReload(cards: readonly OwnedCard[], drafts: readonly 
   return [...kept, ...cards.filter((card) => !held.has(card.rkey)).map(openedDraft)];
 }
 
+/** The drafts with each saved card's own level as the page was just read, whatever else of it the draft edits. */
+export function draftsAtLevels(cards: readonly OwnedCard[], drafts: readonly Draft[]): Draft[] {
+  const byRkey = new Map(cards.map((card) => [card.rkey, card]));
+  return drafts.map((draft) => {
+    const card = byRkey.get(draft.rkey);
+    return card === undefined ? draft : { ...draft, visibility: card.visibility ?? null };
+  });
+}
+
 /** The bytes the save request's body takes: enhance sends the form urlencoded, and the gate measures that length. */
 export function saveBytes(form: FormData): number {
   const body = new URLSearchParams();
@@ -519,8 +528,8 @@ export function draftsAfterSave(
         // Undone while the delete was out: the card is gone, so it stays as a new card the next save creates again.
         // A card of a kind this version does not know has nothing to make it from.
         if (draft.deleted || cleared(draft)) return [];
-        // Its own level is gone with it, and stays here for the save to say whom the words were for.
-        const remade = { layout: draft.layout, surface: draft.surface, visibility: draft.visibility };
+        // Its own level is gone with it (card-readers.svelte.ts keeps whom its words were for).
+        const remade = { layout: draft.layout, surface: draft.surface };
         if (draft.card.kind === "text") return [{ ...newDraft(draft.id), text: draft.text, ...remade }];
         if (draft.card.kind === "unknown" || draft.content === null) return [];
         return [{ ...newDraft(draft.id, draft.card.kind), content: draft.content, ...remade }];

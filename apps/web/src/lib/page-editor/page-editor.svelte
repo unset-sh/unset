@@ -3,6 +3,7 @@
   form that posts to the target's save action. The page draws its header, and its audience preview when it has one.
 -->
 <script lang="ts">
+  import { isVisibility } from "@unset-sh/authz/visibility";
   import { asOpened } from "#lib/shell/opened-for.ts";
   import { tick, type Snippet } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
@@ -49,7 +50,10 @@
   const view = () => ({ data, form });
   setLibraries(() => target.libraries);
 
-  const board = new BoardState(() => data.cards);
+  const board = new BoardState(
+    () => data.cards,
+    () => (isVisibility(data.pageLevel) ? data.pageLevel : null),
+  );
   const dialogs = new EditorDialogs(board);
   const drag = new BoardDrag(board);
   // Discarding unsaved words asks first; the "Nothing to save" notice has no words to lose and discards at once.

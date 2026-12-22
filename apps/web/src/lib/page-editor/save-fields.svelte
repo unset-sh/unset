@@ -1,4 +1,4 @@
-<!-- The hidden fields the save action reads: one set per card that changed, so the form saves without JavaScript. -->
+<!-- The hidden fields the save action reads: one set per card that changed. -->
 <script lang="ts">
   import { layoutField } from "#lib/card-board/layout.ts";
   import { opOf } from "#lib/page-editor/save-form.ts";

@@ -399,8 +399,7 @@ them, so it is not sent, and closing its form takes it away. A new pictures card
 `draftsAfterSave` reconciles the drafts once a save has answered and the cards reloaded:
 
 - A draft keeps its edits and its id. A deleted card the answer names leaves the page; if its delete was undone while
-  the save was out, it stays as a new card (text or content) that the next save creates again. The deleted card's own
-  level stays with the draft, for that save to name.
+  the save was out, it stays as a new card (text or content) that the next save creates again.
 - A saved draft takes the reloaded card's `cid` only when that card holds the words or content and surface that were
   sent. A card still on the opened CID was not written; one with other words was changed elsewhere, so the draft keeps
   its CID and its next save reports the conflict. Its layout is taken once the card sits where it was sent. The API
@@ -430,13 +429,32 @@ reported, and Save goes on once by itself with what is left, now on the right `c
 changed since the press of Save. A new card deleted, or a new text card emptied, after a lost answer counts as unsaved
 until the page is read, and Save then deletes it if it was made.
 
-`save-flow.svelte.ts` keeps the page level the unsaved words were written under. A new read of the page moves it only
-while nothing is unsaved, so a save sent again, or one from an old window, still names the level the member saw. The API
-answers `audience_widened` when more people would read the card now. The message then says who, the draft takes the
-level as it is now, and the next press of Save names that one; no save goes on by itself after a refusal. When the
-page's level cannot be read the entry names none, which the API takes as shown to the member alone. The form a browser
-without JavaScript posts holds the same field, written by the server. A form from before the field is refused on a page
-others read, and its words stay to be copied.
+That one save without a press needs an answered save whose own page read succeeded and settled the lost one, with
+nothing changed since the press and nothing refused. After a page read that failed, nothing is sent: the words stay and
+Save is offered.
+
+#### Who a save is for
+
+`card-readers.svelte.ts` keeps, for each card, the fewest people the editor has shown as reading it since its unsaved
+words began, and the save names them (`audience`). A new read of the page moves that only to fewer people. It starts
+anew once the card holds nothing unsaved. The API answers `audience_widened` when more people would read the card now,
+and the editor then warns about that card and says who. The warning is about the card's readers, not its words, so
+typing on does not take it away, and it says nothing of any other card. Only a press of Save made while the save bar
+shows it names the wider level, for that card alone. Sign out's save is not that press: it sends nothing while a warning
+is shown. A page level that cannot be read counts as the member alone.
+
+What happens to one card, by what it is and what comes next (a page has one save out at a time):
+
+| The card is                 | Typing                            | Save                                  | The page is read                    | The page cannot be read |
+| --------------------------- | --------------------------------- | ------------------------------------- | ----------------------------------- | ----------------------- |
+| saved                       | unsaved, for the people shown now | –                                     | follows the page                    | stays                   |
+| unsaved                     | stays                             | sent, naming the fewest shown         | words stay; only fewer people count | stays                   |
+| sent                        | waits for its own Save            | ignored                               | waits for the answer                | waits                   |
+| without an answer           | goes with the next Save           | sent again, same key, same people     | settled: saved, or unsaved          | stays; nothing is sent  |
+| refused: more would read it | warning stays                     | sent for the people the warning names | warning names them anew, or goes    | stays; says to reload   |
+| in conflict                 | stays on the version it opened    | conflict again                        | stays                               | stays                   |
+
+An answer makes a sent card saved, or unsaved if it was typed on; refused; in conflict; or without an answer.
 
 A reload that is not a save's (a theme change, the way back from the public view) lets unedited drafts follow their
 card and adds cards no draft holds. Edited drafts, new cards and drafts whose card is missing stay as they are, so a
