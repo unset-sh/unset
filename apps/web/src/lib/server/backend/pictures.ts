@@ -4,13 +4,23 @@ import type { Api, BackendClient } from "./client.ts";
 import { call, type CodesOf, mapped } from "./responses.ts";
 
 type PictureMethods =
-  "libraryImage" | "avatarImage" | "pictures" | "addPicture" | "deletePicture" | "libraryDraft" | "uploadImage";
+  | "libraryImage"
+  | "avatarImage"
+  | "pictures"
+  | "addPicture"
+  | "deletePicture"
+  | "keepPicture"
+  | "libraryDraft"
+  | "uploadImage";
 
 type LibraryImageCodes = CodesOf<
   Api["users"][":actor"]["images"][":rkey"][":cid"]["get"] | Api["users"][":actor"]["avatar"]["get"]
 >;
 type PictureCodes = CodesOf<
-  Api["me"]["pictures"]["get"] | Api["me"]["pictures"]["post"] | Api["me"]["pictures"][":file"]["delete"]
+  | Api["me"]["pictures"]["get"]
+  | Api["me"]["pictures"]["post"]
+  | Api["me"]["pictures"][":file"]["delete"]
+  | Api["me"]["pictures"][":file"]["keep"]["post"]
 >;
 type LibraryDraftCodes = CodesOf<Api["me"]["images"]["from-library"]["post"]>;
 type ImageCodes = CodesOf<Api["me"]["images"]["post"]>;
@@ -32,7 +42,6 @@ const PICTURES = {
   failed: "pictures.unavailable",
   not_found: "pictures.not_found",
   conflict: "pictures.changed",
-  card_kept: "pictures.in_text",
   record_invalid: "pictures.unavailable",
   // A picture draft expired before it was kept: add it again.
   image_draft_missing: "picture.unavailable",
@@ -133,9 +142,17 @@ export function createPictures(client: BackendClient): Pick<Accounts, PictureMet
         return { ok: true };
       }),
 
-    deletePicture: (token, file, deadline) =>
+    deletePicture: (token, file, records, deadline) =>
       call(async () => {
-        const result = await api.me.pictures({ file }).delete(undefined, as(token, deadline));
+        const query = records.length === 0 ? {} : { records: records.join(",") };
+        const result = await api.me.pictures({ file }).delete(undefined, { ...as(token, deadline), query });
+        if (result.error) return mapped(result.error, PICTURES);
+        return result.status === 202 && result.data ? { ok: true, held: result.data } : { ok: true };
+      }),
+
+    keepPicture: (token, file, deadline) =>
+      call(async () => {
+        const result = await api.me.pictures({ file }).keep.post(undefined, as(token, deadline));
         if (result.error) return mapped(result.error, PICTURES);
         return { ok: true };
       }),

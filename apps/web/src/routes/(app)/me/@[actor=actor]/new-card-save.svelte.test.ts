@@ -627,20 +627,23 @@ test("Sign out's save is not a press of Save: with the warning on the screen it 
   expect(cards()).toEqual(["Clay"]);
 });
 
-test("a warning behind another alert is not accepted by the next press", async () => {
+test.each([
+  ["Save incomplete", { stopped: "pds_unreachable" }],
+  ["Not saved", { undeleted: [{ rkey: "gone", index: 1, again: false }] }],
+])("a warning behind another alert (%s) is not accepted by the next press", async (title, alert) => {
   open("only-me", skills());
   await addSkill("Secret");
   level = "public";
   const answer = server.submit;
   server.submit = async (form) => {
     const { result } = (await answer(form)) as { result: object };
-    const save = { saved: [], deleted: [], conflicts: [], unsaved: [], stopped: "pds_unreachable" };
+    const save = { saved: [], deleted: [], conflicts: [], unsaved: [], ...alert };
     const refused = [{ rkey: CARD, index: 0, code: "audience_widened" }];
     const form_ = { error: null, save: { ...save, refused } };
     return { result, update: () => view.rerender({ data: dataNow(), form: form_ } as never) };
   };
   await pressSave();
-  await screen.findByText("Save incomplete");
+  await screen.findByText(title);
   expect(warnings()).toEqual([]);
   server.submit = answer;
   await pressSave();

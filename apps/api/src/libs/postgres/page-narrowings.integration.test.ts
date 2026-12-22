@@ -53,6 +53,18 @@ describe("a recorded change", () => {
     expect(await narrowings.of(DID)).toMatchObject([{ card: "/", level: "public", state: "finished" }]);
   });
 
+  test("to delete a card stays one through each step, and ends with the member's next choice", async () => {
+    const narrowings = createPageNarrowings(pool);
+    const row = await narrowings.begin(DID, { ...ask("only-me"), ownLevel: null, deletes: true });
+    expect(row).toMatchObject({ ownLevel: null, deletes: true, state: "moving" });
+    await narrowings.update(DID, row, { state: "conflict" });
+    expect(await narrowings.of(DID)).toMatchObject([{ ownLevel: null, deletes: true, state: "conflict" }]);
+    await narrowings.begin(DID, ask("friends"));
+    const [now] = await narrowings.of(DID);
+    expect(now).toMatchObject({ ownLevel: "friends", state: "moving" });
+    expect(now).not.toHaveProperty("deletes");
+  });
+
   test("with a level this version does not know lets nobody else in", async () => {
     await createPageNarrowings(pool).begin(DID, ask("friends"));
     await postgres.sql(database, `UPDATE app.page_narrowing SET level = 'neighbours'`);

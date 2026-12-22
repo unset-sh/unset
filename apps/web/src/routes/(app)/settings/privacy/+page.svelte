@@ -115,14 +115,22 @@
               ><Alert.Description>{error}</Alert.Description></Alert.Root
             >{/if}
           {#if form && "saved" in form && form.saved}<p id="result" role="status" tabindex="-1" {@attach focus}>
-              Saved.{#if form.finishing}
+              Saved. {#if form.finishing}
                 It is in effect now. Moving your cards takes a little longer. If a card needs a choice from you, the
                 editor asks you.
               {:else if form.unmoved}
                 {form.unmoved === 1 ? "One card" : `${form.unmoved} cards`} could not be moved yet. Save again to retry.
+              {:else if form.late}
+                Cards for followers, friends or close friends may take a little longer to reach them. You don't have to
+                do anything.
               {/if}
             </p>{/if}
         </form>
+      {:else if form && "error" in form && form.error}
+        <!-- The choice was refused, and what is set could not be read after it. -->
+        <Alert.Root id="result" variant="destructive" role="alert" tabindex={-1} {@attach focus}
+          ><Alert.Description>{form.error}</Alert.Description></Alert.Root
+        >
       {:else}
         <LoadProblem title="Who can see your page couldn't be loaded" />
       {/if}

@@ -1,10 +1,13 @@
 // The graph worker's pass over one member's page, also run at sign-in: finishes the changes to fewer people a request
-// left part way (narrowing.ts), brings the authorizer and each card's place in line with the page, then ends
-// each change whose writes have all landed. Everything it does may be repeated, and none of it opens anything.
+// left part way, and the deletions of cards and pictures (narrowing.ts), brings the authorizer and each card's place in
+// line with the page, then ends each change whose writes have all landed. It also publishes the copies a change to more people left late, for the
+// audiences the page already names. Everything it does may be repeated. It opens a card to more people only when the
+// member opened its page and nothing but the page kept the card in (card-visibility.ts `rehomeCards`).
 import type { Did } from "../identity/index.ts";
 import type { ProfileVisibilityOperations } from "../profile/operations.ts";
-import { type CardMoves, landed, rehomeCards, setCardVisibility } from "./card-visibility.ts";
-import { heldFor, type Narrowing, WHOLE_PAGE } from "./narrowing.ts";
+import { type CardMoves, finishDelete, landed, rehomeCards, setCardVisibility } from "./card-visibility.ts";
+import { heldFor, LATE_COPIES, type Narrowing, pictureFile, WHOLE_PAGE } from "./narrowing.ts";
+import { type PictureDeletion, tryPicture } from "../profile/picture-deletion.ts";
 import { narrows } from "./visibility.ts";
 
 export type PageFinish = {
@@ -12,6 +15,7 @@ export type PageFinish = {
   readonly pages: Pick<ProfileVisibilityOperations, "get" | "resume" | "sync">;
   /** Brings the audiences' spaces in line with the member's private page; false when some are not. */
   readonly publish: (did: Did) => Promise<boolean>;
+  readonly dropAvatar: PictureDeletion["dropAvatar"];
 };
 
 /**
@@ -21,9 +25,11 @@ export type PageFinish = {
 export type PageFinished = "done" | "cards" | "unread";
 
 /** Caller holds the page's lock. */
-export async function finishPage({ moves, pages, publish }: PageFinish, did: Did): Promise<PageFinished> {
+export async function finishPage({ moves, pages, publish, dropAvatar }: PageFinish, did: Did): Promise<PageFinished> {
   const { narrowings } = moves;
-  const moving = (await narrowings.of(did)).filter((each) => each.state === "moving");
+  const waiting = (await narrowings.of(did)).filter((each) => each.state === "moving");
+  const late = heldFor(waiting, LATE_COPIES);
+  const moving = waiting.filter((each) => each !== late);
   if (moving.length > 0 && !(await moves.withdraw(did))) return (await pages.sync(did)) ? "cards" : "unread";
   const withdrawn: CardMoves = { ...moves, withdraw: () => Promise.resolve(true) };
 
@@ -33,8 +39,18 @@ export async function finishPage({ moves, pages, publish }: PageFinish, did: Did
   const level = closed || (await pages.sync(did));
   let left = whole === undefined || closed ? 0 : 1;
   const done: Narrowing[] = [];
-  const cards = moving.filter((each) => each.card !== WHOLE_PAGE);
+  // Before a card is moved, which would copy a picture that is to go.
+  const pictures = moving.filter((each) => pictureFile(each) !== undefined);
+  for (const picture of pictures) {
+    const tried = await tryPicture({ ...withdrawn, dropAvatar }, did, picture, "worker");
+    if (typeof tried === "object" && tried.again) left += 1;
+  }
+  const cards = moving.filter((each) => each.card !== WHOLE_PAGE && !pictures.includes(each));
   for (const card of cards) {
+    if (card.deletes === true) {
+      if (!(await finishDelete(withdrawn, did, card))) left += 1;
+      continue;
+    }
     const result = await setCardVisibility(withdrawn, did, card.card, null, card.ownLevel, "retry");
     if (result.ok) done.push(result.narrowing ?? card);
     // The member deleted it meanwhile.
@@ -42,7 +58,9 @@ export async function finishPage({ moves, pages, publish }: PageFinish, did: Did
     else if (result.reason !== "two_versions" && result.reason !== "page_invalid") left += 1;
   }
   const { unmoved, moved } = await rehomeCards(withdrawn, did, new Set(cards.map((each) => each.card)));
-  if (moving.length + moved.length > 0 && !(await publish(did))) return level ? "cards" : "unread";
+  if ((late !== undefined || moving.length + moved.length > 0) && !(await publish(did)))
+    return level ? "cards" : "unread";
+  if (late !== undefined) await narrowings.clear(did, late);
   await landed(narrowings, did, [
     ...done,
     ...moved,
@@ -59,7 +77,7 @@ export async function finishPage({ moves, pages, publish }: PageFinish, did: Did
  * public again by now is the member's to answer. Gone is only what the repo says it does not have, asked for by its own
  * key; what cannot be told yet waits for its next turn.
  */
-async function settle({ moves, pages }: Omit<PageFinish, "publish">, did: Did): Promise<void> {
+async function settle({ moves, pages }: Omit<PageFinish, "publish" | "dropAvatar">, did: Did): Promise<void> {
   const { narrowings, stores } = moves;
   const waiting = (await narrowings.of(did)).filter((each) => each.state === "settling");
   if (waiting.length === 0) return;
@@ -78,7 +96,8 @@ async function settle({ moves, pages }: Omit<PageFinish, "publish">, did: Did): 
       if (!card.ok && card.failure !== "not_found") continue;
       again = card.ok;
     }
-    if (again) await narrowings.update(did, each, { state: "conflict" });
+    // Deleted, and there again since: what is asked of the member is who sees it.
+    if (again) await narrowings.update(did, each, { state: "conflict", deletes: undefined });
     // Kept for a card that was never public too: a reader already on its way tells from the row that it changed.
     else await narrowings.update(did, each, { state: "finished", rev: head.rev, sourceCid: null });
   }

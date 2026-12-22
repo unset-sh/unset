@@ -23,7 +23,7 @@ import {
   toSend,
 } from "./drafts.ts";
 import { MAX_SAVE_BYTES } from "./limits.ts";
-import { problemsOf, type SaveAnswer } from "./refusals.ts";
+import { problemsOf, type SaveAnswer, undeletedText } from "./refusals.ts";
 
 /** The browser's platform: the User-Agent Client Hints brand where there is one, else navigator.platform. */
 const platform = browser
@@ -93,10 +93,18 @@ export class SaveFlow {
    * says that instead, and what is incomplete waits for the member's own next save.
    */
   offersRetry = $derived.by(() => this.saveIncomplete && this.failure !== messageOf("account.changed"));
+  /** What became of the cards the last save should have deleted, when their deletion did not finish. */
+  undeleted = $derived.by(() => (this.dirty ? undeletedText(this.#view().form?.save?.undeleted) : ""));
   saved = $derived.by(() => this.justSaved && !this.dirty && !this.saveIncomplete);
   /** The save bar says why the whole save failed, in place of what it says of each card. */
   alerting = $derived.by(
-    () => this.tooLarge || this.sessionEnded || this.signInAgain || this.saveIncomplete || this.failure !== "",
+    () =>
+      this.tooLarge ||
+      this.sessionEnded ||
+      this.signInAgain ||
+      this.saveIncomplete ||
+      this.undeleted !== "" ||
+      this.failure !== "",
   );
   showNotice = $derived.by(
     () => !this.#view().data.asPublic && (this.alerting || this.dirty || this.saved || this.#board.canUndo),

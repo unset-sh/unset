@@ -63,7 +63,6 @@ export const ERROR_CODES = {
   "pictures.unavailable": { status: 503, public: true },
   "pictures.not_found": { status: 404, public: true },
   "pictures.changed": { status: 409, public: true },
-  "pictures.in_text": { status: 409, public: true },
   // Who sees the profile (Settings › Privacy).
   "privacy.conflict": { status: 409, public: true },
   "privacy.unavailable": { status: 503, public: true },

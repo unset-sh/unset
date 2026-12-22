@@ -43,7 +43,9 @@ export const pageDefaults = {
     update: unused("narrowings.update"),
     clear: unused("narrowings.clear"),
   },
+  shownLevel: () => Promise.resolve(undefined),
   pageChanges: { enqueue: unused("pageChanges.enqueue") },
+  dropAvatar: () => Promise.resolve({ ok: true, dropped: false }),
   // Pages are not for an audience unless a test says so: nothing to publish.
   audiences: {
     publish: () => Promise.resolve(true),

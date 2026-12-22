@@ -39,6 +39,13 @@ function world() {
           return { ok: true, visibility };
         },
       },
+      narrowings: {
+        ...testDeps().narrowings,
+        begin: async (_did, ask) => {
+          events.push("hold");
+          return { ...ask, version: "1", state: "moving", rev: null };
+        },
+      },
       cards: { loadPage: async () => ({ ok: true, value: null }) },
       privateCards: { loadPage: async () => ({ ok: true, value: null }) },
     }),
@@ -63,13 +70,29 @@ describe("audience publication around page mutations", () => {
   });
 
   test.each([
-    ["/me/page/documents", "PATCH", { documents: [{ rkey: RKEY, cid: CID, delete: true }] }],
-    ["/me/page/documents", "PATCH", { documents: [{ rkey: RKEY, cid: CID, audience: "public", text: "Replacement" }] }],
-    [`/me/pictures/${CID}`, "DELETE", undefined],
-  ])("%s %s also refuses destructive edits until withdrawal succeeds", async (path, method, body) => {
+    // The deleted card is hidden from everyone else before anything can fail.
+    ["/me/page/documents", "PATCH", { documents: [{ rkey: RKEY, cid: CID, delete: true }] }, ["hold"], 200],
+    [
+      "/me/page/documents",
+      "PATCH",
+      { documents: [{ rkey: RKEY, cid: CID, audience: "public", text: "Replacement" }] },
+      [],
+      503,
+    ],
+    [`/me/pictures/${CID}?records=${RKEY}`, "DELETE", undefined, ["hold"], 202],
+  ])("%s %s also refuses destructive edits until withdrawal succeeds", async (path, method, body, first, status) => {
     const w = world();
     w.controls.withdrawal = false;
-    expect((await w.request(path, body, method)).status).toBe(503);
-    expect(w.events).toEqual(["lock", "withdraw", "unlock"]);
+    const answer = await w.request(path, body, method);
+    expect(answer.status).toBe(status);
+    // The deletion is on record, so the caller is told that it is tried again.
+    if (status === 200)
+      expect(await answer.json()).toMatchObject({
+        deleted: [],
+        undeleted: [{ again: true }],
+        stopped: "pds_unreachable",
+      });
+    if (status === 202) expect(await answer.json()).toEqual({ again: true, reason: "pds_unreachable" });
+    expect(w.events).toEqual(["lock", ...first, "withdraw", "unlock"]);
   });
 });

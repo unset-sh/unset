@@ -1,5 +1,6 @@
 // What the profile routes call: the profile operations (src/domains/profile/operations.ts `createProfiles`), for the
 // caller's own DID only. No Elysia here: the controller (./index.ts) turns each outcome into an HTTP answer.
+import type { GonePictures } from "../../domains/profile/pictures.ts";
 import type { Visibility } from "../../domains/page/visibility.ts";
 import type { Did, HandleNames } from "../../domains/identity/index.ts";
 import type { CardRef, PublicCard } from "../../domains/page/public-page.ts";
@@ -59,6 +60,8 @@ export type PublicProfilesPort = {
         noLevel?: true;
         /** The most open level of each card an unfinished change still holds, by record key. */
         held?: ReadonlyMap<string, Visibility>;
+        /** The records of the pictures the member deleted: in no card anyone else is shown. */
+        gonePictures?: GonePictures;
         /** The changes to fewer people that this answer already accounts for, by version. */
         changes?: ReadonlySet<string>;
         /** The member's look, whoever reads the page. */
@@ -77,6 +80,8 @@ export type AudiencePagesPort = {
     owner: Did,
     audience: "followers" | "friends" | "chosen",
     keep: (ref: CardRef) => boolean,
+    /** As OwnerPage's `gonePictures`. */
+    gone?: GonePictures,
   ): Promise<
     | { readonly ok: true; readonly cards: readonly PublicCard[] }
     | { readonly ok: false; readonly reason: "forbidden" | "unavailable" }
@@ -99,6 +104,8 @@ export type PrivatePagesPort = {
   read(
     did: Did,
     keep: (ref: CardRef) => boolean,
+    /** As OwnerPage's `gonePictures`. */
+    gone?: GonePictures,
   ): Promise<{ readonly ok: true; readonly cards: readonly PublicCard[] } | { readonly ok: false }>;
 };
 
@@ -112,6 +119,8 @@ export type OwnerPage = {
   readonly noLevel?: true;
   /** The most open level of each card an unfinished change still holds. */
   readonly held?: ReadonlyMap<string, Visibility>;
+  /** The records of the pictures the member deleted: in no card anyone else is shown. */
+  readonly gonePictures?: GonePictures;
   /** The changes to fewer people that this page already accounts for, by version. */
   readonly changes?: ReadonlySet<string>;
 };
