@@ -80,6 +80,18 @@ describe("schema state", () => {
     expect(await state(database)).toEqual({ ok: false, reason: "mixed_history", count: 1 });
   });
 
+  test("a release folder with no migrations is refused", async () => {
+    const empty = mkdtempSync(join(tmpdir(), "unset-empty-release-"));
+    try {
+      expect(await state(await postgres.migratedDatabase(), "backend", empty)).toEqual({
+        ok: false,
+        reason: "unreadable_migrations",
+      });
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+  });
+
   test("migrations this process cannot read are refused before connecting", async () => {
     const broken = mkdtempSync(join(tmpdir(), "unset-broken-release-"));
     try {

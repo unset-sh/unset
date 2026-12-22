@@ -79,7 +79,7 @@ const failure = (exit: 1 | 2 | 3, reason: string, extra: Partial<MigrateFailure>
   ...extra,
 });
 
-/** Reads the files through Drizzle, oldest first; throws when one is missing or malformed. */
+/** Reads the files through Drizzle, oldest first; throws when there are none, or one is incomplete or malformed. */
 export function loadMigrations(dir: string): Migration[] {
   // Upstream ignores directories without migration.sql. Refuse an incomplete migration rather than treating it
   // as an intentionally older checkout. Non-migration metadata files (including the legacy map) are ignored.
@@ -89,7 +89,10 @@ export function loadMigrations(dir: string): Migration[] {
     }
   }
   const legacy = readLegacyJournal(dir);
-  return readMigrationFiles({ migrationsFolder: dir }).map((meta): Migration => {
+  const files = readMigrationFiles({ migrationsFolder: dir });
+  // Upstream reads an empty folder as no migrations, against which every database looks current.
+  if (files.length === 0) throw new Error("no migrations");
+  return files.map((meta): Migration => {
     if (!/^\d{14}_.+/.test(meta.name) || !Number.isFinite(meta.folderMillis)) throw new Error("invalid migration name");
     const legacyMillis = legacy.get(meta.name);
     return { ...meta, ...(legacyMillis === undefined ? {} : { legacyMillis }) };

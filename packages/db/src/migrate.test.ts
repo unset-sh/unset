@@ -247,6 +247,11 @@ describe("migrate", () => {
     });
   });
 
+  test("a folder with no migrations is refused", async () => {
+    const t = await setup();
+    expect(await migrate(t.options)).toMatchObject({ ok: false, exit: 1, reason: "unreadable_migrations" });
+  });
+
   test("failing_migration_rolls_back", async () => {
     const t = await setup();
     t.write("0000_a", TABLE_A);
