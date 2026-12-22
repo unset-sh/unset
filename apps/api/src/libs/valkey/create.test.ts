@@ -85,6 +85,21 @@ test("a queue URL gets its own URL, user and password with the cache timeout and
   });
 });
 
+test("the cache's own URL, password and CA serve the queue when it has none", () => {
+  const { queueOptions } = createValkeys({
+    ...base,
+    VALKEY_URL: "rediss://cache.test:6379",
+    VALKEY_PASSWORD: new Secret("cache-password"),
+    VALKEY_TLS_CA: new Secret("cache-ca"),
+  });
+  expect(queueOptions).toEqual({
+    url: "rediss://cache.test:6379",
+    timeoutMs: 2_000,
+    password: "cache-password",
+    ca: "cache-ca",
+  });
+});
+
 test("a queue without a password or CA omits them", () => {
   const { queueOptions } = createValkeys({
     ...base,
