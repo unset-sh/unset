@@ -49,6 +49,26 @@ function within(version: string, { operator, version: bound }: Bound): boolean {
   return operator.startsWith(order < 0 ? "<" : ">");
 }
 
+const NAMED = /(<=|>=|<|>|=|≤|≥)?\s*(?:[a-z]+-|v)?(\d+(?:\.\d+){0,2})(?:-?(?:alpha|beta|rc|next|canary)[\w.]*)?/gi;
+/**
+ * Whether every version a range names is older than ours, which settles most ranges `boundsOf` cannot read. Only when
+ * nothing else in the text could reach further: no other words than these, and no lower bound as its highest version.
+ */
+function isPast(version: string, range: string): boolean {
+  const named = [...range.matchAll(NAMED)].map(([, operator = "", number = ""]) => {
+    const [major, minor = "0", patch = "0"] = number.split(".");
+    return { opens: /^[>≥]/.test(operator), version: `${major}.${minor}.${patch}` };
+  });
+  const rest = range.replaceAll(NAMED, " ").replaceAll(/\band (?:below|earlier|prior)\b|\bthrough\b|\bto\b/gi, " ");
+  if (named.length === 0 || /[^\s,;|-]/.test(rest)) return false;
+  const open = named.filter(({ opens }) => opens);
+  const closed = named.filter(({ opens }) => !opens);
+  return (
+    named.every((one) => Bun.semver.order(one.version, version) < 0) &&
+    open.every((from) => closed.some((to) => Bun.semver.order(from.version, to.version) <= 0))
+  );
+}
+
 /** A fix in our own release line that we already have, for projects that patch several lines at once. */
 function hasFix(version: string, patched: string): boolean {
   const line = (text: string) => text.split(".", 2).join(".");
@@ -63,7 +83,7 @@ function verdict({ version }: Hold, { range, patched }: Vulnerability): Verdict 
   if (version === undefined) return "unread";
   if (hasFix(version, patched)) return "does not";
   const bounds = boundsOf(range);
-  if (bounds === undefined) return "unread";
+  if (bounds === undefined) return isPast(version, range) ? "does not" : "unread";
   return bounds.every((bound) => within(version, bound)) ? "applies" : "does not";
 }
 

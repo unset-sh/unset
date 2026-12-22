@@ -111,6 +111,39 @@ describe("a range it cannot read for certain asks for a reader", () => {
     expect(run.table).toContain("GHSA-dddd-dddd-dddd (read it: ");
   });
 
+  // Ranges as projects wrote them on 2026-12-22.
+  test.each([
+    ">=5.6.3 <=5.8.0",
+    "≤ 3.3.1",
+    "3.0.1 through 3.3.3",
+    "2.0.0-2.1.1, 3.0.0-3.0.2, 4.0.0",
+    "1 <=1.28.1 || 2 <=2.0.5 || 3 <=3.20.3 || 4 <=4.9.1",
+    ">=openfga-0.2.16, <openfga-0.2.32",
+    ">= 1.113.0rc1, < 1.120.1",
+    "1.0.0-alpha.56 - 1.0.0-alpha.82",
+    "7.2.10 and below, 8.0.5 and below",
+  ])("not when every version it names is older than ours: %s", async (range) => {
+    const body = [advisory("GHSA-dddd-dddd-dddd", "other", "valkey-server", range, "")];
+    expect((await checked([image("valkey-io/valkey", "valkey/valkey", "8.1.5")], answers(body))).exit).toBe(0);
+  });
+
+  test.each([
+    ">= 17.1.0-rc.1, >= 17.1.0",
+    "3.0.0 and above",
+    "3.0.0 and later, 4.0.0",
+    "3.x, 4.0.0",
+    "3.0.0+",
+    "after 3.0.0",
+    "All versions",
+    "alpha.13 - alpha.81",
+    "7.2.10, 43.0.0",
+    "<= 7.2.10, 99.0.0",
+  ])("still when an older version may not be the end of it: %s", async (range) => {
+    const body = [advisory("GHSA-dddd-dddd-dddd", "other", "matrix-js-sdk", range, "")];
+    const run = await checked([image("matrix-org/matrix-js-sdk", "matrix-js-sdk", "43.0.0")], answers(body));
+    expect(run.table).toContain("GHSA-dddd-dddd-dddd (read it: ");
+  });
+
   test("not when it names a fix in our own release line that we have", async () => {
     const body = [advisory("GHSA-dddd-dddd-dddd", "other", "valkey-server", saved.valkey, "9.1.4, 9.0.8, 8.1.12")];
     const source = image("valkey-io/valkey", "valkey/valkey", "9.0.9");
