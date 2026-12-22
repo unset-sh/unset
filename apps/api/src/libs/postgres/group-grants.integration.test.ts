@@ -48,6 +48,35 @@ describe("group grants", () => {
     expect(await grants.groupsOf(ALICE)).toEqual([]);
   });
 
+  test("a community founded while its founder's account is being deleted leaves no grant behind", async () => {
+    const grants = createGroupGrantStores<Saved>({ pool: backend, sealer, log });
+    const grant: Saved = { authMethod: { method: "private_key_jwt", kid: "A" }, tokenSet: { access: "a" } };
+    await postgres.sql(
+      database,
+      `INSERT INTO app.erasure_pending (did, next_at, kind) VALUES ('${ALICE}', now() + interval '15 minutes', 'deletion')`,
+    );
+    await expect(grants.forMember(ALICE).set(GROUP, grant)).rejects.toMatchObject({ code: "store.superseded" });
+    await grants.forMember(BOB).set(GROUP, grant);
+    expect(await grants.holdersOf(GROUP, 10)).toEqual([BOB]);
+  });
+
+  test("a founding's grant is saved although Postgres refuses the first tries", async () => {
+    const refusedUntil = performance.now() + 1_500;
+    const failing = <T>(send: () => T) =>
+      performance.now() < refusedUntil ? Promise.reject(new Error("connection closed")) : send();
+    const flaky = Object.assign(
+      (strings: TemplateStringsArray, ...values: unknown[]) => failing(() => backend(strings, ...values)),
+      {
+        unsafe: (text: string, params: unknown[]) => failing(() => backend.unsafe(text, params)),
+        options: backend.options,
+      },
+    ) as unknown as Pool;
+    const grant: Saved = { authMethod: { method: "private_key_jwt", kid: "A" }, tokenSet: { access: "a" } };
+    await createGroupGrantStores<Saved>({ pool: flaky, sealer, log }).forMember(ALICE).set(GROUP, grant);
+    const other = createGroupGrantStores<Saved>({ pool: backend, sealer, log });
+    expect(await other.forMember(ALICE).get(GROUP)).toEqual(grant);
+  });
+
   test("a sealed grant moved to another member's row does not open", async () => {
     const grants = createGroupGrantStores<Saved>({ pool: backend, sealer, log });
     await grants

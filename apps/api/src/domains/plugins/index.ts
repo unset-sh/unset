@@ -301,6 +301,10 @@ const refusal = (d: Exclude<Decision, "allow">): OperationResult => ({
   error: d === "deny" ? "denied" : "unavailable",
 });
 
+/** Whether installing with these grants gives the plugin more than `held`: turned on, a new grant or a new author. */
+const widens = (held: InstallationState | null, operations: readonly OperationName[], author: string): boolean =>
+  !held?.enabled || held.author !== author || operations.some((operation) => !held.operations.includes(operation));
+
 /** Whether `owner` blocked `viewer`; true when the block cannot be read. */
 export type BlockedBy = (owner: Did, viewer: Did) => Promise<boolean>;
 
@@ -315,6 +319,7 @@ export const broker =
     core: CoreOperations,
     data: ReturnType<typeof serialized> | undefined,
     blockedBy: BlockedBy,
+    mayOpen: PluginPorts["mayOpen"],
     now: () => number,
   ) =>
   async (run: Run, operation: unknown, input: unknown, late?: AbortSignal): Promise<OperationResult> => {
@@ -356,13 +361,14 @@ export const broker =
         const profile = params === null ? null : params.did === undefined ? member : parseDid(params.did);
         if (profile === null) return { ok: false, error: "invalid" };
         const reader = profile !== member && (await blockedBy(profile, member)) ? principalOf(null) : principal;
-        const decision = both(
-          await granted,
+        const readable = both(
+          profile === member ? "allow" : await mayOpen(profile),
           await authorizer.may(reader, "read", {
             kind: "profile",
             id: profile,
           }),
         );
+        const decision = both(await granted, readable);
         if (decision !== "allow") return refusal(decision);
         const value = await core.readProfile(member, profile);
         return value === null ? { ok: false, error: "not_found" } : { ok: true, value };
@@ -463,6 +469,8 @@ export type PluginPorts = {
   readonly core: CoreOperations;
   /** A member a profile's owner blocked reads that profile through a plugin as a visitor would. */
   readonly blockedBy: BlockedBy;
+  /** Whether a profile may be shown to anyone but its owner at all (domains/authz/public-page.ts). */
+  readonly mayOpen: (owner: Did) => Promise<Decision>;
   /** Where plugins' values are kept; without it, storage calls answer `unavailable`. */
   readonly data?: PluginData;
   /** Keeps one member's values of one plugin to one writer at a time; this process's own queue when absent. */
@@ -501,7 +509,7 @@ export function createPlugins(ports: PluginPorts) {
   const data = ports.data === undefined ? undefined : serialized(ports.data, serialize);
   const serializeInstall = ports.serializeInstall ?? localQueue();
   const oneChange = <T>(did: Did, name: string, work: () => Promise<T>) => serializeInstall(`${did}/${name}`, work);
-  const answer = broker(ports.authorizer, ports.store, ports.core, data, ports.blockedBy, now);
+  const answer = broker(ports.authorizer, ports.store, ports.core, data, ports.blockedBy, ports.mayOpen, now);
   const entry = async (name: string) => (await ports.catalog.list()).find((e) => e.manifest.name === name);
   const installed = async (did: Did, name: string) => {
     const found = await entry(name);
@@ -566,7 +574,9 @@ export function createPlugins(ports: PluginPorts) {
 
     /**
      * Installs or changes the plugin with exactly these grants, consenting to `author`, the one the member was shown:
-     * it is compared with the catalogue inside the lock, so a package swapped since is `author_changed`. The record is
+     * it is compared with the catalogue inside the lock, so a package swapped since is `author_changed`. Whether this
+     * gives the plugin more than it holds is decided there too, from the record as it is by then, and refused as
+     * `unconfirmed` when the member did not just confirm, so a removal or revoke that came first stands. The record is
      * written first, so a failed projection write never grants more than chosen; the earlier record is then put back,
      * so the sign-in sync never projects an install the member was told had failed. Installs and removals of one plugin
      * for one member run one at a time, so a rollback never undoes another tab's change.
@@ -576,15 +586,19 @@ export function createPlugins(ports: PluginPorts) {
       name: string,
       operations: readonly OperationName[],
       author: string,
-    ): Promise<{ ok: true } | Unknown | { ok: false; reason: "not_requested" | "author_changed" | "unavailable" }> {
+      confirmed: boolean,
+    ): Promise<
+      { ok: true } | Unknown | { ok: false; reason: "not_requested" | "author_changed" | "unconfirmed" | "unavailable" }
+    > {
       return oneChange(did, name, async () => {
         const found = await entry(name);
         if (found === undefined) return { ok: false, reason: "unknown" } as const;
         if (found.manifest.author !== author) return { ok: false, reason: "author_changed" } as const;
+        const previous = await ports.store.get(did, name);
+        if (!confirmed && widens(previous, operations, author)) return { ok: false, reason: "unconfirmed" } as const;
         if (!operations.every((op) => found.manifest.operations.includes(op)))
           return { ok: false, reason: "not_requested" } as const;
         const state = { enabled: true, operations: [...new Set(operations)], author };
-        const previous = await ports.store.get(did, name);
         await ports.store.save(did, name, state);
         try {
           await ports.projection.project(did, name, state);
@@ -602,12 +616,15 @@ export function createPlugins(ports: PluginPorts) {
     },
 
     /**
-     * Revokes the grants, deletes the plugin's stored values and the places in its page among the member's bookmarks,
-     * then the record. Records it bookmarked stay the member's. A failing step leaves the plugin installed, so removing
-     * again finishes the job.
+     * Switches the plugin off, revokes the grants, deletes its stored values and the places in its page among the
+     * member's bookmarks, then the record. Records it bookmarked stay the member's. Off comes first, so whichever step
+     * fails the plugin can do nothing more, whoever decides; it stays installed, and removing again finishes the job.
+     * Throws when the record cannot be read or written.
      */
     async remove(did: Did, name: string): Promise<"removed" | "authorization_unavailable" | "data_unavailable"> {
       return oneChange(did, name, async () => {
+        const installation = await ports.store.get(did, name);
+        if (installation !== null) await ports.store.save(did, name, { ...installation, enabled: false });
         try {
           await ports.projection.project(did, name, null);
         } catch {

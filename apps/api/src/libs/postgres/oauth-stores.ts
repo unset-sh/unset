@@ -24,7 +24,7 @@ export type SealedStore<V> = {
 };
 type Options = { readonly pool: Pool; readonly sealer: Sealer; readonly log: Logger };
 
-/** One try at storing a renewed token set ends after this long, so a silent Postgres counts as failing. */
+/** One try at storing a token set again and again ends after this long, so a silent Postgres counts as failing. */
 const TRY_MS = 2_000;
 const TRY_EVERY_MS = 200;
 
@@ -132,7 +132,7 @@ function stateUpsert(db: Db, key: string, sealed: string) {
 }
 
 /** The first success of `work`, or its last failure by `until`, on `performance.now()`'s clock. */
-async function keepTrying<T>(until: number, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+export async function keepTrying<T>(until: number, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
   for (;;) {
     try {
       const left = Math.max(1, Math.ceil(until - performance.now()));
@@ -152,7 +152,10 @@ export type OAuthSessionStore<V> = SealedStore<V> & {
   versionOf(value: V): string | undefined;
   /** The version in the row, unopened. */
   current(did: string): Promise<string | undefined>;
-  /** Stores `value` in a missing row or one that holds a version in `known`; otherwise `store.superseded`. */
+  /**
+   * Stores a sign-in's `value`: in place of the version in `known`, or in a new row when `known` is empty. When the
+   * row holds something else, or what was known is gone (a sign-out, a deleted account), `store.superseded`.
+   */
   setOver(did: string, known: readonly string[], value: V): Promise<void>;
   /**
    * Stores `value` in the row while it holds a version in `known`, trying again when Postgres fails, until `until` on
@@ -226,16 +229,15 @@ export function createOAuthSessionStore<V extends BoundToKey & object>(options: 
       return rows[0]?.sealed;
     },
     async setOver(did, known, value) {
-      const insert = db.insert(oauthSession).values(rowOf(did, value));
+      const { sealed, clientKid, updatedAt } = rowOf(did, value);
       const stored = await compile<{ count: number }>(
         pool,
         known.length === 0
-          ? insert.onConflictDoNothing()
-          : insert.onConflictDoUpdate({
-              target: oauthSession.did,
-              set: written,
-              setWhere: inArray(oauthSession.sealed, [...known]),
-            }),
+          ? db.insert(oauthSession).values({ did, sealed, clientKid, updatedAt }).onConflictDoNothing()
+          : db
+              .update(oauthSession)
+              .set({ sealed, clientKid, updatedAt })
+              .where(and(eq(oauthSession.did, did), inArray(oauthSession.sealed, [...known]))),
       );
       if (stored.count === 0) throw new StoreError("store.superseded");
     },

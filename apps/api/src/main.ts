@@ -86,6 +86,7 @@ const deps = {
   official: (did: string) => config.OFFICIAL_ACCOUNTS.includes(did),
   officialAccounts: config.OFFICIAL_ACCOUNTS,
   authorizer: stores.authorizer,
+  publicPages: stores.publicPages,
   webOrigin: config.WEB_ORIGIN,
 } satisfies InternalApiDeps;
 
@@ -99,5 +100,6 @@ serve(
   async () => {
     await Promise.all([housekeeping.stop(), stores.finishRenewals()]);
   },
+  stores.finishComparison,
   STOP_WITHIN_MS,
 );

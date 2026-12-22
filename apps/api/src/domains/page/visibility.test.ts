@@ -1,5 +1,6 @@
 // Who sees a profile, as the member's main page (sh.unset.actor.page/self) says, and the operations that change it.
 import { describe, expect, test } from "bun:test";
+import type { ReadAt } from "../authz/index.ts";
 import type { Did } from "../identity/index.ts";
 import { createProfileVisibility, type PageStore } from "../profile/operations.ts";
 import { authzLevel, cardVisibility, narrows, readVisibility, type Visibility, withVisibility } from "./visibility.ts";
@@ -116,6 +117,7 @@ function world(
   const visibility = createProfileVisibility({
     store,
     facts: {
+      readingNow: async () => "2026-12-05 12:00:00+00" as ReadAt,
       recordProfileVisibility: async (_did, level) => {
         if (options.factFails?.(level) || factFailures < (options.factFailsTimes ?? 0)) {
           factFailures += 1;

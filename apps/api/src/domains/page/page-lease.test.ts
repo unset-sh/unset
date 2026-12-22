@@ -60,6 +60,19 @@ describe("the page lease", () => {
     expect(writes).toEqual([]);
   });
 
+  test("a lost lock stops any other guarded write, which says so", async () => {
+    const lock = lockThatDrops();
+    const lease = createPageLease(lock.hold);
+    const writes: string[] = [];
+    const record = lease.only(async (what: string) => writes.push(what));
+    await lease.run(A, async () => {
+      await record("recorded");
+      lock.drop();
+      await expect(record("recorded late")).rejects.toThrow("page lock lost");
+    });
+    expect(writes).toEqual(["recorded"]);
+  });
+
   test("outside a lease, and in a lease another call lost, writes go through", async () => {
     const lock = lockThatDrops();
     const lease = createPageLease(lock.hold);

@@ -53,7 +53,15 @@ export type PdsCallDeps = {
   readonly callTimeoutMs?: number;
 };
 
-type CallOpts = { readonly idempotent: boolean; readonly timeoutMs?: number };
+export type CallOpts = {
+  readonly idempotent: boolean;
+  readonly timeoutMs?: number;
+  /**
+   * Once this aborts, no further request of `op` is sent, reads included: a call without it only stops waiting for an `op`
+   * that goes on. A request already sent cannot be called back, so the PDS may still carry that one out.
+   */
+  readonly stop?: AbortSignal;
+};
 
 const unavailable = { kind: "transient", code: "pds_unavailable" } as const;
 
@@ -107,11 +115,16 @@ export function createPdsCall(deps: PdsCallDeps) {
   /**
    * The XRPC client over one restored session. Only this file constructs it (pds-call.guard). Each request is its own
    * use of the token set: the library refreshes it, and deletes one the PDS still refuses. The session stays the
-   * library's own object, since callers read its token's facts through `agent.sessionManager`.
+   * library's own object, since callers read its token's facts through `agent.sessionManager`. It sends nothing once
+   * `stop` has aborted.
    */
-  function xrpcFromSession(session: SessionFetch): Agent {
+  function xrpcFromSession(session: SessionFetch, stop?: AbortSignal): Agent {
     const send = session.fetchHandler.bind(session);
-    session.fetchHandler = (url, init) => deps.attempt(() => send(url, init));
+    session.fetchHandler = (url, init) =>
+      deps.attempt(async () => {
+        stop?.throwIfAborted();
+        return send(url, init);
+      });
     return new Agent(session);
   }
 
@@ -156,12 +169,14 @@ export function createPdsCall(deps: PdsCallDeps) {
     // refresh tokens and wait on the lock, and again before each attempt).
     if (spent(ctx)) return unavailable;
     const key = `pds:${did}`;
-    let xrpc = ctx?.memo.get(key) as Agent | undefined;
+    const { stop } = opts;
+    // A client that stops is this call's own, never the request's shared one.
+    let xrpc = stop === undefined ? (ctx?.memo.get(key) as Agent | undefined) : undefined;
     if (xrpc === undefined) {
       const session = await restore(ctx, did);
       if ("kind" in session) return session;
-      xrpc = xrpcFromSession(session);
-      ctx?.memo.set(key, xrpc);
+      xrpc = xrpcFromSession(session, stop);
+      if (stop === undefined) ctx?.memo.set(key, xrpc);
     }
     const timeoutMs = opts.timeoutMs ?? timeoutDefault;
     let attempt = 0;

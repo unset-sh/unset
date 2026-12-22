@@ -40,6 +40,7 @@ async function seed(letter: string) {
     INSERT INTO app.member_trust (did, state, lifts_at) VALUES ('${member.did}', 'held', now());
     INSERT INTO app.plugin_installation (did, plugin, enabled, operations, updated_at)
       VALUES ('${member.did}', 'hello', true, '["sh.unset.plugin.profile.read"]', now());
+    INSERT INTO app.profile_level (did, visibility, verified) VALUES ('${member.did}', 'public', true);
     INSERT INTO app.group_grant (key, group_did, member_did, sealed, client_kid, updated_at)
       VALUES ('did:plc:${"g".repeat(24)} ${member.did}', 'did:plc:${"g".repeat(24)}', '${member.did}', 's1.k1.AAAA', 'A', now());
     INSERT INTO appview.account (did, handle, active, status) VALUES ('${member.did}', '${letter}.test', true, 'active');
@@ -59,6 +60,7 @@ const countsOf = async (member: Awaited<ReturnType<typeof seed>>) =>
     (SELECT count(*) FROM app.discoverability WHERE did = '${member.did}'),
     (SELECT count(*) FROM app.member_trust WHERE did = '${member.did}'),
     (SELECT count(*) FROM app.plugin_installation WHERE did = '${member.did}'),
+    (SELECT count(*) FROM app.profile_level WHERE did = '${member.did}'),
     (SELECT count(*) FROM app.group_grant WHERE member_did = '${member.did}'),
     (SELECT count(*) FROM appview.account WHERE did = '${member.did}'),
     (SELECT count(*) FROM appview.record WHERE did = '${member.did}')`);
@@ -69,8 +71,8 @@ describe("member rows", () => {
     const rows = createMemberRows(backend);
     await rows.forget(gone);
     await rows.forget(gone);
-    expect(await countsOf(gone)).toBe("0|0|0|0|0|0|0|0|0|0");
-    expect(await countsOf(kept)).toBe("1|1|2|1|1|1|1|1|1|1");
+    expect(await countsOf(gone)).toBe("0|0|0|0|0|0|0|0|0|0|0");
+    expect(await countsOf(kept)).toBe("1|1|2|1|1|1|1|1|1|1|1");
     expect(await admin(`SELECT did FROM app.erased_member`)).toBe(gone.did);
   });
 
@@ -93,7 +95,7 @@ describe("member rows", () => {
   test("a member with no session left still loses the rest", async () => {
     const member = await seed("c");
     await createMemberRows(backend).forget({ ...member, sessionIds: [] });
-    expect(await countsOf(member)).toBe("0|0|2|0|0|0|0|0|0|0");
+    expect(await countsOf(member)).toBe("0|0|2|0|0|0|0|0|0|0|0");
   });
 
   test("every column in any schema that names a member is one erasure covers, or a named exception", async () => {
@@ -113,6 +115,7 @@ describe("member rows", () => {
       "app.notification_account_seen.user_id",
       "app.notification_session_seen.session_id",
       "app.plugin_installation.did",
+      "app.profile_level.did",
       "appview.account.did",
       "appview.page_change.did",
       "appview.record.did",
@@ -121,6 +124,7 @@ describe("member rows", () => {
       "app.oauth_session.did": "the AT Protocol token set, deleted when erasure ends the grant",
       "app.chat_session_end.session_id": "a session that no longer exists, deleted once the door ends it",
       "app.erased_member.did": "what erasure keeps, so people search stops listing the DID",
+      "app.member.did": "a view of auth.account, whose rows Better Auth deletes with the user",
       "app.erasure_pending.did": "erasure's own record until the retry confirms it finished",
       "app.group_grant.group_did": "names a community, not a member",
       "auth.account.userId": "Better Auth's, cascaded when the user is deleted",

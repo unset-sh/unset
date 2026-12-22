@@ -1,4 +1,5 @@
 // Fakes for pages, cards, audiences and page changes.
+import { createPublicPages, type PublicPages } from "../../../domains/authz/public-page.ts";
 import type { Authorizer } from "../../../domains/authz/index.ts";
 import type { Did } from "../../../domains/identity/index.ts";
 import type { CardRepo } from "../../../domains/page/card-repo.ts";
@@ -14,6 +15,7 @@ export type PageOverrides = {
   cards?: Partial<CardRepo>;
   privateCards?: Partial<CardRepo>;
   authorizer?: Partial<Authorizer>;
+  publicPages?: Partial<PublicPages>;
 };
 
 /** The page's cards as a PDS would list them, from the repo's own `loadPage` and `loadCard`. */
@@ -80,5 +82,14 @@ export function pageDeps(overrides: PageOverrides) {
     ready: unused("authorizer.ready"),
     ...overrides.authorizer,
   };
-  return { privatePages, pages, cards, privateCards, authorizer };
+  // Every owner is a member unless a test says otherwise, so the authorizer decides.
+  const publicPages: PublicPages = {
+    ...createPublicPages({
+      authorizer,
+      standings: (owners) => Promise.resolve(new Map(owners.map((owner) => [owner, "member"]))),
+      recorded: authorizer,
+    }),
+    ...overrides.publicPages,
+  };
+  return { privatePages, pages, cards, privateCards, authorizer, publicPages };
 }

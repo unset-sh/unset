@@ -4,6 +4,7 @@ import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "../page/card-repo.ts";
 import type { DocumentWrite } from "../page/page-commit.ts";
 import { publishAudience, withdrawAudience } from "./audience.ts";
+import { createProfileVisibility } from "./operations.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const CARD = "sh.unset.card";
@@ -87,6 +88,27 @@ describe("cumulative audience publication", () => {
       expect(target.keys()).toEqual([]);
       expect(target.page()).toBeNull();
     }
+  });
+
+  test.each([
+    ["deleted", null, []],
+    ["made again with no level", { cards: [] }, []],
+    ["naming its level", { cards: [], visibility: "public" }, ["follower"]],
+  ] as const)("with the page's record %s, its followers get only what it lets them", async (_how, stored, then) => {
+    const w = world({ follower: "followers", inherits: "public" }, { follower: "followers", inherits: "public" });
+    const pages = createProfileVisibility({
+      store: { load: async () => ({ ok: true, value: stored }), save: async () => ({ ok: true }) },
+      facts: {
+        readingNow: () => Promise.reject(new Error("not used")),
+        recordProfileVisibility: async () => undefined,
+      },
+      now: () => "2026-12-02T00:00:00.000Z",
+    });
+    const level = await pages.cardsLevel(DID);
+    expect(await publishAudience(DID, level ?? "public", { private: w.source.repo, audiences: w.audiences })).toBe(
+      true,
+    );
+    expect(w.followers.keys()).toEqual([...then]);
   });
 
   test("a failed removal blocks new publication and a retry finishes the intended copies", async () => {

@@ -83,6 +83,16 @@ entry. A change across stores writes the card and its entry in the new store fir
 one, so a failure part way leaves the card in both places, never in neither. The next change of its level keeps the
 copy where that level puts it and deletes the other.
 
+When another app deletes the page record, the cards of a page that was closed are still in the personal space and its
+audiences' spaces. Until a page record names its level they are the owner's alone: nobody else is shown one, a "Preview
+as" shows none, the audiences' copies are taken back, and none is moved to the repo. Without a record nobody else sees
+the page at all; a new record with no level is a public page with only the cards in the repo.
+
+A member's first save can leave a page with no level too. Its level is written out as public just before its first
+card moves to the personal space, so that card reaches the people it is for. This is not done while the space already
+holds cards, as they can be a closed page's: those wait, visible to their owner, until the owner chooses a level. Home
+asks a member whose page names none to do so.
+
 A card's pictures go with it: each library image record it names gets a record of the same file in the new store,
 written in the same commit as the card, and the card names that one. Leaving the repo, a picture no other public card
 names leaves it too, so a picture is public on the network exactly while a public card shows it; the space keeps its
@@ -189,13 +199,14 @@ it agrees; and the member may do it on the resource. A write that waited its tur
 made, in the turn a removal's delete also takes. A member with an erasure on record (`app.erasure_pending`) has no
 installation to these checks, so runs stop calling Core as soon as it begins. A run holds one of the member's places as
 a lease of its own on Valkey, which expires with the longest run. Installing writes the record first, so until the projection
-agrees every call is refused. When the projection write fails, the earlier record (or none) is put back and its
+agrees every call is refused (with `AUTHZ_MODE=postgres` the record is all there is to agree). When the projection write fails, the earlier record (or none) is put back and its
 tuples written again, so the sign-in sync never makes a failed install live. Installs and removals of one plugin for
 one member run one at a time, so that rollback never undoes another tab's change. That lock comes from its own pool,
 apart from the plugin-data locks a removal takes inside it. If the record cannot be put back
 either, `plugin.install_rollback_failed` is logged and the new record stays: the next sign-in sync makes it live,
-although the member was told it failed. Removing revokes the grants, deletes the plugin's stored values, then the
-record; a step that fails leaves the plugin installed so removing again finishes the job.
+although the member was told it failed. Removing switches the plugin off in the
+record, revokes the grants, deletes the plugin's stored values, then the record; a step that fails leaves the plugin
+installed but off, whoever decides, and removing again finishes the job.
 
 ## Chat accounts and the door
 
@@ -310,13 +321,17 @@ erasure lock, so it never races a retry that rechecks and erases an abandoned si
 
 A sign-in deletes the DID's `app.erased_member` and `app.erasure_pending` rows (`atproto-plugin.ts` `atprotoCallback`)
 only after it has recorded the member's facts, so people search lists them again; a failure there fails the sign-in and
-leaves both rows. A deletion that began under a minute ago may still be running in its request (20 seconds at most), so a
-sign-in on the old user leaves both rows: a member who signs in within that minute of a deletion that then stalls is
-still erased by the retry about 15 minutes later. A sign-up after the old user is gone forgets the erasure at once.
+leaves both rows. A member's own deletion holds the account's OAuth sign-in lock until the user is gone
+(`libs/auth/accounts.ts`), clearing the records on their PDS included, so a sign-in beside it waits and then makes a new
+account, and a second deletion of the same account finds no session and clears nothing. A sign-in that waits longer than
+its lock allows fails and can be tried again. A deletion whose process died or lost the lock may have begun under a minute ago, so a
+sign-in on the old user within that minute leaves both rows, and the retry still erases the member about 15 minutes
+later. A sign-up after the old user is gone forgets the erasure at once.
 Storing a grant does not touch either row. A retry holds the account's OAuth sign-in lock, then the per-DID erasure lock;
 a sign-in holds the same sign-in lock from its callback to its session, so the two never interleave. Both locks stay held
 until the retry's work ends, and each erasure step starts only within the erasure's deadline. A lock that goes with its
-connection ends that deadline, so the retry stops before its next step and leaves the user for the next try. The retry rechecks
+connection ends that deadline, so an erasure stops before its next step and leaves the user for the next try. It does so
+after its last step too: a sign-in may ride on the user by then, and its grant would stay behind without a session. The retry rechecks
 under the lock: a user created after the erasure began, or an abandoned sign-up that has since signed in or agreed, means
 the member is back and both rows go; no user at all means the erasure finished and the DID stays in
 `app.erased_member`. A failed try is logged with its step and attempt number.
@@ -354,7 +369,8 @@ long we keep it" (`apps/web/src/lib/legal/privacy.md`). The backup column is set
 | `app.chat_account`                                                          | Chat                                                             | Deleted after the chat server is erased                                | Until deletion                                                                                                    | Set by P05    |
 | `app.group_grant`                                                           | Communities                                                      | Revoked at each host, then deleted                                     | Until deletion                                                                                                    | Set by P05    |
 | `app.plugin_installation` and plugin data                                   | Plugins                                                          | Deleted (`forgetPlugins`)                                              | Until the plugin is removed                                                                                       | Set by P05    |
-| `app.graph_due`, `appview.page_change`                                      | Not exported (work queues)                                       | Deleted                                                                | Cleared when the work runs                                                                                        | Set by P05    |
+| `app.profile_level`                                                         | Not exported (follows the page record)                           | Deleted with the rows; closed again at the next sign-in                | Until deletion                                                                                                    | Set by P05    |
+| `app.graph_due`, `appview.page_change`                                      | Not exported (work queues)                                       | Deleted; a `page_change` not due yet when it is due                    | Cleared when the work is done; a page nobody can read stays until it can                                          | Set by P05    |
 | `app.erasure_pending`                                                       | Not exported                                                     | Written: the DID, until the retry confirms the erasure finished        | Deleted when the erasure is done or at the next sign-in                                                           | Set by P05    |
 | `app.erased_member`                                                         | Not exported                                                     | Written: the DID alone                                                 | Deleted at the next sign-in                                                                                       | Set by P05    |
 | `appview.record`, `appview.account`                                         | Not exported (the PDS holds the records)                         | Deleted; the indexer skips the DID                                     | Deleted with the account at its host                                                                              | Set by P05    |

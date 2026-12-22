@@ -21,7 +21,7 @@ type VersionedStore<V> = TokenSetStore<V> & {
   versionOf(value: V): string | undefined;
   /** The version stored for `did`, read without opening it. */
   current(did: string): Promise<string | undefined>;
-  /** Stores a sign-in's `value` where nothing is stored or one of `known`; throws when another set is. */
+  /** Stores a sign-in's `value` over one of `known`, or, when that is empty, where nothing is stored; else throws. */
   setOver(did: string, known: readonly string[], value: V): Promise<void>;
   /** Stores a renewed `value` over one of `known`, trying again for some seconds; throws when another or none is stored. */
   renew(did: string, known: readonly string[], value: V): Promise<void>;
@@ -36,13 +36,13 @@ type Held = { readonly name: string; readonly release: () => void; ended: Promis
 type Scope = {
   /** The versions the work may replace or delete: what it read under the account's lock and wrote since. */
   known: readonly string[] | undefined;
+  /** The work ends the grant it began with (`ending`), so it is handed no other version. */
+  ends: boolean;
   /** The library runs under the account's lock now, so what it reads is what it will use. */
   locked: boolean;
   held: Promise<Held> | null;
   deleteAtEnd: string | null;
   open: boolean;
-  /** The sign-in, sign-out or ending is over. What is stored now may be a newer sign-in's, so it is not read any more. */
-  over: boolean;
   readonly deferDelete: boolean;
   readonly lock: NamedLock;
   readonly lost: AbortController;
@@ -59,7 +59,9 @@ export function createSignInLock<V>(options: {
   during: <T>(fn: () => Promise<T>) => Promise<T>;
   exclusive: <T>(did: string, fn: (lost: AbortSignal) => Promise<T>) => Promise<T>;
   attempt: <T>(fn: () => Promise<T>) => Promise<T>;
-  ending: <T>(did: string, fn: () => Promise<T>) => Promise<T>;
+  ending: (did: string, fn: () => Promise<void>) => Promise<void>;
+  /** Aborts when the scope this runs in loses its lock; undefined outside one. */
+  lost: () => AbortSignal | undefined;
 } {
   const { store, lock } = options;
   const exclusiveLock = options.exclusiveLock ?? lock;
@@ -121,7 +123,10 @@ export function createSignInLock<V>(options: {
     async get(did, read) {
       const scope = scopes.getStore();
       const value = await store.get(did, read);
-      if (scope?.over === true) throw new Error("sign-in lock: read after the sign-in or sign-out ended");
+      // A sign-in or a renewal finished between the start of an ending and this read, which can also come after the
+      // ending gave up: revoking its set would end it.
+      if (scope?.ends === true && !versions(value).every((version) => scope.known?.includes(version)))
+        throw new Error("sign-in lock: another token set is stored than the one to end");
       // The library reads once more after its lock, to see whether there is a set to delete: that one it never used.
       if (scope?.locked === true) scope.known = versions(value);
       return value;
@@ -174,9 +179,9 @@ export function createSignInLock<V>(options: {
   const scopeOf = (options: Pick<Scope, "open" | "deferDelete" | "lock">): Scope => ({
     ...options,
     known: undefined,
+    ends: false,
     locked: false,
     held: null,
-    over: false,
     deleteAtEnd: null,
     lost: new AbortController(),
   });
@@ -187,7 +192,6 @@ export function createSignInLock<V>(options: {
       return await scopes.run(scope, fn);
     } finally {
       scope.open = false;
-      scope.over = true;
       const held = scope.held === null ? null : await scope.held.catch(() => null);
       if (held !== null) {
         try {
@@ -230,19 +234,18 @@ export function createSignInLock<V>(options: {
     live() === undefined ? scopes.run(scopeOf({ open: false, deferDelete: false, lock }), fn) : fn();
 
   /**
-   * Work that ends `did`'s grant, inside an `exclusive` scope or without the lock (a member deleting their account). A
-   * delete in it takes what was stored when it began, however late it comes, also when the revoke before it read nothing.
+   * Work that ends `did`'s grant, inside an `exclusive` scope or without the lock. It
+   * reads and deletes only what was stored when it began, however late, and does nothing when that was nothing. Throws
+   * when a token set is left: one from a newer sign-in or renewal, which this work must not end.
    */
-  const ending = <T>(did: string, fn: () => Promise<T>): Promise<T> =>
+  const ending = (did: string, fn: () => Promise<void>): Promise<void> =>
     attempt(async () => {
       const scope = scopes.getStore() as Scope;
-      await knownBy(scope, did);
-      try {
-        return await fn();
-      } finally {
-        if (!scope.open) scope.over = true;
-      }
+      if ((await knownBy(scope, did)).length === 0) return;
+      scope.ends = true;
+      await fn();
+      if ((await store.current(did)) !== undefined) throw new Error("sign-in lock: a newer token set is stored");
     });
 
-  return { tokenSets, requestLock, during, exclusive, attempt, ending };
+  return { tokenSets, requestLock, during, exclusive, attempt, ending, lost: () => live()?.lost.signal };
 }

@@ -747,14 +747,17 @@ async function clearInboxWrites(agent: Agent, did: Did, other: string) {
  * Deletes every record Unset wrote on the member's PDS: the requests and notices they left in other members' inboxes
  * (found through their graph records and list spaces, so these go first), each sh.unset.* collection of their public
  * repo, and their own records in each space. Records others left in their inbox stay. Blobs no record names are the
- * PDS's to drop. Safe to run again.
+ * PDS's to drop. Safe to run again. Once `stop` aborts, as when the sign-in lock is lost, or the time is up, no further
+ * call is sent, whichever step it had reached (pds-call.ts `stop`); one already sent may still be carried out.
  * unverified: that the member's PDS lists their own records in another account's space (com.atproto.space.listRecords
  * with `repo` the member) has not been tried against a running PDS; space-repo.test.ts covers the calls made.
  */
 export function createMemberRecordsCleanup(pdsCall: PdsCall) {
-  return async (did: Did): Promise<"ok" | "session_ended" | "failed"> => {
+  return async (did: Did, stop?: AbortSignal): Promise<"ok" | "session_ended" | "failed"> => {
+    const ctx = context(CLEANUP_MS);
+    const deadline = stop === undefined ? ctx.deadline : AbortSignal.any([ctx.deadline, stop]);
     const result = await pdsCall(
-      context(CLEANUP_MS),
+      { ...ctx, deadline },
       did,
       async (agent) => {
         for (const other of await correspondents(agent, did)) await clearInboxWrites(agent, did, other);
@@ -783,7 +786,7 @@ export function createMemberRecordsCleanup(pdsCall: PdsCall) {
           }
         }
       },
-      { idempotent: true, timeoutMs: CLEANUP_MS },
+      { idempotent: true, timeoutMs: CLEANUP_MS, stop: deadline },
     );
     if (result.kind === "ok") return "ok";
     return result.kind === "auth_dead" ? "session_ended" : "failed";

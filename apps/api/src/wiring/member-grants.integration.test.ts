@@ -6,12 +6,14 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { createGrant } from "../libs/atproto/oauth/grant.ts";
 import type { SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
-import { did, PDS, standInServer } from "../libs/atproto/oauth/stand-in-server.ts";
+import { did, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
+import { createGroupGrantStores } from "../libs/postgres/group-grants.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import { memberGrants, silent } from "./member-grants.fixture.ts";
+import { memberGrants, sealer, silent } from "./test-member-grants.ts";
 
 const PAST = "2026-01-01T00:00:00.000Z";
+const FOUNDER = "did:plc:ffffffffffffffffffffffff";
 
 let postgres: TestPostgres;
 let database: string;
@@ -39,8 +41,8 @@ const sql = (text: string) => postgres.sql(database, text);
 const browsers = async () =>
   (await sql(`SELECT token FROM auth."session" WHERE did = '${did}' ORDER BY "createdAt"`)).split("\n").filter(Boolean);
 
-/** Stops a replica right before the `nth` DELETE it sends: `reached`, then `resume`, then `sent`. */
-function pauseAt(nth: number) {
+/** Stops a replica right before the `nth` DELETE, or other `statement`, it sends: `reached`, then `resume`, then `sent`. */
+function pauseAt(nth: number, statement = /^\s*delete/i) {
   const [reached, resumed, sent] = [
     Promise.withResolvers<void>(),
     Promise.withResolvers<void>(),
@@ -50,7 +52,7 @@ function pauseAt(nth: number) {
   const wrap = (pool: Pool): Pool => {
     // The stores send Drizzle's compiled text through `unsafe` (packages/db `compile`).
     const unsafe = (text: string, params: unknown[]) => {
-      if (!/^\s*delete/i.test(text) || (seen += 1) !== nth) return pool.unsafe(text, params);
+      if (!statement.test(text) || (seen += 1) !== nth) return pool.unsafe(text, params);
       reached.resolve();
       return resumed.promise.then(() => pool.unsafe(text, params)).finally(sent.resolve);
     };
@@ -103,6 +105,7 @@ async function replica(pause?: ReturnType<typeof pauseAt>, broken: Broken = {}) 
   );
   return {
     ...grants,
+    groupGrants: createGroupGrantStores<SavedSession>({ pool: breakable(pool, broken, "store"), sealer, log: silent }),
     /** A whole sign-in, from the PDS's page to the browser's session row, as the sign-in route runs one. */
     async signIn(browser: string) {
       await grants.client.authorize(PDS, { scope: SCOPE });
@@ -451,6 +454,23 @@ for (const failing of ["first", "second"] as const) {
       expect(await browsers()).toEqual([]);
     });
 
+    test("right before a sign-in stores its credentials, it brings nothing back after a sign-out", async () => {
+      const pause = pauseAt(1, /^\s*(insert into|update) "app"\."oauth_session"/i);
+      const { a, b } = await pair({}, pause);
+      await b.signIn("old");
+      const late = a.signIn("late").then(
+        () => "done",
+        () => "failed",
+      );
+      await pause.reached;
+      await loseLocks();
+      await grantOf(b).endIfLast(did, async () => 0, AbortSignal.timeout(5_000));
+      pause.resume();
+      expect(await late).toBe("failed");
+      expect(await access(b)).toBeUndefined();
+      expect(await browsers()).toEqual([]);
+    });
+
     test("in a sign-out, it does not end a newer sign-in", async () => {
       const { a, b } = await pair();
       await b.signIn("old");
@@ -499,22 +519,113 @@ test("a deleted account's revoke, which holds no sign-in lock, leaves a newer si
   expect((await b.callPds()).kind).toBe("ok");
 });
 
-test("a deleted account's revoke that waited for a newer sign-in to finish does not end it", async () => {
+test("a deleted account's revoke that reads only after it gave up does not end the sign-in since", async () => {
+  const pause = pauseAt(2, /^\s*select .*"oauth_session"/i);
+  const [a, b] = [await replica(pause), await replica()];
+  await b.signIn("old");
+  await grantOf(a).end(did, AbortSignal.timeout(300));
+  await loseLocks();
+  await b.signIn("new");
+  const revoked = [...server.revoked];
+  pause.resume();
+  await pause.sent;
+  await Bun.sleep(200);
+  expect(server.revoked).toEqual(revoked);
+  expect(await browsers()).toEqual(["new"]);
+  expect((await b.callPds()).kind).toBe("ok");
+});
+
+test("a sign-in under way while the account's credentials are ended fails, and leaves none", async () => {
   const [a, b] = [await replica(), await replica()];
   await b.signIn("old");
   const revoked = Promise.withResolvers<void>();
   server.revoking = revoked.promise;
-  const signingIn = b.signIn("new");
+  const signingIn = b.signIn("late").then(
+    () => "done",
+    () => "failed",
+  );
   await until(() => server.revoked.length > 0);
-  await grantOf(a)
-    .end(did, AbortSignal.timeout(300))
-    .catch(() => undefined);
+  await grantOf(a).end(did, AbortSignal.timeout(300));
   server.revoking = Promise.resolve();
   revoked.resolve();
-  await signingIn;
-  await Bun.sleep(300);
+  expect(await signingIn).toBe("failed");
+  expect(await a.sessionStore.get(did)).toBeUndefined();
+  expect(await browsers()).toEqual([]);
+});
+
+test("a deleted account's revoke does not take a sign-in that finished before it could read", async () => {
+  const pause = pauseAt(2, /^\s*select .*"oauth_session"/i);
+  const [a, b] = [await replica(pause), await replica()];
+  await b.signIn("old");
+  // The first read tells which credentials are to end, the second is the library's, for the ones to revoke.
+  const ending = grantOf(a)
+    .end(did, AbortSignal.timeout(5_000))
+    .then(
+      () => "ended",
+      () => "failed",
+    );
+  await pause.reached;
+  await loseLocks();
+  await b.signIn("new");
+  const revoked = [...server.revoked];
+  pause.resume();
+  // The erasure hears that credentials are left, so it counts as unfinished and is tried again.
+  expect(await ending).toBe("failed");
+  expect(server.revoked).toEqual(revoked);
   expect(await browsers()).toContain("new");
   expect((await b.callPds()).kind).toBe("ok");
+});
+
+describe("unset's grant on a community", () => {
+  // The stand-in server's one account plays the community here.
+  const grantsOn = (on: Replica) => {
+    const store = on.groupGrants.forMember(FOUNDER);
+    return { store, client: on.clientFor(store) };
+  };
+  const stored = async (on: Replica) => (await on.groupGrants.forMember(FOUNDER).get(did))?.tokenSet.access_token;
+  const found = async (on: Replica) => {
+    await on.signIn("founder");
+    const saved = await on.sessionStore.get(did);
+    if (saved === undefined) throw new Error("no credentials are stored");
+    await on.groupGrants.forMember(FOUNDER).set(did, saved);
+  };
+
+  test("keeps a renewal through a storage outage", async () => {
+    const broken: Broken = {};
+    const [a, b] = [await replica(undefined, broken), await replica()];
+    await found(a);
+    server.refreshed = async () => {
+      broken.writes = "before";
+      setTimeout(() => delete broken.writes, 3_000);
+    };
+    await grantsOn(a).client.restore(did, true);
+    expect(await stored(b)).toBe("at-1-1");
+  }, 20_000);
+
+  test("does not come back when it is deleted during a renewal", async () => {
+    const [a, b] = [await replica(), await replica()];
+    await found(a);
+    server.refreshed = async () => grantsOn(b).store.del(did);
+    await grantsOn(a)
+      .client.restore(did, true)
+      .catch(() => undefined);
+    expect(await stored(b)).toBeUndefined();
+  });
+
+  test("keeps what another replica stored during a renewal", async () => {
+    const [a, b] = [await replica(), await replica()];
+    await found(a);
+    server.refreshed = async () => {
+      const saved = await b.sessionStore.get(did);
+      if (saved === undefined) throw new Error("no credentials are stored");
+      const newer = { ...saved, tokenSet: { ...saved.tokenSet, access_token: "newer" } };
+      await grantsOn(b).store.set(did, newer);
+    };
+    await grantsOn(a)
+      .client.restore(did, true)
+      .catch(() => undefined);
+    expect(await stored(b)).toBe("newer");
+  });
 });
 
 describe("the time a renewal takes", () => {
@@ -559,7 +670,7 @@ describe("a process told to stop", () => {
     const a = await replica();
     await a.signIn("only");
     await expire(a);
-    const child = Bun.spawn([process.execPath, `${import.meta.dir}/member-grants.process.ts`], {
+    const child = Bun.spawn([process.execPath, `${import.meta.dir}/test-stopping-process.ts`], {
       env: {
         ...process.env,
         GRANTS_POSTGRES: JSON.stringify(await postgres.connectionAs(database, "backend")),

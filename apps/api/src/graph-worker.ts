@@ -6,19 +6,22 @@ import { STOP_WITHIN_MS } from "./libs/atproto/oauth/renewals.ts";
 import { createAtprotoRuntime } from "./wiring/atproto-runtime.ts";
 import { NOTIFIED_SWEEP_MS, runGraphWorker, UNNOTIFIED_SWEEP_MS } from "./server/jobs/graph-worker.ts";
 import { createLogger, warnOnFailure } from "./shared/log/index.ts";
+import { libraryFetch } from "./libs/egress/index.ts";
 import { connectionOf } from "./libs/postgres/config.ts";
+import { countProfileLevels } from "./libs/postgres/authorizer.ts";
 import { createPool } from "./libs/postgres/pool.ts";
 import { requireSchema } from "./libs/postgres/require-schema.ts";
 import { oauthSessionExists } from "./libs/postgres/oauth-stores.ts";
 import { createAuthDatabase } from "./libs/auth/database.ts";
 import { createMemberUser } from "./libs/auth/member-user.ts";
 import { createNotificationStore } from "./libs/postgres/notification-store.ts";
-import { createOpenFgaAuthz } from "./libs/openfga/index.ts";
-import { createHandleVerifier } from "./domains/identity/index.ts";
-import { reportPageSync, runPageSync, syncPage } from "./server/jobs/page-sync.ts";
+import { createHandleVerifier, type Did } from "./domains/identity/index.ts";
+import { reportPageSync, runPageSync } from "./server/jobs/page-sync.ts";
+import { wireAuthz } from "./wiring/authz.ts";
 import { wireGraph } from "./wiring/graph.ts";
 import { wireImages } from "./wiring/images.ts";
 import { wirePageCards } from "./wiring/page-cards.ts";
+import { wirePageSync } from "./wiring/page-sync.ts";
 
 const config = bootOrExit(backendConfig);
 const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
@@ -93,31 +96,26 @@ const { graph, graphDue, spaceNotify } = wireGraph({
     onUnexpected: (error) => log.logError(error),
   }),
 });
-const { facts } = createOpenFgaAuthz({
-  url: config.OPENFGA_URL,
-  storeId: config.OPENFGA_STORE_ID,
-  modelId: config.OPENFGA_MODEL_ID,
-  key: config.OPENFGA_KEY,
-  timeoutMs: config.OPENFGA_TIMEOUT_MS,
-  log,
-});
+const { queued } = wireAuthz(config, log, pool);
+const publicRepos = {
+  fetch: libraryFetch(guard, plcUrl),
+  pdsOf: async (did: Did) => (await resolveDid(did, { consistency: "fresh" })).pds,
+};
 // Moving a page's cards with the API's own pieces: the same guarded stores, page lock and checked picture reads, so a
 // picture Ozone refused stays where it is and the change is tried again.
 const { pages, pageLease, pageChanges, moveCards } = wirePageCards(
-  { log, pool, pageLockPool, pdsCall, facts },
+  { log, pool, pageLockPool, pdsCall, facts: queued.facts, publicRepos },
   wireImages({ config, log, guard, plcUrl, pdsCall, valkey }),
 );
-const syncPageChange = syncPage({
-  sync: (did) => pages.sync(did),
-  rehome: moveCards,
-  locked: (did, work) =>
-    pageLease.run(did, async () => {
-      const value = await work();
-      if (!pageLease.held()) throw new Error("page lock lost");
-      return value;
-    }),
-  failed: () => log.warn("page.rehome_failed"),
-});
+const pageSync = wirePageSync({ log, pool, pageChanges, pages, pageLease, moveCards, repair: queued.repair });
+/** How far the levels Postgres decides from are from complete: read only, and never the reason a sweep fails. */
+const reportLevels = () =>
+  countProfileLevels(pool).then(
+    (counts) => {
+      for (const [kind, count] of Object.entries(counts)) log.info("authz.levels", { kind, count });
+    },
+    () => log.warn("authz.levels_uncounted"),
+  );
 // Above the graph loop's longest backoff (300 s) and page sync's (160 s), so only a loop that stopped turning reads as down.
 const graphPulse = heartbeat(6 * 60_000);
 const pagePulse = heartbeat(3 * 60_000);
@@ -148,11 +146,11 @@ const running = (async () => {
       ),
       runPageSync(
         {
-          take: pageChanges.take,
-          done: pageChanges.done,
-          later: pageChanges.later,
-          sweep: pageChanges.sweep,
-          sync: syncPageChange,
+          ...pageSync,
+          sweep: async () => {
+            await pageSync.sweep();
+            await reportLevels();
+          },
           report: reportPageSync(log),
           beat: pagePulse.beat,
         },
