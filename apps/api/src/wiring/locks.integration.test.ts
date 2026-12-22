@@ -1,0 +1,137 @@
+// Work that takes one lock while it holds another, through the pools and locks the API really builds: it must always
+// end, however many members do it at once. Fails, never skips, without Postgres.
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { createSealer, parseKeyring } from "@unset-sh/seal";
+import { Secret } from "@unset-sh/server-kit";
+import { type Did, parseDid } from "../domains/identity/index.ts";
+import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
+import { createNetGuard } from "../libs/egress/index.ts";
+import { createDatabase, type Database } from "../libs/postgres/create.ts";
+import { createErasedMembers } from "../libs/postgres/erased-members.ts";
+import { createRequestLock } from "../libs/postgres/lock.ts";
+import { createOAuthSessionStore } from "../libs/postgres/oauth-stores.ts";
+import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
+import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import type { Logger } from "../shared/log/index.ts";
+import { wirePageCards } from "./page-cards.ts";
+import { wirePlugins } from "./plugins.ts";
+
+const log: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => undefined };
+const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
+if (keyring === undefined) throw new Error("test keyring did not parse");
+const sealer = createSealer(keyring);
+const members = [..."abcdefghijkl"].map((name) => parseDid(`did:plc:${name.repeat(24)}`) as Did);
+
+let postgres: TestPostgres;
+let connection: Awaited<ReturnType<TestPostgres["connectionAs"]>>;
+const open: Database[] = [];
+
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  connection = await postgres.connectionAs(await postgres.migratedDatabase(), "backend");
+});
+afterEach(async () => {
+  for (const { ready: _, ...pools } of open.splice(0))
+    await Promise.all(Object.values(pools).map((pool) => pool.close({ timeout: 0 })));
+});
+afterAll(() => postgres.stop());
+
+/** One API process's pools. */
+function database(LOCK_POOL_MAX: number): Database {
+  const made = createDatabase({
+    PG_HOST: connection.hostname,
+    PG_PORT: connection.port,
+    PG_DATABASE: connection.database,
+    PG_USER: connection.username,
+    PG_PASSWORD: { reveal: () => connection.password },
+    PG_SSLMODE: "disable",
+    PG_POOL_MAX: 2,
+    LOCK_POOL_MAX,
+    PG_CONNECT_TIMEOUT_S: 5,
+  } as unknown as Parameters<typeof createDatabase>[0]);
+  open.push(made);
+  return made;
+}
+
+/** What `work` gave, or "stuck" when it has not ended in time. */
+const ends = <T>(work: Promise<T>) => Promise.race([work, Bun.sleep(5_000).then(() => "stuck" as const)]);
+
+test("more members than there are lock connections save at once, others still sign in, and every save ends", async () => {
+  const pools = database(4);
+  const oauthLock = createRequestLock({ pool: pools.lockPool, log });
+  const lockFor = (did: string) => oauthLock(`@atproto-oauth-client-${did}`, () => did);
+  const { pageLease } = wirePageCards(
+    { ...pools, log, pdsCall: () => Promise.reject(new Error("not reached")), facts: {} } as never,
+    { libraryImages: {}, privateImages: {} } as never,
+  );
+  let holding = 0;
+  const full = Promise.withResolvers<void>();
+  const goOn = Promise.withResolvers<void>();
+  const saves = members.map((did) =>
+    pageLease.run(did, async () => {
+      // Every save that can get a page lock has it before the first one asks for its OAuth lock.
+      if (++holding >= 4) full.resolve();
+      await goOn.promise;
+      return lockFor(did);
+    }),
+  );
+  await full.promise;
+  const visitor = `did:plc:${"z".repeat(24)}`;
+  expect(await ends(lockFor(visitor))).toBe(visitor);
+  goOn.resolve();
+  expect(await ends(Promise.all(saves))).toEqual(members);
+}, 15_000);
+
+test("an erasure tried again deletes what plugins stored, with one connection for sign-in locks", async () => {
+  const deleted: string[] = [];
+  const store = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: (request) => {
+      if (request.method === "DELETE") deleted.push(new URL(request.url).pathname.split("/")[2] ?? "");
+      return new Response(null, { status: request.method === "DELETE" ? 204 : 404 });
+    },
+  });
+  try {
+    const pools = database(1);
+    const [member] = members as [Did];
+    const lock = createRequestLock({ pool: pools.lockPool, log }, { keepAlive: true });
+    const signIns = createSignInLock({
+      store: createOAuthSessionStore({ pool: pools.pool, sealer, log }),
+      lock,
+    });
+    const erased = createErasedMembers(pools.pool, { pool: pools.erasureLockPool, log }, signIns.exclusive);
+    const key = new Secret("local-only-plugin-key");
+    const { plugins } = await wirePlugins(
+      {
+        ...pools,
+        log,
+        guard: createNetGuard({ internalHosts: ["127.0.0.1"], allowLoopback: true, commit: "a".repeat(40) }),
+        config: {
+          PLUGIN_STORE_URL: `http://127.0.0.1:${store.port}`,
+          PLUGIN_STORE_ACCESS_KEY: key,
+          PLUGIN_STORE_SECRET_KEY: key,
+          PLUGIN_DATA_ACCESS_KEY: key,
+          PLUGIN_DATA_SECRET_KEY: key,
+          PLUGIN_RUNNER_URL: "http://127.0.0.1:9",
+          PLUGIN_PACKAGES: [],
+        },
+      } as never,
+      { notificationSettings: {} } as never,
+      {} as never,
+      {} as never,
+    );
+    for (const name of ["notes", "tasks"])
+      await createPluginInstallations(pools.pool).save(member, name, { enabled: true, operations: [] });
+    await erased.begin(member);
+
+    const retried = erased.retry(member, new Date(Date.now() + 3_600_000), async () => {
+      await plugins?.forget(member);
+      return "done";
+    });
+    expect(await ends(retried)).toBe("done");
+    expect(deleted.sort()).toEqual(["notes", "tasks"]);
+  } finally {
+    await store.stop(true);
+  }
+}, 15_000);

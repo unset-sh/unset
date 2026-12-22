@@ -91,8 +91,9 @@ export type Grant = {
   /**
    * Under the account's lock, ends the grant only when `remaining` counts no other live session of `did`, then runs
    * `afterwards` (a sign-out's delete of its own session row) while still holding the lock, so two browsers signing
-   * out at once cannot each count the other and leave the grant behind. If the lock or the count fails, the grant is
-   * ended anyway, so none outlives its last session. When ending the grant throws, `afterwards` does not run.
+   * out at once cannot each count the other and leave the grant behind. When the lock, the count or ending the grant
+   * fails, this throws and `afterwards` does not run: other sessions may still ride on the grant, and the session kept
+   * is what a second try, or the session sweep, ends it by.
    */
   endIfLast(
     did: Did,
@@ -195,20 +196,14 @@ export function createGrant(options: GrantOptions): Grant {
     },
     signingIn: (fn) => options.scopes.during(fn),
     async endIfLast(did, remaining, deadline, afterwards) {
-      let settled = false;
       try {
         await options.scopes.exclusive(did, async () => {
           if ((await remaining()) === 0) await end(did, deadline);
-          settled = true;
           await afterwards?.();
         });
       } catch (cause) {
-        // The grant was settled and only `afterwards` failed: ending it now would end the other sessions on it.
-        if (settled) throw cause;
-        // A failed lock or count must not leave a grant with no session.
         log.warn("oauth.revoke_failed", { kind: className(cause) });
-        await end(did, deadline);
-        await afterwards?.();
+        throw cause;
       }
     },
     end,

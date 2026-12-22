@@ -29,6 +29,11 @@ function world(options: { failSet?: boolean; exclusiveLock?: NamedLock } = {}) {
       log.push(`del ${used}`);
       if (rows.get(did) === used) rows.delete(did);
     },
+    replaceIfStored: async (did: string, used: string, value: string) => {
+      log.push(`replace ${used}`);
+      if (rows.get(did) !== used) throw new Error("superseded");
+      rows.set(did, value);
+    },
   };
   let queue = Promise.resolve();
   const lock: NamedLock = (name, fn) => {

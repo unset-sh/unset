@@ -21,10 +21,10 @@ const BACK_MS = 6_000;
 const LONG_OUTAGE_MS = 40_000;
 
 /**
- * `open` passes everything on, first what `mute` held; `mute` accepts and holds what it is sent, as a stalled network
- * does; `deaf` passes requests on and keeps the answers back.
+ * `open` passes everything on, first what was held; `mute` accepts and holds what it is sent, as a stalled network
+ * does; `deaf` passes requests on and drops the answers; `late` passes requests on and holds the answers.
  */
-type Mode = "open" | "mute" | "deaf";
+type Mode = "open" | "mute" | "deaf" | "late";
 
 const relays: Relay[] = [];
 afterEach(async () => {
@@ -39,6 +39,8 @@ class Relay {
   readonly #sockets = new Set<Socket>();
   /** Connections accepted so far. */
   connections = 0;
+  /** Sent before the next answer, once: every later answer on that connection then goes to the wrong command. */
+  planted = "";
 
   static async start(): Promise<Relay> {
     const relay = new Relay();
@@ -76,7 +78,14 @@ class Relay {
         if (this.#mode === "mute") this.#held.push(pass);
         else pass();
       });
-      valkey.on("data", (bytes) => this.#mode === "open" && client.write(bytes));
+      valkey.on("data", (bytes: Buffer) => {
+        if (this.#mode === "deaf") return;
+        const planted = this.planted;
+        this.planted = "";
+        const pass = () => !client.destroyed && client.write(Buffer.concat([Buffer.from(planted), bytes]));
+        if (this.#mode === "late") this.#held.push(pass);
+        else pass();
+      });
     });
     await new Promise<void>((done) => server.listen(this.#port, "127.0.0.1", done));
     this.#port = (server.address() as AddressInfo).port;
@@ -88,8 +97,13 @@ class Relay {
       this.#server === undefined ? done() : this.#server.close(() => done()),
     );
     this.#server = undefined;
-    for (const socket of this.#sockets) socket.destroy();
+    this.cut();
     await closed;
+  }
+
+  /** Ends every connection; new ones are taken at once. */
+  cut(): void {
+    for (const socket of this.#sockets) socket.destroy();
   }
 }
 
@@ -211,3 +225,67 @@ test("a worker's wait for an event may outlast the timeout, and still ends soon 
   await valkey.send("DEL", [stream]);
   valkey.close();
 });
+
+/**
+ * Fifty rounds of reads, spends and single-use tokens at once on one connection, each answered with its own name.
+ * `disturb` may break the connection while a round is under way; the next command after it connects anew.
+ */
+async function namedAnswers(relay: Relay, disturb: (round: number) => void) {
+  const client = clientOf(relay.options);
+  const run = crypto.randomUUID();
+  const seen = { right: 0, wrong: [] as string[], failed: 0, twice: 0, spentTwice: 0 };
+  const valkey = clientOf({ url: target.href, password: password as string, timeoutMs: 2_000 });
+  const spend = 'redis.call("INCR", KEYS[1]) redis.call("PEXPIRE", KEYS[1], 60000) return ARGV[1]';
+  const burn = 'if redis.call("SET", KEYS[1], "1", "NX", "PX", 60000) then return ARGV[1] end return "used"';
+  const used = new Set<string>();
+  const ask = async (name: string, answer: Promise<unknown>) => {
+    const got = await answer.catch(() => null);
+    if (got === null) seen.failed += 1;
+    else if (got === name) seen.right += 1;
+    else seen.wrong.push(`${name} got ${JSON.stringify(got)}`);
+    if (got !== name || !name.startsWith("burn")) return;
+    if (used.has(name)) seen.twice += 1;
+    used.add(name);
+  };
+  for (let round = 0; round < 50; round += 1) {
+    const names = Array.from({ length: 10 }, (_, i) => `${round}-${i}`);
+    await Promise.all(names.map((n) => valkey.set(`${run}:read-${n}`, `read-${n}`, "EX", 60)));
+    await worksAgain(() => client.ping());
+    disturb(round);
+    await Promise.all(
+      names.flatMap((n) => [
+        ask(`read-${n}`, client.get(`${run}:read-${n}`)),
+        ask(`spend-${n}`, client.send("EVAL", [spend, "1", `${run}:spend-${n}`, `spend-${n}`])),
+        ask(`burn-${n}`, client.send("EVAL", [burn, "1", `${run}:burn-${n}`, `burn-${n}`])),
+      ]),
+    );
+    for (const n of names) if (Number(await valkey.get(`${run}:spend-${n}`)) > 1) seen.spentTwice += 1;
+  }
+  client.close();
+  valkey.close();
+  return seen;
+}
+
+test("every answer belongs to its own command, across timeouts, cuts and reconnects", async () => {
+  const relay = await Relay.start();
+  const seen = await namedAnswers(relay, (round) => {
+    const fault = round % 2 === 0 ? "none" : ((["late", "mute", "deaf", "cut"] as const)[(round >> 1) % 4] ?? "none");
+    if (fault === "none") return;
+    if (fault === "cut") return void setTimeout(() => relay.cut(), round % 3);
+    relay.mode = fault;
+    // Held bytes go on just after the timeout, while the next connection opens; dropped answers never do.
+    setTimeout(() => (relay.mode = "open"), TIMEOUT_MS + (fault === "deaf" ? -50 : 50));
+  });
+  expect(seen.wrong).toEqual([]);
+  expect(seen).toMatchObject({ twice: 0, spentTwice: 0 });
+  expect(seen.right).toBeGreaterThan(700);
+  expect(seen.failed).toBeGreaterThan(300);
+}, 60_000);
+
+test("the check above notices an answer that went to the wrong command", async () => {
+  const relay = await Relay.start();
+  const seen = await namedAnswers(relay, (round) => {
+    if (round === 1) relay.planted = "$5\r\nstray\r\n";
+  });
+  expect(seen.wrong.length).toBeGreaterThan(10);
+}, 30_000);

@@ -15,10 +15,12 @@ export type TokenSetStore<V> = {
   set(did: string, value: V): Promise<void>;
   del(did: string): Promise<void>;
 };
-/** The store beneath, which can also delete a token set only while it is still the one stored. */
+/** The store beneath, which can also replace or delete a token set only while it is still the one stored. */
 type ComparingStore<V> = TokenSetStore<V> & {
   /** Deletes `did`'s token set if it is still `used`, a value this store's `get` returned or its `set` was given. */
   delIfStored(did: string, used: V): Promise<void>;
+  /** Stores `value` in place of `used`, trying again for some seconds; throws when another set or none is stored. */
+  replaceIfStored(did: string, used: V, value: V): Promise<void>;
 };
 
 /** The lock name the library passes to `requestLock` for an account. */
@@ -96,8 +98,11 @@ export function createSignInLock<V>(options: {
     async set(did, value) {
       const scope = live();
       if (scope !== undefined) await hold(scope, lockName(did));
-      await store.set(did, value);
       const user = scopes.getStore();
+      // Under its lock the library only renews the set it read there. That set's refresh token is spent, so the write
+      // is worth waiting for, and may land only on that set: the lock can be lost while it waits.
+      if (user?.locked === true && user.used !== undefined) await store.replaceIfStored(did, user.used, value);
+      else await store.set(did, value);
       if (user !== undefined) user.used = value;
       // Only a stored replacement cancels the pending delete: a failed write leaves the old set to be deleted.
       if (scope !== undefined) scope.deleteAtEnd = null;
