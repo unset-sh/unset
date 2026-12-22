@@ -21,6 +21,7 @@ export const SERVICES: Record<Service, ServiceInfo> = {
       "apps/api/src/server/http/plugin-permissions.integration.test.ts",
       "apps/api/src/server/http/profile-permissions.integration.test.ts",
       "apps/api/src/server/http/sign-in.integration.test.ts",
+      "apps/api/src/server/http/uploads.integration.test.ts",
       "apps/chat-door/test/*.integration.test.ts",
       "apps/chat/test/passkey-unlock.test.ts",
       "apps/indexer/src/store.integration.test.ts",

@@ -15,12 +15,15 @@ import {
   VISIBILITIES,
   type Visibility,
 } from "../../domains/page/visibility.ts";
+import { personOf } from "../../domains/profile/people.ts";
 import { type Audience, publishAudience } from "../../domains/profile/audience.ts";
 import { createAudiencePages } from "../../libs/atproto/audience-pages.ts";
 import { createPublicProfiles } from "../../libs/atproto/public-profile.ts";
 import { startTestMembers } from "../../libs/auth/test-members.ts";
 import { startTestOpenFga } from "../../libs/openfga/test-store.ts";
 import { createAppviewIndex } from "../../libs/postgres/appview-index.ts";
+import { createMembers } from "../../libs/postgres/members.ts";
+import type { Pool } from "../../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
 import { internalApi } from "./internal-api.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
@@ -139,6 +142,8 @@ const OWNERS = Object.fromEntries(LEVELS.map((level, i) => [level, did(`owner${"
 >;
 /** Signed in and saved a profile, but no page. */
 const NO_PAGE = did("nopage");
+/** Saved a page that names no level. */
+const NO_LEVEL = did("nolevel");
 /** Has a page for signed-in members, but nothing says who owns it. */
 const UNOWNED = did("unowned");
 /** Had a public page, then deleted their account. Their records are still on their PDS and in the index. */
@@ -163,7 +168,7 @@ function memoryRepo(owner: Did, records = new Map<string, unknown>()) {
       return { ok: true, records: [] };
     },
   };
-  const fill = (visibility: string, cards: readonly Card[]) => {
+  const fill = (visibility: string | undefined, cards: readonly Card[]) => {
     const createdAt = "2026-12-01T12:00:00.000Z";
     for (const card of cards) {
       records.set(`${CARD_COLLECTION}/${card}`, {
@@ -187,6 +192,7 @@ const audiences = new Map<Did, Record<Audience, ReturnType<typeof memoryRepo>>>(
 let postgres: TestPostgres;
 let members: Awaited<ReturnType<typeof startTestMembers>>;
 let fga: Awaited<ReturnType<typeof startTestOpenFga>>;
+let pool: Pool;
 let index: ReturnType<typeof createAppviewIndex>;
 const tokens = new Map<Did, string>();
 const sql = { run: async (_text: string): Promise<unknown> => undefined };
@@ -195,8 +201,8 @@ const indexed = (owner: Did, collection: string, value: unknown, rkey = MAIN_PAG
   sql.run(`INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
     VALUES ('${owner}', '${collection}', '${rkey}', 'bafy', '3n3pfgfshrz2d', '${JSON.stringify(value)}')`);
 
-/** Saves `owner`'s page at `level` with every card, where the real publishing puts each. */
-async function savePage(owner: Did, level: string): Promise<void> {
+/** Saves `owner`'s page at `level`, or naming none, with every card, where the real publishing puts each. */
+async function savePage(owner: Did, level: string | undefined): Promise<void> {
   const visibility = readVisibility({ visibility: level });
   // Only a public card on a public page is in the public repo; the rest are in the personal space.
   const open: readonly Card[] = visibility === "public" ? ["public"] : [];
@@ -246,7 +252,11 @@ function api(outage: Outage = {}) {
         },
       }),
       discoverability: { get: async () => ({ searchEngines: false, aiSearch: false }) as never },
-      members: { has: async (member) => tokens.has(member), known: async () => true },
+      members: createMembers(pool),
+      searchPeople: async (words, excluded) => ({
+        people: (await index.people(words, 50, excluded)).map(personOf),
+        more: false,
+      }),
       privatePages: {
         read: async (owner, keep) => {
           const page = await publicPage(owner, personal.get(owner)?.read ?? memoryRepo(owner).read, keep);
@@ -304,7 +314,8 @@ beforeAll(async () => {
   postgres = await startTestPostgres();
   const database = await postgres.migratedDatabase();
   sql.run = (text) => postgres.sql(database, text);
-  index = createAppviewIndex(await postgres.connectAs(database, "backend"));
+  pool = await postgres.connectAs(database, "backend");
+  index = createAppviewIndex(pool);
   members = await startTestMembers(postgres, database, WEB_ORIGIN);
   fga = await startTestOpenFga(fetch);
   const { facts } = fga.access;
@@ -321,6 +332,8 @@ beforeAll(async () => {
   await indexed(NO_PAGE, "sh.unset.actor.profile", { $type: "sh.unset.actor.profile", displayName: "New" });
   tokens.set(UNOWNED, await members.signIn(UNOWNED));
   await savePage(UNOWNED, "signed-in");
+  await savePage(NO_LEVEL, undefined);
+  await facts.recordProfileVisibility(NO_LEVEL, authzLevel(readVisibility({})));
   await savePage(ERASED, "public");
   await facts.recordProfileVisibility(ERASED, "public");
   await facts.forgetMember(ERASED);
@@ -366,6 +379,11 @@ describe("a page with something missing", () => {
     for (const viewer of [null, VIEWERS.stranger, VIEWERS.follower]) expect(await seen(NO_PAGE, viewer)).toBe(NOTHING);
   });
 
+  test("a page that names no level is a public one, on which only its public cards are open to all", async () => {
+    expect(await seen(NO_LEVEL, null)).toEqual(sorted(SEEN.public.visitor));
+    expect(await seen(NO_LEVEL, VIEWERS.stranger)).toEqual(sorted(SEEN.public.stranger));
+  });
+
   test("a page for signed-in members whose level was never recorded is kept from them", async () => {
     expect(await seen(UNOWNED, VIEWERS.stranger)).toBe(NOTHING);
     expect(await seen(UNOWNED, null)).toBe(NOTHING);
@@ -383,6 +401,33 @@ describe("a page with something missing", () => {
     await sql.run(`UPDATE auth."session" SET "expiresAt" = now() - interval '1 second' WHERE did = '${expired}'`);
     expect(await seen(OWNERS["signed-in"], expired)).toBe(NOTHING);
     expect(await seen(OWNERS.public, expired)).toEqual(["public"]);
+  });
+});
+
+describe("people search and membership", () => {
+  const found = async (viewer: Did | null) => {
+    const { status, body } = await ask("/search/people", viewer);
+    expect(status).toBe(200);
+    return (body.data as { did: Did }[]).map(({ did: person }) => person);
+  };
+
+  test("a page is listed at the levels others can see, and never for an erased member or an unknown level", async () => {
+    const listed = [
+      ...(["public", "signed-in", "followers", "friends", "chosen"] as const).map((level) => OWNERS[level]),
+      NO_PAGE,
+      NO_LEVEL,
+      UNOWNED,
+    ];
+    expect((await found(null)).toSorted()).toEqual(listed.toSorted());
+  });
+
+  test("a member with nothing saved has a bare page, a stranger to unset none, and an erased one none", async () => {
+    expect(await ask(`/users/${VIEWERS.stranger}/profile`, null)).toMatchObject({
+      status: 200,
+      body: { did: VIEWERS.stranger, restricted: true, cards: [] },
+    });
+    expect(await seen(did("nobody"), VIEWERS.stranger)).toBe("404 not_found");
+    expect(await seen(ERASED, VIEWERS.stranger)).toBe("404 not_found");
   });
 });
 
