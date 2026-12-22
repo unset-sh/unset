@@ -192,6 +192,12 @@ function memoryRepo(owner: Did, records = new Map<string, unknown>()) {
       const value = records.get(`${CARD_COLLECTION}/${rkey}`);
       return value === undefined ? { ok: false, failure: "not_found" } : { ok: true, value, cid: "cid" };
     },
+    listRecords: async (_did, collection) => ({
+      ok: true,
+      records: [...records]
+        .filter(([path]) => path.startsWith(`${collection}/`))
+        .map(([path, value]) => ({ rkey: path.slice(collection.length + 1), cid: "cid", value })),
+    }),
     applyWrites: async (_did, writes) => {
       for (const write of writes) {
         if (write.op === "delete") records.delete(`${write.collection}/${write.rkey}`);

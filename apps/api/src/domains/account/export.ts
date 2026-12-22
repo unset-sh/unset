@@ -108,9 +108,9 @@ export const SPACE_COLLECTIONS = {
     "sh.unset.graph.mute",
     "sh.unset.fence",
   ],
-  "sh.unset.space.followers": ["sh.unset.actor.page", "sh.unset.card", "sh.unset.embed.image"],
-  "sh.unset.space.friends": ["sh.unset.actor.page", "sh.unset.card", "sh.unset.embed.image"],
-  "sh.unset.space.chosen": ["sh.unset.actor.page", "sh.unset.card", "sh.unset.embed.image"],
+  "sh.unset.space.followers": ["sh.unset.actor.page", "sh.unset.card", "sh.unset.embed.image", "sh.unset.fence"],
+  "sh.unset.space.friends": ["sh.unset.actor.page", "sh.unset.card", "sh.unset.embed.image", "sh.unset.fence"],
+  "sh.unset.space.chosen": ["sh.unset.actor.page", "sh.unset.card", "sh.unset.embed.image", "sh.unset.fence"],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 
 /** Lists the records `repo` wrote in `space` as `viewer` (libs/atproto/space-reader.ts `list`). */

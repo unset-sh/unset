@@ -1,5 +1,5 @@
-// The fence of a member's private space (docs/decisions/0024), checked on a real PDS: the page's own code and adapters
-// move, edit and lay out a card while the PDS receives a batch late, twice, or without its answer getting back. No lock
+// The fence of a member's private and audience spaces (docs/decisions/0024), checked on a real PDS: the page's own code
+// and adapters move, edit, lay out and publish a card while a batch arrives late, twice, or without its answer. No lock
 // is held, as when a process lost it. The changes are recorded in the Postgres PGHOST names.
 //   SPACES_PDS=http://127.0.0.1:2583 SPACES_HANDLE_DOMAIN=.test SPACES_OPEN_SIGN_UP=true \
 //     bun run check:fence
@@ -9,8 +9,16 @@ import { Agent } from "@atproto/api";
 import { spacesOf } from "../../domains/account/export.ts";
 import type { CardRepo } from "../../domains/page/card-repo.ts";
 import { type CardMoves, setCardVisibility } from "../../domains/page/card-visibility.ts";
+import { saveOwnedDocuments } from "../../domains/page/own-documents.ts";
 import { CARD_COLLECTION } from "../../domains/page/public-page.ts";
 import { PAGE_COLLECTION, type Visibility } from "../../domains/page/visibility.ts";
+import {
+  type Audience,
+  AUDIENCE_SPACES,
+  type AudienceStores,
+  publishPage,
+  withdrawAudience,
+} from "../../domains/profile/audience.ts";
 import { createPageNarrowings } from "../postgres/page-narrowings.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { agentOf, newAccount } from "./accounts.check.ts";
@@ -21,6 +29,7 @@ import { createMemberRecordsCleanup, createSpaceCardRepo, spaceWrite } from "./p
 
 const ROUNDS = Number(process.env.ROUNDS ?? 3);
 const KEY = "3jzfcijpj2z2a";
+const OTHER = "3jzfcijpj2z2b";
 const NOW = "2026-12-22T12:00:00.000Z";
 const SPACE_BATCH = "com.atproto.space.applyWrites";
 const REPO_BATCH = "com.atproto.repo.applyWrites";
@@ -34,13 +43,21 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => postgres?.stop());
 
+type CardRecord = ReturnType<typeof card>;
 const card = (text: string) => ({ $type: CARD_COLLECTION, content: { $type: "sh.unset.md.defs#document", text } });
 
-/** What the network does to the next batch of `method`: keeps it until `deliver`, or loses its answer. */
-type Fault = { readonly method: string; readonly loses?: true; reached: () => void; delivery: Promise<number> };
+/** What the network does to the next batch of `method` that `picks` names: keeps it until `deliver`, or loses its answer. */
+type Fault = {
+  readonly method: string;
+  readonly picks?: (batch: SentBatch) => boolean;
+  readonly loses?: true;
+  reached: () => void;
+  delivery: Promise<number>;
+};
+type SentBatch = { readonly space: string; readonly writes: readonly { readonly collection: string }[] };
 
-/** One member whose card is private, or public, and one process's own connection to their PDS. */
-async function member(start: "private" | "public") {
+/** One member whose card is private, at `level`, or public, and one process's own connection to their PDS. */
+async function member(start: "private" | "public", level: Visibility = "only-me") {
   const { did } = await newAccount();
   let fault: Fault | undefined;
   const statuses: number[] = [];
@@ -48,6 +65,7 @@ async function member(start: "private" | "public") {
   const fetchHandler = async (path: string, init: RequestInit) => {
     const here = fault;
     if (here === undefined || !path.startsWith(`/xrpc/${here.method}`)) return agent.fetchHandler(path, init);
+    if (here.picks?.(JSON.parse(init.body as string) as SentBatch) === false) return agent.fetchHandler(path, init);
     fault = undefined;
     here.reached();
     const times = await here.delivery;
@@ -71,11 +89,16 @@ async function member(start: "private" | "public") {
     }
   }) as PdsCall;
   const stores = { public: createCardRepo(pdsCall), private: createSpaceCardRepo(pdsCall) };
+  const audiences: AudienceStores = {
+    followers: createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.followers),
+    friends: createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.friends),
+    chosen: createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.chosen),
+  };
   const moves: CardMoves = {
     stores,
     files: { read: () => Promise.reject(new Error("no pictures here")) },
     narrowings,
-    withdraw: () => Promise.resolve(true),
+    withdraw: (owner) => withdrawAudience(owner, audiences),
     now: () => NOW,
   };
   const batch = async (store: "private" | "public", writes: (page: Record<string, unknown> | null) => Writes) => {
@@ -85,7 +108,7 @@ async function member(start: "private" | "public") {
     if (!page.ok) throw new Error(page.failure);
     return stores[store].applyWrites(did, writes(page.value as Record<string, unknown> | null), head.cid);
   };
-  const entry = { uri: `at://${did}/${CARD_COLLECTION}/${KEY}`, visibility: "only-me" };
+  const entry = { uri: `at://${did}/${CARD_COLLECTION}/${KEY}`, visibility: level };
   const made = await batch(start, () => [
     { op: "create", collection: CARD_COLLECTION, rkey: KEY, record: card("first words") },
     {
@@ -121,10 +144,26 @@ async function member(start: "private" | "public") {
           record: { ...page, cards: [{ ...entry, layout: { ...LAYOUT, w: columns } }] },
         },
       ]),
-    /** The next batch of `method` is sent and arrives, `times` over, when `deliver` is called. */
-    hold(method: string) {
+    publish: () =>
+      publishPage(did, {
+        pages: { get: () => Promise.resolve({ ok: true, visibility: "public" }) },
+        narrowings,
+        private: stores.private,
+        audiences,
+      }),
+    /** What is in the audience's space: the text of its card, and how many cards its page names. */
+    async copy(audience: Audience) {
+      const [card, page] = [await audiences[audience].loadCard(did, KEY), await audiences[audience].loadPage(did)];
+      if (!page.ok || (!card.ok && card.failure !== "not_found")) throw new Error("not read back");
+      return {
+        text: card.ok ? (card.value as CardRecord).content.text : undefined,
+        listed: (page.value as { cards: unknown[] } | null)?.cards.length ?? 0,
+      };
+    },
+    /** The next batch of `method`, or the next one `picks` names, is sent and arrives, `times` over, on `deliver`. */
+    hold(method: string, picks?: Fault["picks"]) {
       const [reached, delivery] = [Promise.withResolvers<void>(), Promise.withResolvers<number>()];
-      fault = { method, reached: reached.resolve, delivery: delivery.promise };
+      fault = { method, ...(picks && { picks }), reached: reached.resolve, delivery: delivery.promise };
       return { sent: reached.promise, deliver: (times = 1) => delivery.resolve(times) };
     },
     loseAnswer(method: string) {
@@ -136,13 +175,14 @@ async function member(start: "private" | "public") {
         const [found, page] = [await stores[store].loadCard(did, KEY), await stores[store].loadPage(did)];
         if (!page.ok || (!found.ok && found.failure !== "not_found")) throw new Error("not read back");
         const listed = (page.value as { cards?: { uri: string; layout?: { w: number } }[] } | null)?.cards ?? [];
-        const text = found.ok ? (found.value as ReturnType<typeof card>).content.text : undefined;
+        const text = found.ok ? (found.value as CardRecord).content.text : undefined;
         return { text, listed: listed.length, w: listed[0]?.layout?.w };
       };
       const [closed, open] = [await read("private"), await read("public")];
       return { private: closed.text, public: open.text, listed: [closed.listed, open.listed], w: closed.w };
     },
     stores,
+    audiences,
     space: () => findSpace(agent, did),
     erase: () => createMemberRecordsCleanup(pdsCall)(did),
     olderImage: (writes: Writes) =>
@@ -269,6 +309,115 @@ describe("4. a batch whose answer is lost, and the member's next try", () => {
   });
 });
 
+/** The batches to the audience's space, or those that carry a card. */
+const to = (audience: Audience) => (batch: SentBatch) => batch.space.includes(AUDIENCE_SPACES[audience]);
+const withCard = (audience: Audience) => (batch: SentBatch) =>
+  to(audience)(batch) && batch.writes.some((write) => write.collection === CARD_COLLECTION);
+const NO_COPY = { text: undefined, listed: 0 };
+
+describe.each(["followers", "friends", "chosen"] as const)("a publish to %s that arrives after the close", (level) => {
+  const late = async (m: Member, held: ReturnType<Member["hold"]>) => {
+    const publishing = m.publish();
+    await held.sent;
+    expect(await m.close()).toMatchObject({ ok: true });
+    expect(await m.publish()).toBe(true);
+    held.deliver();
+    await publishing;
+    expect(await m.now()).toMatchObject(PRIVATE_ONLY);
+  };
+  rounds("over a copy that was there", async () => {
+    const m = await member("private", level);
+    expect(await m.publish()).toBe(true);
+    expect(await m.copy(level)).toEqual({ text: "first words", listed: 1 });
+    await late(m, m.hold(SPACE_BATCH, withCard(level)));
+    expect(m.statuses).toEqual([400]);
+    expect(await m.copy(level)).toEqual(NO_COPY);
+  });
+  rounds("with the first copy", async () => {
+    const m = await member("private", level);
+    await late(m, m.hold(SPACE_BATCH, withCard(level)));
+    expect(m.statuses).toEqual([400]);
+    expect(await m.copy(level)).toEqual(NO_COPY);
+  });
+  rounds("with a new copy, after the ones before were taken away", async () => {
+    const m = await member("private", level);
+    await m.publish();
+    expect(await withdrawAudience(m.did, m.audiences)).toBe(true);
+    await late(m, m.hold(SPACE_BATCH, withCard(level)));
+    expect(m.statuses).toEqual([400]);
+    expect(await m.copy(level)).toEqual(NO_COPY);
+  });
+  rounds("and after another card was shared", async () => {
+    const m = await member("private", level);
+    const held = m.hold(SPACE_BATCH, withCard(level));
+    const publishing = m.publish();
+    await held.sent;
+    expect(await m.close()).toMatchObject({ ok: true });
+    await m.batch("private", (page) => [
+      { op: "create", collection: CARD_COLLECTION, rkey: OTHER, record: card("other words") },
+      {
+        op: "update",
+        collection: PAGE_COLLECTION,
+        rkey: "self",
+        record: {
+          ...page,
+          cards: [
+            ...(page as { cards: unknown[] }).cards,
+            { uri: `at://${m.did}/${CARD_COLLECTION}/${OTHER}`, visibility: level },
+          ],
+        },
+      },
+    ]);
+    expect(await m.publish()).toBe(true);
+    held.deliver();
+    expect(await publishing).toBe(false);
+    expect(await m.copy(level)).toEqual({ text: undefined, listed: 1 });
+  });
+  rounds("over newer words", async () => {
+    const m = await member("private", level);
+    await m.publish();
+    const held = m.hold(SPACE_BATCH, withCard(level));
+    const older = m.publish();
+    await held.sent;
+    expect(await m.edit("newer words")).toMatchObject({ ok: true });
+    expect(await m.publish()).toBe(true);
+    held.deliver();
+    expect(await older).toBe(false);
+    expect(await m.copy(level)).toEqual({ text: "newer words", listed: 1 });
+  });
+  rounds("with the first batch to a space with no page", async () => {
+    const m = await member("private", level);
+    await late(m, m.hold(SPACE_BATCH, to(level)));
+    expect(await m.copy(level)).toEqual(NO_COPY);
+  });
+});
+
+rounds("a card another app deletes: the save under way is one refused batch, and the next try sends none", async () => {
+  const m = await member("private");
+  const { cid } = (await m.stores.private.loadCard(m.did, KEY)) as { cid: string };
+  let batches = 0;
+  const counted: CardRepo = {
+    ...m.stores.private,
+    applyWrites: (...args) => {
+      batches += 1;
+      return m.stores.private.applyWrites(...args);
+    },
+  };
+  const save = () => saveOwnedDocuments(counted, m.did, [{ rkey: KEY, cid, text: "newer words" }], NOW);
+  const held = m.hold(SPACE_BATCH);
+  const saving = save();
+  await held.sent;
+  expect(await m.olderImage([{ op: "delete", collection: CARD_COLLECTION, rkey: KEY }])).toMatchObject({ kind: "ok" });
+  held.deliver();
+  const changedElsewhere = { saved: [], conflicts: [{ rkey: KEY, index: 0 }], unsaved: [] };
+  expect(await saving).toMatchObject(changedElsewhere);
+  expect(m.statuses).toEqual([400]);
+  expect(await save()).toMatchObject(changedElsewhere);
+  expect(batches).toBe(1);
+  expect(await m.close()).toEqual({ ok: false, reason: "not_found" });
+  expect(await m.publish()).toBe(true);
+});
+
 rounds("7. of twenty first batches one lands, and one that comes after later ones is refused", async () => {
   const m = await member("public");
   const head = async () => {
@@ -313,14 +462,15 @@ rounds(
 
     const held = m.hold(SPACE_BATCH);
     const late = m.batch("private", () => [
-      { op: "create", collection: CARD_COLLECTION, rkey: "3jzfcijpj2z2b", record: card("late words") },
+      { op: "create", collection: CARD_COLLECTION, rkey: OTHER, record: card("late words") },
     ]);
     await held.sent;
     expect(await m.erase()).toBe("ok");
     held.deliver();
     expect(await late).toMatchObject({ ok: false });
     for (const collection of ["sh.unset.fence", CARD_COLLECTION, PAGE_COLLECTION])
-      expect(await m.stores.private.listRecords(m.did, collection)).toEqual({ ok: true, records: [] });
+      for (const store of [m.stores.private, ...Object.values(m.audiences)])
+        expect(await store.listRecords(m.did, collection)).toEqual({ ok: true, records: [] });
   },
 );
 

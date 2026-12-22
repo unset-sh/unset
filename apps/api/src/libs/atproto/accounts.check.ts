@@ -34,7 +34,12 @@ async function post(method: string, body: unknown, authorization: string): Promi
   return (await response.json()) as Record<string, unknown>;
 }
 
-export type TestAccount = { readonly did: Did; readonly handle: string; readonly bearer: string };
+export type TestAccount = {
+  readonly did: Did;
+  readonly handle: string;
+  readonly bearer: string;
+  readonly password: string;
+};
 
 const agents = new Map<string, Agent>();
 
@@ -44,9 +49,10 @@ export async function newAccount(): Promise<TestAccount> {
     : { inviteCode: (await post("com.atproto.server.createInviteCode", { useCount: 1 }, admin())).code };
   const name = `sp-${crypto.randomUUID().slice(0, 8)}`;
   const handle = `${name}${HANDLE_DOMAIN}`;
+  const password = crypto.randomUUID();
   const made = await post(
     "com.atproto.server.createAccount",
-    { handle, email: `${name}@example.invalid`, password: crypto.randomUUID(), ...invite },
+    { handle, email: `${name}@example.invalid`, password, ...invite },
     "",
   );
   const did = String(made.did) as Did;
@@ -62,7 +68,7 @@ export async function newAccount(): Promise<TestAccount> {
         }),
     }),
   );
-  return { did, handle, bearer };
+  return { did, handle, bearer, password };
 }
 
 export function agentOf(did: string): Agent {

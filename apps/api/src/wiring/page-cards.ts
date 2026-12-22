@@ -2,7 +2,8 @@
 // pictures through the upload's check, so a picture Ozone refused stays where it is. The API and the graph worker
 // (graph-worker.ts) move cards with these same pieces.
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
-import { createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
+import { PRIVATE_SPACE } from "../libs/atproto/oauth/scopes.ts";
+import { createSpaceCardRepo, type SpaceType } from "../libs/atproto/pds/space-repo.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createPageChanges } from "../libs/postgres/page-changes.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
@@ -23,10 +24,9 @@ export function wirePageCards(
   const pageLease = createPageLease((did, work, onLost) =>
     withAdvisoryLock({ pool: pageLockPool, log }, LockNamespace.pageAudience, did, work, { keepAlive: true, onLost }),
   );
-  const pageCards = {
-    public: pageLease.guard(createCardRepo(pdsCall)),
-    private: pageLease.guard(createSpaceCardRepo(pdsCall)),
-  };
+  const guardedSpace = (type: SpaceType) =>
+    pageLease.guard(createSpaceCardRepo(pdsCall, type, () => log.warn("pds.space_unfenced")));
+  const pageCards = { public: pageLease.guard(createCardRepo(pdsCall)), private: guardedSpace(PRIVATE_SPACE) };
   const files = pictureFiles({ public: libraryImages.read, private: privateImages.read });
   const recorded = createPageNarrowings(pool);
   const narrowings = { ...recorded, begin: pageLease.only(recorded.begin) };
@@ -42,9 +42,9 @@ export function wirePageCards(
     now,
   });
   const audienceStores = {
-    followers: pageLease.guard(createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.followers)),
-    friends: pageLease.guard(createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.friends)),
-    chosen: pageLease.guard(createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.chosen)),
+    followers: guardedSpace(AUDIENCE_SPACES.followers),
+    friends: guardedSpace(AUDIENCE_SPACES.friends),
+    chosen: guardedSpace(AUDIENCE_SPACES.chosen),
   };
   /** Caller holds the page's lock, as for every function here: takes each audience's copies away. */
   const withdrawAudiences = async (did: Did): Promise<boolean> =>

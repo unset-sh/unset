@@ -69,6 +69,7 @@ apps/api/src/**/test-*.ts
 apps/api/src/**/test-deps/**
 # Run by hand: it starts a test database (docs/testing.md).
 apps/api/src/libs/atproto/space-fence.check.ts
+apps/api/src/libs/atproto/space-grant.check.ts
 packages/authz/src/**/*.test.ts
 packages/card-grid/src/**/*.test.ts
 packages/db/src/**/*.test.ts

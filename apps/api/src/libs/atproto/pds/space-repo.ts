@@ -87,7 +87,12 @@ function readHead(head: string): { readonly rev: string; readonly fence: Fence }
   return { rev, fence: { begun: begun === "begun", newest: newest === "" ? undefined : newest } };
 }
 
-export function createSpaceCardRepo(pdsCall: PdsCall, type: SpaceType = PRIVATE_SPACE): CardRepo {
+/** `unfenced` hears of each batch that went without the fence, for the log. */
+export function createSpaceCardRepo(
+  pdsCall: PdsCall,
+  type: SpaceType = PRIVATE_SPACE,
+  unfenced: () => void = () => undefined,
+): CardRepo {
   const call = <T>(did: Did, op: (agent: Agent) => Promise<T>, idempotent: boolean) =>
     pdsCall(context(), did, op, { idempotent });
   const revOf = async (agent: Agent, did: Did, space: string): Promise<string> => {
@@ -100,10 +105,6 @@ export function createSpaceCardRepo(pdsCall: PdsCall, type: SpaceType = PRIVATE_
       throw error;
     }
   };
-  // The audiences' spaces hold copies, which are written again from the private page: they need no fence.
-  const fenced = type === PRIVATE_SPACE;
-  const fenceOf = async (agent: Agent, did: Did, space: string): Promise<Fence> =>
-    fenced ? readFence(agent, did, space) : NO_FENCE;
   /** Whether the batch that made fence record `key` landed; false too when the space gives no answer. */
   const landed = async (did: Did, key: string): Promise<boolean> => {
     const read = await call(
@@ -126,7 +127,7 @@ export function createSpaceCardRepo(pdsCall: PdsCall, type: SpaceType = PRIVATE_
         async (agent) => {
           const space = await findSpace(agent, did, type);
           if (space === undefined) return headOf("none", NO_FENCE);
-          const [fence, rev] = await Promise.all([fenceOf(agent, did, space), revOf(agent, did, space)]);
+          const [fence, rev] = await Promise.all([readFence(agent, did, space), revOf(agent, did, space)]);
           return headOf(rev, fence);
         },
         true,
@@ -176,7 +177,7 @@ export function createSpaceCardRepo(pdsCall: PdsCall, type: SpaceType = PRIVATE_
     recordCid,
     async applyWrites(did, writes, swapCommit) {
       const { rev, fence } = readHead(swapCommit);
-      const pass = fenced ? passFence(fence) : undefined;
+      const pass = passFence(fence);
       const send = async (agent: Agent, space: string, all: readonly (DocumentWrite | FenceWrite)[]) => {
         const data = await xrpc(agent, "com.atproto.space.applyWrites", {
           body: { space, repo: did, writes: all.map(spaceWrite) },
@@ -189,13 +190,13 @@ export function createSpaceCardRepo(pdsCall: PdsCall, type: SpaceType = PRIVATE_
         async (agent) => {
           const space = await ensureSpace(agent, did, type);
           if ((await revOf(agent, did, space)) !== rev) return { kind: "conflict" as const };
-          if (pass === undefined) return { kind: "saved" as const, records: await send(agent, space, writes) };
           try {
             return { kind: "saved" as const, records: await send(agent, space, [...writes, ...pass.writes]) };
           } catch (error) {
             // A sign-in from before the fence may not write it, and the refusal wrote nothing. The member keeps their
-            // page, with the protection it had before, until they sign in again.
+            // page, with the protection it had before, until they sign in again. Decision 0024 says when this goes.
             if (opFailure(error).kind !== "scope_missing") throw error;
+            unfenced();
             return { kind: "saved" as const, records: await send(agent, space, writes) };
           }
         },
@@ -205,11 +206,10 @@ export function createSpaceCardRepo(pdsCall: PdsCall, type: SpaceType = PRIVATE_
       if (result.kind === "ok" && result.value.records !== undefined)
         return { ok: true, records: result.value.records };
       // A refused fence: a later batch landed since the read, so what these writes were built from is gone.
-      if (pass !== undefined && result.kind === "rejected" && REFUSED_FENCE.has(result.xrpcError))
-        return { ok: false, failure: "conflict" };
+      if (result.kind === "rejected" && REFUSED_FENCE.has(result.xrpcError)) return { ok: false, failure: "conflict" };
       const lost = result.kind === "ok" || (result.kind === "transient" && result.code === "pds_unavailable");
       if (!lost) return { ok: false, failure: failureOf(result) };
-      if (pass === undefined || !(await landed(did, pass.key))) return { ok: false, failure: "unconfirmed" };
+      if (!(await landed(did, pass.key))) return { ok: false, failure: "unconfirmed" };
       const kept = writes.filter((write) => write.op !== "delete");
       return {
         ok: true,

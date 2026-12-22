@@ -1,4 +1,4 @@
-// What makes a late batch to the member's personal space fail. com.atproto.space.applyWrites takes no swapCommit, but
+// What makes a late batch to the member's private space, or to an audience's, fail. com.atproto.space.applyWrites takes no swapCommit, but
 // it refuses a whole batch that deletes a record that is gone or creates one that is there (@atproto/pds 0.6.0,
 // RecordNotFound and RecordAlreadyExists). So each batch deletes the newest fence record and creates the next under a
 // key used once: of all batches built on the same read, one lands. See docs/decisions/0024.

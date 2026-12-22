@@ -67,7 +67,7 @@ public copy of each card or page whose change is not over, though its member was
 apply again once the newer image is back.
 
 A space accepts a delete whenever it arrives, so one sent by a process that then lost the lock could take the private card
-after the move. [0024](0024-a-fence-orders-writes-to-the-private-space.md) orders those writes; it also says for whom
+after the move. [0024](0024-a-fence-orders-writes-to-a-members-spaces.md) orders those writes; it also says for whom
 that is not complete yet. Nobody is shown more than before in either case.
 
 ## Alternatives considered
@@ -81,7 +81,7 @@ that is not complete yet. Nobody is shown more than before in either case.
 - **Keep the CIDs of old versions.** A card can have had many, so the list has no bound, and it keeps a trace of each
   deleted version. One revision covers them all. Rejected.
 - **Always keep a private copy when publishing.** It would change where every card is stored, for a loss that
-  [0024](0024-a-fence-orders-writes-to-the-private-space.md) closes without that. Rejected.
+  [0024](0024-a-fence-orders-writes-to-a-members-spaces.md) closes without that. Rejected.
 
 ## Revisit when
 

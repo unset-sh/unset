@@ -1,7 +1,7 @@
 // The page's lease: one writer at a time for a member's page, its cards and their audience copies, across every
 // process. Each write through a guarded store first asks the lock itself whether it is still held, so a process that
 // was paused, or whose connection was cut, stops there. A request already on its way cannot be called back: the public
-// repo refuses it if its head moved meanwhile, the private space by its fence (decision 0024).
+// repo refuses it if its head moved meanwhile, the private and audience spaces by their fence (decision 0024).
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";

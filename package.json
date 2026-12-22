@@ -53,7 +53,7 @@
     "check:repo": "bun fmt --check && bun packages/brand/scripts/build.mjs --check && bun run generate && tsc -p tsconfig.json && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun run unused && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun scripts/lexicon-compat.ts && bun scripts/env-tables.ts --check && bun packages/plugin-contract/generate.ts --check && python3 deploy/environments/staging/generate-coolify.py --check && python3 -m unittest deploy/services/searxng/extension/test_unset_json_images.py && bun test ./scripts ./deploy/test/health/staging-ports.test.ts",
     "build": "bun run --filter '*' compile",
     "check:agents": "bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts && python3 .agents/tools/export-clients.py --check && bun test --path-ignore-patterns '**/node_modules/**' ./scripts/agents",
-    "check:fence": "bun test ./apps/api/src/libs/atproto/space-fence.check.ts",
+    "check:fence": "bun test ./apps/api/src/libs/atproto/space-fence.check.ts ./apps/api/src/libs/atproto/space-grant.check.ts",
     "check:pds": "bun test ./deploy/environments/chatbrowser/space-copy.check.ts ./apps/api/src/libs/atproto/spaces.check.ts ./apps/api/src/libs/atproto/pds-contract.check.ts",
     "format": "bun fmt",
     "boundaries": "bun --bun depcruise packages scripts apps/chat-server-policy/test --config .dependency-cruiser.cjs",

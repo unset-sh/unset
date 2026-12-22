@@ -32,6 +32,8 @@ function pds() {
     created: 0,
     /** Awaited before a batch arrives. */
     arrives: undefined as (() => Promise<void>) | undefined,
+    /** Whether the sign-in is older than the fence. */
+    beforeFence: false,
     /** Whether the answer to a batch that landed gets back. */
     answers: true,
   };
@@ -70,6 +72,8 @@ function pds() {
         await state.arrives?.();
         // All or nothing, by what is there on arrival (@atproto/pds 0.6.0, actor-store/space).
         const writes = body.writes as { $type: string; collection: string; rkey: string; value?: unknown }[];
+        if (state.beforeFence && writes.some((write) => write.collection === "sh.unset.fence"))
+          return json({ error: "ScopeMissingError", message: "Missing required scope" }, 403);
         const cids = await Promise.all(
           writes.map((write) => (write.value === undefined ? "" : recordCid(write.value))),
         );
@@ -115,7 +119,11 @@ function pds() {
         }),
       { idempotent: false },
     );
-  return { state, repo: createSpaceCardRepo(pdsCall), older };
+  const unfenced = { batches: 0 };
+  const repo = createSpaceCardRepo(pdsCall, undefined, () => {
+    unfenced.batches += 1;
+  });
+  return { state, repo, older, unfenced };
 }
 
 const card = { $type: "sh.unset.card", content: { $type: "sh.unset.md.defs#document", text: "Members only." } };
@@ -231,6 +239,17 @@ test("an older image, which knows no fence, and this one both write to the same 
   await w.older([{ op: "delete", collection: CARD, rkey: KEY }]);
   expect(await w.repo.loadCard(DID, KEY)).toEqual({ ok: false, failure: "not_found" });
   expect(await create(w.repo, await headOf(w.repo))).toMatchObject({ ok: true });
+});
+
+test("each batch of a sign-in older than the fence is counted, and none once it may write the fence", async () => {
+  const w = pds();
+  w.state.beforeFence = true;
+  await create(w.repo, await headOf(w.repo));
+  expect(await update(w.repo, await headOf(w.repo), "newer")).toMatchObject({ ok: true });
+  expect(w.unfenced.batches).toBe(2);
+  w.state.beforeFence = false;
+  expect(await update(w.repo, await headOf(w.repo), "newest")).toMatchObject({ ok: true });
+  expect(w.unfenced.batches).toBe(2);
 });
 
 describe("a library image in a member's private space", () => {
