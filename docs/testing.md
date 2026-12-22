@@ -199,7 +199,8 @@ bun run --cwd apps/web vitest run --reporter=junit --outputFile=/tmp/before-web.
 bun scripts/test-ids.ts /tmp/before.xml /tmp/before-web.xml -- /tmp/after.xml /tmp/after-web.xml
 ```
 
-It lists the tests that are lost, skipped now, moved to another file, or added, and exits 1 for the first two. A renamed
+It lists the tests that are lost, skipped now, doubled under one name, ambiguous, moved to one other file, or added, and
+exits 1 for the first four. Ambiguous means more than one file could hold the test now: compare those by hand. A renamed
 test shows as one lost and one added: say so in the pull request.
 
 ## IPv6 loopback

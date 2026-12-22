@@ -1,14 +1,18 @@
-// Which tests a change lost, moved or added: compares the JUnit reports `bun test` and Vitest write before and after it.
-// How to make the reports is in docs/testing.md, "Before and after a move".
+// Which tests a change lost, moved, doubled or added: compares the JUnit reports `bun test` and Vitest write before and
+// after it. How to make the reports is in docs/testing.md, "Before and after a move".
 import { readFileSync } from "node:fs";
 
 export type Collected = { readonly file: string; readonly name: string; readonly skipped: boolean };
 export type Changes = {
-  /** Ran before, and no test of that name runs now. */
+  /** Ran before, and no new test has its name. */
   readonly lost: readonly string[];
   /** Ran before, and is only skipped now. */
   readonly skipped: readonly string[];
-  /** The same name, in another file. */
+  /** One file and name on more tests than before, where a lost test can hide. */
+  readonly duplicated: readonly string[];
+  /** Gone from one place, with a new test of its name that cannot be told to be the same one. */
+  readonly ambiguous: readonly string[];
+  /** The same name in one other file, which had no such test before. */
   readonly moved: readonly string[];
   readonly added: readonly string[];
 };
@@ -40,33 +44,64 @@ export function collected(junit: string): readonly Collected[] {
   });
 }
 
-const id = ({ file, name }: Collected) => `${file}: ${name}`;
+type Tests = { readonly file: string; readonly name: string; readonly count: number; readonly ran: number };
+const id = ({ file, name }: Pick<Tests, "file" | "name">) => `${file}: ${name}`;
 
-/** Takes one of `from` that `matches` out of the list, so two tests of one name need two on the other side. */
-function take(from: Collected[], matches: (test: Collected) => boolean): Collected | undefined {
-  const at = from.findIndex(matches);
-  return at === -1 ? undefined : from.splice(at, 1)[0];
+/** The tests of each file and name: how many there are, and how many of them ran. */
+function counted(all: readonly Collected[]): ReadonlyMap<string, Tests> {
+  const found = new Map<string, Tests>();
+  for (const test of all) {
+    const { count, ran } = found.get(id(test)) ?? { count: 0, ran: 0 };
+    found.set(id(test), { file: test.file, name: test.name, count: count + 1, ran: ran + (test.skipped ? 0 : 1) });
+  }
+  return found;
 }
 
+const times = (label: string, count: number) => (count === 1 ? label : `${label} (${count} times)`);
+
 export function compare(before: readonly Collected[], after: readonly Collected[]): Changes {
-  const left = [...after];
-  const [lost, skipped, moved]: [string[], string[], string[]] = [[], [], []];
-  // Tests still in their own file are matched first, so one that moved never takes another file's namesake.
-  const gone = before.filter((test) => {
-    const same = take(
-      left,
-      (each) => each.file === test.file && each.name === test.name && each.skipped <= test.skipped,
-    );
-    return same === undefined;
+  const [old, now] = [counted(before), counted(after)];
+  const lost: string[] = [];
+  const skipped: string[] = [];
+  const duplicated: string[] = [];
+  const ambiguous: string[] = [];
+  const moved: string[] = [];
+  const added: string[] = [];
+  const fresh = [...now.values()].filter((test) => !old.has(id(test)));
+  const gone = [...old.values()].flatMap((test) => {
+    const left = now.get(id(test))?.count ?? 0;
+    return left < test.count ? [{ ...test, count: test.count - left }] : [];
   });
-  for (const test of gone) {
-    const now =
-      take(left, (each) => each.name === test.name && !each.skipped) ?? take(left, (each) => each.name === test.name);
-    if (now === undefined) lost.push(id(test));
-    else if (now.skipped && !test.skipped) skipped.push(id(now));
-    else moved.push(`${id(test)} -> ${now.file}`);
+
+  for (const test of now.values()) {
+    const was = old.get(id(test));
+    if (test.count > Math.max(1, was?.count ?? 0)) duplicated.push(times(id(test), test.count));
+    const unrun = Math.min(was?.ran ?? 0, test.count) - test.ran;
+    if (unrun > 0) skipped.push(times(id(test), unrun));
   }
-  return { lost, skipped, moved, added: left.map(id) };
+
+  const placed = new Set<string>();
+  for (const test of gone) {
+    const sources = gone.filter((each) => each.name === test.name);
+    const targets = fresh.filter((each) => each.name === test.name);
+    const [target] = targets;
+    if (target === undefined) {
+      lost.push(times(id(test), test.count));
+      continue;
+    }
+    for (const each of targets) placed.add(id(each));
+    if (sources.length > 1 || targets.length > 1 || target.count !== test.count) {
+      ambiguous.push(
+        `${times(id(test), test.count)} -> ${targets.map((each) => times(each.file, each.count)).join(" or ")}`,
+      );
+      continue;
+    }
+    moved.push(`${times(id(test), test.count)} -> ${target.file}`);
+    const unrun = Math.min(test.ran, test.count) - target.ran;
+    if (unrun > 0) skipped.push(times(id(target), unrun));
+  }
+  for (const test of fresh) if (!placed.has(id(test))) added.push(times(id(test), test.count));
+  return { lost, skipped, duplicated, ambiguous, moved, added };
 }
 
 if (import.meta.main) {
@@ -88,5 +123,6 @@ if (import.meta.main) {
         .join("")}`,
     );
   }
-  process.exit(changes.lost.length + changes.skipped.length > 0 ? 1 : 0);
+  const { lost, skipped, duplicated, ambiguous } = changes;
+  process.exit([lost, skipped, duplicated, ambiguous].some((ids) => ids.length > 0) ? 1 : 0);
 }
