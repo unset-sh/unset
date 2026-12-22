@@ -1,8 +1,11 @@
-// One wrapper for every call to a member's PDS. It restores the OAuth session, classifies the failure, and never turns a
-// nonce handshake or an outage into a logout. It runs a call once more after a nonce handshake, which refused it, and
-// after a 5xx or a timeout if the caller marked it `idempotent`: a read, or a write that says the same thing twice (a put
-// at a fixed key, a delete, an upload of the same bytes), never one that adds something at each run. An operation gets
-// two clients over the one session (PdsOperation in repo-record.ts); both take what OAuthSession is, a fetchHandler.
+// One wrapper for every call to a member's PDS. It restores the OAuth session, classifies the failure, and never turns an
+// outage into a logout. It runs a call once more after a 5xx or a timeout, and only one the caller marked `idempotent`: a
+// read, or a write that says the same thing twice (a put at a fixed key, a delete, an upload of the same bytes). Any other
+// write is never repeated after a result that leaves open whether it landed. What may go out again is one the PDS refused
+// before running it, with a documented challenge: the OAuth library answers a nonce (RFC 9449 section 9: a 401 with
+// `DPoP-Nonce`) and an `invalid_token` once each (@atproto/oauth-client 0.11.1 fetch-dpop.js, oauth-session.js). An
+// operation gets two clients over the one session (PdsOperation in repo-record.ts); both take what OAuthSession is, a
+// fetchHandler.
 import { Agent } from "@atproto/api";
 import { untilAbort } from "@unset-sh/server-kit";
 import type { Did } from "../../../domains/identity/index.ts";
@@ -198,10 +201,6 @@ export function createPdsCall(deps: PdsCallDeps) {
       } catch (error: unknown) {
         if (spent(ctx)) return unavailable;
         const failure = opFailure(error);
-        if (failure.kind === "handshake") {
-          if (attempt === 1) continue;
-          return unavailable;
-        }
         if (failure.kind === "unauthorized") {
           const live = await deps.tokenSetRemains(did).catch(() => true);
           if (!live) return dead(ctx);

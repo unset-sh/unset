@@ -30,7 +30,7 @@ const proofOf = (request: Request) =>
   JSON.parse(Buffer.from(String(request.headers.get("dpop")?.split(".")[1]), "base64url").toString()) as Proof;
 
 /** A signed-in member, and each request to `method` with its proof. The PDS refuses a proof without its nonce. */
-async function signedIn(method: string, answer: () => Response) {
+async function signedIn(method: string, answer: (token: string | null) => Response) {
   const server = standInServer();
   const seen: { token: string | null; proof: Proof; body: Buffer }[] = [];
   const resource = async (request: Request) => {
@@ -42,7 +42,7 @@ async function signedIn(method: string, answer: () => Response) {
     });
     const challenge = { "www-authenticate": 'DPoP error="use_dpop_nonce"', "dpop-nonce": "nonce-1" };
     return proof.nonce === "nonce-1"
-      ? answer()
+      ? answer(request.headers.get("authorization"))
       : Response.json({ error: "use_dpop_nonce" }, { status: 401, headers: challenge });
   };
   const { client } = await createOAuthClient({
@@ -72,14 +72,17 @@ async function signedIn(method: string, answer: () => Response) {
 }
 const bound = { token: "DPoP at-1-0", ath: createHash("sha256").update("at-1-0").digest("base64url") };
 
+const text = { $type: AT.collection, content: { $type: "sh.unset.md.defs#document", text: "Hello" } };
+const save = (pdsCall: Parameters<typeof applyRecordWrites>[0]) =>
+  applyRecordWrites(pdsCall, null, did, [{ op: "update", ...AT, record: text }], CID);
+
+const UPDATED = [
+  { $type: "com.atproto.repo.applyWrites#updateResult", uri: `at://${did}/${AT.collection}/${AT.rkey}`, cid: CID },
+];
+
 test("a commit is signed for its own address, and the PDS's nonce is answered with the same commit", async () => {
-  const results = [
-    { $type: "com.atproto.repo.applyWrites#updateResult", uri: `at://${did}/${AT.collection}/${AT.rkey}`, cid: CID },
-  ];
-  const { pdsCall, seen } = await signedIn(APPLY, () => Response.json({ results }));
-  const record = { $type: AT.collection, content: { $type: "sh.unset.md.defs#document", text: "Hello" } };
-  const written = await applyRecordWrites(pdsCall, null, did, [{ op: "update", ...AT, record }], CID);
-  expect(written).toMatchObject({ kind: "ok", value: { kind: "saved" } });
+  const { pdsCall, seen } = await signedIn(APPLY, () => Response.json({ results: UPDATED }));
+  expect(await save(pdsCall)).toMatchObject({ kind: "ok", value: { kind: "saved" } });
   expect(
     seen.map(({ token, proof }) => ({ token, htm: proof.htm, htu: proof.htu, ath: proof.ath, nonce: proof.nonce })),
   ).toEqual([
@@ -89,6 +92,33 @@ test("a commit is signed for its own address, and the PDS's nonce is answered wi
   expect(seen[1]?.body).toEqual(seen[0]?.body as Buffer);
   expect(new Set(seen.map(({ proof }) => proof.jti)).size).toBe(2);
 });
+
+test("a commit refused for its old token is sent again with the renewed one", async () => {
+  const old = { "www-authenticate": 'DPoP error="invalid_token"' };
+  const { pdsCall, seen } = await signedIn(APPLY, (token) =>
+    token === bound.token
+      ? Response.json({ error: "invalid_token" }, { status: 401, headers: old })
+      : Response.json({ results: UPDATED }),
+  );
+  expect(await save(pdsCall)).toMatchObject({ kind: "ok", value: { kind: "saved" } });
+  expect(seen.map(({ token, proof }) => [token, proof.nonce])).toEqual([
+    ["DPoP at-1-0", undefined],
+    ["DPoP at-1-0", "nonce-1"],
+    ["DPoP at-1-1", "nonce-1"],
+  ]);
+});
+
+test.each([["a nonce named in the body alone", 401, {}]])(
+  "a commit answered with %s is not sent again",
+  async (_what, status, more) => {
+    const headers = { ...more, "dpop-nonce": "nonce-2" };
+    const { pdsCall, seen } = await signedIn(APPLY, () =>
+      Response.json({ error: "use_dpop_nonce" }, { status, headers }),
+    );
+    expect(await save(pdsCall)).toEqual({ kind: "transient", code: "pds_unavailable" });
+    expect(seen.map(({ proof }) => proof.nonce)).toEqual([undefined, "nonce-1"]);
+  },
+);
 
 test("a file is sent whole again after the nonce", async () => {
   const blob = { $type: "blob" as const, ref: { $link: FILE }, mimeType: "image/webp", size: 3 };

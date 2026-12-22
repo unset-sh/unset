@@ -91,22 +91,11 @@ describe("pdsCall", () => {
     expect(calls).toBe(2);
   });
 
-  test("pdsCall.handshake_retry_once", async () => {
+  test("pdsCall.nonce_challenge_is_the_librarys_to_answer", async () => {
+    // The OAuth library answered it once already (member-session.test.ts): run no more, and nobody is signed out.
     let calls = 0;
     const { pdsCall, ended, ctx } = harness();
-    const once = await pdsCall(
-      ctx(far()),
-      DID,
-      async () => {
-        calls += 1;
-        if (calls === 1) throw Object.assign(new Error("nonce"), { status: 401, error: "use_dpop_nonce" });
-        return "ok";
-      },
-      { idempotent: true },
-    );
-    expect(once).toEqual({ kind: "ok", value: "ok" });
-    calls = 0;
-    const twice = await pdsCall(
+    const challenged = await pdsCall(
       ctx(far()),
       DID,
       async () => {
@@ -115,8 +104,8 @@ describe("pdsCall", () => {
       },
       { idempotent: true },
     );
-    expect(twice).toEqual({ kind: "transient", code: "pds_unavailable" });
-    expect(calls).toBe(2);
+    expect(challenged).toEqual({ kind: "transient", code: "pds_unavailable" });
+    expect(calls).toBe(1);
     expect(ended).toEqual([]);
   });
 

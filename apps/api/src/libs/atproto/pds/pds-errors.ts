@@ -40,12 +40,6 @@ function authenticate(error: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-/** RFC 9449 nonce handshake, not a dead credential; the library retries one itself. */
-export function isDpopNonceHandshake(error: unknown): boolean {
-  if (errorCode(error) === "use_dpop_nonce") return true;
-  return authenticate(error)?.includes('error="use_dpop_nonce"') === true;
-}
-
 export function isLockTimeout(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   if (error.name === "LockTimeout") return true;
@@ -74,7 +68,6 @@ export function restoreOutcome(error: unknown): "auth_dead" | "lock_timeout" | "
 }
 
 export type OpFailure =
-  | { readonly kind: "handshake" }
   | { readonly kind: "unauthorized" }
   | { readonly kind: "rate_limited" }
   | { readonly kind: "scope_missing"; readonly scope?: string }
@@ -110,9 +103,8 @@ function missingScope(error: unknown): string | undefined {
   return message === undefined ? undefined : /^Missing required scope "([^"\s]{1,256})"$/.exec(message)?.[1];
 }
 
-/** How one XRPC attempt failed. A handshake is not a 401 logout. */
+/** How one XRPC attempt failed. */
 export function opFailure(error: unknown): OpFailure {
-  if (isDpopNonceHandshake(error)) return { kind: "handshake" };
   const status = statusOf(error);
   if (status === 401) return { kind: "unauthorized" };
   if (status === 429) return { kind: "rate_limited" };
