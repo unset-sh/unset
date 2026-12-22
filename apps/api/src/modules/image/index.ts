@@ -130,17 +130,37 @@ export function plugin({
       ? memberPicture(viewer, owner, rkey, cid, false)
       : { ok: false, reason: "unavailable" };
   };
-  /** Whether the member deleted the picture that is their avatar, `cid` if the reader named one, and it is not gone yet. */
-  const deletingAvatar = async (owner: Did, cid: string | undefined): Promise<boolean | "unavailable"> => {
-    const rows = await narrowings.of(owner).catch(() => null);
-    if (rows === null) return "unavailable";
-    const files = rows.filter(holds).flatMap((row) => pictureFile(row) ?? []);
-    if (files.length === 0) return false;
-    if (cid !== undefined) return files.includes(cid);
-    // Read as anyone else is shown it: with no avatar while that picture is being deleted.
-    const page = await publicProfiles.read(owner);
-    if (!page.ok) return "unavailable";
-    return page.profile.avatar === undefined;
+  /**
+   * A member's avatar, and `not_found` for one they are deleting. What says so is asked before the file is read and
+   * again after it, as is whether the account still stands: a deletion asked for meanwhile starts this over once.
+   */
+  const memberAvatar = async (
+    owner: Did,
+    cid: string | undefined,
+    headers: Headers,
+    again = true,
+  ): ReturnType<LibraryImagesPort["readAvatar"]> => {
+    const deletions = async () =>
+      (await narrowings.of(owner).catch(() => null))?.filter((row) => pictureFile(row) !== undefined);
+    const known = await deletions();
+    if (known === undefined) return { ok: false, reason: "unavailable" };
+    const going = known.filter(holds).map(pictureFile);
+    if (cid !== undefined && going.includes(cid)) return { ok: false, reason: "not_found" };
+    if (cid === undefined && going.length > 0) {
+      // Read as anyone else is shown it: with no avatar while that picture is being deleted.
+      const page = await publicProfiles.read(owner);
+      if (!page.ok) return { ok: false, reason: "unavailable" };
+      if (page.profile.avatar === undefined) return { ok: false, reason: "not_found" };
+    }
+    const file = await libraryImages.readAvatar(owner, cid);
+    if (!file.ok) return file;
+    // The changes first: deleting the account removes them, and its standing, read after, says why.
+    const now = await deletions();
+    const standing = await ownerFor(owner, headers);
+    if (now === undefined || standing === "unavailable") return { ok: false, reason: "unavailable" };
+    if (standing !== "known") return { ok: false, reason: "not_found" };
+    if (now.every((row) => known.some((each) => each.version === row.version))) return file;
+    return again ? memberAvatar(owner, cid, headers, false) : { ok: false, reason: "unavailable" };
   };
   // One conversion per member at a time in this process, so one account cannot take several of the worker's slots.
   // It cannot bound memory: Elysia has read the body before the handler runs. The server bounds that before the body
@@ -246,12 +266,7 @@ export function plugin({
           const group = parseDid(params.actor);
           if (communityAvatars === undefined || group === null) return status(404, problem(404, "not_found"));
           result = await communityAvatars(group, query.cid);
-        } else {
-          const deleting = await deletingAvatar(params.actor as Did, query.cid);
-          if (deleting === "unavailable") return status(503, problem(503, "pds_unreachable"));
-          if (deleting) return status(404, problem(404, "not_found"));
-          result = await libraryImages.readAvatar(params.actor, query.cid);
-        }
+        } else result = await memberAvatar(params.actor as Did, query.cid, request.headers);
         if (result.ok) {
           set.headers["content-type"] = "application/octet-stream";
           return result.bytes.slice().buffer;
