@@ -35,6 +35,8 @@ export type MigrateOptions = {
   /** False only in the migrate image, which holds no `-- query:` file (sqlLint's QueryFiles). */
   readonly checkQueryFiles: boolean;
   readonly log: MigrateLogger;
+  /** Work done after a successful run while its lock is still held, so two runs never interleave it. */
+  readonly beforeUnlock?: () => Promise<void>;
   /** How long to wait for another run's lock. Default 60 s. */
   readonly lockWaitMs?: number;
   /** Waits between connection attempts while Postgres starts. Default 1, 2, 4, 8, 16 s (31 s in all). */
@@ -171,6 +173,7 @@ async function migrateAsMigrator(client: SQL, migrations: Migration[], options: 
   if (who?.ok !== true) return failure(1, "not_migrator");
   if (!(await lock(client, options.lockWaitMs ?? 60_000))) return failure(1, "lock_timeout");
   const result = await migrateLocked(client, migrations, options.dir);
+  if (result.ok) await options.beforeUnlock?.();
   await client`SELECT pg_advisory_unlock(${MIGRATE_LOCK_ID})`;
   return result;
 }

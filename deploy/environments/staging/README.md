@@ -286,7 +286,10 @@ dc ps
 
 Migration must exit zero before continuing. `up` also enforces the migration dependency: a new/recreated
 migration service may run again, which the migration CLI supports. Its credentials remain separate from
-both runtime roles, whose passwords it synchronizes after successful migrations. API must become healthy
+both runtime roles, whose passwords it synchronizes after successful migrations. Do not rotate a role password while
+an old and a new `migrate` can overlap (a deploy or rollback in progress): an image from before 2026-12-22 sets the
+passwords after releasing the migration lock, and even under the lock the run that comes last wins, so an old secret
+file can overwrite the new one. Let every `migrate` finish, rotate, then run it once with the new files. API must become healthy
 before web starts, then web before Traefik. The graph worker has no health check: `dc logs graph-worker`
 should show `graph.sync_done` after each pass. API, the graph worker and the indexer read which migrations are
 applied before they start, and exit 1 with `database.schema_refused` if one is missing. Investigate a failed dependency before opening traffic.

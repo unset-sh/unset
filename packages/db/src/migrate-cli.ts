@@ -4,7 +4,7 @@
 // configuration problem exits 78 (bootOrExit). After the migrations, and never when they fail, it sets the runtime
 // roles' passwords from their secret files in /run/secrets (roles.ts); a password failure exits 1.
 import { bootOrExit, connectionOf, defineConfig, oneOf, postgresFields, str } from "@unset-sh/server-kit";
-import { MIGRATIONS, type MigrateFailure, migrate } from "./migrate.ts";
+import { MIGRATIONS, type MigrateFailure, type MigrateOptions, migrate } from "./migrate.ts";
 import { createMigrateLogger } from "./migrate-log.ts";
 import { type PasswordSyncResult, syncRolePasswords } from "./roles.ts";
 
@@ -32,18 +32,36 @@ function describePasswords(result: Exclude<PasswordSyncResult, { ok: true }>): s
   return `unset-migrate: password sync ${reason}${role ? ` for ${role}` : ""}${sqlstate ? ` (${sqlstate})` : ""}\n`;
 }
 
+/** The whole command: applies the migrations, then sets the role passwords under the same lock. Returns the exit code. */
+export async function runCommand(options: MigrateOptions & { readonly passwordsDir: string }): Promise<number> {
+  let passwords: PasswordSyncResult | undefined;
+  const result = await migrate({
+    ...options,
+    beforeUnlock: async () => {
+      passwords = await syncRolePasswords({ connection: options.connection, secretsDir: options.passwordsDir });
+    },
+  });
+  if (!result.ok) {
+    process.stderr.write(describe(result));
+    return result.exit;
+  }
+  if (!passwords?.ok) {
+    if (passwords !== undefined) process.stderr.write(describePasswords(passwords));
+    return 1;
+  }
+  options.log.info("migrate.passwords_set", { count: passwords.roles.length });
+  return 0;
+}
+
 if (import.meta.main) {
   const cfg = bootOrExit(migrateConfig);
   const log = createMigrateLogger({ service: "migrate", commit: cfg.UNSET_COMMIT, env: cfg.UNSET_ENV });
   const connection = connectionOf(cfg);
-  const result = await migrate({ connection, ...MIGRATIONS, checkQueryFiles: false, log });
-  if (!result.ok) {
-    process.stderr.write(describe(result));
-    process.exitCode = result.exit;
-  } else {
-    const passwords = await syncRolePasswords({ connection, secretsDir: ROLE_PASSWORDS_DIR });
-    if (!passwords.ok) process.stderr.write(describePasswords(passwords));
-    else log.info("migrate.passwords_set", { count: passwords.roles.length });
-    process.exitCode = passwords.ok ? 0 : 1;
-  }
+  process.exitCode = await runCommand({
+    connection,
+    ...MIGRATIONS,
+    checkQueryFiles: false,
+    log,
+    passwordsDir: ROLE_PASSWORDS_DIR,
+  });
 }
