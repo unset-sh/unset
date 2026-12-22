@@ -55,19 +55,28 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
   }
 
   /**
-   * Ends `action` between `me` and `other`: recorded first, which waits for no lock and no data server, then finished
-   * within `locked`. When only that fails the member is told it is waiting, unless they have to sign in again for it.
+   * Ends each of `actions` between `me` and `other`: recorded first, all at once, which waits for no lock and no data
+   * server, then finished within `locked`. When only that fails the member is told it is waiting, unless they have to
+   * sign in again for it. A server that is away is asked once: the graph job goes on with the rest.
    */
   const remove =
-    (action: EndedAction, locked: (work: (me: Did) => Promise<Outcome>) => (me: Did) => Promise<Outcome>) =>
+    (actions: readonly EndedAction[], locked: (work: (me: Did) => Promise<Outcome>) => (me: Did) => Promise<Outcome>) =>
     async (me: Did, other: Did): Promise<Outcome<Removed>> => {
       if (me === other) return fail("self");
-      const ask = { actor: me, other, action, askedAt: now() };
-      const begun = await ended.begin(ask, pagesClosed(ask)).catch(() => null);
+      const ask = { actor: me, other, actions, askedAt: now() };
+      const pages = actions.flatMap((action) => pagesClosed({ actor: me, other, action }));
+      const begun = await ended.begin(ask, pages).catch(() => null);
       if (begun === null) return fail("failed");
       const done = await locked(async () => {
-        const held = await standing(ask);
-        return held?.version === begun.ended.version ? finish(held, true) : OK;
+        let result: Outcome = OK;
+        for (const each of begun.ended) {
+          const held = await standing(each);
+          if (held?.version !== each.version) continue;
+          const done = await finish(held, true);
+          if (!done.ok) result = done;
+          if (!done.ok && (done.failure === "pds_unreachable" || grantGone(done.failure))) break;
+        }
+        return result;
       })(me);
       if (!done.ok) return grantGone(done.failure) ? done : { ok: true, value: { waiting: true } };
       // The port logs its own failure; the visit then finds nothing left to do.

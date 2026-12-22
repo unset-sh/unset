@@ -8,7 +8,6 @@ import { ofAttempt } from "./ended.ts";
 import type { Friendships } from "./friendships.ts";
 import {
   ANSWER,
-  BLOCK,
   DECLINED,
   DELIVERY,
   FOLLOW,
@@ -145,7 +144,7 @@ type Sent = {
 };
 
 export function createInbox(
-  { own, members, now, reader, ended, followers: followersOf }: Context,
+  { own, members, now, reader, ended, blocked: hasBlocked, followers: followersOf }: Context,
   friendships: Friendships,
   blocks: Blocks,
 ) {
@@ -216,9 +215,9 @@ export function createInbox(
     }
     const remade = field(again.value?.value, "createdAt");
     if (typeof remade !== "string" || remade <= at) return { ok: true, value: true };
-    const blocked = await own.get(me, BLOCK, from);
+    const blocked = await hasBlocked(me, from);
     if (!blocked.ok) return fail(blocked.failure);
-    if (blocked.value !== null) return { ok: true, value: true };
+    if (blocked.value) return { ok: true, value: true };
     const restored = await members.add(me, "sh.unset.space.followers", [from]);
     return restored.ok ? { ok: true, value: true } : fail(restored.failure);
   }
@@ -478,9 +477,9 @@ export function createInbox(
    * writes nothing, so the member's lock need not be held while `other`'s host takes up to `patience`.
    */
   async function noticesFrom(me: Did, other: Did, patience?: number): Promise<Outcome<readonly Stored[]>> {
-    const blocked = await own.get(me, BLOCK, other);
+    const blocked = await hasBlocked(me, other);
     if (!blocked.ok) return fail(blocked.failure);
-    if (blocked.value !== null) return { ok: true, value: [] };
+    if (blocked.value) return { ok: true, value: [] };
     const asked = reader.list(me, spaceOf(me, INBOX), other, NOTICE, writerShare());
     const left = await within(asked, patience, { ok: false, reason: "unavailable" });
     if (left.ok) return { ok: true, value: left.records };
@@ -492,9 +491,9 @@ export function createInbox(
    * the block is read again here, and `apply` compares each with the member's record as it is.
    */
   async function applyNotices(me: Did, other: Did, notices: readonly Stored[]): Promise<Outcome> {
-    const blocked = await own.get(me, BLOCK, other);
+    const blocked = await hasBlocked(me, other);
     if (!blocked.ok) return fail(blocked.failure);
-    if (blocked.value !== null) return OK;
+    if (blocked.value) return OK;
     // An ended follow changes the member's followers, not this side, and takes a read of `other`'s own records to apply.
     const mine = notices.filter(({ value }) => field(value, "kind") !== "follow-ended");
     for (const record of newest(mine)) {

@@ -5,7 +5,6 @@ import type { Context } from "./context.ts";
 import { DONE, type Ended, type Finished, friendEndedBy, madeSince, ofAttempt, STANDS } from "./ended.ts";
 import {
   ANSWER,
-  BLOCK,
   DECLINED,
   DELIVERY,
   FRIEND,
@@ -42,6 +41,7 @@ export function createFriendships({
   untell,
   followers: followersOf,
   ended: endings,
+  blocked: hasBlocked,
 }: Context) {
   /** Whether `me`'s friendRequests preference (sh.unset.actor.preferences) lets `from` ask, read with `me`'s grant. */
   async function admits(me: Did, from: Did): Promise<Outcome<boolean>> {
@@ -152,10 +152,10 @@ export function createFriendships({
       if (!answered.ok) return { local: fail(answered.failure), delivered: false };
     }
     if (kind === "friend-accepted") {
-      const blocked = await own.get(me, BLOCK, did);
+      const blocked = await hasBlocked(me, did);
       if (!blocked.ok) return { local: fail(blocked.failure), delivered: false };
       if (
-        blocked.value !== null ||
+        blocked.value ||
         (field(current, "state") === "ended" && sameAttempt(current, requestId)) ||
         (held.value !== null && !sameAttempt(current, requestId) && field(current, "state") === "accepted")
       ) {
@@ -273,12 +273,12 @@ export function createFriendships({
 
   /** Asks `other` to be friends; the friendship holds once they approve, and the member's side waits as pending. */
   async function ask(me: Did, other: Did): Promise<Outcome<State>> {
-    const blocked = await own.get(me, BLOCK, other);
+    const blocked = await hasBlocked(me, other);
     if (!blocked.ok) return fail(blocked.failure);
-    if (blocked.value !== null) return fail("blocked");
+    if (blocked.value) return fail("blocked");
     // As for a follow, a request to someone who blocked the member looks sent and waits on the member's side;
     // `unblock` delivers it. With their grant gone it goes on, and their inbox hides a blocked writer anyway.
-    const blockedBy = await own.get(other, BLOCK, me);
+    const blockedBy = await hasBlocked(other, me);
     if (!blockedBy.ok && !grantGone(blockedBy.failure)) return fail(blockedBy.failure);
     const held = await own.get(me, FRIEND, other);
     if (!held.ok) return fail(held.failure);
@@ -287,7 +287,7 @@ export function createFriendships({
     const over = friendEndedBy(await endings.between(me, other), me, other, value);
     const state = over ? "ended" : field(value, "state");
     if (state === "accepted") return { ok: true, value: "accepted" };
-    if (blockedBy.ok && blockedBy.value !== null) {
+    if (blockedBy.ok && blockedBy.value) {
       if (state === "pending") return { ok: true, value: "pending" };
       const kept = await own.put(me, FRIEND, other, {
         $type: FRIEND,
@@ -380,9 +380,9 @@ export function createFriendships({
     sync: (me: Did, other: Did) => Promise<Outcome<readonly { readonly value: unknown }[]>>,
   ): Promise<Outcome> {
     if (me === other) return fail("self");
-    const blocked = await own.get(me, BLOCK, other);
+    const blocked = await hasBlocked(me, other);
     if (!blocked.ok) return fail(blocked.failure);
-    if (blocked.value !== null) return fail("blocked");
+    if (blocked.value) return fail("blocked");
     const synced = await sync(me, other);
     if (!synced.ok) return synced;
     const incoming = await reader.read(me, spaceOf(me, INBOX), other, FRIEND_REQUEST, "self");
@@ -502,9 +502,9 @@ export function createFriendships({
     }
     if (field(current, "state") === "ended" || (await endedMeanwhile(me, from, requestId)))
       return { ok: true, value: false };
-    const blocked = await own.get(me, BLOCK, from);
+    const blocked = await hasBlocked(me, from);
     if (!blocked.ok) return fail(blocked.failure);
-    if (blocked.value !== null) return { ok: true, value: false };
+    if (blocked.value) return { ok: true, value: false };
     const accepted = await own.put(me, FRIEND, from, {
       $type: FRIEND,
       subject: from,
@@ -518,7 +518,7 @@ export function createFriendships({
     return added.ok ? { ok: true, value: true } : fail(added.failure);
   }
 
-  return { ask, finishEnd, settleEnded, answer, endFriend, applyFriend, deliver, sendRequest };
+  return { ask, finishEnd, settleEnded, answer, applyFriend, deliver, sendRequest };
 }
 
 export type Friendships = ReturnType<typeof createFriendships>;

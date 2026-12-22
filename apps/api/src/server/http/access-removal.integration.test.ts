@@ -268,6 +268,26 @@ const ENDINGS: readonly Ending[] = [
     letIn: (api) => befriend(api),
     end: (api) => api.send(READER, "DELETE", `/users/${OWNER}/friend`),
   },
+  {
+    name: "a block by the owner",
+    audience: "followers",
+    actor: OWNER,
+    letIn: async (api) => {
+      await api.send(OWNER, "DELETE", `/users/${READER}/block`);
+      await api.send(READER, "PUT", `/users/${OWNER}/follow`);
+    },
+    end: (api) => api.send(OWNER, "PUT", `/users/${READER}/block`),
+  },
+  {
+    name: "a block by the reader",
+    audience: "followers",
+    actor: READER,
+    letIn: async (api) => {
+      await api.send(READER, "DELETE", `/users/${OWNER}/block`);
+      await api.send(READER, "PUT", `/users/${OWNER}/follow`);
+    },
+    end: (api) => api.send(READER, "PUT", `/users/${OWNER}/block`),
+  },
 ];
 /** As the two do it: the asker has the page open, and the page takes in what the other left first. */
 const befriend = async (api: Copy) => {
@@ -332,7 +352,7 @@ describe.each(ENDINGS)("$name", ({ audience, actor, letIn, end }) => {
     await letIn(api);
     servers.world.gone.add(actor);
     expect((await end(api)).status).toBe(401);
-    expect(await unfinished()).toBe(1);
+    expect(await unfinished()).toBeGreaterThan(0);
     servers.world.gone.clear();
     expect(await api.shown()).toEqual([]);
     expect((await api.graph.reconcile(actor)).ok).toBe(true);
@@ -487,5 +507,120 @@ describe("follows", () => {
     held.release();
     expect((await removing).status).toBe(200);
     expect({ listed: listed("followers"), shown: await two.shown() }).toEqual({ listed: true, shown: ["followers"] });
+  });
+});
+
+describe("one relationship ended, another left", () => {
+  test("whoever unfollows is still shown what the owner chose them for", async () => {
+    const api = copy();
+    await api.send(READER, "PUT", `/users/${OWNER}/follow`);
+    await api.send(OWNER, "PUT", `/me/chosen/${READER}`);
+    servers.away.add(READER);
+    await api.send(READER, "DELETE", `/users/${OWNER}/follow`);
+    servers.away.clear();
+    expect(await api.shown()).toEqual(["chosen"]);
+    await visits(api);
+    expect(await api.shown()).toEqual(["chosen"]);
+  });
+
+  test("whoever is taken off the people chosen is still shown what friends are", async () => {
+    const api = copy();
+    await befriend(api);
+    await api.graph.reconcile(READER);
+    await api.send(OWNER, "PUT", `/me/chosen/${READER}`);
+    servers.away.add(OWNER);
+    await api.send(OWNER, "DELETE", `/me/chosen/${READER}`);
+    servers.away.clear();
+    expect(await api.shown()).toEqual(["friends"]);
+    await visits(api);
+    expect(await api.shown()).toEqual(["friends"]);
+  });
+
+  test("a follow back is not ended by an unfollow", async () => {
+    const api = copy();
+    await api.send(READER, "PUT", `/users/${OWNER}/follow`);
+    await api.send(OWNER, "PUT", `/users/${READER}/follow`);
+    servers.away.add(OWNER);
+    await api.send(OWNER, "DELETE", `/users/${READER}/follow`);
+    servers.away.clear();
+    expect(await api.shown()).toEqual(["followers"]);
+    await visits(api);
+    expect(await api.shown()).toEqual(["followers"]);
+  });
+});
+
+describe("blocks", () => {
+  const block = (api: Copy) => api.send(OWNER, "PUT", `/users/${READER}/block`);
+  const unblock = (api: Copy) => api.send(OWNER, "DELETE", `/users/${READER}/block`);
+  const lists = () => (["followers", "friends", "chosen"] as const).filter(listed);
+
+  test("a block asked for while a friend request is being accepted leaves no friendship", async () => {
+    const [one, two] = [copy(), copy(1)];
+    await one.send(READER, "PUT", `/users/${OWNER}/friend`);
+    const held = servers.hold("members.add", OWNER);
+    const answering = one.send(OWNER, "POST", "/me/inbox/answers", { did: READER, kind: "friend", answer: "approved" });
+    await held.reached;
+    const blocking = block(two);
+    while ((await unfinished()) === 0) await Bun.sleep(5);
+    expect(await two.shown()).toEqual([]);
+    held.release();
+    await answering;
+    expect((await blocking).status).toBe(200);
+    await visits(two);
+    expect({ lists: lists(), unfinished: await unfinished(), shown: await two.shown() }).toEqual({
+      lists: [],
+      unfinished: 0,
+      shown: [],
+    });
+  });
+
+  test("a follow that reaches the list after the whole block is taken off again", async () => {
+    const [one, two] = [copy(), copy(1)];
+    const held = servers.hold("members.add", OWNER);
+    const following = one.send(READER, "PUT", `/users/${OWNER}/follow`);
+    await held.reached;
+    expect((await block(two)).body).toEqual({ on: true });
+    expect(await unfinished()).toBe(0);
+    held.release();
+    expect((await following).body).toEqual({ state: "accepted" });
+    expect(lists()).toEqual([]);
+  });
+
+  test("what the blocked person asks before the block is finished looks sent, and reaches the owner on the unblock", async () => {
+    const api = copy();
+    await api.send(READER, "PUT", `/users/${OWNER}/follow`);
+    servers.away.add(OWNER);
+    await block(api);
+    // The records of the owner's block and of the lists are out of reach, so what is asked meanwhile rests on the row.
+    expect((await api.send(READER, "PUT", `/users/${OWNER}/follow`)).body).toEqual({ state: "accepted" });
+    expect((await api.send(READER, "PUT", `/users/${OWNER}/friend`)).body).toEqual({ state: "pending" });
+    servers.away.clear();
+    expect(await api.shown()).toEqual([]);
+    expect((await api.send(READER, "GET", `/users/${OWNER}/relationship`)).body).toMatchObject({
+      follow: "accepted",
+      friend: "pending",
+    });
+    await visits(api);
+    expect({ lists: lists(), requests: (await api.send(OWNER, "GET", "/me/inbox")).body.requests }).toEqual({
+      lists: [],
+      requests: [],
+    });
+    expect((await unblock(api)).body).toEqual({ on: false });
+    expect(await api.shown()).toEqual(["followers"]);
+    expect((await api.send(OWNER, "GET", "/me/inbox")).body.requests).toHaveLength(1);
+  });
+
+  test("the member sees who they are blocking at once, and only they have it in their data", async () => {
+    const api = copy();
+    const put = servers.ports.own.put.bind(servers.ports.own);
+    servers.ports.own.put = async () => ({ ok: false, failure: "pds_unreachable" });
+    const blocking = copy();
+    expect((await block(blocking)).body).toEqual({ on: true, waiting: true });
+    servers.ports.own.put = put;
+    const { body } = await api.send(OWNER, "GET", "/me/hidden");
+    expect((body.blocked as { did: string }[]).map(({ did }) => did)).toEqual([READER]);
+    const held = createMemberExport(pool);
+    const ended = async (did: Did) => (await held(crypto.randomUUID(), did)).removals.map((each) => each.ended).sort();
+    expect([await ended(OWNER), await ended(READER)]).toEqual([["block", "end_friendship", "unfollow"], []]);
   });
 });

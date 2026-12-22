@@ -172,7 +172,6 @@ export type Notice = { readonly did: Did; readonly kind: NoticeKind; readonly cr
 /** Whom the member blocked and muted, by DID. */
 export type Hidden = { readonly blocked: ReadonlySet<string>; readonly muted: ReadonlySet<string> };
 
-export const REQUEST = { follow: FOLLOW_REQUEST, friend: FRIEND_REQUEST } as const;
 export const SIDE = { follow: FOLLOW, friend: FRIEND } as const;
 
 export const idOf = (value: unknown): string | undefined => {

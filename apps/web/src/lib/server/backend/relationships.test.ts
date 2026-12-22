@@ -46,6 +46,15 @@ describe("backend relationships characterization", () => {
     expect(withdrawn.seen[0]?.signal).toBe(signal);
   });
 
+  test("a block a data server is still to be told of says so", async () => {
+    const { accounts } = over(200, { on: true, waiting: true });
+    expect(await accounts.setSafety(TOKEN, DID, "block", true, deadline())).toEqual({
+      ok: true,
+      on: true,
+      waiting: true,
+    });
+  });
+
   test("setSafety puts a block and deletes a mute while retaining false", async () => {
     const signal = deadline();
     const blocked = over(200, { on: true });

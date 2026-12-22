@@ -137,13 +137,14 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
             "Kept private, in the caller's own space. Bars the account from the caller's inbox, takes it out of the " +
             "caller's followers, friends and people chosen, takes its friend request out of the caller's " +
             "notifications, and ends the caller's follow and friendship with it. " +
-            "The caller's public page stays public. Safe to repeat.",
+            "The caller's public page stays public. Holds from the moment it is asked for; `waiting` says that a data " +
+            "server is still to be told. Safe to repeat.",
           tags: ["graph"],
         },
       },
       async ({ session, params, status }) => {
         const done = await graph.block(session.did, params.actor as Did);
-        return done.ok ? { on: true } : refusal(status, done.failure);
+        return done.ok ? { on: true, ...waitingOf(done.value) } : refusal(status, done.failure);
       },
     )
     .delete(

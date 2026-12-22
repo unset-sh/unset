@@ -2,18 +2,20 @@
 import type { Did } from "../identity/index.ts";
 import type { Context } from "./context.ts";
 import { DONE, type Finished } from "./ended.ts";
-import { BLOCK, CHOSEN_LIMIT, OK, fail, type Outcome } from "./types.ts";
+import { CHOSEN_LIMIT, OK, fail, type Outcome } from "./types.ts";
 
 const CHOSEN = "sh.unset.space.chosen";
 
-export function createChosen({ own, members, ended }: Context) {
+export function createChosen({ members, ended, blocked: hasBlocked }: Context) {
   /** The people the member picked for their "People I choose" pages, without those they are taking off. */
   async function chosen(me: Did): Promise<Outcome<readonly Did[]>> {
+    const going = new Set(
+      (await ended.of(me))
+        .filter(({ actor, action }) => actor === me && (action === "remove_chosen" || action === "block"))
+        .map(({ other }) => other),
+    );
     const listed = await members.list(me, CHOSEN);
     if (!listed.ok) return fail(listed.failure);
-    const going = new Set(
-      (await ended.of(me)).filter((each) => each.actor === me && each.action === "remove_chosen").map((e) => e.other),
-    );
     return { ok: true, value: (listed.value as readonly Did[]).filter((did) => !going.has(did)) };
   }
 
@@ -23,9 +25,9 @@ export function createChosen({ own, members, ended }: Context) {
    */
   async function choose(me: Did, other: Did): Promise<Outcome> {
     if (me === other) return fail("self");
-    const blocked = await own.get(me, BLOCK, other);
+    const blocked = await hasBlocked(me, other);
     if (!blocked.ok) return fail(blocked.failure);
-    if (blocked.value !== null) return fail("blocked");
+    if (blocked.value) return fail("blocked");
     const listed = await members.list(me, CHOSEN);
     if (!listed.ok) return fail(listed.failure);
     if (listed.value.includes(other)) return OK;

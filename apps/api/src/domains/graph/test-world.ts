@@ -142,9 +142,15 @@ export function endedInMemory(ahead = new Set<Did>()): AccessEnded {
   return {
     of: (did) => Promise.resolve(holding(did)),
     between: (one, other) => Promise.resolve(holding(one).filter((row) => row.actor === other || row.other === other)),
-    begin: (ask) => {
-      const ended: Ended = { ...ask, version: crypto.randomUUID(), state: "pending", attempt: null };
-      rows.set(keyOf(ask), ended);
+    begin: ({ actions, ...ask }) => {
+      const ended = actions.map((action): Ended => ({
+        ...ask,
+        action,
+        version: crypto.randomUUID(),
+        state: "pending",
+        attempt: null,
+      }));
+      for (const each of ended) rows.set(keyOf(each), each);
       ahead.add(ask.actor);
       const finished = () => Promise.resolve(void ahead.delete(ask.actor));
       return Promise.resolve({ ended, finished });

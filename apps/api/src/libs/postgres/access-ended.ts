@@ -31,9 +31,11 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
          WHERE actor = ${did} OR other = ${did} ORDER BY asked_at`) as Row[];
       return rows.map(endedOf);
     },
-    async begin({ actor, other, action, askedAt }, pages) {
-      const { row, asked } = await pool.begin(async (tx) => {
-        const [row] = (await tx`
+    async begin({ actor, other, actions, askedAt }, pages) {
+      const { rows, asked } = await pool.begin(async (tx) => {
+        const rows: Row[] = [];
+        for (const action of actions) {
+          const [row] = (await tx`
           INSERT INTO app.access_ended AS held (actor, other, action, asked_at)
           SELECT ${actor}, ${other}, ${action}, ${askedAt}::timestamptz
            WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${actor})
@@ -41,13 +43,15 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
           SET version = pg_catalog.gen_random_uuid(), asked_at = EXCLUDED.asked_at, state = 'pending',
             attempt = NULL
           RETURNING actor, other, action, version, asked_at AS "askedAt", state, attempt`) as Row[];
-        if (row === undefined) throw new Error("access end not recorded");
+          if (row === undefined) throw new Error("access end not recorded");
+          rows.push(row);
+        }
         // In one order, so two asks about the same two people never wait for each other.
         for (const did of [...new Set(pages)].sort()) await pageChanged(tx, did);
-        return { row, asked: await askAhead(tx, actor) };
+        return { rows, asked: await askAhead(tx, actor) };
       });
       return {
-        ended: endedOf(row),
+        ended: rows.map(endedOf),
         finished: async () => {
           if (asked !== null) await due.finished(asked);
         },

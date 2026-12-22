@@ -184,7 +184,7 @@ describe("blocks and mutes", () => {
     await graph.ask(B, A, "follow");
     await graph.inbox(A);
     await graph.inbox(B);
-    expect(await graph.block(A, B)).toEqual({ ok: true, value: undefined });
+    expect(await graph.block(A, B)).toEqual({ ok: true, value: { waiting: false } });
     expect([...list(A, "sh.unset.space.friends")]).toEqual([]);
     expect([...list(A, "sh.unset.space.followers")]).toEqual([]);
     expect([...list(A, "barred")]).toEqual([B]);
@@ -219,12 +219,12 @@ describe("blocks and mutes", () => {
     members.remove = async (did, ...rest) =>
       did === B ? { ok: false, failure: "pds_unreachable" } : remove(did, ...rest);
     foreign.put = async () => ({ ok: false, failure: "pds_unreachable" });
-    expect(await graph.block(A, B)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect(await graph.block(A, B)).toEqual({ ok: true, value: { waiting: true } });
     expect(await graph.safety(A, B)).toEqual({ ok: true, value: { blocked: true, muted: false } });
     expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
     members.remove = remove;
     foreign.put = put;
-    expect(await graph.block(A, B)).toEqual({ ok: true, value: undefined });
+    expect(await graph.block(A, B)).toEqual({ ok: true, value: { waiting: false } });
     expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
     expect(await graph.side(A, B, "follow")).toEqual({ ok: true, value: "none" });
   });
@@ -236,11 +236,11 @@ describe("blocks and mutes", () => {
     const notices = ports as { untell: NonNullable<GraphPorts["untell"]> };
     const { untell } = notices;
     notices.untell = () => Promise.reject(new Error("down"));
-    expect(await graph.block(A, B)).toEqual({ ok: false, failure: "failed" });
+    expect(await graph.block(A, B)).toEqual({ ok: true, value: { waiting: true } });
     expect(await graph.safety(A, B)).toEqual({ ok: true, value: { blocked: true, muted: false } });
     expect([...list(A, "sh.unset.space.followers")]).toEqual([]);
     notices.untell = untell;
-    expect(await graph.block(A, B)).toEqual({ ok: true, value: undefined });
+    expect(await graph.block(A, B)).toEqual({ ok: true, value: { waiting: false } });
     expect(told).toEqual([`new_follower ${B} -> ${A}`]);
   });
 
@@ -271,7 +271,7 @@ describe("blocks and mutes", () => {
 
   test("a block is kept on the chat side and an unblock clears it; a chat side not kept fails, to be repeated", async () => {
     const { graph, chat } = world();
-    expect(await graph.block(A, B)).toEqual({ ok: true, value: undefined });
+    expect(await graph.block(A, B)).toEqual({ ok: true, value: { waiting: false } });
     expect(await graph.unblock(A, B)).toEqual({ ok: true, value: undefined });
     expect(chat).toEqual([`${A} ignores ${B}`, `${A} unignores ${B}`]);
     // Chat down: everything but the chat side is still done.
@@ -285,6 +285,36 @@ describe("blocks and mutes", () => {
     expect([...down.list(A, "sh.unset.space.friends")]).toEqual([]);
     expect(await down.graph.side(A, B, "friend")).toEqual({ ok: true, value: "none" });
     expect(await down.graph.unblock(A, B)).toEqual({ ok: false, failure: "failed" });
+  });
+
+  test("a block holds in chat too while the member's own server is away", async () => {
+    const { graph, ports, chat } = world();
+    ports.own.put = () => Promise.resolve({ ok: false, failure: "pds_unreachable" });
+    expect(await graph.block(A, B)).toEqual({ ok: true, value: { waiting: true } });
+    expect(chat).toEqual([`${A} ignores ${B}`]);
+    expect(await graph.safety(A, B)).toEqual({ ok: true, value: { blocked: true, muted: false } });
+    expect(await graph.choose(A, B, true)).toEqual({ ok: false, failure: "blocked" });
+    expect(await graph.ask(A, B, "friend")).toEqual({ ok: false, failure: "blocked" });
+  });
+
+  test("a follow made while a block of them is unfinished looks made, also when the clock that wrote the block is ahead", async () => {
+    const { graph, ports } = world();
+    const put = ports.own.put.bind(ports.own);
+    ports.own.put = (did, ...record) =>
+      did === B ? Promise.resolve({ ok: false, failure: "pds_unreachable" }) : put(did, ...record);
+    const ahead = createGraph({ ...ports, now: () => "2026-12-03T00:00:00.000Z" });
+    expect(await ahead.block(B, A)).toEqual({ ok: true, value: { waiting: true } });
+    expect(await graph.ask(A, B, "follow")).toEqual({ ok: true, value: "accepted" });
+    expect(await graph.side(A, B, "follow")).toEqual({ ok: true, value: "accepted" });
+  });
+
+  test("a follow of someone who blocked the member ends, though they take no notice from them", async () => {
+    const { graph, ports, own } = world();
+    await graph.block(B, A);
+    await graph.ask(A, B, "follow");
+    ports.foreign.put = () => Promise.resolve({ ok: false, failure: "failed" });
+    expect(await graph.end(A, B, "follow")).toEqual({ ok: true, value: { waiting: false } });
+    expect(own.has(`${A} sh.unset.graph.follow ${B}`)).toBe(false);
   });
 
   test("a muted account's requests are not listed, yet its follow is taken", async () => {
@@ -423,12 +453,12 @@ describe("blocks and mutes", () => {
     const members = ports.members as { remove: GraphPorts["members"]["remove"] };
     const remove = members.remove;
     members.remove = async () => ({ ok: false, failure: "pds_unreachable" });
-    expect(await graph.block(A, B)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect(await graph.block(A, B)).toEqual({ ok: true, value: { waiting: true } });
     expect([...list(A, "sh.unset.space.followers")]).toEqual([B]);
     expect(await graph.reconcile(A)).toEqual({ ok: false, failure: "pds_unreachable" });
     members.remove = remove;
     list(A, "barred").clear();
-    expect(await graph.reconcile(A)).toEqual({ ok: true, value: null });
+    expect((await graph.reconcile(A)).ok).toBe(true);
     expect([...list(A, "sh.unset.space.followers")]).toEqual([]);
     expect([...list(A, "sh.unset.space.chosen")]).toEqual([]);
     expect([...list(A, "barred")]).toEqual([B]);
@@ -506,14 +536,12 @@ describe("blocks and mutes", () => {
   });
 
   test("a block whose inbox bar failed during repair is still taken off the lists, and barred by the next reconcile", async () => {
-    const { graph, list, ports } = world();
+    const { graph, list, own, ports } = world();
     await graph.ask(B, A, "follow");
-    const members = ports.members as { remove: GraphPorts["members"]["remove"]; bar: GraphPorts["members"]["bar"] };
-    const { remove, bar } = members;
-    members.remove = async () => ({ ok: false, failure: "pds_unreachable" });
-    await graph.block(A, B);
-    members.remove = remove;
-    list(A, "barred").clear();
+    const members = ports.members as { bar: GraphPorts["members"]["bar"] };
+    const { bar } = members;
+    // As another app leaves it: the record alone.
+    own.set(`${A} sh.unset.graph.block ${B}`, { $type: "sh.unset.graph.block", subject: B });
     members.bar = async () => ({ ok: false, failure: "pds_unreachable" });
     expect(await graph.reconcile(A)).toEqual({ ok: false, failure: "pds_unreachable" });
     expect([...list(A, "sh.unset.space.followers")]).toEqual([]);
@@ -821,9 +849,9 @@ describe("portable friendship lifecycle", () => {
   }
 
   test.each([
-    ["ending a friendship", 0, (graph: Graph) => graph.end(A, B, "friend")],
-    ["blocking a friend", 1, (graph: Graph) => graph.block(A, B)],
-  ] as const)("%s that is cut off at any write leaves a visit to finish it", async (_what, asked, change) => {
+    ["ending a friendship", (graph: Graph) => graph.end(A, B, "friend")],
+    ["blocking a friend", (graph: Graph) => graph.block(A, B)],
+  ] as const)("%s that is cut off at any write leaves a visit to finish it", async (_what, change) => {
     for (let writes = 0; ; writes++) {
       const w = await friendsUntil(writes);
       const done = await change(w.dying);
@@ -839,9 +867,8 @@ describe("portable friendship lifecycle", () => {
       await w.graph.reconcile(A);
       await w.graph.reconcile(B);
       const [mine, theirs] = [w.list(A, "sh.unset.space.friends").has(B), w.list(B, "sh.unset.space.friends").has(A)];
-      // A block cut off before its first write asked nothing of anyone. A block ends what the member's own lists allow.
-      expect({ writes, mine }).toEqual({ writes, mine: writes < asked });
-      if (!w.own.has(`${A} sh.unset.graph.block ${B}`)) expect({ writes, theirs }).toEqual({ writes, theirs: mine });
+      expect({ writes, mine, theirs }).toEqual({ writes, mine: false, theirs: false });
+      expect(await w.ports.ended.of(A)).toEqual([]);
     }
   });
 
@@ -1632,7 +1659,7 @@ describe("reading the inbox from other people's hosts", () => {
     await graph.ask(A, B, "friend");
     const reading = graph.inbox(B);
     const blocked = await Promise.race([graph.block(B, C), Bun.sleep(300).then(() => "stuck")]);
-    expect(blocked).toEqual({ ok: true, value: undefined });
+    expect(blocked).toEqual({ ok: true, value: { waiting: false } });
     release();
     await reading;
   });
@@ -1943,7 +1970,7 @@ describe("reading the inbox from other people's hosts", () => {
     await Bun.sleep(20);
     const blocked = await Promise.race([graph.block(B, C), Bun.sleep(300).then(() => "stuck")]);
     release();
-    expect(blocked).toEqual({ ok: true, value: undefined });
+    expect(blocked).toEqual({ ok: true, value: { waiting: false } });
     expect((await visit).ok).toBe(true);
   });
 });

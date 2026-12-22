@@ -538,7 +538,8 @@ flowchart TD
 
 ### What a member ended
 
-Taking someone off the people chosen or the followers, unfollowing, and withdrawing or ending a friendship is recorded in `app.access_ended` before anything else
+Taking someone off the people chosen or the followers, unfollowing, withdrawing or ending a friendship, and
+blocking is recorded in `app.access_ended` before anything else
 ([0025](../../../docs/decisions/0025-ended-access-holds-before-the-records-say-so.md)). `domains/graph/ended.ts` says who
 is kept out by a row, `domains/graph/removals.ts` finishes it, and `libs/postgres/access-ended.ts` stores it.
 
@@ -553,6 +554,12 @@ is kept out by a row, `domains/graph/removals.ts` finishes it, and `libs/postgre
 - A friendship that ended is `settling` once the member's own records say so, by the id of its request, until the other
   member's records do. A new request is a new friendship and is not held up. The other member's visit ends their side
   from the row when the notice did not.
+- A block is three rows in one transaction: the block, the member's unfollow and the end of the friendship. Each is
+  finished by itself. While the block's row stands every read of who is blocked counts it, so it hides what a recorded
+  block hides and in the same direction. The blocked person's new follow or request looks sent, as after the block.
+- An unblock finishes the block first, and then brings back what it always did.
+- The chat side of a block is written by the request alone. When that fails the member is told, and their next chat ticket
+  adds it.
 - A visit finishes what its member ended before it does anything else.
 - Each look at who is due adds members whom something unfinished waits for, who have a grant but no visit. That is how one
   who signs in again after losing the grant is found.

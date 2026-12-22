@@ -1,7 +1,7 @@
 // The ports every graph step shares, with the inbox reader that drops records off their lexicon, and `tell`.
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../identity/index.ts";
-import { lostFollowers } from "./ended.ts";
+import { blockEnded, lostFollowers } from "./ended.ts";
 import { BLOCK, fail, FRIEND_REQUEST, MUTE, NOTICE, type GraphPorts, type Outcome, type TellReason } from "./types.ts";
 
 const lex = sh.unset.graph;
@@ -33,6 +33,8 @@ export type Context = {
   readonly tell: (to: Did, reason: TellReason, about: Did) => Promise<void>;
   /** Takes `about`'s friend request out of `to`'s notification list; false when that failed. */
   readonly untell: (to: Did, about: Did) => Promise<boolean>;
+  /** Whether `me` blocked `other`, from the moment they asked for it. */
+  readonly blocked: (me: Did, other: Did) => Promise<Outcome<boolean>>;
   /** Who follows `me`, without those whose follow has ended although they are still listed. */
   readonly followers: (me: Did) => Promise<Outcome<readonly string[]>>;
 };
@@ -57,10 +59,17 @@ export function createContext(ports: GraphPorts): Context {
     // The port logs its own failure.
     (await ports.untell?.(to, "friend_request", about).catch(() => false)) !== false;
 
+  /** What is unfinished is read first: once it is gone, the record it was about is there. */
+  const blocked = async (me: Did, other: Did): Promise<Outcome<boolean>> => {
+    if (blockEnded(await ended.between(me, other), me, other)) return { ok: true, value: true };
+    const held = await own.get(me, BLOCK, other);
+    return held.ok ? { ok: true, value: held.value !== null } : fail(held.failure);
+  };
+
   /** Whether `to` blocked or muted `about`; true when that cannot be read. */
   const shutOut = async (to: Did, about: Did): Promise<boolean> => {
-    const [blocked, muted] = await Promise.all([own.get(to, BLOCK, about), own.get(to, MUTE, about)]);
-    return !blocked.ok || !muted.ok || blocked.value !== null || muted.value !== null;
+    const [shut, muted] = await Promise.all([blocked(to, about), own.get(to, MUTE, about)]);
+    return !shut.ok || !muted.ok || shut.value || muted.value !== null;
   };
 
   /**
@@ -76,10 +85,10 @@ export function createContext(ports: GraphPorts): Context {
     if (reason === "friend_request" && (await shutOut(to, about))) await untell(to, about);
   };
   const followers = async (me: Did): Promise<Outcome<readonly string[]>> => {
+    const lost = lostFollowers(await ended.of(me), me);
     const listed = await members.list(me, "sh.unset.space.followers");
     if (!listed.ok) return fail(listed.failure);
-    const lost = lostFollowers(await ended.of(me), me);
     return { ok: true, value: listed.value.filter((did) => !lost.has(did)) };
   };
-  return { ports, own, foreign, members, ended, now, reader, tell, untell, followers };
+  return { ports, own, foreign, members, ended, now, reader, tell, untell, blocked, followers };
 }

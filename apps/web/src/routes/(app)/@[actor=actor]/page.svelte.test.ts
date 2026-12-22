@@ -43,6 +43,14 @@ test("an unfollow the member's data server has not heard of says that it holds a
   expect(screen.getByRole("button", { name: "Follow Ada" })).toBeInTheDocument();
 });
 
+test("a block the member's data server has not heard of says that it holds on unset and what is left", () => {
+  const form = { kind: "block", on: true, waiting: true };
+  const { container } = render(Page, { props: { data, form } as unknown as Props });
+  expect(container.querySelector("p[role=status]")).toHaveTextContent(
+    "Ada is blocked on unset. We're still updating your data server.",
+  );
+});
+
 test("a follow just made shows as Following though the relationship read has not caught up", () => {
   const followed = render(Page, {
     props: { data, form: { kind: "follow", state: "accepted", actor: "ada.example.com" } } as unknown as Props,

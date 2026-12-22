@@ -633,14 +633,14 @@ export type Accounts = {
     did: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true; follow: Relation; friend: Relation; blocked: boolean; muted: boolean } | Refusal>;
-  /** Blocks or mutes `did` (`on: true`), or lifts it. */
+  /** Blocks or mutes `did` (`on: true`), or lifts it; `waiting` as in `setChosen`. */
   setSafety(
     token: string,
     did: string,
     which: "block" | "mute",
     on: boolean,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; on: boolean } | Refusal>;
+  ): Promise<{ ok: true; on: boolean; waiting?: true } | Refusal>;
   /** The accounts the member blocked and muted, named where their profiles read. */
   hidden(
     token: string,

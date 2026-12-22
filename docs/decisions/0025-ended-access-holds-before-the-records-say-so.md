@@ -28,13 +28,15 @@ state. The records stay the only place that says who is connected.
   was asked, nobody is let in.
 - **Another app may have changed it.** When a retry finds that a record was made anew since, the record stays, the row
   is marked as a conflict and keeps the person out, and only the member's next choice ends it.
+- **A block is more than one ending.** The block and the end of the member's own follow and friendship are recorded
+  together. What a block hides, and what an unblock brings back, stay as they were.
 - **Losing the grant keeps it.** The member is asked to sign in again as for any other write, and the row is finished once they have.
 - **The member is told what is true.** When their data server does not answer, unset says that it holds and that the
   server is still to be told, not that it failed.
 - **It fails closed.** When the table cannot be read, nothing shared with fewer people is shown.
 
 The row is personal data about both. Erasing either account deletes it. The export names only what the member asked for,
-and nothing tells the other person that a row exists.
+and nothing tells the other person that a row exists: to someone blocked, a new follow or request looks sent.
 
 ## Consequences
 

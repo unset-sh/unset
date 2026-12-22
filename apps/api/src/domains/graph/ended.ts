@@ -7,7 +7,7 @@ import type { Audience } from "../profile/audience.ts";
 import { field, idOf } from "./types.ts";
 
 /** What the member asked for. Each says who loses what, which an "unfollow" and a "remove follower" do differently. */
-export type EndedAction = "remove_chosen" | "remove_follower" | "unfollow" | "end_friendship";
+export type EndedAction = "remove_chosen" | "remove_follower" | "unfollow" | "end_friendship" | "block";
 
 /**
  * `pending`: writes of the member's own are left. `settling`: theirs are done, and the other person's records are still
@@ -40,14 +40,14 @@ export type AccessEnded = {
   /** What `did` ended with anyone, and anyone with them. */
   readonly of: (did: Did) => Promise<readonly Ended[]>;
   /**
-   * Records what `actor` asks for now, over an earlier ask for the same, with a visit by the graph job in case the
-   * caller is cut off, and tells answers already on their way that the page of each in `pages` has changed.
-   * `finished` takes the visit back.
+   * Records what `actor` asks for now, all of `actions` or none, over an earlier ask for the same, with a visit by the
+   * graph job in case the caller is cut off, and tells answers already on their way that the page of each in `pages`
+   * has changed. `finished` takes the visit back.
    */
   readonly begin: (
-    ask: Pick<Ended, "actor" | "other" | "action" | "askedAt">,
+    ask: Pick<Ended, "actor" | "other" | "askedAt"> & { readonly actions: readonly EndedAction[] },
     pages: readonly Did[],
-  ) => Promise<{ readonly ended: Ended; readonly finished: () => Promise<void> }>;
+  ) => Promise<{ readonly ended: readonly Ended[]; readonly finished: () => Promise<void> }>;
   /** Moves `ended` along; false when it is gone or was asked for again. */
   readonly update: (ended: Ended, now: Pick<Ended, "state" | "attempt">) => Promise<boolean>;
   /** Forgets `ended`; false when it is gone or was asked for again. */
@@ -66,13 +66,14 @@ export const madeSince = (at: unknown, askedAt: string): boolean =>
 
 /**
  * Whether `me`'s follow of `other`, made at `createdAt`, has ended whatever the record says: `me` ended it, or `other`
- * took them off. After the latter a new follow is a new one: anyone may follow anyone.
+ * took them off or blocked them. After the latter two a new follow is a new one: anyone may follow anyone, and one who
+ * is blocked is not told.
  */
 export const followEndedBy = (ended: readonly Ended[], me: Did, other: string, createdAt: unknown): boolean =>
   ended.some(
     (each) =>
       (each.action === "unfollow" && each.actor === me && each.other === other) ||
-      (each.action === "remove_follower" &&
+      ((each.action === "remove_follower" || each.action === "block") &&
         each.actor === other &&
         each.other === me &&
         !madeSince(createdAt, each.askedAt)),
@@ -96,17 +97,26 @@ export const friendEndedBy = (ended: readonly Ended[], me: Did, other: string, r
       ofAttempt(record, attempt),
   );
 
+/** Whether `me` blocked `other` and their records do not say so yet. */
+export const blockEnded = (ended: readonly Ended[], me: Did, other: string): boolean =>
+  ended.some((each) => each.action === "block" && each.actor === me && each.other === other);
+
 /** Who is still on `me`'s followers list and is a follower no more. */
 export const lostFollowers = (ended: readonly Ended[], me: Did): ReadonlySet<string> =>
   new Set(
     ended.flatMap(({ actor, other, action }) =>
-      action === "remove_follower" && actor === me ? [other] : action === "unfollow" && other === me ? [actor] : [],
+      (action === "remove_follower" || action === "block") && actor === me
+        ? [other]
+        : action === "unfollow" && other === me
+          ? [actor]
+          : [],
     ),
   );
 
 /**
  * The audiences of `owner` whose pages `viewer` may not read, whatever the member lists still say. What the viewer ended
- * shows in their own side (`followEndedBy`), which a page for followers or friends asks as well.
+ * shows in their own side (`followEndedBy`), which a page for followers or friends asks as well, and whom the owner
+ * blocked is asked first of all (`safety`).
  */
 export function closedAudiences(ended: readonly Ended[], owner: Did, viewer: Did): ReadonlySet<Audience> {
   const closed = new Set<Audience>();

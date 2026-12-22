@@ -129,7 +129,7 @@ async function protect(event: Parameters<Actions[string]>[0], which: "block" | "
     const code = refusalCode(done, event.cookies);
     return fail(ERROR_CODES[code].status, { error: messageOf(code), kind: which });
   }
-  return { kind: which, on: done.on };
+  return { kind: which, on: done.on, waiting: done.waiting === true };
 }
 
 /** Reports this member to unset's moderators. */

@@ -254,7 +254,10 @@ describe("graph routes", () => {
         sessions: signedIn,
         authorizer: allowed,
         graph: {
-          block: async (_me: Did, other: Did) => (asked.push(`block ${other}`), { ok: true, value: undefined }),
+          block: async (_me: Did, other: Did) => (
+            asked.push(`block ${other}`),
+            { ok: true, value: { waiting: false } }
+          ),
           unblock: async (_me: Did, other: Did) => (asked.push(`unblock ${other}`), { ok: true, value: undefined }),
           mute: async (_me: Did, other: Did, on: boolean) => (
             asked.push(`mute ${on} ${other}`),

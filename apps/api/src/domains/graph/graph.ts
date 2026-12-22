@@ -53,6 +53,7 @@ export function createGraph(ports: GraphPorts) {
     remove_follower: { finish: follows.finishRemoveFollower, overtaken: follows.followedAgain },
     unfollow: { finish: follows.finishUnfollow },
     end_friendship: { finish: friendships.finishEnd },
+    block: { finish: blocks.finishBlock },
   });
   const { publish, publishing } = createPublisher(ctx);
 
@@ -103,10 +104,10 @@ export function createGraph(ports: GraphPorts) {
     <Args extends readonly unknown[], T>(read: (me: Did, ...args: Args) => Promise<Outcome<T>>) =>
     (me: Did, ...args: Args): Promise<Outcome<T>> =>
       read(me, ...args).catch(() => fail("failed"));
-  const unchoose = removals.remove("remove_chosen", locked);
+  const unchoose = removals.remove(["remove_chosen"], locked);
   /** Ends a relationship, and brings the public copies in line. */
-  const removing = (action: EndedAction) =>
-    removals.remove(action, (work) =>
+  const removing = (...actions: readonly EndedAction[]) =>
+    removals.remove(actions, (work) =>
       locked(async (me: Did) => {
         const done = await work(me);
         return done.ok ? publish(me) : done;
@@ -130,6 +131,8 @@ export function createGraph(ports: GraphPorts) {
         return first.ok ? operation(me, other, ...args) : first;
       })(me);
     };
+  // A block ends the member's own follow and friendship too, each finished as when they end only that.
+  const shutOut = removing("block", "unfollow", "end_friendship");
   const pick = lettingIn("remove_chosen", graph.choose);
   const asks = {
     follow: lettingIn("unfollow", publishing(graph.ask)),
@@ -166,7 +169,17 @@ export function createGraph(ports: GraphPorts) {
     },
     hidden: locked(graph.hidden),
     safety: reading(graph.safety),
-    block: locked(publishing(graph.block)),
+    /** Blocks `other`, on the chat side too. */
+    block: async (me: Did, other: Did): Promise<Outcome<Removed>> => {
+      const blocked = await shutOut(me, other);
+      if (!blocked.ok) return blocked;
+      // Not once the member has lifted it again meanwhile.
+      const chat = await locked(async () => {
+        const held = await ctx.blocked(me, other);
+        return held.ok && !held.value ? OK : graph.blockInChat(me, other);
+      })(me);
+      return chat.ok ? blocked : chat;
+    },
     /**
      * Brings the member's side with `other` up to date from the notices `other` left them: a profile shows a follow or
      * friendship accepted, or ended, as soon as it is. As in `inbox`, the lock is free while `other`'s host is read.
@@ -176,7 +189,7 @@ export function createGraph(ports: GraphPorts) {
       if (!left.ok) return left;
       return left.value.length === 0 ? OK : locked(graph.applyNotices)(me, other, left.value);
     }),
-    unblock: locked(graph.unblock),
+    unblock: lettingIn("block", graph.unblock),
     mute: locked(graph.mute),
     chosen: locked(graph.chosen),
     /** Adds `other` to the people the member picked (`on`), once an earlier removal is finished, or takes them off. */

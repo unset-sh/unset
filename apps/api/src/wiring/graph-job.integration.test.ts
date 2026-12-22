@@ -211,7 +211,7 @@ const CHOSEN = "sh.unset.space.chosen";
 const chosen = () => hosts.world.list(A, CHOSEN).has(B);
 /** Alice takes Bob off the people she chose, and the process dies once that is recorded. */
 const removeThenDie = () =>
-  createAccessEnded(pool).begin({ actor: A, other: B, action: "remove_chosen", askedAt: new Date().toISOString() }, [
+  createAccessEnded(pool).begin({ actor: A, other: B, actions: ["remove_chosen"], askedAt: new Date().toISOString() }, [
     A,
   ]);
 const unfinished = async () => Number(await sql("SELECT count(*) FROM app.access_ended"));
@@ -238,6 +238,22 @@ test("a removal waits for a grant that was lost, and goes on by itself once the 
   await until(async () => (await unfinished()) === 0);
   expect(chosen()).toBe(false);
   expect(app.logged("graph.look_failed")).toHaveLength(0);
+}, 60_000);
+
+test("a block recorded by a process that died before any write is finished without the member", async () => {
+  await befriend();
+  await graph.choose(A, B, true);
+  const askedAt = new Date().toISOString();
+  await createAccessEnded(pool).begin(
+    { actor: A, other: B, actions: ["block", "unfollow", "end_friendship"], askedAt },
+    [A, B],
+  );
+  start("only");
+  await makeDue();
+  await until(async () => (await unfinished()) === 0);
+  expect(chosen()).toBe(false);
+  expect(friends()).toEqual({ mine: false, theirs: false });
+  expect(await graph.safety(A, B)).toEqual({ ok: true, value: { blocked: true, muted: false } });
 }, 60_000);
 
 test("a friendship that ended is ended on the other side although nothing tells that member's app", async () => {
