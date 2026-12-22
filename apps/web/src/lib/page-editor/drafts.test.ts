@@ -479,6 +479,51 @@ describe("draftsAfterSave with deletes, layouts and surfaces", () => {
   });
 });
 
+describe("draftsAfterSave with changes put back while the save was out", () => {
+  const card = { ...first, layout: full(0) };
+  const put = (sent: Partial<Sent>, now: OwnedCard) =>
+    draftsAfterSave(
+      [now],
+      [openedDraft(card)],
+      new Map([[card.rkey, { id: card.rkey, rkey: card.rkey, cid: card.cid, ...sent } as Sent]]),
+      new Set(),
+    );
+
+  test("words, a style and a place typed back or undone are edits of what the save wrote", () => {
+    const words = put({ text: "Other" }, { ...card, cid: "cid-a2", text: "Other" });
+    expect(toSend(words, [])).toMatchObject([{ cid: "cid-a2", text: card.text }]);
+    const style = put({ restyle: true, surface: "plain" }, { ...card, cid: "cid-a2", surface: "plain" });
+    expect(toSend(style, [])).toMatchObject([{ cid: "cid-a2", restyle: true, surface: "filled" }]);
+    const place = put({ place: true, layout: full(3) }, { ...card, layout: full(3) });
+    expect(toSend(place, [])).toMatchObject([{ place: true, layout: full(0) }]);
+  });
+
+  test("a place put back on a page that had none is the place the board shows", () => {
+    const [next] = draftsAfterSave(
+      [{ ...first, layout: full(3) }],
+      [openedDraft(first)],
+      new Map([[first.rkey, { id: first.rkey, rkey: first.rkey, cid: first.cid, place: true, layout: full(3) }]]),
+      new Set(),
+    );
+    expect(next?.layout).toEqual(shown([openedDraft(first)])[0]?.place);
+    expect(edited(next as Draft)).toBe(true);
+  });
+
+  test("a card the save did not write, and nobody changed, is simply as it was", () => {
+    expect(put({ text: "Other" }, card)).toEqual([openedDraft(card)]);
+  });
+
+  test("a new card deleted while it was being created stays deleted, for the next save to take off the page", () => {
+    const sent = new Map<string, Sent>([["draft-1", { id: "draft-1", rkey: "", cid: "", text: "New" }]]);
+    const made: OwnedCard = { kind: "text", rkey: "3new", cid: "cid-n", text: "New" };
+    for (const cards of [[made], []]) {
+      const drafts = draftsAfterSave(cards, [], sent, new Set(), [{ rkey: "3new", cid: "cid-n", index: 0 }]);
+      expect(shown(drafts)).toEqual([]);
+      expect(toSend(drafts, cards)).toEqual([{ id: "draft-1", rkey: "3new", cid: "cid-n", delete: true }]);
+    }
+  });
+});
+
 test("a reload keeps a draft that only moved or changed surface", () => {
   const local = [
     { ...openedDraft(first), layout: full(3) },

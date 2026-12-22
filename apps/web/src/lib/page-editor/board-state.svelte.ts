@@ -232,6 +232,17 @@ export class BoardState {
     void this.relayout(() => (this.documents = result));
   };
 
+  /**
+   * Takes what a save or a reload read into the drafts. An Undo still on offer then goes back to `before` with the same
+   * read taken in, so it undoes its own change and nothing of what was read.
+   */
+  reconcile = (take: (drafts: readonly Draft[]) => Draft[]) => {
+    const kept = this.canUndo ? this.undoable : null;
+    this.documents = take($state.snapshot(this.documents));
+    this.undoable =
+      kept === null ? null : { ...kept, before: take(kept.before), after: JSON.stringify(this.documents) };
+  };
+
   /** Puts the drafts back as they stood before the change Undo is for, and focuses what came back. */
   undo = async () => {
     if (!this.canUndo || this.undoable === null) return;

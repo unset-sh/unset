@@ -405,6 +405,20 @@ them, so it is not sent, and closing its form takes it away. A new pictures card
 - A confirmed create keeps the answer's `rkey` and `cid` even if the reload is missing or differs. Its fields stay
   dirty, so a retry updates that identity or conflicts instead of creating another card.
 
+- An edit made while the save is out stays. A draft put back to how it opened (an Undo, words typed back) holds no edit
+  of the card it opened, but it differs from what the save writes: `putBack` finds it, it counts as unsaved from then
+  on, and once the save lands it is an edit of the saved card. After a conflict it is kept over the other version, on
+  the CID it opened, so saving it reports the conflict again and overwrites nothing. A new card deleted while the save
+  made it is deleted by the next save.
+- When the answer names a version the reload does not show (the page could not be read again), what was sent is taken as
+  opened under that version.
+- Undo of a change made since the submit stays on offer and undoes only that change. An Undo from before the submit goes
+  with the save.
+
+A save that gets no answer, or the server's own failure with no list of what was written, may have landed.
+`save-flow.svelte.ts` keeps what it sent until the page is next read, sends again whatever was put back since, and on
+that read takes what did land as opened.
+
 A reload that is not a save's (a theme change, the way back from the public view) lets unedited drafts follow their
 card and adds cards no draft holds. Edited drafts, new cards and drafts whose card is missing stay as they are, so a
 reload never drops typed words; a page holding only empty new cards takes the reloaded cards instead.

@@ -9,7 +9,7 @@ import type { SubmitFunction } from "$app/forms";
 import type { Address } from "./target.ts";
 import type { EditorView } from "./view.ts";
 import type { BoardState } from "./board-state.svelte.ts";
-import { draftsAfterReload, draftsAfterSave, edited, type Sent, saveBytes, toSend } from "./drafts.ts";
+import { draftsAfterReload, draftsAfterSave, edited, putBack, type Sent, saveBytes, toSend } from "./drafts.ts";
 import { MAX_SAVE_BYTES } from "./limits.ts";
 import { problemsOf } from "./refusals.ts";
 
@@ -41,10 +41,19 @@ export class SaveFlow {
 
   /** The rkeys this editor's saves deleted: a read kept from before a delete still holds them. */
   #gone = new SvelteSet<string>();
+  /** What each save that got no answer sent, oldest first: any may be written, which the next read of the page tells. */
+  #unanswered = $state.raw<readonly ReadonlyMap<string, Sent>[]>([]);
+  /** What may be written without the page knowing: the save that is out, over those that got no answer. */
+  #out = $derived(new SvelteMap([...this.#unanswered, this.saving ?? []].flatMap((sent) => [...sent])));
+  /** The page's cards as last taken into the drafts, to tell a new read from the one kept when a reload fails. */
+  #taken: EditorView["data"]["cards"] | null = null;
   #cards = $derived.by(() => this.#view().data.cards.filter((card) => !this.#gone.has(card.rkey)));
   /** What Save sends now, in the order the page shows the cards. */
-  changed = $derived.by(() => toSend(this.#board.documents, this.#cards));
-  dirty = $derived.by(() => this.#board.documents.some(edited));
+  changed = $derived.by(() => toSend(this.#board.documents, this.#cards, this.#out));
+  /** A draft holds an edit, or was put back while a save that changed it is not known to have failed. */
+  dirty = $derived.by(() =>
+    this.#board.documents.some((draft) => edited(draft) || putBack(draft, this.#out.get(draft.id))),
+  );
   /** Something the member did is waiting to be saved; a page read out of display order alone is not that. */
   unsaved = $derived.by(() => this.dirty && this.changed.length > 0);
   // Why the last save was not saved, from the action's answer; Discard and an answer that never reached it write them
@@ -99,10 +108,12 @@ export class SaveFlow {
 
     // A reload that is not a save's merges in the reloaded cards for unedited drafts; a save's own is reconciled below.
     $effect.pre(() => {
-      const cards = this.#cards;
-      if (view().data.asPublic) return;
+      const { cards, asPublic } = view().data;
+      if (asPublic) return;
       untrack(() => {
-        if (this.saving === null) board.documents = draftsAfterReload(cards, $state.snapshot(board.documents));
+        if (this.saving !== null || cards === this.#taken) return;
+        this.#takeUnanswered();
+        board.reconcile((drafts) => draftsAfterReload(this.#cards, drafts));
       });
     });
 
@@ -136,8 +147,22 @@ export class SaveFlow {
     });
   }
 
+  /** Takes a new read of the page into the drafts for each save that got no answer: it shows whether that was written. */
+  #takeUnanswered() {
+    const { cards } = this.#view().data;
+    if (cards === this.#taken) return;
+    this.#taken = cards;
+    const held = new SvelteSet(cards.map((card) => card.rkey));
+    for (const sent of this.#unanswered) {
+      for (const entry of sent.values()) if ("delete" in entry && !held.has(entry.rkey)) this.#gone.add(entry.rkey);
+      this.#board.reconcile((drafts) => draftsAfterSave(this.#cards, drafts, sent, this.#gone));
+    }
+    this.#unanswered = [];
+  }
+
   /** Clears why the last save failed, as Discard does. */
   clearOutcome() {
+    this.#unanswered = [];
     this.tooLarge = false;
     this.failure = "";
     this.sessionEnded = false;
@@ -197,6 +222,7 @@ export class SaveFlow {
     // The drafts can change while the save is out.
     const sent = new SvelteMap(this.changed.map((entry) => [entry.id, entry]));
     this.saving = sent;
+    const undoable = board.undoable;
     this.justSaved = false;
     board.problems = new SvelteMap();
     return async ({ result, update }) => {
@@ -206,21 +232,22 @@ export class SaveFlow {
           this.sessionEnded = false;
           this.signInAgain = false;
           this.failure = "That didn't go through. Try again in a moment. Your words are still here.";
+          this.#unanswered = [...this.#unanswered, sent];
           return;
         }
         await update({ reset: false });
+        // The server's own failure without a word on what was written: the store may still have taken the save.
+        if (result.type === "failure" && result.status >= 500 && !this.#view().form?.save) {
+          this.#unanswered = [...this.#unanswered, sent];
+        }
         if (result.type === "success") {
           const { form } = this.#view();
-          // One that did not go through keeps its Undo in the "Not saved" bar.
-          board.undoable = null;
+          // An Undo from before the submit goes with it; one of a later change stays. One that did not go through keeps
+          // its Undo in the "Not saved" bar.
+          if (board.undoable === undoable) board.undoable = null;
           for (const entry of form?.save?.deleted ?? []) this.#gone.add(entry.rkey);
-          board.documents = draftsAfterSave(
-            this.#cards,
-            $state.snapshot(board.documents),
-            sent,
-            this.#gone,
-            form?.save?.saved ?? [],
-          );
+          this.#takeUnanswered();
+          board.reconcile((drafts) => draftsAfterSave(this.#cards, drafts, sent, this.#gone, form?.save?.saved ?? []));
           board.problems = form?.save ? problemsOf(form.save, sent) : new SvelteMap();
           this.retryPending = form?.save?.stopped === "pds_unreachable";
           this.justSaved = board.problems.size === 0 && form?.save?.stopped === undefined;

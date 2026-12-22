@@ -219,10 +219,40 @@ function reordered(drafts: readonly Draft[], cards: readonly OwnedCard[]): boole
 export const cleared = (draft: Draft): boolean =>
   draft.card.kind === "text" && draft.rkey !== "" && !draft.deleted && sentText(draft.text).trim() === "";
 
-/** What a save sends, in reading order, chosen per draft as the "How a save maps to the API" table describes. */
-export function toSend(drafts: readonly Draft[], cards: readonly OwnedCard[]): Sent[] {
+/** Whether the draft's words, content or surface stand as they opened although `sent` changed them. */
+const recordPutBack = (draft: Draft, sent: Sent): boolean =>
+  ("text" in sent && draft.text === draft.opened) ||
+  ("content" in sent && !contentChanged(draft)) ||
+  ("surface" in sent && sent.surface !== undefined && draft.surface === draft.openedSurface);
+
+/**
+ * Whether the draft stands as it opened in something `sent` changed: put back after the submit, so it differs from what
+ * that save writes although it holds no edit of the card it opened.
+ */
+export function putBack(draft: Draft, sent: Sent | undefined): boolean {
+  if (sent === undefined || draft.rkey === "") return false;
+  if ("delete" in sent) return !draft.deleted && !cleared(draft);
+  return recordPutBack(draft, sent) || (sent.layout !== undefined && sameLayout(draft.layout, draft.openedLayout));
+}
+
+/** The cells each card on the grid takes, by draft id. */
+const placesOf = (drafts: readonly Draft[]): ReadonlyMap<string, CardLayout> =>
+  new Map(shown(drafts).map(({ item, place }) => [item.id, place]));
+
+/**
+ * What a save sends, in reading order, chosen per draft as the "How a save maps to the API" table describes. `out` is
+ * what a save with no answer yet sent: it may be written, so each thing it changed goes again as it stands now.
+ */
+export function toSend(
+  drafts: readonly Draft[],
+  cards: readonly OwnedCard[],
+  out: ReadonlyMap<string, Sent> = new Map(),
+): Sent[] {
   const anyMoved =
-    drafts.some((draft) => !draft.deleted && !sameLayout(draft.layout, draft.openedLayout)) || reordered(drafts, cards);
+    drafts.some((draft) => !draft.deleted && !sameLayout(draft.layout, draft.openedLayout)) ||
+    reordered(drafts, cards) ||
+    [...out.values()].some((entry) => "place" in entry || ("layout" in entry && entry.layout !== undefined));
+  const places = out.size === 0 ? null : placesOf(drafts);
   const sent: Sent[] = [];
   for (const draft of drafts) {
     const { id, rkey, cid } = draft;
@@ -230,22 +260,31 @@ export function toSend(drafts: readonly Draft[], cards: readonly OwnedCard[]): S
       if (rkey !== "") sent.push({ id, rkey, cid, delete: true });
       continue;
     }
+    const was = rkey === "" ? undefined : out.get(id);
+    const replaced = was !== undefined && "layout" in was && was.layout !== undefined;
+    const place = draft.layout ?? (replaced ? (places?.get(id) ?? null) : null);
     // A new card's layout goes even where it opened.
     const layout =
-      draft.layout !== null && (rkey === "" || !sameLayout(draft.layout, draft.openedLayout))
-        ? { layout: draft.layout }
+      place !== null && (rkey === "" || replaced || !sameLayout(draft.layout, draft.openedLayout))
+        ? { layout: place }
         : {};
-    const restyled = draft.surface !== draft.openedSurface;
+    const restyled =
+      draft.surface !== draft.openedSurface || (was !== undefined && "surface" in was && was.surface !== undefined);
     const words = sentText(draft.text);
-    if (draft.card.kind === "text" && words.trim() !== "" && (rkey === "" || words !== draft.opened)) {
+    const reworded = rkey === "" || words !== draft.opened || (was !== undefined && "text" in was);
+    if (draft.card.kind === "text" && words.trim() !== "" && reworded) {
       sent.push({ id, rkey, cid, text: words, ...layout, ...(restyled ? { surface: draft.surface } : {}) });
     } else if (rkey === "" && draft.content !== null && !unfinished(draft) && !emptyPictures(draft)) {
       sent.push({ id, rkey, cid, content: draft.content, ...layout, surface: draft.surface });
-    } else if (rkey !== "" && draft.content !== null && contentChanged(draft)) {
+    } else if (
+      rkey !== "" &&
+      draft.content !== null &&
+      (contentChanged(draft) || (was !== undefined && "content" in was))
+    ) {
       sent.push({ id, rkey, cid, content: draft.content, ...layout, ...(restyled ? { surface: draft.surface } : {}) });
     } else if (rkey !== "" && restyled) {
       sent.push({ id, rkey, cid, restyle: true, surface: draft.surface, ...layout });
-    } else if (rkey !== "" && anyMoved) {
+    } else if (rkey !== "" && (anyMoved || (was !== undefined && "delete" in was))) {
       sent.push({ id, rkey, cid, place: true, ...layout });
     }
   }
@@ -362,8 +401,32 @@ const withDraftsPublished = (draft: Draft, published: ReadonlyMap<string, { uri:
     ? draft
     : { ...draft, content: withPublished(draft.content, published) };
 
-/** The draft with what of `sent` its reloaded card now holds taken as opened. */
-function adopted(draft: Draft, card: OwnedCard, sent: Exclude<Sent, { readonly delete: true }>): Draft {
+/** `card` as the save that sent `sent` wrote it under `cid`, for an answer that came without a reload to read it from. */
+function cardAsSent(card: OwnedCard, sent: Exclude<Sent, { readonly delete: true }>, cid: string): OwnedCard {
+  const { rkey, layout, visibility, unfinished: change, ...body } = card;
+  const held = "text" in sent ? { ...body, text: sent.text } : "content" in sent ? sent.content : body;
+  const surface = ("surface" in sent ? sent.surface : undefined) ?? card.surface;
+  return {
+    ...held,
+    ...(surface === undefined ? {} : { surface }),
+    rkey,
+    cid,
+    ...(layout === undefined ? {} : { layout }),
+    ...(visibility === undefined ? {} : { visibility }),
+    ...(change === undefined ? {} : { unfinished: change }),
+  } as OwnedCard;
+}
+
+/**
+ * The draft with what of `sent` its card now holds taken as opened, so what was put back meanwhile is an edit of it.
+ * `confirmed` is the answer naming the draft among the cards it saved.
+ */
+function adopted(
+  draft: Draft,
+  card: OwnedCard,
+  sent: Exclude<Sent, { readonly delete: true }>,
+  confirmed: boolean,
+): Draft {
   let next = draft;
   const read = openedDraft(card);
   const content = "content" in sent ? holdsSent(read, sent.content) : undefined;
@@ -376,14 +439,18 @@ function adopted(draft: Draft, card: OwnedCard, sent: Exclude<Sent, { readonly d
       : "content" in sent
         ? content?.holds === true && read.openedSurface === (sent.surface ?? draft.openedSurface)
         : "restyle" in sent && read.openedSurface === sent.surface && heldOf(read.card) === heldOf(draft.card);
+  const opened = { card: read.card, opened: read.opened, openedSurface: read.openedSurface };
   if (written && card.cid !== draft.cid) {
-    next = { ...next, cid: read.cid, card: read.card, opened: read.opened, openedSurface: read.openedSurface };
+    next = { ...next, cid: read.cid, ...opened };
     // The next save sends the library image, so it never publishes the draft a second time.
     if (content !== undefined) next = withDraftsPublished(next, content.published);
+  } else if (card.cid !== draft.cid && read.card.kind === draft.card.kind && recordPutBack(draft, sent)) {
+    // Changed elsewhere, and put back here: an edit of that version, on the CID it opened, so a save still conflicts.
+    next = { ...next, ...opened };
   }
-  // The page entry was written when the card sits where the save put it.
-  if (sent.layout !== undefined && sameLayout(read.openedLayout, sent.layout)) {
-    next = { ...next, openedLayout: read.openedLayout };
+  // The page entry was written when the card sits where the save put it, or the answer says so.
+  if (sent.layout !== undefined && (confirmed || sameLayout(read.openedLayout, sent.layout))) {
+    next = { ...next, openedLayout: sent.layout };
   }
   return next;
 }
@@ -391,7 +458,7 @@ function adopted(draft: Draft, card: OwnedCard, sent: Exclude<Sent, { readonly d
 /**
  * The drafts once a save has answered and the cards reloaded. `local` is the drafts when the answer came, `sent` what
  * the save sent per draft id in request order, `deleted` the rkeys this or an earlier save deleted, `saved` the cards it wrote by
- * index. Drafts keep their edits; a new card never becomes a second create. The matching rules are under "Drafts
+ * index. Drafts keep their edits, those made since the submit too; a new card never becomes a second create. The matching rules are under "Drafts
  * and saves" in docs/site/profile-editor.md.
  */
 export function draftsAfterSave(
@@ -405,17 +472,26 @@ export function draftsAfterSave(
   const confirmedKeys = new Set(saved.map(({ rkey }) => rkey));
   const byRkey = new Map(cards.map((card) => [card.rkey, card]));
   const known = new Set(local.map((draft) => draft.rkey).filter((rkey) => rkey !== ""));
+  const places = placesOf(local);
+  const resultOf = (draft: Draft) => saved.find(({ index }) => order[index] === draft.id);
+  // A new card deleted while the save made it is on the page now: it stays, marked, for the next save to delete.
+  const ids = new Set(local.map((draft) => draft.id));
+  const unwanted = [...sent.values()].flatMap((entry): Draft[] => {
+    if (entry.rkey !== "" || ids.has(entry.id) || !("text" in entry || "content" in entry)) return [];
+    const draft = { ...newDraft(entry.id, "content" in entry ? entry.content.kind : "text"), deleted: true };
+    return resultOf(draft) === undefined ? [] : [draft];
+  });
   // A read from before a delete went through can still hold the card; a deleted rkey never comes back.
   const created = cards.filter((card) => !known.has(card.rkey) && !deleted.has(card.rkey));
   // A confirmed create keeps its committed identity if the reload failed or changed, so a retry updates it.
   const acknowledged = (draft: Draft): Draft => {
-    const result = saved.find(({ index }) => order[index] === draft.id);
+    const result = resultOf(draft);
     if (result?.cid === undefined || result.cid === "" || result.rkey === "" || known.has(result.rkey)) return draft;
     const at = created.findIndex((card) => card.rkey === result.rkey);
     if (at >= 0) created.splice(at, 1);
     return { ...draft, rkey: result.rkey, cid: result.cid };
   };
-  const drafts = local.flatMap((draft): Draft[] => {
+  const drafts = [...local, ...unwanted].flatMap((draft): Draft[] => {
     const what = sent.get(draft.id);
     if (draft.rkey !== "") {
       if (what !== undefined && "delete" in what && deleted.has(draft.rkey)) {
@@ -429,12 +505,22 @@ export function draftsAfterSave(
       }
       const card = byRkey.get(draft.rkey);
       if (card === undefined) return [draft];
-      if (!edited(draft)) return [{ ...openedDraft(card), id: draft.id }];
-      return what === undefined || "delete" in what ? [draft] : [adopted(draft, card, what)];
+      const follow = (read: OwnedCard): Draft => ({ ...openedDraft(read), id: draft.id });
+      if (what === undefined || "delete" in what) return [edited(draft) ? draft : follow(card)];
+      if (!edited(draft) && !putBack(draft, what)) return [follow(card)];
+      const result = resultOf(draft);
+      // The answer names a newer version than the read holds: the page could not be read again after the save.
+      const unread =
+        card.cid === draft.cid && result?.cid !== undefined && result.cid !== "" && result.cid !== card.cid;
+      const now = adopted(draft, unread ? cardAsSent(card, what, result.cid) : card, what, result !== undefined);
+      // A card with no place of its own was shown where the grid put it, which is where it goes back to.
+      return [
+        now.layout === null && now.openedLayout !== null ? { ...now, layout: places.get(draft.id) ?? null } : now,
+      ];
     }
     if (what !== undefined && "content" in what) {
       const holds = (card: OwnedCard) => holdsSent(openedDraft(card), what.content).holds;
-      const rkey = saved.find(({ index }) => order[index] === draft.id)?.rkey;
+      const rkey = resultOf(draft)?.rkey;
       let at = rkey === undefined ? -1 : created.findIndex((card) => card.rkey === rkey && holds(card));
       if (rkey === undefined) {
         const alike = created.filter((card) => !confirmedKeys.has(card.rkey) && holds(card));
@@ -449,7 +535,7 @@ export function draftsAfterSave(
       return [withDraftsPublished(createdDraft(draft, card), published)];
     }
     if (what === undefined || !("text" in what)) return [draft];
-    const rkey = saved.find(({ index }) => order[index] === draft.id)?.rkey;
+    const rkey = resultOf(draft)?.rkey;
     const at = created.findIndex(
       (card) =>
         card.kind === "text" &&
@@ -459,7 +545,7 @@ export function draftsAfterSave(
     const [card] = at < 0 ? [] : created.splice(at, 1);
     return card === undefined ? [acknowledged(draft)] : [createdDraft(draft, card)];
   });
-  return [...drafts, ...created.map(openedDraft)];
+  return [...drafts.filter((draft) => !draft.deleted || draft.rkey !== ""), ...created.map(openedDraft)];
 }
 
 /**
