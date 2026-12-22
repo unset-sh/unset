@@ -55,6 +55,41 @@ and decompressed bytes are all capped. Idempotent requests give each address but
 before trying the next; a POST keeps its whole deadline on one address, since a timeout does not prove the request was
 not applied.
 
+## Valkey (`libs/valkey`)
+
+Every store in `libs/valkey` reaches Valkey through `clientOf` in `client.ts`, so all of them behave alike when Valkey
+is slow, silent or gone. A command answers or fails within `VALKEY_TIMEOUT_MS`, connecting included. The plugin worker's
+blocking read is the one exception: it gets the time it asks Valkey to wait as well.
+
+```mermaid
+flowchart TD
+  A[A store sends a command] --> B{Connected?}
+  B -- yes --> E[Send it once]
+  B -- no --> C{Did connecting fail in the last 3 s?}
+  C -- yes --> F[Fail at once]
+  C -- no --> D[Connect; commands arriving meanwhile share this attempt]
+  D -- connected --> E
+  D -- refused or too late --> F2[Fail, and start the 3 s pause]
+  E -- answered in time --> G[Return the answer]
+  E -- no answer in time --> H[Fail and close the connection]
+```
+
+For example, Valkey stops for a minute while members add friends. The first request tries to connect and fails; for the
+next three seconds the others fail at once; then one tries again. After Valkey returns, the next attempt connects, at
+most three seconds later, and no one restarts the API. The same holds when Valkey was down as the API started.
+
+- **Nothing runs late.** Bun's Redis client can queue commands while it reconnects, for minutes, so a write would land long
+  after its request had failed. That queue is off, and no command is sent twice.
+- **No outage is too long.** Bun's own reconnecting gives up for good after about 30 seconds, so it is off too.
+- **One limit.** A command that reached Valkey just before it went silent may have run, although its caller saw a failure.
+
+What a failure means is the caller's choice: a daily allowance refuses the action, while notification settings are read
+from the member's PDS instead. Web has its own client for rate limits (`apps/web/src/lib/server/valkey/buckets.ts`), which
+never waits for a connection and limits from process memory meanwhile.
+
+[`outage.test.ts`](../src/libs/valkey/outage.test.ts) holds these rules against a real Valkey that it cuts off, silences and
+restores. Client options: [Bun's Redis guide](https://bun.com/docs/runtime/redis).
+
 ## Sign-in lock (`libs/atproto/oauth/sign-in-lock.ts`)
 
 The OAuth library's `callback` revokes the account's stored token set and deletes it before it stores the new one.

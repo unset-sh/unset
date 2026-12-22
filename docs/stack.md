@@ -94,7 +94,7 @@ Elysia guide is the vendored skill at `.agents/skills/elysiajs/SKILL.md`.
 | Project       | Official index                                     | What the index covers                                                                     |
 | ------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | Elysia v2     | [llms.txt](https://next.elysiajs.com/llms.txt)     | Elysia v2 preview index. Guide: `.agents/skills/elysiajs/SKILL.md`. The v1 index differs. |
-| Bun           | [llms.txt](https://bun.sh/llms.txt)                | Index for the runtime, package manager, native APIs and tests, for Bun 1.5.0.             |
+| Bun           | [llms.txt](https://bun.sh/llms.txt)                | Index for the runtime, package manager, native APIs and tests.                            |
 | Bits UI       | [llms.txt](https://bits-ui.com/llms.txt)           | Index for Bits UI. Component behaviour is the installed 2.20.6 source.                    |
 | shadcn-svelte | [llms.txt](https://www.shadcn-svelte.com/llms.txt) | Index for shadcn-svelte. The installed skill is `.agents/skills/shadcn-svelte/`.          |
 
