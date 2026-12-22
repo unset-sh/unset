@@ -5,7 +5,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type { LogEvent, LogFields, Logger } from "../../shared/log/index.ts";
 import { createRequestLock, LockError, LockNamespace, type LockPool, withAdvisoryLock } from "./lock.ts";
-import { MIGRATE_LOCK_ID } from "./migrate.ts";
+import { MIGRATE_LOCK_ID } from "@unset-sh/db/migrate";
 import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 

@@ -80,10 +80,11 @@ From the repository root, `bun install`. Then, in this folder:
 ```sh
 bun run check     # generate Eden types, type check, dependency-cruiser boundaries, bun test
 bun run app-types # write internal/app.d.ts (not committed), web's Eden type
-bun run migrate   # apply the migrations as migrator (Drizzle's migrate(), under our lock and checks)
 bun run db:generate --name <what> # write the migration for a Drizzle schema change (Drizzle Kit)
 bun run auth:generate # rewrite packages/db/src/auth-schema.ts with Better Auth's CLI; auth:check verifies it
 ```
+
+`bun run migrate` in `packages/db` applies the migrations ([how](docs/drizzle-migrations.md)).
 
 Postgres tests need a server and fail without one. From the repository root, `docker compose up -d`, then
 `PGHOST=127.0.0.1`, `PGUSER=postgres` and `PGPASSWORD=local-only`.

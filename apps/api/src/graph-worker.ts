@@ -7,6 +7,7 @@ import { NOTIFIED_SWEEP_MS, runGraphWorker, UNNOTIFIED_SWEEP_MS } from "./server
 import { createLogger, warnOnFailure } from "./shared/log/index.ts";
 import { connectionOf } from "./libs/postgres/config.ts";
 import { createPool } from "./libs/postgres/pool.ts";
+import { requireSchema } from "./libs/postgres/require-schema.ts";
 import { oauthSessionExists } from "./libs/postgres/oauth-stores.ts";
 import { createAuthDatabase } from "./libs/auth/database.ts";
 import { createMemberUser } from "./libs/auth/member-user.ts";
@@ -21,6 +22,7 @@ import { wirePageCards } from "./wiring/page-cards.ts";
 const config = bootOrExit(backendConfig);
 const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
 const connection = connectionOf(config);
+await requireSchema(connection, log);
 const pool = createPool({
   connection,
   service: "graph-worker",

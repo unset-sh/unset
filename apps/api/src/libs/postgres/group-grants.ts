@@ -93,39 +93,33 @@ export function createGroupGrantStores<V extends BoundToKey>(options: {
       },
     }),
     async groupsOf(member) {
-      const rows = await compile<{ group_did: string }[]>(
-        pool,
-        db.select({ groupDid: groupGrant.groupDid }).from(groupGrant).where(eq(groupGrant.memberDid, member)),
-      );
-      return rows.map((row) => row.group_did);
+      const rows = await db
+        .select({ groupDid: groupGrant.groupDid })
+        .from(groupGrant)
+        .where(eq(groupGrant.memberDid, member));
+      return rows.map((row) => row.groupDid);
     },
     async holdersOf(group, limit, after) {
-      const rows = await compile<{ member_did: string }[]>(
-        pool,
-        db
-          .select({ memberDid: groupGrant.memberDid })
-          .from(groupGrant)
-          .where(
-            after === undefined
-              ? eq(groupGrant.groupDid, group)
-              : and(eq(groupGrant.groupDid, group), gt(groupGrant.memberDid, after)),
-          )
-          .orderBy(groupGrant.memberDid)
-          .limit(limit),
-      );
-      return rows.map((row) => row.member_did);
+      const rows = await db
+        .select({ memberDid: groupGrant.memberDid })
+        .from(groupGrant)
+        .where(
+          after === undefined
+            ? eq(groupGrant.groupDid, group)
+            : and(eq(groupGrant.groupDid, group), gt(groupGrant.memberDid, after)),
+        )
+        .orderBy(groupGrant.memberDid)
+        .limit(limit);
+      return rows.map((row) => row.memberDid);
     },
     async newest(limit) {
-      const rows = await compile<{ group_did: string }[]>(
-        pool,
-        db
-          .select({ groupDid: groupGrant.groupDid })
-          .from(groupGrant)
-          .groupBy(groupGrant.groupDid)
-          .orderBy(desc(min(groupGrant.updatedAt)), groupGrant.groupDid)
-          .limit(limit),
-      );
-      return rows.map((row) => row.group_did);
+      const rows = await db
+        .select({ groupDid: groupGrant.groupDid })
+        .from(groupGrant)
+        .groupBy(groupGrant.groupDid)
+        .orderBy(desc(min(groupGrant.updatedAt)), groupGrant.groupDid)
+        .limit(limit);
+      return rows.map((row) => row.groupDid);
     },
   };
 }

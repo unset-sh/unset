@@ -69,7 +69,8 @@ exception, so they never reach unset's own PDS.
 **PDS to indexer.** Tap delivers public record events; the indexer writes only the AppView projection, and the PDS
 stays authoritative.
 
-**Services to data stores.** Postgres gives each process its own role (`migrator`, `backend`, `door`, `indexer`);
+**Services to data stores.** Postgres gives each process its own role (`migrator`, `backend`, `door`, `indexer`), and
+only `migrator` can change the schema;
 the queue Valkey gives each its own ACL user; the API reaches OpenFGA with a key file.
 
 ## Known gaps
