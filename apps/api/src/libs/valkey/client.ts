@@ -1,4 +1,5 @@
-// One Valkey connection through Bun's built-in Redis client (Valkey speaks the same protocol), shared by this folder's stores.
+// One Valkey connection through Bun's built-in Redis client (Valkey speaks the same protocol), shared by the stores that
+// use the same server (create.ts).
 import { RedisClient } from "bun";
 
 export type ValkeyOptions = {
@@ -18,8 +19,9 @@ export type ValkeyClient = {
   get(key: string): Promise<string | null>;
   getBuffer(key: string): Promise<Uint8Array | null>;
   set(key: string, value: string | Uint8Array, expiry: "EX", seconds: number): Promise<unknown>;
-  incr(key: string): Promise<number>;
   ping(): Promise<unknown>;
+  /** How many connections it has made: another number means another connection, maybe to another server. */
+  connections(): number;
   close(): void;
 };
 
@@ -46,6 +48,7 @@ export function clientOf(options: ValkeyOptions): ValkeyClient {
   });
   let connecting: Promise<void> | undefined;
   let retryAt = 0;
+  let connections = 0;
   /** One connection for every command waiting for it. Each caller awaits it, so its failure is always handled. */
   const connect = () => {
     if (connecting === undefined && performance.now() < retryAt) throw new Error("valkey: unreachable a moment ago");
@@ -54,6 +57,7 @@ export function clientOf(options: ValkeyOptions): ValkeyClient {
   const open = async () => {
     try {
       await client.connect();
+      connections += 1;
     } catch (error) {
       retryAt = performance.now() + RECONNECT_EVERY_MS;
       throw error;
@@ -90,26 +94,20 @@ export function clientOf(options: ValkeyOptions): ValkeyClient {
     get: (key) => run(() => client.get(key)),
     getBuffer: (key) => run(() => client.getBuffer(key)),
     set: (key, value, expiry, seconds) => run(() => client.set(key, value, expiry, seconds)),
-    incr: (key) => run(() => client.incr(key)),
     ping: () => run(() => client.ping()),
+    connections: () => connections,
     close: () => client.close(),
   };
 }
 
-/** Whether Valkey answers PING within `timeoutMs`; a refusal or a wait past it reads as down. */
-export async function answers(client: { ping(): Promise<unknown> }, timeoutMs: number): Promise<boolean> {
+/** Whether `ask` answers yes within `timeoutMs`; a refusal or a wait past it reads as no. */
+export async function answers(ask: () => Promise<boolean>, timeoutMs: number): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<false>((resolve) => {
     timer = setTimeout(() => resolve(false), timeoutMs);
   });
   try {
-    return await Promise.race([
-      client.ping().then(
-        () => true,
-        () => false,
-      ),
-      late,
-    ]);
+    return await Promise.race([ask().catch(() => false), late]);
   } finally {
     clearTimeout(timer);
   }

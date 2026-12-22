@@ -1,15 +1,17 @@
 // The draft store against a real Valkey (`docker compose up -d` locally; tooling's check starts one in CI from
 // valkey-image). Like the Postgres tests, it fails, never skips, without one: VALKEY_URL and VALKEY_PASSWORD name it.
-import { describe, expect, test } from "bun:test";
-import { RedisClient } from "bun";
+import { afterAll, describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { clientOf, type ValkeyClient } from "./client.ts";
 import { createDraftStore } from "./image-drafts.ts";
 
 const url = process.env.VALKEY_URL;
 const password = process.env.VALKEY_PASSWORD;
 if (!url || !password) throw new Error("image-drafts.test.ts needs a Valkey: set VALKEY_URL and VALKEY_PASSWORD");
 
-const store = createDraftStore({ url, password, timeoutMs: 2_000 });
+const client = clientOf({ url, password, timeoutMs: 2_000 });
+afterAll(() => client.close());
+const store = createDraftStore({ cache: client, queue: client });
 const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
 /** A fresh did:plc each call, so a run never meets an earlier run's drafts or daily count. */
 function member(): Did {
@@ -38,20 +40,27 @@ describe("draft store", () => {
     expect((await store.put(member(), image, signedIn)).ok).toBe(true);
   });
 
-  test("gives_a_count_left_without_an_expiry_one", async () => {
+  test("counts_by_the_utc_day_on_the_queue_and_keeps_the_picture_in_the_cache", async () => {
+    const cached: string[] = [];
+    const counted: string[] = [];
+    // Both real, the same server: only which of the two each command is sent to is noted.
+    const noting = (keys: string[]): ValkeyClient => ({
+      ...client,
+      send: (command, args, wait) => (keys.push(args[0] ?? ""), client.send(command, args, wait)),
+      set: (key, value, expiry, seconds) => (keys.push(key), client.set(key, value, expiry, seconds)),
+    });
+    let clock = new Date("2026-12-10T23:59:00Z");
+    const drafts = createDraftStore({ cache: noting(cached), queue: noting(counted) }, () => clock);
     const owner = member();
-    const raw = new RedisClient(rawUrl(), { connectionTimeout: 2_000 });
-    // A put that stopped between INCR and EXPIRE leaves the count with no expiry.
-    await raw.incr(`image-drafts-today:${owner}`);
-    expect(await raw.ttl(`image-drafts-today:${owner}`)).toBe(-1);
-    expect((await store.put(owner, image, signedIn)).ok).toBe(true);
-    expect(await raw.ttl(`image-drafts-today:${owner}`)).toBeGreaterThan(0);
-    raw.close();
+    for (let i = 0; i < 50; i += 1) expect((await drafts.put(owner, image, signedIn)).ok).toBe(true);
+    expect((await drafts.put(owner, image, signedIn)).ok).toBe(false);
+    clock = new Date("2026-12-11T00:01:00Z");
+    expect((await drafts.put(owner, image, signedIn)).ok).toBe(true);
+    expect([...new Set(counted)]).toEqual([
+      `image-drafts-day:${owner}:2026-12-10`,
+      `image-drafts-day:${owner}:2026-12-11`,
+    ]);
+    expect(cached).toHaveLength(2 * 51);
+    expect(cached.every((key) => /^image-draft(-size)?:/.test(key))).toBe(true);
   });
 });
-
-function rawUrl(): string {
-  const at = new URL(url as string);
-  at.password = encodeURIComponent(password as string);
-  return at.href;
-}

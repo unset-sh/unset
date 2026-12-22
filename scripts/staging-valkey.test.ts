@@ -20,7 +20,7 @@ test("the queue Valkey never evicts, and answers once a write is on disk", () =>
   expect([valueOf("--appendonly"), valueOf("--appendfsync"), volumes.length]).toEqual(["yes", "always", 1]);
 });
 
-test("CI and the local test services run the version the queue does", async () => {
+test("both Valkeys, CI and the local test services run one version", async () => {
   const root = join(import.meta.dir, "..");
   const ci = (await Bun.file(join(root, ".github", "ci-workspaces.json")).json()) as {
     services: Record<string, Service>;
@@ -28,7 +28,8 @@ test("CI and the local test services run the version the queue does", async () =
   const local = Bun.YAML.parse(await Bun.file(join(root, "compose.yaml")).text()) as typeof compose;
   const image = compose.services["valkey-queue"]?.image;
   expect(image).toContain("@sha256:");
-  expect([ci.services.valkey?.image, local.services.valkey?.image]).toEqual([image, image]);
+  const others = [compose.services.valkey?.image, ci.services.valkey?.image, local.services.valkey?.image];
+  expect(others).toEqual([image, image, image]);
 });
 
 test("the API reaches the queue Valkey as its own user", () => {

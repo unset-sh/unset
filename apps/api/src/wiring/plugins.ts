@@ -39,6 +39,7 @@ export async function wirePlugins(
     pluginDataLockPool,
     pluginInstallLockPool,
     queueValkey,
+    queueOptions,
     authorizer,
     publicPages,
     pluginProjection,
@@ -158,7 +159,7 @@ export async function wirePlugins(
   // The events about a member that Core raises for their plugins, on the plugin worker's queue. A raise that fails is
   // logged and dropped: the member's own action has already succeeded.
   const pluginEvents =
-    plugins === undefined || queueValkey === undefined ? undefined : createPluginEvents(queueValkey, { log });
+    plugins === undefined || queueOptions === undefined ? undefined : createPluginEvents(queueOptions, { log });
   const raisePluginEvent = (did: Did, event: MemberEvent, input: object, key: string): void => {
     if (pluginEvents === undefined) return;
     raiseFor({ installations: pluginInstallations, queue: pluginEvents }, did, event, input, key).catch(() =>

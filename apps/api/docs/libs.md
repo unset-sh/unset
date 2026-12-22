@@ -140,8 +140,10 @@ costs a member their place.
 
 ## Valkey (`libs/valkey`)
 
-Every store in `libs/valkey` reaches Valkey through `clientOf` in `client.ts`, so all of them behave alike when Valkey
-is slow, silent or gone. A command answers or fails within `VALKEY_TIMEOUT_MS`, connecting included. The plugin worker's
+The API uses two Valkeys: a cache, which may forget, and a queue, which keeps what it is told. `create.ts` opens one
+connection to each and every store in `libs/valkey` shares it. Only the background jobs, whose BullMQ brings ioredis,
+and the plugin event stream have their own. All go through `clientOf` in `client.ts` except BullMQ, so all behave alike
+when Valkey is slow, silent or gone. A command answers or fails within `VALKEY_TIMEOUT_MS`, connecting included. The plugin worker's
 blocking read is the one exception: it gets the time it asks Valkey to wait as well.
 
 ```mermaid
@@ -165,10 +167,47 @@ most three seconds later, and no one restarts the API. The same holds when Valke
   after its request had failed. That queue is off, and no command is sent twice.
 - **No outage is too long.** Bun's own reconnecting gives up for good after about 30 seconds, so it is off too.
 - **One limit.** A command that reached Valkey just before it went silent may have run, although its caller saw a failure.
+- **A command that gets no answer in time takes the connection with it.** The others waiting on it fail too, and the next
+  one connects anew.
 
-What a failure means is the caller's choice: a daily allowance refuses the action, while notification settings are read
-from the member's PDS instead. Web has its own client for rate limits (`apps/web/src/lib/server/valkey/buckets.ts`), which
-never waits for a connection and limits from process memory meanwhile.
+What a failure means is the caller's choice. A limit never counts an action for free:
+
+| When its Valkey does not answer                 | The caller                                                                               |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| New members' daily counts                       | Refuses with 503 `trust_unavailable`; `GET /me/trust` answers null, and web says unknown |
+| Agent calls                                     | Refuses with 503                                                                         |
+| Picture drafts, and their daily count           | The upload answers 503 `unavailable`                                                     |
+| Plugin notices and plugin bookmarks             | The plugin's call fails; nothing is sent or saved                                        |
+| Plugin runs' places, the plugin worker's tokens | The run or the session is refused                                                        |
+| Reports once                                    | The report is sent, possibly twice                                                       |
+| Notification settings, picture check verdicts   | Reads the member's PDS, or checks the picture again                                      |
+
+Web has its own client for rate limits (`apps/web/src/lib/server/valkey/buckets.ts`), which never waits for a connection
+and limits from process memory meanwhile.
+
+### Limits
+
+`counter.ts` counts at most so many in a window with one command, [`INCREX`](https://valkey.io/commands/increx/), which
+needs Valkey 9.2. It adds one, refuses past the limit without counting, and gives the count its expiry, all at once.
+An older queue Valkey would answer everything else and refuse every count, so the API is not ready with one: `/health`
+asks for the command once per connection, and answers 503 without it. The cache's version does not matter here.
+
+For example, a plugin may send a member 10 notices an hour. The first at 10:05 starts the hour, the eleventh is
+refused, and at 11:05 the count is gone.
+
+| Limit                     | Window                              | Key                                                 |
+| ------------------------- | ----------------------------------- | --------------------------------------------------- |
+| New members' allowances   | The UTC day                         | `trust-day:<action>:<did>:<date>`                   |
+| Picture drafts            | The UTC day                         | `image-drafts-day:<did>:<date>`                     |
+| Agent calls               | An hour from the connection's first | `agent-budget:<member>:<hash of the client id>`     |
+| Plugin notices, bookmarks | An hour from the plugin's first     | `plugin-notices:…`, `plugin-bookmarks:<did>:<hash>` |
+
+- **A count always ends.** `INCREX` changes no expiry when it refuses, so a full count that lost its expiry would refuse
+  for ever. A refusal therefore reads the time left and gives such a count one more window.
+- **What is given back returns to its own day.** A spend made at 23:59 and given back after midnight leaves the new day's
+  count alone.
+- **A running place is not a count.** `plugin-run-slots.ts` keeps a lease per run in a script: each place ends by itself,
+  and only the run that took it gives it back.
 
 [`outage.test.ts`](../src/libs/valkey/outage.test.ts) holds these rules against a real Valkey that it cuts off, silences and
 restores. Client options: [Bun's Redis guide](https://bun.com/docs/runtime/redis).

@@ -57,7 +57,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
   "/(app)/communities/[actor=actor]/join": {
     group: "app",
     limit: "default",
-    writeLimit: "communities",
+    writeLimit: "communityJoins",
     session: "required",
     maxBody: 16_384,
   },
@@ -67,7 +67,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
   "/(app)/communities/[actor=actor]/settings": {
     group: "app",
     limit: "default",
-    writeLimit: "communities",
+    writeLimit: "communitySettings",
     session: "required",
     maxBody: 64 * 1024,
   },

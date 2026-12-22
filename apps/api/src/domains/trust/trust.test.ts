@@ -214,15 +214,22 @@ describe("new accounts earn trust", () => {
     expect(await trust.standing(NEW)).toEqual({ limited: false });
   });
 
-  test("a limited member spends a daily allowance; an established one is never counted", async () => {
+  test("a limited member is charged a daily allowance; an established one is never counted", async () => {
     const { trust } = setup({
       joined: { ...joinedToday, [FRIEND]: new Date(NOW.getTime() - 60 * DAY) },
     });
-    for (let i = 0; i < DAILY_LIMITS.friend; i += 1) expect(await trust.allow(NEW, "friend")).toBe("ok");
+    for (let i = 0; i < DAILY_LIMITS.friend; i += 1) expect(await trust.allow(NEW, "friend")).toBe("charged");
     expect(await trust.allow(NEW, "friend")).toBe("limited");
-    await trust.refund(NEW, "friend");
-    expect(await trust.allow(NEW, "friend")).toBe("ok");
+    await trust.refund(NEW, "friend", NOW);
+    expect(await trust.allow(NEW, "friend")).toBe("charged");
     for (let i = 0; i < DAILY_LIMITS.friend + 5; i += 1) expect(await trust.allow(FRIEND, "friend")).toBe("ok");
+  });
+
+  test("once the limits lift, an action says it was not charged, so its failure has nothing to give back", async () => {
+    const { trust, advance } = setup({ joined: joinedToday });
+    expect(await trust.allow(NEW, "upload")).toBe("charged");
+    advance(8 * DAY);
+    expect(await trust.allow(NEW, "upload")).toBe("ok");
   });
 
   test("a limited member cannot found a community, nor message someone who does not follow them", async () => {
@@ -261,7 +268,7 @@ describe("new accounts earn trust", () => {
     });
     expect(await broken.allow(NEW, "follow")).toBe("unavailable");
     expect(await broken.mayMessage(NEW, async () => false)).toBe("unavailable");
-    expect(await trust.allow(NEW, "follow")).toBe("ok");
+    expect(await trust.allow(NEW, "follow")).toBe("charged");
   });
 
   test("a counter that cannot count refuses a limited member as unavailable", async () => {
@@ -289,7 +296,23 @@ describe("new accounts earn trust", () => {
       now: () => NOW,
     });
     expect(await counting.allow(NEW, "upload")).toBe("unavailable");
-    expect(await trust.allow(NEW, "upload")).toBe("ok");
+    expect(await trust.allow(NEW, "upload")).toBe("charged");
+  });
+
+  test("today's use that cannot be read is unknown, not zero", async () => {
+    const trust = createTrust({
+      ...({} as TrustPorts),
+      counter: {
+        spend: async () => true,
+        refund: async () => undefined,
+        used: async (_did, action) => {
+          if (action === "friend") throw new Error("down");
+          return action === "follow" ? 3 : 0;
+        },
+      },
+      now: () => NOW,
+    });
+    expect(await trust.used(NEW)).toEqual({ follow: 3, friend: null, upload: 0 });
   });
 
   test("a signal that fails to answer counts as not met", async () => {

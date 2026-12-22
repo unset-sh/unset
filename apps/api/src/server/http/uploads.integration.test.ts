@@ -39,21 +39,26 @@ const valkey = clientOf({ url, password, timeoutMs: 10_000 });
 
 /** What the draft store waits for after it counted the day's drafts and before it goes on. */
 let counting: () => Promise<void>;
-/** Passes everything on to Valkey, the count's expiry only after `counting`. */
+/** Passes everything on to the queue Valkey, and its answer to the day's count only after `counting`. */
 const between = createServer((client) => {
   const server = connect(Number(address.port || 6379), address.hostname);
   let last = Promise.resolve();
+  let counted = false;
   client.on("data", (bytes: Buffer) => {
-    const counted = bytes.includes("EXPIRE") && bytes.includes("image-drafts-today");
-    last = last.then(counted ? counting : undefined).then(() => void server.write(bytes));
+    counted ||= bytes.includes("image-drafts-day");
+    server.write(bytes);
   });
-  server.pipe(client);
+  server.on("data", (bytes: Buffer) => {
+    last = last.then(counted ? counting : undefined).then(() => void client.write(bytes));
+    counted = false;
+  });
   for (const [one, other] of [
     [client, server],
     [server, client],
   ] as const)
     one.on("error", () => other.destroy()).on("close", () => other.destroy());
 });
+let queue: ReturnType<typeof clientOf>;
 let draftStore: ReturnType<typeof createDraftStore>;
 
 let postgres: TestPostgres;
@@ -149,9 +154,11 @@ beforeAll(async () => {
   members = await startTestMembers(postgres, database, WEB_ORIGIN);
   await new Promise<void>((ready) => between.listen(0, "127.0.0.1", ready));
   const { port } = between.address() as AddressInfo;
-  draftStore = createDraftStore({ url: `redis://127.0.0.1:${port}`, password, timeoutMs: 10_000 });
+  queue = clientOf({ url: `redis://127.0.0.1:${port}`, password, timeoutMs: 10_000 });
+  draftStore = createDraftStore({ cache: valkey, queue });
 }, 60_000);
 afterAll(async () => {
+  queue?.close();
   between.close();
   valkey.close();
   await members?.close();
@@ -243,7 +250,7 @@ describe("an upload still running when its session ends", () => {
   test("stores no draft when that happens between the day's count and the draft", async () => {
     const phone = await members.signIn(ME);
     expect(await during(() => asMember("DELETE", "/me/sessions", phone), upload, true)).toBe("401 no_session");
-    expect(await draftKeys()).toEqual([`image-drafts-today:${ME}`]);
+    expect(await draftKeys()).toEqual([expect.stringMatching(`^image-drafts-day:${ME}:`)]);
   });
 
   test("stores no draft of a library picture either", async () => {

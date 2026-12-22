@@ -33,7 +33,7 @@ export type Jobs = {
   readonly start: (job: Job) => { readonly enqueue: (id: string) => Promise<void> };
   /**
    * Jobs that used up their attempts in the last day, at most the last 100 of each kind; undefined when the queue does
-   * not answer. A later success does not lower it.
+   * not answer. A later success does not lower it, and work that was asked for again after it gave up can count again.
    */
   readonly exhausted: () => Promise<number | undefined>;
   /** Ends the work: running jobs get their signal and `STOP_WITHIN_MS` to finish. Close the database pools after it. */

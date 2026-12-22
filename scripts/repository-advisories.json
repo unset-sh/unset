@@ -277,100 +277,10 @@
   ],
   "exceptions": [
     {
-      "id": "GHSA-3cf8-frp8-89wv",
-      "of": "valkey/valkey 9.0.9",
-      "until": "2027-02-20T00:00:00Z",
-      "reason": "The advisory names no fixed version, but 9.0.9 has the fix (release notes, CVE-2026-125947: CLUSTER REPLICATE carries NOSCRIPT). It also needs a cluster replica, and ours are standalone."
-    },
-    {
-      "id": "GHSA-5743-mfmx-4p8g",
-      "of": "valkey/valkey 9.0.9",
-      "until": "2027-02-20T00:00:00Z",
-      "reason": "The advisory names no fixed version, but 9.0.9 has the fix (release notes, CVE-2026-125946). No code of ours sends HSETEX."
-    },
-    {
-      "id": "GHSA-3w5p-w7w2-4553",
-      "of": "valkey/valkey 9.0.9",
-      "until": "2027-02-20T00:00:00Z",
-      "reason": "The advisory names no fixed version, but 9.0.9 has the fix (release notes, CVE-2026-125945). It is a fault of Sentinel, which we do not run."
-    },
-    {
-      "id": "GHSA-qmf5-f772-56r5",
-      "of": "valkey/valkey 9.0.9",
-      "until": "2027-02-20T00:00:00Z",
-      "reason": "The advisory names no fixed version, but 9.0.9 has the fix (release notes, CVE-2026-125944). It is a fault of Sentinel, which we do not run."
-    },
-    {
-      "id": "GHSA-7vjv-4h8c-pg64",
-      "of": "valkey/valkey 9.0.9",
-      "until": "2027-02-20T00:00:00Z",
-      "reason": "The advisory names no fixed version, but 9.0.9 has the fix (release notes, CVE-2026-125941). No code of ours sends FUNCTION."
-    },
-    {
-      "id": "GHSA-v7j2-rvg8-x4j5",
-      "of": "valkey/valkey 9.0.9",
-      "until": "2027-02-20T00:00:00Z",
-      "reason": "The advisory names no fixed version, but 9.0.9 has the fix (release notes, CVE-2026-125940). No code of ours sends RESTORE, and the queue's plugin-worker user has -@dangerous (deploy/environments/staging/README.md)."
-    },
-    {
-      "id": "GHSA-p238-8569-w725",
-      "of": "valkey/valkey 9.0.9",
-      "until": "2027-02-20T00:00:00Z",
-      "reason": "The advisory names no fixed version; its text limits it to 9.1 and 9.2, and 9.0.9 lists CVE-2026-125939 in its release notes. No code of ours sends SCRIPT DEBUG."
-    },
-    {
-      "id": "GHSA-fq2f-crmw-q97r",
-      "of": "valkey/valkey 9.0.9",
-      "until": "2027-02-20T00:00:00Z",
-      "reason": "The range <=9.1.1 is too wide: the fault is the command cache in src/modules/lua/debug_lua.c, which came with 9.1. In 9.0.9 the debugger is src/lua/debug_lua.c and has no such cache (read 2026-12-22). No code of ours sends SCRIPT DEBUG."
-    },
-    {
-      "id": "GHSA-24vm-hv6g-2mj5",
-      "of": "valkey/valkey 9.0.9",
-      "until": "2027-02-20T00:00:00Z",
-      "reason": "The range has no upper end, but it was fixed in 7.2.9, 8.0.3 and 8.1.1 in April 2025, before the first 9.0 (October 2025). Both Valkeys are on internal networks that only our own services join."
-    },
-    {
       "id": "GHSA-24vm-hv6g-2mj5",
       "of": "valkey/valkey 9.2.2",
       "until": "2027-02-20T00:00:00Z",
-      "reason": "The range has no upper end, but it was fixed in 7.2.9, 8.0.3 and 8.1.1 in April 2025, long before the first 9.2. The queue is on an internal network that only our own services join."
-    },
-    {
-      "id": "GHSA-3885-pq5f-788j",
-      "of": "valkey/valkey 9.0.9",
-      "until": "2027-02-20T00:00:00Z",
-      "reason": "The range has one end for each release line; ours was fixed in 9.0.8, as the advisory says and its release notes list (CVE-2026-130822)."
-    },
-    {
-      "id": "GHSA-f4q9-j22m-xqq9",
-      "of": "valkey/valkey 9.0.9",
-      "until": "2027-02-20T00:00:00Z",
-      "reason": "The range has one end for each release line; ours was fixed in 9.0.7, as the advisory says and its release notes list."
-    },
-    {
-      "id": "GHSA-jcj7-v34w-v9vv",
-      "of": "valkey/valkey 9.0.9",
-      "until": "2027-02-20T00:00:00Z",
-      "reason": "The range has one end for each release line; ours was fixed in 9.0.6, as the advisory says and its release notes list."
-    },
-    {
-      "id": "GHSA-mvcj-73cw-22m4",
-      "of": "valkey/valkey 9.0.9",
-      "until": "2027-02-20T00:00:00Z",
-      "reason": "The range has one end for each release line; ours was fixed in 9.0.5, as the advisory says and its release notes list (CVE-2026-63639)."
-    },
-    {
-      "id": "GHSA-53mc-f3m3-99vh",
-      "of": "valkey/valkey 9.0.9",
-      "until": "2027-02-20T00:00:00Z",
-      "reason": "The range has one end for each release line; ours was fixed in 9.0.5, as the advisory says and its release notes list (CVE-2026-56684)."
-    },
-    {
-      "id": "GHSA-93p9-5vc7-8wgr",
-      "of": "valkey/valkey 9.0.9",
-      "until": "2027-02-20T00:00:00Z",
-      "reason": "The range has one end for each release line; ours was fixed in 9.0.3, as the advisory says and its release notes list (CVE-2026-27623)."
+      "reason": "The range has no upper end, but it was fixed in 7.2.9, 8.0.3 and 8.1.1 in April 2025, long before the first 9.2. Both Valkeys are on internal networks that only our own services join."
     },
     {
       "id": "GHSA-93p9-5vc7-8wgr",

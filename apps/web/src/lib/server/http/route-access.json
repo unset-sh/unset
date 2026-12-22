@@ -36,7 +36,7 @@
   "/(app)/communities/[actor=actor]/join": {
     "group": "app",
     "limit": "default",
-    "writeLimit": "communities",
+    "writeLimit": "communityJoins",
     "session": "required",
     "maxBody": 16384
   },
@@ -48,7 +48,7 @@
   "/(app)/communities/[actor=actor]/settings": {
     "group": "app",
     "limit": "default",
-    "writeLimit": "communities",
+    "writeLimit": "communitySettings",
     "session": "required",
     "maxBody": 65536
   },

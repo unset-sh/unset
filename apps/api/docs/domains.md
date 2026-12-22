@@ -152,11 +152,13 @@ give up.
   the card is gone for everyone even while the index gets no events. An edited card shows its old words until the index
   hears of it.
 - If Postgres cannot say what is unfinished, everyone but the member gets 503.
-- A request already on its way when the member closes a page or card may still show what was open when it asked. It never
-  gets words written after that: once the private cards are read, the table is asked again, and if a change began in
-  between, that answer leaves them out (`modules/profile/visible-cards.ts`). A finished row stays for this too. When a
-  row goes because the page or card is open to everyone again, the member's `REOPENED` row gets a new version, so a
-  close and a reopening in between are seen as well.
+- A request already on its way when the member closes a page or card does not show what was closed. Before anyone else is
+  answered with cards or a picture, Postgres is asked whether a change began since the page was read, or the account is
+  gone (`modules/profile/visible-cards.ts` `narrowedSince`). If so, the page is read once more; a second change, or no
+  answer, is 503. A finished row stays for this too. When a row goes because the page or card is open to everyone again,
+  the member's `REOPENED` row gets a new version, so a close and a reopening in between are seen as well.
+- That last question does not cover someone taken off an audience: the member list is on the owner's PDS, which asks it
+  when it gives out a space credential, and `libs/atproto/space-reader.ts` keeps one for 10 seconds.
 - Taking the public copy away never writes over a private one. If another app changed that copy and took it off the page
   meanwhile, it goes back on the page with its new content, and the member is asked who sees it.
 - What the member writes for fewer people is not sent to the public repo. A new card goes where the page's level puts
@@ -236,7 +238,8 @@ refused rather than left pointing at nothing.
 A new picture becomes a draft: the image worker (`apps/image-worker`) turns it into the WebP a library image holds,
 and the draft keeps that file for a day, owned by the member, until a save publishes it to their PDS
 (`sh.unset.embed.image`) or it expires. Nothing reaches the PDS at upload time: a blob no record uses is never removed
-by the PDS, so an abandoned upload stays on our side.
+by the PDS, so an abandoned upload stays on our side. A member makes at most 50 drafts a UTC day
+([Limits](libs.md#limits)).
 
 Right before a draft is kept, the session that sent the picture is read again (`StillSignedIn`): a member who signed
 out everywhere or deleted their account while it was converted gets `no_session`, and no draft is left behind.
@@ -399,10 +402,12 @@ over ten minutes old.
 
 Only the resulting standing is stored (`app.member_trust`): `limited`, `held`, `restricted` or `lifted`, when the
 seven days end and when the ways were last looked at. The ways themselves are never stored. Today's use of each
-allowance is a counter in Valkey that expires after two days (`libs/valkey/daily-counts.ts`); with no queue Valkey configured, one
-API process counts alone. When a configured one does not answer, the action is refused
-([Valkey](libs.md#valkey-libsvalkey)). A spend that then fails for the server's reasons (a PDS or the image worker down) is given
-back; a picture the check refused is not.
+allowance is a counter in Valkey that expires after two days (`libs/valkey/daily-counts.ts`); with no queue Valkey, which
+only dev and test may leave out, one API process counts alone. When Valkey does not answer, the action is refused
+([Valkey](libs.md#valkey-libsvalkey)). An action that was charged and then fails is given its
+charge back, to the day it was made on: a follow or friend request that failed, and an upload when the image
+worker is busy or down or the day's 50 drafts are used. A picture the check refused stays charged. An action that was not
+charged, because the limits had lifted by then, gives nothing back.
 
 A report sent through unset (`POST /reports`, a chat report) holds a limited member: the seven days no longer lift the
 limits and the page way stops counting, but the other three ways still do, so one report alone cannot keep someone

@@ -1,10 +1,9 @@
 // The plugin worker's spent envelope jtis and live session token hashes (domains/plugins/worker-session.ts
 // `WorkerTokenStore`) in the queue Valkey. Each key expires by itself, so nothing sweeps. Only token hashes name keys.
 import type { WorkerTokenStore } from "../../domains/plugins/worker-session.ts";
-import { clientOf, type ValkeyOptions } from "./client.ts";
+import type { ValkeyClient } from "./client.ts";
 
-export function createWorkerTokenStore(options: ValkeyOptions): WorkerTokenStore {
-  const client = clientOf(options);
+export function createWorkerTokenStore(client: ValkeyClient): WorkerTokenStore {
   return {
     async burn(jti, ttlMs) {
       return (await client.send("SET", [`plugin-worker-jti:${jti}`, "1", "NX", "PX", String(ttlMs)])) === "OK";
