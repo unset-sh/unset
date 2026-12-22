@@ -241,7 +241,8 @@ them in `.agents/tools/.runtime/scan` from `.agents/tools/setup-cloud.sh`; `scan
 A finding that cannot be fixed at once is accepted with a dated reason that names the control limiting it and its
 owner, as `.github/workflows/AGENTS.md` asks: `osv-scanner.toml` (`effectiveUntil`),
 `trivyignore.yaml` (`expired_at`) or `.gitleaksignore` (one fingerprint per commit, file, rule and line). An expired
-entry fails the scan again.
+entry fails the scan again. The publishers whose images Kubernetes manifests may name are listed in
+`scripts/scan/trivy-data/registries.yaml`; an image from any other fails the scan.
 
 ## Weekly
 

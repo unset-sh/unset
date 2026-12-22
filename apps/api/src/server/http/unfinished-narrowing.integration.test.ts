@@ -3607,6 +3607,25 @@ describe("a picture deleted while the member's PDS is away", () => {
     }
   });
 
+  test("stays off its old card when another app replaced it and the index hears of that late", async () => {
+    const w = await world(cardsAt());
+    const key = `${IMAGE_COLLECTION}/pic`;
+    await whileAway(w);
+    w.open.put(key, { ...w.open.records.get(key), image: OTHER_BLOB });
+    const image = { uri: `at://${w.owner}/${key}`, cid: await w.open.cid(key) };
+    w.open.put(`${CARD_COLLECTION}/${SECRET}`, {
+      $type: CARD_COLLECTION,
+      content: { $type: "sh.unset.card.pictures", images: [{ image, alt: "new words" }] },
+    });
+    // The deletion is over, and the index still has the card as it was before all this.
+    for (let pass = 0; pass < 3; pass += 1) await w.finish();
+    expect(await deleting(w)).toEqual([undefined]);
+    expect(await w.seen("visitor")).toEqual(without);
+    await w.index();
+    expect(await w.seen("visitor")).toEqual(["new words", OTHER]);
+    expect(await w.pictures("visitor")).toBe(true);
+  });
+
   test("is in no copy for an audience while it is still to be deleted, and back when it is shown again", async () => {
     const w = await world([...cardsAt("friends"), { rkey: "third", text: "third", level: "friends" }]);
     const key = `${IMAGE_COLLECTION}/pic`;

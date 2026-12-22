@@ -4,6 +4,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: openfga-migrate
+  namespace: unset
   labels: { unset.sh/phase: openfga-migrate }
 spec:
   backoffLimit: 6
@@ -12,10 +13,21 @@ spec:
       labels: { app: openfga-migrate }
     spec:
       restartPolicy: OnFailure
-      securityContext: { runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532 }
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+        }
       containers:
         - name: openfga
           image: openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           args: [migrate]
           env: [{ name: OPENFGA_DATASTORE_ENGINE, value: postgres }]
           resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 500m, memory: 512Mi } }
@@ -31,6 +43,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: openfga
+  namespace: unset
   labels: { unset.sh/phase: openfga }
 spec:
   selector: { app: openfga }
@@ -40,6 +53,7 @@ apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: openfga
+  namespace: unset
   labels: { unset.sh/phase: openfga }
 spec:
   minAvailable: 1
@@ -49,6 +63,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: openfga
+  namespace: unset
   labels: { unset.sh/phase: openfga }
 spec:
   replicas: 2
@@ -57,7 +72,16 @@ spec:
     metadata:
       labels: { app: openfga }
     spec:
-      securityContext: { runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532 }
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+        }
       topologySpreadConstraints:
         - {
             maxSkew: 1,
@@ -68,6 +92,8 @@ spec:
       containers:
         - name: openfga
           image: openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           args:
             - run
             - --http-tls-enabled
