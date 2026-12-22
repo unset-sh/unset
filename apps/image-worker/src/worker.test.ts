@@ -239,6 +239,17 @@ describe("worker", () => {
     }
   });
 
+  test("a_picture_that_cannot_be_encoded_is_answered_not_thrown", async () => {
+    const png = await bytes(base().png());
+    const operation = ["VipsForeignSaveWebp"];
+    sharp.block({ operation });
+    try {
+      expect(await convert(png)).toEqual({ ok: false, code: "unreadable" });
+    } finally {
+      sharp.unblock({ operation });
+    }
+  });
+
   test("past_two_jobs_at_once_answers_busy", async () => {
     let release = () => {};
     const held = new Promise<Outcome>((resolve) => {

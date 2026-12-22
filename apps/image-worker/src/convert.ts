@@ -72,24 +72,22 @@ export async function convert(bytes: Uint8Array, admit: Admit = () => Promise.re
   const maxPixels = metadata.format === "heif" ? MAX_AVIF_PIXELS : MAX_PIXELS;
   if (width > MAX_SIDE || height > MAX_SIDE || width * height > maxPixels) return refused("too_large");
   await admit(decodeBytes(metadata) > HEAVY_BYTES);
-  // Decoded and resized once; each quality below only encodes these pixels.
-  let pixels: { data: Buffer; info: OutputInfo };
   try {
-    pixels = await sharp(bytes, options)
+    // Decoded and resized once; each quality below only encodes these pixels.
+    const { data, info }: { data: Buffer; info: OutputInfo } = await sharp(bytes, options)
       .resize(LONGEST_SIDE, LONGEST_SIDE, { fit: "inside", withoutEnlargement: true })
       .toColourspace("srgb")
       .raw()
       .toBuffer({ resolveWithObject: true });
+    const raw = { width: info.width, height: info.height, channels: info.channels };
+    for (const quality of QUALITIES) {
+      const webp = await sharp(data, { raw }).webp({ quality }).toBuffer();
+      if (webp.byteLength <= MAX_WEBP_BYTES) {
+        return { ok: true, webp: new Uint8Array(webp), width: info.width, height: info.height };
+      }
+    }
   } catch {
     return refused("unreadable");
-  }
-  const { data, info } = pixels;
-  const raw = { width: info.width, height: info.height, channels: info.channels };
-  for (const quality of QUALITIES) {
-    const webp = await sharp(data, { raw }).webp({ quality }).toBuffer();
-    if (webp.byteLength <= MAX_WEBP_BYTES) {
-      return { ok: true, webp: new Uint8Array(webp), width: info.width, height: info.height };
-    }
   }
   return refused("too_detailed");
 }
