@@ -1,7 +1,10 @@
-// One wrapper for every call to a member's PDS. It restores the OAuth session, classifies the failure, retries only an
-// idempotent read, and never turns a nonce handshake or an outage into a logout. The XRPC Agent takes a
-// FetchHandlerObject, which is what OAuthSession is.
+// One wrapper for every call to a member's PDS. It restores the OAuth session, classifies the failure, and never turns a
+// nonce handshake or an outage into a logout. It runs a call once more after a nonce handshake, which refused it, and
+// after a 5xx or a timeout if the caller marked it `idempotent`: a read, or a write that says the same thing twice (a put
+// at a fixed key, a delete, an upload of the same bytes), never one that adds something at each run. The XRPC Agent
+// takes a FetchHandlerObject, which is what OAuthSession is.
 import { Agent } from "@atproto/api";
+import { untilAbort } from "@unset-sh/server-kit";
 import type { Did } from "../../../domains/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { className, opFailure, restoreOutcome, statusOf } from "./pds-errors.ts";
@@ -85,19 +88,6 @@ function stoppable(agent: Agent, signal: AbortSignal): Agent {
     return session.fetchHandler(url, { ...init, signal: until });
   };
   return new Agent(Object.create(session, { fetchHandler: { value: fetchHandler } }) as SessionFetch);
-}
-
-/**
- * Rejects when `signal` aborts; `stoppable` ends the work itself. `work` is always observed, so its late rejection is
- * never an unhandled one, which would end the process.
- */
-function untilAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const onAbort = () => reject(signal.reason instanceof Error ? signal.reason : new Error("AbortError"));
-    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
-    if (signal.aborted) onAbort();
-    else signal.addEventListener("abort", onAbort, { once: true });
-  });
 }
 
 /** The request's deadline has fired. A function, so TypeScript keeps no narrowing of `aborted` across an await. */
