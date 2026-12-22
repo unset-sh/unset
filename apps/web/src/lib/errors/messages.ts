@@ -63,6 +63,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "pictures.changed": "Your cards changed while the picture was being deleted. Nothing was lost; try again.",
   "pictures.in_text":
     "A card's text still points at this picture in a way unset can't remove for you. Edit that card's text, then try again.",
+  "page.busy": "Another change to your page is still being saved, so this one was not. Try again in a few seconds.",
   "privacy.conflict": "Your page changed somewhere else since you opened this. Reload, then choose again.",
   // Every failure of a change leaves the profile shown to no more people than before (server PATCH /me/page).
   "privacy.sign_in_again": "To save these choices, unset needs a fresh sign-in. Sign in again, then save.",

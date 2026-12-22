@@ -64,6 +64,8 @@ export const ERROR_CODES = {
   "pictures.not_found": { status: 404, public: true },
   "pictures.changed": { status: 409, public: true },
   "pictures.in_text": { status: 409, public: true },
+  /** Another change to the same page kept its turn (the page's lease in the API); nothing was changed. */
+  "page.busy": { status: 503, public: true },
   // Who sees the profile (Settings › Privacy).
   "privacy.conflict": { status: 409, public: true },
   "privacy.unavailable": { status: 503, public: true },
