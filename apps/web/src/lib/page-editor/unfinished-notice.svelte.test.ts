@@ -22,12 +22,14 @@ const THEIRS: OwnedCard = { kind: "text", text: "Theirs", rkey: "card", cid: "ba
 
 /** What was asked of the card's address, and what it answers. */
 let asked: { url: string; form: Record<string, unknown> }[] = [];
-let answer = () => Response.json({ cid: "bafykept", visibility: "friends" });
+const saved = () => Response.json({ cid: "bafykept", visibility: "friends" });
+let answer = saved;
 let said: string[] = [];
 
 beforeEach(() => {
   asked = [];
   said = [];
+  answer = saved;
   vi.stubGlobal("fetch", async (url: string, init: { body: FormData }) => {
     asked.push({ url, form: Object.fromEntries(init.body) });
     return answer();
