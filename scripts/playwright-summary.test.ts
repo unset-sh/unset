@@ -23,6 +23,13 @@ const tests: Record<Kind, object> = {
 
 type Projects = Record<string, readonly Kind[]>;
 
+// A test with the attempts given, and the outcome computeTestCaseOutcome (playwright 1.64.1) gives it.
+const attempted = (status: string, statuses: readonly string[], expectedStatus = "passed") =>
+  report({ chat: ["passed"], iphone: ["passed"] }).replace(
+    JSON.stringify({ projectName: "iphone", ...tests.passed }),
+    JSON.stringify({ projectName: "iphone", status, expectedStatus, results: statuses.map((s) => ({ status: s })) }),
+  );
+
 const report = (projects: Projects, errors: readonly object[] = []): string => {
   const specs = Object.entries(projects).flatMap(([projectName, kinds]) =>
     kinds.map((kind, index) => ({
@@ -92,6 +99,33 @@ describe("playwright-summary.ts", () => {
     expect(code).toBe(0);
     expect(output).toBe("non-chat=failure\n");
     expect(out).toContain("Projects other than chat: failed");
+  });
+
+  test.each<[string, string, string[], string]>([
+    ["only an interrupted attempt", "skipped", ["interrupted"], "passed"],
+    ["an interrupted attempt before a pass", "expected", ["interrupted", "passed"], "passed"],
+    ["an interrupted attempt among a failure and a pass", "flaky", ["failed", "interrupted", "passed"], "passed"],
+    ["an interrupted expected failure", "expected", ["interrupted", "failed"], "failed"],
+  ])("counts %s as did not run", async (_, status, statuses, expectedStatus) => {
+    const { output, out } = await summarise(attempted(status, statuses, expectedStatus));
+    expect(out).toContain("| iphone | 0 | 0 | 0 | 0 | 0 | 1 |");
+    expect(output).toBe("non-chat=failure\n");
+  });
+
+  test.each<[string, string, string[], string]>([
+    ["a timeout", "unexpected", ["timedOut"], "passed"],
+    ["a timeout of an expected failure", "unexpected", ["timedOut"], "failed"],
+    ["a failure then an interrupted attempt", "unexpected", ["failed", "interrupted"], "passed"],
+  ])("counts %s as failed", async (_, status, statuses, expectedStatus) => {
+    const { output, out } = await summarise(attempted(status, statuses, expectedStatus));
+    expect(out).toContain("| iphone | 0 | 0 | 1 | 0 | 0 | 0 |");
+    expect(output).toBe("non-chat=failure\n");
+  });
+
+  test("counts a timeout before a pass as flaky", async () => {
+    const { output, out } = await summarise(attempted("flaky", ["timedOut", "passed"]));
+    expect(out).toContain("| iphone | 0 | 0 | 0 | 1 | 0 | 0 |");
+    expect(output).toBe("non-chat=success\n");
   });
 
   test("fails the other projects on an error outside any test, such as global setup", async () => {
