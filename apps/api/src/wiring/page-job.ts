@@ -1,8 +1,6 @@
 // The page job: finishes and repairs members' pages inside the API (server/jobs/page-job.ts), over the same stores, page
 // lock and picture checks as the requests. It is prompted when a request leaves something undone, and looks every few
 // seconds for the pages that are due, which the indexer, an unfinished change or a process that died left in Postgres.
-import { readHostStatus } from "../libs/atproto/pds/host-status.ts";
-import { libraryFetch } from "../libs/egress/index.ts";
 import { countProfileLevels, createProfileLevels, createStandings, ERASED } from "../libs/postgres/authorizer.ts";
 import { createEligibility } from "../libs/postgres/eligibility.ts";
 import { type PageChanges, STUCK_TRIES } from "../libs/postgres/page-changes.ts";
@@ -15,6 +13,7 @@ import type { AuthzWiring } from "./authz.ts";
 import type { Images } from "./images.ts";
 import type { JobsWiring } from "./jobs.ts";
 import { type PageCards, wirePageCards } from "./page-cards.ts";
+import { wirePublicRepos } from "./public-repos.ts";
 import type { Stores } from "./stores.ts";
 
 /** The runs that are not for one page. */
@@ -99,10 +98,7 @@ export function wirePageJob(
   jobs: JobsWiring,
 ) {
   // No member is at hand to sign in again, so what the public repo holds is read without their grant too.
-  const publicRepos = {
-    fetch: libraryFetch(guard),
-    pdsOf: (did: Did) => identity.pdsOf(did, { noCache: true }),
-  };
+  const { publicRepos, hostStatus } = wirePublicRepos(guard, identity);
   const { pageLease, pageChanges, narrowings, unpublished, finishPage, confirmPage } = wirePageCards(
     { log, pool, pageLockPool: pageJobLockPool, pdsCall, facts: queued.facts, publicRepos },
     images,
@@ -133,7 +129,7 @@ export function wirePageJob(
   const askAccounts = async () => {
     const { count, failed } = await checkAccounts({
       ...accountChecks,
-      ask: async (did) => readHostStatus(publicRepos.fetch, await publicRepos.pdsOf(did), did),
+      ask: hostStatus,
     });
     if (count > 0) log.info("account.checked", { count });
     if (failed > 0) log.warn("account.check_failed", { count: failed });

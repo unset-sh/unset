@@ -212,7 +212,8 @@ describe("founding a community on the group host", () => {
 
   test("the host's resource-server nonce challenge is answered once with a fresh request", async () => {
     const sent: number[] = [];
-    const nonce = new Response(null, { status: 401, headers: { "www-authenticate": 'DPoP error="use_dpop_nonce"' } });
+    const challenge = { "www-authenticate": 'DPoP error="use_dpop_nonce"', "dpop-nonce": "nonce-1" };
+    const nonce = new Response(null, { status: 401, headers: challenge });
     const answers = [nonce, Response.json({ error: "HandleTaken" }, { status: 400 })];
     const response = await retryingNonce(async () => {
       sent.push(sent.length);
@@ -222,13 +223,17 @@ describe("founding a community on the group host", () => {
     expect(response.status).toBe(400);
   });
 
-  test("a 401 that is no nonce challenge is not sent again", async () => {
+  test.each([
+    ["for another reason", 401, { "www-authenticate": 'DPoP error="invalid_token"', "dpop-nonce": "nonce-1" }],
+    ["without a nonce", 401, { "www-authenticate": 'DPoP error="use_dpop_nonce"' }],
+    ["under another status", 408, { "www-authenticate": 'DPoP error="use_dpop_nonce"', "dpop-nonce": "nonce-1" }],
+  ])("a refusal %s is not sent again", async (_what, status, headers) => {
     let sent = 0;
     const response = await retryingNonce(async () => {
       sent += 1;
-      return new Response(null, { status: 401, headers: { "www-authenticate": 'DPoP error="invalid_token"' } });
+      return new Response(null, { status, headers });
     });
     expect(sent).toBe(1);
-    expect(response.status).toBe(401);
+    expect(response.status).toBe(status);
   });
 });

@@ -50,7 +50,7 @@ COPY --from=deps /app /app
 RUN bun install --frozen-lockfile --ignore-scripts --filter @unset-sh/lexicons
 COPY packages/lexicons/lexicons.json packages/lexicons/tsconfig.types.json packages/lexicons/
 COPY packages/lexicons/lexicons packages/lexicons/lexicons
-COPY packages/lexicons/scripts/sort-exports.ts packages/lexicons/scripts/
+COPY packages/lexicons/scripts/sort-generated.ts packages/lexicons/scripts/
 COPY packages/lexicons/src packages/lexicons/src
 RUN bun run --cwd packages/lexicons generate
 

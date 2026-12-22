@@ -102,9 +102,11 @@ networks:
   # The package store: RustFS, its key maker, the publishers and the API.
   plugin-store:
     internal: true
-  # The API and the image worker.
+  # The API and the image worker. `isolated` (Docker Engine 28) gives the network no address of the Docker host, which
+  # `internal` alone leaves reachable.
   images:
     internal: true
+    driver_opts: { com.docker.network.bridge.gateway_mode_ipv4: isolated }
   # Traefik and the group host's two containers only.
   groups:
     internal: true

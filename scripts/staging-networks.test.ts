@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-type Service = { networks?: string[] | Record<string, unknown>; network_mode?: string };
+type Service = {
+  networks?: string[] | Record<string, unknown>;
+  network_mode?: string;
+  mem_limit?: string;
+  memswap_limit?: string;
+};
 type Compose = { services: Record<string, Service>; networks: Record<string, { internal?: boolean }> };
 
 const staging = join(import.meta.dir, "..", "deploy", "environments", "staging");
@@ -35,6 +40,11 @@ describe.each(["compose.coolify.yaml"])("%s", (file) => {
     ]);
   });
 
+  test("the_image_worker_gets_no_swap", () => {
+    const worker = compose.services["image-worker"];
+    expect([worker?.mem_limit, worker?.memswap_limit]).toEqual(["1g", "1g"]);
+  });
+
   test("tap_shares_a_network_with_the_pds_the_indexer_and_its_proxy_only", () => {
     const networks = Object.keys(compose.networks).filter((network) => membersOf(network).includes("tap"));
     expect(Object.fromEntries(networks.map((network) => [network, membersOf(network)]))).toEqual({
@@ -64,13 +74,15 @@ describe.each(["compose.coolify.yaml"])("%s", (file) => {
 });
 
 // `internal` alone leaves the host reachable (deploy/README.md).
-test("the_chat_test_stack_gives_the_image_worker's_network_no_address_of_the_docker_host", () => {
-  const file = join(staging, "..", "chatbrowser", "compose.yaml");
-  const { networks } = Bun.YAML.parse(readFileSync(file, "utf8")) as {
-    networks: Record<string, { internal?: boolean; driver_opts?: Record<string, string> }>;
-  };
-  expect(networks.images).toEqual({
-    internal: true,
-    driver_opts: { "com.docker.network.bridge.gateway_mode_ipv4": "isolated" },
-  });
-});
+test.each([join(staging, "compose.coolify.yaml"), join(staging, "..", "chatbrowser", "compose.yaml")])(
+  "the_image_worker's_network_has_no_address_of_the_docker_host_in_%s",
+  (file) => {
+    const { networks } = Bun.YAML.parse(readFileSync(file, "utf8")) as {
+      networks: Record<string, { internal?: boolean; driver_opts?: Record<string, string> }>;
+    };
+    expect(networks.images).toMatchObject({
+      internal: true,
+      driver_opts: { "com.docker.network.bridge.gateway_mode_ipv4": "isolated" },
+    });
+  },
+);

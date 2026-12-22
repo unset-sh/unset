@@ -57,7 +57,7 @@ describe("the build context", () => {
       "!packages/lexicons/lexicons/",
       "!packages/lexicons/lexicons.json",
       "!packages/lexicons/tsconfig.types.json",
-      "!packages/lexicons/scripts/sort-exports.ts",
+      "!packages/lexicons/scripts/sort-generated.ts",
       "!packages/avatar/src/",
       "!packages/picture-metadata/src/",
       "!packages/plugin-contract/index.ts",

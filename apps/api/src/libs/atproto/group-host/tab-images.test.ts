@@ -47,7 +47,7 @@ function images(host: Host = {}) {
         },
       },
     };
-    return { kind: "ok", value: await op(agent as never) };
+    return { kind: "ok", value: await op(agent as never, undefined as never) };
   }) as PdsCall;
   const identity = {
     signServiceJwt: async ({ aud, lxm }: { aud: string; lxm: string }) => `unset-${aud}-${lxm}`,
