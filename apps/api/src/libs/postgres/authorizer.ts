@@ -152,12 +152,23 @@ export const ERASED = "erased";
 /** A level as it is held, with what tells it from any other: when it was read, or ERASED. */
 export type HeldLevel = { readonly visibility: ProfileVisibility; readonly from: string };
 
+/** A page read this lately is not closed for want of a read. */
+const UNREAD = "1 day";
+
 /** The level each page is held to, and its removal as the member is erased. */
 export function createProfileLevels(pool: Pool): Pick<AuthzFacts, "readingNow" | "forgetMember"> & {
   /** Holds the page to `visibility` unless a level read later is held already, or the member is erased. */
   record(did: Did, visibility: ProfileVisibility, readAt: ReadAt): Promise<void>;
-  /** What the page is held to now: the owner's alone while the member is erased, null when no level was ever read. */
+  /**
+   * What the page is held to now: the owner's alone while the member is erased or the level is not verified, null when
+   * no level was ever read.
+   */
   held(did: Did): Promise<HeldLevel | null>;
+  /**
+   * Holds a member's page to its owner until its record is read again, unless it was read within a day. Answers whether
+   * it did, so false for a page that is closed already.
+   */
+  closeUnread(did: Did): Promise<boolean>;
 } {
   return {
     async readingNow() {
@@ -179,13 +190,24 @@ export function createProfileLevels(pool: Pool): Pick<AuthzFacts, "readingNow" |
     },
     async held(did) {
       const [row] = (await pool`
-        SELECT CASE WHEN e.did IS NULL THEN l.visibility ELSE 'owner-only' END AS visibility,
+        SELECT CASE WHEN e.did IS NULL AND l.verified THEN l.visibility ELSE 'owner-only' END AS visibility,
                CASE WHEN e.did IS NULL THEN l.read_at::text ELSE ${ERASED}::text END AS "from"
           FROM (VALUES (${did}::text)) AS one (did)
           LEFT JOIN app.erased_member e ON e.did = one.did
           LEFT JOIN app.profile_level l ON l.did = one.did AND l.read_at > '-infinity'
          WHERE e.did IS NOT NULL OR l.did IS NOT NULL`) as HeldLevel[];
       return row ?? null;
+    },
+    async closeUnread(did) {
+      const rows = (await pool`
+        INSERT INTO app.profile_level AS l (did, visibility, verified, read_at)
+        SELECT did, 'owner-only', false, clock_timestamp() FROM app.member
+         WHERE did = ${did} AND NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
+        ON CONFLICT (did) DO UPDATE
+          SET visibility = excluded.visibility, verified = excluded.verified, read_at = excluded.read_at
+          WHERE (l.verified OR l.read_at = '-infinity') AND l.read_at < excluded.read_at - ${UNREAD}::interval
+        RETURNING did`) as unknown[];
+      return rows.length > 0;
     },
     /** Only while the erasure is on record: once they are back, their row is the new account's. */
     async forgetMember(did) {

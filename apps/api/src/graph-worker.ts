@@ -5,6 +5,7 @@ import { backendConfig } from "./config.ts";
 import { createAtprotoRuntime } from "./wiring/atproto-runtime.ts";
 import { NOTIFIED_SWEEP_MS, runGraphWorker, UNNOTIFIED_SWEEP_MS } from "./server/jobs/graph-worker.ts";
 import { createLogger, warnOnFailure } from "./shared/log/index.ts";
+import { libraryFetch } from "./libs/egress/index.ts";
 import { connectionOf } from "./libs/postgres/config.ts";
 import { countProfileLevels } from "./libs/postgres/authorizer.ts";
 import { createPool } from "./libs/postgres/pool.ts";
@@ -13,12 +14,13 @@ import { oauthSessionExists } from "./libs/postgres/oauth-stores.ts";
 import { createAuthDatabase } from "./libs/auth/database.ts";
 import { createMemberUser } from "./libs/auth/member-user.ts";
 import { createNotificationStore } from "./libs/postgres/notification-store.ts";
-import { createHandleVerifier } from "./domains/identity/index.ts";
-import { reportPageSync, runPageSync, syncPage } from "./server/jobs/page-sync.ts";
+import { createHandleVerifier, type Did } from "./domains/identity/index.ts";
+import { reportPageSync, runPageSync } from "./server/jobs/page-sync.ts";
 import { wireAuthz } from "./wiring/authz.ts";
 import { wireGraph } from "./wiring/graph.ts";
 import { wireImages } from "./wiring/images.ts";
 import { wirePageCards } from "./wiring/page-cards.ts";
+import { wirePageSync } from "./wiring/page-sync.ts";
 
 const config = bootOrExit(backendConfig);
 const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
@@ -83,23 +85,17 @@ const { graph, graphDue, spaceNotify } = wireGraph({
   }),
 });
 const { queued } = wireAuthz(config, log, pool);
+const publicRepos = {
+  fetch: libraryFetch(guard, plcUrl),
+  pdsOf: async (did: Did) => (await resolveDid(did, { consistency: "fresh" })).pds,
+};
 // Moving a page's cards with the API's own pieces: the same guarded stores, page lock and checked picture reads, so a
 // picture Ozone refused stays where it is and the change is tried again.
 const { pages, pageLease, pageChanges, moveCards } = wirePageCards(
-  { log, pool, lockPool, pdsCall, facts: queued.facts },
+  { log, pool, lockPool, pdsCall, facts: queued.facts, publicRepos },
   wireImages({ config, log, guard, plcUrl, pdsCall, valkey }),
 );
-const syncPageChange = syncPage({
-  sync: (did) => pages.sync(did),
-  rehome: moveCards,
-  locked: (did, work) =>
-    pageLease.run(did, async () => {
-      const value = await work();
-      if (!pageLease.held()) throw new Error("page lock lost");
-      return value;
-    }),
-  failed: () => log.warn("page.rehome_failed"),
-});
+const pageSync = wirePageSync({ log, pool, pageChanges, pages, pageLease, moveCards, repair: queued.repair });
 /** How far the levels Postgres decides from are from complete: read only, and never the reason a sweep fails. */
 const reportLevels = () =>
   countProfileLevels(pool).then(
@@ -138,15 +134,11 @@ const running = (async () => {
       ),
       runPageSync(
         {
-          take: pageChanges.take,
-          done: pageChanges.done,
-          later: pageChanges.later,
+          ...pageSync,
           sweep: async () => {
-            await pageChanges.sweep();
+            await pageSync.sweep();
             await reportLevels();
           },
-          repair: queued.repair,
-          sync: syncPageChange,
           report: reportPageSync(log),
           beat: pagePulse.beat,
         },

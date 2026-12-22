@@ -2,7 +2,7 @@
 // pictures through the upload's check, so a picture Ozone refused stays where it is. The API and the graph worker
 // (graph-worker.ts) move cards with these same pieces.
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
-import { createPageStore } from "../libs/atproto/pds/page-store.ts";
+import { createPageStore, type PublicRepos, readWithoutGrant } from "../libs/atproto/pds/page-store.ts";
 import { createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createPageChanges } from "../libs/postgres/page-changes.ts";
@@ -15,7 +15,7 @@ import type { Images } from "./images.ts";
 import type { Stores } from "./stores.ts";
 
 export function wirePageCards(
-  { log, pool, lockPool, pdsCall, facts }: PageCardDeps,
+  { log, pool, lockPool, pdsCall, facts, publicRepos }: PageCardDeps,
   { libraryImages, privateImages }: Pick<Images, "libraryImages" | "privateImages">,
 ) {
   const pageLease = createPageLease((did, work, onLost) =>
@@ -25,10 +25,11 @@ export function wirePageCards(
     public: pageLease.guard(createCardRepo(pdsCall)),
     private: pageLease.guard(createSpaceCardRepo(pdsCall)),
   };
+  const pageStore = createPageStore(pdsCall);
   const files = pictureFiles({ public: libraryImages.read, private: privateImages.read });
   return {
     pages: createProfileVisibility({
-      store: createPageStore(pdsCall),
+      store: publicRepos === undefined ? pageStore : readWithoutGrant(pageStore, publicRepos),
       facts: {
         ...facts,
         recordProfileVisibility: pageLease.only((...level: Parameters<typeof facts.recordProfileVisibility>) =>
@@ -45,5 +46,8 @@ export function wirePageCards(
   };
 }
 
-type PageCardDeps = Pick<Stores, "log" | "pool" | "lockPool" | "pdsCall" | "facts">;
+type PageCardDeps = Pick<Stores, "log" | "pool" | "lockPool" | "pdsCall" | "facts"> & {
+  /** For the graph worker, which has no member at hand to sign in again: pages are read without a grant too. */
+  readonly publicRepos?: PublicRepos;
+};
 export type PageCards = ReturnType<typeof wirePageCards>;

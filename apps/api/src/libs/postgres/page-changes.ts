@@ -10,6 +10,8 @@ const RECORDING_MS = 60_000;
 /** A change queued before the work that would need it. `alone`: nothing else had queued the page. */
 export type QueuedAhead = { readonly did: Did; readonly lease: string; readonly alone: boolean };
 
+export type PageChanges = ReturnType<typeof createPageChanges>;
+
 export function createPageChanges(pool: Pool, { leaseMs = PAGE_CHANGE_LEASE_MS }: { leaseMs?: number } = {}) {
   return {
     take: async (limit: number): Promise<PageChange[]> => {

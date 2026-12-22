@@ -54,8 +54,9 @@ flowchart TB
   level -.->|"decides only when AUTHZ_MODE=postgres"| reader
 ```
 
-_A page shows only when its record, the account's standing and the deciding store all allow it. The dotted path is off
-by default; `AUTHZ_MODE=compare` asks it too and reports differences, and OpenFGA's answer still counts._
+_The cards of a public or signed-in page show only when its record, the account's standing and the deciding store all
+allow it. A page for followers, friends or chosen people needs the standing too; its space on the owner's PDS decides
+the rest. The dotted path is off by default; `AUTHZ_MODE=compare` asks it too and reports differences, and OpenFGA's answer still counts._
 
 **Writing a level.** Postgres keeps the time each level was read from the page record and refuses one read earlier, so
 the order in which two writers finish does not matter there. OpenFGA has no such order, so a writer sends it whatever
@@ -68,14 +69,27 @@ page record. Once the tuples are gone, a visitor is told that the page is restri
 of it still says.
 
 **When something fails.** The member is told to try again, and the queued page stays. The graph worker takes it a minute
-later, copies the level Postgres holds to OpenFGA, and then reads the page record once more. It keeps trying for as long
-as OpenFGA does not answer, and logs `page.level_unsettled` once it has tried eight times. While a decision cannot be
-had, a reader gets an error, never the page.
+later and, holding the page's lock, copies the level Postgres holds to OpenFGA and reads the page record once more. A
+level nobody has confirmed from the record is copied as owner-only. A member's page leaves the queue only once its record
+was read and both stores hold its level; after eight tries `page.level_unsettled` counts what is still queued. While a
+decision cannot be had, a reader gets an error, never the page.
 
-**Two standings are decided before either store is asked** (`apps/api/src/domains/authz/public-page.ts`). A member who
-was erased, or who came back and whose page has not been read since, has no page for anyone else. Someone who never
-signed in to unset.sh has nothing to decide from: once a read shows that nothing is held about them, their public page's
-own record decides.
+**When the page cannot be read**, because the member's PDS is down, both stores may agree on a level the member has
+since changed in another app. The page keeps that level for a day, so an outage of some hours closes nothing. After a
+day it is closed to everyone but its owner (`page.closed_unread`), and the worker looks again every six hours. The copy
+in the AppView index does not keep it open: it can be as old as the level.
+
+**Two standings are decided before either store or a space is asked**
+(`apps/api/src/domains/authz/public-page.ts`). A page is closed when its member was erased, when they came back and it
+has not been read since, or when nobody could read it for a day: no one else sees a card of it, a private picture on one,
+or the member in people search. Unless they are erased, their name, picture and description stay readable, as they are on
+every restricted page. Someone who never signed in to unset.sh has nothing to decide from: once a read shows that nothing is held about them, their
+public page's own record decides.
+
+**What this does not cover.** A write to OpenFGA already on its way cannot be called back, so a process that stalls and
+then ends in the middle of one can leave an older level there until the page is next synced: at the member's next
+sign-in, or within a day while they are signed in anywhere. The page's own record still limits it meanwhile. unset.sh
+cannot take back what others have copied from a public repo.
 
 The cases both stores must answer alike are in `apps/api/src/domains/authz/test-permission-cases.ts`; what each failure
 leaves behind is in `apps/api/src/wiring/authz.integration.test.ts`.
@@ -90,9 +104,10 @@ credentials are separate: losing the grant asks the member to reconnect, and era
 **Web to API.** Mutual TLS from one internal CA (`apps/api/src/config.ts`), then the member's session token as a
 bearer credential. Every product route names its resource and action, and `may()` in `packages/authz` decides,
 refusing when OpenFGA cannot answer. Postgres can give the same decision from the `backend` role's own reads
-(`AUTHZ_MODE` in [the API's settings](env/api.md)); it is off, or only compared, until N13 ends. A page shows to
-someone other than its owner only when its record and the decision both allow it, a public page included, so while the
-decision cannot be had a visitor gets an error instead of the page. [Who decides who may read a
+(`AUTHZ_MODE` in [the API's settings](env/api.md)); it is off, or only compared, until N13 ends. The cards
+of a public or signed-in page show to someone other than its owner only when its record and the decision both allow it, so
+while the decision cannot be had a visitor gets an error instead of the page. A page for followers, friends or chosen
+people is decided by its space on the owner's PDS, once Postgres says the page is not closed. [Who decides who may read a
 page](#who-decides-who-may-read-a-page) follows one page through that.
 
 **Chat door to API.** Mutual TLS, then a signed envelope per request: the door's key (kid `door`, audience `api`),

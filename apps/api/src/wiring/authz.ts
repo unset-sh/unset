@@ -44,6 +44,7 @@ export function wireAuthz(config: AuthzConfig, log: Logger, pool: Pool) {
   };
 }
 
+export type AuthzWiring = ReturnType<typeof wireAuthz>;
 type Levels = ReturnType<typeof createProfileLevels>;
 type OpenFgaFacts = ReturnType<typeof createAuthz>["facts"];
 
@@ -53,8 +54,8 @@ const SETTLE_ROUNDS = 3;
 /**
  * Brings OpenFGA to the level Postgres holds, and answers with it. OpenFGA has no order of its own: a slower writer can
  * put an older level over a newer one. So what is written is always what Postgres holds, and it is read again after:
- * whoever wrote last then finds what they missed and writes that. An erased member's level is the owner's alone, which
- * leaves no tuple of it; their ownership is not touched, since a sign-in records it just before the erasure ends.
+ * whoever wrote last then finds what they missed and writes that. An erased member's level, and one that is not
+ * verified, is the owner's alone, which leaves no tuple of it; their ownership is not touched, since a sign-in records it just before the erasure ends.
  */
 async function settleLevel(levels: Levels, facts: OpenFgaFacts, did: Did): Promise<HeldLevel | null> {
   let held = await levels.held(did);
