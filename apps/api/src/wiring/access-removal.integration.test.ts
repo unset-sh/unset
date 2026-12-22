@@ -3,33 +3,23 @@
 // between. Sessions, locks, permissions and what was ended are real, in Postgres. The members' data servers are in memory
 // (domains/graph/test-world.ts): each can go away, and one call to them can be held. Fails, never skips, without Postgres.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createPublicPages } from "../../domains/authz/public-page.ts";
-import { createGraph, type GraphPorts } from "../../domains/graph/graph.ts";
-import { A as OWNER, B as READER, world } from "../../domains/graph/test-world.ts";
-import type { Did } from "../../domains/identity/index.ts";
-import { CARD_COLLECTION, type PublicRecordRead } from "../../domains/page/public-page.ts";
-import { MAIN_PAGE, PAGE_COLLECTION } from "../../domains/page/visibility.ts";
-import { startTestMembers } from "../../libs/auth/test-members.ts";
-import { createAudiencePages } from "../../libs/atproto/audience-pages.ts";
-import { online } from "../../libs/atproto/identity.fake.ts";
-import { createPublicProfiles } from "../../libs/atproto/public-profile.ts";
-import { createAccessEnded } from "../../libs/postgres/access-ended.ts";
-import { createAppviewIndex } from "../../libs/postgres/appview-index.ts";
-import { createPostgresAuthorizer, createStandings } from "../../libs/postgres/authorizer.ts";
-import { createGraphDue } from "../../libs/postgres/graph-due.ts";
-import { LockNamespace, withAdvisoryLock } from "../../libs/postgres/lock.ts";
-import { createMemberExport } from "../../libs/postgres/member-export.ts";
-import { createMembers } from "../../libs/postgres/members.ts";
-import { createPageNarrowings } from "../../libs/postgres/page-narrowings.ts";
-import type { Pool } from "../../libs/postgres/pool.ts";
-import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
-import { createLogger } from "../../shared/log/index.ts";
-import { internalApi } from "./internal-api.ts";
-import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
+import { createGraph, type GraphPorts } from "../domains/graph/graph.ts";
+import { A as OWNER, B as READER, world } from "../domains/graph/test-world.ts";
+import type { Did } from "../domains/identity/index.ts";
+import { CARD_COLLECTION, type PublicRecordRead } from "../domains/page/public-page.ts";
+import { MAIN_PAGE, PAGE_COLLECTION } from "../domains/page/visibility.ts";
+import { startTestMembers } from "../libs/auth/test-members.ts";
+import { createAudiencePages } from "../libs/atproto/audience-pages.ts";
+import { createAccessEnded } from "../libs/postgres/access-ended.ts";
+import { createGraphDue } from "../libs/postgres/graph-due.ts";
+import { createMemberExport } from "../libs/postgres/member-export.ts";
+import type { Pool } from "../libs/postgres/pool.ts";
+import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { WEB_ORIGIN } from "../server/http/test-deps/index.ts";
+import { removalApi } from "./test-removal-api.ts";
 
 type Audience = "followers" | "friends" | "chosen";
 
-const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
 const CREATED = "2026-12-01T12:00:00.000Z";
 const PICTURE = { rkey: "3n3pfgfshrz2d", cid: "bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy" };
 const listOf = (audience: Audience) => `sh.unset.space.${audience}` as const;
@@ -135,88 +125,32 @@ function startServers() {
 /** One copy of the API: what it answers with, and the visit its graph job makes. */
 function copy(at: 0 | 1 = 0) {
   const { ports, arrive, world: w } = servers;
-  const lockPool = lockPools[at] as Pool;
-  const graph = createGraph({
-    ...ports,
-    serialize: (did, work) =>
-      withAdvisoryLock({ pool: lockPool, log }, LockNamespace.graph, did, work, { keepAlive: true }),
-  });
-  const authorizer = createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 });
-  const app = internalApi(
-    testDeps({
-      sessions: { current: (headers) => members.sessions.current(headers) },
-      authorizer,
-      publicPages: createPublicPages({ authorizer, standings: createStandings(pool, 2_000), recorded: authorizer }),
-      publicProfiles: createPublicProfiles(
-        online({
-          index: createAppviewIndex(pool),
-          narrowings: createPageNarrowings(pool),
-          fetch: async (input) => {
-            const url = new URL(input instanceof Request ? input.url : String(input));
-            if (url.host !== "plc.test") return Response.json({ error: "RecordNotFound" }, { status: 400 });
-            return Response.json({
-              "@context": ["https://www.w3.org/ns/did/v1"],
-              id: decodeURIComponent(url.pathname.slice(1)),
-              alsoKnownAs: [],
-              service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
-            });
-          },
-        }),
-      ),
-      discoverability: { get: async () => ({ searchEngines: false, aiSearch: false }) as never },
-      narrowings: createPageNarrowings(pool),
-      members: createMembers(pool),
-      privatePages: { read: async () => ({ ok: true, cards: [] }) },
-      audiencePages: createAudiencePages(() => {
-        // As a space host does: the member list is asked once, for the credential the rest of the page is read with.
-        const admitted = new Map<string, boolean>();
-        return {
-          read: async (viewer, space, owner, collection, rkey) => {
-            const audience = space.split("/")[2]?.replace("sh.unset.space.", "") as Audience;
-            const may = admitted.get(space) ?? w.list(owner, listOf(audience)).has(viewer);
-            admitted.set(space, may);
-            if (!(await arrive(`shared.${collection}`, owner))) return { ok: false, reason: "unavailable" };
-            if (!may) return { ok: false, reason: "forbidden" };
-            const found = shared(audience, `${collection}/${rkey}`);
-            return found.ok ? { ok: true, value: found.value, cid: null } : { ok: false, reason: "not_found" };
-          },
-        };
-      }),
-      libraryImages: {
-        read: async (owner: Did) => {
-          await arrive("picture", owner);
-          return { ok: true, bytes: new Uint8Array([1]) };
+  return removalApi({
+    ports,
+    pool,
+    lockPool: lockPools[at] as Pool,
+    sessions: members.sessions,
+    tokens,
+    owner: OWNER,
+    reader: READER,
+    picture: PICTURE,
+    pictureRead: () => arrive("picture", OWNER),
+    audiencePages: createAudiencePages(() => {
+      // As a space host does: the member list is asked once, for the credential the rest of the page is read with.
+      const admitted = new Map<string, boolean>();
+      return {
+        read: async (viewer, space, owner, collection, rkey) => {
+          const audience = space.split("/")[2]?.replace("sh.unset.space.", "") as Audience;
+          const may = admitted.get(space) ?? w.list(owner, listOf(audience)).has(viewer);
+          admitted.set(space, may);
+          if (!(await arrive(`shared.${collection}`, owner))) return { ok: false, reason: "unavailable" };
+          if (!may) return { ok: false, reason: "forbidden" };
+          const found = shared(audience, `${collection}/${rkey}`);
+          return found.ok ? { ok: true, value: found.value, cid: null } : { ok: false, reason: "not_found" };
         },
-      } as never,
-      graph,
-      trust: { ...testDeps().trust, allow: async () => "unlimited", newcomer: async () => false } as never,
+      };
     }),
-  );
-  const send = async (as: Did, method: string, path: string, body?: object) => {
-    const response = await app.handle(
-      new Request(`http://backend${path}`, {
-        method,
-        headers: {
-          authorization: `Bearer ${tokens.get(as)}`,
-          ...(body === undefined ? {} : { "content-type": "application/json" }),
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      }),
-    );
-    const json = response.headers.get("content-type")?.includes("json") === true;
-    return { status: response.status, body: json ? ((await response.json()) as Record<string, unknown>) : {} };
-  };
-  return {
-    graph,
-    send,
-    /** The audiences whose card the reader is shown on the owner's page. */
-    shown: async () => {
-      const { status, body } = await send(READER, "GET", `/users/${OWNER}/profile`);
-      if (status !== 200) return status;
-      return (body.cards as { images: { alt: string }[] }[]).map(({ images }) => images[0]?.alt);
-    },
-    picture: async () => (await send(READER, "GET", `/users/${OWNER}/images/${PICTURE.rkey}/${PICTURE.cid}`)).status,
-  };
+  });
 }
 
 type Copy = ReturnType<typeof copy>;

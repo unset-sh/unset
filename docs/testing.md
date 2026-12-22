@@ -130,6 +130,8 @@ test that reads one of these variables, or starts a test database, is missing fr
 Unit tests answer for outside services with fakes. Each fake below has a check that asks the real service the same
 calls, so a fake that drifts from the real answer fails somewhere. `bun run check:pds` runs the `.check.ts` files against
 the chatbrowser stack (`deploy/environments/chatbrowser`), and the nightly full-stack run runs them too.
+`bun run check:removals` starts two PDS of its own and shows that ended access holds while one is stopped or a process is killed
+([spaces](protocol/spaces.md#running-the-check)).
 `pds-contract.check.ts` holds each JSON answer to its output lexicon with `lexicons.assertValidXrpcOutput` from
 `@atproto/api`, and reads it with the API's own adapters.
 

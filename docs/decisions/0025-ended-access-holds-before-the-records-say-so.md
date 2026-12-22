@@ -54,8 +54,11 @@ and nothing tells the other person that a row exists: to someone blocked, a new 
 
 ## Consequences
 
-Each read of a page by someone else costs one more indexed query, and each of its audience pages one more request for a
-credential.
+Postgres does more, the data servers hardly any. Counted on PDS 0.6.0 with transaction statements included, a follow takes
+37 statements where it took 10, taking a follower off 24 where it took 10, and a view of a page by someone else 16 where
+it took 12. The requests to data servers stay at 12 for a follow and 5 for taking a follower off. A page view takes 13;
+it took 11 when the credential of a view within the last ten seconds was used again. An unfollow and the end of a
+friendship read the record they mean once more.
 
 Ending something still needs Postgres. When it does not answer, the member is told that nothing was done.
 
@@ -72,7 +75,7 @@ something with whom.
 Inside unset a list that is not checked shows nobody anything once the relationship ended. Another app that reads the space
 itself asks only the space host. When the process died just then, that app can be let in until the graph job has looked:
 about a minute, and longer while the owner's data server is away or the owner has to sign in again. A
-credential it got by then works until it expires.
+credential it got by then works until it expires, ten minutes after it was given on PDS 0.6.0.
 
 One gap is left. A space's `deleteRecord`, `putRecord` and `applyWrites` take no condition on PDS 0.6.0, so a follow that
 another app makes between our last read and our delete is deleted with the old one. The member then does not follow, and
@@ -93,5 +96,7 @@ Space hosts can withdraw a credential they gave out, or a space's writes take a 
 ## Sources
 
 - [AT Protocol spaces](https://atproto.com/guides/spaces) and [what unset depends on](../protocol/spaces.md).
+- [`access-removal.check.ts`](../../apps/api/src/wiring/access-removal.check.ts), which shows this on two real PDS, with a
+  stopped server and a killed process, and each case without its protection.
 - PostgreSQL: [transaction isolation](https://www.postgresql.org/docs/18/transaction-iso.html), for the row, the visit
   and the versions in one commit.

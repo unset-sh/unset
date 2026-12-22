@@ -1,0 +1,310 @@
+// What docs/decisions/0025 promises, on real servers: two copies of the API over HTTP, two members who each have a PDS
+// of their own, and Postgres. Each case also runs without the protection it is about, and then shows the person what
+// they may no longer see: so the case can fail. A PDS is really stopped, and a process really killed.
+//   bun run check:removals
+// It starts its own containers and removes them. It fails, not skips, without Docker and the Postgres PGHOST names.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { AccessEnded } from "../domains/graph/ended.ts";
+import { spaceOf } from "../domains/graph/graph.ts";
+import type { Did } from "../domains/identity/index.ts";
+import { CARD_COLLECTION } from "../domains/page/public-page.ts";
+import { MAIN_PAGE, PAGE_COLLECTION } from "../domains/page/visibility.ts";
+import { createAudiencePages } from "../libs/atproto/audience-pages.ts";
+import { context, xrpc } from "../libs/atproto/pds/space-client.ts";
+import { startTestMembers } from "../libs/auth/test-members.ts";
+import type { Pool } from "../libs/postgres/pool.ts";
+import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { WEB_ORIGIN } from "../server/http/test-deps/index.ts";
+import { removalApi } from "./test-removal-api.ts";
+import { startProcess } from "./test-process.ts";
+import { type LettingIn, realPorts, startTwoPds, unguarded } from "./test-real-pds.ts";
+
+const FOLLOWERS = "sh.unset.space.followers";
+const PICTURE = { rkey: "3n3pfgfshrz2d", cid: "bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy" };
+const CREATED = "2026-12-01T12:00:00.000Z";
+
+let postgres: TestPostgres;
+let database: string;
+let pool: Pool;
+let lockPools: readonly [Pool, Pool];
+let sessions: Awaited<ReturnType<typeof startTestMembers>>;
+let servers: Awaited<ReturnType<typeof startTwoPds>>;
+const sql = (text: string) => postgres.sql(database, text);
+
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+  pool = await postgres.connectAs(database, "backend");
+  lockPools = [await postgres.connectAs(database, "backend"), await postgres.connectAs(database, "backend")];
+  sessions = await startTestMembers(postgres, database, WEB_ORIGIN);
+  servers = await startTwoPds();
+}, 120_000);
+afterAll(async () => {
+  await servers?.stop();
+  await sessions?.close();
+  await postgres?.stop();
+}, 60_000);
+
+/** Leaves out what is recorded as ended, as a copy that does not know of it. */
+const blind = (ended: AccessEnded): AccessEnded => ({
+  ...ended,
+  between: () => Promise.resolve([]),
+  of: () => Promise.resolve([]),
+});
+
+/** Two new members. The owner's followers are shown one card, which shows a picture. */
+async function pair() {
+  const placed = [await servers.owner.newMember(), await servers.reader.newMember()] as const;
+  const [owner, reader] = placed.map(({ did }) => did) as [Did, Did];
+  const tokens = new Map<Did, string>();
+  for (const did of [owner, reader]) tokens.set(did, await sessions.signIn(did));
+  const page = { $type: PAGE_COLLECTION, createdAt: CREATED, visibility: "public", cards: [] };
+  await sql(`
+    INSERT INTO app.profile_level (did, visibility, verified) VALUES ('${owner}', 'public', true);
+    INSERT INTO appview.record (did, collection, rkey, cid, rev, value) VALUES
+      ('${owner}', 'sh.unset.actor.profile', 'self', 'bafy', '3n3pfgfshrz2d', '{"displayName":"Owner"}'),
+      ('${owner}', '${PAGE_COLLECTION}', '${MAIN_PAGE}', 'bafy', '3n3pfgfshrz2d', '${JSON.stringify(page)}')`);
+  const real = realPorts(placed, servers.directory, pool);
+  const { foreign, members } = real.ports;
+  expect((await members.ensure(owner, FOLLOWERS)).ok).toBe(true);
+  for (const did of [owner, reader]) expect((await members.ensure(did, "sh.unset.space.inbox")).ok).toBe(true);
+  const space = spaceOf(owner, FOLLOWERS);
+  const image = { uri: `at://${owner}/sh.unset.embed.image/${PICTURE.rkey}`, cid: PICTURE.cid };
+  const content = { $type: "sh.unset.card.pictures", images: [{ image, alt: "followers" }] };
+  const card = { $type: CARD_COLLECTION, content };
+  const cards = [{ uri: `at://${owner}/${CARD_COLLECTION}/followers`, visibility: "followers" }];
+  expect((await foreign.put(owner, space, CARD_COLLECTION, "followers", card)).ok).toBe(true);
+  expect((await foreign.put(owner, space, PAGE_COLLECTION, MAIN_PAGE, { ...page, cards })).ok).toBe(true);
+  const copy = (at: 0 | 1, change: (ended: AccessEnded) => AccessEnded = (ended) => ended) =>
+    removalApi({
+      ports: { ...real.ports, ended: change(real.ports.ended) },
+      pool,
+      lockPool: lockPools[at],
+      sessions: sessions.sessions,
+      tokens,
+      owner,
+      reader,
+      picture: PICTURE,
+      pictureRead: () => Promise.resolve(),
+      audiencePages: createAudiencePages(real.newReader),
+    });
+  type Copy = ReturnType<typeof copy>;
+  return {
+    placed,
+    owner,
+    reader,
+    copy,
+    pdsCall: real.pdsCall,
+    ports: real.ports,
+    follow: (api: Copy) => api.send(reader, "PUT", `/users/${owner}/follow`),
+    unfollow: (api: Copy) => api.send(reader, "DELETE", `/users/${owner}/follow`),
+    removeFollower: (api: Copy) => api.send(owner, "DELETE", `/me/followers/${reader}`),
+    block: (api: Copy, on: boolean) => api.send(owner, on ? "PUT" : "DELETE", `/users/${reader}/block`),
+    /** Whether the owner's own space host has the reader on the list. */
+    listed: async () => {
+      const list = await members.list(owner, FOLLOWERS);
+      if (!list.ok) throw new Error(list.failure);
+      return list.value.includes(reader);
+    },
+    /** What another app that has the reader's grant is given by the space host, which knows nothing of unset. */
+    elsewhere: async () => (await real.newReader().read(reader, space, owner, PAGE_COLLECTION, MAIN_PAGE)).ok,
+    /** Holds the write that puts the reader on the owner's followers list. */
+    holdAdding: () =>
+      servers.owner.gate.holdNext(
+        (method, body) =>
+          method === "com.atproto.memberspace.putMembers" && body.includes(FOLLOWERS) && body.includes(reader),
+      ),
+    visits: async (api: Copy) => {
+      for (const did of [owner, reader, owner, reader]) await api.graph.reconcile(did);
+    },
+  };
+}
+const rows = async (did: Did) =>
+  Number(await sql(`SELECT count(*) FROM app.access_ended WHERE '${did}' IN (actor, other)`));
+/** A minute on, when a write to a list has landed or never will. */
+const minutePasses = () => sql("UPDATE app.access_ended SET asked_at = asked_at - interval '1 minute'");
+
+describe.each([
+  { guarded: true, title: "", left: { listed: false, shown: [] as string[] } },
+  {
+    guarded: false,
+    title: " (control: nothing compared, so the person gets in)",
+    left: { listed: true, shown: ["followers"] as string[] },
+  },
+])("an addition overtaken by its ending$title", ({ guarded, left }) => {
+  const guard = guarded ? undefined : unguarded;
+
+  test("a follow that waits at the owner's server while the owner removes that follower", async () => {
+    const two = await pair();
+    const [one, other] = [two.copy(0, guard), two.copy(1)];
+    const held = two.holdAdding();
+    const following = two.follow(one);
+    await held.reached;
+    expect((await two.removeFollower(other)).status).toBe(200);
+    held.release();
+    expect((await following).status).toBe(guarded ? 502 : 200);
+    expect({ listed: await two.listed(), shown: await other.shown() }).toEqual(left);
+    expect(await rows(two.owner)).toBe(0);
+  }, 60_000);
+
+  test("an unblock that lost its lock while it waits, and the owner blocks again", async () => {
+    const two = await pair();
+    const [one, other] = [two.copy(0, guard), two.copy(1)];
+    expect((await two.block(other, true)).status).toBe(200);
+    expect((await two.follow(other)).status).toBe(200);
+    const held = two.holdAdding();
+    const lifting = two.block(one, false);
+    await held.reached;
+    await sql(
+      "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+    );
+    expect((await two.block(other, true)).status).toBe(200);
+    held.release();
+    await lifting;
+    expect(await two.listed()).toBe(left.listed);
+    // The block itself hides the page; what the list still gives is what any other app gets.
+    expect(await two.elsewhere()).toBe(left.listed);
+    expect(await other.shown()).toEqual([]);
+  }, 60_000);
+});
+
+describe.each([
+  {
+    name: "an unfollow while the follower's own server is stopped",
+    stopped: "reader",
+    end: "unfollow",
+    answer: { waiting: true },
+    unseen: ["followers"],
+  },
+  {
+    // Their own server says so already, and only the owner's list is left: it still lets in an app that asks it alone.
+    name: "an unfollow while the owner's server is stopped",
+    stopped: "owner",
+    end: "unfollow",
+    answer: { state: "none" },
+    unseen: [] as string[],
+  },
+  {
+    name: "a block while the owner's server is stopped",
+    stopped: "owner",
+    end: "block",
+    answer: { on: true, waiting: true },
+    unseen: ["followers"],
+  },
+] as const)("$name", ({ stopped, end, answer, unseen }) => {
+  test("holds once the server is back, before any visit, and the visits finish it", async () => {
+    const two = await pair();
+    const api = two.copy(0);
+    expect((await two.follow(api)).status).toBe(200);
+    expect(await api.shown()).toEqual(["followers"]);
+    await servers[stopped].halt();
+    try {
+      const ended = await (end === "unfollow" ? two.unfollow(api) : two.block(api, true));
+      expect(ended).toMatchObject({ status: 200, body: answer });
+    } finally {
+      await servers[stopped].resume();
+    }
+    expect({ listed: await two.listed(), shown: await two.copy(1).shown() }).toEqual({ listed: true, shown: [] });
+    // Control: what a copy shows that does not look at what was ended, and what the space host itself gives.
+    expect(await two.copy(1, blind).shown()).toEqual([...unseen]);
+    expect(await two.elsewhere()).toBe(true);
+    await two.visits(api);
+    expect({ listed: await two.listed(), elsewhere: await two.elsewhere(), rows: await rows(two.owner) }).toEqual({
+      listed: false,
+      elsewhere: false,
+      rows: 0,
+    });
+  }, 120_000);
+});
+
+describe("a process killed between the write to the list and its check", () => {
+  const killed = async (two: Awaited<ReturnType<typeof pair>>, guarded: boolean) => {
+    const options: LettingIn = {
+      postgres: await postgres.connectionAs(database, "backend"),
+      members: two.placed,
+      directory: servers.directory,
+      me: two.reader,
+      other: two.owner,
+      guarded,
+    };
+    const held = two.holdAdding();
+    const app = startProcess("test-real-pds.ts", options);
+    await held.reached;
+    return { held, app };
+  };
+  const landed = async (two: Awaited<ReturnType<typeof pair>>) => {
+    const end = performance.now() + 20_000;
+    while (!(await two.listed())) {
+      if (performance.now() > end) throw new Error("the write never landed");
+      await Bun.sleep(50);
+    }
+  };
+
+  test("the list counts for nothing at once, and the next visit puts it right", async () => {
+    const two = await pair();
+    const { held, app } = await killed(two, true);
+    const api = two.copy(1);
+    expect((await two.removeFollower(api)).status).toBe(200);
+    await app.kill();
+    held.release();
+    await landed(two);
+    expect(await api.shown()).toEqual([]);
+    // The gap another app has until that visit.
+    expect(await two.elsewhere()).toBe(true);
+    expect((await api.graph.reconcile(two.owner)).ok).toBe(true);
+    expect({ listed: await two.listed(), elsewhere: await two.elsewhere() }).toEqual({
+      listed: false,
+      elsewhere: false,
+    });
+    await minutePasses();
+    await two.visits(api);
+    expect({ listed: await two.listed(), rows: await rows(two.owner) }).toEqual({ listed: false, rows: 0 });
+  }, 60_000);
+
+  test("control: without the note they are shown the card, and no visit takes them off", async () => {
+    const two = await pair();
+    const { held, app } = await killed(two, false);
+    const api = two.copy(1);
+    expect((await two.removeFollower(api)).status).toBe(200);
+    await app.kill();
+    held.release();
+    await landed(two);
+    expect(await api.shown()).toEqual(["followers"]);
+    expect((await api.graph.reconcile(two.owner)).ok).toBe(true);
+    expect(await two.listed()).toBe(true);
+  }, 60_000);
+
+  test("someone nobody removed stays", async () => {
+    const two = await pair();
+    const { held, app } = await killed(two, true);
+    await app.kill();
+    held.release();
+    await landed(two);
+    const api = two.copy(1);
+    await minutePasses();
+    await two.visits(api);
+    expect({ listed: await two.listed(), shown: await api.shown(), rows: await rows(two.owner) }).toEqual({
+      listed: true,
+      shown: ["followers"],
+      rows: 0,
+    });
+  }, 60_000);
+});
+
+test("a space deletes a record whatever condition the request names, which is the gap 0025 leaves", async () => {
+  const two = await pair();
+  await two.follow(two.copy(0));
+  const collection = "sh.unset.graph.follow";
+  const held = await two.ports.own.get(two.reader, collection, two.owner);
+  expect(held.ok && held.value !== null).toBe(true);
+  const space = `at:space/${two.reader}/sh.unset.space.private/self`;
+  const body = { space, repo: two.reader, collection, rkey: two.owner, swapRecord: PICTURE.cid };
+  const deleted = await two.pdsCall(
+    context(),
+    two.reader,
+    (agent) => xrpc(agent, "com.atproto.space.deleteRecord", { body }),
+    { idempotent: false },
+  );
+  expect(deleted.kind).toBe("ok");
+  expect(await two.ports.own.get(two.reader, collection, two.owner)).toEqual({ ok: true, value: null });
+}, 60_000);
