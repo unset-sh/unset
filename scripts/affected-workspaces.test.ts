@@ -359,7 +359,7 @@ describe("script output", () => {
     expect(seal).toEqual({
       id: "seal",
       command:
-        "bun run --filter @unset-sh/seal check && bun test --coverage --coverage-dir packages/seal/coverage packages/seal && bun scripts/coverage-floor.ts seal",
+        "bun run --if-present --filter '@unset-sh/seal^...' generate && bun run --filter @unset-sh/seal check && bun test --coverage --coverage-dir packages/seal/coverage packages/seal && bun scripts/coverage-floor.ts seal",
       "timeout-minutes": 10,
       "postgres-image": "",
       "openfga-image": "",

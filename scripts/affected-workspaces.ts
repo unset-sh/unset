@@ -140,7 +140,8 @@ export function affectedIds(files: readonly string[], workspaces: readonly Works
 
 /** `$GITHUB_OUTPUT` lines: the affected workspaces' matrix rows as JSON, and whether there are any. */
 export function matrixOutput(root: string, affected: ReadonlySet<string>): string {
-  const rows = matrixRows(loadCiWorkspaces(root), affected);
+  const names = new Map(loadWorkspaces(root).map((workspace) => [workspace.id, workspace.name]));
+  const rows = matrixRows(loadCiWorkspaces(root), affected, names);
   return `matrix=${JSON.stringify(rows)}\nany=${rows.length > 0 ? "true" : "false"}\n`;
 }
 
