@@ -1,6 +1,6 @@
 // The K3s staging cluster, proved from outside it (deploy/environments/k3s-staging/README.md): a new member signs up on
 // the cluster's own PDS, confirms their email, makes a profile, is shown to a signed-out visitor, signs in again from
-// another browser, and a record written straight to the PDS reaches the page through Tap and the indexer.
+// another browser, uses a plugin, and a record written straight to the PDS reaches the page through Tap and the indexer.
 // NODE_IP names the node to use, BROWSER an installed Chromium when Playwright's own is not there.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
@@ -125,7 +125,7 @@ try {
     .locator("input[type=file]")
     .setInputFiles({ name: "me.jpg", mimeType: "image/jpeg", buffer: jpegWithMetadata() });
   await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
-  await expect(page.getByText("Your new picture is your avatar.")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator("#main").getByText("Your new picture is your avatar.")).toBeVisible({ timeout: 20_000 });
   await page.getByLabel("Display name").fill(`Probe ${name}`);
   await page.getByLabel("Short bio").fill("Written in the app.");
   await button(page, "Save and continue").click();
@@ -155,6 +155,16 @@ try {
   }).toPass({ timeout: 30_000 });
   await expect(again.getByText(`Hi, Probe ${name}`)).toBeVisible();
   done("signed in again from another browser");
+
+  // The package comes from the object store, runs in the plugin runner, and reads the profile back through the API.
+  await again.goto(`${WEB}/settings/plugins`);
+  await button(again, "Add Hello").click();
+  await expect(button(again, "Add Hello")).toBeHidden();
+  await again.goto(`${WEB}/plugins/hello`);
+  const plugin = again.locator("main iframe").contentFrame();
+  await plugin.locator("#hello").click();
+  await expect(plugin.getByText(`Probe ${name}`).first()).toBeVisible({ timeout: 20_000 });
+  done("the Hello plugin greets the member by name");
 
   // Past the app: only Tap and the indexer can bring this to the page.
   const profile = `com.atproto.repo.getRecord?repo=${session["did"]}&collection=sh.unset.actor.profile&rkey=self`;
