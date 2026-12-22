@@ -357,8 +357,7 @@ export const discoverability = app.table(
 /**
  * A member's installation of a plugin (apps/api domains/plugins): enabled or not, the Core operations they granted it,
  * and the author's DID they consented to (null on rows from before it was kept, filled at the next consent).
- * Authoritative: OpenFGA holds a projection, and a plugin's call needs both to allow, so a projection that lags behind a
- * revocation or a failed write never grants more than this row.
+ * This row alone says what the plugin may do (apps/api libs/postgres/authorizer.ts).
  */
 export const pluginInstallation = app.table(
   "plugin_installation",

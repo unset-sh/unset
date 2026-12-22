@@ -30,7 +30,6 @@
 !apps/api/tsconfig.json
 !apps/api/src/
 !packages/authz/src/
-!packages/authz/model/
 !packages/card-grid/src/
 !packages/db/src/
 !packages/db/migrations/

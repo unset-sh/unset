@@ -16,7 +16,6 @@ const PACKAGE_EDGES = [
     to: "server-kit",
     reason: "The migration command reads its configuration and logs through server-kit.",
   },
-  { from: "authz", to: "plugin-contract", reason: "Plugin grants are OpenFGA relations; the contract names them." },
   { from: "plugin-sdk", to: "plugin-contract", reason: "The SDK hands a plugin the operations the contract lists." },
   { from: "plugin-contract", to: "lexicons", reason: "Operations carry the sh.unset.* records they read and write." },
   { from: "plugins", to: "plugin-sdk", reason: "A plugin's tests run its backend through the SDK's test harness." },
@@ -83,7 +82,6 @@ module.exports = {
       ],
     }),
     ...packageEdges(),
-    only("openfga-only-in-its-adapter", "@openfga/[^/]+", "^packages/authz/src/openfga/"),
     only("lex-only-in-lexicons", "@atproto/lex-[^/]+", "^packages/lexicons/"),
     {
       name: "packages-know-no-http-framework",

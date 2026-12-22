@@ -16,9 +16,6 @@ const SDK_HOMES = [
   },
   // Elysia's OpenAPI plugin serves documentation; Eden calls the published type in its test.
   { sdk: "@elysia/[^/]+", home: "^(src/server/http/openapi\\.ts$|scripts/app-type\\.test\\.ts$)" },
-  // The authorization engine's SDK belongs to packages/authz/src/openfga/ (root .dependency-cruiser.cjs);
-  // the server reaches it only through @unset-sh/authz, so no file here may import it.
-  { sdk: "@openfga/[^/]+", home: "^$" },
   // The atproto OAuth client and its key, scope and metadata packages: the atproto adapter.
   { sdk: "@atproto(-labs)?/[^/]+", home: "^src/libs/atproto/" },
   // Better Auth: the auth adapter.
@@ -56,9 +53,8 @@ module.exports = {
     {
       name: "access-home",
       severity: "error",
-      comment:
-        "The authz engine is reached only through the OpenFGA adapter; its pure visibility policy is shared with web.",
-      from: { path: "^(src|scripts)/", pathNot: "^src/libs/openfga/" },
+      comment: "packages/authz is the visibility policy shared with web, and nothing else of it is imported.",
+      from: { path: "^(src|scripts)/" },
       to: { path: "^\\.\\./\\.\\./packages/authz/", pathNot: "^\\.\\./\\.\\./packages/authz/src/visibility\\.ts$" },
     },
     {

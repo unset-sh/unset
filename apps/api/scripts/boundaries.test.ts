@@ -35,8 +35,6 @@ describe("dependency-cruiser rules", () => {
     expect(found.get("src/modules/demo/index.ts")).toContain("sdk-home:@elysia/[^/]+");
     expect(found.get("src/libs/demo/db.ts")).toContain("sdk-home:drizzle-orm");
     expect(found.get("src/libs/demo/files.ts")).toContain("bun-home");
-    // Not listed by the server, so Bun's isolated install cannot resolve it either; listed, its home rule refuses it.
-    expect(found.get("src/libs/openfga/client.ts")?.some((rule) => /openfga|unresolvable/.test(rule))).toBe(true);
     expect(found.get("src/domains/demo/vendor.ts")).toEqual(["outside-libraries-in-libs"]);
     expect(found.get("src/domains/demo/tool.ts")).toEqual(["outside-libraries-in-libs"]);
     expect(found.get("src/domains/demo/tool.test.ts")).toBeUndefined();
