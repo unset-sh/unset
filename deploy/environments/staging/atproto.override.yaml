@@ -138,7 +138,7 @@ services:
     pids_limit: 128
     logging: *logging
 
-  # The one PLC address for the API, the graph worker and the group host (deploy/environments/staging/plc/overlay.ts, run by the
+  # The one PLC address for the API and the group host (deploy/environments/staging/plc/overlay.ts, run by the
   # Bun image of .bun-version): GETs ask plc-directory, then plc.directory on a 404; POSTs go to plc-directory only.
   # Nothing else on its networks is called `plc`.
   plc:

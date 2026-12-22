@@ -194,14 +194,6 @@ services:
       openfga:
         condition: service_healthy
 
-  # Same image, configuration and roles as the API; it reaches Postgres, the cache Valkey, members' PDSes and Ozone,
-  # whose labels decide whether a moved card's picture may be read.
-  graph-worker:
-    <<: *api
-    networks: !override [data, egress, plc-clients, pds-api, moderation]
-    mem_limit: 512m
-    cpus: 0.5
-
   plugin-worker:
     image: *api-image
     platform: linux/amd64
