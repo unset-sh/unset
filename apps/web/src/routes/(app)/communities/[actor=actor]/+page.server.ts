@@ -135,8 +135,14 @@ async function saveTab({ params, locals, request, url }: Parameters<Actions[stri
   const tab = COMMUNITY_TABS.find((each) => each === asked);
   if (tab === undefined)
     return fail(ERROR_CODES["community.changed"].status, { error: messageOf("community.changed"), save: null });
+  // A handle can move to another community while the editor is open, so the save names the one it was opened for.
+  const opened = url.searchParams.get("community");
+  const now = await services().accounts.community(params.actor, locals.deadline);
+  if (!now.ok) return fail(ERROR_CODES[now.code].status, { error: messageOf(now.code), save: null });
+  if (now.community.did !== opened)
+    return fail(ERROR_CODES["community.moved"].status, { error: messageOf("community.moved"), save: null });
   return savePage(request, TAB_CODES, (documents) =>
-    services().accounts.saveCommunityTab(member.token, params.actor, tab, documents, locals.deadline),
+    services().accounts.saveCommunityTab(member.token, opened, tab, documents, locals.deadline),
   );
 }
 

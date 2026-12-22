@@ -351,11 +351,13 @@ test("a member editing a tab reads its cards with their keys", async () => {
   });
 });
 
-/** A save of the editor's form for one new text card, posted to the tab `search` names. */
-const saving = (search: string, text = "Hello") =>
+/** A save of the editor's form for one new text card, posted to the tab `search` names, from the page of the community `opened`. */
+const saving = (search: string, opened: string | null = GROUP.did) =>
   ({
     params: { actor: "riders.c.unset.test" },
-    url: new URL(`https://unset.test/communities/riders.c.unset.test${search}`),
+    url: new URL(
+      `https://unset.test/communities/riders.c.unset.test${search}${opened === null ? "" : `&community=${opened}`}`,
+    ),
     locals: { deadline: AbortSignal.timeout(5000), member: MEMBER },
     cookies: { delete: () => undefined, set: () => undefined },
     request: new Request("https://unset.test/", {
@@ -364,7 +366,7 @@ const saving = (search: string, text = "Hello") =>
         ["op", "edit"],
         ["rkey", ""],
         ["cid", ""],
-        ["text", text],
+        ["text", "Hello"],
         ["layout", ""],
         ["surface", ""],
         ["content", ""],
@@ -378,7 +380,7 @@ test("an admin saves the editor's cards to the tab the address names, as the API
   expect(await save(saving("?tab=members&edit"))).toEqual({ error: null, save: done });
   expect(accounts.saveCommunityTab).toHaveBeenCalledWith(
     "t",
-    "riders.c.unset.test",
+    GROUP.did,
     "members",
     [{ rkey: "", cid: "", text: "Hello" }],
     expect.anything(),
@@ -411,6 +413,18 @@ test("a save that names no tab, or one there is not, is refused: it is never tak
       data: { error: expect.stringContaining("Reload") as unknown, save: null },
     });
   }
+  expect(accounts.saveCommunityTab).not.toHaveBeenCalled();
+});
+
+test("a save whose handle belongs to another community now, or that names none, is refused", async () => {
+  for (const opened of ["did:plc:dddddddddddddddddddddddd", null]) {
+    expect(await save(saving("?tab=public&edit", opened))).toMatchObject({
+      status: 409,
+      data: { error: expect.stringContaining("another community") as unknown, save: null },
+    });
+  }
+  accounts.community.mockResolvedValue({ ok: false, code: "community.unreachable" });
+  expect(await save(saving("?tab=public&edit"))).toMatchObject({ status: 503, data: { save: null } });
   expect(accounts.saveCommunityTab).not.toHaveBeenCalled();
 });
 

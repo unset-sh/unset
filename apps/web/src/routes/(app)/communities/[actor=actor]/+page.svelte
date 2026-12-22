@@ -56,8 +56,8 @@
   /** Keeps the tab across a form post or edit, so a no-JS answer lands where it was asked. */
   const withQuery = (key: string) => `${here}${here.includes("?") ? "&" : "?"}${key}`;
   const editHref = $derived(withQuery("edit"));
-  /** Every save names its tab, the Public one too: the action takes no tab for another. */
-  const saveAction = $derived(`${page.url.pathname}?tab=${cardTab}&edit&/save`);
+  /** Every save names its tab, the Public one too, and the community: the action takes neither for another. */
+  const saveAction = $derived(`${page.url.pathname}?tab=${cardTab}&edit&community=${data.community.did}&/save`);
   /** The tab's cards as this editing visit last read them: a reload that fails while it goes on keeps the drafts. */
   let lastRead: { where: string; cards: NonNullable<typeof data.editing> } | null = null;
   const where = $derived(`${data.community.did} ${data.tab}`);

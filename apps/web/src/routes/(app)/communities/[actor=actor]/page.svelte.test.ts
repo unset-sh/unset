@@ -195,7 +195,9 @@ test("the Admins tab link shows only to those whose standing reads it, and its e
     editing: [{ kind: "text", text: "Staff only.", rkey: "r", cid: "c" }],
   });
   expect(
-    editing.container.querySelector('form[action="/communities/riders.c.unset.test?tab=admins&edit&/save"]'),
+    editing.container.querySelector(
+      `form[action="/communities/riders.c.unset.test?tab=admins&edit&community=${GROUP.did}&/save"]`,
+    ),
   ).toBeInTheDocument();
   expect(screen.getByText("Only admins can see these cards.")).toBeInTheDocument();
 });
@@ -228,7 +230,9 @@ test("an admin is offered editing, and editing opens the shared editor, saving t
   });
   expect(screen.getByRole("article", { name: /Text card, 1 of 1/ })).toBeInTheDocument();
   expect(
-    editing.container.querySelector('form[action="/communities/riders.c.unset.test?tab=members&edit&/save"]'),
+    editing.container.querySelector(
+      `form[action="/communities/riders.c.unset.test?tab=members&edit&community=${GROUP.did}&/save"]`,
+    ),
   ).toBeInTheDocument();
   expect(editing.container.querySelector("[data-card-board]")).toBeInTheDocument();
   expect(screen.queryByText("New text card")).not.toBeInTheDocument();
@@ -258,7 +262,9 @@ test("cards not saved on one tab are not in the editor of another tab, or of ano
 test("the Public tab's editor names its tab when it saves, as the others do", () => {
   const { container } = page(GROUP, { standing: { status: "member", tabs: ["public"], admits: true }, editing: [] });
   expect(
-    container.querySelector('form[action="/communities/riders.c.unset.test?tab=public&edit&/save"]'),
+    container.querySelector(
+      `form[action="/communities/riders.c.unset.test?tab=public&edit&community=${GROUP.did}&/save"]`,
+    ),
   ).toBeInTheDocument();
 });
 

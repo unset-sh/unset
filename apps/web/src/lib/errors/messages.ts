@@ -109,6 +109,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "community.picture_limit":
     "This picture couldn't be stored: the community has added as many pictures as it can today, or the file is too large. Try again tomorrow.",
   "community.changed": "This page changed since you opened it. Reload it, then try again.",
+  "community.moved":
+    "This address belongs to another community now, so nothing was saved. Copy what you want to keep, then open your community again.",
   "community.unreachable": "Communities can't be reached right now. Try again.",
   "community.incomplete":
     "Your community was started, but unset couldn't finish setting it up. Don't start it again: its address is taken by it now.",
