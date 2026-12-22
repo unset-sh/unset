@@ -6,7 +6,7 @@ import { Elysia } from "elysia";
 import { authz } from "../../server/http/route-guards.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
-import { levelHeld } from "../../domains/page/narrowing.ts";
+import { levelHeld, type Narrowings } from "../../domains/page/narrowing.ts";
 import { DISCOVERABILITY_OFF, searchPresence } from "../../domains/profile/discoverability.ts";
 import type { DiscoverabilityPort } from "../discoverability/contracts.ts";
 import { createVisibleCards } from "./visible-cards.ts";
@@ -43,6 +43,7 @@ export type ProfileDeps = {
   readonly publicProfiles: PublicProfilesPort;
   /** The private cards in a member's personal space, read with their own grant. */
   readonly privatePages: PrivatePagesPort;
+  readonly narrowings: Pick<Narrowings, "of">;
   /** The member's Search and AI choices, for whether the public page may be indexed. */
   readonly discoverability: Pick<DiscoverabilityPort, "get">;
   readonly authorizer: Authorizer;
@@ -61,6 +62,7 @@ export function plugin({
   profiles,
   publicProfiles,
   privatePages,
+  narrowings,
   discoverability,
   authorizer,
   members,
@@ -73,6 +75,7 @@ export function plugin({
     authorizer,
     audiencePages,
     graph,
+    narrowings,
   });
   return new Elysia({ name: "profile" })
     .use(authz({ sessions, authorizer }))

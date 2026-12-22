@@ -5,7 +5,7 @@ import type { Did } from "../../domains/identity/index.ts";
 import { isAudience } from "../../domains/profile/audience.ts";
 import { audienceIncludes } from "@unset-sh/authz/visibility";
 import { type CardRef, uniqueCards, type PublicCard } from "../../domains/page/public-page.ts";
-import { levelHeld } from "../../domains/page/narrowing.ts";
+import { levelHeld, type Narrowings } from "../../domains/page/narrowing.ts";
 import type { GraphPort } from "../graph/contracts.ts";
 import type { AudiencePagesPort, OwnerPage, PrivatePagesPort, SeenCards } from "./contracts.ts";
 
@@ -14,9 +14,10 @@ export type VisibleCardsDeps = {
   readonly authorizer: Authorizer;
   readonly audiencePages: AudiencePagesPort;
   readonly graph: Pick<GraphPort, "safety" | "side" | "sync">;
+  readonly narrowings: Pick<Narrowings, "of">;
 };
 
-export function createVisibleCards({ privatePages, authorizer, audiencePages, graph }: VisibleCardsDeps) {
+export function createVisibleCards({ privatePages, authorizer, audiencePages, graph, narrowings }: VisibleCardsDeps) {
   /** A card's level on `page`: a copy left from before a change to fewer people is held to that change. */
   const levelOf = (page: OwnerPage, ref: CardRef) => levelHeld(page.visibility, ref, page.held);
   /**
@@ -96,6 +97,14 @@ export function createVisibleCards({ privatePages, authorizer, audiencePages, gr
     // The owner sees every private card; a member, those marked for signed-in members within the page's level.
     const extra = await privatePages.read(owner, (ref) => isOwner || levelOf(page, ref) === "signed-in");
     if (!extra.ok && isOwner) return { ok: false, reason: "pds_unreachable" };
+    // Their words may be newer than `page`. A change to fewer people that began since then may be why they were
+    // written, so none is shown. It is recorded before the member can write anything under it.
+    if (!isOwner && extra.ok && extra.cards.length > 0) {
+      const now = await narrowings.of(owner).catch(() => null);
+      if (now === null) return { ok: false, reason: "pds_unreachable" };
+      if (now.some((each) => page.changes?.has(each.version) !== true))
+        return { ok: true, cards: uniqueCards([...page.cards, ...audienceCards]) };
+    }
     return { ok: true, cards: uniqueCards([...page.cards, ...audienceCards, ...(extra.ok ? extra.cards : [])]) };
   }
 

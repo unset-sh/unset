@@ -147,6 +147,7 @@ function memoryStore(gate: Faults, name: string) {
   let closedTo = false;
   let unanswered: string | undefined;
   let afterPage: (() => void) | undefined;
+  let beforeRead: { readonly collection: string; readonly change: () => Promise<unknown> } | undefined;
   const cid = (path: string) => recordCid(records.get(path));
   const copy = (path: string) => structuredClone(records.get(path) ?? null);
   const repo: CardRepo = {
@@ -245,7 +246,16 @@ function memoryStore(gate: Faults, name: string) {
     afterNextPage: (change: () => void) => {
       afterPage = change;
     },
+    /** `change` happens just before a reader's next read of a record in `collection`. */
+    beforeNextRead: (collection: string, change: () => Promise<unknown>) => {
+      beforeRead = { collection, change };
+    },
     read: async (collection: string, rkey: string): Promise<PublicRecordRead> => {
+      if (beforeRead?.collection === collection) {
+        const { change } = beforeRead;
+        beforeRead = undefined;
+        await change();
+      }
       const path = `${collection}/${rkey}`;
       return records.has(path) ? { ok: true, value: copy(path) } : { ok: false, reason: "not_found" };
     },
@@ -1375,6 +1385,43 @@ describe("a change is finished only once the public record is gone", () => {
     await settle(w);
     expect(await stateOf(w)).toBe("finished");
   });
+});
+
+describe("a reader whose request is already on its way", () => {
+  const cards: readonly Card[] = [
+    { rkey: SECRET, text: SECRET },
+    { rkey: OTHER, text: OTHER },
+  ];
+  const NEW = "written after closing";
+  const moments = [
+    { moment: "the private page", collection: PAGE_COLLECTION },
+    { moment: "the private card", collection: CARD_COLLECTION },
+  ];
+  const closes = [
+    { what: "the page", close: (w: World) => setPage(w, "only-me") },
+    { what: "the card", close: (w: World) => setCard(w, "only-me") },
+  ];
+
+  test.each(moments.flatMap((at) => closes.map((each) => ({ ...at, ...each }))))(
+    "is not given words written after $what was closed, when that happens before it reads $moment",
+    async ({ collection, close }) => {
+      for (const finished of [false, true]) {
+        const w = await world(cards);
+        expect((await setCard(w, "signed-in")).status).toBe(200);
+        await settle(w);
+        expect(await w.seen("stranger")).toContain(SECRET);
+        w.closed.beforeNextRead(collection, async () => {
+          expect((await close(w)).status).toBe(200);
+          if (finished) await settle(w);
+          const draft = { rkey: SECRET, cid: (await secretOf(w))?.cid, text: NEW };
+          const { body } = await w.ask("/me/page/documents", "PATCH", { documents: [draft] });
+          expect(body.saved).toHaveLength(1);
+        });
+        expect(await w.seen("stranger")).not.toContain(NEW);
+        expect(await texts(w)).toContain(NEW);
+      }
+    },
+  );
 });
 
 describe("a picture in the public repo", () => {

@@ -66,8 +66,7 @@ async function settle({ moves, pages }: Omit<PageFinish, "publish">, did: Did): 
       again = card.ok;
     }
     if (again) await narrowings.update(did, each, { state: "conflict" });
-    // A card that was never public has no old version to hide.
-    else if (!whole && each.sourceCid === null && each.rev === null) await narrowings.clear(did, each);
+    // Kept for a card that was never public too: a reader already on its way tells from the row that it changed.
     else await narrowings.update(did, each, { state: "finished", rev: head.rev, sourceCid: null });
   }
 }

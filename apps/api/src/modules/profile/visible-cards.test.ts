@@ -49,6 +49,7 @@ function world(
           : { ok: true, value: (kind === "follow" ? options.follow : options.friend) ?? "none" },
       sync: async () => ({ ok: true, value: undefined }),
     },
+    narrowings: { of: async () => [] },
     audiencePages: {
       read: async (_viewer, _owner, audience) => {
         reads.push(audience);

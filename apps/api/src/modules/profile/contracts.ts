@@ -54,6 +54,8 @@ export type PublicProfilesPort = {
         noPage?: true;
         /** The most open level of each card an unfinished change still holds, by record key. */
         held?: ReadonlyMap<string, Visibility>;
+        /** The changes to fewer people that this answer already accounts for, by version. */
+        changes?: ReadonlySet<string>;
         /** The member's look, whoever reads the page. */
         style: MemberStyle;
       }
@@ -101,6 +103,8 @@ export type OwnerPage = {
   readonly cards: readonly PublicCard[];
   /** The most open level of each card an unfinished change still holds. */
   readonly held?: ReadonlyMap<string, Visibility>;
+  /** The changes to fewer people that this page already accounts for, by version. */
+  readonly changes?: ReadonlySet<string>;
 };
 
 export type SeenCards =

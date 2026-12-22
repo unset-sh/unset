@@ -149,6 +149,9 @@ give up.
   the lexicon, or that the page no longer names, still counts: it moves with its page, or the change becomes a
   `conflict`. One that cannot be read leaves the change `settling` for the next turn.
 - If Postgres cannot say what is unfinished, everyone but the member gets 503.
+- A request already on its way when the member closes a page or card may still show what was open when it asked. It never
+  gets words written after that: once the private cards are read, the table is asked again, and if a change began in
+  between, that answer leaves them out (`modules/profile/visible-cards.ts`). A finished row stays for this too.
 - What the member writes for fewer people is not sent to the public repo. A new card goes where the page's level puts
   it, held to an unfinished change. A card that is not public any more but has not moved yet is moved before its new
   content is saved; if it cannot be moved, or the level cannot be read, the save answers it as `unsaved` with `stopped`
