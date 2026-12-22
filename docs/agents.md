@@ -69,12 +69,32 @@ refused with 503 and the failure is logged: agent access is optional, a limit th
 
 Signing out does not disconnect agents: an agent's access is meant to outlive a browser session (`offline_access`).
 
+## A hosted agent with one address
+
+A hosted agent calls from its own servers, so all its members count as one address. The member's browser sends
+authorize, which counts for the member's address. What the agent can expect for all its members together:
+
+| Calls            | Limit for one address        | Enough for                                                              |
+| ---------------- | ---------------------------- | ----------------------------------------------------------------------- |
+| Token and revoke | 20 at once, then 20 a minute | About 1,200 members in use, each refreshing once an hour, spread evenly |
+| `/mcp`           | 120 at once, then 2 a second | 7,200 calls an hour, beside each connection's own 300                   |
+
+- Past a limit web answers 429 with `Retry-After` in seconds and the text `http.rate_limited`, not OAuth's or MCP's JSON.
+  The call never reached the API, so a refused refresh has not used its refresh token: wait, then send the same one.
+- An agent should spread its refreshes, refresh only when a member uses it, and not treat a 429 as a lost connection.
+- One busy member can slow the agent's other members, but not the members of an agent at another address.
+- With `TRUSTED_PROXY_MODE=socket` there is no visitor address, so only the ceilings for the whole site apply.
+
+The limits do not grow for an agent we know: an address proves nothing about who calls. If a real hosted agent runs into
+them, that is the time to decide on a limit for each agent.
+
 ## Known limits
 
 - Agent sessions become their own kind, apart from browser sessions; the rules any mechanism meets are in
   [decision 0003](decisions/0003-agent-sessions-are-their-own-kind.md).
 - An access token lasts an hour (the oauth-provider default). A disconnect stops it at once.
-- The `agents` rate limit in web counts per address. Hosted MCP clients that share an address share its bucket.
+- Both address limits in web are shared by everyone behind an address, which a
+  [hosted agent](#a-hosted-agent-with-one-address) notices first.
 - Authorize, token and revoke share a stricter limit, `agentClients`: 20 at once and 20 a minute for one address. The
   authorization server looks an agent up by the address it names, and allows 120 such lookups a minute for everybody
   before it knows the agent is real ([better-auth#11949](https://github.com/better-auth/better-auth/issues/11949)).
