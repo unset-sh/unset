@@ -11,7 +11,10 @@ type Row = Omit<Ended, "askedAt"> & { readonly askedAt: Date };
 const endedOf = (row: Row): Ended => ({ ...row, askedAt: row.askedAt.toISOString() });
 
 export function createAccessEnded(pool: Pool): AccessEnded & {
-  /** Has the graph job visit each signed-in member with an unfinished ask that nothing else will finish. */
+  /**
+   * Has the graph job visit each signed-in member whom an unfinished ask waits for and who is not due: who asked, or
+   * once their part is done the other one.
+   */
   wake(): Promise<void>;
 } {
   const due = createGraphDue(pool);
@@ -36,7 +39,7 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
            WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${actor})
           ON CONFLICT (actor, other, action) DO UPDATE
           SET version = pg_catalog.gen_random_uuid(), asked_at = EXCLUDED.asked_at, state = 'pending',
-            attempt = CASE WHEN held.state = 'conflict' THEN held.attempt END
+            attempt = NULL
           RETURNING actor, other, action, version, asked_at AS "askedAt", state, attempt`) as Row[];
         if (row === undefined) throw new Error("access end not recorded");
         // In one order, so two asks about the same two people never wait for each other.
@@ -67,9 +70,11 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
     async wake() {
       await pool`
         INSERT INTO app.graph_due (did)
-        SELECT DISTINCT actor FROM app.access_ended a
-         WHERE state = 'pending' AND EXISTS (SELECT 1 FROM app.oauth_session o WHERE o.did = a.actor)
-           AND NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = a.actor)
+        SELECT DISTINCT a.did
+          FROM (SELECT CASE state WHEN 'pending' THEN actor ELSE other END AS did FROM app.access_ended
+                 WHERE state <> 'conflict') a
+         WHERE EXISTS (SELECT 1 FROM app.oauth_session o WHERE o.did = a.did)
+           AND NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = a.did)
         ON CONFLICT (did) DO NOTHING`;
     },
   };

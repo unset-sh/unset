@@ -240,6 +240,16 @@ test("a removal waits for a grant that was lost, and goes on by itself once the 
   expect(app.logged("graph.look_failed")).toHaveLength(0);
 }, 60_000);
 
+test("a friendship that ended is ended on the other side although nothing tells that member's app", async () => {
+  await befriend();
+  const app = start("only");
+  await settled(app);
+  await endUndelivered();
+  await sql("DELETE FROM app.graph_due");
+  await until(() => !friends().theirs);
+  await until(async () => (await unfinished()) === 0);
+}, 60_000);
+
 test("a member is visited at once when prompted, without waiting for the next look", async () => {
   const app = start("only");
   await settled(app);

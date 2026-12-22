@@ -49,6 +49,7 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
     const held = await standing({ actor: me, other, action });
     if (held === undefined) return OK;
     if (!known.some(({ version }) => version === held.version)) return fail("failed");
+    if (held.state === "settling") return OK;
     if (held.state === "conflict") return (await ended.clear(held)) ? OK : fail("failed");
     return finish(held);
   }

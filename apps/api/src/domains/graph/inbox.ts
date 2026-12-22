@@ -4,6 +4,7 @@ import type { Did } from "../identity/index.ts";
 import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../profile/preferences.ts";
 import type { Blocks } from "./blocks.ts";
 import type { Context } from "./context.ts";
+import { ofAttempt } from "./ended.ts";
 import type { Friendships } from "./friendships.ts";
 import {
   ANSWER,
@@ -144,7 +145,7 @@ type Sent = {
 };
 
 export function createInbox(
-  { own, members, now, reader, followers: followersOf }: Context,
+  { own, members, now, reader, ended, followers: followersOf }: Context,
   friendships: Friendships,
   blocks: Blocks,
 ) {
@@ -295,6 +296,7 @@ export function createInbox(
     const shut = await hidden(me);
     if (!shut.ok) return shut;
     const { blocked, muted } = shut.value;
+    const over = await ended.of(me);
     const prefs = await own.get(me, PREFERENCES_COLLECTION, PREFERENCES_KEY);
     if (!prefs.ok) return fail(prefs.failure);
     const { friendRequests } = readPreferences(prefs.value?.value ?? null);
@@ -351,7 +353,11 @@ export function createInbox(
       if (!held.ok) return fail(held.failure);
       const ended = held.value !== null && field(held.value.value, "state") === "ended";
       if (ended && sameAttempt(held.value?.value, asked.requestId)) return OK;
-      if (!muted.has(writer) && admitted(writer))
+      const { requestId } = asked;
+      const taken = over.some(
+        (each) => each.actor === writer && each.action === "end_friendship" && ofAttempt({ requestId }, each.attempt),
+      );
+      if (!taken && !muted.has(writer) && admitted(writer))
         requests.set(writer, { did: writer, kind: "friend", createdAt: asked.createdAt });
       return OK;
     };

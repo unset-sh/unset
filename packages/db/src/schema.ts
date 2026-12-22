@@ -285,7 +285,7 @@ export const pageUnpublished = app.table("page_unpublished", {
  * Access a member has taken back and whose records may still say otherwise (apps/api domains/graph/ended.ts): written
  * before any of those records changes, and gone once they say the same. It only ever takes access away and never says
  * that two people are connected. `actor` asked for it about `other`; `version` names one ask. `attempt` is the
- * friendship it ends once that is known, or the record someone wrote elsewhere meanwhile.
+ * friendship it ends, once that is known.
  */
 export const accessEnded = app.table(
   "access_ended",

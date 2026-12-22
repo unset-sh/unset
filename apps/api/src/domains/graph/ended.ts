@@ -4,9 +4,10 @@
 // retry gives any (docs/decisions/0025). The records stay the only place that says who is connected to whom.
 import type { Did } from "../identity/index.ts";
 import type { Audience } from "../profile/audience.ts";
+import { field, idOf } from "./types.ts";
 
 /** What the member asked for. Each says who loses what, which an "unfollow" and a "remove follower" do differently. */
-export type EndedAction = "remove_chosen" | "remove_follower" | "unfollow";
+export type EndedAction = "remove_chosen" | "remove_follower" | "unfollow" | "end_friendship";
 
 /**
  * `pending`: writes of the member's own are left. `settling`: theirs are done, and the other person's records are still
@@ -23,6 +24,7 @@ export type Ended = {
   /** When they asked, written as records write times. */
   readonly askedAt: string;
   readonly state: EndedState;
+  /** The friendship it ends, by its request id, once that is known. */
   readonly attempt: string | null;
 };
 
@@ -54,6 +56,7 @@ export type AccessEnded = {
 
 /** Whose pages show someone less from the moment this is asked. */
 export function pagesClosed({ actor, other, action }: Pick<Ended, "actor" | "other" | "action">): readonly Did[] {
+  if (action === "end_friendship") return [actor, other];
   return action === "unfollow" ? [other] : [actor];
 }
 
@@ -73,6 +76,24 @@ export const followEndedBy = (ended: readonly Ended[], me: Did, other: string, c
         each.actor === other &&
         each.other === me &&
         !madeSince(createdAt, each.askedAt)),
+  );
+
+/** Whether `record` belongs to the friendship `attempt`, by its own request id or by the one the other person sent. */
+export const ofAttempt = (record: unknown, attempt: string | null): boolean =>
+  attempt === null || idOf(record) === attempt || field(record, "peerRequestId") === attempt;
+
+/**
+ * Whether `me`'s friendship with `other`, as `record` has it, has ended whatever the record says. Until it is known which
+ * one was ended, any between them has; after that a new one is not touched. A request `me` waits on is only over when
+ * `me` withdrew it.
+ */
+export const friendEndedBy = (ended: readonly Ended[], me: Did, other: string, record: unknown): boolean =>
+  ended.some(
+    ({ action, actor, other: about, attempt }) =>
+      action === "end_friendship" &&
+      ((actor === me && about === other) ||
+        (actor === other && about === me && field(record, "state") === "accepted")) &&
+      ofAttempt(record, attempt),
   );
 
 /** Who is still on `me`'s followers list and is a follower no more. */

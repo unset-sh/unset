@@ -538,7 +538,7 @@ flowchart TD
 
 ### What a member ended
 
-Taking someone off the people chosen or the followers, and unfollowing, is recorded in `app.access_ended` before anything else
+Taking someone off the people chosen or the followers, unfollowing, and withdrawing or ending a friendship is recorded in `app.access_ended` before anything else
 ([0025](../../../docs/decisions/0025-ended-access-holds-before-the-records-say-so.md)). `domains/graph/ended.ts` says who
 is kept out by a row, `domains/graph/removals.ts` finishes it, and `libs/postgres/access-ended.ts` stores it.
 
@@ -550,9 +550,12 @@ is kept out by a row, `domains/graph/removals.ts` finishes it, and `libs/postgre
 - Whoever was taken off the followers may follow again at once, which ends the removal.
 - A follow made in another app after an unfollow, before that is finished, is a `conflict`: the record stays, and through
   unset it counts for nothing until the member follows, or unfollows, again.
+- A friendship that ended is `settling` once the member's own records say so, by the id of its request, until the other
+  member's records do. A new request is a new friendship and is not held up. The other member's visit ends their side
+  from the row when the notice did not.
 - A visit finishes what its member ended before it does anything else.
-- Each look at who is due adds members with something unfinished and a grant but no visit, which is how one who signs in
-  again after losing the grant is found.
+- Each look at who is due adds members whom something unfinished waits for, who have a grant but no visit. That is how one
+  who signs in again after losing the grant is found.
 
 [`graph-job.integration.test.ts`](../src/wiring/graph-job.integration.test.ts) kills and doubles the process, empties the
 queue, takes the other member's host away and shifts the clock.

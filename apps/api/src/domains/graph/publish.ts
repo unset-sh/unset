@@ -2,7 +2,7 @@
 import type { Did } from "../identity/index.ts";
 import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../profile/preferences.ts";
 import type { Context } from "./context.ts";
-import { followEndedBy } from "./ended.ts";
+import { followEndedBy, friendEndedBy } from "./ended.ts";
 import { OK, SIDE, fail, field, stateOf, type Failure, type Outcome } from "./types.ts";
 
 /** Failures that come before anything is written. */
@@ -35,7 +35,7 @@ export function createPublisher({ ports, own, ended, now }: Context) {
             kind === "follow"
               ? stateOf(record.value) === "accepted" &&
                 !followEndedBy(over, me, record.rkey, field(record.value, "createdAt"))
-              : field(record.value, "state") === "accepted",
+              : field(record.value, "state") === "accepted" && !friendEndedBy(over, me, record.rkey, record.value),
           )
           .map((record) => {
             const at = field(record.value, "createdAt");

@@ -192,9 +192,16 @@ function copy(at: 0 | 1 = 0) {
       trust: { ...testDeps().trust, allow: async () => "unlimited", newcomer: async () => false } as never,
     }),
   );
-  const send = async (as: Did, method: string, path: string) => {
+  const send = async (as: Did, method: string, path: string, body?: object) => {
     const response = await app.handle(
-      new Request(`http://backend${path}`, { method, headers: { authorization: `Bearer ${tokens.get(as)}` } }),
+      new Request(`http://backend${path}`, {
+        method,
+        headers: {
+          authorization: `Bearer ${tokens.get(as)}`,
+          ...(body === undefined ? {} : { "content-type": "application/json" }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      }),
     );
     const json = response.headers.get("content-type")?.includes("json") === true;
     return { status: response.status, body: json ? ((await response.json()) as Record<string, unknown>) : {} };
@@ -243,7 +250,36 @@ const ENDINGS: readonly Ending[] = [
     letIn: (api) => api.send(READER, "PUT", `/users/${OWNER}/follow`),
     end: (api) => api.send(READER, "DELETE", `/users/${OWNER}/follow`),
   },
+  {
+    name: "a friendship its owner ends",
+    audience: "friends",
+    actor: OWNER,
+    letIn: async (api) => {
+      // Someone who may not know yet that they were friends asks under the old request until its ending reaches them.
+      await api.graph.reconcile(OWNER);
+      await befriend(api);
+    },
+    end: (api) => api.send(OWNER, "DELETE", `/users/${READER}/friend`),
+  },
+  {
+    name: "a friendship the reader ends",
+    audience: "friends",
+    actor: READER,
+    letIn: (api) => befriend(api),
+    end: (api) => api.send(READER, "DELETE", `/users/${OWNER}/friend`),
+  },
 ];
+/** As the two do it: the asker has the page open, and the page takes in what the other left first. */
+const befriend = async (api: Copy) => {
+  await api.send(READER, "GET", `/users/${OWNER}/relationship`);
+  await api.send(READER, "PUT", `/users/${OWNER}/friend`);
+  await api.send(OWNER, "GET", "/me/inbox");
+  await api.send(OWNER, "POST", "/me/inbox/answers", { did: READER, kind: "friend", answer: "approved" });
+};
+/** The visit of each member by the graph job. */
+const visits = async (api: Copy) => {
+  for (const did of [OWNER, READER, OWNER, READER]) await api.graph.reconcile(did);
+};
 const unfinished = async () => Number(await sql("SELECT count(*) FROM app.access_ended"));
 const listed = (audience: Audience) => servers.world.list(OWNER, listOf(audience)).has(READER);
 
@@ -259,6 +295,7 @@ describe.each(ENDINGS)("$name", ({ audience, actor, letIn, end }) => {
     expect(await api.shown()).toEqual([]);
     expect(await api.picture()).toBe(404);
     expect((await api.graph.reconcile(actor)).ok).toBe(true);
+    await visits(api);
     expect({ listed: listed(audience), unfinished: await unfinished() }).toEqual({ listed: false, unfinished: 0 });
     expect(await api.shown()).toEqual([]);
   });
@@ -270,6 +307,7 @@ describe.each(ENDINGS)("$name", ({ audience, actor, letIn, end }) => {
     const reading = api.shown();
     await held.reached;
     expect((await end(copy(1))).status).toBe(200);
+    await visits(copy(1));
     expect(await unfinished()).toBe(0);
     held.release();
     expect(await reading).toEqual([]);
@@ -283,6 +321,7 @@ describe.each(ENDINGS)("$name", ({ audience, actor, letIn, end }) => {
     const fetching = api.picture();
     await held.reached;
     expect((await end(copy(1))).status).toBe(200);
+    await visits(copy(1));
     expect(await unfinished()).toBe(0);
     held.release();
     expect(await fetching).toBe(404);
@@ -297,6 +336,7 @@ describe.each(ENDINGS)("$name", ({ audience, actor, letIn, end }) => {
     servers.world.gone.clear();
     expect(await api.shown()).toEqual([]);
     expect((await api.graph.reconcile(actor)).ok).toBe(true);
+    await visits(api);
     expect({ listed: listed(audience), unfinished: await unfinished() }).toEqual({ listed: false, unfinished: 0 });
   });
 
@@ -311,6 +351,7 @@ describe.each(ENDINGS)("$name", ({ audience, actor, letIn, end }) => {
     await letIn(api);
     expect(await api.shown()).toEqual([audience]);
     expect((await api.graph.reconcile(actor)).ok).toBe(true);
+    await visits(api);
     expect(await api.shown()).toEqual([audience]);
   });
 });

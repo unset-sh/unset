@@ -1,7 +1,7 @@
 // A member's follows: the follow itself, their side of it, ending it and the notices to the other account.
 import type { Did } from "../identity/index.ts";
 import type { Context } from "./context.ts";
-import { DONE, type Ended, type Finished, followEndedBy, madeSince, STANDS } from "./ended.ts";
+import { DONE, type Ended, type Finished, followEndedBy, friendEndedBy, madeSince, STANDS } from "./ended.ts";
 import {
   BLOCK,
   FOLLOW,
@@ -92,10 +92,13 @@ export function createFollows({ ports, own, foreign, members, ended: endings, no
     const held = await own.get(me, SIDE[kind], other);
     if (!held.ok) return fail(held.failure);
     if (held.value === null) return { ok: true, value: "none" };
-    if (kind === "follow") {
-      const ended = await endings.between(me, other);
-      if (followEndedBy(ended, me, other, field(held.value.value, "createdAt"))) return { ok: true, value: "none" };
-    }
+    const ended = await endings.between(me, other);
+    if (
+      kind === "follow"
+        ? followEndedBy(ended, me, other, field(held.value.value, "createdAt"))
+        : friendEndedBy(ended, me, other, held.value.value)
+    )
+      return { ok: true, value: "none" };
     return {
       ok: true,
       value:

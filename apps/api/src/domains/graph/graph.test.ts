@@ -821,9 +821,9 @@ describe("portable friendship lifecycle", () => {
   }
 
   test.each([
-    ["ending a friendship", (graph: Graph) => graph.end(A, B, "friend")],
-    ["blocking a friend", (graph: Graph) => graph.block(A, B)],
-  ] as const)("%s that is cut off at any write leaves a visit to finish it", async (_what, change) => {
+    ["ending a friendship", 0, (graph: Graph) => graph.end(A, B, "friend")],
+    ["blocking a friend", 1, (graph: Graph) => graph.block(A, B)],
+  ] as const)("%s that is cut off at any write leaves a visit to finish it", async (_what, asked, change) => {
     for (let writes = 0; ; writes++) {
       const w = await friendsUntil(writes);
       const done = await change(w.dying);
@@ -839,8 +839,8 @@ describe("portable friendship lifecycle", () => {
       await w.graph.reconcile(A);
       await w.graph.reconcile(B);
       const [mine, theirs] = [w.list(A, "sh.unset.space.friends").has(B), w.list(B, "sh.unset.space.friends").has(A)];
-      // Before the first write nothing was asked of anyone. A block ends what the member's own lists allow.
-      expect({ writes, mine }).toEqual({ writes, mine: writes === 0 });
+      // A block cut off before its first write asked nothing of anyone. A block ends what the member's own lists allow.
+      expect({ writes, mine }).toEqual({ writes, mine: writes < asked });
       if (!w.own.has(`${A} sh.unset.graph.block ${B}`)) expect({ writes, theirs }).toEqual({ writes, theirs: mine });
     }
   });
@@ -869,7 +869,7 @@ describe("portable friendship lifecycle", () => {
     await graph.inbox(A);
     const remove = ports.members.remove.bind(ports.members);
     ports.members.remove = async () => ({ ok: false, failure: "pds_unreachable" });
-    expect((await graph.end(A, B, "friend")).ok).toBe(false);
+    expect(await graph.end(A, B, "friend")).toEqual({ ok: true, value: { waiting: true } });
     ports.members.remove = remove;
     await graph.reconcile(A);
     expect([...list(A, "sh.unset.space.friends")]).toEqual([]);
@@ -1096,6 +1096,137 @@ describe("portable friendship lifecycle", () => {
     }
   });
 
+  /** A and B, friends on both sides, with the friendships of each published. */
+  async function published() {
+    const w = world();
+    for (const did of [A, B]) w.own.set(`${did} sh.unset.actor.preferences self`, { publicFriends: true });
+    await w.graph.ask(A, B, "friend");
+    await w.graph.answer(B, A, true);
+    await w.graph.reconcile(A);
+    expect([w.repo.has(copyOf(A, B)), w.repo.has(copyOf(B, A))]).toEqual([true, true]);
+    return w;
+  }
+  const copyOf = (me: Did, other: Did) => `${me} sh.unset.graph.friend ${other}`;
+  const sides = async (w: ReturnType<typeof world>) =>
+    (await Promise.all([w.graph.side(A, B, "friend"), w.graph.side(B, A, "friend")])).map((s) => s.ok && s.value);
+  const NO_ANSWER = { ok: false, failure: "pds_unreachable" } as const;
+
+  test("a friendship ended while the member's server is away has ended for both, and in what either publishes", async () => {
+    const w = await published();
+    const put = w.ports.own.put.bind(w.ports.own);
+    w.ports.own.put = (did, ...record) => (did === A ? Promise.resolve(NO_ANSWER) : put(did, ...record));
+    expect(await w.graph.end(A, B, "friend")).toEqual({ ok: true, value: { waiting: true } });
+    expect(await sides(w)).toEqual(["none", "none"]);
+    await w.graph.publish(A);
+    await w.graph.publish(B);
+    expect([w.repo.has(copyOf(A, B)), w.repo.has(copyOf(B, A))]).toEqual([false, false]);
+    w.ports.own.put = put;
+    await w.graph.reconcile(A);
+    await w.graph.reconcile(B);
+    expect(await w.ports.ended.of(A)).toEqual([]);
+    expect(await sides(w)).toEqual(["none", "none"]);
+    expect([...w.list(A, "sh.unset.space.friends"), ...w.list(B, "sh.unset.space.friends")]).toEqual([]);
+  });
+
+  test("a friendship ends on the other side too when the notice of it never arrives", async () => {
+    const w = await published();
+    w.ports.foreign.put = () => Promise.resolve(NO_ANSWER);
+    expect(await w.graph.end(A, B, "friend")).toEqual({ ok: true, value: { waiting: false } });
+    expect(await sides(w)).toEqual(["none", "none"]);
+    await w.graph.reconcile(B);
+    expect([...w.list(B, "sh.unset.space.friends")]).toEqual([]);
+    expect(await w.ports.ended.of(A)).toEqual([]);
+    expect(w.repo.has(copyOf(B, A))).toBe(false);
+  });
+
+  test("friends again before the other side heard of the ending stay friends", async () => {
+    const w = await published();
+    await w.graph.end(A, B, "friend");
+    expect(await w.ports.ended.of(A)).toMatchObject([{ state: "settling" }]);
+    await w.graph.ask(A, B, "friend");
+    expect((await w.graph.answer(B, A, true)).ok).toBe(true);
+    for (const did of [A, B, A, B]) await w.graph.reconcile(did);
+    expect(await sides(w)).toEqual(["accepted", "accepted"]);
+    expect(await w.ports.ended.of(A)).toEqual([]);
+    expect([w.repo.has(copyOf(A, B)), w.repo.has(copyOf(B, A))]).toEqual([true, true]);
+  });
+
+  test("the other person can ask again while an ending is unfinished, and is no friend until it is answered", async () => {
+    const w = await published();
+    const put = w.ports.own.put.bind(w.ports.own);
+    w.ports.own.put = (did, ...record) => (did === A ? Promise.resolve(NO_ANSWER) : put(did, ...record));
+    await w.graph.end(A, B, "friend");
+    expect(await w.graph.ask(B, A, "friend")).toEqual({ ok: true, value: "pending" });
+    w.ports.own.put = put;
+    await w.graph.reconcile(A);
+    expect(await sides(w)).toEqual(["none", "pending"]);
+    expect((await w.graph.answer(A, B, true)).ok).toBe(true);
+    for (const did of [B, A, B]) await w.graph.reconcile(did);
+    expect(await sides(w)).toEqual(["accepted", "accepted"]);
+  });
+
+  test("a request withdrawn while the asker's server is away is not shown, accepted or made a friendship", async () => {
+    const w = world();
+    await w.graph.ask(A, B, "friend");
+    const put = w.ports.own.put.bind(w.ports.own);
+    w.ports.own.put = (did, ...record) => (did === A ? Promise.resolve(NO_ANSWER) : put(did, ...record));
+    await w.graph.end(A, B, "friend");
+    const inbox = await w.graph.inbox(B);
+    expect(inbox.ok && inbox.value.requests).toEqual([]);
+    expect(await w.graph.answer(B, A, true)).toEqual({ ok: false, failure: "failed" });
+    expect([...w.own.keys()].filter((key) => key.startsWith(`${B} `))).toEqual([]);
+  });
+
+  test("an approval that was cut off lets nobody in once its request is being withdrawn", async () => {
+    const w = world();
+    await w.graph.ask(A, B, "friend");
+    const add = w.ports.members.add.bind(w.ports.members);
+    w.ports.members.add = () => Promise.resolve(NO_ANSWER);
+    await w.graph.answer(B, A, true);
+    w.ports.members.add = add;
+    const put = w.ports.own.put.bind(w.ports.own);
+    w.ports.own.put = (did, ...record) => (did === A ? Promise.resolve(NO_ANSWER) : put(did, ...record));
+    await w.graph.end(A, B, "friend");
+    await w.graph.reconcile(B);
+    expect([...w.list(B, "sh.unset.space.friends")]).toEqual([]);
+    w.ports.own.put = put;
+    for (const did of [A, B]) await w.graph.reconcile(did);
+    expect([...w.list(B, "sh.unset.space.friends")]).toEqual([]);
+    expect(await sides(w)).toEqual(["none", "none"]);
+  });
+
+  test("an acceptance that arrives while its request is being withdrawn lets nobody in", async () => {
+    const w = world();
+    await w.graph.ask(A, B, "friend");
+    await w.graph.answer(B, A, true);
+    const remove = w.ports.members.remove.bind(w.ports.members);
+    w.ports.members.remove = () => Promise.resolve(NO_ANSWER);
+    const list = w.ports.own.list.bind(w.ports.own);
+    w.ports.own.list = () => Promise.resolve(NO_ANSWER);
+    await w.graph.end(A, B, "friend");
+    w.ports.own.list = list;
+    await w.graph.sync(A, B);
+    expect([...w.list(A, "sh.unset.space.friends")]).toEqual([]);
+    w.ports.members.remove = remove;
+    for (const did of [A, B]) await w.graph.reconcile(did);
+    expect(await sides(w)).toEqual(["none", "none"]);
+  });
+
+  test("a friendship another app makes before an ending is finished stays, and counts for nothing until the member asks", async () => {
+    const w = await published();
+    const put = w.ports.own.put.bind(w.ports.own);
+    w.ports.own.put = () => Promise.resolve(NO_ANSWER);
+    await w.graph.end(A, B, "friend");
+    w.ports.own.put = put;
+    const made = { state: "accepted", subject: B, requestId: "elsewhere", createdAt: "2027-01-01T00:00:00Z" };
+    w.own.set(`${A} sh.unset.graph.friend ${B}`, made);
+    await w.graph.reconcile(A);
+    expect(w.own.get(`${A} sh.unset.graph.friend ${B}`)).toEqual(made);
+    expect(await sides(w)).toEqual(["none", "none"]);
+    expect(await w.graph.ask(A, B, "friend")).toEqual({ ok: true, value: "accepted" });
+    expect(await w.ports.ended.of(A)).toEqual([]);
+  });
+
   test("a new request finishes failed local withdrawal before replacing its tombstone", async () => {
     const { graph, ports, list } = world();
     await graph.ask(A, B, "friend");
@@ -1103,7 +1234,7 @@ describe("portable friendship lifecycle", () => {
     await graph.reconcile(A);
     const remove = ports.members.remove.bind(ports.members);
     ports.members.remove = () => Promise.resolve({ ok: false, failure: "pds_unreachable" });
-    expect((await graph.end(A, B, "friend")).ok).toBe(false);
+    expect(await graph.end(A, B, "friend")).toEqual({ ok: true, value: { waiting: true } });
     expect((await graph.ask(A, B, "friend")).ok).toBe(false);
     ports.members.remove = remove;
     expect((await graph.ask(A, B, "friend")).ok).toBe(true);
