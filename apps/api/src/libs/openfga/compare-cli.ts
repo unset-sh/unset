@@ -1,7 +1,8 @@
 // `bun run authz:compare`: whether OpenFGA holds exactly what Postgres decides from, which is who owns each profile and
 // account, each page's level and each plugin's grants. Asked before AUTHZ_MODE goes back to `openfga`, with the API
 // stopped, so that nothing changes meanwhile (deploy/environments/staging/README.md). It prints counts by relation,
-// never whose, and changes nothing. Exit 0 when nothing differs, 1 otherwise; a configuration problem exits 78.
+// never whose, and changes nothing. While an erasure is pending it compares nothing: Postgres then refuses what the
+// member's own rows, and OpenFGA, still allow. Exit 0 when nothing differs, 1 otherwise; a configuration problem exits 78.
 import type { Fact } from "@unset-sh/authz";
 import { openFgaClient, openFgaDifferences } from "@unset-sh/authz/openfga";
 import { grantOf, isOperation } from "@unset-sh/plugin-contract";
@@ -51,11 +52,19 @@ if (import.meta.main) {
   const client = openFgaClient({ url, storeId, modelId, key: config.OPENFGA_KEY.reveal(), timeoutMs: 10_000 });
   const pool = createPool({ connection: connectionOf(config), service: "authz-compare", max: 1, connectTimeoutS: 5 });
   try {
-    const { missing, extra } = await openFgaDifferences(client, await factsInPostgres(pool));
-    const counted = (tuples: typeof missing) =>
-      Object.fromEntries([...Map.groupBy(tuples, ({ relation }) => relation)].map(([name, all]) => [name, all.length]));
-    process.stdout.write(`${JSON.stringify({ missing: counted(missing), extra: counted(extra) })}\n`);
-    process.exitCode = missing.length + extra.length === 0 ? 0 : 1;
+    const [pending] = (await pool`SELECT count(*)::int AS count FROM app.erasure_pending`) as { count: number }[];
+    if (pending?.count !== 0) {
+      process.stdout.write(`${JSON.stringify({ erasuresPending: pending?.count })}\n`);
+      process.exitCode = 1;
+    } else {
+      const { missing, extra } = await openFgaDifferences(client, await factsInPostgres(pool));
+      const counted = (tuples: typeof missing) =>
+        Object.fromEntries(
+          [...Map.groupBy(tuples, ({ relation }) => relation)].map(([name, all]) => [name, all.length]),
+        );
+      process.stdout.write(`${JSON.stringify({ missing: counted(missing), extra: counted(extra) })}\n`);
+      process.exitCode = missing.length + extra.length === 0 ? 0 : 1;
+    }
   } finally {
     await pool.close();
   }

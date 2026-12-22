@@ -651,6 +651,13 @@ To go back, OpenFGA must hold exactly what Postgres does. Only the last of these
    dc exec postgres psql -U postgres -d unset -c "SELECT count(*) FROM appview.page_change"
    ```
 
+   Also wait until no account deletion is pending, as OpenFGA may still allow what such a member's plugins were granted.
+   The API tries each again by itself, at `next_at`:
+
+   ```sh
+   dc exec postgres psql -U postgres -d unset -c "SELECT attempts, next_at FROM app.erasure_pending"
+   ```
+
 3. Stop the API too, and compare who owns each profile and account, each page's level and each plugin's grants:
 
    ```sh
@@ -658,7 +665,8 @@ To go back, OpenFGA must hold exactly what Postgres does. Only the last of these
    dc run --rm --no-deps api src/libs/openfga/compare-cli.ts
    ```
 
-   It prints how many tuples OpenFGA lacks (`missing`) and has too many (`extra`), by relation, and changes nothing.
+   It prints how many tuples OpenFGA lacks (`missing`) and has too many (`extra`), by relation, and changes nothing. With a deletion pending it compares nothing, prints `erasuresPending` and
+   exits 1.
 
 4. Only if it exited 0, set `AUTHZ_MODE=openfga` and deploy. On any other exit start the services again as they were:
    Postgres goes on deciding, and a difference in a level goes away once its page was tried again.
