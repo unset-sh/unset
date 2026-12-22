@@ -25,14 +25,22 @@ function world(options: { failSet?: boolean; exclusiveLock?: NamedLock } = {}) {
       log.push("del");
       rows.delete(did);
     },
-    delIfStored: async (did: string, used: string) => {
-      log.push(`del ${used}`);
-      if (rows.get(did) === used) rows.delete(did);
-    },
-    replaceIfStored: async (did: string, used: string, value: string) => {
-      log.push(`replace ${used}`);
-      if (rows.get(did) !== used) throw new Error("superseded");
+    versionOf: (value: string) => value,
+    current: async (did: string) => rows.get(did),
+    setOver: async (did: string, known: readonly string[], value: string) => {
+      if (options.failSet) throw new Error("write timed out");
+      const stored = rows.get(did);
+      if (stored !== undefined && !known.includes(stored)) throw new Error("superseded");
+      log.push(`set ${value}`);
       rows.set(did, value);
+    },
+    renew: async (did: string, known: readonly string[], value: string) => {
+      if (!known.includes(rows.get(did) ?? "")) throw new Error("superseded");
+      rows.set(did, value);
+    },
+    delKnown: async (did: string, known: readonly string[]) => {
+      log.push("del");
+      if (known.includes(rows.get(did) ?? "")) rows.delete(did);
     },
   };
   let queue = Promise.resolve();
@@ -182,20 +190,18 @@ describe("signInLock", () => {
     expect(seen).toBe(true);
   });
 
-  test("work_that_outlives_its_scope_takes_the_lock_again_and_deletes_only_what_it_read", async () => {
-    // A revoke the logout deadline gave up on can still finish after the scope has ended.
-    const { log, rows, tokenSets, requestLock, exclusive } = world();
-    let late: Promise<void> = Promise.resolve();
+  test("work_that_outlives_its_scope_reads_no_token_set_any_more", async () => {
+    // A revoke the logout deadline gave up on can still go on after the scope has ended, when another sign-in's set may
+    // be the one stored.
+    const { rows, tokenSets, requestLock, exclusive } = world();
+    let late: Promise<unknown> = Promise.resolve();
     await exclusive(DID, async () => {
-      late = (async () => {
-        await new Promise((resolve) => setTimeout(resolve, 5));
-        await requestLock(NAME, () => tokenSets.get(DID));
-        await tokenSets.del(DID);
-      })();
+      late = Bun.sleep(5).then(() => requestLock(NAME, () => tokenSets.get(DID)));
+      // Observed here, so that its failure is never an unhandled one.
+      late.catch(() => undefined);
     });
-    await late;
-    expect(rows.has(DID)).toBe(false);
-    expect(log).toEqual(["lock", "unlock", "lock", "get", "unlock", "del old"]);
+    rows.set(DID, "newer");
+    await expect(late).rejects.toThrow(/ended/);
   });
 
   test("one_scope_holds_one_account", async () => {

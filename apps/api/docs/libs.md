@@ -106,10 +106,19 @@ library asks (a second client from the same bounded pool could wait on itself). 
 scope to end and is dropped when a store follows it, so the old set is replaced in place. An `exclusive` scope deletes at
 once, and its lock stays held until its work ends rather than lapsing with the lock's usual idle timeout.
 
-Every other use of a token set, a restore or one call to the member's PDS, is an `attempt`. The library lets go of its
-lock before it deletes a set that failed, and so do we, so by then another replica may have finished a sign-in. A delete
-in an attempt therefore names the set that attempt read or stored, by its ciphertext, and does nothing when another is
-stored. The same holds for a revoke that answers after its sign-out has ended. For example:
+Holding the lock is not enough on its own. It goes with its Postgres connection, and the work under it may run on; and
+every other use of a token set, a restore or one call to the member's PDS (an `attempt`), has let go of it before it
+deletes a set that failed. By then another replica may have finished a sign-in. So each scope remembers the versions it
+read or wrote, by their ciphertext, and names them in everything it stores or deletes:
+
+| Work                                      | May store over                                                         | May delete                   |
+| ----------------------------------------- | ---------------------------------------------------------------------- | ---------------------------- |
+| A sign-in                                 | nothing, or the set it read; not at all once it knows its lock is lost | the set it read, and its own |
+| A renewal                                 | only the set it read                                                   | the same                     |
+| A sign-out, or the deletion of an account | does not store                                                         | the set stored when it began |
+
+A revoke that answers after its sign-out has ended may still delete that old set. It may not read any more, since what is
+stored now can be a newer sign-in's. For example:
 
 ```mermaid
 sequenceDiagram
@@ -129,11 +138,24 @@ A failure of the database is never a reason to delete: the stores and the lock t
 `store.unavailable` or `lock.unavailable`, because the library reads a bare `TypeError` as credentials it cannot use. A
 stored key that does not load counts as such a failure too.
 
-A renewal needs more care, because a refresh token works once: when the new set cannot be stored, the library revokes it
-and deletes the old one. So the store offers a renewed set to a failing Postgres for up to nine seconds, less than another
-replica waits for the lock. A restart of Postgres can release that lock, so each try replaces only the set the renewal
-started from: a newer sign-in stays, and a set that a sign-out deleted does not come back. If Postgres is away for longer,
-the member signs in again.
+### How long a renewal may take
+
+A refresh token works once. From the moment it is sent until the new set is stored, stopping loses the login: when the
+library cannot store the new set, it revokes it and deletes the old one. So the store keeps offering the new set to a
+failing Postgres, for example while it restarts. The limits fit together like this, counted from taking the lock:
+
+| When                     | What                                             | Limit                                                    |
+| ------------------------ | ------------------------------------------------ | -------------------------------------------------------- |
+| before the token is sent | look up the member's server                      | the library's 10 s; nothing is lost                      |
+| the token is sent        | wait for the server's answer                     | 10 s                                                     |
+| the answer is there      | store the new set, in tries of 2 s               | until 9 s after taking the lock, but at least 4 s        |
+| storing gave up          | revoke the new set, delete the old one           | 2 s for the revoke                                       |
+| meanwhile                | another replica waits for the lock               | 10 s, then its caller hears "try again"                  |
+| at SIGTERM               | send no more refresh tokens, wait for those sent | 20 s for the whole stop; the container is killed at 30 s |
+
+With a server that answers within five seconds, the other replica always gets its turn. A slower one can make it give up,
+which costs a retry and never a login. The longest renewal after the token is sent is about 18 seconds, inside the 20 a
+stop allows. If Postgres is away for longer than the table allows, the member signs in again.
 
 A sign-out that cannot take the lock, count the other sessions or end the grant fails and keeps its session, so the member
 can try again. The hourly session sweep ends a grant that no session names once it is an hour old.

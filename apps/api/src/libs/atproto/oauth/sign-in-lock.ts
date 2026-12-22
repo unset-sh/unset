@@ -2,9 +2,9 @@
 // the account's stored token set before it stores the new one, and every session rides on its DID's token set
 // (migration 0006). So a sign-in (`during`) and a last-browser sign-out (`exclusive`) each hold the account's own OAuth
 // lock for their whole scope (docs/libs.md, "Sign-in lock"); inside a scope the library's lock calls reuse it. A
-// delete inside a sign-in waits for the end and is dropped when a store follows it. Every other use of an account's
-// token set (`attempt`) holds no lock by the time it deletes one that failed, so it deletes only the set it used, never
-// one stored since.
+// delete inside a sign-in waits for the end and is dropped when a store follows it. A lock can go with its connection
+// while the work under it runs on, and every other use of a token set (`attempt`) holds none by the time it deletes one
+// that failed. So whatever a scope writes or deletes names the versions it knows, and leaves alone one stored since.
 import { AsyncLocalStorage } from "node:async_hooks";
 
 /** `requestLock` as the OAuth library calls it: runs `fn` holding the named lock in every replica. */
@@ -15,33 +15,41 @@ export type TokenSetStore<V> = {
   set(did: string, value: V): Promise<void>;
   del(did: string): Promise<void>;
 };
-/** The store beneath, which can also replace or delete a token set only while it is still the one stored. */
-type ComparingStore<V> = TokenSetStore<V> & {
-  /** Deletes `did`'s token set if it is still `used`, a value this store's `get` returned or its `set` was given. */
-  delIfStored(did: string, used: V): Promise<void>;
-  /** Stores `value` in place of `used`, trying again for some seconds; throws when another set or none is stored. */
-  replaceIfStored(did: string, used: V, value: V): Promise<void>;
+/** The store beneath. A version names one stored token set: no two are alike, and storing again makes a new one. */
+type VersionedStore<V> = TokenSetStore<V> & {
+  /** The version `get` read `value` as, or that a write gave it, landed or not; undefined for any other value. */
+  versionOf(value: V): string | undefined;
+  /** The version stored for `did`, read without opening it. */
+  current(did: string): Promise<string | undefined>;
+  /** Stores a sign-in's `value` where nothing is stored or one of `known`; throws when another set is. */
+  setOver(did: string, known: readonly string[], value: V): Promise<void>;
+  /** Stores a renewed `value` over one of `known`, trying again for some seconds; throws when another or none is stored. */
+  renew(did: string, known: readonly string[], value: V): Promise<void>;
+  /** Deletes `did`'s token set if it is one of `known`. */
+  delKnown(did: string, known: readonly string[]): Promise<void>;
 };
 
 /** The lock name the library passes to `requestLock` for an account. */
 const lockName = (did: string): string => `@atproto-oauth-client-${did}`;
 
 type Held = { readonly name: string; readonly release: () => void; ended: Promise<unknown> };
-type Scope<V> = {
-  /** The token set the work is using: the last it read under the account's lock, or stored. */
-  used: V | undefined;
+type Scope = {
+  /** The versions the work may replace or delete: what it read under the account's lock and wrote since. */
+  known: readonly string[] | undefined;
   /** The library runs under the account's lock now, so what it reads is what it will use. */
   locked: boolean;
   held: Promise<Held> | null;
   deleteAtEnd: string | null;
   open: boolean;
+  /** The sign-in, sign-out or ending is over. What is stored now may be a newer sign-in's, so it is not read any more. */
+  over: boolean;
   readonly deferDelete: boolean;
   readonly lock: NamedLock;
   readonly lost: AbortController;
 };
 
 export function createSignInLock<V>(options: {
-  readonly store: ComparingStore<V>;
+  readonly store: VersionedStore<V>;
   readonly lock: NamedLock;
   /** The lock an `exclusive` scope holds: one that stays held however long its work runs. */
   readonly exclusiveLock?: NamedLock;
@@ -51,19 +59,20 @@ export function createSignInLock<V>(options: {
   during: <T>(fn: () => Promise<T>) => Promise<T>;
   exclusive: <T>(did: string, fn: (lost: AbortSignal) => Promise<T>) => Promise<T>;
   attempt: <T>(fn: () => Promise<T>) => Promise<T>;
+  ending: <T>(did: string, fn: () => Promise<T>) => Promise<T>;
 } {
   const { store, lock } = options;
   const exclusiveLock = options.exclusiveLock ?? lock;
-  const scopes = new AsyncLocalStorage<Scope<V>>();
-  // Work the scope started can outlive it (a revoke the logout deadline gave up on); once the
-  // scope has ended, that work takes the lock itself and deletes as an `attempt` does.
-  const live = (): Scope<V> | undefined => {
+  const scopes = new AsyncLocalStorage<Scope>();
+  // Work the scope started can outlive it (a revoke the logout deadline gave up on). It may still delete what the scope
+  // knew, and store a set it has renewed.
+  const live = (): Scope | undefined => {
     const scope = scopes.getStore();
     return scope?.open === true ? scope : undefined;
   };
 
   /** Resolves once the lock is held; the lock is let go when `release` is called. A failed wait rejects. */
-  function take(scope: Scope<V>, name: string): Promise<Held> {
+  function take(scope: Scope, name: string): Promise<Held> {
     return new Promise((resolve, reject) => {
       let release = (): void => undefined;
       const released = new Promise<void>((done) => {
@@ -82,41 +91,67 @@ export function createSignInLock<V>(options: {
     });
   }
 
-  async function hold(scope: Scope<V>, name: string): Promise<void> {
+  async function hold(scope: Scope, name: string): Promise<void> {
     scope.held ??= take(scope, name);
     if ((await scope.held).name !== name) throw new Error("sign-in lock: one account per sign-in");
   }
 
+  /** As `hold`, for work that must not go on without the lock: throws once it is known to be lost. */
+  async function stillHold(scope: Scope, name: string): Promise<void> {
+    await hold(scope, name);
+    if (scope.lost.signal.aborted) throw new Error("sign-in lock: lost with its connection");
+  }
+
+  /** What a scope that has read nothing yet may replace or delete: what is stored now. */
+  async function knownBy(scope: Scope, did: string): Promise<readonly string[]> {
+    if (scope.known === undefined) {
+      if (scope.open) await stillHold(scope, lockName(did));
+      const version = await store.current(did);
+      scope.known = version === undefined ? [] : [version];
+    }
+    return scope.known;
+  }
+
+  const versions = (value: V | undefined): readonly string[] => {
+    const version = value === undefined ? undefined : store.versionOf(value);
+    return version === undefined ? [] : [version];
+  };
+
   const tokenSets: TokenSetStore<V> = {
     async get(did, read) {
-      const value = await store.get(did, read);
-      // The library reads once more after its lock, to see whether there is a set to delete: that one it never used.
       const scope = scopes.getStore();
-      if (scope?.locked === true) scope.used = value;
+      const value = await store.get(did, read);
+      if (scope?.over === true) throw new Error("sign-in lock: read after the sign-in or sign-out ended");
+      // The library reads once more after its lock, to see whether there is a set to delete: that one it never used.
+      if (scope?.locked === true) scope.known = versions(value);
       return value;
     },
     async set(did, value) {
-      const scope = live();
-      if (scope !== undefined) await hold(scope, lockName(did));
-      const user = scopes.getStore();
-      // Under its lock the library only renews the set it read there. That set's refresh token is spent, so the write
-      // is worth waiting for, and may land only on that set: the lock can be lost while it waits.
-      if (user?.locked === true && user.used !== undefined) await store.replaceIfStored(did, user.used, value);
-      else await store.set(did, value);
-      if (user !== undefined) user.used = value;
+      const scope = scopes.getStore();
+      if (scope === undefined) return store.set(did, value);
+      try {
+        // Under its lock the library only renews the set it read there. That set's refresh token is spent, so the write
+        // is worth waiting for, with the lock or without.
+        if (scope.locked) await store.renew(did, scope.known ?? [], value);
+        else {
+          if (scope.open) await stillHold(scope, lockName(did));
+          await store.setOver(did, await knownBy(scope, did), value);
+        }
+      } finally {
+        // Also after a failure: the write may have landed although its answer was lost.
+        scope.known = [...(scope.known ?? []), ...versions(value)];
+      }
       // Only a stored replacement cancels the pending delete: a failed write leaves the old set to be deleted.
-      if (scope !== undefined) scope.deleteAtEnd = null;
+      if (scope.open) scope.deleteAtEnd = null;
     },
     async del(did) {
-      const scope = live();
-      if (scope === undefined) {
-        const past = scopes.getStore();
-        if (past === undefined) return store.del(did);
-        return past.used === undefined ? undefined : store.delIfStored(did, past.used);
-      }
+      const scope = scopes.getStore();
+      if (scope === undefined) return store.del(did);
+      if (!scope.open) return store.delKnown(did, scope.known ?? []);
       await hold(scope, lockName(did));
-      if (scope.open && scope.deferDelete) scope.deleteAtEnd = did;
-      else await store.del(did);
+      const known = await knownBy(scope, did);
+      if (scope.deferDelete) scope.deleteAtEnd = did;
+      else await store.delKnown(did, known);
     },
   };
 
@@ -132,15 +167,16 @@ export function createSignInLock<V>(options: {
       }
     };
     if (!scope.open) return lock(name, underLock);
-    await hold(scope, name);
+    await stillHold(scope, name);
     return underLock();
   }
 
-  const scopeOf = (options: Pick<Scope<V>, "open" | "deferDelete" | "lock">): Scope<V> => ({
+  const scopeOf = (options: Pick<Scope, "open" | "deferDelete" | "lock">): Scope => ({
     ...options,
-    used: undefined,
+    known: undefined,
     locked: false,
     held: null,
+    over: false,
     deleteAtEnd: null,
     lost: new AbortController(),
   });
@@ -151,10 +187,11 @@ export function createSignInLock<V>(options: {
       return await scopes.run(scope, fn);
     } finally {
       scope.open = false;
+      scope.over = true;
       const held = scope.held === null ? null : await scope.held.catch(() => null);
       if (held !== null) {
         try {
-          if (scope.deleteAtEnd !== null) await store.del(scope.deleteAtEnd);
+          if (scope.deleteAtEnd !== null) await store.delKnown(scope.deleteAtEnd, scope.known ?? []);
         } finally {
           held.release();
           // The holder's own failure reached its caller; this only waits for the lock's end.
@@ -176,7 +213,7 @@ export function createSignInLock<V>(options: {
   const exclusive = <T>(did: string, fn: (lost: AbortSignal) => Promise<T>): Promise<T> =>
     run(
       async () => {
-        const scope = scopes.getStore() as Scope<V>;
+        const scope = scopes.getStore() as Scope;
         await hold(scope, lockName(did));
         return fn(scope.lost.signal);
       },
@@ -192,5 +229,20 @@ export function createSignInLock<V>(options: {
   const attempt = <T>(fn: () => Promise<T>): Promise<T> =>
     live() === undefined ? scopes.run(scopeOf({ open: false, deferDelete: false, lock }), fn) : fn();
 
-  return { tokenSets, requestLock, during, exclusive, attempt };
+  /**
+   * Work that ends `did`'s grant, inside an `exclusive` scope or without the lock (a member deleting their account). A
+   * delete in it takes what was stored when it began, however late it comes, also when the revoke before it read nothing.
+   */
+  const ending = <T>(did: string, fn: () => Promise<T>): Promise<T> =>
+    attempt(async () => {
+      const scope = scopes.getStore() as Scope;
+      await knownBy(scope, did);
+      try {
+        return await fn();
+      } finally {
+        if (!scope.open) scope.over = true;
+      }
+    });
+
+  return { tokenSets, requestLock, during, exclusive, attempt, ending };
 }
