@@ -1,7 +1,9 @@
 // How a store call fails apart from a database error of its own: the caller's deadline fired, or the store cannot answer
-// (the key ring lacks the key a stored value was sealed with, or for the OAuth stores any database or driver error). The code is the error's whole message; logs carry it, no response does.
+// (the key ring lacks the key a stored value was sealed with, or for the OAuth stores any database or driver error), or
+// a write meant for one stored version found another or none. The code is the error's whole message; logs carry it, no
+// response does.
 
-export type StoreErrorCode = "store.deadline" | "store.unavailable";
+export type StoreErrorCode = "store.deadline" | "store.unavailable" | "store.superseded";
 
 export class StoreError extends Error {
   readonly code: StoreErrorCode;
