@@ -2,7 +2,7 @@
 // configured (better-auth.ts TELEMETRY_VARIABLES), and with its required configuration on real Postgres, OpenFGA and
 // Valkey it starts, answers its probe and exits cleanly on SIGTERM. The processes that use Postgres refuse to start
 // on a database that lacks one of their migrations. Fails, never skips, without those services.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,14 +15,29 @@ import { Relay } from "./libs/valkey/test-relay.ts";
 
 const apiDir = `${import.meta.dir}/..`;
 
+const started: Bun.Subprocess[] = [];
+/** `child`, which ends with its test, also when the test failed before it stopped it. */
+const stoppedAfter = <C extends Bun.Subprocess>(child: C): C => {
+  started.push(child);
+  return child;
+};
+afterEach(async () => {
+  for (const child of started.splice(0)) {
+    child.kill("SIGKILL");
+    await child.exited;
+  }
+});
+
 describe("boot", () => {
   test.each(TELEMETRY_VARIABLES)("refuses_to_start_with_%s_set", async (name) => {
-    const child = Bun.spawn(["bun", "src/main.ts"], {
-      cwd: apiDir,
-      env: { PATH: process.env.PATH ?? "", [name]: "1" },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
+    const child = stoppedAfter(
+      Bun.spawn(["bun", "src/main.ts"], {
+        cwd: apiDir,
+        env: { PATH: process.env.PATH ?? "", [name]: "1" },
+        stdout: "pipe",
+        stderr: "pipe",
+      }),
+    );
     const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
     expect(code).toBe(78);
     expect(stderr).toContain(`"key":"${name}"`);
@@ -167,7 +182,7 @@ const healthWithin = async (child: Bun.Subprocess, ms: number, port = probePort)
 
 describe("boot with its services", () => {
   test("starts, answers its probe within 30 s, and exits 0 on SIGTERM", async () => {
-    const child = Bun.spawn(["bun", "src/main.ts"], { cwd: apiDir, env, stdout: "pipe", stderr: "pipe" });
+    const child = stoppedAfter(Bun.spawn(["bun", "src/main.ts"], { cwd: apiDir, env, stdout: "pipe", stderr: "pipe" }));
     const output = Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
     const health = await healthWithin(child, 30_000);
     child.kill("SIGTERM");
@@ -201,14 +216,21 @@ describe("boot with its services", () => {
           (1, '${start}-recent', gen_random_uuid(), now() - interval '10 minutes')`,
       );
       const [listen, probe, calls] = [freePort(), freePort(), freePort()];
-      const child = Bun.spawn(["bun", "src/main.ts"], {
-        cwd: apiDir,
-        env: { ...own, LISTEN_PORT: String(listen), PROBE_PORT: String(probe), PLUGIN_CALLS_PORT: String(calls) },
-        stdout: "ignore",
-        stderr: "ignore",
-        // Ends it when an expectation below fails first.
-        timeout: 60_000,
-      });
+      const child = stoppedAfter(
+        Bun.spawn(["bun", "src/main.ts"], {
+          cwd: apiDir,
+          env: {
+            ...own,
+            LISTEN_PORT: String(listen),
+            PROBE_PORT: String(probe),
+            PLUGIN_CALLS_PORT: String(calls),
+          },
+          stdout: "ignore",
+          stderr: "ignore",
+          // Ends it when an expectation below fails first.
+          timeout: 60_000,
+        }),
+      );
       expect(await healthWithin(child, 30_000, probe)).toBe(200);
       const deadline = performance.now() + 15_000;
       while ((await states()).includes("expired") && performance.now() < deadline) await Bun.sleep(100);
@@ -241,25 +263,31 @@ describe("boot with its services", () => {
       // Whose account this is, only Postgres was told.
       const token = await signedIn(did);
       const [listen, probe, calls] = [freePort(), freePort(), freePort()];
-      const child = Bun.spawn(["bun", "src/main.ts"], {
-        cwd: apiDir,
-        env: {
-          ...env,
-          ...mode,
-          LISTEN_PORT: String(listen),
-          PROBE_PORT: String(probe),
-          PLUGIN_CALLS_PORT: String(calls),
-        },
-        stdout: "ignore",
-        stderr: "inherit",
-        timeout: 60_000,
-      });
+      const child = stoppedAfter(
+        Bun.spawn(["bun", "src/main.ts"], {
+          cwd: apiDir,
+          env: {
+            ...env,
+            ...mode,
+            LISTEN_PORT: String(listen),
+            PROBE_PORT: String(probe),
+            PLUGIN_CALLS_PORT: String(calls),
+          },
+          stdout: "ignore",
+          stderr: "inherit",
+          timeout: 60_000,
+        }),
+      );
       expect(await healthWithin(child, 30_000, probe)).toBe(200);
       const answer = await fetch(`http://127.0.0.1:${listen}/me/passkeys`, {
         headers: { authorization: `Bearer ${token}` },
       });
       child.kill("SIGTERM");
-      expect({ what, status: answer.status, exit: await child.exited }).toEqual({ what, status, exit: 0 });
+      expect({ what, status: answer.status, exit: await child.exited }).toEqual({
+        what,
+        status,
+        exit: 0,
+      });
     },
     60_000,
   );
@@ -272,23 +300,27 @@ describe("boot with its services", () => {
     const queueUrl = `${queue.url}/8`;
     await queue.down();
     const [listen, probe, calls] = [freePort(), freePort(), freePort()];
-    const child = Bun.spawn(["bun", "src/main.ts"], {
-      cwd: apiDir,
-      env: {
-        ...env,
-        PG_DATABASE: database,
-        AUTHZ_MODE: "postgres",
-        VALKEY_QUEUE_URL: queueUrl,
-        LISTEN_PORT: String(listen),
-        PROBE_PORT: String(probe),
-        PLUGIN_CALLS_PORT: String(calls),
-      },
-      stdout: "ignore",
-      stderr: "ignore",
-      timeout: 60_000,
-    });
+    const child = stoppedAfter(
+      Bun.spawn(["bun", "src/main.ts"], {
+        cwd: apiDir,
+        env: {
+          ...env,
+          PG_DATABASE: database,
+          AUTHZ_MODE: "postgres",
+          VALKEY_QUEUE_URL: queueUrl,
+          LISTEN_PORT: String(listen),
+          PROBE_PORT: String(probe),
+          PLUGIN_CALLS_PORT: String(calls),
+        },
+        stdout: "ignore",
+        stderr: "ignore",
+        timeout: 60_000,
+      }),
+    );
     const ask = async (port: number, path: string, token = "") => {
-      const answer = await fetch(`http://127.0.0.1:${port}${path}`, { headers: { authorization: `Bearer ${token}` } });
+      const answer = await fetch(`http://127.0.0.1:${port}${path}`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
       return { status: answer.status, body: (await answer.json()) as Record<string, unknown> };
     };
     /** What a deploy, a page of the member's settings and a count kept in the queue answer now. */
@@ -344,18 +376,20 @@ describe("boot with its services", () => {
     const token = await signedIn(did);
     // Its own ports: the other boot runs beside it.
     const [listen, probe, calls] = [freePort(), freePort(), freePort()];
-    const child = Bun.spawn(["bun", "src/main.ts"], {
-      cwd: apiDir,
-      env: {
-        ...env,
-        AUTHZ_MODE: "compare",
-        LISTEN_PORT: String(listen),
-        PROBE_PORT: String(probe),
-        PLUGIN_CALLS_PORT: String(calls),
-      },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
+    const child = stoppedAfter(
+      Bun.spawn(["bun", "src/main.ts"], {
+        cwd: apiDir,
+        env: {
+          ...env,
+          AUTHZ_MODE: "compare",
+          LISTEN_PORT: String(listen),
+          PROBE_PORT: String(probe),
+          PLUGIN_CALLS_PORT: String(calls),
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      }),
+    );
     const output = Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
     expect(await healthWithin(child, 30_000, probe)).toBe(200);
     const answer = await fetch(`http://127.0.0.1:${listen}/me/passkeys`, {
@@ -375,21 +409,23 @@ describe("boot with its services", () => {
     const space = `at:space/did:plc:${"i".repeat(24)}/sh.unset.space.inbox/self`;
     const token = createSpaceNotify(new Uint8Array(Buffer.from(key)), "http://unused").registration(space)?.token;
     const [listen, probe, calls] = [freePort(), freePort(), freePort()];
-    const child = Bun.spawn(["bun", "src/main.ts"], {
-      cwd: apiDir,
-      env: {
-        ...env,
-        PG_DATABASE: database,
-        VALKEY_QUEUE_URL: `${valkeyUrl}/6`,
-        SPACE_NOTIFY_KEY_FILE: await secretFile("space-notify-key", key),
-        LISTEN_PORT: String(listen),
-        PROBE_PORT: String(probe),
-        PLUGIN_CALLS_PORT: String(calls),
-      },
-      stdout: "pipe",
-      stderr: "inherit",
-      timeout: 60_000,
-    });
+    const child = stoppedAfter(
+      Bun.spawn(["bun", "src/main.ts"], {
+        cwd: apiDir,
+        env: {
+          ...env,
+          PG_DATABASE: database,
+          VALKEY_QUEUE_URL: `${valkeyUrl}/6`,
+          SPACE_NOTIFY_KEY_FILE: await secretFile("space-notify-key", key),
+          LISTEN_PORT: String(listen),
+          PROBE_PORT: String(probe),
+          PLUGIN_CALLS_PORT: String(calls),
+        },
+        stdout: "pipe",
+        stderr: "inherit",
+        timeout: 60_000,
+      }),
+    );
     const output = new Response(child.stdout).text();
     expect(await healthWithin(child, 30_000, probe)).toBe(200);
     const tell = (body: object) =>
@@ -419,13 +455,15 @@ describe("boot with its services", () => {
       const database = await postgres.migratedDatabase();
       const ledger = "drizzle.__drizzle_migrations";
       await postgres.sql(database, `DELETE FROM ${ledger} WHERE name = (SELECT max(name) FROM ${ledger})`);
-      const child = Bun.spawn(["bun", `src/${entry}`], {
-        cwd: apiDir,
-        env: { ...processEnv(), PG_DATABASE: database },
-        stdout: "pipe",
-        stderr: "pipe",
-        timeout: 20_000,
-      });
+      const child = stoppedAfter(
+        Bun.spawn(["bun", `src/${entry}`], {
+          cwd: apiDir,
+          env: { ...processEnv(), PG_DATABASE: database },
+          stdout: "pipe",
+          stderr: "pipe",
+          timeout: 20_000,
+        }),
+      );
       const [code, stdout, stderr] = await Promise.all([
         child.exited,
         new Response(child.stdout).text(),
