@@ -249,15 +249,15 @@ export type StoredValues = { readonly values: Readonly<Record<string, object>>; 
 export type PluginData = {
   read(member: Did, plugin: string): Promise<StoredValues>;
   /**
+   * Stores no values yet where nothing is stored, and answers the version `write` replaces; throws when something is.
+   * One already sent may still arrive after the values were removed.
+   */
+  create(member: Did, plugin: string): Promise<string>;
+  /**
    * Replaces the copy that was read as `version`; throws when it is no longer the one stored. A write already sent
    * therefore changes nothing once the values were removed, however late it arrives.
    */
-  write(
-    member: Did,
-    plugin: string,
-    values: Readonly<Record<string, object>>,
-    version: StoredValues["version"],
-  ): Promise<void>;
+  write(member: Did, plugin: string, values: Readonly<Record<string, object>>, version: string): Promise<void>;
   remove(member: Did, plugin: string): Promise<void>;
 };
 
@@ -303,7 +303,11 @@ function serialized(data: PluginData, serialize: Serialize) {
         if (new TextEncoder().encode(JSON.stringify(values)).length > MAX_DATA_BYTES) return "too_large";
         // Asked inside the turn a removal's `clear` also takes, so one of the two always sees the other.
         if (!(await allowed())) return "denied";
-        await data.write(member, plugin, values, held.version);
+        const version = held.version ?? (await data.create(member, plugin));
+        // The turn is lost with its connection, and a removal may have finished before the empty object arrived. From
+        // here on a removal deletes that object, and the store then refuses the values.
+        if (held.version === null && !(await allowed())) return "denied";
+        await data.write(member, plugin, values, version);
         return "ok";
       }),
     clear: (member: Did, plugin: string) => queued(member, plugin, () => data.remove(member, plugin)),
@@ -745,7 +749,7 @@ export function createPlugins(ports: PluginPorts) {
       const parsed = parseSettingValues(found.manifest.settings, sent);
       if (!parsed.ok) return { refused: parsed.refused };
       if (data === undefined) return "unavailable";
-      const allowed = async () => (await installed(did, name)) !== undefined;
+      const allowed = async () => (await installed(did, name))?.state.version === found.state.version;
       const written = await data.write(did, name, SETTINGS_KEY, parsed.values, allowed).catch(() => null);
       if (written === null) return "unavailable";
       if (written === "denied") return "not_found";
@@ -759,19 +763,18 @@ export function createPlugins(ports: PluginPorts) {
     },
 
     /**
-     * Runs the plugin for an event Core raised; null when the member did not grant it or it is no longer enabled, as
-     * read now. Once `signal` aborts the run is stopped and answers `unavailable`.
+     * Runs the plugin for an event Core raised for the installation `version` names; null when that is no longer the
+     * member's installation, or it is off or does not hold the event, as read now. Once `signal` aborts the run is stopped and answers `unavailable`.
      */
     async runEvent(
-      did: Did,
-      name: string,
-      event: EventName,
+      raised: { readonly did: Did; readonly plugin: string; readonly event: EventName; readonly version: string },
       input: unknown,
       signal?: AbortSignal,
     ): Promise<RunOutcome | null> {
+      const { did, plugin: name, event } = raised;
       const found = await installed(did, name);
-      if (found === undefined || !found.manifest.operations.includes(event) || !found.state.operations.includes(event))
-        return null;
+      if (found === undefined || found.state.version !== raised.version) return null;
+      if (!found.manifest.operations.includes(event) || !found.state.operations.includes(event)) return null;
       const decision = await ports.authorizer.may({ kind: "member", did }, grantOf(event), {
         kind: "installation",
         id: `${did}/${name}`,

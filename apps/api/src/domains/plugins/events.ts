@@ -10,12 +10,16 @@ export type Occurrence = {
   readonly event: EventName;
   /** When it happened, as the event's lexicon tells the plugin. */
   readonly at: string;
+  /** The installation it was raised for (HeldInstallation): one saved or made since never gets it. */
+  readonly version: string;
 };
 
 /** The occurrence as its job carries it: identifiers only, read back with `parseOccurrence`. */
-export const occurrenceId = ({ did, plugin, event, at }: Occurrence): string => `${event}/${at}/${plugin}/${did}`;
+export const occurrenceId = ({ did, plugin, event, at, version }: Occurrence): string =>
+  `${event}/${at}/${plugin}/${version}/${did}`;
 
 const NAME = /^[a-z][a-z0-9-]{1,39}$/;
+const VERSION = /^[\w.-]{1,64}$/;
 const isInstant = (text: string): boolean => {
   const time = Date.parse(text);
   return !Number.isNaN(time) && new Date(time).toISOString() === text;
@@ -23,10 +27,11 @@ const isInstant = (text: string): boolean => {
 
 /** The occurrence an id names; null when it names none this build knows, as after its event was withdrawn. */
 export function parseOccurrence(id: string): Occurrence | null {
-  const [event = "", at = "", plugin = "", member = "", ...rest] = id.split("/");
+  const [event = "", at = "", plugin = "", version = "", member = "", ...rest] = id.split("/");
   const did = parseDid(member);
-  if (did === null || rest.length > 0 || !isEvent(event) || !NAME.test(plugin) || !isInstant(at)) return null;
-  return { did, plugin, event, at };
+  if (did === null || rest.length > 0 || !isEvent(event) || !isInstant(at)) return null;
+  if (!NAME.test(plugin) || !VERSION.test(version)) return null;
+  return { did, plugin, event, at, version };
 }
 
 /**
@@ -36,15 +41,19 @@ export function parseOccurrence(id: string): Occurrence | null {
  */
 export async function raiseFor(
   ports: {
-    readonly installations: Pick<InstallationStore, "list">;
+    readonly installations: Pick<InstallationStore, "list" | "get">;
     readonly enqueue: (id: string) => Promise<void>;
   },
   did: Did,
   event: EventName,
   at: string,
 ): Promise<void> {
-  const holding = [...(await ports.installations.list(did))].filter(
-    ([, state]) => state.enabled && state.operations.includes(event),
+  const installed = [...(await ports.installations.list(did)).keys()];
+  await Promise.all(
+    installed.map(async (plugin) => {
+      const held = await ports.installations.get(did, plugin);
+      if (held === null || !held.enabled || !held.operations.includes(event)) return;
+      await ports.enqueue(occurrenceId({ did, plugin, event, at, version: held.version }));
+    }),
   );
-  await Promise.all(holding.map(([plugin]) => ports.enqueue(occurrenceId({ did, plugin, event, at }))));
 }

@@ -8,9 +8,7 @@ import type { Logger } from "../../shared/log/index.ts";
 export type PluginEventPorts = {
   /** Plugins.runEvent: null when the plugin may not run for this member now. */
   readonly runEvent: (
-    did: Occurrence["did"],
-    plugin: string,
-    event: Occurrence["event"],
+    occurrence: Omit<Occurrence, "at">,
     input: unknown,
     signal: AbortSignal,
   ) => Promise<RunOutcome | null>;
@@ -30,8 +28,8 @@ export function pluginEventRun({ runEvent, log }: PluginEventPorts) {
       return;
     }
     signal.throwIfAborted();
-    const { did, plugin, event, at } = occurrence;
-    const outcome = await runEvent(did, plugin, event, { $type: event, at }, signal);
+    const { event, at } = occurrence;
+    const outcome = await runEvent(occurrence, { $type: event, at }, signal);
     if (outcome === null || outcome.ok) return;
     if (outcome.error === "unavailable") throw new PluginRunUnavailable();
     log.info("plugin.event_failed", { reason: outcome.error });

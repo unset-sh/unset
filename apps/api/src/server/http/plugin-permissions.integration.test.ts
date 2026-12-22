@@ -396,7 +396,8 @@ describe.each(DECIDERS)("decided by %s", (by) => {
         const unrevoked = by === "OpenFGA" && failing === "the grants";
         expect(await authorizerSays(step)).toBe(unrevoked ? "allow" : "deny");
         expect(await run(ME)).toBe("404 not_found");
-        expect(await plugins.runEvent(ME, "one", event, {})).toBeNull();
+        const version = (await store.get(ME, "one"))?.version ?? "";
+        expect(await plugins.runEvent({ did: ME, plugin: "one", event, version }, {})).toBeNull();
         stopsAt = null;
         expect(await plugins.remove(ME, "one")).toBe("removed");
         expect(await store.get(ME, "one")).toBeNull();
@@ -417,7 +418,8 @@ describe.each(DECIDERS)("decided by %s", (by) => {
   });
 
   describe.each(EVENTS)("a run for %s", (event) => {
-    const raise = () => plugins.runEvent(ME, "one", event, {});
+    const raise = async () =>
+      plugins.runEvent({ did: ME, plugin: "one", event, version: (await store.get(ME, "one"))?.version ?? "" }, {});
     const others = OPERATION_NAMES.filter((name) => name !== event);
     let ran = 0;
     beforeEach(() => {

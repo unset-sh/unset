@@ -22,6 +22,14 @@ export function memoryData(
       const key = keyOf(member, plugin);
       return Promise.resolve({ values: values.get(key) ?? {}, version: versionOf(key) });
     },
+    create: (member, plugin) => {
+      const key = keyOf(member, plugin);
+      if (values.has(key)) return Promise.reject(new Error("something is stored"));
+      values.set(key, {});
+      const version = crypto.randomUUID();
+      marks.set(key, version);
+      return Promise.resolve(version);
+    },
     write: (member, plugin, next, version) => {
       const key = keyOf(member, plugin);
       if (versionOf(key) !== version) return Promise.reject(new Error("another copy is stored"));

@@ -434,7 +434,9 @@ describe("storage", () => {
     const fail = async () => {
       throw new Error("down");
     };
-    await expect(setup({ data: { read: fail, write: fail, remove: fail } }).plugins.forget(ALICE)).rejects.toThrow();
+    await expect(
+      setup({ data: { read: fail, create: fail, write: fail, remove: fail } }).plugins.forget(ALICE),
+    ).rejects.toThrow();
     await setup({}).plugins.forget(ALICE);
   });
 
@@ -529,7 +531,7 @@ describe("storage", () => {
     const fail = async () => {
       throw new Error("down");
     };
-    const down = setup({ data: { read: fail, write: fail, remove: fail } });
+    const down = setup({ data: { read: fail, create: fail, write: fail, remove: fail } });
     const run = await down.start(ALICE);
     expect(await run.call(READ, { key: "k" })).toEqual({ ok: false, error: "unavailable" });
     expect(await run.call(WRITE, { key: "k", value: {} })).toEqual({ ok: false, error: "unavailable" });
@@ -645,6 +647,7 @@ describe("notify", () => {
 describe("an event run", () => {
   const CHANGED = "sh.unset.plugin.event.profileChanged";
   const notes = { name: "notes", title: "Notes", operations: [CHANGED] } as unknown as Manifest;
+  const raised = { did: ALICE, plugin: "notes", event: CHANGED, version: "1" } as const;
   const setup = (granted: string[], fga = "allow") => {
     const inputs: unknown[] = [];
     /** What Core answers the plugin when it calls the event itself. */
@@ -677,16 +680,17 @@ describe("an event run", () => {
 
   test("runs only for a member who granted the event, as OpenFGA agrees, and the plugin cannot call it", async () => {
     const yes = setup([CHANGED]);
-    expect(await yes.plugins.runEvent(ALICE, "notes", CHANGED, { at: "t" })).toEqual({ ok: true, value: "done" });
+    expect(await yes.plugins.runEvent(raised, { at: "t" })).toEqual({ ok: true, value: "done" });
     expect(yes.inputs).toEqual([{ at: "t" }]);
     expect(yes.answers).toEqual([{ ok: false, error: "undeclared" }]);
-    expect(await setup([]).plugins.runEvent(ALICE, "notes", CHANGED, {})).toBeNull();
-    expect(await setup([CHANGED], "deny").plugins.runEvent(ALICE, "notes", CHANGED, {})).toBeNull();
-    expect(await setup([CHANGED], "unavailable").plugins.runEvent(ALICE, "notes", CHANGED, {})).toEqual({
+    expect(await setup([]).plugins.runEvent(raised, {})).toBeNull();
+    expect(await setup([CHANGED], "deny").plugins.runEvent(raised, {})).toBeNull();
+    expect(await setup([CHANGED], "unavailable").plugins.runEvent(raised, {})).toEqual({
       ok: false,
       error: "unavailable",
     });
-    expect(await yes.plugins.runEvent(ALICE, "other", CHANGED, {})).toBeNull();
+    expect(await yes.plugins.runEvent({ ...raised, plugin: "other" }, {})).toBeNull();
+    expect(await yes.plugins.runEvent({ ...raised, version: "2" }, {})).toBeNull();
   });
 });
 
@@ -1090,7 +1094,8 @@ describe("an author change", () => {
   test("refuses events, settings and Core calls for an installation consented to another author", async () => {
     const changed = { enabled: true, operations: [READ, CHANGED], author: OLD } as InstallationState;
     const { plugins } = setup(changed);
-    expect(await plugins.runEvent(ALICE, "hello", CHANGED, null)).toBeNull();
+    const { version = "" } = heldAs(changed) ?? {};
+    expect(await plugins.runEvent({ did: ALICE, plugin: "hello", event: CHANGED, version }, null)).toBeNull();
     expect(await plugins.settings(ALICE, "hello")).toBeNull();
 
     let answer: unknown;

@@ -9,7 +9,7 @@ import type { JobsWiring } from "./jobs.ts";
 
 export type PluginEventsDeps = {
   readonly log: Logger;
-  readonly installations: Pick<InstallationStore, "list">;
+  readonly installations: Pick<InstallationStore, "list" | "get">;
   readonly plugins: Pick<Plugins, "runEvent">;
 };
 
