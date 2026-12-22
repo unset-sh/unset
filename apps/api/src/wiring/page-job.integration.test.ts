@@ -4,7 +4,6 @@
 // PGUSER, VALKEY_URL and VALKEY_PASSWORD.
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Connection } from "@unset-sh/server-kit";
-import type { Did } from "../domains/identity/index.ts";
 import type { CardRepo } from "../domains/page/card-repo.ts";
 import { CARD_COLLECTION } from "../domains/page/public-page.ts";
 import { PAGE_COLLECTION } from "../domains/page/visibility.ts";
@@ -21,6 +20,7 @@ import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { clientOf } from "../libs/valkey/client.ts";
 import type { PageAppOptions } from "./test-page-app.ts";
+import { startProcess, until } from "./test-process.ts";
 
 const url = process.env.VALKEY_URL;
 const password = process.env.VALKEY_PASSWORD;
@@ -31,8 +31,6 @@ const valkey = clientOf(VALKEY);
 const KEY = "3jzfcijpj2z2a";
 const NOW = "2026-12-22T12:00:00.000Z";
 const FRIENDS = AUDIENCE_SPACES.friends;
-/** Long enough for the job's five-second look and a stalled job's takeover, on a loaded machine. */
-const SOON_MS = 30_000;
 
 let postgres: TestPostgres;
 let database: string;
@@ -87,40 +85,9 @@ function start(copy: string, more: Partial<PageAppOptions> = {}) {
     copy,
     ...more,
   };
-  const child = Bun.spawn([process.execPath, `${import.meta.dir}/test-page-app.ts`], {
-    env: { PATH: process.env.PATH ?? "", PAGE_APP: JSON.stringify(options) },
-    stdin: "pipe",
-    stdout: "pipe",
-    stderr: "inherit",
-  });
-  const lines: Record<string, unknown>[] = [];
-  void (async () => {
-    let rest = "";
-    for await (const chunk of child.stdout.pipeThrough(new TextDecoderStream())) {
-      const [last = "", ...whole] = (rest + chunk).split("\n").toReversed();
-      rest = last;
-      for (const line of whole.toReversed()) lines.push(JSON.parse(line) as Record<string, unknown>);
-    }
-  })();
-  const kill = async () => {
-    child.kill("SIGKILL");
-    await child.exited;
-  };
-  ends.push(kill);
-  return {
-    kill,
-    pause: () => child.kill("SIGSTOP"),
-    resume: () => child.kill("SIGCONT"),
-    terminate: () => {
-      child.kill("SIGTERM");
-      return child.exited;
-    },
-    prompt: (did: Did) => {
-      void child.stdin.write(`${did}\n`);
-      return child.stdin.flush();
-    },
-    logged: (event: string) => lines.filter((line) => line.event === event),
-  };
+  const app = startProcess("test-page-app.ts", options);
+  ends.push(app.kill);
+  return app;
 }
 
 const card = (text: string) => ({ $type: CARD_COLLECTION, content: { $type: "sh.unset.md.defs#document", text } });
@@ -187,13 +154,6 @@ const owed = async ({ did }: Member) =>
 /** Passes the time until every page's next try. */
 const makeDue = () => sql("UPDATE appview.page_change SET due_at = now()");
 
-async function until(holds: () => Promise<boolean> | boolean, ms = SOON_MS) {
-  const end = performance.now() + ms;
-  while (!(await holds())) {
-    if (performance.now() > end) throw new Error(`not within ${ms} ms: ${holds.toString()}`);
-    await Bun.sleep(50);
-  }
-}
 /** The friends have these words once, and nothing is left to do. */
 async function settles(who: Member, text: string) {
   await until(async () => !(await queued(who)));

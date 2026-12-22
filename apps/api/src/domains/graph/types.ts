@@ -136,11 +136,15 @@ export type GraphPorts = {
   readonly untell?: (to: Did, reason: "friend_request", about: Did) => Promise<void>;
   /** Keeps a block (`on`) or its end on the chat side (domains/chat createChatBlocks); absent, chat has none. */
   readonly chat?: (me: Did, other: Did, on: boolean) => Promise<boolean>;
-  /** Puts `did` on the graph worker's queue, so a delivery left in its journal is retried soon. */
+  /** Has `did` visited by the graph job now, so a delivery left in its journal is retried soon. */
   readonly pending?: (did: Did) => Promise<void>;
+  /** Has `did` visited soon in case a change that starts now is cut off; what it answers takes that back. */
+  readonly ahead?: Ahead;
   readonly newKey: () => string;
   readonly now: () => string;
 };
+
+export type Ahead = (did: Did) => Promise<() => Promise<void>>;
 
 export type Failure = StoreFailure | "inbox_missing" | "self" | "blocked" | "requests_closed" | "chosen_full";
 export type Outcome<T = undefined> =

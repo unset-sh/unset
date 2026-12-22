@@ -1,6 +1,6 @@
 // The API's page job (page-job.ts) as a process of its own, for page-job.integration.test.ts to stop, kill and start
 // beside another: its wiring, stores, queue and locks are the real ones. OpenFGA takes every level. The members' PDS is
-// reached with the tokens in PAGE_APP. A line on stdin prompts for the member it names, as a request does.
+// reached with the tokens in APP. A line on stdin prompts for the member it names, as a request does.
 import type { Connection } from "@unset-sh/server-kit";
 import type { Did } from "../domains/identity/index.ts";
 import { callsTo, type PdsMember } from "../libs/atproto/test-pds.ts";
@@ -13,6 +13,7 @@ import { createJobs } from "../libs/valkey/jobs.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { recordInBoth, repairLevel } from "./authz.ts";
 import { wirePageJob } from "./page-job.ts";
+import { shiftClock } from "./test-process.ts";
 
 export type PageAppOptions = {
   readonly postgres: Connection;
@@ -26,17 +27,8 @@ export type PageAppOptions = {
   readonly clockMs?: number;
 };
 
-function shiftClock(by: number) {
-  const Real = Date;
-  globalThis.Date = new Proxy(Real, {
-    construct: (target, args) =>
-      args.length === 0 ? new target(Real.now() + by) : (Reflect.construct(target, args) as Date),
-    get: (target, key) => (key === "now" ? () => Real.now() + by : (Reflect.get(target, key) as unknown)),
-  });
-}
-
 if (import.meta.main) {
-  const options = JSON.parse(process.env.PAGE_APP ?? "") as PageAppOptions;
+  const options = JSON.parse(process.env.APP ?? "") as PageAppOptions;
   if (options.clockMs !== undefined) shiftClock(options.clockMs);
   const log = createLogger({
     service: "backend",

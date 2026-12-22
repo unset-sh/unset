@@ -10,7 +10,8 @@ const EVENTS = [
   "index.store_failed",
   "index.channel_open",
   "index.channel_closed",
-  // Background graph reconciliation: aggregate counts only, never account IDs or private record contents.
+  // Background graph reconciliation: counts and the number of a try only, never account IDs or private record contents.
+  "graph.look_failed",
   "graph.sync_done",
   "graph.sync_failed",
   // The page job asking the PDS of accounts reported active again (server/jobs/account-checks.ts). Counts only.

@@ -231,7 +231,7 @@ export function createFriendships({ ports, own, foreign, members, now, reader, t
 
   async function settle(me: Did, key: string, value: unknown): Promise<Outcome> {
     const { local, delivered } = await deliver(me, key, value);
-    // The port logs its own failure; the graph worker's sweep finds the delivery anyway.
+    // The port logs its own failure; the graph job's look at everyone finds the delivery anyway.
     // ast-grep-ignore: no-silent-catch
     if (!local.ok || !delivered) await ports.pending?.(me).catch(() => undefined);
     return local;

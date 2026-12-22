@@ -25,7 +25,7 @@ import { createDidResolver } from "../domains/identity/index.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { timedStep } from "../shared/log/steps.ts";
 
-/** The API and graph worker share token restoration, sealing, refresh locks and network policy. */
+/** Token restoration, sealing, refresh locks and network policy. */
 export async function createAtprotoRuntime(
   config: BackendConfig,
   pool: Pool,

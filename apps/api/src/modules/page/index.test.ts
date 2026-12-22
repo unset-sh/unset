@@ -50,7 +50,7 @@ describe("who sees the caller's profile", () => {
     ]);
   });
 
-  test("a level that left a card where it was answers how many and queues the page for the graph worker", async () => {
+  test("a level that left a card where it was answers how many and queues the page for the page job", async () => {
     const queued: Did[] = [];
     const settled = (unread: boolean) =>
       internalApi(

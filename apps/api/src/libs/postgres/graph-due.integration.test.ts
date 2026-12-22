@@ -1,129 +1,156 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
-import { createGraphDue, type GraphDue } from "./graph-due.ts";
+import { createGraphDue, type GraphDue, type GraphVisit } from "./graph-due.ts";
+import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 let postgres: TestPostgres;
 let database: string;
-let due: ReturnType<typeof createGraphDue>;
+let pool: Pool;
+let due: GraphDue;
 
 beforeAll(async () => {
   postgres = await startTestPostgres();
   database = await postgres.migratedDatabase();
-  due = createGraphDue(await postgres.connectAs(database, "backend", 2));
+  pool = await postgres.connectAs(database, "backend", 2);
+  due = createGraphDue(pool);
 });
 afterAll(() => postgres.stop());
+beforeEach(() => sql(`DELETE FROM app.graph_due`));
 
-/** The members due now, without the claims. */
-async function taken() {
-  return (await due.take(10)).map(({ did, attempts, place }) => ({ did, attempts, place }));
+const sql = (text: string) => postgres.sql(database, text);
+/** As if `time` had gone by. */
+const pass = (time: string) => sql(`UPDATE app.graph_due SET due_at = due_at - interval '${time}'`);
+const rows = async () => Number(await sql(`SELECT count(*) FROM app.graph_due`));
+/** The visit that is due now, as far as a visitor can tell it apart; null when nobody is. */
+async function next() {
+  const visit = await due.begin(A);
+  return visit === null ? null : { tries: visit.tries, place: visit.place };
 }
-async function claim() {
-  const [claimed] = await due.take(10);
-  if (claimed === undefined) throw new Error("nobody is due");
-  return claimed;
+async function begin() {
+  const visit = await due.begin(A);
+  if (visit === null) throw new Error("the member is not due");
+  return visit;
 }
-const passTime = () => postgres.sql(database, `UPDATE app.graph_due SET due_at = now()`);
-const rows = async () => Number(await postgres.sql(database, `SELECT count(*) FROM app.graph_due`));
+const soon = { tries: 0, delayMs: 0 };
 
-describe("the graph worker's queue", () => {
-  beforeEach(() => postgres.sql(database, `DELETE FROM app.graph_due`));
-
-  test("a change is due at once; a failing member waits out its backoff even when changes arrive", async () => {
+describe("the graph job's queue", () => {
+  test("a change is due at once, and one visit is under way at a time", async () => {
     await due.changed(A);
     await due.changed(A);
-    const visit = await claim();
-    expect(visit).toMatchObject({ did: A, attempts: 0 });
-    await due.later(visit, 2, 60_000);
-    await due.changed(A);
-    expect(await taken()).toEqual([]);
-    await passTime();
-    expect(await taken()).toEqual([{ did: A, attempts: 2, place: undefined }]);
+    expect(await due.due(10)).toEqual([A]);
+    expect(await next()).toEqual({ tries: 1, place: undefined });
+    expect(await due.due(10)).toEqual([]);
+    expect(await next()).toBeNull();
   });
 
-  test("a delivery that went out comes back after a change resets it", async () => {
+  test("a failing member waits out twice as long each time, an hour at most, even when changes arrive", async () => {
     await due.changed(A);
-    await due.later(await claim(), 0, 60_000);
-    await due.changed(A);
-    expect(await taken()).toEqual([{ did: A, attempts: 0, place: undefined }]);
+    for (const [tries, wait] of [
+      [1, 30],
+      [2, 60],
+      [3, 120],
+      [7, 1_920],
+      [8, 3_600],
+      [40, 3_600],
+    ] as const) {
+      await sql(`UPDATE app.graph_due SET attempts = ${tries - 1}, tries = ${tries - 1}, due_at = now()`);
+      const visit = await begin();
+      expect(visit.tries).toBe(tries);
+      await due.failed(visit);
+      await due.changed(A);
+      await due.within(A, 0);
+      expect(await due.ahead(A)).toBeNull();
+      const waits = await sql(`SELECT round(extract(epoch FROM due_at - now())) FROM app.graph_due`);
+      expect(Number(waits)).toBeGreaterThan(wait - 5);
+      expect(Number(waits)).toBeLessThanOrEqual(wait);
+    }
   });
 
-  test("a visit that fails while a change arrives keeps its backoff, and a calmer schedule never delays the change", async () => {
+  test("a delivery that went out comes back later, or as soon as something changes", async () => {
     await due.changed(A);
-    const failing = await claim();
+    await due.again(await begin(), { tries: 0, delayMs: 60_000 });
+    expect(await next()).toBeNull();
     await due.changed(A);
-    await due.later(failing, 3, 60_000);
-    expect(await taken()).toEqual([]);
-    await passTime();
-    const calm = await claim();
-    expect(calm).toMatchObject({ did: A, attempts: 3 });
-    await due.changed(A);
-    await due.later(calm, 0, 600_000);
-    expect(await taken()).toEqual([{ did: A, attempts: 0, place: undefined }]);
+    expect(await next()).toEqual({ tries: 1, place: undefined });
   });
 
   test("a finished visit takes the member off the queue, unless a change arrived while it ran", async () => {
     await due.changed(A);
-    await due.done(await claim());
+    await due.done(await begin());
     expect(await rows()).toBe(0);
     await due.changed(A);
-    const visit = await claim();
+    const visit = await begin();
     await due.changed(A);
     await due.done(visit);
-    expect(await taken()).toEqual([{ did: A, attempts: 0, place: undefined }]);
+    expect(await next()).toEqual({ tries: 1, place: undefined });
+  });
+
+  test("a change during a visit is not put off by how that visit ends, except by a failure", async () => {
+    await due.changed(A);
+    const calm = await begin();
+    await due.changed(A);
+    await due.again(calm, { tries: 0, delayMs: 600_000 });
+    const failing = await begin();
+    await due.changed(A);
+    await due.failed(failing);
+    expect(await next()).toBeNull();
+    await pass("30 seconds");
+    expect(await next()).toEqual({ tries: 2, place: undefined });
   });
 
   test("the place in an inbox comes back with the next visit, a change meanwhile or not, until the visit that finishes", async () => {
     await due.changed(A);
-    const first = await claim();
+    const first = await begin();
     await due.changed(A);
-    await due.later(first, 0, 30_000, "after eight");
-    const second = await claim();
-    expect(second.place).toBe("after eight");
+    // A place is what the inbox makes of it, the mark between it and the visit's own included.
+    await due.again(first, { ...soon, place: "after|eight" });
+    const second = await begin();
+    expect(second.place).toBe("after|eight");
     await due.changed(A);
     await due.done(second);
-    expect((await claim()).place).toBeUndefined();
+    expect((await begin()).place).toBeUndefined();
   });
 
-  test("a worker that dies during a visit leaves the member and their place to the next one", async () => {
+  test("a process that dies during a visit leaves the member and their place, and the visit counts", async () => {
     await due.changed(A);
-    await due.later(await claim(), 0, 0, "after eight");
-    await claim();
-    expect(await taken()).toEqual([]);
-    await postgres.sql(database, `UPDATE app.graph_due SET due_at = due_at - interval '15 minutes'`);
-    expect(await taken()).toEqual([{ did: A, attempts: 0, place: "after eight" }]);
+    await due.again(await begin(), { ...soon, place: "after eight" });
+    await begin();
+    expect(await next()).toBeNull();
+    await pass("12 minutes");
+    expect(await next()).toEqual({ tries: 2, place: "after eight" });
   });
 
-  describe("a visit whose claim ran out", () => {
-    /** One worker's visit from the start, its claim run out, and the visit of the one that took over. */
+  describe("a visit that was overtaken", () => {
+    /** One copy's visit from the start, its time run out, and the visit of the one that took over. */
     async function overtaken() {
       await due.changed(A);
-      const slow = await claim();
-      await passTime();
-      return { slow, newer: await claim() };
+      const slow = await begin();
+      await pass("12 minutes");
+      return { slow, newer: await begin() };
     }
     const endings = [
-      ["asks for another visit", (visit: GraphDue) => due.later(visit, 0, 0, "slow")],
-      ["fails", (visit: GraphDue) => due.later(visit, 4, 0, "slow")],
-      ["finishes", (visit: GraphDue) => due.done(visit)],
+      ["asks for another visit", (visit: GraphVisit) => due.again(visit, { ...soon, place: "slow" })],
+      ["fails", (visit: GraphVisit) => due.failed(visit, "slow")],
+      ["finishes", (visit: GraphVisit) => due.done(visit)],
     ] as const;
 
-    test.each(endings)("%s without touching the newer visit's claim or the place it stores", async (_what, end) => {
+    test.each(endings)("%s without touching the newer visit or the place it stores", async (_what, end) => {
       const { slow, newer } = await overtaken();
       await end(slow);
-      expect(await taken()).toEqual([]);
-      await due.later(newer, 0, 0, "newer");
-      expect(await taken()).toEqual([{ did: A, attempts: 0, place: "newer" }]);
+      expect(await next()).toBeNull();
+      await due.again(newer, { ...soon, place: "newer" });
+      expect(await next()).toEqual({ tries: 1, place: "newer" });
     });
 
     test.each(endings)(
       "%s without touching the place a newer visit left, though the member is due",
       async (_what, end) => {
         const { slow, newer } = await overtaken();
-        await due.later(newer, 0, 0, "newer");
+        await due.again(newer, { ...soon, place: "newer" });
         await end(slow);
-        expect(await taken()).toEqual([{ did: A, attempts: 0, place: "newer" }]);
+        expect(await next()).toEqual({ tries: 1, place: "newer" });
       },
     );
 
@@ -132,25 +159,159 @@ describe("the graph worker's queue", () => {
       await due.done(newer);
       await due.changed(A);
       await end(slow);
-      expect(await taken()).toEqual([{ did: A, attempts: 0, place: undefined }]);
+      expect(await next()).toEqual({ tries: 1, place: undefined });
     });
   });
 
   test("a visit asked for within a time is never put off by it, and one asked for during a visit outlives it", async () => {
     await due.changed(A);
     await due.within(A, 600_000);
-    const visit = await claim();
-    await due.within(A, 600_000);
+    const visit = await begin();
+    await due.within(A, 900_000);
     await due.done(visit);
     expect(await rows()).toBe(1);
-    expect(await taken()).toEqual([]);
+    expect(await next()).toBeNull();
+    await pass("12 minutes");
+    expect(await next()).not.toBeNull();
+  });
+
+  describe("a visit asked for before a change starts", () => {
+    async function ahead() {
+      const asked = await due.ahead(A);
+      if (asked === null) throw new Error("not asked");
+      return asked;
+    }
+
+    test("comes a minute later when the change never says it finished, and not at all when it does", async () => {
+      await due.finished(await ahead());
+      expect(await rows()).toBe(0);
+      await ahead();
+      expect(await next()).toBeNull();
+      await pass("1 minute");
+      expect(await next()).not.toBeNull();
+    });
+
+    test("taken back, leaves what others asked for before it and since", async () => {
+      await due.within(A, 600_000);
+      const before = await sql(`SELECT due_at FROM app.graph_due`);
+      await due.finished(await ahead());
+      expect(await sql(`SELECT due_at FROM app.graph_due`)).toBe(before);
+      const asked = await ahead();
+      await due.changed(A);
+      await due.finished(asked);
+      expect(await next()).not.toBeNull();
+      await sql(`DELETE FROM app.graph_due`);
+      const first = await ahead();
+      await due.changed(A);
+      await due.finished(first);
+      expect(await next()).not.toBeNull();
+    });
+
+    test("keeps the member queued when a visit that ran meanwhile ends", async () => {
+      await due.changed(A);
+      const visit = await begin();
+      await ahead();
+      await due.done(visit);
+      await pass("1 minute");
+      expect(await next()).not.toBeNull();
+    });
   });
 
   test("a visit that ends after the member's erasure does not queue them again", async () => {
     await due.changed(A);
-    const visit = await claim();
-    await postgres.sql(database, `DELETE FROM app.graph_due`);
-    await due.later(visit, 1, 0, "after eight");
+    const visit = await begin();
+    await sql(`DELETE FROM app.graph_due`);
+    await due.failed(visit, "after eight");
+    await due.again(visit, soon);
     expect(await rows()).toBe(0);
+  });
+});
+
+// Its statements, as it runs them (libs/postgres/graph-due.ts before this release): its API copies and its worker run
+// beside this code while a new version starts, and again after going back.
+describe("beside the release before", () => {
+  const LEASE = `15 * interval '1 minute'`;
+  const older = {
+    changed: () =>
+      sql(`INSERT INTO app.graph_due (did) VALUES ('${A}')
+        ON CONFLICT (did) DO UPDATE SET due_at = now() WHERE app.graph_due.attempts = 0`),
+    within: (ms: number) =>
+      sql(`INSERT INTO app.graph_due (did, due_at) VALUES ('${A}', now() + ${ms} * interval '1 millisecond')
+        ON CONFLICT (did) DO UPDATE SET due_at = LEAST(app.graph_due.due_at, EXCLUDED.due_at)
+        WHERE app.graph_due.attempts = 0`),
+    take: async () => {
+      const [row] = (await pool`
+        WITH due AS (
+          SELECT did, attempts, substr(place, strpos(place, '|') + 1) AS place FROM app.graph_due WHERE due_at <= now()
+          ORDER BY due_at LIMIT 20 FOR UPDATE SKIP LOCKED)
+        UPDATE app.graph_due AS held
+        SET due_at = now() + ${15 * 60_000} * interval '1 millisecond', attempts = 0,
+            place = (now() + ${15 * 60_000} * interval '1 millisecond')::text || '|' || COALESCE(due.place, '')
+        FROM due WHERE held.did = due.did
+        RETURNING due.attempts, NULLIF(due.place, '') AS place, held.due_at::text AS lease`) as {
+        attempts: number;
+        place: string | null;
+        lease: string;
+      }[];
+      return row;
+    },
+    done: (lease: string) => pool`
+      WITH finished AS (
+        DELETE FROM app.graph_due
+        WHERE did = ${A} AND due_at = ${lease}::timestamptz AND split_part(place, '|', 1) = ${lease})
+      UPDATE app.graph_due SET place = NULL
+      WHERE did = ${A} AND due_at <> ${lease}::timestamptz AND split_part(place, '|', 1) = ${lease}`,
+  };
+
+  test("a change its API writes during a visit here is heard, and so is a visit it asks for within ten minutes", async () => {
+    await due.changed(A);
+    const visit = await begin();
+    await older.changed();
+    await due.done(visit);
+    expect(await next()).not.toBeNull();
+    await sql(`DELETE FROM app.graph_due`);
+    await due.changed(A);
+    const other = await begin();
+    await older.within(600_000);
+    await due.done(other);
+    expect(await rows()).toBe(1);
+  });
+
+  test("its worker goes on from a place and a count left here, and this code from one left there", async () => {
+    await due.changed(A);
+    await due.again(await begin(), { ...soon, place: '{"cursor":"a|b"}' });
+    expect(await older.take()).toMatchObject({ place: '{"cursor":"a|b"}' });
+    await sql(`UPDATE app.graph_due SET due_at = due_at - ${LEASE}`);
+    const back = await begin();
+    expect(back.place).toBe('{"cursor":"a|b"}');
+    await due.failed(back, back.place);
+    await pass("1 hour");
+    expect(await older.take()).toMatchObject({ attempts: 1, place: '{"cursor":"a|b"}' });
+  });
+
+  test("a visit here that its worker overtook changes nothing, and neither does one of its own overtaken here", async () => {
+    await due.changed(A);
+    const slow = await begin();
+    await pass("12 minutes");
+    const theirs = await older.take();
+    await due.done(slow);
+    await due.again(slow, soon);
+    await due.failed(slow);
+    expect(await rows()).toBe(1);
+    expect(await next()).toBeNull();
+    await sql(`UPDATE app.graph_due SET due_at = due_at - ${LEASE}`);
+    const mine = await begin();
+    await older.done(theirs?.lease ?? "");
+    expect(await rows()).toBe(1);
+    await due.done(mine);
+    expect(await rows()).toBe(0);
+  });
+
+  test("a change made here during its visit is heard there", async () => {
+    await due.changed(A);
+    const theirs = await older.take();
+    await due.changed(A);
+    await older.done(theirs?.lease ?? "");
+    expect(await older.take()).toBeDefined();
   });
 });

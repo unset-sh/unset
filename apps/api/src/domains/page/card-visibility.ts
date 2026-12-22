@@ -590,7 +590,7 @@ async function cardsInRepo(repo: CardRepo, did: Did, page: unknown) {
 
 /**
  * After the page's own level changed, moves every card whose place no longer matches its level. `unmoved` counts those
- * that could not be, which the graph worker tries again; `moved` holds the changes to fewer people that are done. A card
+ * that could not be, which the page job tries again; `moved` holds the changes to fewer people that are done. A card
  * the member is still changing on its own, or has two versions of, is left to that; so is one in `tried`. Only a page
  * that names its level opens any card (visibility.ts `cardsLevel`).
  */

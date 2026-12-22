@@ -1,4 +1,4 @@
-// How the graph worker reads a member's main page when their grant does not: the page record is public.
+// How the page job reads a member's main page when their grant does not: the page record is public.
 import type { Did } from "../../../domains/identity/index.ts";
 import type { PageStore } from "../../../domains/profile/operations.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "../../../domains/page/visibility.ts";

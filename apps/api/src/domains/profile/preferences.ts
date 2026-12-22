@@ -192,17 +192,27 @@ export function lockedPreferences(
   preferences: ReturnType<typeof createPreferences>,
   serialize: <T>(did: Did, fn: () => Promise<T>) => Promise<T>,
   publish: (did: Did) => Promise<{ readonly ok: true } | { readonly ok: false; readonly failure: string }>,
+  ahead: (did: Did) => Promise<() => Promise<void>>,
 ): ReturnType<typeof createPreferences> {
   return {
     ...preferences,
     async edit(did, edit) {
+      const publishes = edit.publicFollows !== undefined || edit.publicFriends !== undefined;
+      // Asked for before the save, so copies that should go do so without the member when this is cut off. The ports log
+      // their own failures.
+      // ast-grep-ignore: no-silent-catch
+      const finished = publishes ? await ahead(did).catch(() => undefined) : undefined;
       const edited = await serialize(did, () => preferences.edit(did, edit)).catch(() => ({
         ok: false as const,
         reason: "failed" as const,
       }));
-      if (!edited.ok || (edit.publicFollows === undefined && edit.publicFriends === undefined)) return edited;
+      if (!edited.ok || !publishes) return edited;
       const published = await publish(did);
-      if (published.ok) return edited;
+      if (published.ok) {
+        // ast-grep-ignore: no-silent-catch
+        await finished?.().catch(() => undefined);
+        return edited;
+      }
       const { failure } = published;
       return {
         ok: false,

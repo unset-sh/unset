@@ -44,7 +44,8 @@ await requireSchema(connectionOf(config), log);
 const stores = await wireStores({ config, log });
 const images = wireImages(stores);
 const chatAccounts = await wireChatAccounts(stores);
-const graph = wireGraph({ ...stores, chatBlocks: chatAccounts.chatBlocks });
+const jobs = wireJobs(stores);
+const graph = wireGraph(stores, chatAccounts.chatBlocks, jobs);
 const uploads = await wireUploads(stores, images);
 const communities = wireCommunities(stores, images, graph);
 // Bookmarks in the member's private space, each member's changes taking turns across replicas. With Valkey a plugin's
@@ -59,7 +60,6 @@ const bookmarks = createBookmarks({
     withAdvisoryLock({ pool: stores.bookmarkLockPool, log }, LockNamespace.bookmarks, did, work, { keepAlive: true }),
 });
 const plugins = await wirePlugins(stores, graph, bookmarks, communities);
-const jobs = wireJobs(stores);
 const pageJob = wirePageJob(stores, images, jobs);
 const pages = wirePages(stores, images, uploads, wirePageCards(stores, images), plugins, pageJob);
 const moderation = await wireModeration(stores, graph, uploads);

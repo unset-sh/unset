@@ -1,12 +1,13 @@
 // The composition root: it refuses to start while Better Auth's telemetry variables are set, whatever else is
 // configured (better-auth.ts TELEMETRY_VARIABLES), and with its required configuration on real Postgres, OpenFGA and
-// Valkey it starts, answers its probe and exits cleanly on SIGTERM. The three processes that use Postgres refuse to
-// start on a database that lacks one of their migrations. Fails, never skips, without those services.
+// Valkey it starts, answers its probe and exits cleanly on SIGTERM. The processes that use Postgres refuse to start
+// on a database that lacks one of their migrations. Fails, never skips, without those services.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TELEMETRY_VARIABLES } from "./libs/auth/index.ts";
+import { createSpaceNotify } from "./domains/graph/space-notify.ts";
 import { type Did, parseDid } from "./domains/identity/index.ts";
 import { startTestMembers } from "./libs/auth/test-members.ts";
 import { startTestPostgres, type TestPostgres } from "./libs/postgres/test-database.ts";
@@ -231,9 +232,49 @@ describe("boot with its services", () => {
     expect(lines).not.toContain(did);
   }, 60_000);
 
+  test("a space host's word that an inbox changed has its owner visited, once", async () => {
+    const database = await postgres.migratedDatabase();
+    const key = "k".repeat(32);
+    const space = `at:space/did:plc:${"i".repeat(24)}/sh.unset.space.inbox/self`;
+    const token = createSpaceNotify(new Uint8Array(Buffer.from(key)), "http://unused").registration(space)?.token;
+    const [listen, probe, calls] = [freePort(), freePort(), freePort()];
+    const child = Bun.spawn(["bun", "src/main.ts"], {
+      cwd: apiDir,
+      env: {
+        ...env,
+        PG_DATABASE: database,
+        VALKEY_QUEUE_URL: `${valkeyUrl}/6`,
+        SPACE_NOTIFY_KEY_FILE: await secretFile("space-notify-key", key),
+        LISTEN_PORT: String(listen),
+        PROBE_PORT: String(probe),
+        PLUGIN_CALLS_PORT: String(calls),
+      },
+      stdout: "pipe",
+      stderr: "inherit",
+      timeout: 60_000,
+    });
+    const output = new Response(child.stdout).text();
+    expect(await healthWithin(child, 30_000, probe)).toBe(200);
+    const tell = (body: object) =>
+      fetch(`http://127.0.0.1:${listen}/xrpc/com.atproto.space.notifySpaceUpdate`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ space, update: {}, ...body }),
+      });
+    const waiting = () => postgres.sql(database, "SELECT count(*) FROM app.graph_due");
+    expect((await tell({ token: "not-ours" })).status).toBe(403);
+    expect(await waiting()).toBe("0");
+    expect((await tell({ token })).status).toBe(200);
+    const deadline = performance.now() + 10_000;
+    while ((await waiting()) !== "0" && performance.now() < deadline) await Bun.sleep(20);
+    expect(await waiting()).toBe("0");
+    child.kill("SIGTERM");
+    expect(await child.exited).toBe(0);
+    expect((await output).match(/"graph\.sync_done"/g)).toHaveLength(1);
+  }, 90_000);
+
   test.each([
     ["main.ts", () => env],
-    ["graph-worker.ts", () => env],
     ["indexer.ts", () => indexerEnv],
   ])(
     "%s exits 1 on a database missing a migration",

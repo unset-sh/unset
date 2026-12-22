@@ -40,7 +40,7 @@ export const SERVICES: Record<Service, ServiceInfo> = {
     files: [
       "apps/api/src/main.test.ts",
       "apps/api/src/libs/valkey/*.test.ts",
-      "apps/api/src/wiring/page-job.integration.test.ts",
+      "apps/api/src/wiring/{graph,page}-job.integration.test.ts",
       "apps/web/src/lib/server/valkey/buckets.bun.test.ts",
     ],
   },

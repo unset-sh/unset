@@ -2,7 +2,10 @@
 import type { Did } from "../identity/index.ts";
 import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../profile/preferences.ts";
 import type { Context } from "./context.ts";
-import { OK, SIDE, fail, field, stateOf, type Outcome } from "./types.ts";
+import { OK, SIDE, fail, field, stateOf, type Failure, type Outcome } from "./types.ts";
+
+/** Failures that come before anything is written. */
+const REFUSED: ReadonlySet<Failure> = new Set(["self", "blocked", "requests_closed"]);
 
 export function createPublisher({ ports, own, now }: Context) {
   /**
@@ -53,12 +56,20 @@ export function createPublisher({ ports, own, now }: Context) {
     return OK;
   }
 
-  /** `operation`, then the member's public copies brought up to date; a copy that fails is redone on the next change. */
+  /**
+   * `operation`, then the member's public copies brought up to date. A visit by the graph job is asked for before it
+   * starts and taken back once all of it is done, so what is cut off or fails is finished without the member.
+   */
   const publishing =
     <Args extends readonly unknown[], T>(operation: (me: Did, ...args: Args) => Promise<Outcome<T>>) =>
     async (me: Did, ...args: Args): Promise<Outcome<T>> => {
+      // Both ports log their own failure; the records in the member's space remain, for the job's look at everyone.
+      // ast-grep-ignore: no-silent-catch
+      const finished = await ports.ahead?.(me).catch(() => undefined);
       const result = await operation(me, ...args);
-      if (result.ok) await publish(me);
+      const settled = result.ok ? (await publish(me)).ok : REFUSED.has(result.failure);
+      // ast-grep-ignore: no-silent-catch
+      if (settled) await finished?.().catch(() => undefined);
       return result;
     };
 

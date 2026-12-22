@@ -2,123 +2,15 @@
 import { describe, expect, jest, setSystemTime, test } from "bun:test";
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../identity/index.ts";
-import { CHOSEN_LIMIT, createGraph, type GraphPorts, UNREAD } from "./graph.ts";
+import { CHOSEN_LIMIT, createGraph, type Graph, type GraphPorts, UNREAD } from "./graph.ts";
 import friendshipFixtures from "./fixtures/friendship-v1.json";
-
-const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
-const B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
-const C = "did:plc:cccccccccccccccccccccccc" as Did;
-
-function world(chatKeeps = true) {
-  const own = new Map<string, unknown>(); // did collection rkey
-  const repo = new Map<string, unknown>(); // did collection rkey, the public repo
-  const spaces = new Map<string, unknown>(); // space writer collection rkey
-  const lists = new Map<string, Set<string>>(); // did type
-  const told: string[] = [];
-  const pending: Did[] = [];
-  const chat: string[] = [];
-  const gone = new Set<string>(); // members whose grant ended
-  const localMembers = new Set<Did>([A, B, C]);
-  const discoveryFailures = new Map<Did, "not_found" | "unavailable" | "unsupported">();
-  const ended = Promise.resolve({ ok: false as const, failure: "session_ended" as const });
-  let clock = 0;
-  let key = 0;
-  const ok = <T>(value: T) => Promise.resolve({ ok: true as const, value });
-  const list = (did: string, type: string) => {
-    const held = lists.get(`${did} ${type}`) ?? new Set<string>();
-    lists.set(`${did} ${type}`, held);
-    return held;
-  };
-  const ports: GraphPorts = {
-    own: {
-      get: (did, c, r) =>
-        gone.has(did) ? ended : ok(own.has(`${did} ${c} ${r}`) ? { value: own.get(`${did} ${c} ${r}`) } : null),
-      list: (did, c) =>
-        ok(
-          [...own]
-            .filter(([k]) => k.startsWith(`${did} ${c} `))
-            .map(([k, value]) => ({ rkey: k.split(" ")[2] as string, value })),
-        ),
-      put: (did, c, r, v) => ok(own.set(`${did} ${c} ${r}`, v)),
-      remove: (did, c, r) => ok(own.delete(`${did} ${c} ${r}`)),
-    },
-    foreign: {
-      put: (did, space, c, r, v) => ok(spaces.set(`${space} ${did} ${c} ${r}`, v)),
-      remove: (did, space, c, r) => ok(spaces.delete(`${space} ${did} ${c} ${r}`)),
-    },
-    members: {
-      ensure: (did, type) => ok(`at:space/${did}/${type}/self`),
-      add: (did, type, dids) => (gone.has(did) ? ended : ok(dids.forEach((d) => list(did, type).add(d)))),
-      remove: (did, type, dids) => (gone.has(did) ? ended : ok(dids.forEach((d) => list(did, type).delete(d)))),
-      list: (did, type) => ok([...list(did, type)]),
-      bar: (did, dids) => ok(dids.forEach((d) => list(did, "barred").add(d))),
-      barred: (did) => ok([...list(did, "barred")]),
-    },
-    reader: {
-      discoverInbox: async (did) => {
-        const reason = discoveryFailures.get(did);
-        return reason === undefined
-          ? { ok: true, space: `at:space/${did}/sh.unset.space.inbox/self` }
-          : { ok: false, reason };
-      },
-      read: async (_viewer, space, repo, c, r) => {
-        const value = spaces.get(`${space} ${repo} ${c} ${r}`);
-        return value === undefined ? { ok: false, reason: "not_found" } : { ok: true, value };
-      },
-      list: async (_viewer, space, repo, c) => ({
-        ok: true,
-        records: [...spaces]
-          .filter(([k]) => k.startsWith(`${space} ${repo} ${c} `))
-          .map(([k, value]) => ({ rkey: k.split(" ")[3] as string, value })),
-      }),
-      writers: (viewer, space, limit, cursor) =>
-        inPages([
-          ...new Set([...spaces.keys()].filter((k) => k.startsWith(`${space} `)).map((k) => k.split(" ")[1] as Did)),
-        ])(viewer, space, limit, cursor),
-    },
-    published: {
-      list: (did, c) =>
-        ok(
-          [...repo.keys()]
-            .filter((k) => k.startsWith(`${did} ${c} `))
-            .map((k) => ({ rkey: k.split(" ")[2] as string })),
-        ),
-      put: (did, c, r, v) => ok(repo.set(`${did} ${c} ${r}`, v)),
-      remove: (did, c, r) => ok(repo.delete(`${did} ${c} ${r}`)),
-    },
-    isMember: async (did) => localMembers.has(did),
-    tell: async (to, reason, about) => void told.push(`${reason} ${about} -> ${to}`),
-    untell: async (to, reason, about) => {
-      const at = told.indexOf(`${reason} ${about} -> ${to}`);
-      if (at >= 0) told.splice(at, 1);
-    },
-    chat: async (me, other, on) => (chat.push(`${me} ${on ? "ignores" : "unignores"} ${other}`), chatKeeps),
-    pending: async (did) => void pending.push(did),
-    newKey: () => `k${key++}`,
-    now: () => `2026-12-02T00:00:${String(clock++).padStart(2, "0")}Z`,
-  };
-  return {
-    graph: createGraph(ports),
-    list,
-    own,
-    repo,
-    spaces,
-    ports,
-    told,
-    chat,
-    gone,
-    localMembers,
-    discoveryFailures,
-    pending,
-  };
-}
+import { A, B, C, inboxOf, inPages, world } from "./test-world.ts";
 
 function object(value: unknown): Record<string, unknown> {
   if (value === null || typeof value !== "object") throw new Error("Expected a fixture record");
   return value as Record<string, unknown>;
 }
 
-const inboxOf = (did: Did) => `at:space/${did}/sh.unset.space.inbox/self`;
 const friendOf = (own: Map<string, unknown>, me: Did, other: Did) =>
   object(own.get(`${me} sh.unset.graph.friend ${other}`));
 
@@ -842,6 +734,80 @@ describe("portable friendship lifecycle", () => {
     expect(pending).toEqual([A]);
   });
 
+  /** Two friends, and `ports` that stop for good after `writes` of them, as when the process dies there. */
+  async function friendsUntil(writes: number) {
+    const w = world();
+    await w.graph.ask(A, B, "friend");
+    await w.graph.answer(B, A, "friend", true);
+    await w.graph.inbox(A);
+    let left = writes;
+    let killed = false;
+    const cut = <T extends object>(port: T): T =>
+      new Proxy(port, {
+        get: (target, key) => {
+          const call = Reflect.get(target, key) as unknown;
+          if (typeof call !== "function" || !["put", "remove", "add", "bar"].includes(String(key))) return call;
+          return (...args: unknown[]) => {
+            if (left-- > 0) return (call as (...args: unknown[]) => unknown)(...args);
+            killed = true;
+            return Promise.reject(new Error("killed"));
+          };
+        },
+      });
+    const { own, foreign, members, published } = w.ports;
+    const dying = createGraph({
+      ...w.ports,
+      own: cut(own),
+      foreign: cut(foreign),
+      members: cut(members),
+      ...(published === undefined ? {} : { published: cut(published) }),
+      pending: () => Promise.reject(new Error("killed")),
+    });
+    return { ...w, dying, killed: () => killed };
+  }
+
+  test.each([
+    ["ending a friendship", (graph: Graph) => graph.end(A, B, "friend")],
+    ["blocking a friend", (graph: Graph) => graph.block(A, B)],
+  ] as const)("%s that is cut off at any write leaves a visit to finish it", async (_what, change) => {
+    for (let writes = 0; ; writes++) {
+      const w = await friendsUntil(writes);
+      const done = await change(w.dying);
+      if (!w.killed()) {
+        expect(done.ok).toBe(true);
+        expect([...w.ahead]).toEqual([]);
+        // Every write was cut once before one run went through.
+        expect(writes).toBeGreaterThan(4);
+        return;
+      }
+      if (![...w.ahead].includes(A)) throw new Error(`cut at write ${writes}, and nobody is to finish it`);
+      await w.graph.reconcile(A);
+      await w.graph.reconcile(A);
+      await w.graph.reconcile(B);
+      const [mine, theirs] = [w.list(A, "sh.unset.space.friends").has(B), w.list(B, "sh.unset.space.friends").has(A)];
+      // Before the first write nothing was asked of anyone. A block ends what the member's own lists allow.
+      expect({ writes, mine }).toEqual({ writes, mine: writes === 0 });
+      if (!w.own.has(`${A} sh.unset.graph.block ${B}`)) expect({ writes, theirs }).toEqual({ writes, theirs: mine });
+    }
+  });
+
+  test("public copies that could not be taken down leave a visit; a refused change leaves none", async () => {
+    const { graph, own, repo, ports, ahead } = world();
+    own.set(`${A} sh.unset.actor.preferences self`, { publicFollows: true });
+    await graph.ask(A, B, "follow");
+    expect(repo.size).toBe(1);
+    expect((await graph.ask(A, A, "follow")).ok).toBe(false);
+    expect([...ahead]).toEqual([]);
+    const published = ports.published as NonNullable<GraphPorts["published"]>;
+    const remove = published.remove.bind(published);
+    published.remove = async () => ({ ok: false, failure: "pds_unreachable" });
+    expect((await graph.end(A, B, "follow")).ok).toBe(true);
+    expect([...ahead]).toEqual([A]);
+    published.remove = remove;
+    await graph.reconcile(A);
+    expect(repo.size).toBe(0);
+  });
+
   test("a failed local revocation is reported and can be completed by retry", async () => {
     const { graph, ports, list } = world();
     await graph.ask(A, B, "friend");
@@ -1453,13 +1419,6 @@ const crowd = (count: number) =>
     const letters = [...String(i)].map((digit) => "bcdefghijk"[Number(digit)]).join("");
     return `did:plc:${letters.padStart(24, "a")}` as Did;
   });
-const inPages =
-  (writers: readonly Did[]): GraphPorts["reader"]["writers"] =>
-  async (_viewer, _space, limit, cursor) => {
-    const from = Number(cursor ?? 0);
-    const repos = writers.slice(from, from + limit);
-    return { ok: true, repos, ...(repos.length === 0 ? {} : { cursor: String(from + repos.length) }) };
-  };
 
 describe("reading the inbox from other people's hosts", () => {
   /** B's graph with a per-member lock, and a reader whose reads wait for `release`. */
