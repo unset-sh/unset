@@ -318,6 +318,26 @@ describe("blocks and mutes", () => {
     expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
   });
 
+  test("a block that could neither take the member off the other's followers nor tell them is finished by a retry", async () => {
+    const { graph, ports, list } = world();
+    await graph.ask(A, B, "follow");
+    const members = ports.members as { remove: GraphPorts["members"]["remove"] };
+    const foreign = ports.foreign as { put: GraphPorts["foreign"]["put"] };
+    const { remove } = members;
+    const { put } = foreign;
+    members.remove = async (did, ...rest) =>
+      did === B ? { ok: false, failure: "pds_unreachable" } : remove(did, ...rest);
+    foreign.put = async () => ({ ok: false, failure: "pds_unreachable" });
+    expect(await graph.block(A, B)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect(await graph.safety(A, B)).toEqual({ ok: true, value: { blocked: true, muted: false } });
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
+    members.remove = remove;
+    foreign.put = put;
+    expect(await graph.block(A, B)).toEqual({ ok: true, value: undefined });
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+    expect(await graph.side(A, B, "follow")).toEqual({ ok: true, value: "none" });
+  });
+
   test("blocking someone tells them nothing, whether or not they followed", async () => {
     const { graph, told } = world();
     await graph.block(A, B);
