@@ -80,10 +80,7 @@ export function wirePages(
         edit: async (...args: Parameters<typeof profiles.edit>) => {
           if (!pageLease.held()) return { ok: false, reason: "pds_unreachable" } as const;
           const edited = await profiles.edit(...args);
-          if (edited.ok) {
-            const at = new Date().toISOString();
-            raisePluginEvent(args[0], "sh.unset.plugin.event.profileChanged", { at }, at);
-          }
+          if (edited.ok) raisePluginEvent(args[0], "sh.unset.plugin.event.profileChanged", new Date());
           return edited;
         },
       },

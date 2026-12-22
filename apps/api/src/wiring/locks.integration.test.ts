@@ -126,6 +126,7 @@ test("an erasure tried again deletes what plugins stored, with one connection fo
       { notificationSettings: {} } as never,
       {} as never,
       {} as never,
+      undefined,
     );
     for (const name of ["notes", "tasks"])
       await createPluginInstallations(pools.pool).save(member, name, { enabled: true, operations: [] });

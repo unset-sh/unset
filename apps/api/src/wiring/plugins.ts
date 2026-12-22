@@ -15,7 +15,7 @@ import { createNoticeLimit } from "../libs/valkey/plugin-notices.ts";
 import { createRunSlots } from "../libs/valkey/plugin-run-slots.ts";
 import { createWorkerTokenStore } from "../libs/valkey/worker-tokens.ts";
 import { pluginSource } from "../domains/notifications/settings.ts";
-import { type MemberEvent, type PluginEvent, raiseFor, schedule } from "../domains/plugins/events.ts";
+import { type MemberEvent, type PluginEvent, schedule } from "../domains/plugins/events.ts";
 import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS } from "../domains/plugins/index.ts";
 import { createWorkerSessions } from "../domains/plugins/worker-session.ts";
 import { createNotificationSettingsService } from "../modules/notification-settings/service.ts";
@@ -23,6 +23,8 @@ import { pluginNotices } from "../server/jobs/plugin-notices.ts";
 import type { Bookmarks } from "../modules/bookmarks/service.ts";
 import type { Communities } from "./communities.ts";
 import type { GraphWiring } from "./graph.ts";
+import type { JobsWiring } from "./jobs.ts";
+import { wirePluginEvents } from "./plugin-events.ts";
 import type { Stores } from "./stores.ts";
 
 export async function wirePlugins(
@@ -30,6 +32,7 @@ export async function wirePlugins(
   { graph, notificationSettings }: GraphWiring,
   bookmarks: Bookmarks,
   { communityMembership }: Communities,
+  jobs: JobsWiring,
 ) {
   const {
     config,
@@ -156,16 +159,13 @@ export async function wirePlugins(
             },
           },
         });
-  // The events about a member that Core raises for their plugins, on the plugin worker's queue. A raise that fails is
-  // logged and dropped: the member's own action has already succeeded.
+  const raise =
+    plugins === undefined || jobs === undefined
+      ? undefined
+      : wirePluginEvents({ log, installations: pluginInstallations, plugins }, jobs);
+  const raisePluginEvent = (did: Did, event: MemberEvent, at: Date): void => raise?.(did, event, at);
   const pluginEvents =
     plugins === undefined || queueOptions === undefined ? undefined : createPluginEvents(queueOptions, { log });
-  const raisePluginEvent = (did: Did, event: MemberEvent, input: object, key: string): void => {
-    if (pluginEvents === undefined) return;
-    raiseFor({ installations: pluginInstallations, queue: pluginEvents }, did, event, input, key).catch(() =>
-      log.warn("plugin.event_raise_failed"),
-    );
-  };
   // The plugin worker's routes (modules/plugin-worker): its sessions and the events and runs it asks for.
   const workerKeyMap =
     config.PLUGIN_WORKER_PUBLIC_KEY === undefined ? undefined : await workerKeys(config.PLUGIN_WORKER_PUBLIC_KEY);

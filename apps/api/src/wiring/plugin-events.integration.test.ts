@@ -1,0 +1,301 @@
+// A member's events reaching their plugins, by API processes of their own over real Postgres and Valkey: once each, only
+// as the member's permission is when the plugin runs, and again when a run was cut off. The plugin runner is the test's
+// (its socket is what libs/plugin-sandbox speaks). Fails, never skips, without PGHOST, PGUSER, VALKEY_URL and
+// VALKEY_PASSWORD.
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import type { Connection } from "@unset-sh/server-kit";
+import type { Did } from "../domains/identity/index.ts";
+import type { InstallationStore } from "../domains/plugins/index.ts";
+import { startTestMembers } from "../libs/auth/test-members.ts";
+import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
+import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { clientOf } from "../libs/valkey/client.ts";
+import { Relay } from "../libs/valkey/test-relay.ts";
+import { wipeQueue } from "../libs/valkey/test-wipe.ts";
+import { CHANGED, type PluginAppOptions, READ } from "./test-plugin-app.ts";
+import { startProcess, until } from "./test-process.ts";
+
+const url = process.env.VALKEY_URL;
+const password = process.env.VALKEY_PASSWORD;
+if (!url || !password) throw new Error("plugin-events.integration.test.ts needs VALKEY_URL and VALKEY_PASSWORD");
+const VALKEY = { url, password, timeoutMs: 1_000 };
+const valkey = clientOf(VALKEY);
+const [ALICE, BOB, CAROL] = ["a", "b", "c"].map((letter) => `did:plc:${letter.repeat(24)}`) as [Did, Did, Did];
+const HELD = { enabled: true, operations: [CHANGED, READ] } as const;
+
+let postgres: TestPostgres;
+let database: string;
+let connection: Connection;
+let store: InstallationStore;
+let members: Awaited<ReturnType<typeof startTestMembers>>;
+let prefix: string;
+let runner: ReturnType<typeof startRunner>;
+const ends: (() => Promise<unknown>)[] = [];
+
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+  connection = await postgres.connectionAs(database, "backend");
+  store = createPluginInstallations(await postgres.connectAs(database, "backend"));
+  members = await startTestMembers(postgres, database, "http://127.0.0.1:8080");
+  for (const did of [ALICE, BOB, CAROL]) await members.signIn(did);
+}, 60_000);
+afterAll(async () => {
+  valkey.close();
+  await members?.close();
+  await postgres?.stop();
+});
+beforeEach(async () => {
+  await postgres.sql(database, "DELETE FROM app.plugin_installation");
+  prefix = `plugin-events-test-${crypto.randomUUID()}`;
+  runner = startRunner();
+});
+afterEach(async () => {
+  for (const end of ends.splice(0).toReversed()) await end();
+  await runner.stop();
+  await wipeQueue(valkey, prefix);
+});
+
+type Run = {
+  readonly plugin: string;
+  readonly input: { readonly at: string };
+  /** One call of the plugin's to Core, and its answer. */
+  readonly read: () => Promise<unknown>;
+  readonly end: (outcome?: object) => void;
+  readonly closed: () => boolean;
+};
+
+/** A plugin runner that keeps each run until the test ends it, or ends it at once with `answer`. */
+function startRunner() {
+  type Socket = Bun.ServerWebSocket<{ closed: boolean; answered: PromiseWithResolvers<unknown>; calls: number }>;
+  const runs: Run[] = [];
+  let answer: object | undefined;
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: (request, up) => {
+      const data = { closed: false, answered: Promise.withResolvers<unknown>(), calls: 0 };
+      return up.upgrade(request, { data }) ? undefined : new Response(null, { status: 404 });
+    },
+    websocket: {
+      message(ws: Socket, raw) {
+        const message = JSON.parse(String(raw)) as {
+          type: string;
+          plugin: string;
+          input: Run["input"];
+          result: unknown;
+        };
+        if (message.type === "answer") return ws.data.answered.resolve(message.result);
+        const end = (outcome: object = { ok: true, value: null }) =>
+          void ws.send(JSON.stringify({ type: "outcome", outcome }));
+        runs.push({
+          plugin: message.plugin,
+          input: message.input,
+          read: () => {
+            ws.data.answered = Promise.withResolvers();
+            ws.data.calls += 1;
+            ws.send(JSON.stringify({ type: "call", id: ws.data.calls, operation: READ, input: { key: "k" } }));
+            return ws.data.answered.promise;
+          },
+          end,
+          closed: () => ws.data.closed,
+        });
+        if (answer !== undefined) end(answer);
+      },
+      close(ws: Socket) {
+        ws.data.closed = true;
+      },
+    },
+  });
+  return {
+    url: `http://127.0.0.1:${server.port}`,
+    runs,
+    answerWith: (outcome: object | undefined) => {
+      answer = outcome;
+    },
+    stop: () => server.stop(true),
+  };
+}
+const DONE = { ok: true, value: null };
+
+/** An API process; `raise` saves a change of `did`'s profile there at `at`. */
+function start(more: Partial<PluginAppOptions> = {}) {
+  const app = startProcess("test-plugin-app.ts", {
+    postgres: connection,
+    valkey: VALKEY,
+    prefix,
+    runner: runner.url,
+    ...more,
+  } satisfies PluginAppOptions);
+  ends.push(app.kill);
+  return { ...app, raise: (did: Did, at: string) => app.prompt(`${did}/${at}` as Did) };
+}
+
+let minute = 0;
+/** Another moment for each change. */
+const moment = () => new Date(Date.parse("2026-12-08T01:00:00.000Z") + 60_000 * minute++).toISOString();
+const runsAt = (at: string) => runner.runs.filter((run) => run.input.at === at);
+/** Raises an event after all the others and waits for its run, so whatever they were to do has begun or never will. */
+const settled = async (app: ReturnType<typeof start>) => {
+  const at = moment();
+  await store.save(CAROL, "feed", HELD);
+  await app.raise(CAROL, at);
+  await until(() => runsAt(at).length === 1);
+};
+/** Every value the queue holds, as text. */
+const queued = async () => {
+  const keys = (await valkey.send("KEYS", [`${prefix}:*`])) as string[];
+  const hashes = await Promise.all(
+    keys.map(async (key) =>
+      (await valkey.send("TYPE", [key])) === "hash" ? JSON.stringify(await valkey.send("HGETALL", [key])) : key,
+    ),
+  );
+  return hashes.join("\n");
+};
+
+test("a change runs each plugin that was granted it once, with the event and its time, and queues identifiers only", async () => {
+  runner.answerWith(DONE);
+  await store.save(ALICE, "notes", HELD);
+  await store.save(ALICE, "feed", { enabled: true, operations: [READ] });
+  await store.save(BOB, "notes", { ...HELD, enabled: false });
+  const app = start();
+  const at = moment();
+  await app.raise(ALICE, at);
+  await app.raise(BOB, at);
+  await settled(app);
+  expect(runsAt(at).map(({ plugin, input }) => ({ plugin, input }))).toEqual([
+    { plugin: "notes", input: { $type: CHANGED, at } as never },
+  ]);
+  const held = await queued();
+  expect(held).toContain(JSON.stringify(JSON.stringify({ id: `${CHANGED}/${at}/notes/${ALICE}` })).slice(1, -1));
+  expect(held).not.toContain(READ);
+}, 60_000);
+
+test("an event raised again while it waits, runs or is done, in any process, runs once", async () => {
+  for (const did of [ALICE, BOB]) await store.save(did, "notes", HELD);
+  const [one, two] = [start(), start()];
+  const at = moment();
+  await one.raise(ALICE, at);
+  await until(() => runsAt(at).length === 1);
+  await two.raise(ALICE, at);
+  await one.raise(ALICE, at);
+  await settled(two);
+  runsAt(at)[0]?.end();
+  runner.answerWith(DONE);
+  await settled(one);
+  await two.raise(ALICE, at);
+  await settled(two);
+  expect(runsAt(at)).toHaveLength(1);
+}, 60_000);
+
+test("an event that waited is not run once its plugin was removed, switched off or lost the grant", async () => {
+  for (const change of [
+    () => store.remove(ALICE, "notes"),
+    () => store.save(ALICE, "notes", { ...HELD, enabled: false }),
+    () => store.save(ALICE, "notes", { enabled: true, operations: [READ] }),
+  ]) {
+    runner.answerWith(undefined);
+    for (const plugin of ["notes", "feed"]) await store.save(BOB, plugin, HELD);
+    await store.save(ALICE, "notes", HELD);
+    const app = start();
+    const [busy, at] = [moment(), moment()];
+    await app.raise(BOB, busy);
+    await until(() => runsAt(busy).length === 2);
+    await app.raise(ALICE, at);
+    await until(async () => (await queued()).includes(at));
+    await change();
+    runner.answerWith(DONE);
+    for (const run of runsAt(busy)) run.end();
+    await settled(app);
+    expect(runsAt(at)).toEqual([]);
+    await app.kill();
+  }
+}, 90_000);
+
+test("a plugin that fails is not run again, and one the runner could not run is", async () => {
+  await store.save(ALICE, "notes", HELD);
+  const app = start();
+  const [failed, refused] = [moment(), moment()];
+  runner.answerWith({ ok: false, error: "crashed" });
+  await app.raise(ALICE, failed);
+  await until(() => app.logged("plugin.event_failed").length === 1);
+  expect(app.logged("plugin.event_failed")).toMatchObject([{ reason: "crashed" }]);
+  runner.answerWith({ ok: false, error: "unavailable" });
+  await app.raise(ALICE, refused);
+  await until(() => runsAt(refused).length === 2);
+  runner.answerWith(DONE);
+  await until(() => runsAt(refused).length === 3);
+  await settled(app);
+  expect([runsAt(failed).length, runsAt(refused).length]).toEqual([1, 3]);
+  expect(app.logged("jobs.exhausted")).toEqual([]);
+}, 60_000);
+
+test("a runner that stays away ends the event after its tries, which is reported", async () => {
+  await store.save(ALICE, "notes", HELD);
+  runner.answerWith({ ok: false, error: "unavailable" });
+  const app = start();
+  const at = moment();
+  await app.raise(ALICE, at);
+  await until(() => app.logged("jobs.exhausted").length === 1, 45_000);
+  expect(app.logged("jobs.exhausted")).toMatchObject([{ job: "plugin-event", attempt: 5 }]);
+  expect(runsAt(at)).toHaveLength(5);
+}, 90_000);
+
+test.each(["kill", "terminate"] as const)(
+  "a run whose process ends by %s is stopped, and another process runs the event again",
+  async (how) => {
+    await store.save(ALICE, "notes", HELD);
+    const first = start();
+    const at = moment();
+    await first.raise(ALICE, at);
+    await until(() => runsAt(at).length === 1);
+    const second = start();
+    await first[how]();
+    // The signal ended the run, so the process did not have to wait for it.
+    expect(first.logged("jobs.stop_cut")).toEqual([]);
+    await until(() => runsAt(at)[0]?.closed() === true);
+    await until(() => runsAt(at).length === 2);
+    expect(await runsAt(at)[1]?.read()).toEqual({ ok: true, value: { key: "k" } });
+    runsAt(at)[1]?.end();
+    runner.answerWith(DONE);
+    await settled(second);
+    expect(runsAt(at)).toHaveLength(2);
+  },
+  60_000,
+);
+
+test("a run whose permission was taken away and given back is refused, and the next event's run is not", async () => {
+  await store.save(ALICE, "notes", HELD);
+  const app = start();
+  const [at, next] = [moment(), moment()];
+  await app.raise(ALICE, at);
+  await until(() => runsAt(at).length === 1);
+  const [run] = runsAt(at);
+  expect(await run?.read()).toEqual({ ok: true, value: { key: "k" } });
+  await store.remove(ALICE, "notes");
+  await store.save(ALICE, "notes", HELD);
+  expect(await run?.read()).toEqual({ ok: false, error: "denied" });
+  run?.end();
+  await app.raise(ALICE, next);
+  await until(() => runsAt(next).length === 1);
+  expect(await runsAt(next)[0]?.read()).toEqual({ ok: true, value: { key: "k" } });
+}, 60_000);
+
+test("an event raised while the queue is away is dropped and said so, and later ones run once it is back", async () => {
+  runner.answerWith(DONE);
+  await store.save(ALICE, "notes", HELD);
+  const relay = new Relay(VALKEY.url);
+  await relay.up();
+  ends.push(() => relay.down());
+  const app = start({ valkey: { ...VALKEY, url: relay.url } });
+  await settled(app);
+  await relay.down();
+  await until(() => app.logged("jobs.queue_away").length === 1);
+  const at = moment();
+  await app.raise(ALICE, at);
+  await until(() => app.logged("plugin.event_raise_failed").length === 1);
+  await relay.up();
+  await until(() => app.logged("jobs.queue_back").length === 1);
+  await settled(app);
+  expect(runsAt(at)).toEqual([]);
+}, 60_000);

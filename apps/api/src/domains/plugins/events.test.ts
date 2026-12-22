@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { type Did, parseDid } from "../identity/index.ts";
-import { type EventQueue, type PluginEvent, raiseFor, schedule, scheduledDue } from "./events.ts";
+import { type EventQueue, parseOccurrence, type PluginEvent, raiseFor, schedule, scheduledDue } from "./events.ts";
 import type { InstallationState } from "./index.ts";
 
 const hourlyDue = (did: Did, plugin: string, now: number) =>
@@ -69,30 +69,33 @@ test("a daily installation is due once its place in the UTC day has come, keyed 
   expect(hours[first]?.key).toStartWith("sh.unset.plugin.event.daily:");
 });
 
-test("an event about a member queues once for each enabled installation that holds it", async () => {
-  const PROFILE = "sh.unset.plugin.event.profileChanged";
+const PROFILE = "sh.unset.plugin.event.profileChanged";
+const AT = "2026-12-08T01:02:03.000Z";
+
+test("an event about a member asks for one run for each enabled installation that holds it", async () => {
   const installed = new Map<string, InstallationState>([
     ["notes", { enabled: true, operations: [PROFILE] }],
     ["off", { enabled: false, operations: [PROFILE] }],
     ["quiet", { enabled: true, operations: ["sh.unset.plugin.notify"] }],
   ]);
-  const keys = new Set<string>();
-  const published: unknown[] = [];
+  const asked: string[] = [];
   const ports = {
     installations: { list: async () => installed },
-    queue: {
-      publish: async (event: unknown, key: string) => {
-        if (keys.has(key)) return 0;
-        keys.add(key);
-        published.push(event);
-        return published.length;
-      },
-      take: async () => [],
-      finish: async () => {},
-    },
+    enqueue: async (id: string) => void asked.push(id),
   };
-  const at = "2026-12-08T01:02:03.000Z";
-  expect(await raiseFor(ports, ALICE, PROFILE, { at }, at)).toBe(1);
-  expect(await raiseFor(ports, ALICE, PROFILE, { at }, at)).toBe(0);
-  expect(published).toEqual([{ did: ALICE, plugin: "notes", event: PROFILE, input: { $type: PROFILE, at } }]);
+  await raiseFor(ports, ALICE, PROFILE, AT);
+  expect(asked.map(parseOccurrence)).toEqual([{ did: ALICE, plugin: "notes", event: PROFILE, at: AT }]);
+});
+
+test.each([
+  "",
+  `${PROFILE}/${AT}/notes`,
+  `${PROFILE}/${AT}/notes/${ALICE}/more`,
+  `${PROFILE}/${AT}/notes/alice`,
+  `${PROFILE}/${AT}/No Notes/${ALICE}`,
+  `${PROFILE}/yesterday/notes/${ALICE}`,
+  `sh.unset.plugin.notify/${AT}/notes/${ALICE}`,
+  `sh.unset.plugin.event.gone/${AT}/notes/${ALICE}`,
+])("an id that names no event of a member's is none: %p", (id) => {
+  expect(parseOccurrence(id)).toBeNull();
 });

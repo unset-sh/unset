@@ -59,7 +59,7 @@ const bookmarks = createBookmarks({
   serialize: (did, work) =>
     withAdvisoryLock({ pool: stores.bookmarkLockPool, log }, LockNamespace.bookmarks, did, work, { keepAlive: true }),
 });
-const plugins = await wirePlugins(stores, graph, bookmarks, communities);
+const plugins = await wirePlugins(stores, graph, bookmarks, communities, jobs);
 const pageJob = wirePageJob(stores, images, jobs);
 const pages = wirePages(stores, images, uploads, wirePageCards(stores, images), plugins, pageJob);
 const moderation = await wireModeration(stores, graph, uploads);

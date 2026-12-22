@@ -1,9 +1,9 @@
 // Events Core runs plugins for, on a shared queue (libs/valkey/plugin-events.ts) read by the plugin worker
 // (server/jobs/plugin-worker.ts). Publishing is idempotent by key; an event goes to one worker at a time and is redelivered
 // if unfinished.
-import type { EventName } from "@unset-sh/plugin-contract";
+import { type EventName, isEvent } from "@unset-sh/plugin-contract";
 import type { RunOutcome } from "@unset-sh/plugin-sdk";
-import type { Did } from "../identity/index.ts";
+import { type Did, parseDid } from "../identity/index.ts";
 import type { InstallationStore } from "./index.ts";
 
 export type PluginEvent = {
@@ -76,30 +76,51 @@ export function scheduledDue(
 /** An event about one member: Core raised it, and it runs each of their plugins that was granted it. */
 export type MemberEvent = Exclude<EventName, ScheduledEvent>;
 
+/** One event of one member's for one of their plugins. */
+export type Occurrence = {
+  readonly did: Did;
+  readonly plugin: string;
+  readonly event: MemberEvent;
+  /** When it happened, as the event's lexicon tells the plugin. */
+  readonly at: string;
+};
+
+/** The occurrence as its job carries it: identifiers only, read back with `parseOccurrence`. */
+export const occurrenceId = ({ did, plugin, event, at }: Occurrence): string => `${event}/${at}/${plugin}/${did}`;
+
+const NAME = /^[a-z][a-z0-9-]{1,39}$/;
+const isMemberEvent = (name: string): name is MemberEvent => isEvent(name) && !Object.hasOwn(SCHEDULES, name);
+const isInstant = (text: string): boolean => {
+  const time = Date.parse(text);
+  return !Number.isNaN(time) && new Date(time).toISOString() === text;
+};
+
+/** The occurrence an id names; null when it names none this build knows, as after its event was withdrawn. */
+export function parseOccurrence(id: string): Occurrence | null {
+  const [event = "", at = "", plugin = "", member = "", ...rest] = id.split("/");
+  const did = parseDid(member);
+  if (did === null || rest.length > 0 || !isMemberEvent(event) || !NAME.test(plugin) || !isInstant(at)) return null;
+  return { did, plugin, event, at };
+}
+
 /**
- * Queues `event` for each of the member's enabled installations that holds it; `key` names this occurrence, so raising
- * it again queues nothing. Answers how many were newly queued; throws when the store or queue cannot answer. Whether
- * each run may go ahead is decided again when it starts (Plugins.runEvent).
+ * Asks for a run for each of the member's enabled installations that holds `event`, which happened at `at`. Throws when
+ * the store cannot answer or the queue did not take one. Whether each run may go ahead is decided when it starts
+ * (Plugins.runEvent).
  */
 export async function raiseFor(
-  ports: { readonly installations: Pick<InstallationStore, "list">; readonly queue: Pick<EventQueue, "publish"> },
+  ports: {
+    readonly installations: Pick<InstallationStore, "list">;
+    readonly enqueue: (id: string) => Promise<void>;
+  },
   did: Did,
   event: MemberEvent,
-  input: object,
-  key: string,
-): Promise<number> {
-  const installed = await ports.installations.list(did);
-  let queued = 0;
-  for (const [plugin, state] of installed) {
-    if (!state.enabled || !state.operations.includes(event)) continue;
-    const published = await ports.queue.publish(
-      { did, plugin, event, input: { $type: event, ...input } },
-      `${event}:${did}/${plugin}:${key}`,
-      DAY_MS,
-    );
-    if (published > 0) queued++;
-  }
-  return queued;
+  at: string,
+): Promise<void> {
+  const holding = [...(await ports.installations.list(did))].filter(
+    ([, state]) => state.enabled && state.operations.includes(event),
+  );
+  await Promise.all(holding.map(([plugin]) => ports.enqueue(occurrenceId({ did, plugin, event, at }))));
 }
 
 const PAGE = 200;
