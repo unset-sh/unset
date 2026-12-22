@@ -52,7 +52,7 @@ flowchart LR
 
 The main app’s operations use the web-to-API boundary. Chat has its own origin, browser devices and sessions. The API signs chat tickets and coordinates account operations; the chat page runs end-to-end encryption in the browser. Its Matrix client accepts messages and shares keys only with cross-signed devices.
 
-**API** (`apps/api`) is Elysia 2.0.0-rc.10. `src/main.ts` builds each dependency once, through the area wiring in `src/wiring/`, and hands it to the routes. Sign-in is a Better Auth session plus an AT Protocol OAuth grant. Better Auth stores that session in Postgres through Drizzle on its own Bun SQL pool and Postgres role. Product queries use Drizzle on Bun's SQL client. Who may do what goes through `may()` in `packages/authz`. Record shapes are the schemas in `packages/lexicons`, and `lex` generates the types.
+**API** (`apps/api`) is an Elysia server. `src/main.ts` builds each dependency once, through the area wiring in `src/wiring/`, and hands it to the routes. Sign-in is a Better Auth session plus an AT Protocol OAuth grant. Better Auth stores that session in Postgres through Drizzle on its own Bun SQL pool and Postgres role. Product queries use Drizzle on Bun's SQL client. Who may do what goes through `may()` in `packages/authz`. Record shapes are the schemas in `packages/lexicons`, and `lex` generates the types.
 
 ## Where shared code belongs
 
@@ -98,16 +98,8 @@ A new feature adds the same folders, named for the concept:
 
 ## Versions
 
-| Piece       | Version                              | Docs                                                                                      |
-| ----------- | ------------------------------------ | ----------------------------------------------------------------------------------------- |
-| Bun         | 1.5.0                                | [Workspaces](https://bun.com/docs/pm/workspaces), [SQL](https://bun.com/docs/runtime/sql) |
-| SvelteKit   | 3.2.0                                | [Migrating to SvelteKit 3](https://svelte.dev/docs/kit/migrating-to-sveltekit-3)          |
-| Elysia      | 2.0.0-rc.10                          | [Feature layout](https://next.elysiajs.com/essential/best-practice.html)                  |
-| Eden        | 2.0.0-rc.1                           | Type generated from the server routes                                                     |
-| Drizzle     | ORM and Kit 1.0.0-rc.6               | [Bun SQL](https://orm.drizzle.team/docs/get-started/bun-sql-new)                          |
-| Better Auth | 1.7.30                               | [Sessions](https://better-auth.com/docs/concepts/session-management)                      |
-| OpenFGA     | server 1.23.0, SDK 0.9.8             | Model in `packages/authz/model`                                                           |
-| AT Protocol | `@atproto/*` as pinned on the server | [AT Protocol](https://atproto.com)                                                        |
+[How the stack is used](stack.md) lists each pinned version, where it runs and its official documentation. The
+manifests, `.bun-version` and `bun.lock` decide.
 
 ## Run the checks
 
