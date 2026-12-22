@@ -13,11 +13,13 @@ const WAIT_MS = 24 * 60 * 60 * 1000;
 
 export type LiveGrants = {
   readonly notRefreshedSince: (dids: readonly Did[], olderThanS: number, limit: number) => Promise<readonly string[]>;
+  /** The accounts whose grant was last stored more than `ageS` seconds ago, with a session or without. */
+  readonly olderThan: (ageS: number) => Promise<readonly string[]>;
   readonly check: (did: Did, signal: AbortSignal) => Promise<GrantCheck>;
 };
 
 export function createGrantChecks(
-  grants: LiveGrants,
+  grants: Pick<LiveGrants, "notRefreshedSince" | "check">,
   log: Logger,
   options: { readonly now?: () => number; readonly budgetMs?: number; readonly checkTimeoutMs?: number } = {},
 ) {

@@ -16,13 +16,18 @@ export function createDatabase(config: PoolConfig) {
   const pools = {
     pool: main,
     lockPool: pool("backend-lock", config.LOCK_POOL_MAX),
+    // A page save calls the PDS, which may take the OAuth lock from lockPool, while holding the page's lock. As many as
+    // lockPool's default, so as many members can save at once as before it had its own.
+    pageLockPool: pool("page-lock", 4),
     // Graph and notification-settings writes may restore OAuth while holding their lock.
     graphLockPool: pool("graph-lock", 2),
     // Bookmark writes call the PDS, which may take the OAuth lock from lockPool, while holding their member lock.
     bookmarkLockPool: pool("bookmark-lock", 2),
     // unset's grants on communities are revoked while an erasure holds the member's OAuth lock from lockPool.
     groupLockPool: pool("group-lock", 2),
-    // A plugin removal takes its pluginData lock from lockPool while holding its install lock.
+    // Held while a plugin's stored values are read and written, by an erasure retry inside the member's OAuth lock from
+    // lockPool and by a plugin removal inside its install lock.
+    pluginDataLockPool: pool("plugin-data-lock", 2),
     pluginInstallLockPool: pool("plugin-install-lock", 2),
     // The erasure lock is taken while a sign-in or the erasure retry holds the account's OAuth lock from lockPool.
     erasureLockPool: pool("erasure-lock", 2),
