@@ -132,9 +132,9 @@ or event bus. Each follows the same rule, and a new queue follows it too:
   have the level (`wiring/authz.ts`, `page-changes.ts` `ahead` and `finished`). It is not taken back when anything else
   queued the page.
 - A page out of tries (eight, about an hour) is dropped only when its record was read and just a card is out of place.
-  Otherwise it stays, tried every 64 minutes, and `page.level_unsettled` counts it. At the 30th try, a day after the
-  first, a page not read within the day is closed to everyone but its owner until it can be read (`page.closed_unread`),
-  and tries are six hours apart. The queue holds at most one row per DID; a DID with no account here leaves it at its
+  Otherwise it stays, tried every 64 minutes, then every six hours from the 30th try, and `page.level_unsettled` counts
+  it. `unread_since` holds when the first try failed to read it, and only a try that reads it clears that. A day later
+  the page is closed to everyone but its owner until it can be read (`page.closed_unread`). The queue holds at most one row per DID; a DID with no account here leaves it at its
   first run, and a member's row goes with their erasure, so members bound it even when a PDS never comes back.
 - Every drop is logged with an event code and counts, never a member id: `page.sync_dropped`, `plugin.event_dropped`,
   `plugin.event_unreadable` and `plugin.event_gone`. A raise that fails is logged as `plugin.event_raise_failed`; the

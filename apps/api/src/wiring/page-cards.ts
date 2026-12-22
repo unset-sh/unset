@@ -6,6 +6,7 @@ import { createPageStore, type PublicRepos, readWithoutGrant } from "../libs/atp
 import { createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createPageChanges } from "../libs/postgres/page-changes.ts";
+import type { AuthzFacts } from "../domains/authz/index.ts";
 import type { Did } from "../domains/identity/index.ts";
 import { pictureFiles, rehomeCards } from "../domains/page/card-visibility.ts";
 import { createProfileVisibility } from "../domains/profile/operations.ts";
@@ -13,6 +14,21 @@ import { readOwnedDocuments } from "../domains/page/own-documents.ts";
 import { createPageLease } from "../domains/page/page-lease.ts";
 import type { Images } from "./images.ts";
 import type { Stores } from "./stores.ts";
+
+/**
+ * `facts` as a page change may use them: a page is read as of now, and its level recorded, only while its lock is held.
+ * Whoever has the lock next may be narrowing the page, and a level read after theirs would win over it.
+ */
+export const leasedFacts = <F extends Pick<AuthzFacts, "readingNow" | "recordProfileVisibility">>(
+  lease: Pick<ReturnType<typeof createPageLease>, "only">,
+  facts: F,
+): F => ({
+  ...facts,
+  readingNow: lease.only(() => facts.readingNow()),
+  recordProfileVisibility: lease.only((...level: Parameters<AuthzFacts["recordProfileVisibility"]>) =>
+    facts.recordProfileVisibility(...level),
+  ),
+});
 
 export function wirePageCards(
   { log, pool, pageLockPool, pdsCall, facts, publicRepos }: PageCardDeps,
@@ -30,12 +46,7 @@ export function wirePageCards(
   return {
     pages: createProfileVisibility({
       store: publicRepos === undefined ? pageStore : readWithoutGrant(pageStore, publicRepos),
-      facts: {
-        ...facts,
-        recordProfileVisibility: pageLease.only((...level: Parameters<typeof facts.recordProfileVisibility>) =>
-          facts.recordProfileVisibility(...level),
-        ),
-      },
+      facts: leasedFacts(pageLease, facts),
       now: () => new Date().toISOString(),
     }),
     pageLease,

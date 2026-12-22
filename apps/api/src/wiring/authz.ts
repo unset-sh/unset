@@ -10,7 +10,6 @@ import {
   createPostgresAuthorizer,
   createProfileLevels,
   createStandings,
-  ERASED,
   type HeldLevel,
 } from "../libs/postgres/authorizer.ts";
 import { createPageChanges } from "../libs/postgres/page-changes.ts";
@@ -75,7 +74,7 @@ async function settleLevel(
 
 /**
  * For a queued change (server/jobs/page-sync.ts), before its page is read: settles a level narrower than the one
- * OpenFGA holds, and says whether the member is erased. Never a wider one: a process of a version that knows only
+ * OpenFGA holds. Never a wider one: a process of a version that knows only
  * OpenFGA narrows a page there and leaves Postgres as it was, so only reading the page can show that it is open.
  */
 export const repairLevel = (levels: Levels, facts: OpenFgaFacts, openFga: Authorizer) => {
@@ -90,8 +89,9 @@ export const repairLevel = (levels: Levels, facts: OpenFgaFacts, openFga: Author
       await facts.recordProfileVisibility(did, visibility);
     },
   };
-  return async (did: Did): Promise<"level" | "erased"> =>
-    (await settleLevel(levels, narrowing, did))?.from === ERASED ? "erased" : "level";
+  return async (did: Did): Promise<void> => {
+    await settleLevel(levels, narrowing, did);
+  };
 };
 
 /**

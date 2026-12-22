@@ -1,7 +1,6 @@
 // The graph worker's page sync (server/jobs/page-sync.ts) over the real stores: the queue, the page's lock, and the level
 // both permission stores hold.
-import type { Did } from "../domains/identity/index.ts";
-import { createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
+import { createProfileLevels, createStandings, ERASED } from "../libs/postgres/authorizer.ts";
 import type { PageChanges } from "../libs/postgres/page-changes.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { type PageSyncPorts, syncPage } from "../server/jobs/page-sync.ts";
@@ -37,10 +36,18 @@ export function wirePageSync({
     sweep: pageChanges.sweep,
     sync: syncPage({
       // The index queues every page it sees change, and someone who never signed in here has no level to keep.
-      repair: async (did: Did) => (await standings([did])).get(did) !== "outsider" && (await repair(did)) !== "erased",
-      sync: (did) => pages.sync(did),
+      whose: async (did) => {
+        if ((await standings([did])).get(did) === "outsider") return "outsider";
+        return (await levels.held(did))?.from === ERASED ? "erased" : "member";
+      },
+      repair,
+      sync: async (did) => {
+        const synced = await pages.sync(did);
+        if (synced) await pageChanges.read(did);
+        return synced;
+      },
       rehome: moveCards,
-      close: (did) => levels.closeUnread(did),
+      close: async (did) => (await pageChanges.unread(did)) && (await levels.closeUnread(did)),
       locked: (did, work) =>
         pageLease.run(did, async () => {
           const value = await work();

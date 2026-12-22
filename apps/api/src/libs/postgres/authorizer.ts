@@ -17,6 +17,7 @@ import type { Standing } from "../../domains/authz/public-page.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { ping } from "@unset-sh/db";
+import { UNREAD } from "./page-changes.ts";
 import type { Pool } from "./pool.ts";
 import { untilAbort } from "./until-abort.ts";
 
@@ -151,9 +152,6 @@ export const createStandings =
 export const ERASED = "erased";
 /** A level as it is held, with what tells it from any other: when it was read, or ERASED. */
 export type HeldLevel = { readonly visibility: ProfileVisibility; readonly from: string };
-
-/** A page read this lately is not closed for want of a read. */
-const UNREAD = "1 day";
 
 /** The level each page is held to, and its removal as the member is erased. */
 export function createProfileLevels(pool: Pool): Pick<AuthzFacts, "readingNow" | "forgetMember"> & {

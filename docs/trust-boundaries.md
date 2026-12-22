@@ -76,9 +76,10 @@ was read and both stores hold its level; after eight tries `page.level_unsettled
 decision cannot be had, a reader gets an error, never the page.
 
 **When the page cannot be read**, because the member's PDS is down, both stores may agree on a level the member has
-since changed in another app. The page keeps that level for a day, so an outage of some hours closes nothing. After a
-day it is closed to everyone but its owner (`page.closed_unread`), and the worker looks again every six hours. The copy
-in the AppView index does not keep it open: it can be as old as the level.
+since changed in another app. The page keeps that level for a day from the first try that failed, so an outage of some hours
+closes nothing. After a day it is closed to everyone but its owner (`page.closed_unread`), in Postgres even while
+OpenFGA does not answer, and the worker goes on looking. Only a read of the page starts a new day; a change that arrives
+meanwhile does not. The copy in the AppView index does not keep the page open: it can be as old as the level.
 
 **Two standings are decided before either store or a space is asked**
 (`apps/api/src/domains/authz/public-page.ts`). A page is closed when its member was erased, when they came back and it

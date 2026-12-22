@@ -16,8 +16,8 @@ export type PageSyncPorts = {
   readonly done: (change: Change) => Promise<void>;
   readonly later: (change: Change, delayMs: number) => Promise<void>;
   readonly sweep: () => Promise<void>;
-  /** `tries`: how many this page has had, this one included. Never throws. */
-  readonly sync: (did: Did, tries: number) => Promise<PageSync>;
+  /** Never throws. */
+  readonly sync: (did: Did) => Promise<PageSync>;
   readonly report: (counts: PageSyncCounts) => void;
   /** Called at the start of each pass and after each change, so a stuck loop stops beating. */
   readonly beat?: () => void;
@@ -30,17 +30,13 @@ type PageSyncCounts = { count: number; failed: number; dropped: number; kept: nu
 export const PAGE_SYNC_ATTEMPTS = 8;
 const IDLE_MS = 5_000;
 const RETRY_FIRST_MS = 30_000;
-/**
- * The try that closes a page nobody could read, a day after the first (24.5 hours): long enough for a PDS that is down
- * for hours to come back, and the longest a page made private elsewhere meanwhile may stay open here.
- */
-const UNREAD_ATTEMPTS = 30;
-/** From then on: the page is closed, so a PDS that never comes back costs little and holds up no other page. */
-const UNREAD_RETRY_MS = 6 * 60 * 60_000;
+/** A day of tries (24.5 hours). An unread page is closed by then, so a PDS that never comes back is asked less often. */
+const DAY_ATTEMPTS = 30;
+const DAY_RETRY_MS = 6 * 60 * 60_000;
 
 /** Doubles up to 64 minutes. */
 const retryDelay = (tries: number) =>
-  tries >= UNREAD_ATTEMPTS ? UNREAD_RETRY_MS : RETRY_FIRST_MS * 2 ** (Math.min(tries, PAGE_SYNC_ATTEMPTS) - 1);
+  tries >= DAY_ATTEMPTS ? DAY_RETRY_MS : RETRY_FIRST_MS * 2 ** (Math.min(tries, PAGE_SYNC_ATTEMPTS) - 1);
 
 export const reportPageSync =
   (log: Logger) =>
@@ -56,10 +52,11 @@ export const reportPageSync =
  * One page's sync for the graph worker, all of it under the page's own lock: OpenFGA is brought to the level Postgres
  * holds, which needs nothing from the member's PDS, then both to the level the page's record holds, then its cards are
  * moved to match. A page that stays unread for a day is closed: its level is a day old, and the index the page is shown
- * from is no better, since both missed the same change.
+ * from is no better, since both missed the same change. Postgres closes it whether OpenFGA answers or not.
  */
 export const syncPage =
   ({
+    whose,
     repair,
     sync,
     rehome,
@@ -67,20 +64,31 @@ export const syncPage =
     locked,
     failed,
   }: {
-    /** False when there is no page to sync: the member is erased, or was never one. */
-    readonly repair: (did: Did) => Promise<boolean>;
+    readonly whose: (did: Did) => Promise<"member" | "erased" | "outsider">;
+    readonly repair: (did: Did) => Promise<void>;
     /** False when the page could not be read, or its level not recorded. */
     readonly sync: (did: Did) => Promise<boolean>;
     readonly rehome: (did: Did) => Promise<number>;
-    /** Closes the page unless it was read within a day; whether it did. */
+    /** Closes the page once it has gone unread for a day; whether it did. */
     readonly close: (did: Did) => Promise<boolean>;
     readonly locked: <T>(did: Did, work: () => Promise<T>) => Promise<T>;
     readonly failed: () => void;
   }): PageSyncPorts["sync"] =>
-  async (did, tries) => {
+  async (did) => {
+    const repaired = () =>
+      repair(did).then(
+        () => true,
+        () => {
+          failed();
+          return false;
+        },
+      );
     try {
       return await locked(did, async () => {
-        if (!(await repair(did))) return "done";
+        const owner = await whose(did);
+        if (owner === "outsider") return "done";
+        const settled = await repaired();
+        if (owner === "erased") return settled ? "done" : "unsettled";
         if (await sync(did)) {
           const left = await rehome(did).catch(() => {
             failed();
@@ -88,8 +96,8 @@ export const syncPage =
           });
           return left === 0 ? "done" : "cards";
         }
-        if (tries < UNREAD_ATTEMPTS || !(await close(did))) return "unread";
-        await repair(did);
+        if (!(await close(did))) return settled ? "unread" : "unsettled";
+        await repaired();
         return "closed";
       });
     } catch {
@@ -103,7 +111,7 @@ export async function syncPageChanges(ports: PageSyncPorts, limit = 50): Promise
   const counts = { count: changes.length, failed: 0, dropped: 0, kept: 0, closed: 0 };
   for (const change of changes) {
     const tries = change.attempts + 1;
-    const ended = await ports.sync(change.did, tries);
+    const ended = await ports.sync(change.did);
     const last = tries >= PAGE_SYNC_ATTEMPTS;
     if (ended !== "done") counts.failed++;
     if (ended === "closed") counts.closed++;

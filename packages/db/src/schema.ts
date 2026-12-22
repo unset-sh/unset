@@ -620,6 +620,8 @@ export const appviewPageChange = appview.table("page_change", {
     .notNull()
     .default(sql`now()`),
   attempts: integer().notNull().default(0),
+  /** The first of the tries in a row that could not read the page; null once one could. A new change leaves it. */
+  unreadSince: timestamp("unread_since", { withTimezone: true, mode: "date" }),
 });
 
 /**
