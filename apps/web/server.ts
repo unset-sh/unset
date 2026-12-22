@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { once } from "node:events";
-import { AGENT_MAX_BODY, AGENT_PATHS, type AgentLane } from "./src/lib/server/agents/paths.ts";
+import { AGENT_BODY_MS, AGENT_MAX_BODY, AGENT_PATHS, type AgentLane } from "./src/lib/server/agents/paths.ts";
 import { BODY_CAP } from "./src/lib/server/http/body-cap.ts";
 import { bootOrExit, exitOnConfigError, hstsHeader, onProcessEvents } from "@unset-sh/server-kit";
 import { schema } from "./src/lib/server/config/web.ts";
@@ -121,18 +121,34 @@ async function refuseBody(req: IncomingMessage, res: ServerResponse): Promise<vo
 }
 
 /**
- * An agent's protocol call (src/lib/server/agents/lane.ts), outside SvelteKit: the body is read up to AGENT_MAX_BODY,
- * and the answer streams back, as an MCP answer may be an event stream.
+ * An agent's protocol call (src/lib/server/agents/lane.ts), outside SvelteKit: the body is read up to AGENT_MAX_BODY
+ * and for AGENT_BODY_MS, and the answer streams back, as an MCP answer may be an event stream.
  */
 async function agentCall(req: IncomingMessage, res: ServerResponse, lane: AgentLane, reqId: string): Promise<void> {
   const chunks: Buffer[] = [];
   let size = 0;
+  const late = Promise.withResolvers<"late">();
+  const timer = setTimeout(() => late.resolve("late"), AGENT_BODY_MS);
+  res.once("close", () => clearTimeout(timer));
   // Leaving this loop keeps the request open, which its default would close.
-  for await (const chunk of req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
+  const parts = (req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>)[Symbol.asyncIterator]();
+  for (;;) {
+    const part = await Promise.race([parts.next(), late.promise]);
+    if (part === "late") {
+      res.writeHead(408, { "content-type": "text/plain; charset=utf-8", connection: "close" });
+      res.end("http.request_timeout\n");
+      return;
+    }
+    if (part.done === true) break;
+    const chunk = part.value;
     size += chunk.length;
-    if (size > AGENT_MAX_BODY) return refuseBody(req, res);
+    if (size > AGENT_MAX_BODY) {
+      await parts.return?.();
+      return refuseBody(req, res);
+    }
     chunks.push(chunk);
   }
+  clearTimeout(timer);
   const headers = new Headers();
   for (const [name, value] of Object.entries(req.headers)) {
     for (const one of Array.isArray(value) ? value : value === undefined ? [] : [value]) headers.append(name, one);

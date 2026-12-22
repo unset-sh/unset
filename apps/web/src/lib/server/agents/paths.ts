@@ -19,5 +19,8 @@ export const CLIENT_PATHS: ReadonlySet<string> = new Set(["/api/auth/oauth2/toke
 /** The largest body an agent's call may carry. */
 export const AGENT_MAX_BODY = 64 * 1024;
 
+/** How long that body may take to arrive. */
+export const AGENT_BODY_MS = 10_000;
+
 /** What server.ts calls for a path in AGENT_PATHS, once the SvelteKit side has built it (compose.ts). */
 export type AgentLane = (request: Request, peer: string | undefined, reqId: string) => Promise<Response>;

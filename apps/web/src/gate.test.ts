@@ -634,6 +634,39 @@ describe("agents' protocol calls", () => {
     expect({ sent, broken }).toEqual({ sent: 3_000_000, broken: false });
   });
 
+  /** Sends `head` and a first chunk with no declared length, then a byte every 100 ms until something answers. */
+  function trickles(head: string, first: string) {
+    return new Promise<string>((done) => {
+      const socket = connect(port, "127.0.0.1");
+      const byte = setInterval(() => socket.write("1\r\nx\r\n"), 100);
+      const end = (answer: string) => {
+        clearInterval(byte);
+        socket.destroy();
+        done(answer);
+      };
+      socket.once("data", (chunk: Buffer) => end(chunk.toString("utf8")));
+      socket.once("error", () => end(""));
+      socket.once("close", () => end(""));
+      socket.write(
+        `${head}\r\nhost: ${HOST}\r\nx-forwarded-for: ${clientAddress()}\r\ntransfer-encoding: chunked\r\n\r\n` +
+          `${first.length.toString(16)}\r\n${first}\r\n`,
+      );
+    });
+  }
+
+  test("an agent body with no declared length is refused at the cap while it still arrives", async () => {
+    expect(await trickles("POST /mcp HTTP/1.1", "x".repeat(70 * 1024))).toMatch(/^HTTP\/1\.1 413 /);
+  });
+
+  test("a form with no declared length is refused before it is read", async () => {
+    const head = `POST /logout HTTP/1.1\r\norigin: ${ORIGIN}\r\ncontent-type: application/x-www-form-urlencoded`;
+    expect(await trickles(head, "a=")).toMatch(/^HTTP\/1\.1 413 /);
+  });
+
+  test("an agent body that trickles in is refused once its time is up", async () => {
+    expect(await trickles("POST /mcp HTTP/1.1", "{")).toMatch(/^HTTP\/1\.1 408 /);
+  }, 15_000);
+
   test("a caller that sends far past the cap is not read to the end", async () => {
     const { sent, answer } = await sendsInTwo(60_000_000, 70 * 1024);
     expect(answer).toMatch(/^HTTP\/1\.1 413 /);
