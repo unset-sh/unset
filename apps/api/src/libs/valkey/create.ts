@@ -42,7 +42,7 @@ export function createValkeys(config: ValkeyConfig) {
    * Whether the queue answers and can count, or true when none is configured. The cache stays out: the API serves
    * without it.
    */
-  const ready = queue === undefined ? async () => true : readinessOf(queue, config.VALKEY_TIMEOUT_MS);
+  const ready = queue === undefined ? () => Promise.resolve(true) : readinessOf(queue, config.VALKEY_TIMEOUT_MS);
   return {
     cache,
     queue,
