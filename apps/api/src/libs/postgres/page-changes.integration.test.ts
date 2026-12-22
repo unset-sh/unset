@@ -210,7 +210,11 @@ describe("how long the oldest page has waited", () => {
     await pass("2 hours");
     expect(await oldestS()).toBe(0);
     await ask();
-    expect(await oldestS()).toBeGreaterThan(0);
+    const owed = await oldestS();
+    expect(owed).toBeGreaterThan(0);
+    await makeDue();
+    await begin();
+    expect(await oldestS()).toBeGreaterThanOrEqual(owed);
   });
 
   test("counts from the next try on when a page that waited is tried again, and a try overtaken confirms nothing", async () => {
