@@ -167,6 +167,9 @@ describe("saving the caller's cards", () => {
     for (const documents of [
       [{ rkey: "3jzfcijpj2z2a", cid: "", text: "Later" }],
       [{ rkey: "", cid: CID, text: "A new shore" }],
+      // The key of a card to make, on one that is there.
+      [{ rkey: "3jzfcijpj2z2a", cid: CID, key: "3jzfcijpj2z2k", text: "Later" }],
+      [{ rkey: "3jzfcijpj2z2a", cid: CID, key: "3jzfcijpj2z2a", content: { kind: "skills", items: ["Clay"] } }],
       [
         { rkey: "3jzfcijpj2z2a", cid: CID, text: "Later" },
         { rkey: "3jzfcijpj2z2a", cid: CID, text: "Again" },
@@ -302,7 +305,9 @@ describe("saving the caller's cards", () => {
         },
       }),
     );
-    const response = await save(app, [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Later", delete: true }]);
+    const response = await save(app, [
+      { rkey: "3jzfcijpj2z2a", cid: CID, audience: "public", text: "Later", delete: true },
+    ]);
     expect(response.status).toBe(200);
     expect(ops).toEqual(["update 3jzfcijpj2z2a"]);
     expect(((await response.json()) as { deleted: unknown }).deleted).toEqual([]);
@@ -757,6 +762,7 @@ describe("saving the caller's cards", () => {
       {
         rkey: "3jzfcijpj2z2l",
         cid: CID,
+        audience: "public",
         content,
         place: true,
         restyle: true,
@@ -782,6 +788,7 @@ describe("saving the caller's cards", () => {
       {
         rkey: "3jzfcijpj2z2l",
         cid: CID,
+        audience: "public",
         content: { kind: "links", items: [{ uri: "ftp://example.org" }] },
       },
     ]);
@@ -823,6 +830,7 @@ describe("saving the caller's cards", () => {
       {
         rkey: "",
         cid: "",
+        audience: "public",
         content: { kind: "skills", items: ["Svelte"] },
         surface: "outlined",
       },
@@ -886,6 +894,7 @@ describe("saving the caller's cards", () => {
       {
         rkey: "3jzfcijpj2z2p",
         cid: CID,
+        audience: "public",
         content: { kind: "pictures", show: "mosaic", images: reordered },
       },
     ]);
@@ -904,6 +913,7 @@ describe("saving the caller's cards", () => {
       {
         rkey: "3jzfcijpj2z2p",
         cid: CID,
+        audience: "public",
         content: {
           kind: "pictures",
           images: [use("3jzfcijpj2z2i"), use("3jzfcijpj2z2z")],

@@ -104,6 +104,8 @@ export function createTabStore(options: TabStoreOptions): TabStore {
     let agent: MemberResult<GroupSession> = token;
     let exists = read.exists;
     const records = read.records;
+    /** A commit got no clear answer, so `records`, read before it, no longer says which cards are not there. */
+    let unclear = false;
     const listed = (collection: string): ListedRecord[] =>
       [...records].flatMap(([key, { value, cid }]) =>
         key.startsWith(`${collection}/`) ? [{ rkey: key.slice(collection.length + 1), cid, value }] : [],
@@ -117,7 +119,9 @@ export function createTabStore(options: TabStoreOptions): TabStore {
       loadCard(_did, rkey) {
         const card = records.get(`${CARD_COLLECTION}/${rkey}`);
         return Promise.resolve(
-          card === undefined ? { ok: false, failure: "not_found" } : { ok: true, value: card.value, cid: card.cid },
+          card === undefined
+            ? { ok: false, failure: unclear ? "failed" : "not_found" }
+            : { ok: true, value: card.value, cid: card.cid },
         );
       },
       listRecords: (_did, collection) => Promise.resolve({ ok: true, records: listed(collection) }),
@@ -139,6 +143,7 @@ export function createTabStore(options: TabStoreOptions): TabStore {
             body: { space, repo: group, writes: writes.map(spaceWrite) },
           });
           const saved = recordsOf(data.results, writes);
+          unclear = saved === undefined;
           return saved === undefined
             ? ({ ok: false, failure: "unconfirmed" } as const)
             : ({ ok: true, records: saved } as const);
@@ -169,7 +174,8 @@ export function createTabStore(options: TabStoreOptions): TabStore {
           }
         } catch (error) {
           const status = statusOf(error);
-          return { ok: false, failure: status > 0 && status < 500 ? "failed" : "unconfirmed" };
+          unclear = status === 0 || status >= 500;
+          return { ok: false, failure: unclear ? "unconfirmed" : "failed" };
         }
       },
     };

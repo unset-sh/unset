@@ -49,6 +49,7 @@ const RefusalCode = t.Union([
   t.Literal("list_too_long"),
   t.Literal("content_invalid"),
   t.Literal("content_refused"),
+  t.Literal("audience_widened"),
 ]);
 /**
  * A path inside a content write's `content` (`title`, `items/2/uri`, `buttons/0/address`, `images/1/alt`, `cover`),
@@ -116,8 +117,10 @@ export const OwnedDocumentsBody = closed({
  * content (any kind but markdown), its other fields kept, and places it as `place` does; an optional `surface` changes
  * its surface in the same write, refused as a restyle's is, and an absent one keeps the stored surface. With an empty
  * rkey and CID it creates a card of the content's kind, its lists possibly empty, answered with its new rkey and CID.
- * A create may name its record `key`; one whose key already holds a card is a conflict and writes nothing. `key` is
- * read for a create only.
+ * A create may name its record `key`; one whose key already holds a card is a conflict and writes nothing. A
+ * `key` on a stored card is a 400. `audience`, on an entry that writes text or content to the caller's own page, is the level the
+ * editor showed the card at (its own, else the page's); one that more people would read now is refused
+ * (`audience_widened`), and an absent one counts as only the caller. A community's tab is its audience: it is not read.
  */
 export const DocumentEditBody = closed({
   documents: t.Array(
@@ -126,6 +129,7 @@ export const DocumentEditBody = closed({
         rkey: RkeyOrNew,
         cid: CidOrNew,
         key: NewKey,
+        audience: t.Optional(CardLevel),
         text: Text,
         layout: t.Optional(t.Nullable(Layout)),
         surface: t.Optional(Surface),
@@ -140,6 +144,7 @@ export const DocumentEditBody = closed({
         rkey: RkeyOrNew,
         cid: CidOrNew,
         key: NewKey,
+        audience: t.Optional(CardLevel),
         content: Content,
         surface: t.Optional(Surface),
         layout: t.Optional(t.Nullable(Layout)),
@@ -168,3 +173,19 @@ export const SavedDocumentsBody = closed({
   unsaved: t.Array(DraftRef),
   stopped: t.Optional(t.Union([t.Literal("pds_unreachable"), t.Literal("session_ended"), t.Literal("scope_missing")])),
 });
+
+/**
+ * Whether every entry says of one card, once, what it is: a new card has no rkey and no CID, and may name its `key`; a
+ * known one names the CID the editor opened, and no key. So a card is never both edited and deleted.
+ */
+export function namesEachCardOnce(
+  documents: readonly { readonly rkey: string; readonly cid: string; readonly key?: string }[],
+): boolean {
+  const seen = new Set<string>();
+  for (const { rkey, cid, key } of documents) {
+    if ((rkey === "") !== (cid === "")) return false;
+    if (rkey !== "" && (seen.has(rkey) || key !== undefined)) return false;
+    seen.add(rkey);
+  }
+  return true;
+}

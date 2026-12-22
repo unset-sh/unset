@@ -45,7 +45,12 @@ import {
   WriteConflict,
   WriteFailed,
 } from "./model.ts";
-import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/http/document-schema.ts";
+import {
+  DocumentEditBody,
+  namesEachCardOnce,
+  OwnedDocumentsBody,
+  SavedDocumentsBody,
+} from "../../server/http/document-schema.ts";
 import type { PagesPort } from "./contracts.ts";
 import { OPEN_SCREEN, type TextScreen, type Where } from "../../domains/text-safety/screen.ts";
 
@@ -323,29 +328,25 @@ export function plugin({
             "commit; a page that cannot list it refuses it (`page_full`, `page_invalid`). Its `key`, a TID the editor " +
             "chose, is the new record's key, so a create sent again after a lost answer cannot make the card twice: a " +
             "key that already holds a card, in the repo or the personal space, is a conflict and that card is left as " +
-            "it is. Without one the API picks the key. The page is rewritten only " +
+            "it is. Without one the API picks the key. An entry with `text` or `content` says in `audience` whom its " +
+            "editor showed as reading it: the card's own level, else the page's. When more people would read it now, " +
+            "nothing of that entry is written, its pictures included, and it is `audience_widened`; fewer is no " +
+            "refusal, and no `audience` counts as only the caller. The page is rewritten only " +
             "when its entries change: the named cards fill, in the request's order, the places they held (new cards " +
             "go last), `layout` replaces an entry's layout (`null` removes it, absent keeps it), and every entry the " +
-            "request does not name keeps its place and fields. A card both edited and deleted, or named twice, is a " +
+            "request does not name keeps its place and fields. A card both edited and deleted, or named twice, or a `key` on a stored one, is a " +
             "400. Empty text is refused and omitted. A missing card is a conflict and is not created. Every entry " +
             "carries the draft's index, and a new card's rkey stays empty until saved. A " +
             "commit that may have landed (a timeout, a server error, an unreadable answer) is reported as conflicts, so the editor " +
-            "reloads rather than creating cards twice. The commit is not retried. Incomplete audience publication " +
+            "reloads rather than creating cards twice; when a new card's `key` is then read and holds no card, none of " +
+            "it landed, and it is reported as unsaved. The commit is not retried. Incomplete audience publication " +
             "preserves the saved keys and CIDs and sets `stopped: pds_unreachable`; retry from those identities.",
           tags: ["page"],
         },
       },
       async ({ session, body, status }) =>
         audiences.run(session.did, async () => {
-          const seen = new Set<string>();
-          // A new card (empty rkey) has no CID yet; a known card names the CID the editor opened, once, so a card is
-          // never both edited and deleted.
-          for (const { rkey, cid } of body.documents) {
-            if ((rkey === "") !== (cid === "") || (rkey !== "" && seen.has(rkey))) {
-              return status(400, problem(400, "invalid_request"));
-            }
-            seen.add(rkey);
-          }
+          if (!namesEachCardOnce(body.documents)) return status(400, problem(400, "invalid_request"));
           // Existing content and deletions can revoke readable data; layout-only saves need no withdrawal.
           const changesContent = body.documents.some((document) => document.rkey !== "" && !("place" in document));
           if (changesContent && !(await audiences.withdraw(session.did)))

@@ -45,8 +45,22 @@ surface) and a content write.
 A new card may name its record key (`key`, a TID, which atproto lets the writer choose: atproto.com/specs/record-key).
 The editor chooses it once per card, so a create sent again after its answer was lost cannot make a second card. A key
 that already holds a card, on the page or not, in the repo or in the personal space, is a conflict: the API cannot tell
-whether that card is this editor's, or was changed since, so it never writes over it. The editor reads the page, finds
+whether that card is this editor's, or was changed since, so it never writes over it. So a create reads its key in the
+store the card would not go to, and the commit's own read covers the other one. When that store gives no answer, the
+card is left unsaved. Only a sign-in without the permission for the personal space goes on without the look: it can have
+made no card there. The editor reads the page, finds
 its card by the key and saves what is left as an edit on that card's CID. A create without a key gets one from the API.
+
+The PDS answers a create at a taken key with a 500, as it answers its own faults. So when a commit gets no clear answer
+and it made a card under a chosen key, that key is read once more. No card there means the commit, which is all or
+nothing, did not land: its cards are reported as unsaved. Anything else is a conflict, and the editor reads the page.
+
+An entry that writes words, items or pictures says in `audience` whom the editor showed as reading them: the card's own
+level, else the page's. The save compares it with the card's level now, unfinished narrowings included, before anything
+is uploaded or written. When more people would read it, that entry is refused (`audience_widened`) and the others go on.
+The CID cannot do this: it is a hash of the record, so a card moved between the personal space and the repo keeps it. An
+entry that names no audience counts as shown to the member alone. A move, a surface or a delete carries no new words and
+needs none.
 
 ### Page entry order
 

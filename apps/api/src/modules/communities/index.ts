@@ -7,7 +7,12 @@ import { OPEN_SCREEN, type TextScreen, type Where } from "../../domains/text-saf
 import { presentCards } from "../../domains/page/public-page.ts";
 import { IMAGE_COLLECTION } from "../../domains/page/page-commit.ts";
 import { parseImageRecord } from "../../domains/image/image.ts";
-import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/http/document-schema.ts";
+import {
+  DocumentEditBody,
+  namesEachCardOnce,
+  OwnedDocumentsBody,
+  SavedDocumentsBody,
+} from "../../server/http/document-schema.ts";
 import { type Did, type HandleVerdict, namesOf, parseDid } from "../../domains/identity/index.ts";
 import { within } from "../../shared/within.ts";
 import { authz, type AuthzDeps } from "../../server/http/route-guards.ts";
@@ -883,12 +888,7 @@ export function plugin({
         },
       },
       async ({ session, params, body, status }) => {
-        const seen = new Set<string>();
-        for (const { rkey, cid } of body.documents) {
-          if ((rkey === "") !== (cid === "") || (rkey !== "" && seen.has(rkey)))
-            return status(400, problem(400, "invalid_request"));
-          seen.add(rkey);
-        }
+        if (!namesEachCardOnce(body.documents)) return status(400, problem(400, "invalid_request"));
         const group = await groupOf(params.actor);
         if (!group.ok || tabStore === undefined)
           return !group.ok && group.failure !== "unavailable"

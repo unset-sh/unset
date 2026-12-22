@@ -1870,4 +1870,26 @@ describe("a new card under the key its editor chose", () => {
     expect(result).toMatchObject({ saved: [], unsaved: [{ rkey: "", index: 0 }], stopped: "pds_unreachable" });
     expect(texts()).toEqual({});
   });
+
+  test("whose commit gets no clear answer is told by its key: a conflict when a card is there, else not saved", async () => {
+    // The PDS answers 500 to a create at a taken key, and to much else, so the answer alone says neither.
+    const NEW = [{ rkey: "", cid: "", key: KEY, text: "One" }];
+    for (const landed of [true, false]) {
+      const { store, texts } = pds();
+      const unclear = {
+        ...store,
+        applyWrites: async (...args: Parameters<typeof store.applyWrites>) => {
+          if (landed) await store.applyWrites(...args);
+          return { ok: false, failure: "unconfirmed" } as const;
+        },
+      };
+      const result = await saveOwnedDocuments(unclear, DID, NEW, NOW);
+      expect(result).toMatchObject(
+        landed
+          ? { saved: [], conflicts: [{ rkey: "", index: 0 }], unsaved: [] }
+          : { saved: [], conflicts: [], unsaved: [{ rkey: "", index: 0 }], stopped: "pds_unreachable" },
+      );
+      expect(texts()).toEqual(landed ? { [KEY]: "One" } : {});
+    }
+  });
 });

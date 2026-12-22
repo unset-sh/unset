@@ -259,4 +259,13 @@ describe("a community tab as its admins edit it", () => {
     expect(await repo.value.applyWrites(GROUP, [write], "space")).toEqual({ ok: false, failure: "failed" });
     expect(calls.filter(([, nsid]) => nsid === "com.atproto.space.updateSpace")).toHaveLength(1);
   });
+
+  test("after a commit with no clear answer, a card it did not have before is not said to be missing", async () => {
+    const { asGroup } = host(() => Response.json({}, { status: 500 }));
+    const repo = await store(asGroup);
+    if (!repo.ok) throw new Error("expected a store");
+    const write = { op: "create", collection: CARD_COLLECTION, rkey: "3jzfcijpj2z2a", record: { text: "hi" } } as const;
+    expect(await repo.value.applyWrites(GROUP, [write], "space")).toEqual({ ok: false, failure: "unconfirmed" });
+    expect(await repo.value.loadCard(GROUP, "3jzfcijpj2z2a")).toEqual({ ok: false, failure: "failed" });
+  });
 });

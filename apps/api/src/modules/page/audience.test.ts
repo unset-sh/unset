@@ -64,7 +64,7 @@ describe("audience publication around page mutations", () => {
 
   test.each([
     ["/me/page/documents", "PATCH", { documents: [{ rkey: RKEY, cid: CID, delete: true }] }],
-    ["/me/page/documents", "PATCH", { documents: [{ rkey: RKEY, cid: CID, text: "Replacement" }] }],
+    ["/me/page/documents", "PATCH", { documents: [{ rkey: RKEY, cid: CID, audience: "public", text: "Replacement" }] }],
     [`/me/pictures/${CID}`, "DELETE", undefined],
   ])("%s %s also refuses destructive edits until withdrawal succeeds", async (path, method, body) => {
     const w = world();
