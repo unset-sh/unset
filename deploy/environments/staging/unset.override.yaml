@@ -368,7 +368,6 @@ services:
     image: ghcr.io/unset-sh/staging/image-worker@sha256:${IMAGE_WORKER_IMAGE_DIGEST:?Set the reviewed image worker digest (64 hex characters)}
     platform: linux/amd64
     restart: unless-stopped
-    mem_limit: 1g
     pids_limit: 64
     environment:
       UNSET_ENV: prod
