@@ -43,9 +43,14 @@ Elysia v2 is an explicitly approved release-candidate migration. The matching Op
 scope follow the installed v2 types/source. Existing HTTP contracts and fail-closed authorization remain
 requirements, including removal of undeclared JSON fields before handlers and generated Eden type checks.
 
-Alex approved one further step, for row N08 only: the newest Elysia 2 release candidate that is at least 72 hours old
-and compatible, once its advisories are reviewed and the compatibility tests pass. Until N08 the pin stays
-`2.0.0-rc.6`. The approval covers no other release candidate and doesn't waive the 72 hours. Drizzle stays on its pin.
+Alex approved one further step, for row N08 only: the newest compatible Elysia 2 release candidate, once its advisories
+are reviewed and the compatibility tests pass. Until N08 the pin stays `2.0.0-rc.6`. The approval covers no other release
+candidate, and Drizzle stays on its pin.
+
+**The 72-hour wait and the refactor.** The wait stays the rule for the whole repository. Alex made one exception
+(2026-12-22): a package that a [refactor row](current-status.md#rules-that-are-changing) upgrades may be adopted sooner.
+It still needs an advisory check and passing compatibility tests, and an entry in `scripts/release-age-exceptions.json`
+that names the package and version and expires. The exception ends with the refactor.
 
 **API Postgres clients.** Product queries use Bun's `SQL` client (`apps/api/src/libs/postgres/pool.ts`). The constructor is given the adapter and the connection fields, which [take precedence over `PG*` and `DATABASE_URL`](https://bun.com/docs/runtime/sql). Better Auth's tables use their own pool of the same client, also through Drizzle, logged in as its own role (`apps/api/src/libs/auth/database.ts`). Better Auth's HTTP handler is not mounted; the internal routes call `auth.api`.
 

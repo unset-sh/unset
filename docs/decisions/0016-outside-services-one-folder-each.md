@@ -17,7 +17,8 @@ compose file, and pull those into each environment with Compose include. We will
 never copy its code into the repo. Our own code stays in apps/ and packages/. deploy/README.md will say why each service
 is there and how it talks to the app.
 
-We will deploy with Compose now. Production moves later to K3s, with Longhorn for storage and CloudNativePG for
+We will keep deploying with Compose, which today's staging uses. A separate K3s staging for the refactor is being built
+beside it, ahead of the production work. Production moves later to K3s, with Longhorn for storage and CloudNativePG for
 Postgres. That is a programme of its own, apart from the refactor, and starts with its own hosting decision. We will
 keep every Compose definition until its replacement has passed isolated restores, off-site backups, a rollback and a
 named operations owner. Self-hosted storage keeps three Longhorn replicas on independent nodes. Kubernetes files go in
@@ -35,7 +36,7 @@ services still share the right networks. Until the move, one host failing takes 
 ## Alternatives considered
 
 One long compose file: rejected, too hard to review. Role names: rejected as an abstraction that hides the software.
-Kubernetes during the refactor: rejected, it would change the platform and the code at the same time.
+Replacing Compose during the refactor: rejected, it would leave no known-good platform to compare or go back to.
 
 ## Still open
 
