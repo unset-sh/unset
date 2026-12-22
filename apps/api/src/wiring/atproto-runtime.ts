@@ -9,6 +9,7 @@ import { createRenewals } from "../libs/atproto/oauth/renewals.ts";
 import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
 import { createPdsCall } from "../libs/atproto/pds/pds-call.ts";
 import { createNetGuard, libraryFetch } from "../libs/egress/index.ts";
+import type { GroupGrantStore } from "../libs/postgres/group-grants.ts";
 import { createRequestLock } from "../libs/postgres/lock.ts";
 import {
   createOAuthSessionStore,
@@ -131,7 +132,9 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
     /** For the process's stop, before its pools close: no refresh token is spent from here on, and those spent land. */
     finishRenewals: () => renewals.finish(),
     client,
-    clientFor,
+    /** The client over one member's community grants (group-grants.ts), storing a renewal within the time it has. */
+    clientFor: (grants: GroupGrantStore<SavedSession>) =>
+      clientFor({ ...grants, set: (group, value) => grants.set(group, value, renewals.storeUntil()) }),
     oauthClientMetadata,
     pdsCall,
     liveGrants: {

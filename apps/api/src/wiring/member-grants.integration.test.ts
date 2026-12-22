@@ -7,11 +7,13 @@ import { createGrant } from "../libs/atproto/oauth/grant.ts";
 import type { SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
 import { did, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
+import { createGroupGrantStores } from "../libs/postgres/group-grants.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import { memberGrants, silent } from "./test-member-grants.ts";
+import { memberGrants, sealer, silent } from "./test-member-grants.ts";
 
 const PAST = "2026-01-01T00:00:00.000Z";
+const FOUNDER = "did:plc:ffffffffffffffffffffffff";
 
 let postgres: TestPostgres;
 let database: string;
@@ -103,6 +105,7 @@ async function replica(pause?: ReturnType<typeof pauseAt>, broken: Broken = {}) 
   );
   return {
     ...grants,
+    groupGrants: createGroupGrantStores<SavedSession>({ pool: breakable(pool, broken, "store"), sealer, log: silent }),
     /** A whole sign-in, from the PDS's page to the browser's session row, as the sign-in route runs one. */
     async signIn(browser: string) {
       await grants.client.authorize(PDS, { scope: SCOPE });
@@ -571,6 +574,58 @@ test("a deleted account's revoke does not take a sign-in that finished before it
   expect(server.revoked).toEqual(revoked);
   expect(await browsers()).toContain("new");
   expect((await b.callPds()).kind).toBe("ok");
+});
+
+describe("unset's grant on a community", () => {
+  // The stand-in server's one account plays the community here.
+  const grantsOn = (on: Replica) => {
+    const store = on.groupGrants.forMember(FOUNDER);
+    return { store, client: on.clientFor(store) };
+  };
+  const stored = async (on: Replica) => (await on.groupGrants.forMember(FOUNDER).get(did))?.tokenSet.access_token;
+  const found = async (on: Replica) => {
+    await on.signIn("founder");
+    const saved = await on.sessionStore.get(did);
+    if (saved === undefined) throw new Error("no credentials are stored");
+    await on.groupGrants.forMember(FOUNDER).set(did, saved);
+  };
+
+  test("keeps a renewal through a storage outage", async () => {
+    const broken: Broken = {};
+    const [a, b] = [await replica(undefined, broken), await replica()];
+    await found(a);
+    server.refreshed = async () => {
+      broken.writes = "before";
+      setTimeout(() => delete broken.writes, 3_000);
+    };
+    await grantsOn(a).client.restore(did, true);
+    expect(await stored(b)).toBe("at-1-1");
+  }, 20_000);
+
+  test("does not come back when it is deleted during a renewal", async () => {
+    const [a, b] = [await replica(), await replica()];
+    await found(a);
+    server.refreshed = async () => grantsOn(b).store.del(did);
+    await grantsOn(a)
+      .client.restore(did, true)
+      .catch(() => undefined);
+    expect(await stored(b)).toBeUndefined();
+  });
+
+  test("keeps what another replica stored during a renewal", async () => {
+    const [a, b] = [await replica(), await replica()];
+    await found(a);
+    server.refreshed = async () => {
+      const saved = await b.sessionStore.get(did);
+      if (saved === undefined) throw new Error("no credentials are stored");
+      const newer = { ...saved, tokenSet: { ...saved.tokenSet, access_token: "newer" } };
+      await grantsOn(b).store.set(did, newer);
+    };
+    await grantsOn(a)
+      .client.restore(did, true)
+      .catch(() => undefined);
+    expect(await stored(b)).toBe("newer");
+  });
 });
 
 describe("the time a renewal takes", () => {

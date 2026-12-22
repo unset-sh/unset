@@ -169,6 +169,11 @@ its session with the user. Once the user is gone, the deletion therefore takes t
 rides on it (`libs/auth/accounts.ts`). A sign-in that went on as a new account has a session, and keeps its grant. If this
 last step fails, the session sweep ends the grant.
 
+unset's grants on communities (`libs/postgres/group-grants.ts`) follow the same rules in a smaller form. A renewal
+replaces only the grant it read, within the limits above, and deletes no other. Today nothing renews one: they are saved
+when a community is founded and revoked when the account is deleted. The save is tried for 4 s, because the community
+already exists by then, and is refused while the founder's account is being deleted.
+
 Tests: [`member-grants.integration.test.ts`](../src/wiring/member-grants.integration.test.ts) with two processes' wiring on
 one database, and [`outage.integration.test.ts`](../src/libs/postgres/outage.integration.test.ts) for the errors.
 Specification: [OAuth for AT Protocol](https://atproto.com/specs/oauth).

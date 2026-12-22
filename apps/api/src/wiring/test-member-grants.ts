@@ -10,7 +10,7 @@ const PLC = new URL("https://plc.directory");
 export const silent: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => {} };
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
 if (keyring === undefined) throw new Error("test keyring did not parse");
-const sealer = createSealer(keyring);
+export const sealer = createSealer(keyring);
 
 /** One API process's grants, with the wiring that ships, on these pools and this server. */
 export const memberGrants = (pools: { pool: Pool; lockPool: Pool }, server: ReturnType<typeof standInServer>) =>

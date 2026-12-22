@@ -132,7 +132,7 @@ function stateUpsert(db: Db, key: string, sealed: string) {
 }
 
 /** The first success of `work`, or its last failure by `until`, on `performance.now()`'s clock. */
-async function keepTrying<T>(until: number, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+export async function keepTrying<T>(until: number, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
   for (;;) {
     try {
       const left = Math.max(1, Math.ceil(until - performance.now()));
