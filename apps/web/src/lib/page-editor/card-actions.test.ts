@@ -66,8 +66,8 @@ describe("cardGroups", () => {
     expect(groups[1]?.actions.map((a) => [a.label, a.shortcut])).toEqual([
       ["Move left", "Alt ←"],
       ["Move right", "Alt →"],
-      ["Move up", "Alt ↑"],
-      ["Move down", "Alt ↓"],
+      ["Move earlier", "Alt ↑"],
+      ["Move later", "Alt ↓"],
     ]);
     expect(groups[4]?.actions.map((a) => [a.label, a.shortcut, a.destructive])).toEqual([["Delete card", "Del", true]]);
   });
@@ -77,13 +77,13 @@ describe("cardGroups", () => {
     expect(skills.map((group) => group.heading)).toEqual(["Move", "Size", "Style", undefined]);
     const unknown = cardGroups(wordless({ rules: UNKNOWN_KIND, size: { w: 1, h: 1 } }));
     expect(unknown.map((group) => group.heading)).toEqual(["Move", "Size", undefined]);
-    expect(unknown[0]?.actions.map((a) => a.label)).toEqual(["Move left", "Move right", "Move up", "Move down"]);
+    expect(unknown[0]?.actions.map((a) => a.label)).toEqual(["Move left", "Move right", "Move earlier", "Move later"]);
     expect(unknown[1]?.actions).toHaveLength(20);
     expect(unknown[2]?.actions.map((a) => a.label)).toEqual(["Delete card"]);
   });
 
-  test("a tablet or a phone moves a card only up and down", () => {
-    expect(labels(card({ across: false }))[1]).toEqual(["Move up", "Move down"]);
+  test("a tablet or a phone moves a card only earlier and later", () => {
+    expect(labels(card({ across: false }))[1]).toEqual(["Move earlier", "Move later"]);
   });
 
   test("the size grid names each size in words and checks the current one", () => {

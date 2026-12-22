@@ -41,6 +41,8 @@ const MOVED: Record<Move, string> = {
   right: "moved right",
   up: "moved up",
   down: "moved down",
+  earlier: "moved earlier",
+  later: "moved later",
   wider: "made wider",
   narrower: "made narrower",
 };

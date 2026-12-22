@@ -16,11 +16,11 @@ const ARROWS: Record<string, { across: number; down: number }> = {
   ArrowUp: { across: 0, down: -1 },
   ArrowDown: { across: 0, down: 1 },
 };
-const STEPS: Record<string, Move> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
+const STEPS: Record<string, Move> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "earlier", ArrowDown: "later" };
 const SIZE_KEYS =
   "Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight Enter Escape Delete Backspace Shift+F10";
 
-/** The keys a card takes, as aria-keyshortcuts names them: on a tablet or a phone a card moves only up and down. */
+/** The keys a card takes, as aria-keyshortcuts names them: on a tablet or a phone a card moves only earlier and later. */
 export const keysOf = (columns: number) =>
   `Alt+ArrowUp Alt+ArrowDown${columns === COLUMNS ? " Alt+ArrowLeft Alt+ArrowRight" : ""} ${SIZE_KEYS}`;
 
@@ -106,7 +106,7 @@ export class BoardKeys {
     if (arrow !== undefined && step !== undefined && event.altKey && !event.shiftKey) {
       event.preventDefault();
       if (columns < COLUMNS && arrow.across !== 0) {
-        void board.announce("On a screen this narrow, cards move only up and down.");
+        void board.announce("On a screen this narrow, cards move only earlier or later.");
       } else {
         const shownNow = board.move(draft, step);
         if (shownNow === null) void board.announce("Already at the edge.");

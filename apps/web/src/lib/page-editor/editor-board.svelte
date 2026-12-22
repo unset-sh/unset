@@ -4,7 +4,7 @@
   import { type CardSize, type Surface } from "@unset-sh/card-grid";
   import type { ItemContent } from "#lib/card-board/content.ts";
   import type { Gesture } from "#lib/card-board/drag.ts";
-  import { COLUMNS, type Move, type Shown } from "#lib/card-board/layout.ts";
+  import { COLUMNS, type Move, type Placed, type Shown } from "#lib/card-board/layout.ts";
   import BoardHandles from "./board-handles.svelte";
   import CardBoard from "../components/cards/card-board.svelte";
   import {
@@ -58,12 +58,21 @@
     keys: BoardKeys;
   } = $props();
 
+  /** The size the member gave the card at `index` of the board, which a narrower screen may show smaller or stretched. */
+  const chosenSize = (index: number): CardSize => (board.placed[index] as Placed<Draft>).place;
+  const inWords = ({ w, h }: CardSize) => `${w} wide, ${h} tall`;
+  function sizeInWords({ index, place }: Shown<Draft>): string {
+    const chosen = inWords(chosenSize(index));
+    const shown = inWords(place);
+    return chosen === shown ? chosen : `${chosen}, shown ${shown} on this screen`;
+  }
+
   /** A card as its menus see it: the cell's right-click menu and its More button show the same rows. */
-  function actionsOf({ item: draft, index, place, columns }: Shown<Draft>): CardActions {
+  function actionsOf({ item: draft, index, columns }: Shown<Draft>): CardActions {
     const name = nameAt(draft, index);
     return {
       rules: rulesOf(draft),
-      size: place,
+      size: chosenSize(index),
       surface: draft.surface,
       across: columns === COLUMNS,
       canMove: (how: Move) => draftsAfterMove(board.documents, draft.id, how) !== null,
@@ -122,9 +131,9 @@
   {rulesOf}
   keyOf={(draft: Draft) => draft.id}
   editing
-  help="Select a card, then press Alt and an arrow to move it, Shift and an arrow to resize it, Enter to write in a text card, edit a code card or reach a card's links, buttons, skills, projects, pictures or article title, and Escape to come back, or Delete to delete it. Shift F10 or its actions button opens its menu. Press N to add a card, Control or Command Z to undo, and question mark for every shortcut."
-  labelOf={({ item, position, count, place }: Shown<Draft>) =>
-    `${cardName(item.card.kind)}, ${position + 1} of ${count}, ${place.w} wide, ${place.h} tall${board.problemOf(item) === undefined ? "" : ", not saved"}`}
+  help="Select a card, then press Alt and up or down to move it earlier or later, Alt and left or right to move it across, Shift and an arrow to resize it, Enter to write in a text card, edit a code card or reach a card's links, buttons, skills, projects, pictures or article title, and Escape to come back, or Delete to delete it. Shift F10 or its actions button opens its menu. Press N to add a card, Control or Command Z to undo, and question mark for every shortcut."
+  labelOf={(entry: Shown<Draft>) =>
+    `${cardName(entry.item.card.kind)}, ${entry.position + 1} of ${entry.count}, ${sizeInWords(entry)}${board.problemOf(entry.item) === undefined ? "" : ", not saved"}`}
   attributesOf={(entry: Shown<Draft>) => {
     const { item: draft, index, columns } = entry;
     return {

@@ -53,9 +53,11 @@ The public-list settings are separate preferences about publishing your follow o
 
 ## How the cards arrange themselves
 
-The board has five columns on a desktop, three on a tablet and two on a phone. In the editor, your saved desktop positions remain in place. On a tablet or phone, cards pack into the available width and move only up or down while editing.
+The board has five columns on a desktop, three on a tablet and two on a phone. In the editor, your saved desktop positions remain in place. On a tablet or phone, cards pack into the available width in the same order and move only earlier or later while editing. A card may be shown smaller there than the size you chose; its name and its Size menu keep your size, and the name says how it is shown.
 
-Visitor views and audience previews pack the visible cards on desktop too. A hidden card reserves no space, and the remaining cards fill the first positions where their sizes fit. The packing respects each card kind's size limits, so some shapes can still leave small gaps. This display arrangement does not change the saved layout.
+The order never changes by itself. A resized card, and the cards after a deleted one, keep their places in the order: a card that no longer fits where it was takes the next free cells.
+
+Visitor views and audience previews pack the visible cards on desktop too. A hidden card reserves no space, and the remaining cards close up in the order of your page: one that does not fit beside the card before it starts further down, which can leave a gap. This display arrangement does not change the saved layout.
 
 ## Selecting a card
 
@@ -72,7 +74,8 @@ These keys work when focus is on the card itself, not on a field or button insid
 | Key                                     | What it does                                                                                                |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | **N**                                   | Opens "Add a card". Works anywhere on the board except in a field or the words.                             |
-| **Alt + arrow**                         | Moves the card one step. On a tablet or phone only Up and Down work.                                        |
+| **Alt + Up / Down**                     | Moves the card one place earlier or later on the page.                                                      |
+| **Alt + Left / Right**                  | Moves the card one column across. Desktop board only.                                                       |
 | **Shift + Left / Right**                | Makes the card narrower or wider.                                                                           |
 | **Shift + Up / Down**                   | Makes the card shorter or taller.                                                                           |
 | **Enter**                               | Text card: writes in it. Code card: opens its form. Other cards: goes to the first item, or to its add row. |
@@ -98,9 +101,10 @@ spelling suggestions.
 - First row: the card's form or add row (for example "Add link", "Edit code…"). Text cards have **Edit as
   Markdown…** and **Import Markdown file…** instead. Both show the Markdown for review before it replaces the words.
   A file over 256 KB is refused.
-- **Move**: Move left, right, up and down, each with its shortcut. Left and right appear only on the desktop board. A
-  move that changes nothing is disabled.
-- **Size**: a grid of every size the card's kind allows (width × height).
+- **Move**: Move left, right, earlier and later, each with its shortcut. Earlier and later change places with the card
+  before or after it, so only the first and the last card have one of them disabled. Left and right appear only on the
+  desktop board, disabled where they change nothing.
+- **Size**: a grid of every size the card's kind allows (width × height), with the size you chose checked.
 - **Show**: only for cards that show their items in more than one way. Links: List or Icons. Projects: With
   descriptions or Titles only. Pictures: One picture, Carousel or Mosaic.
 - **Style**: Filled, Outlined or Plain, limited to the styles that kind of card offers.
@@ -279,7 +283,8 @@ since. The API refuses the whole save (422) for a value it does not know or a st
 
 `layout.ts` reads a page's places as `sh.unset.actor.page#gridPlace` describes: five columns, sizes clamped to the
 card's type limits, and a card that overlaps an earlier one takes the next free full-width row in reading order. A
-tablet and a phone pack the cards in the desktop's display order (`packing.ts`) and never store the result;
+move, a resize or a gap closing up never takes a card past another, apart from a drag and Alt + Left or Right, which
+choose a cell. A tablet and a phone pack the cards in the desktop's order (`packing.ts`) and never store the result;
 `placement.ts` holds the classes that place a cell in all three, which are classes rather than style attributes
 because the page's CSP refuses inline styles.
 

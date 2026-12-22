@@ -506,11 +506,11 @@ describe("draftsAfterResize", () => {
     const next = draftsAfterResize(drafts, first.rkey, "se", 1, 1);
     expect(next?.map((draft) => [draft.id, draft.layout])).toEqual([
       [first.rkey, { x: 0, y: 0, w: 3, h: 3 }],
-      [second.rkey, { x: 2, y: 3, w: 2, h: 2 }],
+      [second.rkey, { x: 3, y: 0, w: 2, h: 2 }],
     ]);
     expect(toSend(next ?? [], [])).toEqual([
       { id: first.rkey, rkey: first.rkey, cid: first.cid, place: true, layout: { x: 0, y: 0, w: 3, h: 3 } },
-      { id: second.rkey, rkey: second.rkey, cid: second.cid, place: true, layout: { x: 2, y: 3, w: 2, h: 2 } },
+      { id: second.rkey, rkey: second.rkey, cid: second.cid, place: true, layout: { x: 3, y: 0, w: 2, h: 2 } },
     ]);
   });
 });
@@ -530,7 +530,7 @@ describe("each kind's own limits", () => {
     expect(draftsAfterSize(drafts, contact.rkey, { w: 3, h: 1 })?.[0]?.layout).toEqual({ x: 0, y: 0, w: 3, h: 1 });
     expect(draftsAfterSize(drafts, other.rkey, { w: 5, h: 4 })?.find((d) => d.id === other.rkey)?.layout).toEqual({
       x: 0,
-      y: 0,
+      y: 1,
       w: 5,
       h: 4,
     });
@@ -550,7 +550,7 @@ describe("draftsAfterSize", () => {
     expect(draftsAfterSize(drafts, first.rkey, { w: 2, h: 2 })).toBeNull();
     expect(draftsAfterSize(drafts, first.rkey, { w: 3, h: 2 })?.map((draft) => [draft.id, draft.layout])).toEqual([
       [first.rkey, { x: 0, y: 0, w: 3, h: 2 }],
-      [second.rkey, { x: 2, y: 2, w: 2, h: 2 }],
+      [second.rkey, { x: 3, y: 0, w: 2, h: 2 }],
     ]);
   });
 });
