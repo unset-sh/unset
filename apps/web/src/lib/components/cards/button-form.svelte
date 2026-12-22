@@ -4,27 +4,29 @@
   button (content.ts buttonOf) or shows what is wrong next to each field; Cancel and Escape leave it as it was.
 -->
 <script lang="ts">
-  import IconButton from "../icon-button.svelte";
   import { tick, untrack } from "svelte";
   import type { ContactButton } from "#lib/card-board/cards.ts";
   import { buttonErrors, buttonFields, buttonOf, CONTACT_LIMITS, CONTACT_PRESETS } from "#lib/card-board/content.ts";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import * as NativeSelect from "@unset-sh/ui/components/ui/native-select/index.js";
-  import * as Popover from "@unset-sh/ui/components/ui/popover/index.js";
   import * as RadioGroup from "@unset-sh/ui/components/ui/radio-group/index.js";
   import { PRESETS } from "./bodies.ts";
+  import ItemFormActions from "./item-form-actions.svelte";
 
   let {
     button,
     refused,
     onapply,
+    onremove,
   }: {
     /** The button to edit; absent for a new one. */
     button?: ContactButton;
     /** The field of this button the last save refused ("uri", "address", "label", "preset"), and why. */
     refused?: { key: string | undefined; reason: string } | undefined;
     onapply: (button: ContactButton) => void;
+    /** Takes it off the card; absent for a new one. */
+    onremove?: () => void;
   } = $props();
 
   const id = $props.id();
@@ -145,10 +147,5 @@
       {#if labelError !== undefined}<Field.Error id="{id}-label-error">{labelError}</Field.Error>{/if}
     </Field.Field>
   </Field.Group>
-  <div class="sticky bottom-0 -mb-4 flex justify-end gap-2 bg-popover pb-4">
-    <Popover.Close>
-      {#snippet child({ props })}<IconButton {...props} variant="outline" icon="close" label="Cancel" />{/snippet}
-    </Popover.Close>
-    <IconButton type="submit" icon="done" label="Done" />
-  </div>
+  <ItemFormActions item="button" {onremove} />
 </form>

@@ -113,7 +113,8 @@ spelling suggestions.
 - **Delete card**.
 
 Right-clicking an item inside a card (a link, a button, a skill, a project, a picture) puts that item's rows first:
-**Edit**, **Move up**, **Move down** and **Remove**.
+**Edit**, **Move up**, **Move down** and **Remove**. The form an item opens has a **Remove** button too, so removing one
+needs no right-click.
 
 ## Adding a card
 
@@ -158,8 +159,8 @@ can move, resize or delete it, but not change what it holds.
 ### Editing pictures
 
 A pictures card is drawn in the editor as readers see it: one picture, a carousel or a mosaic. Each picture it shows is
-a button: click it, or press Enter or Space, to edit its description, or right-click it (Shift+F10) to move or remove
-it. A picture with no description says "No description". The pictures the display leaves out stay in reach: a carousel,
+a button: click it, or press Enter or Space, to edit its description or take it off the card with **Remove picture**, or
+right-click it (Shift+F10) to move or remove it. A removed picture stays in your library. A picture with no description says "No description". The pictures the display leaves out stay in reach: a carousel,
 or one picture of several, keeps its count and arrows, and a mosaic's **+N** tile turns its second tile to the next
 picture. A picture you add, move or keep after a removal is turned to, so it shows. While the card is selected, its
 **Add picture** button sits along the bottom with the arrows.

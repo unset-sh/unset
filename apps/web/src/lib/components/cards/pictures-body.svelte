@@ -137,6 +137,14 @@
     edit.onopen(null);
   }
 
+  /** Takes the picture at `index` off the card; it stays in the member's library. */
+  function remove(edit: ItemEditor<PicturesContent>, index: number) {
+    const next = edit.content.images.toSpliced(index, 1);
+    turnTo(Math.min(index, next.length - 1));
+    const focus = next.length === 0 ? edit.cell : itemId(edit, Math.min(index, next.length - 1));
+    edit.onchange({ ...edit.content, images: next }, { message: "Picture removed", undo: itemId(edit, index), focus });
+  }
+
   function rowsOf(edit: ItemEditor<PicturesContent>, index: number) {
     const list = edit.content.images;
     return {
@@ -154,15 +162,7 @@
             { message: `Picture moved, now ${to + 1} of ${next.length}`, focus: itemId(edit, to) },
           );
         },
-        onremove: () => {
-          const next = list.toSpliced(index, 1);
-          turnTo(Math.min(index, next.length - 1));
-          const focus = next.length === 0 ? edit.cell : itemId(edit, Math.min(index, next.length - 1));
-          edit.onchange(
-            { ...edit.content, images: next },
-            { message: "Picture removed", undo: itemId(edit, index), focus },
-          );
-        },
+        onremove: () => remove(edit, index),
       }),
       closeFocus: edit.closeFocus,
       links: false,
@@ -227,6 +227,7 @@
         onopen={(open) => edit.onopen(open ? index : null)}
         label="Edit picture"
         padding={edit.padding}
+        closeFocus={edit.closeFocus}
       >
         {#snippet trigger(props)}
           {@const src = drawingOf(image, owner)}
@@ -273,6 +274,10 @@
             ? { key: refused.key, reason: edit.problem.reason }
             : undefined}
           onapply={(alt, crop) => describe(edit, index, alt, crop)}
+          onremove={() => {
+            edit.onopen(null);
+            remove(edit, index);
+          }}
         />
       </ItemPopover>
     {/if}
