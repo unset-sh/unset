@@ -27,14 +27,15 @@ const KUBECTL = `#!/usr/bin/env bash
 echo "$*" | tr '\\n' ' ' >> "$FAKE_LOG"; echo >> "$FAKE_LOG"
 case "$*" in
   *"get namespace kube-system"*) printf %s "$FAKE_UID" ;;
-  *"kustomize "*) for last; do :; done; [[ $last == */edge ]] || sed -nE 's/.*newName: ([^,]*), digest: "(.*)" .*/image: \\1@\\2/p' "$last/kustomization.yaml" ;;
+  *"kustomize "*) for last; do :; done; [[ $last == */edge ]] || sed -nE 's/.*newName: ([^,]*), digest: "(.*)" .*/image: \\1@\\2/p' "$last/kustomization.yaml" | tee -a "$FAKE_LOG" ;;
   *"get nodes -o jsonpath"*) printf 10.0.0.1 ;;
   *"create -f builder/builder.yaml"*) mkdir "$FAKE_LOG.builder" 2>/dev/null ;;
   *"get pod builder"*) ;;
   *"delete pod builder"*) rmdir "$FAKE_LOG.builder" ;;
   *"exec -i builder"*) cat > /dev/null; sleep "\${FAKE_BUILD_S:-0}" ;;
   *"exec builder -- cat"*) printf '{"containerimage.digest":"sha256:%064d"}' "$(($(wc -l < "$FAKE_LOG")))" ;;
-  *"apply --server-side"*) for last; do :; done; echo "applied: $(cat "$last")" >> "$FAKE_LOG"; exit 1 ;;
+  *"apply --server-side"*) for last; do :; done; echo "applied: $(cat "$last")" >> "$FAKE_LOG"; exit "\${FAKE_APPLY:-1}" ;;
+  *"create configmap deploy-lock"*) exit 1 ;;
 esac
 `;
 
@@ -211,11 +212,18 @@ test("a rollback applies the earlier commit's own manifests and images", async (
   writeFileSync(namespace, "never committed");
   await run(script("deploy.sh", earlier));
   expect(calls()).toContain("applied: earlier");
-  expect(readFileSync(join(repo, K3S, "local/app.yaml"), "utf8")).toContain(
-    `unset/api@sha256:${"1".padStart(64, "0")}`,
-  );
+  expect(calls()).toContain(`image: localhost:30500/unset/api@sha256:${"1".padStart(64, "0")}`);
   await run(script("deploy.sh"));
   expect(calls().at(-1)).toBe("applied: later");
+});
+
+test("a deployment that meets another's lock leaves what that one applies, and its lock, alone", async () => {
+  release(git("rev-parse", "HEAD"), digests());
+  const rendered = join(repo, K3S, "local/app.yaml");
+  writeFileSync(rendered, "the other deployment's");
+  expect((await run(script("deploy.sh"), { FAKE_APPLY: "0" })).err).toContain("Another deployment runs");
+  expect(readFileSync(rendered, "utf8")).toBe("the other deployment's");
+  expect(calls().some((call) => call.includes("delete configmap deploy-lock"))).toBe(false);
 });
 
 test("deploy.sh applies nothing when the manifests name an image the release does not", async () => {

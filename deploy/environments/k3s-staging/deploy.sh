@@ -31,6 +31,7 @@ source=$tree/deploy/environments/k3s-staging
 [[ -d $source ]] || { echo "Nothing was changed: $commit has no K3s environment" >&2; exit 1; }
 
 # The rendered environment: the commit's app/ with this deployment's image digests and ids, and its edge/.
+# It stays in this run's own folder, so another run cannot change what this one applies.
 render() {
   mkdir -p "$source/local/app"
   {
@@ -56,13 +57,13 @@ render() {
       echo "  - { name: unset/$name, newName: localhost:30500/unset/$name, digest: \"$(release_digest "$commit" "$name")\" }"
     done
   } > "$source/local/app/kustomization.yaml"
-  kubectl kustomize --load-restrictor LoadRestrictionsNone "$source/local/app" > local/app.yaml
-  kubectl kustomize --load-restrictor LoadRestrictionsNone "$source/edge" > local/edge.yaml
-  release_rendered "$commit" local/app.yaml local/edge.yaml
+  kubectl kustomize --load-restrictor LoadRestrictionsNone "$source/local/app" > "$tree/app.yaml"
+  kubectl kustomize --load-restrictor LoadRestrictionsNone "$source/edge" > "$tree/edge.yaml"
+  release_rendered "$commit" "$tree/app.yaml" "$tree/edge.yaml"
 }
 phase() {
   local file
-  for file in "$source/cluster-dns.yaml" local/app.yaml local/edge.yaml; do
+  for file in "$source/cluster-dns.yaml" "$tree/app.yaml" "$tree/edge.yaml"; do
     if grep -qE "unset\.sh/phase: $1( |\}|$)" "$file"; then
       kubectl apply --server-side --field-manager=deploy.sh -l "unset.sh/phase=$1" -f "$file"
     fi
@@ -141,4 +142,5 @@ phase config
 phase app
 rolled_out deployment/api deployment/web deployment/graph-worker deployment/image-worker deployment/plugin-worker \
   deployment/plugin-runner statefulset/tap deployment/indexer
+cp "$tree/app.yaml" "$tree/edge.yaml" local/ # to read afterwards
 echo "Deployed $commit"
