@@ -1515,6 +1515,18 @@ describe("appearance POST responses", () => {
     expect((await browser.call("/?/theme", { form: { theme: "blue" } })).status).toBe(400);
   });
 
+  test("a_member_at_the_root_keeps_their_own_welcome_page", async () => {
+    const browser = await signedIn();
+    const page = await browser.call("/");
+    expect(page.status).toBe(200);
+    expect(page.headers["cache-control"]).toBe("private, no-store");
+    expect(page.body).toMatch(/<a [^>]*href="\.\/home"[^>]*>[\s\S]*?Go to your home/);
+    expect(page.body).toMatch(/<form[^>]*action="\?\/theme"[^>]*aria-label="Appearance"/);
+    expect(page.body).toContain("A little more room");
+    expect(page.body).not.toContain("Sign in to unset");
+    expect((await new Browser().call("/")).body).not.toContain("Go to your home");
+  });
+
   test("a_signed_in_member's_404_offers_no_sign_in", async () => {
     const browser = await signedIn();
     const page = await browser.call("/no-such-page");

@@ -222,24 +222,24 @@ describe("csp", () => {
     );
   });
 
-  test("a_page_loads_brand_styles_and_fonts_from_the_build_only", async () => {
+  test("a_page_loads_brand_styles_fonts_and_pictures_from_the_build_only", async () => {
     const answer = await call("/");
     const csp = String(answer.headers["content-security-policy"]);
     expect(csp).toContain(`style-src ${ORIGIN}/_app/`);
     expect(csp).toContain(`font-src ${ORIGIN}/_app/`);
     const sheets = [...answer.body.matchAll(/<link href="([^"]+)" rel="stylesheet">/g)].map((m) => m[1]);
     expect(sheets.length).toBeGreaterThan(0);
-    const fonts: (string | undefined)[] = [];
+    const files: (string | undefined)[] = [];
     for (const sheet of sheets) {
       expect(sheet).toMatch(/^\/?(\.\/)?_app\/immutable\/assets\/[\w.-]+\.css$/);
       const css = await call(`/${String(sheet).replace(/^\.?\//, "")}`);
       expect(css.status).toBe(200);
       // Relative to the sheet, so under /_app/immutable/assets/ too.
-      fonts.push(...[...css.body.matchAll(/url\(([^)]+)\)/g)].map((m) => m[1]));
+      files.push(...[...css.body.matchAll(/url\(([^)]+)\)/g)].map((m) => m[1]));
     }
     // Route-specific sheets need no fonts of their own; the shared brand sheet supplies them.
-    expect(fonts.length).toBeGreaterThan(0);
-    for (const font of fonts) expect(font).toMatch(/^\.\/[\w.-]+\.woff2$/);
+    expect(files.filter((file) => file?.endsWith(".woff2")).length).toBeGreaterThan(0);
+    for (const file of files) expect(file).toMatch(/^\.\/[\w.-]+\.(?:woff2|webp)$/);
   });
 
   test("sign-in routes run no script", async () => {
@@ -277,21 +277,57 @@ describe("csp", () => {
   });
 });
 
-describe("the welcome page", () => {
-  test("a_visitor_can_continue_to_the_existing_app_shell", async () => {
+// No backend runs in this file, so every answer here is also the page with the API down.
+describe("the visitor's welcome page", () => {
+  test("a_visitor_reads_it_with_the_api_down", async () => {
     const answer = await call("/");
     expect(answer.status).toBe(200);
-    expect(answer.body).toContain("Your corner");
-    expect(answer.body).not.toContain('<nav aria-label="Main"');
-    const links = [...answer.body.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)];
-    const visitor = links.find((link) => link[2]?.includes("Preview the early app"));
-    expect(visitor).toBeDefined();
-    expect(new URL(visitor?.[1] ?? "", ORIGIN).pathname).toBe("/home");
-    expect((await call("/home")).status).toBe(200);
+    expect(answer.body.match(/<h1\b/g)).toHaveLength(1);
+    expect(answer.body).toMatch(/<h1[^>]*>Your corner of <br\s*\/?>\s*the internet\.<\/h1>/);
+    for (const landmark of ["header", "main", "footer"])
+      expect(answer.body.match(new RegExp(`<${landmark}\\b`, "g")), landmark).toHaveLength(1);
+    expect(answer.body).toContain("In development");
+    expect(answer.headers["cache-control"]).toBe("private, no-store");
+    expect(String(answer.headers.vary)).toContain("Cookie");
     const csp = String(answer.headers["content-security-policy"]);
     expect(csp).toMatch(/script-src [^;]*'sha256-/);
     expect(csp).not.toContain("unsafe-inline");
     expect(csp).toContain("require-trusted-types-for 'script'");
+  });
+
+  test("it_collects_nothing_and_offers_no_sign_up", async () => {
+    const { body } = await call("/");
+    expect(body).not.toMatch(/<(?:form|input|textarea|select|button)\b/);
+    expect(body).not.toMatch(/notify me|newsletter|early access|subscribe/i);
+  });
+
+  test("every_link_on_it_resolves", async () => {
+    const { body } = await call("/");
+    const links = [...body.matchAll(/<a\b[^>]*href="([^"]+)"/g)].map((link) => new URL(link[1] ?? "", `${ORIGIN}/`));
+    expect(links.map((link) => link.href)).toEqual([
+      `${ORIGIN}/#main`,
+      `${ORIGIN}/`,
+      "https://github.com/unset-sh/unset",
+      `${ORIGIN}/login`,
+      `${ORIGIN}/legal/privacy`,
+    ]);
+    expect(body).toContain('id="main"');
+    expect((await call("/login")).status).toBe(200);
+    expect((await call("/legal/privacy")).status).toBe(200);
+  });
+
+  test("its_pictures_come_from_the_build", async () => {
+    const { body } = await call("/");
+    const sheets = [...body.matchAll(/<link href="([^"]+)" rel="stylesheet">/g)].map((m) => m[1]);
+    const css = await Promise.all(sheets.map((sheet) => call(`/${String(sheet).replace(/^\.?\//, "")}`)));
+    const pictures = css.flatMap((sheet) => [...sheet.body.matchAll(/url\(["']?([^)"']+\.webp)["']?\)/g)]);
+    const files = [...new Set(pictures.map((picture) => picture[1] ?? ""))];
+    expect(files).toHaveLength(6);
+    for (const file of files) {
+      const picture = await call(new URL(file, `${ORIGIN}/_app/immutable/assets/`).pathname);
+      expect(picture.status, file).toBe(200);
+      expect(picture.headers["content-type"], file).toBe("image/webp");
+    }
   });
 });
 

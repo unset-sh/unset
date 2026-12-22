@@ -205,8 +205,8 @@ describe.each(["off", "on"] as const)("search listing %s", (listing) => {
     const html = answer.body.toString();
     expect([...html.matchAll(/<main(?:\s|>)/g)]).toHaveLength(1);
     expect([...html.matchAll(/<h1(?:\s|>)/g)]).toHaveLength(1);
-    expect(html).toContain("Your corner");
-    expect(html).toContain("of the internet.");
+    expect(html).toContain("Your corner of");
+    expect(html).toContain("the internet.");
     expect(html).toMatch(/href="[./]*login"/);
     const titles = [...html.matchAll(/<title>([^<]*)<\/title>/g)];
     expect(titles).toHaveLength(1);

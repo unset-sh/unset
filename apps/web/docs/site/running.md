@@ -175,8 +175,14 @@ page up to a minute behind a visibility or audience change.
 
 ## The app shell
 
-The welcome page at `/` sits outside the app shell. Sign in opens `/login`; Continue as a visitor opens `/home`.
-With no saved preference, the welcome page follows the device’s light or dark theme.
+The page at `/` sits outside the app shell. A visitor gets the public prelaunch page
+(`src/routes/visitor-welcome.svelte`): a sign-in link to `/login`, GitHub and the privacy notice, with no form and no
+call to the API, so it shows while the API is down. A signed-in member gets `member-welcome.svelte`, with a link to
+`/home` and the Appearance buttons. A browser that sends a session cookie while the API is down gets the error page,
+since nothing can say whose it is. With no saved preference, both pages follow the device’s light or dark theme.
+
+The visitor page's mountains (`src/lib/components/welcome/mountains/`) are stills of the design's dot-pattern effect,
+drawn in brand's ink on a transparent ground: one file per theme for phones, and two sizes per theme for wider screens.
 Pages under `src/routes/(app)/`, including `/home`, share one layout: a top bar that stays in place while the page
 scrolls, and a row of tabs at the top of the content area that scrolls away with it. A visitor sees the menu, search and Sign in. A
 member also sees Create, Messages, Notifications and an account menu with Sign out. Notifications is the inbox:

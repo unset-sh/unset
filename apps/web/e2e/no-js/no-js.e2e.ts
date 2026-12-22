@@ -28,6 +28,18 @@ test("1. An unknown page and an unknown profile answer 404 with a way home", asy
   }
 });
 
+test("A visitor's welcome page asks no other site for anything and has no form", async ({ page }) => {
+  const asked = new Set<string>();
+  page.on("request", (request) => asked.add(new URL(request.url()).origin));
+  await page.goto(`${WEB}/`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your corner of the internet.");
+  await expect(page.locator("form, input, button")).toHaveCount(0);
+  await checkPage(page, "welcome");
+  expect([...asked]).toEqual([WEB]);
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(`${WEB}/login`);
+});
+
 /**
  * Signs in with JavaScript off. unset's own pages (the form, the return, the setup gate) run without it; the PDS's
  * sign-in page is the member's server's, not unset's, so when it needs JavaScript the test records that and types the
