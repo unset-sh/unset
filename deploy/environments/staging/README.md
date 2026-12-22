@@ -513,6 +513,26 @@ real traffic, and raise one if a container is restarted for running out of memor
 Every service also has a `cpus` cap, sized for an assumed 4 vCPUs on VM646 (not stated elsewhere; adjust if the VM differs), so no one service can starve PostgreSQL; PostgreSQL has the largest share.
 These limits and the `journald` log driver are verified for Docker only. Podman needs separate verification: it has its own journald log driver, and rootless cgroup v1 does not apply memory limits.
 
+### Check the PDS from outside
+
+After a deploy that changes Traefik, `traefik/pds.yaml` or the PDS, from outside the VM and before testers use it.
+`deploy/test/edge` covers the routes, but Pangolin is not in it. Stop at the first that fails and put back Traefik's
+flags and `traefik/pds.yaml` together, since each names the other's listeners.
+
+1. **The limit counts each visitor.** From one network, send 40 wrong sign-ins:
+   `for i in $(seq 40); do curl -s -o /dev/null -w '%{http_code} ' --json '{"identifier":"nobody.staging.unset.name","password":"wrong"}' https://staging.unset.ac/xrpc/com.atproto.server.createSession; done`.
+   It answers 401, then 429. Within a minute, send one from another network, such as a phone's: 401. A 429 there means
+   every visitor shares one address: Pangolin does not set `X-Forwarded-For` for this name.
+2. **OAuth to the end.** In a private window, sign in at `https://staging.unset.sh` with a tester's handle: the PDS's
+   page takes the password, and the browser returns signed in. Reload the page: still signed in.
+3. **A repo and a blob.** `curl -sD - -o /dev/null 'https://staging.unset.ac/xrpc/com.atproto.sync.getRepo?did=<did>'`
+   answers 200 with `application/vnd.ipld.car`; `com.atproto.sync.getBlob?did=<did>&cid=<cid>` answers 200 with the
+   picture's type.
+4. **The firehose.** `bun -e 'const s = new WebSocket("wss://staging.unset.ac/xrpc/com.atproto.sync.subscribeRepos"); s.onopen = () => console.log("open"); s.onmessage = () => console.log("event"); s.onclose = (e) => console.log("closed", e.code)'`
+   prints `open`, then `event` when a tester saves a card, and stays open for two minutes.
+5. **A handle's identity.** `curl https://<name>.staging.unset.name/.well-known/atproto-did` answers the member's DID, and
+   the DID's document names that handle. Any other path at that name answers 404.
+
 ### Log retention
 
 The privacy notice says server logs are kept about 30 days, so every container logs to the host's journal

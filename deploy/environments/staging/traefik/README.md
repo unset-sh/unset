@@ -104,7 +104,9 @@ from different addresses getting separate buckets.
 
 The PDS's password and reset routes have a limit of their own, `password-per-address` in `pds.yaml`: 20 at once and
 6 a minute for one visitor address. The PDS's built-in limits stay off, because they would count all of the API's calls
-as one address; the API reaches the PDS through `pdsinternal`, which has no limit. Visitors reach the PDS in two ways,
+as one address; the API reaches the PDS through `pdsinternal`, which has no limit. That listener answers on every network
+Traefik joins, so its route takes only addresses of `pds-api`; if that network gets another range, update the
+`ClientIP` in `pds.yaml` too, or the API's PDS calls answer 404. Visitors reach the PDS in two ways,
 and only one names the visitor:
 
 - `staging.unset.ac` is an HTTPS resource in Pangolin, which sets `X-Forwarded-For`. Traefik recognises it by the TLS
@@ -112,9 +114,8 @@ and only one names the visitor:
 - Handle names pass through Pangolin as raw TLS, so the client writes every header there. `pdssecure` keeps no
   forwarded trust, and a handle's name answers only `/.well-known/atproto-did`.
 
-`deploy/test/edge` proves both with the real PDS. At the first deploy, check from two networks that one can still sign
-in at `https://staging.unset.ac` after the other was answered 429: if Pangolin does not set the header for this name as
-it does for web, every visitor shares one bucket. If the connector network gets another subnet, update the `ClientIP` in
+`deploy/test/edge` proves this with the real PDS, also from neighbour containers that write their own address, but not
+with Pangolin: [the staging guide](../README.md#check-the-pds-from-outside) lists what to check after a deploy. If the connector network gets another subnet, update the `ClientIP` in
 `pds.yaml` too: until then `staging.unset.ac` answers 404 from outside.
 
 ## Give every request a reference

@@ -51,10 +51,11 @@ http:
       middlewares: [pds-headers]
       service: pds
       tls: {}
-    # The API and graph worker reach the PDS here, on pds-api (compose.yaml), by its own name only.
+    # The API and graph worker reach the PDS here, by its own name only. The listener has no password limit and answers on
+    # every network Traefik joins, so the rule names theirs: pds-api's range in compose.yaml.
     pds-internal:
       entryPoints: [pdsinternal]
-      rule: Host(`staging.unset.ac`) && !PathRegexp(`(?i)^/xrpc/com\.atproto\.(admin\.|server\.createinvitecode)`)
+      rule: ClientIP(`10.250.38.32/28`) && Host(`staging.unset.ac`) && !PathRegexp(`(?i)^/xrpc/com\.atproto\.(admin\.|server\.createinvitecode)`)
       middlewares: [pds-headers]
       service: pds
       tls: {}

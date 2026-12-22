@@ -14,7 +14,12 @@ if (process.env.HEALTH_STACK !== "1")
 
 const PDS = "staging.unset.ac";
 const HANDLE = "alice.staging.unset.name";
-const CONNECTOR_RANGE = "198.51.100.0/26"; // compose.yaml here
+/** Staging's ranges that a flag or a route names, and compose.yaml's here in their place. */
+const RANGES = [
+  ["172.21.0.0/16", "198.51.100.0/26"], // connector
+  ["10.250.38.32/28", "198.51.100.128/26"], // pds-api
+] as const;
+const inTestRanges = (text: string) => RANGES.reduce((now, [theirs, ours]) => now.replaceAll(theirs, ours), text);
 const PROJECT = `unset-edge-${crypto.randomUUID().slice(0, 8)}`;
 const STAGING = join(import.meta.dir, "../../environments/staging");
 const dir = mkdtempSync(join(tmpdir(), "unset-edge-"));
@@ -45,19 +50,20 @@ type Asked = {
   readonly from?: string;
   readonly body?: unknown;
 };
-/** Sends the requests one after another from inside `place` and answers their statuses. */
-function statuses(place: "connector" | "api", port: number, asked: readonly Asked[]): number[] {
+/** Sends the requests one after another from inside `place` and answers their statuses, 0 for no answer. */
+function statuses(place: "connector" | "api" | "operator", port: number, asked: readonly Asked[]): number[] {
   const script = `const { request } = await import("node:https");
     const { asked, port } = await Bun.stdin.json();
     const out = [];
     for (const { name, host, path, from, body } of asked)
-      out.push(await new Promise((done, fail) => {
+      out.push(await new Promise((done) => {
         const call = request({ host: "traefik", port, servername: name, path, agent: false, rejectUnauthorized: false,
           method: body === undefined ? "GET" : "POST", timeout: 10_000,
           headers: { host: host ?? name, ...(from && { "x-forwarded-for": from }),
             ...(body !== undefined && { "content-type": "application/json" }) } },
           (answer) => { answer.resume(); answer.on("end", () => done(answer.statusCode)); });
-        call.on("error", fail);
+        call.on("timeout", () => call.destroy());
+        call.on("error", () => done(0));
         call.end(body === undefined ? undefined : JSON.stringify(body));
       }));
     console.log(JSON.stringify(out));`;
@@ -96,10 +102,9 @@ beforeAll(async () => {
   const { services } = Bun.YAML.parse(flat) as { services: { traefik: { command: string[] } } };
   const command = services.traefik.command
     .filter((flag) => !flag.startsWith("--certificatesresolvers."))
-    .map((flag) => flag.replaceAll("172.21.0.0/16", CONNECTOR_RANGE));
-  // The routes name the connector's range too.
+    .map(inTestRanges);
   const routes = join(dir, "routes/pds.yaml");
-  writeFileSync(routes, (await Bun.file(routes).text()).replaceAll("172.21.0.0/16", CONNECTOR_RANGE));
+  writeFileSync(routes, inTestRanges(await Bun.file(routes).text()));
   const plugin = join(import.meta.dir, "../../services/traefik/extension");
   const volumes = [`${join(dir, "routes")}:/etc/traefik/dynamic:ro`, `${plugin}:/plugins-local:ro`];
   writeFileSync(
@@ -207,6 +212,16 @@ describe("password guesses at the PDS", () => {
   test("a handle still proves its identity at its own name", () => {
     expect(statuses("connector", 8444, [{ name: HANDLE, path: "/.well-known/atproto-did" }])).toEqual([200]);
   });
+
+  test.each(["connector", "operator"] as const)(
+    "a neighbour that names its own address finds no way past the limit: %s",
+    (neighbour) => {
+      const guess = [signIn(password, { from: "203.0.113.5" })];
+      // The listener that believes the header is on Traefik's loopback; the one without a limit is for the API's network.
+      expect(statuses(neighbour, 8445, guess)).toEqual([0]);
+      expect(statuses(neighbour, 443, guess)).toEqual([404]);
+    },
+  );
 
   test("the API's own calls are never limited", () => {
     const calls = statuses(
