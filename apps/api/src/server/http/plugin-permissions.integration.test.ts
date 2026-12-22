@@ -97,7 +97,10 @@ const post = async (path: string, body: unknown, bearer?: string) => {
       body: JSON.stringify(body),
     }),
   );
-  return { status: response.status, body: (await response.json()) as { ok?: boolean; value?: unknown; code?: string } };
+  return {
+    status: response.status,
+    body: (await response.json()) as { ok?: boolean; value?: unknown; code?: string; outcome?: unknown },
+  };
 };
 
 /** What `member`'s run of `name` answers: the plugin's own value, or why it did not run. */
@@ -160,6 +163,7 @@ beforeAll(async () => {
   app = internalApi(
     testDeps({
       sessions: { current: (headers) => members.sessions.current(headers) },
+      authorizer: fga.access.authorizer,
       plugins,
       pluginWorker: {
         open: async () => "refused",
@@ -179,6 +183,7 @@ beforeAll(async () => {
   for (const did of [ME, OTHER]) {
     tokens.set(did, await members.signIn(did));
     await fga.access.facts.recordProfileOwner(did);
+    await fga.access.facts.recordAccountOwner(did);
   }
 }, 60_000);
 
@@ -269,20 +274,19 @@ describe.each(EVENTS)("a run for %s", (event) => {
   });
 
   test("starts only with the grant, switched on, for the worker's own token", async () => {
+    const notRun = { outcome: null };
     await install(ME, [event]);
-    await raise();
-    expect(ran).toBe(1);
-    expect(await raise(tokens.get(ME))).toBe("401 worker_refused");
+    expect([await raise(), ran]).toEqual([{ outcome: { ok: true } }, 1]);
+    expect([await raise(tokens.get(ME)), ran]).toEqual(["401 worker_refused", 1]);
     await install(ME, others);
-    await raise();
+    expect([await raise(), ran]).toEqual([notRun, 1]);
     await install(ME, [event], { enabled: false });
-    await raise();
+    expect([await raise(), ran]).toEqual([notRun, 1]);
     await store.save(ME, "one", { enabled: true, operations: [event], author: AUTHOR });
     await fga.access.plugins.project(ME, "one", null);
-    await raise();
+    expect([await raise(), ran]).toEqual([notRun, 1]);
     decides = fga.down.authorizer;
-    await raise();
-    expect(ran).toBe(1);
+    expect([await raise(), ran]).toEqual([{ outcome: { ok: false, error: "unavailable" } }, 1]);
   });
 
   test("is Core's to raise: a plugin holding the grant cannot call it", async () => {
@@ -299,6 +303,30 @@ describe("a member's run", () => {
     expect((await post("/me/plugins/one/invoke", { input: null })).status).toBe(401);
     await install(ME, OPERATION_NAMES, { enabled: false });
     expect(await run(ME)).toBe("404 not_found");
+  });
+
+  test("is out of another member's reach: they neither see, change nor remove it", async () => {
+    await install(ME, OPERATION_NAMES);
+    values.set(`${ME}/one`, { kept: { a: 1 } });
+    const asOther = async (method: string, path: string) => {
+      const headers = { authorization: `Bearer ${tokens.get(OTHER)}` };
+      const response = await app.handle(new Request(`http://backend${path}`, { method, headers }));
+      return { status: response.status, body: response.status === 204 ? null : await response.json() };
+    };
+    const listed = (await asOther("GET", "/me/plugins")) as { status: number; body: { data: object[] } };
+    expect(listed.status).toBe(200);
+    expect(listed.body.data.map((each) => "installation" in each)).toEqual([false, false]);
+    expect((await asOther("GET", "/me/plugins/one/settings")).status).toBe(404);
+    expect((await asOther("DELETE", "/me/plugins/one")).status).toBe(204);
+    // The id OpenFGA holds the installation under is not a name the route takes.
+    expect((await asOther("DELETE", `/me/plugins/${encodeURIComponent(`${ME}/one`)}`)).status).toBe(422);
+    expect([...values]).toEqual([
+      [`${ME}/one`, { kept: { a: 1 } }],
+      [`${OTHER}/one`, {}],
+    ]);
+    expect(await run(ME)).toBe("ran");
+    plugin = (token) => callCore(token, "sh.unset.plugin.storage.read", INPUTS["sh.unset.plugin.storage.read"]);
+    expect(await run(ME)).toBe("ok");
   });
 
   test("a token is refused after its run, and one nobody issued always is", async () => {

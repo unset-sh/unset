@@ -669,6 +669,27 @@ describe("passkeys", () => {
     await signOutEverywhere(DID_A);
     await signOutEverywhere(DID_B);
   });
+
+  test("a member with a passkey of their own, just confirmed, still cannot rename or remove another's", async () => {
+    const [alice, bob] = [await signIn(DID_A), await signIn(DID_B)];
+    for (const token of [alice, bob]) {
+      const { body: started } = await startRegistration(token);
+      expect((await addPasskey(token, started, await authenticatorAnswer(started.options), "Own")).status).toBe(201);
+    }
+    const [hers] = await passkeysOf(alice);
+    await stepUp(bob);
+    const path = `/me/passkeys/${String(hers?.id)}`;
+    const rename = await call("PATCH", path, { headers: bearer(bob), body: { name: "Mine" } });
+    expect(await code(rename)).toEqual([404, "not_found"]);
+    expect(await code(await call("DELETE", path, { headers: bearer(bob) }))).toEqual([404, "not_found"]);
+    expect(await passkeysOf(alice)).toEqual([hers]);
+    // The same confirmation does cover his own.
+    const [his] = await passkeysOf(bob);
+    expect((await call("DELETE", `/me/passkeys/${String(his?.id)}`, { headers: bearer(bob) })).status).toBe(204);
+    await admin(`DELETE FROM auth.passkey`);
+    await signOutEverywhere(DID_A);
+    await signOutEverywhere(DID_B);
+  });
 });
 
 describe("passkey step-up", () => {
