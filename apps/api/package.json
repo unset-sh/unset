@@ -7,7 +7,7 @@
   "type": "module",
   "exports": {
     "./app": {
-      "types": "./internal/app.d.ts"
+      "types": "./dist/scripts/app-type.d.ts"
     }
   },
   "scripts": {
@@ -15,13 +15,12 @@
     "graph:worker": "bun src/graph-worker.ts",
     "plugin:worker": "bun src/plugin-worker.ts",
     "indexer": "bun src/indexer.ts",
-    "typecheck": "bun run app-types && tsc -p tsconfig.json",
+    "typecheck": "bun run generate && tsc -p tsconfig.json",
     "boundaries": "bun --bun depcruise --config .dependency-cruiser.cjs src scripts",
     "test": "bun test --randomize --coverage --coverage-reporter=text --coverage-reporter=lcov",
     "check": "bun run typecheck && bun run boundaries && bun run auth:check && bun run db:check && bun run test",
     "seal:rewrap": "bun src/libs/postgres/rewrap-cli.ts",
-    "app-types": "bun scripts/app-types.ts",
-    "generate": "bun run app-types",
+    "generate": "rm -rf dist && tsc -p tsconfig.app-types.json",
     "auth:generate": "bun --bun x auth generate --config src/libs/auth/cli-config.ts --output ../../packages/db/src/auth-schema.ts -y",
     "auth:check": "bun --bun x auth check schema --config src/libs/auth/cli-config.ts",
     "db:generate": "bun run --cwd ../../packages/db db:generate",

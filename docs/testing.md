@@ -38,7 +38,7 @@ any `NOT RUN` into a failing exit code, so a run that skipped a service cannot p
 
 Build first. `bun run generate` at the root runs every workspace's `generate` script, which writes what another
 workspace reads: lexicons' `src/gen/` and `types/`, brand's, rendering's and ui's `dist/`, the API's
-`internal/app.d.ts` and web's `.svelte-kit/`, none of them committed. Bun orders the scripts by the dependencies in each
+`dist/` (type declarations only) and web's `.svelte-kit/`, none of them committed. Bun orders the scripts by the dependencies in each
 `package.json` (`scripts/build-order.test.ts`). `bun run build` compiles every workspace that builds.
 
 Web's `check`, `typecheck`, `test` and `test:bun` each prepare a clean checkout: they generate what web depends on, and

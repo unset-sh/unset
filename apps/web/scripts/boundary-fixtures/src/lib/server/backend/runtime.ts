@@ -1,3 +1,3 @@
-import { app } from "@unset-sh/api/app";
+import { routes } from "@unset-sh/api/app";
 
-export const running = app;
+export const running = routes;

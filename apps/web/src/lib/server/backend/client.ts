@@ -1,8 +1,11 @@
 import { treaty } from "@elysia/eden";
-import type { App } from "@unset-sh/api/app";
+import type { Routes } from "@unset-sh/api/app";
 import { requestIdHeaders } from "@unset-sh/server-kit";
+import type { DefaultMetadata, DefaultSingleton, Elysia } from "elysia";
 
-export type Api = App["~Routes"];
+export type Api = Routes;
+/** What Eden types its calls from: the server's routes in web's own Elysia, the copy Eden also uses. */
+export type ServerApp = Elysia<"", "local", DefaultSingleton, Elysia["~Definitions"], DefaultMetadata, Routes>;
 export type BackendClient = ReturnType<typeof createBackendClient>;
 
 /** PEM text for mutual TLS with backend: web's client certificate and key, and the CA that signed backend's. */
@@ -38,7 +41,7 @@ export function createBackendClient(options: {
   const plain = options.fetcher ?? fetch;
   const base = options.requestId === undefined ? plain : requestIdFetch(options.requestId, plain);
   const fetcher = options.tls === undefined ? base : mutualTlsFetch(options.tls, base);
-  const api = treaty<App>(options.url, {
+  const api = treaty<ServerApp>(options.url, {
     fetcher,
     // Eden turns any string that looks like a date into a Date, a display name included, unless told not to.
     parseDate: false,
