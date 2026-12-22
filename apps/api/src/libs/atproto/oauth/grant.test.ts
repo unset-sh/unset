@@ -4,6 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { type Did, IdentityError, type IdentityErrorKind } from "../../../domains/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
+import { didDocument, identityOver, plcAnswering } from "../identity.fake.ts";
 import { createGrant, type GrantOptions, type SignInScopes } from "./grant.ts";
 import { SCOPE } from "./scopes.ts";
 
@@ -52,6 +53,21 @@ function client(state: string | null, scope: string) {
 }
 
 describe("grant", () => {
+  test("start_waits_for_a_handle_no_longer_than_its_deadline_and_leaves_the_lookup_to_others", async () => {
+    let answer: (texts: readonly string[]) => void = () => undefined;
+    const texts = new Promise<readonly string[]>((resolve) => (answer = resolve));
+    const fetch = plcAnswering((did) =>
+      did === DID ? didDocument(DID, "https://pds.example", ["alice.unset.sh"]) : undefined,
+    );
+    const identity = identityOver({ fetch, txt: () => texts });
+    const grant = createGrant({ client: client(null, SCOPE).fake, ...deps, resolveHandle: identity.resolve });
+    const other = identity.resolve("alice.unset.sh");
+    const started = grant.start("alice.unset.sh", NONCE, AbortSignal.timeout(20));
+    expect(await Promise.race([started, Bun.sleep(1_000)])).toEqual({ ok: false, reason: "identity_unavailable" });
+    answer([`did=${DID}`]);
+    expect((await other).did).toBe(DID);
+  });
+
   test("finish_returns_the_did_for_the_full_scope", async () => {
     const { fake, revoked } = client(sealed(NONCE), SCOPE);
     const grant = createGrant({ client: fake, ...deps });

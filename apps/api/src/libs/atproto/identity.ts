@@ -395,8 +395,8 @@ export function createIdentity(options: IdentityOptions) {
    * The account `actor`, a handle or DID, names. A handle counts only when its account's document names it too.
    * Throws an IdentityError.
    */
-  async function resolve(actor: string): Promise<ResolvedIdentity> {
-    const found = await resolveActor(actor);
+  async function resolve(actor: string, options: { readonly signal?: AbortSignal } = {}): Promise<ResolvedIdentity> {
+    const found = await resolveActor(actor, options);
     const did = parseDid(found.did);
     if (did === null) throw new IdentityError("invalid_doc");
     return { did, handle: shown(did, found.handle), pds: pdsIn(found.document, internalHosts) };

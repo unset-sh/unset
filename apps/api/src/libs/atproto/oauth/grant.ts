@@ -127,8 +127,11 @@ export type GrantOptions = {
   /** Deletes the token set stored for a DID when its ending began (the sign-in lock's `tokenSets.del`). */
   readonly dropTokenSet: (did: Did) => Promise<void>;
   readonly scopes: SignInScopes;
-  /** identity.ts `resolve`, so the callback knows which account the typed handle named; throws an IdentityError. */
-  readonly resolveHandle: (handle: string) => Promise<{ readonly did: Did }>;
+  /**
+   * identity.ts `resolve`, so the callback knows which account the typed handle named; throws an IdentityError, once
+   * `signal` aborts too.
+   */
+  readonly resolveHandle: (handle: string, options: { readonly signal: AbortSignal }) => Promise<{ readonly did: Did }>;
   /** Where a new member creates their account (config SIGN_UP_SERVER); undefined leaves sign-up closed. */
   readonly signUpServer?: string | undefined;
   readonly log: Logger;
@@ -160,7 +163,7 @@ export function createGrant(options: GrantOptions): Grant {
       else {
         if (parseHandle(handle) === null) return { ok: false, reason: "handle_not_found" };
         try {
-          ({ did } = await options.resolveHandle(handle));
+          ({ did } = await options.resolveHandle(handle, { signal: deadline }));
         } catch (error) {
           const known = identityErrorIn(error);
           if (known === undefined) throw error;
