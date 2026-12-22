@@ -50,7 +50,6 @@ if (import.meta.main) {
     },
     packages: { file: () => Promise.resolve("module") },
     store: installations,
-    projection: { project: nothing },
     runner: createPluginRunner({ url: options.runner, timeoutMs: 20_000 }),
     authorizer: createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 }),
     core: {

@@ -1,7 +1,7 @@
 // Who may read a page whose own record says it is public or for signed-in members: the one place this is decided, asked
-// for every reader but the owner and for the listings search engines get, and the same whichever authorizer decides. A
+// for every reader but the owner and for the listings search engines get. A
 // page for followers, friends or chosen people is its space's to open, and asks `mayOpen` here first. A reason to hold
-// every page of an owner's back that no authorizer knows (an account's status) joins `notClosed` here, and one that holds
+// every page of an owner's back that the authorizer does not know (an account's status) joins `notClosed` here, and one that holds
 // only a level back (a restriction not carried out yet) joins `decide`.
 import { type Authorizer, type Decision, ownProfile, type Principal, principalOf } from "./index.ts";
 import type { Did } from "../identity/index.ts";
@@ -29,13 +29,10 @@ export type PublicPages = {
 export function createPublicPages({
   authorizer,
   standings,
-  recorded,
 }: {
   readonly authorizer: Pick<Authorizer, "may">;
   /** Each owner's standing in Postgres, in one read. Throws when it cannot tell. */
   readonly standings: (owners: readonly Did[]) => Promise<ReadonlyMap<Did, Standing>>;
-  /** OpenFGA, whose facts can be older than those in Postgres; asked only about an outsider. */
-  readonly recorded: Pick<Authorizer, "may">;
 }): PublicPages {
   const notClosed = (standing: Standing | undefined): Decision => {
     if (standing === undefined) return "unavailable";
@@ -50,12 +47,8 @@ export function createPublicPages({
     const open = notClosed(standing);
     if (open !== "allow") return open;
     if (standing === "member" || level === "signed-in") return authorizer.may(principal, "read", ownProfile(owner));
-    // Someone with public unset records who never signed in here: their record decides, if OpenFGA knows nothing of them
-    // either. It would let them read their own page had it an owner or a level for it (one for the owner alone leaves
-    // only the owner), so a denial says it holds neither.
-    const known = await recorded.may(principalOf({ did: owner }), "read", ownProfile(owner));
-    if (known === "unavailable") return "unavailable";
-    return known === "deny" ? "allow" : "deny";
+    // Someone with public unset records who never signed in here: their record decides.
+    return "allow";
   };
   const standingsOf = (owners: readonly Did[]) => standings(owners).catch((): ReadonlyMap<Did, Standing> => new Map());
 

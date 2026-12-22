@@ -23,7 +23,7 @@ import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import type { Jobs } from "../libs/valkey/jobs.ts";
-import { recordInBoth, repairLevel } from "./authz.ts";
+import { levelFacts } from "./authz.ts";
 import { wireGraphJob } from "./graph-job.ts";
 import { wirePageJob } from "./page-job.ts";
 import { memberGrants, silent } from "./test-member-grants.ts";
@@ -167,12 +167,6 @@ async function narrowing({ pool }: SignedIn) {
 
 async function runPageJob({ pool, lockPool, identity, pdsCall }: SignedIn) {
   const levels = createProfileLevels(pool);
-  const taken = {
-    recordProfileOwner: () => Promise.resolve(),
-    recordAccountOwner: () => Promise.resolve(),
-    recordProfileVisibility: () => Promise.resolve(),
-    forgetMember: () => Promise.resolve(),
-  };
   const none = () => Promise.resolve({ ok: false, reason: "not_found" } as const);
   const job = wirePageJob(
     {
@@ -190,10 +184,7 @@ async function runPageJob({ pool, lockPool, identity, pdsCall }: SignedIn) {
         },
       ),
       identity,
-      queued: {
-        facts: recordInBoth(levels, taken),
-        repair: repairLevel(levels, taken, { may: () => Promise.resolve("allow"), ready: () => Promise.resolve(true) }),
-      },
+      facts: levelFacts(levels),
       accountChecks: createAccountChecks(pool),
     },
     { libraryImages: { read: none, readAvatar: none }, privateImages: { read: none } },

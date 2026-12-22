@@ -101,7 +101,6 @@ export function wireAuth(
     secrets: config.BETTER_AUTH_SECRETS,
     webOrigin: config.WEB_ORIGIN,
     grant,
-    facts,
     erase: (userId) => eraseUser(userId, signInLock.lost()),
     returned: (did, signedUp) => erasedMembers.returned(did, signedUp),
     // Only where chat is configured, so a stack without chat keeps no chat rows.
@@ -161,14 +160,13 @@ export function wireAuth(
               void memberLists.ensure(viewer.did, INBOX).catch(warnOf(log, "sign_in.inbox_failed"));
               // An account held as inactive may be active again without an event that says so; its PDS is asked.
               void stores.accountChecks.request(viewer.did).catch(warnOf(log, "sign_in.account_check_failed"));
-              // The authorizer's tuples reconciled with the page record, so a level that failed to land or one another
-              // app wrote reaches them, and the cards moved to match it; then a page for an audience made before pages
+              // The level the page is held to reconciled with its record, so one that failed to land or that another
+              // app wrote takes effect, and the cards moved to match it; then a page for an audience made before pages
               // were copied to its space gets copied. Not awaited.
               void runPageMutation(viewer.did, async () => {
                 await settlePage(viewer.did);
                 return publishAudiences(viewer.did);
               }).catch(warnOf(log, "sign_in.page_sync_failed"));
-              void plugins?.sync(viewer.did).catch(warnOf(log, "sign_in.plugin_sync_failed"));
               await notifications.recordSignIn(viewer, userAgent);
             }
           } catch {

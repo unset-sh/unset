@@ -130,8 +130,7 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
         if (result.ok) return status(204, undefined);
         if (result.reason === "unknown") return status(404, problem(404, "not_found"));
         if (result.reason === "author_changed") return status(409, problem(409, "author_changed"));
-        if (result.reason === "not_requested") return status(400, problem(400, "not_requested"));
-        return status(503, problem(503, "authorization_unavailable"));
+        return status(400, problem(400, "not_requested"));
       },
     )
     .delete(
@@ -149,7 +148,7 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
         detail: {
           summary: "Remove a plugin",
           description:
-            "Switches the plugin off, revokes every grant it held, deletes what it stored for the caller, then the " +
+            "Switches the plugin off, which revokes every grant it held, deletes what it stored for the caller, then the " +
             "installation. On a 503 the plugin stays installed, switched off; removing again finishes. " +
             "Removing one not installed is harmless.",
           tags: ["plugins"],
@@ -158,7 +157,7 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
       async ({ session, params, status }) => {
         const removed = plugins === undefined ? "removed" : await plugins.remove(session.did, params.name);
         if (removed === "removed") return status(204, undefined);
-        return status(503, problem(503, removed === "data_unavailable" ? "plugin_data_unavailable" : removed));
+        return status(503, problem(503, "plugin_data_unavailable"));
       },
     )
     .get(

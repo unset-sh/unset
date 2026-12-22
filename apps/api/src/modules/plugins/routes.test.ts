@@ -1,5 +1,5 @@
 // The plugin routes through the internal API, over the real operations (domains/plugins) with in-memory ports: who may
-// install and use a plugin, what each refusal answers, and that the record is written before the projection.
+// install and use a plugin, and what each refusal answers.
 import { describe, expect, test } from "bun:test";
 import type { Decision } from "../../domains/authz/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
@@ -42,7 +42,6 @@ type Gate = "no_session" | "sign_in_again" | "passkey_required" | null;
 function app(
   setup: {
     routeDecision?: Decision;
-    projectionFails?: boolean;
     signedIn?: boolean;
     gate?: () => Gate;
     manifest?: Manifest;
@@ -66,13 +65,8 @@ function app(
       save: async (_did, plugin, state) => void records.set(plugin, state),
       remove: async (_did, plugin) => void records.delete(plugin),
     },
-    projection: {
-      project: async () => {
-        if (setup.projectionFails) throw new Error("down");
-      },
-    },
     runner: { timeoutMs: 1_000, run: async (_plugin, _module, input) => ({ ok: true, value: { echoed: input } }) },
-    authorizer: { may: async () => "allow", ready: async () => true },
+    authorizer: { may: async () => "allow" },
     blockedBy: async () => false,
     mayOpen: async () => "allow",
     core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
@@ -138,17 +132,11 @@ describe("/me/plugins", () => {
     expect(records.size).toBe(0);
   });
 
-  test("refusals: unknown plugin, operation not asked for, projection down, no session, not allowed", async () => {
+  test("refusals: unknown plugin, operation not asked for, no session, not allowed", async () => {
     expect((await app().call("PUT", "/me/plugins/nope", { operations: [], author: AUTHOR })).status).toBe(404);
     const notAsked = await app().call("PUT", "/me/plugins/hello", { operations: ["account.delete@1"], author: AUTHOR });
     expect(notAsked.status).toBe(400);
     expect(await notAsked.json()).toMatchObject({ code: "not_requested" });
-    const down = app({ projectionFails: true });
-    expect(
-      (await down.call("PUT", "/me/plugins/hello", { operations: ["sh.unset.plugin.profile.read"], author: AUTHOR }))
-        .status,
-    ).toBe(503);
-    expect(down.records.has("hello")).toBe(false);
     expect((await app({ signedIn: false }).call("GET", "/me/plugins")).status).toBe(401);
     expect(
       (await app({ routeDecision: "deny" }).call("PUT", "/me/plugins/hello", { operations: [], author: AUTHOR }))

@@ -4,7 +4,6 @@
 // this: the choice itself is a record on the member's PDS. A fact that is missing denies; a read that fails or takes
 // too long is `unavailable`. Nothing here opens a page to followers, friends or chosen people: their spaces do.
 import { grantOf, OPERATION_NAMES } from "@unset-sh/plugin-contract";
-import type { SecondAnswer } from "../../domains/authz/comparison.ts";
 import type {
   AuthzFacts,
   Authorizer,
@@ -16,7 +15,6 @@ import type {
 import type { Standing } from "../../domains/authz/public-page.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
-import { ping } from "@unset-sh/db";
 import { UNREAD } from "./page-changes.ts";
 import type { Pool } from "./pool.ts";
 import { untilAbort } from "./until-abort.ts";
@@ -42,10 +40,7 @@ export function createPostgresAuthorizer({
   readonly pool: Pool;
   readonly log: Logger;
   readonly timeoutMs?: number;
-}): Authorizer & {
-  /** The decision, and whether it denies only because the level is not verified (domains/authz/comparison.ts). */
-  readonly answer: (principal: Principal, action: string, resource: Resource) => Promise<SecondAnswer>;
-} {
+}): Authorizer {
   /**
    * One statement, so one snapshot: an erasure or a withdrawal is seen whole or not at all. `owned` is the one place that
    * closes everything of a member's, and `level` the one that says who else reads their page: a further reason to close
@@ -68,31 +63,22 @@ export function createPostgresAuthorizer({
     return row;
   };
 
-  const answer = async (principal: Principal, action: string, resource: Resource): Promise<SecondAnswer> => {
-    const { owner, plugin } = partsOf(resource);
-    if (owner === null) return { decision: "deny", unverified: false };
-    const operation =
-      resource.kind === "installation" ? (OPERATION_NAMES.find((name) => grantOf(name) === action) ?? null) : null;
-    try {
-      const facts = await read(owner, plugin, operation);
-      const may = (level: string | null) => allowed(principal, action, resource.kind, owner, { ...facts, level });
-      if (may(facts.verified ? facts.level : null)) return { decision: "allow", unverified: false };
-      return { decision: "deny", unverified: may(facts.level) };
-    } catch {
-      // The line says only that it happened; a driver's message can quote the DID.
-      log.logError(new Error("postgres: no decision"));
-      return { decision: "unavailable", unverified: false };
-    }
-  };
-
   return {
-    answer,
-    may: async (principal, action, resource) => (await answer(principal, action, resource)).decision,
-    ready: () =>
-      ping(pool).then(
-        () => true,
-        () => false,
-      ),
+    async may(principal, action, resource) {
+      const { owner, plugin } = partsOf(resource);
+      if (owner === null) return "deny";
+      const operation =
+        resource.kind === "installation" ? (OPERATION_NAMES.find((name) => grantOf(name) === action) ?? null) : null;
+      try {
+        const { verified, level, ...facts } = await read(owner, plugin, operation);
+        const held = { ...facts, level: verified ? level : null };
+        return allowed(principal, action, resource.kind, owner, held) ? "allow" : "deny";
+      } catch {
+        // The line says only that it happened; a driver's message can quote the DID.
+        log.logError(new Error("postgres: no decision"));
+        return "unavailable";
+      }
+    },
   };
 }
 

@@ -189,7 +189,6 @@ beforeAll(async () => {
     secret: new Secret(SECRET),
     webOrigin: WEB,
     grant: {} as Grant,
-    facts: { recordProfileOwner: async () => undefined, recordAccountOwner: async () => undefined },
     erase: async () => undefined,
     returned: async () => undefined,
     clientMetadataFetch: async (input) => {

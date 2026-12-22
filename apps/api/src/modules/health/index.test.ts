@@ -24,7 +24,6 @@ describe("isReady", () => {
   const all = {
     db: { ready: up },
     authDatabase: { ready: up },
-    authorizer: { ready: up },
     valkey: { ready: up },
   };
 
@@ -32,7 +31,6 @@ describe("isReady", () => {
     expect(await isReady(all)).toBe(true);
     expect(await isReady({ ...all, db: { ready: down } })).toBe(false);
     expect(await isReady({ ...all, authDatabase: { ready: down } })).toBe(false);
-    expect(await isReady({ ...all, authorizer: { ready: down } })).toBe(false);
     expect(await isReady({ ...all, valkey: { ready: down } })).toBe(false);
   });
 });

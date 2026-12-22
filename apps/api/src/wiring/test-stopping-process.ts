@@ -24,7 +24,6 @@ serve(
   { api: 0, probe: 0 },
   undefined,
   grants.finishRenewals,
-  undefined,
   STOP_WITHIN_MS,
 );
 // Nobody waits for the answer, as when the request that asked has already been told to try again.

@@ -179,32 +179,6 @@ test("termination drains housekeeping and exits 0", async () => {
   }
 });
 
-test("what runs once drained waits for the requests in flight", async () => {
-  const code = `
-    import { Elysia } from "elysia";
-    import { serve } from ${JSON.stringify(new URL("./serve.ts", import.meta.url).href)};
-    import { createLogger } from ${JSON.stringify(new URL("../../shared/log/index.ts", import.meta.url).href)};
-    const log = createLogger({service:"test",commit:"a".repeat(40),env:"test",write:()=>{}});
-    const app = new Elysia().get("/", async () => {
-      process.emit("SIGTERM");
-      await Bun.sleep(50);
-      console.log("answered");
-      return "ok";
-    });
-    serve(app, async () => true, log, {api:0,probe:0}, undefined, undefined, async () => console.log("drained"));
-    fetch("http://127.0.0.1:" + app.server.port).catch(() => {});
-  `;
-  const child = Bun.spawn([process.execPath, "-e", code], { cwd: import.meta.dir, stdout: "pipe", stderr: "pipe" });
-  const timeout = setTimeout(() => child.kill(), 2_000);
-  try {
-    expect(await child.exited).toBe(0);
-    expect(await new Response(child.stdout).text()).toBe("answered\ndrained\n");
-  } finally {
-    clearTimeout(timeout);
-    child.kill();
-  }
-});
-
 test("the server gate accepts a full source preference payload with escaped Unicode", async () => {
   const { log } = capture();
   let saved: unknown;

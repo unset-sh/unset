@@ -89,7 +89,6 @@ export function pageDeps(overrides: PageOverrides) {
   };
   const authorizer: Authorizer = {
     may: unused("authorizer.may"),
-    ready: unused("authorizer.ready"),
     ...overrides.authorizer,
   };
   // Every owner is a member unless a test says otherwise, so the authorizer decides.
@@ -97,7 +96,6 @@ export function pageDeps(overrides: PageOverrides) {
     ...createPublicPages({
       authorizer,
       standings: (owners) => Promise.resolve(new Map(owners.map((owner) => [owner, "member"]))),
-      recorded: authorizer,
     }),
     ...overrides.publicPages,
   };

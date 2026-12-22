@@ -8,7 +8,6 @@ import { LockNamespace, withAdvisoryLock } from "./libs/postgres/lock.ts";
 import { requireSchema } from "./libs/postgres/require-schema.ts";
 import { createNoticeLimit } from "./libs/valkey/plugin-notices.ts";
 import { createBookmarks, PLUGIN_BOOKMARKS_PER_HOUR } from "./modules/bookmarks/service.ts";
-import { authzSeed } from "./libs/openfga/create.ts";
 import { isReady } from "./modules/health/service.ts";
 import { telemetryVariablesSet } from "./libs/auth/index.ts";
 import { backendConfig } from "./config.ts";
@@ -71,8 +70,6 @@ const housekeeping = wireHousekeeping(stores, uploads, chatAccounts, auth, plugi
 const clients = {
   db: stores.database,
   authDatabase: stores.authDatabase,
-  authorizer: stores.authorizer,
-  openfgaSeed: authzSeed(config),
   valkey: stores.valkeys,
 };
 
@@ -104,7 +101,6 @@ serve(
   async () => {
     await Promise.all([jobs?.stop(), housekeeping.stop(), stores.finishRenewals()]);
   },
-  stores.finishComparison,
   STOP_WITHIN_MS,
   async () => {
     const away = await stores.valkeys.queueAway();

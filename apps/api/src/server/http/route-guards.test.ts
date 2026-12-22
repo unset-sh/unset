@@ -19,7 +19,6 @@ function authorizer(decision: Decision, asked: unknown[] = []): Authorizer {
       asked.push([principal, action, resource]);
       return decision;
     },
-    ready: async () => true,
   };
 }
 
@@ -60,7 +59,7 @@ const get = (app: { handle(request: Request): Response | Promise<Response> }, pa
 describe("a macro's refusal", () => {
   const guards = authz({
     sessions: { current: async () => null },
-    authorizer: { may: async () => "allow", ready: async () => true },
+    authorizer: { may: async () => "allow" },
   });
 
   test("stops a route whose handler is a plain value", async () => {

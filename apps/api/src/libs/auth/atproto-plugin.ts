@@ -9,7 +9,6 @@ import { isIP } from "node:net";
 import type { BetterAuthPlugin, StandardSchemaV1 } from "better-auth";
 import { createAuthEndpoint, sessionMiddleware } from "better-auth/api";
 import { makeSignature } from "better-auth/crypto";
-import type { AuthzFacts } from "../../domains/authz/index.ts";
 import { type Did, MAX_ACCOUNT_NAME, parseDid } from "../../domains/identity/index.ts";
 import {
   BROWSER_NONCE,
@@ -117,11 +116,7 @@ const nonceOnly: StandardSchemaV1<{ nonce: string }> = {
   },
 };
 
-export function atproto(
-  grant: Grant,
-  facts: Pick<AuthzFacts, "recordProfileOwner" | "recordAccountOwner">,
-  returned: (did: Did, signedUp: boolean) => Promise<void>,
-) {
+export function atproto(grant: Grant, returned: (did: Did, signedUp: boolean) => Promise<void>) {
   return {
     id: "atproto",
     endpoints: {
@@ -169,13 +164,11 @@ export function atproto(
                 }
               }
               const { id: accountId, userId } = account;
-              // The member owns their profile and account in the authorization engine before any session exists,
-              // so a session never meets either one it cannot reach. Only then is an erasure on record forgotten, so
-              // people search lists them again and the retry leaves them, and the account's updatedAt marks the
-              // sign-in for the abandoned sign-up sweep, outliving the session. Not recorded: no session, and the
-              // erasure stays; the next sign-in records them.
+              // The account row makes the member the owner of their profile and account (libs/postgres/authorizer.ts).
+              // Before any session exists an erasure on record is forgotten, so people search lists them again and the
+              // retry leaves them, and the account's updatedAt marks the sign-in for the abandoned sign-up sweep,
+              // outliving the session. A failure gives no session, and the erasure stays.
               try {
-                await Promise.all([facts.recordProfileOwner(did), facts.recordAccountOwner(did)]);
                 await adapter.updateAccount(accountId, { updatedAt: new Date() });
                 await returned(did, signedUp);
               } catch {

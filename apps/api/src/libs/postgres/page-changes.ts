@@ -14,9 +14,6 @@ export type PageChange = {
   readonly dueAt: string;
 };
 
-/** Longer than one level takes to reach both stores (wiring/authz.ts), every timeout run out. */
-const RECORDING_MS = 60_000;
-
 /** How long a page nobody can read keeps its level: long enough for a PDS that is down for hours to come back. */
 export const UNREAD = "1 day";
 
@@ -27,14 +24,6 @@ const DAY_TRIES = 30;
 
 /** Tries after which a page still queued needs someone to look at it. It is never let go. */
 export const STUCK_TRIES = 8;
-
-/** A change queued before the work that would need it. `alone`: nothing else had queued the page. */
-export type QueuedAhead = {
-  readonly did: Did;
-  readonly version: string;
-  readonly dueAt: string;
-  readonly alone: boolean;
-};
 
 export type PageChanges = ReturnType<typeof createPageChanges>;
 
@@ -88,28 +77,6 @@ export function createPageChanges(pool: Pool) {
       await pool`
         INSERT INTO appview.page_change (did) VALUES (${did})
         ON CONFLICT (did) DO UPDATE SET due_at = now(), version = pg_catalog.gen_random_uuid()`;
-    },
-    /**
-     * Queues the page for once the caller must have finished, in case it does not. Whoever queued the page before no
-     * longer matches it, so neither takes the change from the other.
-     */
-    ahead: async (did: Did): Promise<QueuedAhead> => {
-      const [row] = (await pool`
-        INSERT INTO appview.page_change AS c (did, due_at)
-        VALUES (${did}, clock_timestamp() + ${RECORDING_MS} * interval '1 millisecond')
-        ON CONFLICT (did) DO UPDATE SET version = pg_catalog.gen_random_uuid(),
-          -- The release before this one tells changes apart by this time alone.
-          due_at = excluded.due_at + CASE WHEN c.due_at = excluded.due_at THEN interval '1 microsecond' ELSE '0' END
-        RETURNING version, due_at::text AS "dueAt", old.did IS NULL AS alone`) as Omit<QueuedAhead, "did">[];
-      if (row === undefined) throw new Error("postgres: page change not queued");
-      return { did, ...row };
-    },
-    /** Takes back what `ahead` queued, unless someone else needs the page looked at, before or since. */
-    finished: async ({ did, version, dueAt, alone }: QueuedAhead): Promise<void> => {
-      if (alone)
-        await pool`
-          DELETE FROM appview.page_change
-          WHERE did = ${did} AND version = ${version}::uuid AND due_at = ${dueAt}::timestamptz`;
     },
     /**
      * Queues every signed-in member's page, and each page whose level its own record has not confirmed: it is closed to
