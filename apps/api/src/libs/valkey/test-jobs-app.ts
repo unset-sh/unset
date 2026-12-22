@@ -27,13 +27,14 @@ export type AppOptions = {
   readonly restoreEveryMs?: number;
   readonly attempts?: number;
   readonly reportMs?: number;
+  readonly once?: boolean;
 };
 
 /** The id of the run that asks for one run per row still to do. */
 export const PENDING = "pending";
 
 export function startApp(options: AppOptions, write: (line: string) => void) {
-  const { postgres, copy, cron = "0 * * * *", sweepId = PENDING, attempts, ...rest } = options;
+  const { postgres, copy, cron = "0 * * * *", sweepId = PENDING, attempts, once = false, ...rest } = options;
   const sql = new SQL({ adapter: "postgres", ...postgres, max: 4 });
   const log = createLogger({ service: "backend", commit: "a".repeat(40), env: "test", write });
   const jobs = createJobs({ ...rest, log });
@@ -62,7 +63,9 @@ export function startApp(options: AppOptions, write: (line: string) => void) {
   const { enqueue } = jobs.start({
     name: "work",
     run,
-    sweeps: [{ id: sweepId, cron }, ...(options.others ?? [])],
+    once,
+    // A delivery that is asked for once has no row a sweep could find.
+    sweeps: once ? [] : [{ id: sweepId, cron }, ...(options.others ?? [])],
     ...(options.concurrency === undefined ? {} : { concurrency: options.concurrency }),
     timeoutMs: 60_000,
     ...(attempts === undefined ? {} : { attempts }),
