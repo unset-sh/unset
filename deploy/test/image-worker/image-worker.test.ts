@@ -23,6 +23,7 @@ const env = {
   ...(Object.fromEntries(required) as Record<string, string>),
   UNSET_COMMIT: "ab".repeat(20),
   PKI_DIR: dir,
+  HOST_PORT: String(20_000 + Math.floor(Math.random() * 30_000)),
 };
 
 function run(command: readonly string[], stdin?: string): string {
@@ -30,19 +31,67 @@ function run(command: readonly string[], stdin?: string): string {
   if (done.exitCode !== 0) throw new Error(`${command.slice(0, 8).join(" ")}: ${done.stderr.toString().slice(-2_000)}`);
   return done.stdout.toString().trim();
 }
-const inside = (service: "image-worker" | "api", script: string, stdin?: string) =>
+const inside = (service: "image-worker" | "api" | "outside", script: string, stdin?: string) =>
   run([...COMPOSE, "exec", "-T", service, "bun", "-e", script], stdin);
 
-/** An AVIF of `width` by `height`, of the kind that takes the most memory to decode: 4:4:4, alpha and 10 bits. */
-const heaviest = (width: number, height: number) =>
-  run([
-    ...["docker", "run", "--rm", "--network", "none", "unset-image-worker-test", "-e"],
-    `const { default: sharp } = await import("sharp");
-    const create = { width: ${width}, height: ${height}, channels: 4, background: { r: 50, g: 90, b: 130, alpha: 0.5 } };
-    const file = await sharp({ create, limitInputPixels: false })
-      .avif({ chromaSubsampling: "4:4:4", bitdepth: 10, effort: 1 }).toBuffer();
-    console.log(file.toString("base64"));`,
-  ]);
+/** A file that `script` writes to stdout as base64, run in the built image with no memory limit. */
+const fixture = (script: string) =>
+  run([...["docker", "run", "--rm", "--network", "none", "unset-image-worker-test", "-e"], script]);
+
+/** An AVIF at the pixel limit, of the kind that takes the most memory to decode: 4:4:4, alpha and 10 bits. */
+const HEAVIEST_AVIF = `const { default: sharp } = await import("sharp");
+  const create = { width: 5000, height: 5000, channels: 4, background: { r: 50, g: 90, b: 130, alpha: 0.5 } };
+  const file = await sharp({ create }).avif({ chromaSubsampling: "4:4:4", bitdepth: 10, effort: 1 }).toBuffer();
+  console.log(file.toString("base64"));`;
+
+/** A detailed 16-bit PNG of 70 megapixels with alpha, within the upload limit: a tile of noise, repeated. */
+const DETAILED_PNG = `const { default: sharp } = await import("sharp");
+  const [width, height, side] = [10_000, 7_000, 256];
+  const tile = Buffer.alloc(side * side * 4);
+  for (let i = 0, seed = 7; i < tile.length; i++) {
+    seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0;
+    tile[i] = seed >>> 16;
+  }
+  const data = Buffer.alloc(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    const row = tile.subarray((y % side) * side * 4, ((y % side) + 1) * side * 4);
+    for (let x = 0; x < width; x += side) row.copy(data, (y * width + x) * 4, 0, Math.min(side, width - x) * 4);
+  }
+  const image = sharp(data, { raw: { width, height, channels: 4 }, limitInputPixels: false });
+  console.log((await image.toColourspace("rgb16").png({ compressionLevel: 3 }).toBuffer()).toString("base64"));`;
+
+/** Sends `picture` twice at once from the API's place and answers the two statuses. */
+const twice = (picture: string): number[] =>
+  JSON.parse(
+    inside(
+      "api",
+      `const tls = { cert: Bun.file("/pki/api.crt"), key: Bun.file("/pki/api.key"), ca: Bun.file("/pki/worker-ca.crt") };
+      const body = Buffer.from(await Bun.stdin.text(), "base64");
+      const send = () => fetch("https://image-worker:8090/convert", { method: "POST", body, tls }).then((r) => r.status);
+      console.log(JSON.stringify(await Promise.all([send(), send()])));`,
+      picture,
+    ),
+  ) as number[];
+
+/** The worker's memory limits, its peak so far and how many processes were killed for memory, from its cgroup. */
+const memory = () =>
+  JSON.parse(
+    inside(
+      "image-worker",
+      `const read = async (name) => (await Bun.file("/sys/fs/cgroup/memory." + name).text()).trim();
+      const killed = Number(/^oom_kill (\\d+)$/m.exec(await read("events"))[1]);
+      console.log(JSON.stringify({ max: Number(await read("max")), swap: Number(await read("swap.max")),
+        peak: Number(await read("peak")), killed }));`,
+    ),
+  ) as { max: number; swap: number; peak: number; killed: number };
+
+const GiB = 1024 ** 3;
+/** The room the limit keeps free (apps/image-worker/docs/design.md). */
+const expectWithinMemory = () => {
+  const { max, swap, peak, killed } = memory();
+  expect({ max, swap, killed }).toEqual({ max: GiB, swap: 0, killed: 0 });
+  expect(peak).toBeLessThan(0.85 * GiB);
+};
 
 beforeAll(() => {
   const pki = testPki("unset-image-worker-pki-");
@@ -68,16 +117,15 @@ afterAll(() => {
   }
 });
 
-test("two of the largest, heaviest pictures at once are both converted within the memory limit", () => {
-  const answers = inside(
-    "api",
-    `const tls = { cert: Bun.file("/pki/api.crt"), key: Bun.file("/pki/api.key"), ca: Bun.file("/pki/worker-ca.crt") };
-    const body = Buffer.from(await Bun.stdin.text(), "base64");
-    const send = () => fetch("https://image-worker:8090/convert", { method: "POST", body, tls }).then((r) => r.status);
-    console.log(JSON.stringify(await Promise.all([send(), send()])));`,
-    heaviest(6000, 5000),
-  );
-  expect(JSON.parse(answers)).toEqual([200, 200]);
+test("two of the heaviest AVIFs at once are both converted, without swap and within the memory limit", () => {
+  expect(twice(fixture(HEAVIEST_AVIF))).toEqual([200, 200]);
+  expectWithinMemory();
+}, 60_000);
+
+test("two detailed 70 megapixel PNGs at once kill nothing", () => {
+  // Each is too detailed to fit a file, and may run out of time on a slow machine: any answer, but nothing killed.
+  expect(twice(fixture(DETAILED_PNG))).toHaveLength(2);
+  expectWithinMemory();
 }, 60_000);
 
 test("another process of the worker's user cannot open the server's memory", () => {
@@ -89,23 +137,27 @@ test("another process of the worker's user cannot open the server's memory", () 
   expect(answer).toBe("EACCES");
 });
 
-test("the worker reaches no address of the Docker host, and can write 64 MB to /tmp", () => {
+test("the worker's network has no address of the Docker host, unlike one that is not isolated", () => {
+  const reach = (from: "outside" | "image-worker" | "api", host: string) =>
+    inside(
+      from,
+      `const { connect } = await import("node:net");
+      const socket = connect({ host: "${host}", port: ${env.HOST_PORT} });
+      socket.setTimeout(2_000, () => { console.log("no answer"); process.exit(); });
+      socket.on("connect", () => { console.log("connected"); process.exit(); });
+      socket.on("error", (cause) => { console.log(cause.code); process.exit(); });`,
+    );
+  // The listener answers from the host's address where the network has one.
+  expect(reach("outside", "192.0.2.17")).toBe("connected");
+  for (const from of ["image-worker", "api"] as const) {
+    expect(["EHOSTUNREACH", "ENETUNREACH", "no answer"]).toContain(reach(from, "192.0.2.1"));
+  }
+});
+
+test("the worker can write 64 MB to /tmp", () => {
   const answer = inside(
     "image-worker",
-    `const { connect } = await import("node:net");
-    const host = await new Promise((done) => {
-      const socket = connect({ host: "192.0.2.1", port: 9 });
-      socket.setTimeout(2_000, () => done("no answer"));
-      socket.on("connect", () => done("connected"));
-      socket.on("error", (cause) => done(cause.code));
-      socket.on("close", () => {});
-    });
-    const { blocks, bsize } = (await import("node:fs")).statfsSync("/tmp");
-    console.log(JSON.stringify({ host, tmp: blocks * bsize }));
-    process.exit();`,
+    `const { blocks, bsize } = (await import("node:fs")).statfsSync("/tmp"); console.log(blocks * bsize);`,
   );
-  const { host, tmp } = JSON.parse(answer) as { host: string; tmp: number };
-  // A refusal or a connection would be the host answering.
-  expect(["EHOSTUNREACH", "ENETUNREACH", "no answer"]).toContain(host);
-  expect(tmp).toBe(64 * 1024 * 1024);
+  expect(Number(answer)).toBe(64 * 1024 * 1024);
 });

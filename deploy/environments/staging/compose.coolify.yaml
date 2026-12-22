@@ -812,6 +812,7 @@ services:
     logging:
       driver: journald
     mem_limit: 1g
+    memswap_limit: 1g
     networks:
       images: null
     pids_limit: 64

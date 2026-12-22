@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-type Service = { networks?: string[] | Record<string, unknown>; network_mode?: string };
+type Service = {
+  networks?: string[] | Record<string, unknown>;
+  network_mode?: string;
+  mem_limit?: string;
+  memswap_limit?: string;
+};
 type Compose = { services: Record<string, Service>; networks: Record<string, { internal?: boolean }> };
 
 const staging = join(import.meta.dir, "..", "deploy", "environments", "staging");
@@ -33,6 +38,11 @@ describe.each(["compose.coolify.yaml"])("%s", (file) => {
     expect(Object.keys(compose.networks).filter((network) => membersOf(network).includes("image-worker"))).toEqual([
       "images",
     ]);
+  });
+
+  test("the_image_worker_gets_no_swap", () => {
+    const worker = compose.services["image-worker"];
+    expect([worker?.mem_limit, worker?.memswap_limit]).toEqual(["1g", "1g"]);
   });
 
   test("tap_shares_a_network_with_the_pds_the_indexer_and_its_proxy_only", () => {

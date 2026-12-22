@@ -54,6 +54,9 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    # No swap: equal to mem_limit, which every environment that runs this sets to 1g. The converter's limits are
+    # measured without it (apps/image-worker/docs/design.md).
+    memswap_limit: 1g
     # Sized, because what is written here counts against the service's memory.
     tmpfs: ["/tmp:size=64m"]
     networks: [images]
