@@ -1,7 +1,8 @@
 name: full-stack
 
 # The browser suites (chat, no-js with axe, iphone, pixel) and the real-PDS checks against the whole chatbrowser stack
-# (deploy/environments/chatbrowser), built from this commit, and the Synapse black-box suites, which ci.yml runs only
+# (deploy/environments/chatbrowser), on the images the image-staging-*.yml runs pushed for this commit (built here when
+# dispatched on another branch, which has none), and the Synapse black-box suites, which ci.yml runs only
 # when a change selects chat. Alex chose to run it on every push to staging and nightly, never on
 # a pull request or in the merge queue. It uses no secret: up.sh makes throwaway local ones on the runner, which are
 # never uploaded. The job summary counts each Playwright project's tests, and non-chat-browser says whether the
@@ -26,6 +27,9 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+      actions: read # find the image runs of this commit
+      packages: read # pull their images
+      attestations: read # and check where they were built
     env:
       UNSET_COMMIT: ${{ github.sha }}
     outputs:
@@ -47,7 +51,18 @@ jobs:
       - name: Install Chromium and WebKit for Playwright
         working-directory: apps/web
         run: bunx playwright install --with-deps chromium webkit
-      - name: Build and start the chatbrowser stack
+      - name: Fetch the images published for this commit
+        if: github.ref == 'refs/heads/staging'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          bash .github/scripts/staging-published-images.sh "$GITHUB_SHA" api=unset-chatbrowser-api:dev web=unset-chatbrowser-web:dev \
+            chat-door=unset-chatbrowser-door:dev image-worker=unset-chatbrowser-image-worker:dev \
+            chat-server-policy=unset-chatbrowser-synapse:dev
+          echo "CHATBROWSER_BUILD=0" >> "$GITHUB_ENV"
+      - name: Start the chatbrowser stack
         run: deploy/environments/chatbrowser/up.sh
       - name: Browser suites (chat, no-js, iphone, pixel)
         working-directory: apps/web
