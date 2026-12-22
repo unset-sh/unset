@@ -34,6 +34,7 @@
     const owner = profileName({
       did: bookmark.did,
       ...(bookmark.owner.handle === undefined ? {} : { handle: bookmark.owner.handle }),
+      ...(bookmark.owner.lastHandle === undefined ? {} : { lastHandle: bookmark.owner.lastHandle }),
     });
     if (bookmark.kind === "community") return `Community · ${owner}`;
     if (bookmark.kind === "card") return `A card on ${owner}'s page`;

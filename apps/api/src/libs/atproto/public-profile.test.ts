@@ -216,7 +216,8 @@ describe("the member's look", () => {
 describe("a handle", () => {
   const HANDLE = "alice.unset.sh";
   /** Reads `actor`, whose document names HANDLE, with DNS answering `txt`. */
-  const read = (actor: string, txt: () => Promise<readonly string[] | null>) => {
+  const read = (actor: string, txt: () => Promise<readonly string[] | null>) => reader(txt).read(actor);
+  const reader = (txt: () => Promise<readonly string[] | null>, now: () => number = Date.now) => {
     const fetch: Fetch = async (input) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
       return url.host === "plc.test"
@@ -225,7 +226,7 @@ describe("a handle", () => {
     };
     const page = { "sh.unset.actor.profile": { displayName: "Ada" }, "sh.unset.actor.page": { cards: [] } };
     const index = indexOf(page, "active");
-    return createPublicProfiles({ fetch, identity: identityOver({ fetch, txt }), index }).read(actor);
+    return createPublicProfiles({ fetch, identity: identityOver({ fetch, txt }, { now }), index });
   };
   const silent = () => Promise.reject(new NetGuardError("egress.dns_timeout"));
 
@@ -239,6 +240,21 @@ describe("a handle", () => {
     expect(page).toMatchObject({ ok: true, profile: { handle: "handle.invalid" } });
     const during = await read(DID, silent);
     expect(during).toMatchObject({ ok: true, profile: { displayName: "Ada" } });
+    expect(during.ok && "handle" in during.profile).toBe(false);
+  });
+
+  test("that was checked before an outage is told apart from one that is", async () => {
+    let clock = Date.now();
+    let isDown = false;
+    const profiles = reader(
+      () => (isDown ? silent() : Promise.resolve([`did=${DID}`])),
+      () => clock,
+    );
+    await profiles.read(DID);
+    isDown = true;
+    clock += 10 * 60_000;
+    const during = await profiles.read(DID);
+    expect(during).toMatchObject({ ok: true, profile: { lastHandle: HANDLE } });
     expect(during.ok && "handle" in during.profile).toBe(false);
   });
 

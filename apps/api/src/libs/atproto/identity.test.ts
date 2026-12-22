@@ -97,6 +97,7 @@ const outcome = (work: Promise<unknown>): Promise<string> =>
     (error: unknown) => (error instanceof IdentityError ? error.kind : `other: ${String(error)}`),
   );
 const verified = (handle: string) => ({ status: "verified", handle }) as unknown;
+const lastKnown = (handle: string) => ({ status: "last_known", handle }) as unknown;
 const names = (did: string, ...handles: string[]) => json(didDocument(did, PDS, handles));
 
 describe("a handle", () => {
@@ -335,7 +336,9 @@ describe("an outage", () => {
     await resolver.handleOf(ALICE);
     txt.set(ALICE_HANDLE, "SERVFAIL");
     clock += 59 * MINUTE;
-    expect<unknown>(await resolver.handleOf(ALICE)).toEqual(verified(ALICE_HANDLE));
+    // Under a status of its own: only what a page shows may take it.
+    expect<unknown>(await resolver.handleOf(ALICE)).toEqual(lastKnown(ALICE_HANDLE));
+    expect<unknown>((await resolver.resolve(ALICE)).handle).toEqual(lastKnown(ALICE_HANDLE));
     expect(await outcome(resolver.resolve(ALICE_HANDLE))).toBe("unavailable");
     expect(await outcome(resolver.oauth.resolve(ALICE_HANDLE))).toBe("unavailable");
     clock += 61 * MINUTE;
@@ -347,7 +350,7 @@ describe("an outage", () => {
     await resolver.handleOf(ALICE);
     plc.set(ALICE, "silent");
     clock += 5 * MINUTE;
-    expect<unknown>(await resolver.handleOf(ALICE)).toEqual(verified(ALICE_HANDLE));
+    expect<unknown>(await resolver.handleOf(ALICE)).toEqual(lastKnown(ALICE_HANDLE));
     expect(await outcome(resolver.pdsOf(ALICE))).toBe("unavailable");
   });
 

@@ -326,7 +326,7 @@ export function createIdentity(options: IdentityOptions) {
     const document = documents.lastKnown(did);
     const claimed = document === undefined ? undefined : extractNormalizedHandle(document);
     const handle = claimed === undefined || handles.lastKnown(claimed) !== did ? null : parseHandle(claimed);
-    return handle === null ? { status: "unavailable" } : { status: "verified", handle };
+    return handle === null ? { status: "unavailable" } : { status: "last_known", handle };
   }
 
   /** The account a handle names, both ways, from answers as fresh as asked for; throws an IdentityError. */

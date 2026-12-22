@@ -237,6 +237,7 @@ export function plugin({
           const shown = {
             did: profile.did,
             ...(profile.handle === undefined ? {} : { handle: profile.handle }),
+            ...(profile.lastHandle === undefined ? {} : { lastHandle: profile.lastHandle }),
             ...(profile.displayName === undefined ? {} : { displayName: profile.displayName }),
             ...(profile.description === undefined ? {} : { description: profile.description }),
             ...(profile.avatar === undefined ? {} : { avatar: profile.avatar }),
@@ -291,6 +292,7 @@ export function plugin({
             return {
               did: result.did,
               ...(result.handle === undefined ? {} : { handle: result.handle }),
+              ...(result.lastHandle === undefined ? {} : { lastHandle: result.lastHandle }),
               cards: [],
               ...(viewer?.did === result.did ? {} : { restricted: true as const }),
               unpublished: true as const,

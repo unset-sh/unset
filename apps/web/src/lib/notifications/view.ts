@@ -85,15 +85,15 @@ export function viewOf(entry: NotificationEntry): NotificationView | undefined {
 
 /**
  * Whether `entry` is the pointer to a friend request the member can answer in the requests list, which then shows it once.
- * A request is named by its writer's handle, else their DID, as the pointer's topic is.
+ * A request is named by its writer's handle, else the last one known, else their DID, as the pointer's topic is.
  */
 export function pointsAtRequest(
   entry: Pick<NotificationView, "reason" | "topic">,
-  requests: readonly { readonly did: string; readonly handle?: string }[],
+  requests: readonly { readonly did: string; readonly handle?: string; readonly lastHandle?: string }[],
 ): boolean {
   return (
     entry.reason === "friend_request" &&
     entry.topic !== null &&
-    requests.some((request) => request.handle === entry.topic || request.did === entry.topic)
+    requests.some((request) => [request.handle, request.lastHandle, request.did].includes(entry.topic ?? undefined))
   );
 }

@@ -12,7 +12,7 @@
   import { page } from "$app/state";
   import ConfirmAction from "#lib/components/confirm/confirm-action.svelte";
   import { confirmHref } from "#lib/components/confirm/confirm-href.ts";
-  import { hasName, profileName } from "#lib/profile/path.ts";
+  import { hasName, profileName, profilePath } from "#lib/profile/path.ts";
   import { staticRoute } from "#lib/static-route.ts";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -99,7 +99,7 @@
   /** Where a dismissal returns: this filter, and for Unread, the visit's start. */
   const returnQuery = $derived(queryOf(filter === "all" ? {} : { f: filter }, false));
 
-  const nameOf = (request: { did: string; displayName?: string; handle?: string }) => profileName(request);
+  const nameOf = (request: Parameters<typeof profileName>[0]) => profileName(request);
 
   /** An answer is on its way: the buttons say so to a screen reader. */
   let answering = $state(false);
@@ -264,7 +264,8 @@
                     wants to be friends</span
                   >
                   <span class="block text-xs text-muted-foreground"
-                    >{#if request.handle && hasName(request)}@{request.handle} ·
+                    >{#if (request.handle ?? request.lastHandle) && hasName(request)}@{request.handle ??
+                        request.lastHandle} ·
                     {/if}Friend request · {agoText(request.createdAt, now)}</span
                   >
                   {#if request.description}
@@ -441,14 +442,14 @@
     </h2>
   </div>
   <p class="mt-2 text-sm text-muted-foreground">
-    {#if request.handle && hasName(request)}@{request.handle} ·{/if}
+    {#if (request.handle ?? request.lastHandle) && hasName(request)}@{request.handle ?? request.lastHandle} ·{/if}
     <time datetime={request.createdAt} title={timeText(request.createdAt)}>{agoText(request.createdAt, now)}</time>
   </p>
   {#if request.description}<p dir="auto" class="mt-3">{request.description}</p>{/if}
   <a
     data-role="text-link"
     class="mt-3 inline-block text-sm"
-    href={resolve("/(app)/@[actor=actor]", { actor: request.handle ?? request.did })}>View page →</a
+    href={resolve("/(app)/@[actor=actor]", { actor: profilePath(request).slice(2) })}>View page →</a
   >
   <!-- Always on the page, so a change of its text is read out; a region inserted already filled often is not. -->
   <div role="status">

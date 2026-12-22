@@ -2,7 +2,7 @@
 import { t } from "elysia";
 import { BOOKMARK_LIMIT } from "./service.ts";
 import { Problem } from "../../server/http/problem.ts";
-import { closed } from "../../server/http/schema.ts";
+import { closed, HandleNames } from "../../server/http/schema.ts";
 
 /** at:// address of a page or card, written with the DID (packages/lexicons/lexicons/sh/unset/bookmark.json). */
 const SubjectUri = t.String({ minLength: 8, maxLength: 2048, pattern: "^at://" });
@@ -18,8 +18,8 @@ export const ListQuery = t.Object({
 });
 
 const Owner = closed({
-  /** Absent when a member's could not be checked. */
-  handle: t.Optional(t.String()),
+  /** A member's; a community's `handle` is the one its group host gives it. */
+  ...HandleNames,
   displayName: t.Optional(t.String()),
   avatar: t.Optional(t.String()),
 });

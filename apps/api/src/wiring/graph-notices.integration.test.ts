@@ -132,4 +132,7 @@ test("an entry about a member is named by who has the handle now, and by the DID
     verdict = { status };
     expect(await topics(), status).toEqual(new Set([former, long]));
   }
+  // Words, so the last known name serves; the entry links nowhere by it.
+  verdict = { status: "last_known", handle: "wanted.unset.ac" as Handle };
+  expect(await topics()).toEqual(new Set(["wanted.unset.ac"]));
 });

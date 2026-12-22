@@ -1,7 +1,7 @@
 // The graph routes' request and response schemas.
 import { t } from "elysia";
 import { Problem } from "../../server/http/problem.ts";
-import { closed } from "../../server/http/schema.ts";
+import { closed, HandleNames } from "../../server/http/schema.ts";
 
 const Did = t.String({
   minLength: 8,
@@ -18,8 +18,7 @@ export const ActorParams = t.Object({ actor: Did });
 export const ActorText = t.Object({
   actor: t.String({ minLength: 3, maxLength: 2048 }),
 });
-/** `handle` is absent when it could not be checked. */
-export const IdentityBody = closed({ did: Did, handle: t.Optional(t.String()) });
+export const IdentityBody = closed({ did: Did, ...HandleNames });
 export const KindParams = t.Object({ actor: Did, kind: Kind });
 export const DidParams = t.Object({ did: Did });
 
@@ -38,7 +37,7 @@ export const StateBody = closed({ state: State });
 
 const Person = {
   did: Did,
-  handle: t.Optional(t.String()),
+  ...HandleNames,
   displayName: t.Optional(t.String()),
 };
 export const InboxQuery = t.Object({ cursor: t.Optional(t.String({ minLength: 1, maxLength: 512 })) });

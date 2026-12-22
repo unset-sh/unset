@@ -16,5 +16,6 @@ describe("a person found", () => {
     const handle = "ada.unset.sh" as Handle;
     expect(personOf(row, { status: "verified", handle })).toEqual({ did: ADA, handle });
     expect(personOf(row, { status: "unavailable" })).toEqual({ did: ADA });
+    expect(personOf(row, { status: "last_known", handle })).toEqual({ did: ADA, lastHandle: handle });
   });
 });

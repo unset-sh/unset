@@ -76,6 +76,8 @@ describe("notification view", () => {
     expect(pointsAtRequest({ reason: "friend_request", topic: "ada.example.com" }, requests)).toBe(true);
     expect(pointsAtRequest({ reason: "friend_request", topic: "did:plc:a" }, requests)).toBe(true);
     expect(pointsAtRequest({ reason: "follow_request", topic: "ada.example.com" }, requests)).toBe(false);
+    const lapsed = [{ did: "did:plc:c", lastHandle: "cat.example.com" }];
+    expect(pointsAtRequest({ reason: "friend_request", topic: "cat.example.com" }, lapsed)).toBe(true);
     expect(pointsAtRequest({ reason: "friend_request", topic: "bob.example.com" }, requests)).toBe(false);
     expect(pointsAtRequest({ reason: "sign_in", topic: "ada.example.com" }, requests)).toBe(false);
   });

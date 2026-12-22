@@ -31,17 +31,26 @@ export function identityErrorIn(error: unknown): IdentityError | undefined {
 /**
  * Whether an account may be shown under a handle: the handle resolves to the DID, and the DID document names the
  * handle. `invalid` says it does not; `unavailable` says nobody could tell, and is never a reason to take a name away.
+ * `last_known` is `unavailable` with the handle it last verified under, at most an hour ago: words on a page may use
+ * it, and nothing else may. No link, permission, attribution or match rests on it.
  */
 export type HandleVerdict =
   | { readonly status: "verified"; readonly handle: Handle }
+  | { readonly status: "last_known"; readonly handle: Handle }
   | { readonly status: "invalid" }
   | { readonly status: "unavailable" };
 
 /**
- * The handle in a public answer: `handle.invalid` (atproto.com/specs/handle) for one that does not verify, and none at
- * all when it could not be checked.
+ * What an answer says an account is called. `handle` verifies, so it may be linked, matched and stored; `lastHandle` is
+ * `last_known`'s, words to show beside a link by DID; neither when there is no name to give.
  */
-export function shownHandle(verdict: HandleVerdict): string | undefined {
-  if (verdict.status === "unavailable") return undefined;
-  return verdict.status === "verified" ? verdict.handle : "handle.invalid";
+export type HandleNames = { readonly handle?: string; readonly lastHandle?: string };
+
+export function namesOf(verdict: HandleVerdict): HandleNames {
+  if (verdict.status === "verified") return { handle: verdict.handle };
+  return verdict.status === "last_known" ? { lastHandle: verdict.handle } : {};
 }
+
+/** `namesOf`, saying `handle.invalid` (atproto.com/specs/handle) for a handle that does not verify. */
+export const publicNamesOf = (verdict: HandleVerdict): HandleNames =>
+  verdict.status === "invalid" ? { handle: "handle.invalid" } : namesOf(verdict);

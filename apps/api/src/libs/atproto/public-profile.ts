@@ -13,7 +13,7 @@ import {
 } from "../../domains/page/public-page.ts";
 import { chosenAvatar, readField } from "../../domains/profile/profile.ts";
 import { type MemberStyle, publicStyle } from "../../domains/profile/style.ts";
-import { type Did, identityErrorIn, shownHandle } from "../../domains/identity/index.ts";
+import { type Did, type HandleNames, identityErrorIn, publicNamesOf } from "../../domains/identity/index.ts";
 import type { Visibility } from "../../domains/page/visibility.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
 import type { AppviewIndex, IndexRead, Standing } from "../postgres/appview-index.ts";
@@ -22,10 +22,9 @@ import type { Identity, ResolvedIdentity } from "./identity.ts";
 import { readHostStatus } from "./pds/host-status.ts";
 import { readPublicRecord } from "./pds/public-record.ts";
 
-export type PublicProfile = {
+/** `handle` is `handle.invalid` when it does not verify, and absent when that could not be checked. */
+export type PublicProfile = HandleNames & {
   readonly did: string;
-  /** The verified handle, `handle.invalid` when it does not verify, and absent when that could not be checked. */
-  readonly handle?: string;
   readonly displayName?: string;
   readonly description?: string;
   readonly avatar?: string;
@@ -50,13 +49,12 @@ export type PublicProfileResult =
     }
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
   /** The account resolves but holds neither an unset profile nor a page. */
-  | {
+  | (HandleNames & {
       readonly ok: false;
       readonly reason: "no_records";
       readonly did: Did;
-      readonly handle?: string;
       readonly style: MemberStyle;
-    };
+    });
 
 export type PublicProfileOptions = {
   readonly fetch: Fetch;
@@ -184,7 +182,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       if (standing === "erased" || (standing === "inactive" && !own)) return { ok: false, reason: "not_found" };
       const service = resolved.pds;
       if (service === null) return { ok: false, reason: "not_found" };
-      const handle = shownHandle(resolved.handle);
+      const names = publicNamesOf(resolved.handle);
       const records = recordReader(resolved.did, own && standing === "unrecorded" ? "active" : standing, () =>
         Promise.resolve(service),
       );
@@ -199,7 +197,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       if (records.hidden() && !own) return { ok: false, reason: "not_found" };
       if (!member.ok) {
         return member.reason === "not_found"
-          ? { ok: false, reason: "no_records", did: resolved.did, ...(handle === undefined ? {} : { handle }), style }
+          ? { ok: false, reason: "no_records", did: resolved.did, ...names, style }
           : member;
       }
       const displayName = readField("displayName", member.profile);
@@ -210,7 +208,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         ok: true,
         profile: {
           did: resolved.did,
-          ...(handle === undefined ? {} : { handle }),
+          ...names,
           ...(displayName === undefined ? {} : { displayName }),
           ...(description === undefined ? {} : { description }),
           ...(avatar === undefined ? {} : { avatar }),

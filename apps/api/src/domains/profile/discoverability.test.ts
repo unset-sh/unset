@@ -146,4 +146,15 @@ describe("listed", () => {
     });
     expect(await operations.listed("search-engines")).toEqual([{ did: verified, handle: "someone.example" }]);
   });
+
+  test("a member whose handle was last known stays listed, by DID", async () => {
+    const did = `did:plc:${"a".repeat(24)}` as Did;
+    const operations = createDiscoverability({
+      store: { get: async () => DISCOVERABILITY_OFF, save: async () => undefined, optedIn: async () => [did] },
+      pageVisibility: async () => "public",
+      openToVisitors: everyone,
+      handleOf: async () => ({ status: "last_known", handle: "someone.example" as Handle }),
+    });
+    expect(await operations.listed("search-engines")).toEqual([{ did }]);
+  });
 });

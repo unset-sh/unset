@@ -3,7 +3,7 @@
 import { Elysia } from "elysia";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import { CHOSEN_LIMIT, type Failure } from "../../domains/graph/graph.ts";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did, HandleNames } from "../../domains/identity/index.ts";
 import { authz } from "../../server/http/route-guards.ts";
 import { ALWAYS, Problem, problem } from "../../server/http/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
@@ -74,6 +74,7 @@ function limitRefusal<S extends (code: never, body: never) => unknown>(status: S
 /** How long a list of accounts waits for one's name: anyone can put a slow host behind theirs. */
 const NAME_PATIENCE_MS = 5_000;
 const UNREAD_PROFILE = { ok: false, reason: "unavailable" } as const;
+const NO_NAMES: HandleNames = {};
 
 export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: GraphDeps) {
   /** The handle and display name of each account, from its public profile; none when it cannot be read in time. */
@@ -81,11 +82,12 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
     Promise.all(
       entries.map(async (entry) => {
         const read = await within(publicProfiles.read(entry.did), NAME_PATIENCE_MS, UNREAD_PROFILE);
-        const handle = read.ok ? read.profile.handle : read.reason === "no_records" ? read.handle : undefined;
+        const { handle, lastHandle } = read.ok ? read.profile : read.reason === "no_records" ? read : NO_NAMES;
         const displayName = read.ok ? read.profile.displayName : undefined;
         return {
           ...entry,
           ...(handle === undefined ? {} : { handle }),
+          ...(lastHandle === undefined ? {} : { lastHandle }),
           ...(displayName === undefined ? {} : { displayName }),
         };
       }),
@@ -340,8 +342,12 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
       async ({ params, status }) => {
         const read = await publicProfiles.read(params.actor);
         if (read.ok || read.reason === "no_records") {
-          const { did, handle } = read.ok ? read.profile : read;
-          return { did: did as Did, ...(handle === undefined ? {} : { handle }) };
+          const { did, handle, lastHandle } = read.ok ? read.profile : read;
+          return {
+            did: did as Did,
+            ...(handle === undefined ? {} : { handle }),
+            ...(lastHandle === undefined ? {} : { lastHandle }),
+          };
         }
         if (read.reason === "not_found") return status(404, problem(404, "not_found"));
         return refusal(status, read.reason === "unavailable" ? "pds_unreachable" : "failed");

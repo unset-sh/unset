@@ -47,8 +47,8 @@
             did={person.did}
           /></span
         >
-        {#if person.handle !== undefined && hasName(person)}
-          <span class="truncate text-sm text-muted-foreground">@{person.handle}</span>
+        {#if (person.handle ?? person.lastHandle) !== undefined && hasName(person)}
+          <span class="truncate text-sm text-muted-foreground">@{person.handle ?? person.lastHandle}</span>
         {/if}
         {#if person.description !== undefined}
           <span class="mt-1 line-clamp-2 text-sm">{person.description}</span>

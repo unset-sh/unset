@@ -1,7 +1,7 @@
 // What the notification routes call. No Elysia here: the controller turns each outcome into an HTTP answer.
 // The viewer is this browser's Better Auth session. The user id and session id stay inside the API.
 import { deviceLabel } from "../../domains/identity/device-label.ts";
-import type { Did, HandleVerdict } from "../../domains/identity/index.ts";
+import { type Did, type HandleVerdict, namesOf } from "../../domains/identity/index.ts";
 import {
   type Entry,
   listOf,
@@ -47,13 +47,14 @@ export function createNotifications(
   handleOf: (did: Did) => Promise<HandleVerdict>,
 ): NotificationsPort {
   /**
-   * An entry about a member names them as they are called now, or by their DID: the handle they had when it was sent
-   * can be someone else's since.
+   * An entry about a member names them as they are called now, or were within the hour when nobody can tell, or by
+   * their DID: the handle they had when it was sent can be someone else's since.
    */
   const named = async (entry: Entry): Promise<Entry> => {
     if (entry.about === null) return entry;
     const verdict = await within(handleOf(entry.about), NAME_PATIENCE_MS, { status: "unavailable" });
-    return { ...entry, topic: verdict.status === "verified" ? verdict.handle : entry.about };
+    const { handle, lastHandle } = namesOf(verdict);
+    return { ...entry, topic: handle ?? lastHandle ?? entry.about };
   };
   return {
     async list(headers, limit, after) {
