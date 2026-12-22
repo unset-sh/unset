@@ -350,7 +350,7 @@ export function plugin({
             {
               public: cards,
               private: privateCards,
-              narrowings: narrowings.of,
+              narrowings,
               moveInside: async (did, rkey, cid) => {
                 // The graph worker ends the change once the audiences have it too.
                 await pageChanges.enqueue(did);

@@ -42,7 +42,10 @@ export type Narrowing = {
   readonly rev: string | null;
 };
 
-export type Ask = Pick<Narrowing, "card" | "level" | "ownLevel" | "withPage" | "sourceCid">;
+/** `state`: `settling` for a deletion, which leaves no write for a retry to finish; `moving` when left out. */
+export type Ask = Pick<Narrowing, "card" | "level" | "ownLevel" | "withPage" | "sourceCid"> & {
+  readonly state?: "settling";
+};
 
 /** Every method throws when the store cannot answer. */
 export type Narrowings = {

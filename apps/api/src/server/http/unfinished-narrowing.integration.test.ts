@@ -1581,6 +1581,117 @@ describe("a reader who already has words the member wrote for themselves", () =>
   });
 });
 
+describe("while the index gets no events at all", () => {
+  const CARDS: readonly Card[] = [
+    { rkey: SECRET, text: SECRET, picture: true },
+    { rkey: OTHER, text: OTHER },
+  ];
+  const NOBODY: Views = { visitor: [], stranger: [], follower: [], friend: [] };
+  const remove = async (w: World, rkey = SECRET) => {
+    const card = (await w.own()).cards.find((each) => each.rkey === rkey);
+    return w.ask("/me/page/documents", "PATCH", { documents: [{ rkey, cid: card?.cid, delete: true }] });
+  };
+  const givenPicture = async (w: World) => {
+    const given = await Promise.all((Object.keys(VIEWERS) as Viewer[]).map((each) => w.pictures(each)));
+    return given.includes(true);
+  };
+
+  test.each([
+    ["a page made less open", (w: World) => setPage(w, "only-me"), NOBODY],
+    ["a card made less open", (w: World) => setCard(w, "only-me"), onlyOther],
+    ["a deleted card", (w: World) => remove(w), onlyOther],
+  ] as const)("%s is gone for everyone once the member is told, and stays gone", async (_what, change, left) => {
+    const w = await world(CARDS);
+    expect(await givenPicture(w)).toBe(true);
+    const before = w.open.events();
+    const answer = await change(w);
+    expect(answer.status).toBe(200);
+    expect(answer.body.stopped).toBeUndefined();
+    for (let pass = 0; pass < 3; pass += 1) {
+      expect(await w.everyone()).toEqual(left);
+      expect(await givenPicture(w)).toBe(false);
+      await w.finish();
+    }
+    await w.deliver(before);
+    expect(await w.everyone()).toEqual(left);
+    expect(await givenPicture(w)).toBe(false);
+  });
+
+  test("an edited card shows its old words until the index hears of the new ones", async () => {
+    const w = await world([
+      { rkey: SECRET, text: SECRET },
+      { rkey: OTHER, text: OTHER },
+    ]);
+    const card = await secretOf(w);
+    const edit = { documents: [{ rkey: SECRET, cid: card?.cid, text: "new words" }] };
+    expect((await w.ask("/me/page/documents", "PATCH", edit)).body.saved).toHaveLength(1);
+    expect(await w.seen("visitor")).toEqual([OTHER, SECRET]);
+    await w.deliver(w.open.events());
+    expect(await w.seen("visitor")).toEqual(["new words", OTHER]);
+  });
+
+  test.each([
+    ["never closed", false],
+    ["closed once, and published again by another app", true],
+  ])("a delete the repo refuses leaves a card %s as it was", async (_what, closedBefore) => {
+    const w = await world(CARDS);
+    const older = w.open.events();
+    if (closedBefore) {
+      const [page, open] = [`${PAGE_COLLECTION}/self`, w.open.records.get(`${CARD_COLLECTION}/${SECRET}`)];
+      const listed = w.open.records.get(page);
+      await setCard(w, "only-me");
+      await settle(w);
+      for (const store of [w.closed, w.open]) {
+        const at = store.records.get(page) as { cards: { uri: string }[] };
+        store.put(page, { ...at, cards: at.cards.filter((entry) => !entry.uri.endsWith(SECRET)) });
+      }
+      w.closed.records.delete(`${CARD_COLLECTION}/${SECRET}`);
+      w.open.put(`${IMAGE_COLLECTION}/pic`, older.get(`${IMAGE_COLLECTION}/pic`)?.value ?? {});
+      w.open.put(`${CARD_COLLECTION}/${SECRET}`, structuredClone(open ?? {}));
+      w.open.put(page, structuredClone(listed ?? {}));
+      await w.index();
+      expect(await w.seen("visitor")).toEqual([OTHER, SECRET]);
+    }
+    const card = await secretOf(w);
+    const everyone = await w.everyone();
+    // Another app writes to the page between the member's read and their delete.
+    w.open.afterNextPage(() => w.open.put(`${CARD_COLLECTION}/unlisted`, { $type: CARD_COLLECTION }));
+    const answer = await w.ask("/me/page/documents", "PATCH", {
+      documents: [{ rkey: SECRET, cid: card?.cid, delete: true }],
+    });
+    expect(answer.body.conflicts).toHaveLength(1);
+    expect(await w.everyone()).toEqual(everyone);
+    await settle(w);
+    expect(await w.everyone()).toEqual(everyone);
+    expect(await unfinished(w)).toEqual([]);
+    if (!closedBefore) return;
+    // What the earlier close hid stays hidden.
+    await w.index(older);
+    expect(await w.seen("visitor")).not.toContain(SECRET);
+  });
+
+  test.each(FAULTS)("a delete that %s is never shown again once it landed", async (fault) => {
+    for (let at = 1; ; at += 1) {
+      const w = await world(CARDS);
+      const card = await secretOf(w);
+      w.gate.plan(at, fault);
+      const documents = [{ rkey: SECRET, cid: card?.cid, delete: true }];
+      const answer = await w.ask("/me/page/documents", "PATCH", { documents }).catch(() => undefined);
+      w.gate.clear();
+      if (!w.gate.hit()) break;
+      const landed = !w.open.records.has(`${CARD_COLLECTION}/${SECRET}`);
+      if (landed) expect([at, await w.everyone()]).toEqual([at, onlyOther]);
+      else expect([at, answer?.body.deleted ?? []]).toEqual([at, []]);
+      for (let pass = 0; pass < 3; pass += 1) await w.finish();
+      if (landed) expect([at, await w.everyone()]).toEqual([at, onlyOther]);
+      // Not deleted: the card is still the member's, and they can delete it.
+      else expect((await texts(w)).includes(SECRET)).toBe(true);
+      if (!landed) expect((await remove(w)).body.deleted).toHaveLength(1);
+      expect([at, await w.everyone()]).toEqual([at, onlyOther]);
+    }
+  });
+});
+
 describe("a picture in the public repo", () => {
   const CARDS: readonly Card[] = [
     { rkey: SECRET, text: SECRET, picture: true },

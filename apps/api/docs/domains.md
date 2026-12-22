@@ -148,6 +148,9 @@ give up.
 - A change is finished only when the repo answers that it has no record under that card's own key. A record that breaks
   the lexicon, or that the page no longer names, still counts: it moves with its page, or the change becomes a
   `conflict`. One that cannot be read leaves the change `settling` for the next turn.
+- Deleting a public card starts at `settling`, recorded before the commit (`own-documents.ts` `recordingDeletes`), so
+  the card is gone for everyone even while the index gets no events. An edited card shows its old words until the index
+  hears of it.
 - If Postgres cannot say what is unfinished, everyone but the member gets 503.
 - A request already on its way when the member closes a page or card may still show what was open when it asked. It never
   gets words written after that: once the private cards are read, the table is asked again, and if a change began in

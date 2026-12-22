@@ -32,6 +32,10 @@ unfinished, the CID of the public version it started from. It never holds conten
 - **It retries itself.** Each unfinished row has its own due time and attempt count, and a sweep finds it.
 - **A finished row keeps one repo revision.** The public repo's revision is read before the card is seen to be gone.
   Everything the index has at or before it stays hidden; anything later is new.
+- **Deleting a public card is the narrowest change.** It is recorded the same way before the commit, since the index
+  others read can hear of it much later. Nothing is left to retry, so the row starts where a finished move does: waiting
+  for the repo to be seen without the card. A commit the repo refuses puts the row back as it was. One whose answer is
+  lost leaves the card hidden, and the member is asked if it turns out to be there still.
 - **A write belongs to its change.** Every write asks the page's lock first. Every public write names the head read
   before its change was recorded, and every move changes that head.
 
@@ -47,6 +51,9 @@ is served only to its owner, or with a card that shows it and that the caller is
 - **The member's own PDS.** It answers anyone directly until the public copy is deleted. Texts say "hidden on unset",
   never that something is gone everywhere.
 - **Accounts their host stopped serving.** They are hidden by their own rule (`appview.account`), not by a row here.
+
+- **An edited card shows its old words** until the index hears of the new ones, normally within seconds. A row can only
+  hide a card, so recording each edit would take the card away from everybody for that time.
 
 ## Consequences
 

@@ -12,7 +12,7 @@ import {
 } from "./page-commit.ts";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
-import { heldLevels, heldPage, levelHeld, type Narrowings } from "./narrowing.ts";
+import { heldLevels, heldPage, holds, levelHeld, type Narrowing, type Narrowings } from "./narrowing.ts";
 import { CARD_COLLECTION, type CardLayout, cardRefs, parsedCard } from "./public-page.ts";
 import { type CardBody, ownerCardBody, type Surface, type UnknownCard } from "./card-kinds.ts";
 import { createDocument, saveDocument, type SaveDocumentCode, surfaceOf } from "../profile/save-document.ts";
@@ -662,7 +662,7 @@ export type OwnedStores = {
   readonly public: CardRepo;
   readonly private: CardRepo;
   /** The member's changes to fewer people (narrowing.ts); throws when they cannot be read. */
-  readonly narrowings: Narrowings["of"];
+  readonly narrowings: Narrowings;
   /** Moves a card that is not public but still in the repo to the space; `cid` is the version the editor opened. */
   readonly moveInside: (
     did: Did,
@@ -674,6 +674,34 @@ export type OwnedStores = {
     | { readonly ok: false; readonly conflict: true }
   >;
 };
+
+/**
+ * The public repo, recording each card a save deletes as closed to everyone else before the commit: the index others
+ * read may hear of it much later. Once the repo is seen without the card the graph worker ends the record, which then
+ * hides every version from before. A refused commit puts things back; one that may have landed leaves the card hidden,
+ * and the worker asks the member if it is still there. A card already held to a change stays with that one.
+ */
+const recordingDeletes = (repo: CardRepo, narrowings: Narrowings): CardRepo => ({
+  ...repo,
+  async applyWrites(did, writes, swap) {
+    const going = writes.filter((write) => write.op === "delete" && write.collection === CARD_COLLECTION);
+    const known = going.length === 0 ? [] : await narrowings.of(did);
+    const begun: { readonly row: Narrowing; readonly before: Narrowing | undefined }[] = [];
+    for (const { rkey } of going) {
+      const before = known.find((each) => each.card === rkey);
+      if (before !== undefined && holds(before)) continue;
+      const ask = { card: rkey, level: "only-me", ownLevel: null, withPage: false, sourceCid: null } as const;
+      begun.push({ row: await narrowings.begin(did, { ...ask, state: "settling" }), before });
+    }
+    const written = await repo.applyWrites(did, writes, swap);
+    if (written.ok || written.failure === "unconfirmed" || written.failure === "pds_unreachable") return written;
+    for (const { row, before } of begun) {
+      if (before === undefined) await narrowings.clear(did, row);
+      else await narrowings.update(did, row, { state: "finished", rev: before.rev });
+    }
+    return written;
+  },
+});
 
 /** Whether the draft writes the card's own record, not only its place on the page. */
 const writesCard = (draft: DocumentDraft): boolean => !("delete" in draft) && !("place" in draft);
@@ -713,7 +741,7 @@ export async function saveOwnedPages(
   const readRepo = async () => {
     const read = await pageAt(stores.public, did);
     if (!read.ok) return read;
-    const recorded = await stores.narrowings(did);
+    const recorded = await stores.narrowings.of(did);
     const level = readVisibility(heldPage(did, read.at.page, recorded));
     const held = heldLevels(recorded);
     const closed = cardRefs(did, read.at.page).filter((ref) => levelHeld(level, ref, held) !== "public");
@@ -772,7 +800,7 @@ export async function saveOwnedPages(
     open.drafts.length === 0
       ? none
       : await saveOwnedDocuments(
-          stores.public,
+          recordingDeletes(stores.public, stores.narrowings),
           did,
           open.drafts,
           now,

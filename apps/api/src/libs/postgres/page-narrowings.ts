@@ -50,12 +50,12 @@ export function createPageNarrowings(pool: Pool): Narrowings & {
     },
     async begin(did, ask) {
       const [row] = (await pool`
-        INSERT INTO app.page_narrowing (did, card, level, own_level, with_page, source_cid, due_at)
+        INSERT INTO app.page_narrowing (did, card, level, own_level, with_page, source_cid, state, due_at)
         VALUES (${did}, ${ask.card}, ${ask.level}, ${ask.ownLevel}, ${ask.withPage}, ${ask.sourceCid},
-          now() + ${FIRST_WAIT}::interval)
+          ${ask.state ?? "moving"}, now() + ${FIRST_WAIT}::interval)
         ON CONFLICT (did, card) DO UPDATE
           SET level = EXCLUDED.level, own_level = EXCLUDED.own_level, with_page = EXCLUDED.with_page,
-            source_cid = EXCLUDED.source_cid, version = pg_catalog.gen_random_uuid(), state = 'moving',
+            source_cid = EXCLUDED.source_cid, version = pg_catalog.gen_random_uuid(), state = EXCLUDED.state,
             due_at = EXCLUDED.due_at, attempts = 0
         RETURNING card, level, own_level, with_page, version, state, source_cid, rev`) as Row[];
       if (row === undefined) throw new Error("page narrowing not recorded");

@@ -12,7 +12,12 @@ const PRIVATE = "3jzfcijpj2z2p";
 
 /** No change to fewer people is unfinished, and no card has to move. */
 const settled = {
-  narrowings: async () => [],
+  narrowings: {
+    of: () => Promise.resolve([]),
+    begin: () => Promise.reject(new Error("no card is deleted")),
+    update: () => Promise.reject(new Error("no change is unfinished")),
+    clear: () => Promise.reject(new Error("no change is unfinished")),
+  },
   moveInside: () => Promise.reject(new Error("no card has to move")),
 };
 
