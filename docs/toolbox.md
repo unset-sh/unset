@@ -1,7 +1,7 @@
 # Toolbox
 
 Packages we've already weighed and expect to need. A few are already dependencies of one workspace: CodeMirror (web),
-Nodemailer (API), Noble hashes (avatar), and LayerChart and TanStack Table (brand's gallery). The rest are not installed. Look here before you add a
+Nodemailer and ipaddr.js (API), Noble hashes (avatar), and LayerChart and TanStack Table (brand's gallery). The rest are not installed. Look here before you add a
 package or write code for a general problem, then follow
 [0022](decisions/0022-built-ins-and-proven-packages-first.md): built-ins first, a proven package next, our own code
 last. C1 and other row names are explained in
@@ -12,6 +12,7 @@ last. C1 and other row names are explained in
 | Small local data (plugins)                | `bun:sqlite` (Drizzle supports it)                                      |                                                                                                                                                 |                                           |
 | Command-line tools                        |                                                                         | Bunli                                                                                                                                           |                                           |
 | Dates and time                            | `Intl` (time zones, numbers, plurals, relative time)                    | date-fns (one date library only)                                                                                                                | Luxon                                     |
+| IP addresses and ranges                   | `node:net` `isIP` (is it an address)                                    | ipaddr.js (already in the API's egress guard)                                                                                                   |                                           |
 | Clean page addresses                      |                                                                         | slugify                                                                                                                                         |                                           |
 | Translations                              |                                                                         | Paraglide (the Svelte CLI's i18n add-on)                                                                                                        | i18next, FormatJS                         |
 | Binary payloads (queue jobs)              | JSON                                                                    | msgpackr; atproto keeps DAG-CBOR                                                                                                                |                                           |

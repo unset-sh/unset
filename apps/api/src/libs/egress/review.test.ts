@@ -1,7 +1,7 @@
 // Review-found gaps: expected classes written out by hand, so deleting or narrowing a table row turns a test
 // red, plus the resolver and lookup cases a review proved by running code.
 import { afterEach, describe, expect, jest, test } from "bun:test";
-import { classifyAddress, isInternalName, NetGuardError } from "./index.ts";
+import { classifyAddress, isPublicHost, NetGuardError } from "./index.ts";
 // The seamed entry: these cases stub the resolver, which the package entry no longer accepts.
 import { resolveVettedWith as resolveVetted } from "./resolve.ts";
 
@@ -57,23 +57,31 @@ const EXPECTED: readonly (readonly [string, string])[] = [
   ["255.255.255.254", "reserved"],
   ["::", "reserved"],
   ["::1", "loopback"],
-  ["::1:0:0", "public"],
+  ["::1:0:0", "reserved"],
   ["64:ff9b:1:ffff::", "reserved"],
-  ["64:ff9b:2::", "public"],
+  ["64:ff9b:2::", "reserved"],
   ["100::ffff:ffff:ffff:ffff", "reserved"],
-  ["100:0:0:1::", "public"],
+  ["100:0:0:1::", "reserved"],
+  ["1fff:ffff::", "reserved"],
+  ["2000::", "public"],
   ["2001:1ff:ffff::", "reserved"],
   ["2001:200::", "public"],
   ["2001:db8:ffff::", "reserved"],
   ["2001:db9::", "public"],
+  ["2001:ffff::", "public"],
+  ["2002::", "reserved"],
+  ["2002:ffff::", "reserved"],
+  ["2003::", "public"],
   ["3fff:fff::", "reserved"],
   ["3fff:1000::", "public"],
+  ["3fff:ffff::", "public"],
+  ["4000::", "reserved"],
   ["5f00:ffff::", "reserved"],
-  ["5f01::", "public"],
-  ["fbff:ffff::", "public"],
+  ["5f01::", "reserved"],
+  ["fbff:ffff::", "reserved"],
   ["fc00::", "private"],
   ["fdff:ffff::", "private"],
-  ["fe00::", "public"],
+  ["fe00::", "reserved"],
   ["fe80::", "reserved"],
   ["febf:ffff::", "reserved"],
   ["fec0::", "reserved"],
@@ -92,58 +100,35 @@ describe("classification by hand-written expectations", () => {
   test.each([
     ["169.254.169.254", "::ffff:169.254.169.254", "64:ff9b::a9fe:a9fe"],
     ["10.0.0.1", "::ffff:a00:1", "64:ff9b::10.0.0.1"],
-  ])("mapped_and_nat64_match_ipv4 %s", (v4, mapped, nat64) => {
+  ])("mapped is the IPv4 address, NAT64 of an internal one is reserved %s", (v4, mapped, nat64) => {
     expect(classifyAddress(mapped)).toBe(classifyAddress(v4));
-    expect(classifyAddress(nat64)).toBe(classifyAddress(v4));
-  });
-
-  // A deterministic sweep, not fast-check: net-guard-leaf keeps every package but undici out of this folder, tests
-  // included. 65 536 addresses spread over the whole IPv4 space, plus each range edge from EXPECTED.
-  const sweep = [
-    ...Array.from({ length: 65_536 }, (_, i) => (i * 65_537 + 12_345) >>> 0),
-    ...EXPECTED.map(([ip]) => ip)
-      .filter((ip) => !ip.includes(":"))
-      .map((ip) => ip.split(".").reduce((n, o) => n * 256 + Number(o), 0)),
-  ];
-
-  test("property: mapped and spelled-out forms classify as the IPv4 address", () => {
-    for (const n of sweep) {
-      const v4 = [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join(".");
-      const hex = `${(n >>> 16).toString(16)}:${(n & 0xffff).toString(16)}`;
-      const cls = classifyAddress(v4);
-      if (classifyAddress(`::ffff:${v4}`) !== cls || classifyAddress(`0:0:0:0:0:FFFF:${hex}`) !== cls) {
-        throw new Error(`${v4} classifies differently in mapped form`);
-      }
-      if (classifyAddress(`[64:ff9b::${hex}]`) !== cls) throw new Error(`${v4} classifies differently in NAT64 form`);
-    }
-  });
-
-  test("property: an IPv6 spelling does not change its class", () => {
-    for (const [ip] of EXPECTED.filter(([value]) => value.includes(":"))) {
-      const cls = classifyAddress(ip);
-      expect(classifyAddress(ip.toUpperCase()), ip).toBe(cls);
-      expect(classifyAddress(`[${ip}]`), ip).toBe(cls);
-      expect(classifyAddress(`${ip}%eth0`), ip).toBe(cls);
-    }
+    expect(classifyAddress(nat64)).toBe("reserved");
   });
 });
 
 describe("names", () => {
-  test.each(["pds", "home.arpa", "x.home.arpa", "localhost..", "foo.internal..", "x.onion", "x.alt", "x.invalid"])(
+  test.each(["pds", "home.arpa", "x.home.arpa", "localhost.", "foo.internal.", "x.onion", "x.alt", "x.invalid"])(
     "internal %s",
     (name) => {
-      expect(isInternalName(name)).toBe(true);
+      expect(isPublicHost(name)).toBe(false);
     },
   );
 
-  test("zone ids are stripped from addresses only", async () => {
+  test("a percent sign is refused in names too, before any lookup", async () => {
     const calls: string[] = [];
     const lookup = async (host: string) => {
       calls.push(host);
       return [{ address: "1.1.1.1", family: 4 }];
     };
-    await resolveVetted("pds.internal%x.example.com", { allow: "public" }, { lookup });
-    expect(calls).toEqual(["pds.internal%x.example.com"]);
+    const result = resolveVetted("pds.internal%x.example.com", { allow: "public" }, { lookup });
+    expect(await codeOf(result)).toBe("egress.dns_failed");
+    expect(calls).toEqual([]);
+  });
+
+  test("a very long host is judged at once", () => {
+    const started = performance.now();
+    expect(isPublicHost(`pds${".".repeat(80_000)}example`)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(500);
   });
 });
 

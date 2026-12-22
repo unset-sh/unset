@@ -2,8 +2,7 @@
 // addresses vetted here and never resolves the name again (request.ts). Public names resolve on c-ares, off the libuv
 // threadpool, which tells "no such name" apart; private names keep `dns.lookup`, which reads /etc/hosts.
 import { lookup as dnsLookup, NODATA, NOTFOUND, Resolver } from "node:dns/promises";
-import { isIP } from "node:net";
-import { classifyAddress, isTranslatedIpv6, normaliseHost } from "./classify.ts";
+import { classifyAddress, mayDial, parseHost } from "./address-policy.ts";
 
 export type NetGuardCode =
   | "egress.scheme"
@@ -32,7 +31,7 @@ export class NetGuardError extends Error {
   }
 }
 
-export type LookupAnswer = readonly { address: string; family: number }[];
+export type LookupAnswer = readonly { address: string }[];
 /** The part of a `node:dns/promises` Resolver used for public names; tests pass a stub. */
 export type AddressResolver = {
   resolve4(name: string): Promise<string[]>;
@@ -63,8 +62,6 @@ type Lookup = (host: string, cancelled: AbortSignal) => Promise<LookupAnswer>;
 
 const systemLookup: Lookup = (host) => dnsLookup(host, { all: true, order: "verbatim" });
 
-const familyOf = (address: string): number => (address.includes(":") ? 6 : 4);
-
 /**
  * Both families in parallel on c-ares. Any answer: their union. "No such name" (NXDOMAIN or NODATA) on both:
  * `egress.dns_no_record`. Any other error on either family: `egress.dns_failed`, even when the other answered, so a
@@ -83,7 +80,7 @@ const caresLookup =
     }
     const addresses = settled.flatMap((s) => (s.status === "fulfilled" ? s.value : []));
     if (addresses.length === 0) throw new NetGuardError("egress.dns_no_record");
-    return addresses.map((address) => ({ address, family: familyOf(address) }));
+    return addresses.map((address) => ({ address }));
   };
 
 /** The stub when given; otherwise c-ares for public names and `dns.lookup` for private ones. */
@@ -125,18 +122,12 @@ async function lookupWithin(host: string, lookup: Lookup, options: ResolveOption
   }
 }
 
-/** A resolver answer is used only if it is a plain IP literal, exactly as normalisation would write it. */
-const isPlainAddress = (address: string): boolean => isIP(address) !== 0 && normaliseHost(address) === address;
-
-/** Names with whitespace or control characters never reach the resolver. */
-const isLookupName = (name: string): boolean => name !== "" && ![...name].some((c) => c <= " " || c === "\u007f");
-
 /**
  * The addresses `host` may be connected to, in resolver order. `allow: "public"`: every answer must be public (one
  * private answer fails the whole lookup, so mixed-answer rebinding fails). `allow: "private"`: every answer must be
- * private or loopback, and not a translated IPv6 form. IP literals skip DNS but are vetted the same way.
+ * private or loopback. IP literals skip DNS but are vetted the same way.
  * Errors (NetGuardError): `egress.dns_timeout`, `egress.dns_no_record` (a public name with no address),
- * `egress.dns_failed` (error, empty or malformed answer, unusable name), `egress.private_address`.
+ * `egress.dns_failed` (error, empty or malformed answer, malformed host), `egress.private_address`.
  */
 export function resolveVetted(
   host: string,
@@ -157,16 +148,16 @@ export async function resolveVettedWith(
   options: ResolveOptions & ResolveSeams = {},
 ): Promise<string[]> {
   if (options.signal?.aborted) throw new NetGuardError("egress.dns_timeout");
-  const name = normaliseHost(host);
-  if (!isLookupName(name)) throw new NetGuardError("egress.dns_failed");
-  const lookup = lookupFor(policy, options);
-  const addresses = isIP(name) !== 0 ? [name] : (await lookupWithin(name, lookup, options)).map((a) => a.address);
-  if (addresses.length === 0 || !addresses.every(isPlainAddress)) throw new NetGuardError("egress.dns_failed");
-  const allowed = (address: string): boolean => {
-    const cls = classifyAddress(address);
-    if (policy.allow === "public") return cls === "public";
-    return (cls === "private" || cls === "loopback") && !isTranslatedIpv6(address);
-  };
-  if (!addresses.every(allowed)) throw new NetGuardError("egress.private_address");
+  const target = parseHost(host);
+  if (target === null) throw new NetGuardError("egress.dns_failed"); // before any lookup
+  const addresses =
+    target.address !== null
+      ? [target.name]
+      : (await lookupWithin(target.name, lookupFor(policy, options), options)).map((a) => a.address);
+  const classes = addresses.map(classifyAddress);
+  if (classes.length === 0 || classes.includes(null)) throw new NetGuardError("egress.dns_failed");
+  if (!classes.every((cls) => cls !== null && mayDial(cls, policy.allow))) {
+    throw new NetGuardError("egress.private_address");
+  }
   return addresses;
 }

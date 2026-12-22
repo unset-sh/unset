@@ -1,7 +1,7 @@
 // The egress guard: the single egress classifier. Every caller-influenced outbound connection
 // resolves and vets its host here and connects only to a vetted address (dependency-cruiser keeps raw network access
 // inside this folder).
-export { type Classification, classifyAddress, isInternalName } from "./classify.ts";
+export { classifyAddress, isPublicHost } from "./address-policy.ts";
 export { resolveTxt, type TxtOptions, type TxtResolver } from "./dns.ts";
 export { type Fetch, type FetchDefaults, guardedFetch, libraryFetch } from "./library-fetch.ts";
 export {
@@ -19,7 +19,6 @@ export {
   plc,
   REQUEST_BODY_CEILING,
 } from "./policies.ts";
-export type { AddressClass, Range } from "./ranges.ts";
 export {
   createNetGuard,
   type EgressEvent,
