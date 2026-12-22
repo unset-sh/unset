@@ -224,6 +224,21 @@ describe("worker", () => {
     expect(await response.json()).toEqual({ status: 503, code: "busy" });
   });
 
+  test("an_animation_mark_that_is_broken_proves_nothing", async () => {
+    const still = Buffer.from(await bytes(base().png()));
+    const after = 8 + 25;
+    const insert = (chunk: Buffer) =>
+      new Uint8Array(Buffer.concat([still.subarray(0, after), chunk, still.subarray(after)]));
+    const short = insert(pngChunk("acTL", Buffer.alloc(4)));
+    // Claims 8 bytes of data and ends before them.
+    const cut = new Uint8Array(insert(pngChunk("acTL", Buffer.alloc(8))).subarray(0, after + 10));
+    const overrun = Buffer.from(await avifWithBrand(8));
+    overrun.writeUInt32BE(overrun.byteLength + 100, 0);
+    for (const input of [short, cut, new Uint8Array(overrun)]) {
+      expect(await convert(input)).not.toEqual({ ok: false, code: "animated" });
+    }
+  });
+
   test("past_two_jobs_at_once_answers_busy", async () => {
     let release = () => {};
     const held = new Promise<Outcome>((resolve) => {
