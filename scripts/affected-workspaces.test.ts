@@ -274,7 +274,7 @@ describe("this repository", () => {
 
   test("the publish step the three published packages share rechecks each of them", () => {
     const selected = sorted(affectedIds(["scripts/stage-package.ts"], loadWorkspaces(repo)));
-    expect(selected).toEqual(expect.arrayContaining(["lexicons", "plugin-contract", "plugin-sdk"]));
+    for (const id of ["lexicons", "plugin-contract", "plugin-sdk"]) expect(selected).toContain(id);
     expect(selected).not.toContain("brand");
   });
 
