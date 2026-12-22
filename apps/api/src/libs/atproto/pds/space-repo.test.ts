@@ -102,7 +102,7 @@ function pds() {
   const agent = { fetchHandler } as unknown as Agent;
   const pdsCall = (async (_ctx, _did, op) => {
     try {
-      return { kind: "ok", value: await op(agent) };
+      return { kind: "ok", value: await op(agent, undefined as never) };
     } catch (error) {
       const { status, error: xrpcError } = error as { status: number; error: string };
       return status === 400 ? { kind: "rejected", xrpcError, status } : { kind: "transient", code: "pds_unavailable" };
@@ -378,7 +378,7 @@ describe("a member's chat key copy in their private space", () => {
       state.retryable.push(opts.idempotent);
       if (failure !== undefined) return failure;
       try {
-        return { kind: "ok", value: await op(agent) };
+        return { kind: "ok", value: await op(agent, undefined as never) };
       } catch {
         return { kind: "rejected", xrpcError: "InvalidRequest", status: 400 };
       }

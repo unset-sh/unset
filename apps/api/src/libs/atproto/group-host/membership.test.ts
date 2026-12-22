@@ -40,7 +40,7 @@ function membership(
         },
       },
     };
-    return { kind: "ok", value: await op(agent as never) };
+    return { kind: "ok", value: await op(agent as never, undefined as never) };
   }) as PdsCall;
   const port = createGroupMembership({
     url: new URL("https://groups.unset.test"),

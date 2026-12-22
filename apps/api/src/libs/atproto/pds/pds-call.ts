@@ -1,13 +1,18 @@
-// One wrapper for every call to a member's PDS. It restores the OAuth session, classifies the failure, and never turns a
-// nonce handshake or an outage into a logout. It runs a call once more after a nonce handshake, which refused it, and
-// after a 5xx or a timeout if the caller marked it `idempotent`: a read, or a write that says the same thing twice (a put
-// at a fixed key, a delete, an upload of the same bytes), never one that adds something at each run. The XRPC Agent
-// takes a FetchHandlerObject, which is what OAuthSession is.
+// One wrapper for every call to a member's PDS. It restores the OAuth session, classifies the failure, and never turns an
+// outage into a logout. It runs a call once more after a 5xx or a timeout, and only one the caller marked `idempotent`: a
+// read, or a write that says the same thing twice (a put at a fixed key, a delete, an upload of the same bytes). Any other
+// write is never repeated after a result that leaves open whether it landed. What may go out again is one the PDS refused
+// before running it, with a documented challenge: the OAuth library answers a nonce (RFC 9449 section 9: a 401 with
+// `DPoP-Nonce`) and an `invalid_token` once each (@atproto/oauth-client 0.11.1 fetch-dpop.js, oauth-session.js). An
+// operation gets two clients over the one session (PdsOperation in repo-record.ts); both take what OAuthSession is, a
+// fetchHandler.
 import { Agent } from "@atproto/api";
 import { untilAbort } from "@unset-sh/server-kit";
 import type { Did } from "../../../domains/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
-import { className, opFailure, restoreOutcome, statusOf } from "./pds-errors.ts";
+import { className, opFailure, restoreOutcome, statusOf, wroteNothing } from "./pds-errors.ts";
+import { memberClient } from "./repo-client.ts";
+import type { PdsOperation } from "./repo-record.ts";
 
 /** A route passes `timeoutMs` for an upload. */
 export const PDS_CALL_TIMEOUT_MS = 10_000;
@@ -16,7 +21,15 @@ export const PDS_UPLOAD_TIMEOUT_MS = 30_000;
 
 export type PdsResult<T> =
   | { readonly kind: "ok"; readonly value: T }
-  | { readonly kind: "transient"; readonly code: "pds_unavailable" | "pds_rate_limited" | "lock_timeout" }
+  | {
+      readonly kind: "transient";
+      readonly code: "pds_unavailable" | "pds_rate_limited" | "lock_timeout";
+      /**
+       * Set only when the call certainly wrote nothing: `op` never ran, or its one request got a refusal that the PDS
+       * documents. Left out, a write may have landed, in this attempt or the one before it.
+       */
+      readonly wroteNothing?: "not_sent" | "refused";
+    }
   | { readonly kind: "auth_dead" }
   | { readonly kind: "scope_missing"; readonly scope?: string }
   | { readonly kind: "rejected"; readonly xrpcError: string; readonly status: number };
@@ -67,6 +80,7 @@ export type CallOpts = {
 };
 
 const unavailable = { kind: "transient", code: "pds_unavailable" } as const;
+const notSent = { ...unavailable, wroteNothing: "not_sent" } as const;
 
 function backoffMs(): number {
   return 200 + Math.floor(Math.random() * 401);
@@ -137,11 +151,11 @@ export function createPdsCall(deps: PdsCallDeps) {
     return { kind: "auth_dead" };
   }
 
-  /** Inside the attempt that failed: ends its grant. A member who signed in again meanwhile has only to try again. */
+  /** Inside the restore that failed: ends its grant. A member who signed in again meanwhile has only to try again. */
   async function authDead(ctx: PdsContext | null, did: Did): Promise<PdsResult<never>> {
     try {
       await deps.endSessions(did);
-      if (await deps.tokenSetRemains(did)) return unavailable;
+      if (await deps.tokenSetRemains(did)) return notSent;
     } catch (error: unknown) {
       deps.log.warn("pds.unexpected", { kind: className(error) });
     }
@@ -156,9 +170,9 @@ export function createPdsCall(deps: PdsCallDeps) {
       } catch (error: unknown) {
         const outcome = restoreOutcome(error);
         if (outcome === "auth_dead") return authDead(ctx, did);
-        if (outcome === "lock_timeout") return { kind: "transient", code: "lock_timeout" } as const;
+        if (outcome === "lock_timeout") return { ...notSent, code: "lock_timeout" } as const;
         if (outcome === "unexpected") deps.log.warn("pds.unexpected", { kind: className(error) });
-        return unavailable;
+        return notSent;
       }
     });
   }
@@ -166,12 +180,12 @@ export function createPdsCall(deps: PdsCallDeps) {
   async function pdsCall<T>(
     ctx: PdsContext | null,
     did: Did,
-    op: (xrpc: Agent) => Promise<T>,
+    op: PdsOperation<T>,
     opts: CallOpts,
   ): Promise<PdsResult<T>> {
     // A request past its deadline has already answered 503, so nothing may start for it (before restore, which can
     // refresh tokens and wait on the lock, and again before each attempt).
-    if (spent(ctx)) return unavailable;
+    if (spent(ctx)) return notSent;
     const key = `pds:${did}`;
     const { stop } = opts;
     // A client that stops is this call's own, never the request's shared one.
@@ -186,23 +200,22 @@ export function createPdsCall(deps: PdsCallDeps) {
     let attempt = 0;
     while (attempt < 2) {
       attempt += 1;
-      if (spent(ctx)) return unavailable;
+      if (spent(ctx)) return attempt === 1 ? notSent : unavailable;
       const timer = AbortSignal.timeout(timeoutMs);
       const signal = ctx === null ? timer : AbortSignal.any([timer, ctx.deadline]);
       try {
-        return { kind: "ok", value: await untilAbort(op(stoppable(xrpc, signal)), signal) };
+        const agent = stoppable(xrpc, signal);
+        const client = memberClient(agent.sessionManager, did);
+        return { kind: "ok", value: await untilAbort(op(agent, client), signal) };
       } catch (error: unknown) {
         if (spent(ctx)) return unavailable;
         const failure = opFailure(error);
-        if (failure.kind === "handshake") {
-          if (attempt === 1) continue;
-          return unavailable;
-        }
         if (failure.kind === "unauthorized") {
           const live = await deps.tokenSetRemains(did).catch(() => true);
           if (!live) return dead(ctx);
           deps.log.warn("pds.401_with_live_set");
-          return unavailable;
+          // Only an attempt that may have landed is followed by another.
+          return attempt === 1 && wroteNothing(error) ? { ...unavailable, wroteNothing: "refused" } : unavailable;
         }
         if (failure.kind === "rate_limited") return { kind: "transient", code: "pds_rate_limited" };
         if (failure.kind === "scope_missing") {

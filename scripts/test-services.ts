@@ -11,6 +11,7 @@ export const SERVICES: Record<Service, ServiceInfo> = {
     env: ["PGHOST", "PGUSER"],
     start: "docker compose up -d postgres",
     files: [
+      "apps/api/src/libs/atproto/pds/card-delete.integration.test.ts",
       "apps/api/src/main.test.ts",
       "apps/api/src/libs/auth/*.integration.test.ts",
       "apps/api/src/libs/postgres/*.integration.test.ts",

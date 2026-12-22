@@ -13,7 +13,6 @@ import type { Did } from "../../../domains/identity/index.ts";
 import type { FoundFailure, FoundOutcome, NewCommunity } from "../../../modules/communities/contracts.ts";
 import type { PdsResult } from "../pds/pds-call.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
-import { isDpopNonceHandshake } from "../pds/pds-errors.ts";
 import { type Fetch, isUnreachable } from "../../egress/index.ts";
 import { type Logger, warnOf } from "../../../shared/log/index.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
@@ -29,12 +28,15 @@ const CALL_TIMEOUT_MS = 10_000;
 
 /**
  * The agent's dpopFetch is built for an authorization server, so it retries only a 400 naming use_dpop_nonce.
- * provisionGroup is an XRPC route and challenges as a resource server does, a 401 with `WWW-Authenticate: DPoP
- * error="use_dpop_nonce"`; the nonce is cached by then, so one fresh request answers it.
+ * provisionGroup is an XRPC route and challenges as a resource server does (RFC 9449 section 9): a 401 with
+ * `WWW-Authenticate: DPoP error="use_dpop_nonce"` and the nonce in `DPoP-Nonce`, before it runs the request. The nonce is
+ * cached by then, so one fresh request answers it.
  */
 export async function retryingNonce(send: () => Promise<Response>): Promise<Response> {
   const response = await send();
-  return response.status === 401 && isDpopNonceHandshake(response) ? send() : response;
+  const { status, headers } = response;
+  const challenged = headers.get("www-authenticate")?.includes('error="use_dpop_nonce"') === true;
+  return status === 401 && challenged && headers.has("dpop-nonce") ? send() : response;
 }
 
 class GroupProvisioning extends OAuthServerAgent {
