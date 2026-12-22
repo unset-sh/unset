@@ -301,6 +301,10 @@ const refusal = (d: Exclude<Decision, "allow">): OperationResult => ({
   error: d === "deny" ? "denied" : "unavailable",
 });
 
+/** Whether installing with these grants gives the plugin more than `held`: turned on, a new grant or a new author. */
+const widens = (held: InstallationState | null, operations: readonly OperationName[], author: string): boolean =>
+  !held?.enabled || held.author !== author || operations.some((operation) => !held.operations.includes(operation));
+
 /** Whether `owner` blocked `viewer`; true when the block cannot be read. */
 export type BlockedBy = (owner: Did, viewer: Did) => Promise<boolean>;
 
@@ -566,7 +570,9 @@ export function createPlugins(ports: PluginPorts) {
 
     /**
      * Installs or changes the plugin with exactly these grants, consenting to `author`, the one the member was shown:
-     * it is compared with the catalogue inside the lock, so a package swapped since is `author_changed`. The record is
+     * it is compared with the catalogue inside the lock, so a package swapped since is `author_changed`. Whether this
+     * gives the plugin more than it holds is decided there too, from the record as it is by then, and refused as
+     * `unconfirmed` when the member did not just confirm, so a removal or revoke that came first stands. The record is
      * written first, so a failed projection write never grants more than chosen; the earlier record is then put back,
      * so the sign-in sync never projects an install the member was told had failed. Installs and removals of one plugin
      * for one member run one at a time, so a rollback never undoes another tab's change.
@@ -576,15 +582,19 @@ export function createPlugins(ports: PluginPorts) {
       name: string,
       operations: readonly OperationName[],
       author: string,
-    ): Promise<{ ok: true } | Unknown | { ok: false; reason: "not_requested" | "author_changed" | "unavailable" }> {
+      confirmed: boolean,
+    ): Promise<
+      { ok: true } | Unknown | { ok: false; reason: "not_requested" | "author_changed" | "unconfirmed" | "unavailable" }
+    > {
       return oneChange(did, name, async () => {
         const found = await entry(name);
         if (found === undefined) return { ok: false, reason: "unknown" } as const;
         if (found.manifest.author !== author) return { ok: false, reason: "author_changed" } as const;
+        const previous = await ports.store.get(did, name);
+        if (!confirmed && widens(previous, operations, author)) return { ok: false, reason: "unconfirmed" } as const;
         if (!operations.every((op) => found.manifest.operations.includes(op)))
           return { ok: false, reason: "not_requested" } as const;
         const state = { enabled: true, operations: [...new Set(operations)], author };
-        const previous = await ports.store.get(did, name);
         await ports.store.save(did, name, state);
         try {
           await ports.projection.project(did, name, state);

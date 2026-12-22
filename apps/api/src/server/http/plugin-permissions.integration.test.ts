@@ -20,6 +20,7 @@ import { startTestMembers } from "../../libs/auth/test-members.ts";
 import { startTestOpenFga } from "../../libs/openfga/test-store.ts";
 import { createPluginInstallations } from "../../libs/postgres/plugin-installations.ts";
 import { createPostgresAuthorizer } from "../../libs/postgres/authorizer.ts";
+import { LockNamespace, withAdvisoryLock } from "../../libs/postgres/lock.ts";
 import { createPool, type Pool } from "../../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
 import { createLogger } from "../../shared/log/index.ts";
@@ -66,6 +67,10 @@ let members: Awaited<ReturnType<typeof startTestMembers>>;
 let fga: Awaited<ReturnType<typeof startTestOpenFga>>;
 let store: InstallationStore;
 let plugins: ReturnType<typeof createPlugins>;
+/** Runs one change of a plugin at a time, as every API process does. */
+let oneChange: <T>(key: string, work: () => Promise<T>) => Promise<T>;
+/** What the confirmation of the caller answers: null for a fresh one. */
+let confirmation: "passkey_required" | null = null;
 /** The step of a removal that fails. */
 let stopsAt: string | null = null;
 let app: ReturnType<typeof internalApi>;
@@ -141,6 +146,8 @@ beforeAll(async () => {
     },
   };
   store = createPluginInstallations(pool);
+  const lockPool = await postgres.connectAs(database, "backend");
+  oneChange = (key, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pluginInstall, key, work);
   const stopping = (at: string) => {
     if (stopsAt === at) throw new Error(`stopped at ${at}`);
   };
@@ -193,12 +200,14 @@ beforeAll(async () => {
         values.set(`${member}/${name}`, written);
       },
     },
+    serializeInstall: (key, work) => oneChange(key, work),
     now: () => now(),
   });
   app = internalApi(
     testDeps({
       sessions: { current: (headers) => members.sessions.current(headers) },
       authorizer: fga.access.authorizer,
+      passkeys: { gate: async () => confirmation },
       plugins,
       pluginWorker: {
         open: async () => "refused",
@@ -231,6 +240,7 @@ afterAll(async () => {
 beforeEach(async () => {
   now = Date.now;
   stopsAt = null;
+  confirmation = null;
   decides = fga.access.authorizer;
   plugin = async () => "ran";
   values.clear();
@@ -383,6 +393,78 @@ describe.each(DECIDERS)("decided by %s", (by) => {
       await install(ME, [event]);
       expect(await run(ME)).toBe("undeclared");
     });
+  });
+});
+
+describe("installing again with the grants held, while another change of the plugin comes first", () => {
+  const [kept, revoked] = ["sh.unset.plugin.settings.read", "sh.unset.plugin.storage.read"] as const;
+  const change = async (method: "PUT" | "DELETE", operations?: readonly OperationName[]) => {
+    const response = await app.handle(
+      new Request("http://backend/me/plugins/one", {
+        method,
+        headers: { authorization: `Bearer ${tokens.get(ME)}`, "content-type": "application/json" },
+        ...(operations === undefined ? {} : { body: JSON.stringify({ operations, author: AUTHOR }) }),
+      }),
+    );
+    return response.status === 204 ? "done" : ((await response.json()) as { code: string }).code;
+  };
+  /** Until this many changes wait for their turn, or `early` ends first. */
+  const waiting = async (count: number, early: Promise<unknown>) => {
+    let ended = false;
+    void early.finally(() => (ended = true));
+    const inLine = () =>
+      postgres.sql(
+        database,
+        `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND classid = ${LockNamespace.pluginInstall}
+          AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+      );
+    while (!ended && Number(await inLine()) < count) await Bun.sleep(5);
+  };
+  /** Both requests sent while a third change holds the turn: `first` gets it next, then the install. */
+  async function installBehind(first: () => Promise<string>): Promise<string[]> {
+    await install(ME, [kept, revoked]);
+    const [held, release] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const other = oneChange(`${ME}/one`, async () => {
+      held.resolve();
+      await release.promise;
+    });
+    await held.promise;
+    const changing = first();
+    await waiting(1, changing);
+    const installing = change("PUT", [kept, revoked]);
+    await waiting(2, installing);
+    release.resolve();
+    await other;
+    return Promise.all([changing, installing]);
+  }
+
+  test.each([
+    ["a removal", () => change("DELETE"), null],
+    ["a revoke", () => change("PUT", [kept]), [kept]],
+  ] as const)("after %s it needs a confirmation, and grants nothing without one", async (_what, first, left) => {
+    confirmation = "passkey_required";
+    expect(await installBehind(first)).toEqual(["done", "passkey_required"]);
+    expect((await store.get(ME, "one"))?.operations ?? null).toEqual(left);
+    plugin = (core) => callCore(core, revoked, INPUTS[revoked]);
+    expect(await run(ME)).toBe(left === null ? "404 not_found" : "denied");
+  });
+
+  test("after a removal that stopped part-way it needs a confirmation, and the plugin stays off", async () => {
+    confirmation = "passkey_required";
+    stopsAt = "the stored values";
+    expect(await installBehind(() => change("DELETE"))).toEqual(["plugin_data_unavailable", "passkey_required"]);
+    expect(await run(ME)).toBe("404 not_found");
+  });
+
+  test("with a fresh confirmation it goes through", async () => {
+    expect(await installBehind(() => change("DELETE"))).toEqual(["done", "done"]);
+    plugin = (core) => callCore(core, revoked, INPUTS[revoked]);
+    expect(await run(ME)).toBe("ok");
+  });
+
+  test("with nothing changed in between it needs none", async () => {
+    confirmation = "passkey_required";
+    expect(await installBehind(() => change("PUT", [kept, revoked]))).toEqual(["done", "done"]);
   });
 });
 

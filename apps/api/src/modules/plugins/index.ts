@@ -117,20 +117,16 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
       async ({ request, session, params, body, status }) => {
         if (plugins === undefined) return status(404, problem(404, "not_found"));
         if (!body.operations.every(isOperation)) return status(400, problem(400, "not_requested"));
-        const listed = (await plugins.list(session.did)).find(({ manifest }) => manifest.name === params.name);
-        if (listed === undefined) return status(404, problem(404, "not_found"));
-        if (listed.manifest.author !== body.author) return status(409, problem(409, "author_changed"));
-        const held = listed.installation;
-        const widens =
-          !held?.enabled ||
-          held.author !== body.author ||
-          body.operations.some((operation) => !held.operations.includes(operation));
-        if (widens) {
+        const { operations, author } = body;
+        const install = (confirmed: boolean) =>
+          plugins.install(session.did, params.name, operations, author, confirmed);
+        let result = await install(false);
+        if (!result.ok && result.reason === "unconfirmed") {
           const gate = await passkeys.gate(request.headers);
           if (gate === "no_session") return status(401, problem(401, "no_session"));
           if (gate !== null) return status(403, problem(403, gate));
+          result = await install(true);
         }
-        const result = await plugins.install(session.did, params.name, body.operations, body.author);
         if (result.ok) return status(204, undefined);
         if (result.reason === "unknown") return status(404, problem(404, "not_found"));
         if (result.reason === "author_changed") return status(409, problem(409, "author_changed"));
