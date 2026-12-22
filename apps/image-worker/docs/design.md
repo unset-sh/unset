@@ -9,6 +9,24 @@ asked to (`keepMetadata`, never called here). Only JPEG, PNG, WebP and AVIF are 
 blocked (`sharp.block`), so GIF, TIFF, SVG, PDF, RAW and HEIC never reach a decoder. The output follows our lexicon,
 not a JPEG main version.
 
+An animated picture is refused (`animated`): an APNG by its `acTL` chunk before the image data and an AVIF sequence by
+its `avis` brand (`src/header.ts`), both before any decoder sees them.
+
+## Memory
+
+The service has 1 GiB, and going over it kills a process, possibly another member's. Peaks of the whole container,
+measured without swap on the built image (arm64, sharp 0.35.5, libvips 8.18.7):
+
+| AVIF, 4:4:4, alpha, 10 or 12 bit | 20 MP  | 25 MP  | 30 MP  | 32 MP  | 35 MP  | 40 MP  |
+| -------------------------------- | ------ | ------ | ------ | ------ | ------ | ------ |
+| Peak                             | 528 MB | 648 MB | 774 MB | 825 MB | 901 MB | killed |
+
+So an AVIF may have at most 30 megapixels, which leaves a quarter of the limit free; the other formats may have 70.
+`decodeBytes` (`src/convert.ts`) estimates from the header what decoding will take. A picture above 400 MB runs alone
+and two below it may run side by side, at a measured peak under 800 MB either way. The job asks the parent for its
+places over IPC once it has read the header (`src/places.ts`); the wait counts against its time limit, and a job that
+never got them is answered `busy`. Measure again when sharp or libvips changes.
+
 ## Perceptual hash (`src/pdq.ts`)
 
 Each converted file also gets its PDQ hash (Meta's perceptual hash, the format known-abuse hash lists use), answered in
@@ -28,6 +46,10 @@ Each conversion, and then its hash, runs in its own process, so a decoder that c
 the bytes it was sent. The parent starts it with `Bun.spawn`: an empty environment, a time limit after which it is
 killed (20 s for the conversion, 5 s for the hash, so both fit the API's 30 s), and Bun's IPC channel with structured clone (`advanced` serialization), which carries the bytes in and the
 result out with no format of our own.
+
+The server and both jobs mark themselves non-dumpable (`src/seal.ts`, `prctl`), so a job cannot open the memory or the
+environment of the server or of another job. A job still runs as the server's user, so one that is taken over can read
+the TLS key from its mounted file, and can reach a job in the moment between its start and its sealing.
 
 ## Listening (`src/listen.ts`)
 
