@@ -12,6 +12,8 @@ export type TieredCacheOptions<K, V> = {
   readonly now: () => number;
   /** Whether the entry is one of ours; a database that cannot tell means it is not. */
   readonly ours: (key: K, value: V) => Promise<boolean>;
+  /** A new entry counts as a stranger's until `settle` says it may be asked about; by default it is asked at once. */
+  readonly settledLater?: boolean;
 };
 
 /** Rough bytes in each half, as SimpleStoreMemory counts them: a DID document may be 64 KiB. */
@@ -23,7 +25,7 @@ const MAX_BYTES = 32 * 1024 * 1024;
  * their place.
  */
 export function createTieredCache<K extends string, V extends object | string>(options: TieredCacheOptions<K, V>) {
-  type Held = { readonly value: V; readonly at: number };
+  type Held = { readonly value: V; readonly at: number; readonly isSettled: boolean };
   const half = () => new SimpleStoreMemory<K, Held>({ max: options.max, maxSize: MAX_BYTES });
   const [members, strangers] = [half(), half()];
   const within = (key: K, ageMs: number): V | undefined => {
@@ -34,15 +36,24 @@ export function createTieredCache<K extends string, V extends object | string>(o
     members.del(key);
     strangers.del(key);
   };
+  const put = async (key: K, value: V, at: number): Promise<void> => {
+    const ours = await options.ours(key, value).catch(() => false);
+    del(key);
+    (ours ? members : strangers).set(key, { value, at, isSettled: true });
+  };
   return {
     get: (key: K): V | undefined => within(key, options.ttlMs),
     /** The last answer, though no longer fresh: for naming an account during an outage, never for a decision. */
     lastKnown: (key: K): V | undefined => within(key, options.keepMs),
     async set(key: K, value: V): Promise<void> {
-      const held = { value, at: options.now() };
-      const ours = await options.ours(key, value).catch(() => false);
+      if (!options.settledLater) return put(key, value, options.now());
       del(key);
-      (ours ? members : strangers).set(key, held);
+      strangers.set(key, { value, at: options.now(), isSettled: false });
+    },
+    /** Gives an entry its half, once, when enough is known to tell whose it is. */
+    async settle(key: K): Promise<void> {
+      const held = strangers.get(key);
+      if (held !== undefined && !held.isSettled) await put(key, held.value, held.at);
     },
     del,
   };

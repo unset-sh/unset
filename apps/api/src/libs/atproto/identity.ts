@@ -182,13 +182,11 @@ export function createIdentity(options: IdentityOptions) {
 
   const cache = { max: options.max, ttlMs: options.ttlMs, keepMs: LAST_VERIFIED_MS, now };
   const documents = createTieredCache<string, AtprotoDidDocument>({ ...cache, ours: isMember });
-  // A member's handle is the one their document names: anyone can point any number of others at them.
+  // Anyone can point any number of handles at a member, so one is a member's only once their document names it (`check`).
   const handles = createTieredCache<string, AtprotoDid>({
     ...cache,
-    ours: async (handle, did) => {
-      const document = documents.lastKnown(did);
-      return document !== undefined && extractNormalizedHandle(document) === handle && (await isMember(did));
-    },
+    settledLater: true,
+    ours: (_handle, did) => isMember(did),
   });
   /** Answers that are refusals, by DID, by handle, and by `claim <handle>` for one its account does not name. */
   const refusals = new SimpleStoreMemory<string, { readonly kind: IdentityErrorKind; readonly at: number }>({
@@ -220,14 +218,7 @@ export function createIdentity(options: IdentityOptions) {
     didCache: documents as unknown as DidCache,
   });
   const cachedHandles = new CachedHandleResolver(
-    {
-      async resolve(handle) {
-        const did = await lookUpHandle(network, handle);
-        // Every caller needs its document next, and it says whether the handle is a member's (`handles`, above).
-        if (did !== null) await documentOf(did as unknown as Did).catch(() => undefined);
-        return did;
-      },
-    },
+    { resolve: (handle) => lookUpHandle(network, handle) },
     {
       get: handles.get,
       // "Nobody" is a refusal, kept for less time and apart from the answers.
@@ -301,21 +292,27 @@ export function createIdentity(options: IdentityOptions) {
 
   type Checked = { readonly did: AtprotoDid; readonly document: AtprotoDidDocument; readonly handle: HandleVerdict };
 
-  /** The DID's document, and whether its handle verifies: the official check, with an outage told apart. */
-  async function check(did: Did, freshness: Freshness = {}): Promise<Checked> {
+  /**
+   * The DID's document, and whether its handle verifies: the official check, with an outage told apart. `named` is the
+   * handle that led to `did` in this same question, so it is not looked up twice.
+   */
+  async function check(did: Did, freshness: Freshness = {}, named?: Handle): Promise<Checked> {
     let isUnheard = false;
     const resolver = new AtprotoIdentityResolver(
       { resolve: (asked, given) => documentOf(asked as unknown as Did, given) as never },
       {
-        resolve: (asked, given) =>
-          didNamed(asked, given).catch((error: unknown) => {
+        resolve: async (asked, given) => {
+          if (asked === named) return did as unknown as AtprotoDid;
+          return didNamed(asked, given).catch((error: unknown) => {
             isUnheard = true;
             throw error;
-          }),
+          });
+        },
       },
     );
     const found = await resolver.resolveFromDid(did as unknown as AtprotoDid, freshness);
     const handle = found.handle === HANDLE_INVALID ? null : parseHandle(found.handle);
+    if (handle !== null) await handles.settle(handle);
     const verdict: HandleVerdict =
       handle !== null ? { status: "verified", handle } : { status: isUnheard ? "unavailable" : "invalid" };
     return { did: found.did, document: found.didDoc, handle: verdict };
@@ -334,7 +331,7 @@ export function createIdentity(options: IdentityOptions) {
     const named = await didNamed(handle, freshness);
     const did = named === null ? null : parseDid(named);
     if (did === null) throw new IdentityError("not_found");
-    const found = await check(did, freshness);
+    const found = await check(did, freshness, handle);
     if (found.handle.status === "unavailable") throw new IdentityError("unavailable");
     if (found.handle.status !== "verified" || found.handle.handle !== handle) throw new IdentityError("unverified");
     return found;

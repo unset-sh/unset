@@ -365,6 +365,30 @@ describe("an outage", () => {
   });
 });
 
+describe("one question", () => {
+  const directory = () => asked.filter((each) => each.startsWith("plc.directory"));
+
+  test("asks a directory that is down once for each account, however many handles are asked for", async () => {
+    const accounts = [..."cdefghijklmnopqrstuv"].map((letter) => ({
+      did: plcDid(letter),
+      handle: `${letter}.unset.ac`,
+    }));
+    for (const { did, handle } of accounts) {
+      txt.set(handle, { texts: [`did=${did}`] });
+      plc.set(did, { status: 503 });
+    }
+    const resolver = identity();
+    const all = await Promise.all(accounts.map(({ handle }) => outcome(resolver.resolve(handle))));
+    expect(new Set(all)).toEqual(new Set(["unavailable"]));
+    expect(directory().toSorted()).toEqual(accounts.map(({ did }) => `plc.directory /${did}`));
+  });
+
+  test("asks DNS and the directory once each when it must be fresh", async () => {
+    await identity().oauth.resolve(ALICE_HANDLE, { noCache: true });
+    expect(asked).toEqual([`_atproto.${ALICE_HANDLE}`, `plc.directory /${ALICE}`]);
+  });
+});
+
 describe("many callers for one identity", () => {
   test("cause one lookup of each kind", async () => {
     const resolver = identity();
