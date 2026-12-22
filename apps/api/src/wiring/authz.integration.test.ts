@@ -4,6 +4,7 @@
 // (page-job.ts), whose waits are counted and not sat out. Fails, never skips, without Postgres and OpenFGA.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { type AuthzFacts, type Authorizer, ownProfile, principalOf, type ReadAt } from "../domains/authz/index.ts";
+import { createPublicPages } from "../domains/authz/public-page.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
 import type { CardRepo } from "../domains/page/card-repo.ts";
 import { finishPage } from "../domains/page/finish-narrowings.ts";
@@ -820,3 +821,123 @@ test.each([0, STUCK_TRIES - 1])(
     expect(await open(did)).toEqual(CLOSED);
   },
 );
+
+describe("whoever decides, everybody gets the same answer", () => {
+  /** What can happen to one member, in any order. */
+  const EVENTS = {
+    "signs in": async (did: Did) => {
+      if ((await sql(`SELECT count(*) FROM app.member WHERE did = '${did}'`)) === "0") await members.signIn(did);
+      await facts().recordProfileOwner(did);
+      await facts().recordAccountOwner(did);
+      await comeBack(did);
+    },
+    "makes the page public": (did: Did) => sets(did, "public"),
+    "shows it to signed-in members": (did: Did) => sets(did, "signed-in"),
+    "keeps it to themselves": (did: Did) => sets(did, "owner-only"),
+    "keeps it to themselves while OpenFGA is away": (did: Did) =>
+      sets(did, "owner-only", facts({ openFga: fga.down.facts })),
+    "an old public level arrives": async (did: Did, began: ReadAt) => {
+      await outcome(facts().recordProfileVisibility(did, "public", began));
+    },
+    "is erased": async (did: Did) => {
+      await erase(did);
+      await sql(`DELETE FROM app.oauth_session WHERE did = '${did}';
+        DELETE FROM auth."user" WHERE id IN (SELECT "userId" FROM auth.account WHERE "accountId" = '${did}')`);
+    },
+  } as const;
+  type Event = keyof typeof EVENTS;
+  const AWAY: Event = "keeps it to themselves while OpenFGA is away";
+  const sets = async (did: Did, level: Visibility & ("public" | "signed-in" | "owner-only"), by = facts()) => {
+    putPage(did, level);
+    await outcome(by.recordProfileVisibility(did, level, await by.readingNow()));
+  };
+  const names = Object.keys(EVENTS) as Event[];
+  const stories = (length: number): Event[][] =>
+    length === 0 ? [[]] : stories(length - 1).flatMap((story) => [story, ...names.map((next) => [...story, next])]);
+  const didOf = (n: number) =>
+    parseDid(
+      `did:plc:${n
+        .toString(8)
+        .replace(/./g, (d) => "abcdefgh"[Number(d)] ?? "")
+        .padStart(24, "s")}`,
+    ) as Did;
+
+  /** Every question about the member's page and account, answered as wiring/authz.ts has it with `authorizer` deciding. */
+  const answers = async (did: Did, authorizer: Authorizer) => {
+    const pages = createPublicPages({
+      authorizer,
+      standings: createStandings(pool, 5_000),
+      recorded: fga.access.authorizer,
+    });
+    const [owner, visitor, reader] = [principalOf({ did }), principalOf(null), principalOf({ did: READER })];
+    return {
+      visitorReads: await pages.mayRead(visitor, did, "public"),
+      memberReads: await pages.mayRead(reader, did, "public"),
+      memberReadsSignedIn: await pages.mayRead(reader, did, "signed-in"),
+      ownerUpdates: await authorizer.may(owner, "update", ownProfile(did)),
+      ownerDeletesAccount: await authorizer.may(owner, "delete", { kind: "account", id: did }),
+      memberUpdates: await authorizer.may(reader, "update", ownProfile(did)),
+    };
+  };
+  const difference = async (did: Did) => {
+    const [openFga, postgres] = [await answers(did, fga.access.authorizer), await answers(did, onPostgres)];
+    const asked = Object.keys(openFga) as (keyof typeof openFga)[];
+    return asked.filter((each) => openFga[each] !== postgres[each]).map((each) => `${postgres[each]} ${each}`);
+  };
+  const workerFinishes = async () => {
+    for (let pass = 0; (await workerPass()) > 0; pass++) if (pass === 50) throw new Error("work is left");
+  };
+
+  test("whatever happens to a member in three steps: at once, or once OpenFGA is back and the page was looked at", async () => {
+    const told = stories(3)
+      .filter((story, at, all) => all.findIndex((each) => each.join() === story.join()) === at)
+      .map((story, n) => ({ story, did: didOf(n) }));
+    const left = [...told];
+    const tell = async () => {
+      for (let next = left.pop(); next !== undefined; next = left.pop()) {
+        const began = await levels.readingNow();
+        for (const event of next.story) await EVENTS[event](next.did, began);
+      }
+    };
+    await Promise.all(Array.from({ length: 8 }, tell));
+
+    let differing = 0;
+    for (const { story, did } of told) {
+      const differs = await difference(did);
+      if (differs.length > 0) differing++;
+      // A narrowing OpenFGA did not take is in force in Postgres already. Nothing else tells the two apart.
+      const explained = story.includes(AWAY) && differs.every((each) => each.startsWith("deny "));
+      expect({ story, differs: explained ? [] : differs }).toEqual({ story, differs: [] });
+    }
+    expect(differing).toBeGreaterThan(0);
+
+    await workerFinishes();
+    for (const { story, did } of told)
+      expect({ story, differs: await difference(did) }).toEqual({ story, differs: [] });
+  }, 120_000);
+
+  test("members from before Postgres held levels, signed in nowhere, once everyone was looked at", async () => {
+    const [copied, missing, closed, away] = [await member(), await member(), await member(), await member()];
+    for (const did of [copied, missing, away]) await fga.access.facts.recordProfileVisibility(did, "public");
+    for (const did of [copied, missing]) putPage(did, "public");
+    putPage(closed, "owner-only");
+    // What the migration left: a level copied from the index, which nobody has confirmed, or none.
+    await sql(`DELETE FROM app.oauth_session;
+      INSERT INTO app.profile_level (did, visibility, verified, read_at)
+        SELECT unnest(ARRAY['${copied}', '${closed}', '${away}']), 'public', false, '-infinity'`);
+    for (const did of [copied, missing, closed, away]) expect((await open(did)).postgres).toBe("deny");
+
+    await changes.sweep();
+    await workerPass({
+      store: {
+        loadPage: async (did) =>
+          did === away ? { ok: false, failure: "pds_unreachable" } : { ok: true, value: pages.get(did) ?? null },
+      },
+    });
+    expect(await open(copied)).toEqual(OPEN);
+    expect(await open(missing)).toEqual(OPEN);
+    expect(await open(closed)).toEqual(CLOSED);
+    // Nothing is guessed about a page nobody could read.
+    expect((await open(away)).postgres).toBe("deny");
+  });
+});

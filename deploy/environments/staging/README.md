@@ -1,6 +1,6 @@
 # Run staging on the homelab VM
 
-This page describes what runs today; OpenFGA, the graph and plugin workers and the indexer stay until their rows land
+This page describes what runs today; OpenFGA, the plugin worker and the indexer stay until their rows land
 ([what changes, and when](../../../docs/current-status.md#rules-that-are-changing)).
 
 This environment runs web/API, the chat door and policy Synapse, dedicated chat storage, and a fresh public PDS
@@ -559,6 +559,41 @@ INSERT INTO appview.page_change (did) SELECT did FROM app.member
 ON CONFLICT (did) DO NOTHING;
 COMMIT;
 ```
+
+### Who decides permissions
+
+Postgres does, unless `AUTHZ_MODE` in `staging.env` says `compare` or `openfga`. OpenFGA gets the same facts whichever it is. Postgres
+opens a page to others only once the page's own record confirmed its level, so on the first deployment that lets it
+decide, check that first:
+
+1. Set `AUTHZ_MODE=compare` before deploying. OpenFGA decides, and the answers Postgres would give are counted. No API or
+   graph worker from before migration `20261222090629_permission_facts` may run any more: it tells OpenFGA alone.
+2. The API looks at every page that is not confirmed as it starts. Count what is left:
+
+   ```sh
+   dc exec postgres psql -U postgres -d unset -c \
+     "SELECT count(*) FILTER (WHERE l.verified) AS confirmed, count(*) FILTER (WHERE l.verified IS NOT TRUE) AS waiting
+      FROM app.member m LEFT JOIN app.profile_level l ON l.did = m.did
+      WHERE NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = m.did)"
+   ```
+
+   Go on when `waiting` is 0, or each one left is an account whose PDS cannot be read. Such a page is open to its owner
+   alone until it can.
+
+3. Read the log for a day. `authz.differs` says the action, the two answers (OpenFGA's first) and how often. An `allow_deny`
+   beside a page or erasure under way is expected, and so is a `deny_allow` for the owner of an account or plugin whose
+   tuple is not written yet. Any other `authz.wider`, where Postgres would allow what OpenFGA denied, needs an explanation
+   before going on.
+4. Take `AUTHZ_MODE` out of `staging.env` and deploy.
+
+To go back, wait until no page is queued, since OpenFGA may still be behind on one that is, then set `AUTHZ_MODE=openfga`
+and deploy:
+
+```sh
+dc exec postgres psql -U postgres -d unset -c "SELECT count(*) FROM appview.page_change"
+```
+
+### Going back to an older image
 
 Never roll Tap back with the app. A Compose file from before `tap-admin-password` starts Tap without a password and
 puts it back on `pds`; one from before `smokescreen-tap` lets it call any address again. Deploy the older app from a

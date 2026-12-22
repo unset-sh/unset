@@ -29,8 +29,8 @@ Load the matching guidance before the relevant work.
   changed it: the indexer queues the member in `appview.page_change` and the API's page job runs `sync`
   (`domains/profile/operations.ts`) under the page's lock, retrying with backoff until the page was read; one unread for
   a day is closed. A daily sweep queues every signed-in member again.
-- Until OpenFGA goes, the API writes each page level to `app.profile_level` as well, for the Postgres decision (apps/api
-  `libs/postgres/authorizer.ts`, `wiring/authz.ts`). Both answer the same cases; a rule changed here changes there.
+- Postgres decides (apps/api `libs/postgres/authorizer.ts`, `wiring/authz.ts`), from `app.profile_level` for a page. Until
+  OpenFGA goes, it gets every fact as well, to go back to. Both answer the same cases; a rule changed here changes there.
   A level counts there only once it was read from the page record (`verified`), and never replaces one read later
   (`read_at`). One that is not verified goes to OpenFGA as owner-only. Ask `readingNow` before reading the page, and record under the page's lock.
 - OpenFGA gets the level Postgres holds, never one straight from a caller, and Postgres is read again after each write

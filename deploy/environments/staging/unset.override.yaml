@@ -103,8 +103,8 @@ services:
       OPENFGA_STORE_ID: ${OPENFGA_STORE_ID:-}
       OPENFGA_MODEL_ID: ${OPENFGA_MODEL_ID:-}
       OPENFGA_KEY_FILE: /run/secrets/openfga_key
-      # OpenFGA decides unless this is set to compare or postgres (docs/env/api.md).
-      AUTHZ_MODE: ${AUTHZ_MODE:-openfga}
+      # Postgres decides unless this is set to compare or openfga (README.md, "Who decides permissions").
+      AUTHZ_MODE: ${AUTHZ_MODE:-postgres}
       NODE_EXTRA_CA_CERTS: /run/secrets/openfga_tls_ca
       INTERNAL_TLS_CERT_FILE: /run/secrets/api_tls_cert
       INTERNAL_TLS_KEY_FILE: /run/secrets/api_tls_key

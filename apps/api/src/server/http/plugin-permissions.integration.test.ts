@@ -86,7 +86,7 @@ let now: () => number;
 let deciders: Record<(typeof DECIDERS)[number], Record<"up" | "down", Pick<Authorizer, "may">>>;
 /** A database nothing answers for. */
 let unreachable: Pool;
-/** Whom the running system asks: OpenFGA, unless a test says otherwise. */
+/** Whom the running system asks: Postgres, unless a test says otherwise. */
 let decides: Pick<Authorizer, "may">;
 
 /** One call from a running plugin, as the runner passes it on. */
@@ -141,17 +141,18 @@ beforeAll(async () => {
     max: 1,
     connectTimeoutS: 1,
   });
+  const authorizer = createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 });
   deciders = {
     OpenFGA: { up: fga.access.authorizer, down: fga.down.authorizer },
     Postgres: {
-      up: createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 }),
+      up: authorizer,
       down: createPostgresAuthorizer({ pool: unreachable, log }),
     },
   };
   store = createPluginInstallations(pool);
   levels = createProfileLevels(pool);
   publicPages = createPublicPages({
-    authorizer: fga.access.authorizer,
+    authorizer,
     standings: createStandings(pool, 2_000),
     recorded: fga.access.authorizer,
   });
@@ -216,7 +217,7 @@ beforeAll(async () => {
   app = internalApi(
     testDeps({
       sessions: { current: (headers) => members.sessions.current(headers) },
-      authorizer: fga.access.authorizer,
+      authorizer,
       passkeys: { gate: async () => confirmation },
       plugins,
       pluginWorker: {
@@ -251,7 +252,7 @@ beforeEach(async () => {
   now = Date.now;
   stopsAt = null;
   confirmation = null;
-  decides = fga.access.authorizer;
+  decides = deciders.Postgres.up;
   plugin = async () => "ran";
   values.clear();
   for (const did of [ME, OTHER]) {

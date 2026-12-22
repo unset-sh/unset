@@ -137,6 +137,20 @@ afterAll(async () => {
   if (secrets !== undefined) await rm(secrets, { recursive: true, force: true });
 });
 
+/** A signed-in member's bearer token. Their grant is not a real one, so no job may try it before the test has asked. */
+const signedIn = async (did: Did): Promise<string> => {
+  const database = env.PG_DATABASE ?? "";
+  const members = await startTestMembers(postgres, database, env.WEB_ORIGIN ?? "");
+  const token = await members.signIn(did);
+  await members.close();
+  await postgres.sql(
+    database,
+    `INSERT INTO app.graph_due (did, due_at) VALUES ('${did}', now() + interval '1 hour');
+     INSERT INTO appview.page_change (did, due_at) VALUES ('${did}', now() + interval '1 hour')`,
+  );
+  return token;
+};
+
 const healthWithin = async (child: Bun.Subprocess, ms: number, port = probePort): Promise<number | undefined> => {
   const deadline = performance.now() + ms;
   while (performance.now() < deadline && child.exitCode === null) {
@@ -199,12 +213,43 @@ describe("boot with its services", () => {
     expect(await states()).toBe("first-live,second-live");
   }, 90_000);
 
+  test.each([
+    ["Postgres decides unless told otherwise", {}, 200],
+    ["OpenFGA decides again when asked to", { AUTHZ_MODE: "openfga" }, 403],
+  ])(
+    "%s",
+    async (what, mode, status) => {
+      const did = parseDid(`did:plc:${(status === 200 ? "d" : "e").repeat(24)}`) as Did;
+      // Whose account this is, only Postgres was told.
+      const token = await signedIn(did);
+      const [listen, probe, calls] = [freePort(), freePort(), freePort()];
+      const child = Bun.spawn(["bun", "src/main.ts"], {
+        cwd: apiDir,
+        env: {
+          ...env,
+          ...mode,
+          LISTEN_PORT: String(listen),
+          PROBE_PORT: String(probe),
+          PLUGIN_CALLS_PORT: String(calls),
+        },
+        stdout: "ignore",
+        stderr: "inherit",
+        timeout: 60_000,
+      });
+      expect(await healthWithin(child, 30_000, probe)).toBe(200);
+      const answer = await fetch(`http://127.0.0.1:${listen}/me/passkeys`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      child.kill("SIGTERM");
+      expect({ what, status: answer.status, exit: await child.exited }).toEqual({ what, status, exit: 0 });
+    },
+    60_000,
+  );
+
   test("comparing the two that can decide, reports what it counted as it stops, naming nobody", async () => {
     const did = parseDid(`did:plc:${"c".repeat(24)}`) as Did;
     // OpenFGA was never told whose account this is, so it denies its owner what Postgres would allow.
-    const members = await startTestMembers(postgres, env.PG_DATABASE ?? "", env.WEB_ORIGIN ?? "");
-    const token = await members.signIn(did);
-    await members.close();
+    const token = await signedIn(did);
     // Its own ports: the other boot runs beside it.
     const [listen, probe, calls] = [freePort(), freePort(), freePort()];
     const child = Bun.spawn(["bun", "src/main.ts"], {
@@ -267,9 +312,9 @@ describe("boot with its services", () => {
     expect((await tell({ token })).status).toBe(200);
     const deadline = performance.now() + 10_000;
     while ((await waiting()) !== "0" && performance.now() < deadline) await Bun.sleep(20);
-    expect(await waiting()).toBe("0");
+    const left = await waiting();
     child.kill("SIGTERM");
-    expect(await child.exited).toBe(0);
+    expect({ left, exit: await child.exited }).toEqual({ left: "0", exit: 0 });
     expect((await output).match(/"graph\.sync_done"/g)).toHaveLength(1);
   }, 90_000);
 

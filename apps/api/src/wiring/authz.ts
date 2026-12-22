@@ -1,5 +1,5 @@
-// Who decides who may do what, and where the facts go. OpenFGA decides unless AUTHZ_MODE says otherwise; what it and
-// Postgres decide from is recorded in both whatever the mode, so either can take over from the other.
+// Who decides who may do what, and where the facts go. Postgres decides unless AUTHZ_MODE says otherwise; what it and
+// OpenFGA decide from is recorded in both whatever the mode, so either can take over from the other.
 import type { BackendConfig } from "../config.ts";
 import { type ComparisonReport, compareAuthorizers } from "../domains/authz/comparison.ts";
 import { type AuthzFacts, type Authorizer, ownProfile, principalOf } from "../domains/authz/index.ts";

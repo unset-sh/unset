@@ -49,13 +49,13 @@ flowchart TB
   writer -->|"5. copy that level"| fga
   record -->|"must allow"| reader
   standing -->|"must not be closed"| reader
-  fga -->|"decides today"| reader
-  level -.->|"decides only when AUTHZ_MODE=postgres"| reader
+  level -->|"decides"| reader
+  fga -.->|"decides only when AUTHZ_MODE=openfga"| reader
 ```
 
 _The cards of a public or signed-in page show only when its record, the account's standing and the deciding store all
 allow it. A page for followers, friends or chosen people needs the standing too; its space on the owner's PDS decides
-the rest. The dotted path is off by default; `AUTHZ_MODE=compare` asks it too and reports differences, and OpenFGA's answer still counts._
+the rest. The dotted path is off by default. With `AUTHZ_MODE=compare` OpenFGA decides, and Postgres is asked too to report differences._
 
 **Writing a level.** Postgres keeps the time each level was read from the page record and refuses one read earlier, so
 the order in which two writers finish does not matter there. OpenFGA has no such order, so a writer sends it whatever
@@ -85,7 +85,7 @@ meanwhile does not. The copy in the AppView index does not keep the page open: i
 has not been read since, or when nobody could read it for a day: no one else sees a card of it, a private picture on one,
 or the member in people search. Unless they are erased, their name, picture and description stay readable, as they are on
 every restricted page. Someone who never signed in to unset.sh has nothing to decide from: once a read shows that nothing is held about them, their
-public page's own record decides.
+public page's own record decides. OpenFGA is asked about them too, whoever decides, and has to hold nothing either.
 
 **What this does not cover.** A write to OpenFGA already on its way cannot be called back, so a process that stalls and
 then ends in the middle of one can leave an older level there until the page is next synced: at the member's next
@@ -104,8 +104,8 @@ credentials are separate: losing the grant asks the member to reconnect, and era
 
 **Web to API.** Mutual TLS from one internal CA (`apps/api/src/config.ts`), then the member's session token as a
 bearer credential. Every product route names its resource and action, and `may()` in `packages/authz` decides,
-refusing when OpenFGA cannot answer. Postgres can give the same decision from the `backend` role's own reads
-(`AUTHZ_MODE` in [the API's settings](env/api.md)); it is off, or only compared, until N13 ends. The cards
+from the `backend` role's own reads in Postgres, refusing when Postgres cannot answer. OpenFGA holds the same facts and can
+decide again (`AUTHZ_MODE` in [the API's settings](env/api.md)), until N13 ends. The cards
 of a public or signed-in page show to someone other than its owner only when its record and the decision both allow it, so
 while the decision cannot be had a visitor gets an error instead of the page. A page for followers, friends or chosen
 people is decided by its space on the owner's PDS, once Postgres says the page is not closed. [Who decides who may read a

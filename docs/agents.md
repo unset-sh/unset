@@ -45,7 +45,7 @@ each call, never cached.
 | `profile_read` | `profile.read` | The member's own profile and page as a signed-out visitor sees them. |
 
 A later tool that reads more, such as cards for friends or data in the member's private space, comes with its own
-scope and an OpenFGA grant (until N13, [what changes](current-status.md#rules-that-are-changing)) for the agent that is checked together with the member's own permission, the same way
+scope and a grant for the agent that `may()` checks, and that is checked together with the member's own permission, the same way
 plugin installations work. `apps/api/src/libs/auth/agents.integration.test.ts` holds the boundary tests every
 new tool extends.
 
