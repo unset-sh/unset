@@ -457,6 +457,7 @@ describe("saving the caller's cards", () => {
         cards: {
           latestCommit: async () => ({ ok: true, cid: "rev1" }),
           loadPage: async () => ({ ok: true, value: null }),
+          loadCard: async () => ({ ok: false, failure: "not_found" }),
         },
         privateCards: {
           loadPage: async () => ({

@@ -8,7 +8,6 @@ import { checkedRead } from "../../domains/image/served.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import type { CardRepo } from "../../domains/page/card-repo.ts";
 import { type PictureFiles, pictureFiles, rehomeCards, setCardVisibility } from "../../domains/page/card-visibility.ts";
-import { readOwnedDocuments } from "../../domains/page/own-documents.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const KINDS: Record<string, string> = {
@@ -223,19 +222,19 @@ describe("a move that failed part way", () => {
 describe("after the page's own level changes", () => {
   test("a card that follows the page goes private with it, and comes back when the page is public again", async () => {
     const w = world("owner-only");
-    expect((await rehomeCards(w.moves(NO_FILES), DID, readOwnedDocuments)).unmoved).toBe(0);
+    expect((await rehomeCards(w.moves(NO_FILES), DID)).unmoved).toBe(0);
     expect(w.closed.get(`card/${RKEY}`)).toEqual(CARD);
     expect(w.open.has(`card/${RKEY}`)).toBe(false);
     const page = w.open.get("page/self") as Record<string, unknown>;
     w.open.set("page/self", { ...page, visibility: "public" });
-    expect((await rehomeCards(w.moves(NO_FILES), DID, readOwnedDocuments)).unmoved).toBe(0);
+    expect((await rehomeCards(w.moves(NO_FILES), DID)).unmoved).toBe(0);
     expect(w.open.get(`card/${RKEY}`)).toEqual(CARD);
     expect(w.closed.has(`card/${RKEY}`)).toBe(false);
   });
 
   test("a card already where its level puts it stays", async () => {
     const w = world();
-    expect((await rehomeCards(w.moves(NO_FILES), DID, readOwnedDocuments)).unmoved).toBe(0);
+    expect((await rehomeCards(w.moves(NO_FILES), DID)).unmoved).toBe(0);
     expect(w.closed.size).toBe(0);
   });
 });
@@ -261,10 +260,10 @@ describe("a page sync after a level change", () => {
     });
     w.open.set(`card/${PICTURES}`, PICTURE_CARD("pic", "repo-image/pic"));
     w.open.set("image/pic", IMAGE);
-    expect((await rehomeCards(w.moves(NO_FILES), DID, readOwnedDocuments)).unmoved).toBe(1);
+    expect((await rehomeCards(w.moves(NO_FILES), DID)).unmoved).toBe(1);
     expect(w.closed.get(`card/${RKEY}`)).toEqual(CARD);
     expect(w.open.has(`card/${PICTURES}`)).toBe(true);
-    expect((await rehomeCards(w.moves(FILES), DID, readOwnedDocuments)).unmoved).toBe(0);
+    expect((await rehomeCards(w.moves(FILES), DID)).unmoved).toBe(0);
     expect(w.open.has(`card/${PICTURES}`)).toBe(false);
     expect(w.closed.get(`card/${PICTURES}`)).toEqual(PICTURE_CARD("space-new", "space-image-cid"));
   });
@@ -294,7 +293,7 @@ describe("a page sync after a level change", () => {
         ),
         private: async () => ({ ok: false }),
       });
-      expect((await rehomeCards(w.moves(files), DID, readOwnedDocuments)).unmoved).toBe(1);
+      expect((await rehomeCards(w.moves(files), DID)).unmoved).toBe(1);
       expect(w.open.has(`card/${PICTURES}`)).toBe(true);
       expect(w.closed.has(`card/${PICTURES}`)).toBe(false);
     }

@@ -7,7 +7,7 @@ import type { Did } from "../identity/index.ts";
 import type { CardRepo, ListedRecord } from "./card-repo.ts";
 import { type DocumentWrite, IMAGE_COLLECTION } from "./page-commit.ts";
 import { fileOf, imageUri, imageUris, withImages } from "../profile/pictures.ts";
-import type { OwnedStores } from "./own-documents.ts";
+import { type OwnedStores, readOwnedDocuments } from "./own-documents.ts";
 import { CARD_COLLECTION, cardRef, cardRefs, entriesFit } from "./public-page.ts";
 import type { StoreFailure } from "../profile/store.ts";
 import { heldFor, heldPage, holds, type Narrowing, type Narrowings, stricter } from "./narrowing.ts";
@@ -86,10 +86,11 @@ function withEntries(
   return entriesFit(entries.length, changed) ? record : null;
 }
 
-/** The entry with `level` as its own, or with none to follow the page. */
+/** The entry with `level` as its own, or with none to follow the page. One that breaks the lexicon keeps its card only. */
 const leveled = (entry: Entry, level: Visibility | null): Entry => {
   const { visibility: _old, ...rest } = entry;
-  return level === null ? rest : { ...rest, visibility: level };
+  const kept = entriesFit(1, [rest]) ? rest : { uri: entry.uri };
+  return level === null ? kept : { ...kept, visibility: level };
 };
 
 /** One commit to `repo`, swapped on the head read before its page. */
@@ -180,6 +181,8 @@ async function onlyUsedBy(repo: CardRepo, did: Did, rkey: string, value: unknown
   return { ok: true as const, writes };
 }
 
+const UNLISTED = -1;
+/** `at`: its place on the page, or UNLISTED when the store holds the card and its page does not name it. */
 type Copy = { readonly at: number; readonly entry: Entry; readonly value: unknown; readonly cid: string | null };
 /** One store as a move found it: its head, read before the page the writes are built from, and its copy of the card. */
 type Side = {
@@ -204,10 +207,11 @@ async function sideOf(
   if (!page.ok) return { ok: false, reason: page.failure };
   const { entries, at } = entriesOf(did, page.value, rkey);
   const found = { name, repo, head: head.cid, page: page.value, entries };
-  if (at === undefined) return { ok: true, side: { ...found, copy: undefined } };
+  // Asked of the store itself: a page that no longer names the card does not mean the record is gone.
   const card = await repo.loadCard(did, rkey);
   if (!card.ok && card.failure !== "not_found") return { ok: false, reason: card.failure };
-  const copy = card.ok ? { at, entry: entries[at] as Entry, value: card.value, cid: card.cid } : undefined;
+  const entry = at === undefined ? { uri: `at://${did}/${CARD_COLLECTION}/${rkey}` } : (entries[at] as Entry);
+  const copy = card.ok ? { at: at ?? UNLISTED, entry, value: card.value, cid: card.cid } : undefined;
   return { ok: true, side: { ...found, copy } };
 }
 
@@ -240,24 +244,24 @@ async function remove(did: Did, rkey: string, side: Side, copy: Copy, now: strin
   if (!pictures.ok) return pictures;
   return commit(side.repo, did, side.head, [
     { op: "delete", collection: CARD_COLLECTION, rkey },
-    { op: "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record: left },
+    { op: side.page === null ? "create" : "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record: left },
     ...pictures.writes,
   ]);
 }
+
+/** `entries` with `entry` in place `at`, or after the others when it had none. */
+const placedAt = (entries: readonly Entry[], at: number, entry: Entry): readonly Entry[] =>
+  at === UNLISTED ? [...entries, entry] : entries.map((each, index) => (index === at ? entry : each));
 
 /**
  * Gives the copy already in `side` its new level; answers its CID. `always`: also when it has that level, so the head
  * moves and an older change's write to `side` is refused.
  */
 async function relevel(did: Did, side: Side, copy: Copy, level: Visibility | null, now: string, always: boolean) {
-  if (!always && (copy.entry.visibility ?? null) === level) return { ok: true as const, cid: copy.cid };
+  if (!always && copy.at !== UNLISTED && (copy.entry.visibility ?? null) === level)
+    return { ok: true as const, cid: copy.cid };
   const entry = leveled(copy.entry, level);
-  const record = withEntries(
-    side.page,
-    side.entries.map((each, index) => (index === copy.at ? entry : each)),
-    now,
-    [entry],
-  );
+  const record = withEntries(side.page, placedAt(side.entries, copy.at, entry), now, [entry]);
   if (record === null) return { ok: false as const, reason: "page_invalid" as const };
   const done = await commit(side.repo, did, side.head, [
     { op: "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record },
@@ -273,9 +277,7 @@ async function copyInto(
   { from, to, copy, level, now }: { from: Side; to: Side; copy: Copy; level: Visibility | null; now: string },
 ) {
   const entry = leveled(copy.entry, level);
-  const replaced = to.copy?.at;
-  const entries =
-    replaced === undefined ? [...to.entries, entry] : to.entries.map((each, at) => (at === replaced ? entry : each));
+  const entries = placedAt(to.entries, to.copy?.at ?? UNLISTED, entry);
   const record = withEntries(to.page, entries, now, [entry]);
   if (record === null) return { ok: false as const, reason: "page_invalid" as const };
   const carried = await carryPictures(stores, files, from.name, did, copy.value as Entry);
@@ -316,11 +318,16 @@ async function keepPrivate(stores: Stores, did: Did, rkey: string, value: unknow
       continue;
     }
     const { side } = found;
-    if (side.copy !== undefined) return { ok: true as const };
+    if (side.copy !== undefined && side.copy.at !== UNLISTED) return { ok: true as const };
     const record = withEntries(side.page, [...side.entries, entry], now, [entry]);
     if (record === null) return { ok: false as const, reason: "page_invalid" as const };
     const written = await commit(side.repo, did, side.head, [
-      { op: "create", collection: CARD_COLLECTION, rkey, record: value as Readonly<Record<string, unknown>> },
+      {
+        op: side.copy === undefined ? "create" : "update",
+        collection: CARD_COLLECTION,
+        rkey,
+        record: value as Readonly<Record<string, unknown>>,
+      },
       { op: side.page === null ? "create" : "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record },
     ]);
     if (written.ok) return { ok: true as const };
@@ -367,7 +374,10 @@ export async function setCardVisibility(
   // Asked again after a lost answer, a narrowing may still name the version it started from.
   const again = matching && held !== undefined && !narrows(asked, held.level) ? [held.sourceCid] : [];
   const known = [open.copy?.cid, closed.copy?.cid, ...again];
-  if (open.copy === undefined && closed.copy === undefined) return { ok: false, reason: "not_found" };
+  const listed = [open.copy, closed.copy].find((copy) => copy !== undefined && copy.at !== UNLISTED);
+  // On neither page, a record is no card of the member's here, unless a change to it is still to be finished.
+  if ((open.copy ?? closed.copy) === undefined || (listed === undefined && held === undefined))
+    return { ok: false, reason: "not_found" };
   if (cid !== null && !known.includes(cid)) return { ok: false, reason: "conflict" };
   const record = (state: Pick<Narrowing, "level">) =>
     narrowings.begin(did, {
@@ -392,7 +402,7 @@ export async function setCardVisibility(
     return { ok: false, reason: "two_versions" };
   }
 
-  const shown = (open.copy ?? closed.copy) as Copy;
+  const shown = (listed ?? open.copy ?? closed.copy) as Copy;
   const own = shown.entry.visibility;
   const recordLevel = cardVisibility(pageLevel, own);
   const before = held === undefined ? recordLevel : stricter(recordLevel, held.level);
@@ -502,13 +512,31 @@ export async function landed(narrowings: Narrowings, did: Did, done: readonly Na
   for (const change of done) await narrowings.update(did, change, { state: "settling" });
 }
 
-export type OwnCards = (
-  repo: CardRepo,
-  did: Did,
-) => Promise<
-  | { readonly ok: true; readonly cards: readonly { rkey: string; cid: string; visibility?: Visibility }[] }
-  | { readonly ok: false }
->;
+/**
+ * The cards the repo's page names and the repo still holds, readable or not: each has to move when the page closes. A
+ * card is absent only when the repo says so for its own key.
+ */
+async function cardsInRepo(repo: CardRepo, did: Did, page: unknown) {
+  const entries = (page as { cards?: unknown } | null)?.cards ?? [];
+  const listed = await repo.listRecords(did, CARD_COLLECTION);
+  if (!Array.isArray(entries) || !listed.ok) return { ok: false as const };
+  const cids = new Map(listed.records.map((record) => [record.rkey, record.cid]));
+  const cards = new Map<string, { rkey: string; cid: string | null; visibility?: Visibility }>();
+  for (const entry of entries as readonly (Entry | null)[]) {
+    const ref = typeof entry?.uri === "string" ? cardRef(did, entry.uri) : undefined;
+    if (ref === undefined || cards.has(ref.rkey)) continue;
+    let cid = cids.get(ref.rkey) ?? null;
+    if (cid === null) {
+      const card = await repo.loadCard(did, ref.rkey);
+      if (!card.ok && card.failure !== "not_found") return { ok: false as const };
+      if (!card.ok) continue;
+      cid = card.cid;
+    }
+    const level = entry?.visibility === undefined ? {} : { visibility: readVisibility(entry) };
+    cards.set(ref.rkey, { rkey: ref.rkey, cid, ...level });
+  }
+  return { ok: true as const, cards: [...cards.values()] };
+}
 
 /**
  * After the page's own level changed, moves every card whose place no longer matches its level. `unmoved` counts those
@@ -518,7 +546,6 @@ export type OwnCards = (
 export async function rehomeCards(
   moves: CardMoves,
   did: Did,
-  read: OwnCards,
   tried: ReadonlySet<string> = new Set(),
 ): Promise<{ readonly unmoved: number; readonly moved: readonly Narrowing[] }> {
   const { stores, narrowings } = moves;
@@ -527,7 +554,10 @@ export async function rehomeCards(
   const recorded = await narrowings.of(did);
   const level = readVisibility(heldPage(did, page.value, recorded));
   const held = new Map(recorded.filter(holds).map((each) => [each.card, each]));
-  const [open, closed] = await Promise.all([read(stores.public, did), read(stores.private, did)]);
+  const [open, closed] = await Promise.all([
+    cardsInRepo(stores.public, did, page.value),
+    readOwnedDocuments(stores.private, did),
+  ]);
   const inRepo = (open.ok ? open.cards : []).map((card) => ({ ...card, place: "public" }));
   const inSpace = (closed.ok ? closed.cards : []).map((card) => ({ ...card, place: "private" }));
   const misplaced = new Map<string, (typeof inRepo)[number]>();

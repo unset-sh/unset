@@ -462,7 +462,7 @@ export function plugin({
           const result = await pages.set(did, body.visibility, audiences.withdraw);
           if (result.ok) {
             // The page's level bounds every card's: cards it now makes private, or public again, move to match.
-            const { unmoved, moved } = await rehomeCards(moves, did, readOwnedDocuments);
+            const { unmoved, moved } = await rehomeCards(moves, did);
             const published = await audiences.publish(did);
             const { narrowing } = result;
             if (published)

@@ -3,20 +3,19 @@
 // each change whose writes have all landed. Everything it does may be repeated, and none of it opens anything.
 import type { Did } from "../identity/index.ts";
 import type { ProfileVisibilityOperations } from "../profile/operations.ts";
-import { type CardMoves, landed, type OwnCards, rehomeCards, setCardVisibility } from "./card-visibility.ts";
+import { type CardMoves, landed, rehomeCards, setCardVisibility } from "./card-visibility.ts";
 import { heldFor, type Narrowing, WHOLE_PAGE } from "./narrowing.ts";
 import { narrows } from "./visibility.ts";
 
 export type PageFinish = {
   readonly moves: CardMoves;
   readonly pages: Pick<ProfileVisibilityOperations, "get" | "resume" | "sync">;
-  readonly read: OwnCards;
   /** Brings the audiences' spaces in line with the member's private page; false when some are not. */
   readonly publish: (did: Did) => Promise<boolean>;
 };
 
 /** Caller holds the page's lock. False when something is left that another try may finish. */
-export async function finishPage({ moves, pages, read, publish }: PageFinish, did: Did): Promise<boolean> {
+export async function finishPage({ moves, pages, publish }: PageFinish, did: Did): Promise<boolean> {
   const { narrowings } = moves;
   const moving = (await narrowings.of(did)).filter((each) => each.state === "moving");
   if (moving.length > 0 && !(await moves.withdraw(did))) return false;
@@ -34,32 +33,38 @@ export async function finishPage({ moves, pages, read, publish }: PageFinish, di
     else if (result.reason === "not_found") done.push(card);
     else if (result.reason !== "two_versions" && result.reason !== "page_invalid") left += 1;
   }
-  const { unmoved, moved } = await rehomeCards(withdrawn, did, read, new Set(cards.map((each) => each.card)));
+  const { unmoved, moved } = await rehomeCards(withdrawn, did, new Set(cards.map((each) => each.card)));
   if (moving.length + moved.length > 0 && !(await publish(did))) return false;
   await landed(narrowings, did, [...done, ...moved, ...(whole !== undefined && level && unmoved === 0 ? [whole] : [])]);
-  await settle({ moves, pages, read }, did);
+  await settle({ moves, pages }, did);
   return left + unmoved === 0;
 }
 
 /**
  * Ends each change whose writes have landed, once the public repo is seen without it. What the index has from before the
  * revision read here stays hidden from then on, whatever version it is; a later one is new. A card or page that is
- * public again by now is the member's to answer. What cannot be told yet waits for its next turn.
+ * public again by now is the member's to answer. Gone is only what the repo says it does not have, asked for by its own
+ * key; what cannot be told yet waits for its next turn.
  */
-async function settle({ moves, pages, read }: Omit<PageFinish, "publish">, did: Did): Promise<void> {
+async function settle({ moves, pages }: Omit<PageFinish, "publish">, did: Did): Promise<void> {
   const { narrowings, stores } = moves;
   const waiting = (await narrowings.of(did)).filter((each) => each.state === "settling");
   if (waiting.length === 0) return;
   // Before the records: one written after it is then either seen here or later than it.
   const head = await stores.public.latestCommit(did);
   if (!head.ok || head.rev === undefined) return;
-  const [page, open] = await Promise.all([pages.get(did), read(stores.public, did)]);
   for (const each of waiting) {
     const whole = each.card === WHOLE_PAGE;
-    if (whole ? !page.ok : !open.ok) continue;
-    const again = whole
-      ? page.ok && narrows(page.stored, each.level)
-      : open.ok && open.cards.some((card) => card.rkey === each.card);
+    let again: boolean;
+    if (whole) {
+      const page = await pages.get(did);
+      if (!page.ok) continue;
+      again = narrows(page.stored, each.level);
+    } else {
+      const card = await stores.public.loadCard(did, each.card);
+      if (!card.ok && card.failure !== "not_found") continue;
+      again = card.ok;
+    }
     if (again) await narrowings.update(did, each, { state: "conflict" });
     // A card that was never public has no old version to hide.
     else if (!whole && each.sourceCid === null && each.rev === null) await narrowings.clear(did, each);

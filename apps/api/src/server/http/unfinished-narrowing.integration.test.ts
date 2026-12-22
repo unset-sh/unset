@@ -18,7 +18,6 @@ import { pictureFiles } from "../../domains/page/card-visibility.ts";
 import { finishPage } from "../../domains/page/finish-narrowings.ts";
 import type { Narrowings } from "../../domains/page/narrowing.ts";
 import { createPageLease } from "../../domains/page/page-lease.ts";
-import { readOwnedDocuments } from "../../domains/page/own-documents.ts";
 import { CARD_COLLECTION, publicPage, type PublicRecordRead } from "../../domains/page/public-page.ts";
 import { PAGE_COLLECTION } from "../../domains/page/visibility.ts";
 import { type Audience, publishPage, withdrawAudience } from "../../domains/profile/audience.ts";
@@ -146,6 +145,7 @@ function memoryStore(gate: Faults, name: string) {
   let down = false;
   let missedPages = 0;
   let closedTo = false;
+  let unanswered: string | undefined;
   let afterPage: (() => void) | undefined;
   const cid = (path: string) => recordCid(records.get(path));
   const copy = (path: string) => structuredClone(records.get(path) ?? null);
@@ -164,6 +164,7 @@ function memoryStore(gate: Faults, name: string) {
     },
     loadCard: async (_did, rkey) => {
       const path = `${CARD_COLLECTION}/${rkey}`;
+      if (rkey === unanswered) return { ok: false, failure: "pds_unreachable" };
       return records.has(path)
         ? { ok: true, value: copy(path), cid: await cid(path) }
         : { ok: false, failure: "not_found" };
@@ -231,6 +232,10 @@ function memoryStore(gate: Faults, name: string) {
     /** The next `times` reads of the page get no answer. */
     missPages: (times: number) => {
       missedPages = times;
+    },
+    /** Reads of this card's own record get no answer. */
+    missCard: (rkey?: string) => {
+      unanswered = rkey;
     },
     /** The member's sign-in lacks the permission this store needs. */
     withoutPermission: () => {
@@ -579,7 +584,6 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
               now: () => NOW,
             },
             pages,
-            read: readOwnedDocuments,
             publish,
           },
           owner,
@@ -1293,6 +1297,83 @@ describe("what a save sends to the public repo", () => {
         expect(inRepo(w)).toBe(false);
       }
     }
+  });
+});
+
+describe("a change is finished only once the public record is gone", () => {
+  const CARDS: readonly Card[] = [
+    { rkey: SECRET, text: SECRET },
+    { rkey: OTHER, text: OTHER },
+  ];
+  const [page, card] = [`${PAGE_COLLECTION}/self`, `${CARD_COLLECTION}/${SECRET}`];
+  const BROKEN = { $type: CARD_COLLECTION, content: "not what the lexicon says" };
+  const stateOf = async (w: World, key = SECRET) =>
+    (
+      (await pool`SELECT state FROM app.page_narrowing WHERE did = ${w.owner} AND card = ${key}`) as { state: string }[]
+    )[0]?.state;
+  /** Another app takes the card off the page and leaves its record. */
+  const unlist = (w: World) => {
+    const record = w.open.records.get(page) as { cards: { uri: string }[] };
+    w.open.put(page, { ...record, cards: record.cards.filter((entry) => !entry.uri.endsWith(SECRET)) });
+  };
+
+  test("a page that closes takes a card along that breaks the lexicon", async () => {
+    const w = await world(CARDS);
+    w.open.put(card, BROKEN);
+    await setPage(w, "only-me");
+    await settle(w);
+    expect(w.open.records.has(card)).toBe(false);
+    expect(w.closed.records.get(card)).toEqual(BROKEN);
+  });
+
+  test("a page that closes takes a card along whose place on the page is broken", async () => {
+    const w = await world(CARDS);
+    const record = w.open.records.get(page) as { cards: { uri: string }[] };
+    w.open.put(page, { ...record, cards: record.cards.map((entry) => ({ ...entry, layout: { x: "wide" } })) });
+    await setPage(w, "only-me");
+    await settle(w);
+    expect(w.open.records.has(card)).toBe(false);
+    expect((await texts(w)).toSorted()).toEqual([OTHER, SECRET]);
+  });
+
+  test("a card taken off the page while it is moving is still taken out of the repo", async () => {
+    const w = await world(CARDS);
+    w.open.setDown(true);
+    expect((await setCard(w, "only-me")).body.unfinished).toBe("moving");
+    w.open.setDown(false);
+    unlist(w);
+    await settle(w);
+    expect(w.open.records.has(card)).toBe(false);
+    expect(await stateOf(w)).toBe("finished");
+    expect(await texts(w)).toContain(SECRET);
+  });
+
+  test.each([
+    { name: "that the page does not list", value: { $type: CARD_COLLECTION, content: { $type: "x", text: "x" } } },
+    { name: "that breaks the lexicon", value: BROKEN },
+  ])("a public record $name keeps it open until the member chooses", async ({ value }) => {
+    const w = await world(CARDS);
+    await setCard(w, "only-me");
+    w.open.put(card, value);
+    await settle(w);
+    expect(await stateOf(w)).toBe("conflict");
+    expect(await w.everyone()).toEqual(onlyOther);
+    expect((await setCard(w, "only-me", true)).status).toBe(200);
+    await settle(w);
+    expect(w.open.records.has(card)).toBe(false);
+    expect(await stateOf(w)).toBe("finished");
+    expect(await texts(w)).toContain(SECRET);
+  });
+
+  test("a record that cannot be read keeps it open", async () => {
+    const w = await world(CARDS);
+    await setCard(w, "only-me");
+    w.open.missCard(SECRET);
+    await settle(w);
+    expect(await stateOf(w)).toBe("settling");
+    w.open.missCard();
+    await settle(w);
+    expect(await stateOf(w)).toBe("finished");
   });
 });
 

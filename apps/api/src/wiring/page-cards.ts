@@ -11,7 +11,6 @@ import { type CardMoves, pictureFiles } from "../domains/page/card-visibility.ts
 import { finishPage } from "../domains/page/finish-narrowings.ts";
 import { AUDIENCE_SPACES, publishPage, withdrawAudience } from "../domains/profile/audience.ts";
 import { createProfileVisibility } from "../domains/profile/operations.ts";
-import { readOwnedDocuments } from "../domains/page/own-documents.ts";
 import { createPageLease } from "../domains/page/page-lease.ts";
 import type { ProfileVisibility } from "../domains/authz/index.ts";
 import type { Images } from "./images.ts";
@@ -72,8 +71,7 @@ export function wirePageCards(
     pageChanges: createPageChanges(pool),
     /** Finishes the page's unfinished changes and moves each card whose place no longer matches; false when some is left. */
     finishPage: async (did: Did): Promise<boolean> =>
-      (await finishPage({ moves, pages, read: readOwnedDocuments, publish: publishAudiences }, did)) &&
-      pageLease.held(),
+      (await finishPage({ moves, pages, publish: publishAudiences }, did)) && pageLease.held(),
   };
 }
 
