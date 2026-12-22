@@ -138,7 +138,8 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
   `deploy/environments/staging/traefik/README.md`). With
   `VALKEY_URL` set, the per-address, per-member and per-sign-in-client limits are shared by every copy of web, and
   each copy keeps its own site-wide ceiling. When Valkey does not answer, each copy limits from its own memory until
-  it does, and logs `ratelimit.shared_unavailable` at most once a minute.
+  it does, and logs `ratelimit.shared_unavailable` at most once a minute. A connection that stops answering is replaced,
+  so limits are shared again within seconds of Valkey's return.
 - A picture upload (`POST /me/images`, and a draft from the member's pictures) passes the client address and the
   browser's user agent on to the API as `client-address` and `user-agent` (the address only in `header` mode, where
   the edge names it). The API keeps them only in the sealed

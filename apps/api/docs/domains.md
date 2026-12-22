@@ -113,7 +113,8 @@ refused rather than left pointing at nothing.
 A new picture becomes a draft: the image worker (`apps/image-worker`) turns it into the WebP a library image holds,
 and the draft keeps that file for a day, owned by the member, until a save publishes it to their PDS
 (`sh.unset.embed.image`) or it expires. Nothing reaches the PDS at upload time: a blob no record uses is never removed
-by the PDS, so an abandoned upload stays on our side.
+by the PDS, so an abandoned upload stays on our side. A member makes at most 50 drafts a UTC day
+([Limits](libs.md#limits)).
 
 The device strips a picture's metadata before sending it (`@unset-sh/picture-metadata`). The same strip runs again in
 memory, so neither the check nor the worker sees a file that still carries it, and only the converted WebP is kept. A
@@ -273,10 +274,10 @@ over ten minutes old.
 
 Only the resulting standing is stored (`app.member_trust`): `limited`, `held`, `restricted` or `lifted`, when the
 seven days end and when the ways were last looked at. The ways themselves are never stored. Today's use of each
-allowance is a counter in Valkey that expires after two days (`libs/valkey/daily-counts.ts`); with no queue Valkey configured, one
-API process counts alone. When a configured one does not answer, the action is refused
+allowance is a counter in Valkey that expires after two days (`libs/valkey/daily-counts.ts`); with no queue Valkey, which
+only dev and test may leave out, one API process counts alone. When Valkey does not answer, the action is refused
 ([Valkey](libs.md#valkey-libsvalkey)). A spend that then fails for the server's reasons (a PDS or the image worker down) is given
-back; a picture the check refused is not.
+back, to the day it was made on; a picture the check refused is not.
 
 A report sent through unset (`POST /reports`, a chat report) holds a limited member: the seven days no longer lift the
 limits and the page way stops counting, but the other three ways still do, so one report alone cannot keep someone
