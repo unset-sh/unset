@@ -118,8 +118,9 @@ outage never.
 
 **A name from before an outage is not a verified one.** While a handle cannot be checked, `handleOf` answers
 `last_known` with the one that last verified, for at most an hour. An answer passes it on as `lastHandle`, never as
-`handle`, so a page can show it and nothing can link, match, credit or permit by it. An answer that the handle or
-account is gone ends it at once.
+`handle`, so a page can show it and nothing can link, match, credit or permit by it. A notification or a friend request
+says who did something, so there the DID stands in, not `lastHandle`. An answer that the handle or account is gone ends
+it at once.
 
 | What changed               | When it counts                                                                                 |
 | -------------------------- | ---------------------------------------------------------------------------------------------- |
@@ -135,12 +136,12 @@ of a sign-in may use an answer up to five minutes old. Before a token's `sub` is
 library passes `noCache` and the DID's document is fetched again.
 
 **Writes after a move.** The OAuth library sends a member's writes to the PDS their token was issued for until it renews
-the token, an hour on the PDS we pin. So `oauth-client.ts` (`followingMoves`) compares that PDS with the DID document
-this process holds, without asking for it, and when they differ the token counts as expired. The renewal goes on at the
-new PDS, or ends the session when that names another authorization server. What is left: a write goes to the old PDS for
-up to `IDENTITY_CACHE_TTL_S` after the move, or, in a process that holds no document of the account, until the token is
-renewed. An account deactivated there refuses it and the member sees an error; one still active takes it, and the member
-sees it saved.
+the token. How long a token lasts is each provider's choice: 60 minutes on the PDS we pin, longer perhaps on others. So
+`oauth-client.ts` (`followingMoves`) compares that PDS with the DID document this process holds, without asking for it,
+and when they differ the token counts as expired. The renewal goes on at the new PDS, or ends the session when that
+names another authorization server. What is left: a write goes to the old PDS for up to `IDENTITY_CACHE_TTL_S` after the
+move, or, in a process that holds no document of the account, until the token is renewed. An account deactivated there
+refuses it and the member sees an error; one still active takes it, and the member sees it saved.
 
 **A PDS address in a document is somebody else's text.** It must be a bare `https` origin on port 443, with a public
 name or one from `INTERNAL_HOSTS`, in the first matching service; anything else is no address. The egress guard then
