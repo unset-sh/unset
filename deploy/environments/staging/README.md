@@ -428,6 +428,10 @@ Provision `tap-admin-password` before the first deploy that mounts it. Without t
 starts. The same deploy adds the `pds-tap` network on 10.250.38.144/28: check first that no other Docker network on the
 VM uses that range.
 
+The first deploy that gives `images` an isolated gateway needs Docker Engine 28 or newer (VM646 runs 29.10.1; check
+with `docker version`) and a recreated network: stop and remove `api` and `image-worker` first. Picture uploads are
+down until both are up again. Then upload one picture to see that the API reaches the worker.
+
 The first deploy with `smokescreen-tap` makes `tap-egress` internal, so Docker must remove and recreate that network:
 stop `tap` first. Tap then fetches repos from `https://staging.unset.ac` through Smokescreen, so the VM's resolver must
 answer that name with its public address; a private one is refused. Afterwards write a record from a staging account and

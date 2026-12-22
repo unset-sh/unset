@@ -54,7 +54,8 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    tmpfs: [/tmp]
+    # Sized, because what is written here counts against the service's memory.
+    tmpfs: ["/tmp:size=64m"]
     networks: [images]
 
   # The API's image (apps/api src/indexer.ts) with its own configuration: reads Tap's channel and writes members' public
