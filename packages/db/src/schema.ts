@@ -294,6 +294,10 @@ export const graphDue = app.table("graph_due", {
   attempts: integer().notNull().default(0),
   // Where the last visit stopped in the member's inbox (apps/api domains/graph/inbox.ts). It names nobody who wrote there.
   place: text(),
+  /** Since when the member is owed a visit, through every one that failed (apps/api graph-due.ts). */
+  owedSince: timestamp("owed_since", { withTimezone: true, mode: "date" })
+    .notNull()
+    .default(sql`now()`),
   /** Changes with each ask and each visit, so a visit ends only the ask it began on. */
   version: uuid()
     .notNull()
@@ -693,6 +697,10 @@ export const appviewPageChange = appview.table("page_change", {
   attempts: integer().notNull().default(0),
   /** The first of the tries in a row that could not read the page; null once one could. A new change leaves it. */
   unreadSince: timestamp("unread_since", { withTimezone: true, mode: "date" }),
+  /** Since when something is owed to the page, through every try (apps/api page-changes.ts). */
+  owedSince: timestamp("owed_since", { withTimezone: true, mode: "date" })
+    .notNull()
+    .default(sql`now()`),
   /** Changes with each ask and each try, so a try ends only the change it began on. */
   version: uuid()
     .notNull()

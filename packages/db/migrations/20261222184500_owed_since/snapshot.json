@@ -1,0 +1,81 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "cde8d443-4a3c-4871-964d-17b61d6e6edb",
+  "prevIds": [
+    "e541e0da-2593-4cf0-b669-3ed4f9dc6617"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "appview",
+        "page_change",
+        "owed_since"
+      ],
+      "writes": [
+        "s|col|appview.page_change.owed_since",
+        "n|col|appview.page_change.owed_since",
+        "e|col|appview.page_change.owed_since"
+      ],
+      "reads": [
+        "n|tbl|appview.page_change",
+        "n|sch|appview"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "graph_due",
+        "owed_since"
+      ],
+      "writes": [
+        "s|col|app.graph_due.owed_since",
+        "n|col|app.graph_due.owed_since",
+        "e|col|app.graph_due.owed_since"
+      ],
+      "reads": [
+        "n|tbl|app.graph_due",
+        "n|sch|app"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "page_change",
+        "name": "owed_since",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "graph_due",
+        "name": "owed_since",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}
