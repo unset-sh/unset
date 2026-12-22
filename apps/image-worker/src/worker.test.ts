@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import sharp, { type Sharp } from "sharp";
 import { convert, MAX_UPLOAD_BYTES } from "./convert.ts";
-import { createPlaces } from "./places.ts";
-import { createRunJob, createWorker, type Outcome } from "./worker.ts";
+import { createTurn } from "./turn.ts";
+import { createRunJob, createWorker, type Outcome, runChild } from "./worker.ts";
 
 const base = () => sharp({ create: { width: 300, height: 200, channels: 3, background: "#3a7" } });
 /** A little-endian number of `size` bytes. */
@@ -192,7 +195,7 @@ describe("worker", () => {
   });
 
   test("a_picture_with_too_many_pixels_is_too_large", async () => {
-    for (const input of [hugePng(), await avifClaiming(6000, 5001)]) {
+    for (const input of [hugePng(), await avifClaiming(5000, 5001)]) {
       const response = await post(createWorker(), input);
       expect(await response.json()).toEqual({ status: 422, code: "too_large" });
     }
@@ -204,24 +207,6 @@ describe("worker", () => {
       const response = await post(createWorker(), input);
       expect(await response.json()).toEqual({ status: 422, code: "animated" });
     }
-  });
-
-  test("two_pictures_that_must_each_run_alone_are_both_converted", async () => {
-    // Progressive and 56 megapixels: each is heavy enough to take both places.
-    const heavy = await bytes(
-      sharp({ create: { width: 7500, height: 7500, channels: 3, background: "#357" } }).jpeg({ progressive: true }),
-    );
-    const worker = createWorker();
-    const answers = await Promise.all([post(worker, heavy), post(worker, heavy)]);
-    expect(answers.map((response) => response.status)).toEqual([200, 200]);
-  }, 30_000);
-
-  test("a_picture_that_cannot_start_in_time_is_answered_busy", async () => {
-    const take = createPlaces(2);
-    await take(2);
-    const response = await post(createWorker(createRunJob({ take, jobMs: 2_000 })), await bytes(base().png()));
-    expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({ status: 503, code: "busy" });
   });
 
   test("an_animation_mark_that_is_broken_proves_nothing", async () => {
@@ -249,6 +234,81 @@ describe("worker", () => {
       sharp.unblock({ operation });
     }
   });
+
+  const FIXTURE = new URL("./job.fixture.ts", import.meta.url).pathname;
+  const ascii = (text: string) => new TextEncoder().encode(text);
+  const alive = (pid: number) => {
+    try {
+      return process.kill(pid, 0);
+    } catch {
+      return false;
+    }
+  };
+  const until = async (done: () => boolean) => {
+    for (let tries = 0; !done() && tries < 500; tries++) await Bun.sleep(10);
+    expect(done()).toBe(true);
+  };
+
+  test("a_job_that_closes_its_channel_or_dies_is_failed_and_the_next_picture_works", async () => {
+    const worker = createWorker(createRunJob({ path: FIXTURE, jobMs: 3_000 }));
+    for (const input of ["C", "D"]) {
+      expect((await post(worker, ascii(input))).status).toBe(500);
+      expect((await post(worker, await bytes(base().png()))).status).toBe(200);
+    }
+  }, 30_000);
+
+  test("a_job_that_cannot_be_sent_its_work_is_ended_and_answered", async () => {
+    expect(await runChild(FIXTURE, () => undefined)).toBeUndefined();
+  });
+
+  test("a_caller_that_goes_away_ends_its_job_and_leaves_the_queue", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "unset-image-worker-"));
+    const server = Bun.serve({ port: 0, hostname: "127.0.0.1", ...createWorker(createRunJob({ path: FIXTURE })) });
+    const send = (body: Uint8Array, signal?: AbortSignal) =>
+      fetch(new URL("/convert", server.url), { method: "POST", body, signal: signal ?? null });
+    try {
+      const pidFile = join(dir, "pid");
+      const [running, waiting] = [new AbortController(), new AbortController()];
+      const first = send(ascii(`H${pidFile}`), running.signal).catch((cause: unknown) => cause);
+      await until(() => existsSync(pidFile));
+      const second = send(ascii(`H${join(dir, "never")}`), waiting.signal).catch((cause: unknown) => cause);
+      await Bun.sleep(100);
+      expect((await send(ascii("D"))).status).toBe(503);
+
+      waiting.abort();
+      await second;
+      await Bun.sleep(100);
+      // The place it waited in is free again: the next caller waits instead of being turned away.
+      const third = send(await bytes(base().png()));
+      await Bun.sleep(100);
+      running.abort();
+      await first;
+
+      expect((await third).status).toBe(200);
+      await until(() => !alive(Number(readFileSync(pidFile, "utf8"))));
+      expect(existsSync(join(dir, "never"))).toBe(false);
+    } finally {
+      await server.stop(true);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 15_000);
+
+  test("a_picture_that_cannot_start_in_time_is_answered_busy", async () => {
+    const turn = createTurn();
+    await turn(new AbortController().signal);
+    const response = await post(createWorker(createRunJob({ turn, jobMs: 200 })), await bytes(base().png()));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ status: 503, code: "busy" });
+  });
+
+  test("a_picture_that_runs_out_of_time_after_waiting_is_answered_busy", async () => {
+    const worker = createWorker(createRunJob({ path: FIXTURE, jobMs: 2_500 }));
+    const first = post(worker, ascii("C"));
+    await Bun.sleep(1_200);
+    const second = post(worker, ascii("C"));
+    expect((await first).status).toBe(500);
+    expect((await second).status).toBe(503);
+  }, 15_000);
 
   test("past_two_jobs_at_once_answers_busy", async () => {
     let release = () => {};
