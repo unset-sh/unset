@@ -31,7 +31,10 @@ export type Jobs = {
    * nothing; asking during it gives one more run afterwards.
    */
   readonly start: (job: Job) => { readonly enqueue: (id: string) => Promise<void> };
-  /** Jobs that used up their attempts and have not succeeded since; undefined when the queue does not answer. */
+  /**
+   * Jobs that used up their attempts in the last day, at most the last 100 of each kind; undefined when the queue does
+   * not answer. A later success does not lower it.
+   */
   readonly exhausted: () => Promise<number | undefined>;
   /** Ends the work: running jobs get their signal and `STOP_WITHIN_MS` to finish. Close the database pools after it. */
   readonly stop: () => Promise<void>;
@@ -46,6 +49,8 @@ type Options = {
   readonly lockMs?: number;
   /** How often a refused request or a queue that lost its data is looked for, besides at each reconnection. */
   readonly restoreEveryMs?: number;
+  /** How long `exhausted` counts a job that gave up. */
+  readonly reportMs?: number;
 };
 
 const ATTEMPTS = 5;
@@ -60,7 +65,32 @@ const TICK = "tick";
 
 type Data = { readonly id: string };
 
-export function createJobs({ valkey, log, prefix = "bull", lockMs = 30_000, restoreEveryMs = 60_000 }: Options): Jobs {
+const kindOf = (error: unknown) => (error instanceof Error ? error.name : typeof error);
+
+/**
+ * What BullMQ is told of a failure. It stores the message and stack in Valkey, and a database error can hold row data,
+ * so this has the class and phase only.
+ */
+class JobFailure extends Error {
+  readonly kind: string;
+  constructor(phase: "run" | "schedule", error: unknown) {
+    const kind = kindOf(error);
+    super(`${phase}: ${kind}`);
+    this.name = "JobFailure";
+    this.stack = "";
+    this.kind = kind;
+  }
+}
+
+export function createJobs(options: Options): Jobs {
+  const {
+    valkey,
+    log,
+    prefix = "bull",
+    lockMs = 30_000,
+    restoreEveryMs = 60_000,
+    reportMs = 24 * 60 * 60_000,
+  } = options;
   const connect = (options: object) =>
     new Redis(valkey.url, {
       ...(valkey.password === undefined ? {} : { password: valkey.password }),
@@ -105,8 +135,7 @@ export function createJobs({ valkey, log, prefix = "bull", lockMs = 30_000, rest
   const start = ({ name, run, sweep, timeoutMs, attempts = ATTEMPTS }: Job) => {
     const failed = (phase: string) => (error: unknown) => {
       // During an outage BullMQ repeats the same error for every command.
-      if (!away)
-        log.warn("jobs.failed", { job: name, phase, kind: error instanceof Error ? error.name : typeof error });
+      if (!away) log.warn("jobs.failed", { job: name, phase, kind: kindOf(error) });
     };
     // Without `skipVersionCheck` BullMQ asks for the version once, and an outage at that moment ends the queue for good.
     const shared = { prefix, skipVersionCheck: true };
@@ -154,10 +183,14 @@ export function createJobs({ valkey, log, prefix = "bull", lockMs = 30_000, rest
     const worker = new Worker<Data>(
       name,
       async (job, _token, lost) => {
-        // BullMQ's scheduler cannot deduplicate, so its job asks for the run like any other caller.
-        if (job.name === TICK) return enqueue(job.data.id);
+        const scheduled = job.name === TICK;
         const signals = [stopping.signal, AbortSignal.timeout(timeoutMs), ...(lost === undefined ? [] : [lost])];
-        await run(job.data.id, AbortSignal.any(signals));
+        try {
+          // BullMQ's scheduler cannot deduplicate, so its job asks for the run like any other caller.
+          await (scheduled ? enqueue(job.data.id) : run(job.data.id, AbortSignal.any(signals)));
+        } catch (error) {
+          throw new JobFailure(scheduled ? "schedule" : "run", error);
+        }
       },
       {
         ...shared,
@@ -176,17 +209,12 @@ export function createJobs({ valkey, log, prefix = "bull", lockMs = 30_000, rest
     worker.on("failed", (job, error) => {
       if (job === undefined) return;
       const attempt = job.attemptsStarted;
-      // Only a job with no attempt left has an end time. No message: a database error can hold row data.
-      if (job.finishedOn === undefined) log.warn("jobs.failed", { job: name, phase: "run", attempt, kind: error.name });
-      else log.error("jobs.exhausted", { job: name, attempt, kind: error.name });
+      // BullMQ itself ends a job that stalled or started too often.
+      const kind = error instanceof JobFailure ? error.kind : error.name;
+      // Only a job with no attempt left has an end time.
+      if (job.finishedOn === undefined) log.warn("jobs.failed", { job: name, phase: "run", attempt, kind });
+      else log.error("jobs.exhausted", { job: name, attempt, kind });
     });
-    worker.on("completed", (job) => {
-      if (job.name !== TICK) void forgive(job.data.id).catch(failed("forgive"));
-    });
-    /** A success settles what earlier jobs for the same id left undone. */
-    const forgive = async (id: string) => {
-      for (const old of await queue.getFailed()) if (old.data.id === id) await old.remove();
-    };
 
     queues.push(queue);
     workers.push(worker);
@@ -198,7 +226,9 @@ export function createJobs({ valkey, log, prefix = "bull", lockMs = 30_000, rest
   const exhausted = async () => {
     if (producer.status !== "ready") return undefined;
     try {
-      const counts = await Promise.all(queues.map((queue) => queue.getFailedCount()));
+      // BullMQ orders a queue's failed jobs by when they ended.
+      const since = Date.now() - reportMs;
+      const counts = await Promise.all(queues.map((queue) => producer.zcount(queue.toKey("failed"), since, "+inf")));
       return counts.reduce((sum, count) => sum + count, 0);
     } catch {
       // The queue went away while asked; the caller shows no number.

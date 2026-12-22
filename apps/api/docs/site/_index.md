@@ -97,7 +97,7 @@ If the API or the queue is down, storage retention grows; the job runs again as 
 Look for `oauth.state_sweep_done` with `count` and `ms` to confirm a run. A failed run logs `jobs.failed` with
 `job: oauth-state`, its `attempt` and the error's class as `kind`, never state contents, and is tried again after 1, 2,
 4 and 8 seconds. After the fifth it logs `jobs.exhausted` (error), and `jobsExhausted` in the API's `/health` answer
-counts it until a later run succeeds. Then investigate database availability, locks and backlog. Measure
+counts it for 24 hours. Then investigate database availability, locks and backlog. Measure
 query time and backlog before adding an index or batching.
 
 ## Expired sessions

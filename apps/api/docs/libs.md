@@ -122,6 +122,10 @@ returns after the commit.
   takes its job over while the first may still be busy, which is why a run is safe to repeat.
 - **Attempts** count starts, so a job that kills its process stops too. A new request starts a new count: a feature that
   must give up for good keeps its count in its own row.
+- **Failures** reach Valkey and the log as the error's class and phase, such as `run: PostgresError`. Its message, stack
+  and cause stay out, because a database error can hold a member's data.
+- **`jobsExhausted`** counts the jobs that gave up in the last 24 hours, at most 100 of each kind. A later success does not
+  lower it. The health answer waits a second for it at most, then leaves it out.
 - **Shutdown** aborts the runs and waits up to five seconds, before the process ends. The job is done by the other copy
   or after the restart.
 

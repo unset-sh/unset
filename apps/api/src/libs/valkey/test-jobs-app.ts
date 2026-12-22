@@ -23,6 +23,7 @@ export type AppOptions = {
   readonly lockMs?: number;
   readonly restoreEveryMs?: number;
   readonly attempts?: number;
+  readonly reportMs?: number;
 };
 
 /** The id of the run that asks for one run per row still to do. */
@@ -46,7 +47,7 @@ export function startApp(options: AppOptions, write: (line: string) => void) {
     // `open` runs hold until the signal; `stuck` ones ignore it; `fail` and `die` end at once.
     for (;;) {
       const [row] = (await sql`SELECT hold FROM work WHERE id = ${id}`) as { hold: string | null }[];
-      if (row?.hold === "fail") throw new TypeError("secret row data");
+      if (row?.hold === "fail") throw new TypeError("secret row data", { cause: new Error("secret cause") });
       if (row?.hold === "die") process.kill(process.pid, "SIGKILL");
       if (row?.hold == null) break;
       if (row.hold !== "stuck") signal.throwIfAborted();

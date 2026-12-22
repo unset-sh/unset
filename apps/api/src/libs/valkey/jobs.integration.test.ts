@@ -1,7 +1,7 @@
 // Background jobs on a real Valkey and Postgres: what is asked for and what Postgres holds is done, whatever happens to
 // the queue, a worker or the process. Fails, never skips, without them (PGHOST, PGUSER, VALKEY_URL, VALKEY_PASSWORD).
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
-import type { Connection } from "@unset-sh/server-kit";
+import { type Connection, probeAnswer } from "@unset-sh/server-kit";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { clientOf } from "./client.ts";
 import { type AppOptions, startApp, TABLES } from "./test-jobs-app.ts";
@@ -55,6 +55,21 @@ async function wipe() {
   const keys = (await valkey.send("KEYS", [`${prefix}:*`])) as string[];
   if (keys.length > 0) await valkey.send("DEL", keys);
   return keys.length;
+}
+
+/** Every value the queue has stored, as text. */
+async function stored() {
+  const keys = (await valkey.send("KEYS", [`${prefix}:*`])) as string[];
+  const read: Record<string, (key: string) => Promise<unknown>> = {
+    hash: (key) => valkey.send("HVALS", [key]),
+    list: (key) => valkey.send("LRANGE", [key, "0", "-1"]),
+    zset: (key) => valkey.send("ZRANGE", [key, "0", "-1"]),
+    set: (key) => valkey.send("SMEMBERS", [key]),
+    stream: (key) => valkey.send("XRANGE", [key, "-", "+"]),
+    string: (key) => valkey.send("GET", [key]),
+  };
+  const values = keys.map(async (key) => read[(await valkey.send("TYPE", [key])) as string]?.(key));
+  return JSON.stringify(await Promise.all(values));
 }
 
 const optionsOf = (copy: string, more: Partial<AppOptions> = {}): AppOptions => ({
@@ -211,7 +226,7 @@ test("a job whose worker is killed is done by another, and the next request for 
   expect(await runsOf("alice")).toBeGreaterThan(runs);
 }, 60_000);
 
-test("a job that kills its workers stops after its attempts and is reported, and a later one settles it", async () => {
+test("a job that kills its workers stops after its attempts and is reported, and a later one does its work", async () => {
   await setUp();
   await want("alice", "die");
   for (const copy of ["one", "two"]) await apart(copy, { attempts: 2 }).exited;
@@ -221,7 +236,7 @@ test("a job that kills its workers stops after its attempts and is reported, and
   await until(() => app.logged("jobs.exhausted").length === 1);
   expect(app.logged("jobs.exhausted")).toMatchObject([{ job: "work", attempt: 3 }]);
   await until(() => isDone("alice"));
-  await until(async () => (await app.exhausted()) === 0);
+  expect(await app.exhausted()).toBe(1);
 }, 60_000);
 
 test("a job that keeps failing is retried, then reported without its error's text", async () => {
@@ -235,6 +250,65 @@ test("a job that keeps failing is retried, then reported without its error's tex
   expect(app.logged("jobs.exhausted")).toMatchObject([{ job: "work", attempt: 2, kind: "TypeError", level: "error" }]);
   expect(JSON.stringify(app.lines)).not.toMatch(/secret|alice/);
   expect(await app.exhausted()).toBe(1);
+}, 60_000);
+
+test("a failed job leaves its error's class in the queue, never its text, stack or cause", async () => {
+  await setUp();
+  const app = here("a", { attempts: 2 });
+  await want("alice", "fail");
+  await ask(app, "alice");
+  await until(() => app.logged("jobs.failed").length === 1);
+  const afterFirst = await stored();
+  await until(() => app.logged("jobs.exhausted").length === 1);
+  const afterLast = await stored();
+  for (const text of [afterFirst, afterLast]) {
+    expect(text).not.toMatch(/secret|test-jobs-app|jobs\.ts/);
+    expect(text).toContain("run: TypeError");
+  }
+}, 60_000);
+
+test("a job that gave up stays reported after a later success, until its time is over", async () => {
+  await setUp();
+  const app = here("a", { attempts: 1, reportMs: 5_000 });
+  await want("alice", "fail");
+  await ask(app, "alice");
+  await until(() => app.logged("jobs.exhausted").length === 1);
+  await release("alice");
+  await app.enqueue("alice");
+  await until(() => isDone("alice"));
+  await Bun.sleep(500);
+  expect(await app.exhausted()).toBe(1);
+  await until(async () => (await app.exhausted()) === 0);
+}, 60_000);
+
+test("a silent queue holds the health answer up for a second at most, and is left out of it", async () => {
+  await setUp();
+  const relay = await relayed();
+  const app = here("a", { valkey: { ...VALKEY, url: relay.url, timeoutMs: 5_000 } });
+  const health = probeAnswer(
+    () => Promise.resolve(true),
+    undefined,
+    async () => ({ jobsExhausted: (await app.exhausted()) ?? -1 }),
+  );
+  const ask = async () => (await health(new Request("http://127.0.0.1/health"))).json();
+  await until(async () => ((await ask()) as { jobsExhausted?: number }).jobsExhausted === 0);
+  relay.mode = "mute";
+  const from = performance.now();
+  expect(await ask()).toEqual({ status: "ok" });
+  expect(performance.now() - from).toBeLessThan(2_000);
+}, 60_000);
+
+test("two copies share one schedule", async () => {
+  await setUp();
+  await want("alice");
+  const everySecond = { cron: "* * * * * *", sweepId: "alice" };
+  const [one, two] = [here("one", everySecond), here("two", everySecond)];
+  await Promise.all([ask(one, "alice"), ask(two, "alice")]);
+  // The schedule has run a few times, so both copies have registered it.
+  await until(async () => (await runsOf("alice")) >= 5);
+  // Read where BullMQ keeps its schedules: a second one's runs are merged with the first one's, so counting runs shows
+  // nothing.
+  expect(await valkey.send("ZCARD", [`${prefix}:work:repeat`])).toBe(1);
 }, 60_000);
 
 test("two copies run one job at a time, and a change made during a run gets one more run", async () => {

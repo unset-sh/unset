@@ -591,9 +591,10 @@ internal TLS certificate expires. They and web log `tls.cert_expiring` (warn, `c
 day while 21 days or fewer remain. Web has no loopback probe, and its public `/health` stays `ok`, so only the log line
 covers web's certificate. A renewed certificate is read at the next restart.
 
-The API also puts `jobsExhausted` there: background jobs that used up their attempts and have not succeeded since. It
-stays out while the queue Valkey does not answer, and never turns the check unhealthy. Each such job is logged once as
-`jobs.exhausted` (error) with its name. A number above 0 needs someone: read that job's earlier `jobs.failed` lines.
+The API also puts `jobsExhausted` there: background jobs that used up their attempts in the last 24 hours, at most 100 of
+each kind. It stays out while the queue Valkey does not answer within a second, and never turns the check unhealthy. Each
+such job is logged once as `jobs.exhausted` (error) with its name. A number above 0 needs someone: read that job's earlier
+`jobs.failed` lines, and look for a later success, which does not lower the number.
 
 OpenFGA serves Prometheus metrics on `openfga:2112/metrics` and Synapse on `synapse:9000/_synapse/metrics`. Neither
 port is published or routed by Traefik, so only containers on the same internal network reach them. Nothing scrapes
