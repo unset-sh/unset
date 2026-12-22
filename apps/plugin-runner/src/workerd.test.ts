@@ -24,6 +24,7 @@ beforeAll(async () => {
     backends[fixture] = await source(`fixtures/${fixture}/backend.js`);
   backends.mode =
     'export default async ({ mode, ms }) => { if (mode === "spin") for (;;); await new Promise((done) => setTimeout(done, ms)); return "waited"; };';
+  backends.callsThenSpins = 'export default async (_input, core) => { await core.call("ready", {}); for (;;); };';
   backends.throws = 'export default () => { throw new Error("broke"); };';
   backends.broken = "export default (";
   backends.nothing = "export default () => {};";
@@ -204,12 +205,13 @@ describe("a plugin in a workerd isolate", () => {
   });
 
   test("a killed process ends its own run crashed and leaves the others running", async () => {
-    const doomed = run("mode", { mode: "spin" }, 30_000).outcome;
-    const [pid] = await started(1);
+    const doomed = run("callsThenSpins", {}, 30_000);
+    while (doomed.calls.length === 0) await Bun.sleep(5);
+    const [pid] = processes();
     const sibling = run("mode", { mode: "wait", ms: 500 }).outcome;
     await started(2);
     process.kill(Number(pid), "SIGKILL");
-    expect(await doomed).toEqual({ ok: false, error: "crashed" });
+    expect(await doomed.outcome).toEqual({ ok: false, error: "crashed" });
     expect(await sibling).toEqual({ ok: true, value: "waited" });
   });
 
