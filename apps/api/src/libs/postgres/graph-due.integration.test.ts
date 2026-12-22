@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
-import { createGraphDue } from "./graph-due.ts";
+import { createGraphDue, type GraphDue } from "./graph-due.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
@@ -93,6 +93,47 @@ describe("the graph worker's queue", () => {
     expect(await taken()).toEqual([]);
     await postgres.sql(database, `UPDATE app.graph_due SET due_at = due_at - interval '15 minutes'`);
     expect(await taken()).toEqual([{ did: A, attempts: 0, place: "after eight" }]);
+  });
+
+  describe("a visit whose claim ran out", () => {
+    /** One worker's visit from the start, its claim run out, and the visit of the one that took over. */
+    async function overtaken() {
+      await due.changed(A);
+      const slow = await claim();
+      await passTime();
+      return { slow, newer: await claim() };
+    }
+    const endings = [
+      ["asks for another visit", (visit: GraphDue) => due.later(visit, 0, 0, "slow")],
+      ["fails", (visit: GraphDue) => due.later(visit, 4, 0, "slow")],
+      ["finishes", (visit: GraphDue) => due.done(visit)],
+    ] as const;
+
+    test.each(endings)("%s without touching the newer visit's claim or the place it stores", async (_what, end) => {
+      const { slow, newer } = await overtaken();
+      await end(slow);
+      expect(await taken()).toEqual([]);
+      await due.later(newer, 0, 0, "newer");
+      expect(await taken()).toEqual([{ did: A, attempts: 0, place: "newer" }]);
+    });
+
+    test.each(endings)(
+      "%s without touching the place a newer visit left, though the member is due",
+      async (_what, end) => {
+        const { slow, newer } = await overtaken();
+        await due.later(newer, 0, 0, "newer");
+        await end(slow);
+        expect(await taken()).toEqual([{ did: A, attempts: 0, place: "newer" }]);
+      },
+    );
+
+    test.each(endings)("%s without giving a place to a member whose inbox was finished since", async (_what, end) => {
+      const { slow, newer } = await overtaken();
+      await due.done(newer);
+      await due.changed(A);
+      await end(slow);
+      expect(await taken()).toEqual([{ did: A, attempts: 0, place: undefined }]);
+    });
   });
 
   test("a visit asked for within a time is never put off by it, and one asked for during a visit outlives it", async () => {
