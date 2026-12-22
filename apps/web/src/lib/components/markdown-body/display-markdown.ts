@@ -45,7 +45,7 @@ function wordsOf(token: Token): string {
 const plain = (token: Token): string =>
   wordsOf(token)
     .replaceAll(/[\\`*_[\]!~<>#|$&]/g, "\\$&")
-    .replaceAll(/\s*\n\s*/g, " ");
+    .replaceAll(/\s+/g, (space) => (space.includes("\n") ? " " : space));
 
 const escapeRegExp = (text: string): string => text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { classifyAddress } from "./index.ts";
+import { classifyAddress, isInternalName } from "./index.ts";
 import { RANGES } from "./ranges.ts";
 
 /** The first address of a CIDR block, and one inside it past the first. */
@@ -58,4 +58,10 @@ describe("special_ranges_parametrised", () => {
       expect(["private", "loopback", "reserved"]).toContain(row.class);
     }
   });
+});
+
+test("a host with many dots inside is judged as fast as another of its length", () => {
+  const began = performance.now();
+  expect(isInternalName(`pds${".".repeat(80_000)}INTERNAL..`)).toBe(true);
+  expect(performance.now() - began).toBeLessThan(500);
 });

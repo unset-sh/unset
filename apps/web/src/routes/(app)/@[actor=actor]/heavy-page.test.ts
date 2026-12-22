@@ -67,6 +67,14 @@ test("a full page of cards that are each within the limit for one card is drawn 
   expect(body.split("<article").length - 1).toBe(100);
 });
 
+test("picture descriptions of mostly white space are drawn as fast as other words", () => {
+  const { body, took } = draw(
+    Array.from({ length: 40 }, () => text(`![a${" ".repeat(19_000)}b](https://example.com/p)`)),
+  );
+  expect(took).toBeLessThan(1500);
+  expect(body).not.toContain("example.com/p");
+});
+
 test("a full page of code with thousands of short lines keeps every card's code and stays small", () => {
   const { body, took } = draw(
     Array.from({ length: 100 }, (_, index) => ({ kind: "code", text: `first${index}\n${filled("a\n", 10_000)}` })),
