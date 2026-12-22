@@ -10,10 +10,10 @@ const MAX_TIMEOUT_MS = 30_000;
 const PLUGIN = /^[0-9a-f]{64}$/;
 /** A run token: 32 bytes, base64url. */
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
-/** Runs at once across every plugin; a run past it answers `unavailable`. */
-export const MAX_RUNS = 8;
+/** Runs at once across every plugin, each a workerd process; a run past it answers `unavailable`. */
+export const MAX_RUNS = 4;
 /** Runs at once of one plugin, so no plugin takes every slot; a run past it answers `unavailable`. */
-export const MAX_PER_PLUGIN = 4;
+export const MAX_PER_PLUGIN = 2;
 
 type Socket = Bun.ServerWebSocket<{ abort: AbortController }>;
 

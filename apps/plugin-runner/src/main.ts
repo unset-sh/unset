@@ -1,5 +1,5 @@
-// Separate process: runs plugin calls for the API, each in its own workerd isolate (workerd.ts), one workerd process per
-// plugin, and makes each plugin's Core calls over HTTPS with its run's token (core.ts). It holds no secret, database
+// Separate process: runs plugin calls for the API, each in a workerd process of its own (workerd.ts), and makes each
+// plugin's Core calls over HTTPS with its run's token (core.ts). It holds no secret, database
 // role or session, and needs none: CORE_CA_FILE is Core's public CA certificate.
 import { bootOrExit, defineLogger, onProcessEvents } from "@unset-sh/server-kit";
 import { configSchema } from "./config.ts";

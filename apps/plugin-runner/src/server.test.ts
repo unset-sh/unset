@@ -19,7 +19,6 @@ const stand: WorkerdRunner = {
         ? Promise.reject(new Error("runner broke"))
         : Promise.resolve({ ok: true, value: "done" }),
   close: () => Promise.resolve(),
-  processes: () => 0,
 };
 
 beforeAll(() => {
@@ -49,8 +48,8 @@ const settle = async (count: number) => {
   while (held.length < count) await Bun.sleep(5);
 };
 
-test("a fifth run of one plugin answers unavailable while another plugin still runs", async () => {
-  expect(MAX_PER_PLUGIN).toBe(4);
+test("a third run of one plugin answers unavailable while another plugin still runs", async () => {
+  expect([MAX_RUNS, MAX_PER_PLUGIN]).toEqual([4, 2]);
   const holding = await Promise.all(Array.from({ length: MAX_PER_PLUGIN }, () => send(A, "hold")));
   await settle(MAX_PER_PLUGIN);
   expect(await outcomeOf(A, "hold")).toEqual({ ok: false, error: "unavailable" });
