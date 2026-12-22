@@ -7,7 +7,6 @@ import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
 import { createMemberEmail, createMemberUser } from "../libs/auth/member-user.ts";
 import { createNetGuard, libraryFetch } from "../libs/egress/index.ts";
 import { createAuthConnection } from "../libs/auth/create.ts";
-import { createAuthz } from "../libs/openfga/create.ts";
 import { createDatabase } from "../libs/postgres/create.ts";
 import { createValkeys } from "../libs/valkey/create.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
@@ -17,6 +16,7 @@ import { createNotificationStore } from "../libs/postgres/notification-store.ts"
 import type { BackendConfig } from "../config.ts";
 import { createHandleVerifier } from "../domains/identity/index.ts";
 import { createAtprotoRuntime } from "./atproto-runtime.ts";
+import { wireAuthz } from "./authz.ts";
 import type { Logger } from "../shared/log/index.ts";
 
 export type Base = { readonly config: BackendConfig; readonly log: Logger };
@@ -30,9 +30,8 @@ export async function wireStores({ config, log }: Base) {
   const serviceIdentity = await loadServiceIdentity(config.WEB_ORIGIN, config.SERVICE_SIGNING_KEY).catch(
     exitOnConfigError,
   );
-  // Every decision on who may do what goes to OpenFGA, and sign-in records what it decides from.
-  const authz = createAuthz(config, log);
-  const { authorizer, facts, plugins: pluginProjection } = authz;
+  // Every decision on who may do what goes through `authorizer`; sign-in and each page change record what it reads.
+  const { authz, authorizer, publicPages, facts, pluginProjection, finishComparison } = wireAuthz(config, log, pool);
   const valkeys = createValkeys(config);
   const { cache: valkey, queue: queueValkey } = valkeys;
   // config.ts holds all three or none, and none only in dev and test.
@@ -66,8 +65,10 @@ export async function wireStores({ config, log }: Base) {
     groupGrants: createGroupGrantStores<SavedSession>({ pool, sealer: runtime.sealer, log }),
     authz,
     authorizer,
+    publicPages,
     facts,
     pluginProjection,
+    finishComparison,
     valkeys,
     valkey,
     queueValkey,

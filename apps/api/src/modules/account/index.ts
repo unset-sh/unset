@@ -189,17 +189,10 @@ export function plugin({
           tags: ["account"],
         },
       },
-      async ({ request, query, session, status }) => {
+      async ({ request, query, status }) => {
         const gate = await passkeys.gate(request.headers);
         if (gate === "no_session") return status(401, problem(401, "no_session"));
-        const erase = async () => {
-          if (query.records === "delete") {
-            const cleared = await clearRecords(session.did);
-            if (cleared === "session_ended") return "no_session" as const;
-            if (cleared === "failed") return "records_failed" as const;
-          }
-          return accounts.delete(request.headers);
-        };
+        const erase = () => accounts.delete(request.headers, query.records === "delete" ? clearRecords : undefined);
         const answer = (outcome: Awaited<ReturnType<typeof erase>>) => {
           switch (outcome) {
             case "ok":

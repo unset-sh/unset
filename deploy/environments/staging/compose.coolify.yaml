@@ -368,6 +368,7 @@ services:
         required: true
     environment:
       ATPROTO_OAUTH_KEYSET_FILE: /run/secrets/atproto_oauth_keyset
+      AUTHZ_MODE: ${AUTHZ_MODE:-openfga}
       BETTER_AUTH_SECRET_FILE: /run/secrets/better_auth_secret
       CHAT_DOOR_COUNT_URL: http://10.250.38.19:8090
       CHAT_DOOR_PUBLIC_KEY: ${CHAT_DOOR_PUBLIC_KEY:?Set the door Ed25519 public key}
@@ -591,6 +592,7 @@ services:
         required: true
     environment:
       ATPROTO_OAUTH_KEYSET_FILE: /run/secrets/atproto_oauth_keyset
+      AUTHZ_MODE: ${AUTHZ_MODE:-openfga}
       BETTER_AUTH_SECRET_FILE: /run/secrets/better_auth_secret
       CHAT_DOOR_COUNT_URL: http://10.250.38.19:8090
       CHAT_DOOR_PUBLIC_KEY: ${CHAT_DOOR_PUBLIC_KEY:?Set the door Ed25519 public key}

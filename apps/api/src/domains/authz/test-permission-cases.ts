@@ -1,6 +1,6 @@
 // The permission decision as data: each case gives what happened to one member, in order, who asks for what, and the
 // answer the rules require. It names no engine, so any implementation of `Authorizer` can run the same table;
-// libs/openfga/permissions.integration.test.ts runs it on OpenFGA. Where OpenFGA answers something else today, the case
+// libs/openfga/permissions.integration.test.ts runs it on OpenFGA and on Postgres. Where OpenFGA answers something else today, the case
 // says so in `defect`: that answer is never the rule, and no other implementation may give it. A case that has to change
 // is a behaviour change: say so where it is changed, never adjust it to make an implementation pass.
 import { GRANTS } from "@unset-sh/plugin-contract";

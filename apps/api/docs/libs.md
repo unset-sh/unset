@@ -80,7 +80,9 @@ library takes around every token read, from first use until the scope ends. Insi
 for that account reuse what the scope holds, so one scope uses one lock and one lock-pool client however often the
 library asks (a second client from the same bounded pool could wait on itself). A delete inside a sign-in waits for the
 scope to end and is dropped when a store follows it, so the old set is replaced in place. An `exclusive` scope deletes at
-once, and its lock stays held until its work ends rather than lapsing with the lock's usual idle timeout.
+once, and its lock stays held until its work ends rather than lapsing with the lock's usual idle timeout. An account's
+deletion holds an `exclusive` scope too, until its user is gone (`libs/auth/accounts.ts`), and stops before its next step
+when `lost` says the lock went.
 
 ## Founding a community (`libs/atproto/group-host/provision.ts`)
 
@@ -130,11 +132,21 @@ or event bus. Each follows the same rule, and a new queue follows it too:
   the lease and deletes only while that lease still holds, so a crash leaves the row to come back, and a change queued
   again during the run is not lost. The plugin stream's pending entries play the same part: an unfinished delivery is
   claimed again once idle.
-- A `page_change` run syncs the page's level with the authorizer, then moves each card its level puts in the other
-  store under the page's own lease (`domains/page/page-lease.ts`), reading public pictures through the same Ozone check as
+- A `page_change` run holds the page's own lease throughout (`domains/page/page-lease.ts`, wired in
+  `wiring/page-sync.ts`). It first copies the level Postgres holds to OpenFGA when that narrows the page, which needs nothing from the member's PDS.
+  Then it syncs the level with the page record, read from the public repo when the member's grant does not read it, and moves each card
+  that level puts in the other store, reading public pictures through the same Ozone check as
   the API (`wiring/picture-check.ts`) (`server/jobs/page-sync.ts` `syncPage`); a card that stays where it was keeps the change
   queued and backing off. `PATCH /me/page` and sign-in queue the page themselves when a card stayed, so a move the PDS
   refused is tried again even when the indexer saw no change.
+- Each write of a page level also queues the page beforehand, due a minute later, and takes that back once both stores
+  have the level (`wiring/authz.ts`, `page-changes.ts` `ahead` and `finished`). It is not taken back when anything else
+  queued the page.
+- A page out of tries (eight, about an hour) is dropped only when its record was read and just a card is out of place.
+  Otherwise it stays, tried every 64 minutes, then every six hours from the 30th try, and `page.level_unsettled` counts
+  it. `unread_since` holds when the first try failed to read it, and only a try that reads it clears that. A day later
+  the page is closed to everyone but its owner until it can be read (`page.closed_unread`). The queue holds at most one row per DID; a DID with no account here leaves it at its
+  first run, and a member's row goes with their erasure, so members bound it even when a PDS never comes back.
 - Every drop is logged with an event code and counts, never a member id: `page.sync_dropped`, `plugin.event_dropped`,
   `plugin.event_unreadable` and `plugin.event_gone`. A raise that fails is logged as `plugin.event_raise_failed`; the
   member's own action has already succeeded.

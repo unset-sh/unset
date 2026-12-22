@@ -16,6 +16,10 @@ const EVENTS = [
   "page.sync_done",
   "page.sync_failed",
   "page.sync_dropped",
+  // Out of tries, but kept in the queue: the page was not read, or OpenFGA not brought to its level. A count only.
+  "page.level_unsettled",
+  // Pages nobody could read for a day, closed until they can be.
+  "page.closed_unread",
   // Queuing a page whose cards a level change left in the wrong place for the graph worker failed (wiring/pages.ts). No DID.
   "page.retry_unqueued",
   // The graph worker's move of a page's cards threw or lost the page lock (server/jobs/page-sync.ts syncPage). No DID.
@@ -105,6 +109,18 @@ const EVENTS = [
   "authz.fact_changed",
   // Recording an owner fact failed. `kind` is the error class. No DID, URL or store id.
   "openfga.fact_failed",
+  // OpenFGA and Postgres compared (wiring/authz.ts, AUTHZ_MODE=compare): decisions both answered, those only OpenFGA
+  // was asked, and each difference with the action as kind and the two answers, OpenFGA's first, as reason. Counts only.
+  "authz.compared",
+  "authz.compare_skipped",
+  "authz.differs",
+  // Decisions that differ only because the page's level was copied and its record has not confirmed it yet.
+  "authz.compare_unverified",
+  // Postgres would allow what OpenFGA just denied: the action as kind, at most once a minute each.
+  "authz.wider",
+  // Members' page levels in Postgres at each page sweep (graph-worker.ts), by kind: verified, unverified or missing.
+  "authz.levels",
+  "authz.levels_uncounted",
   // One call a running plugin made to Core (libs/plugin-sandbox): how it was answered as reason, and ms. No operation
   // or DID.
   "plugin.call",

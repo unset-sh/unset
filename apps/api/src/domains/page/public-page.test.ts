@@ -285,6 +285,7 @@ describe("publicPage cards", () => {
         { sourceUri: NOTE, kind: "text", surface: "plain", text: `![Shore](${SHORE})`, images: [use] },
       ],
       visibility: "public",
+      noLevel: true,
     });
 
     const crop = { aspect: "1:1" as const, x: 0, y: 0, width: 5000, height: 5000 };

@@ -36,7 +36,9 @@ unset is early, and the first layer is where the work is. What the code does now
   members are written, and the group host runs on staging. Founding a community still needs invite codes and
   `FOUNDER_ISSUERS`, which staging does not set yet, so communities are not usable.
 - **Underneath:** `may()` in `packages/authz` decides what OpenFGA holds: a member's own resources, a profile's public,
-  signed-in and owner-only levels, and what each plugin was granted. It refuses when OpenFGA cannot answer. Audiences
+  signed-in and owner-only levels, and what each plugin was granted. It refuses when OpenFGA cannot answer. A second
+  implementation on Postgres passes the same permission cases and can be compared beside it (`AUTHZ_MODE`), off by
+  default. Audiences
   (followers, friends, people chosen) and blocks are decided by the member's PDS spaces and the graph domain, and a
   profile read combines them with `may()`; they stay out of OpenFGA, which fills gaps only, so there is no third copy to
   keep in step. An AppView index of public records is fed by Tap; the `sh.unset.*` lexicons are not yet published.

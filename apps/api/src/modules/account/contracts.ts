@@ -8,23 +8,26 @@ import type { Did } from "../../domains/identity/index.ts";
 export type ExportPort = (did: Did, headers: Headers) => Promise<MemberExport | "no_session" | "sign_in_again">;
 
 /**
- * `no_session`: no live session. `failed`: a step of the erasure did not finish (domains/account/erasure.ts); nothing
- * that remains is lost by trying again.
+ * `no_session`: no live session. `records_failed`: their PDS did not clear their records, and nothing on unset.sh was
+ * deleted. `failed`: a step of the erasure did not finish (domains/account/erasure.ts); nothing that remains is lost by
+ * trying again.
  */
-export type DeleteOutcome = "ok" | "no_session" | "failed";
+export type DeleteOutcome = "ok" | "no_session" | "records_failed" | "failed";
 
 /**
  * Deletes every record Unset wrote on the member's own PDS, the requests and notices in others' inboxes included
  * (libs/atproto/pds/space-repo.ts `createMemberRecordsCleanup`). `session_ended`: their grant is gone, so nothing could be deleted there.
+ * It starts no further call once `stop` aborts.
  */
-export type MemberRecordsPort = (did: Did) => Promise<"ok" | "session_ended" | "failed">;
+export type MemberRecordsPort = (did: Did, stop?: AbortSignal) => Promise<"ok" | "session_ended" | "failed">;
 
 export type AccountsPort = {
   /**
    * Deletes the account the session belongs to, and everything unset.sh keeps about its member. It checks no
-   * confirmation itself: its one caller, the account route, passes `PasskeysPort.gate` first.
+   * confirmation itself: its one caller, the account route, passes `PasskeysPort.gate` first. `clearRecords` runs before
+   * anything on unset.sh is deleted, for the session's member and while nobody can sign in to the account.
    */
-  delete(headers: Headers): Promise<DeleteOutcome>;
+  delete(headers: Headers, clearRecords?: MemberRecordsPort): Promise<DeleteOutcome>;
 };
 
 /** How long a deletion request waits before it can be used, so the member's other browsers can see it and cancel it. */

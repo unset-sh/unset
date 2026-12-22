@@ -179,6 +179,8 @@ export function serve(
   ports: { readonly api: number; readonly probe: number },
   tls?: InternalTls,
   onShutdown?: () => Promise<void>,
+  /** Run once the requests in flight are done. */
+  onDrained?: () => Promise<void>,
 ) {
   let probe: Bun.Server<undefined> | undefined;
   try {
@@ -199,6 +201,7 @@ export function serve(
       Promise.resolve().then(() => app.stop()),
       Promise.resolve().then(() => probe?.stop()),
     ]);
+    results.push(...(await Promise.allSettled([Promise.resolve().then(() => onDrained?.())])));
     const failed = results.filter((result) => result.status === "rejected");
     for (const result of failed) log.logError(result.reason);
     return failed.length > 0 ? 1 : 0;

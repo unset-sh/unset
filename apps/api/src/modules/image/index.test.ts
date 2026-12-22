@@ -228,12 +228,15 @@ describe("a library image", () => {
     const base = testDeps();
     const app = ({
       viewer,
+      page = "allow",
       decision = "allow",
       blocked = false,
       privateCards = [card(VERSION)],
       followerCards = null,
     }: {
       viewer: string | null;
+      /** Whether the caller may read the page at all, and `decision`, its cards for signed-in members. */
+      page?: "allow" | "deny" | "unavailable";
       decision?: "allow" | "deny";
       blocked?: boolean | null;
       privateCards?: never[];
@@ -282,12 +285,14 @@ describe("a library image", () => {
           sessions: {
             current: async () => (viewer === null ? null : { did: viewer, expiresAt: new Date() }) as never,
           },
-          authorizer: { may: async () => decision },
+          authorizer: { may: async (_who, action) => (action === "read" ? page : decision) },
         }),
       );
     expect((await read(app({ viewer: null }))).status).toBe(404);
     expect((await read(app({ viewer: OTHER, decision: "deny" }))).status).toBe(404);
     expect((await read(app({ viewer: OTHER, privateCards: [card("bafyother")] }))).status).toBe(404);
+    for (const page of ["deny", "unavailable"] as const)
+      expect((await read(app({ viewer: OTHER, page, followerCards: [card(VERSION)] }))).status).toBe(404);
     expect((await read(app({ viewer: OTHER, blocked: true }))).status).toBe(404);
     expect((await read(app({ viewer: OTHER, blocked: null }))).status).toBe(404);
     expect(asked).toEqual([]);

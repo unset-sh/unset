@@ -6,7 +6,7 @@ import type { Did } from "../identity/index.ts";
 import { type CardBody, cardBody } from "./card-kinds.ts";
 import { readLeniently } from "../profile/lenient-record.ts";
 import { PROFILE_COLLECTION } from "../profile/profile.ts";
-import { MAIN_PAGE, PAGE_COLLECTION, readVisibility, type Visibility } from "./visibility.ts";
+import { MAIN_PAGE, namesLevel, PAGE_COLLECTION, readVisibility, type Visibility } from "./visibility.ts";
 
 const card = sh.unset.card;
 const page = sh.unset.actor.page;
@@ -184,6 +184,8 @@ export async function publicPage(
       readonly visibility: Visibility;
       /** The member has saved no page yet. */
       readonly noPage?: true;
+      /** The page names no level, so only the cards here are for anyone else (visibility.ts `cardsLevel`). */
+      readonly noLevel?: true;
     }
   | { readonly ok: false; readonly reason: "unavailable" | "failed" }
 > {
@@ -225,7 +227,12 @@ export async function publicPage(
       if (card !== undefined) cards.push(card);
     }
   }
-  return { ok: true, cards, visibility: readVisibility(stored.value) };
+  return {
+    ok: true,
+    cards,
+    visibility: readVisibility(stored.value),
+    ...(namesLevel(stored.value) ? {} : { noLevel: true }),
+  };
 }
 
 /**
@@ -244,6 +251,8 @@ export async function publicMember(
       readonly visibility: Visibility;
       /** The member has saved no page yet. */
       readonly noPage?: true;
+      /** As in `publicPage`. */
+      readonly noLevel?: true;
     }
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
 > {
@@ -261,6 +270,7 @@ export async function publicMember(
         cards: page.cards,
         visibility: page.visibility,
         ...(page.noPage ? { noPage: true } : {}),
+        ...(page.noLevel ? { noLevel: true } : {}),
       }
     : page;
 }
