@@ -26,8 +26,8 @@ function setting<F extends Fields>(service: string, schema: Schema<F>, key: stri
 /** Most connections a process opens as `backend`: its main and lock pools and `others`, its pools of a fixed size. */
 const asBackend = (service: string, others: number) =>
   setting(service, backendConfig, "PG_POOL_MAX") + setting(service, backendConfig, "LOCK_POOL_MAX") + others;
-/** apps/api libs/postgres/create.ts: page 4, and graph, bookmark, group, plugin-install, erasure and deletion 2 each. */
-const apiAsBackend = () => asBackend("api", 4 + 6 * 2);
+/** apps/api libs/postgres/create.ts: page 4, and seven others, each for one kind of lock, 2 each. */
+const apiAsBackend = () => asBackend("api", 4 + 7 * 2);
 /** apps/api graph-worker.ts: page 1 and graph 2. */
 const workerAsBackend = () => asBackend("graph-worker", 1 + 2);
 

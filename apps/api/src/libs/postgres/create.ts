@@ -25,7 +25,9 @@ export function createDatabase(config: PoolConfig) {
     bookmarkLockPool: pool("bookmark-lock", 2),
     // unset's grants on communities are revoked while an erasure holds the member's OAuth lock from lockPool.
     groupLockPool: pool("group-lock", 2),
-    // A plugin removal takes its pluginData lock from lockPool while holding its install lock.
+    // Held while a plugin's stored values are read and written, by an erasure retry inside the member's OAuth lock from
+    // lockPool and by a plugin removal inside its install lock.
+    pluginDataLockPool: pool("plugin-data-lock", 2),
     pluginInstallLockPool: pool("plugin-install-lock", 2),
     // The erasure lock is taken while a sign-in or the erasure retry holds the account's OAuth lock from lockPool.
     erasureLockPool: pool("erasure-lock", 2),
