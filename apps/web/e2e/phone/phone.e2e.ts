@@ -516,9 +516,33 @@ test("8. A new card is one card, and a removed one stays away, when the answer t
   expect(await words()).toEqual(once);
 });
 
+test("9. One press of Save is enough after a stored card's words are all cleared", async () => {
+  const cards = page.getByRole("article", { name: /^Text card/ });
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await page.goto(`${WEB}/me/@${handle}`);
+  await expect(cards.first()).toContainText("First line");
+  const before = await cards.count();
+  await page.getByRole("button", { name: "Add a card" }).click();
+  await page.getByText("Writing, headings and lists").click();
+  await cards.last().getByRole("textbox").click();
+  await page.keyboard.type("Soon gone");
+  await save.click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+
+  await cards.last().getByRole("textbox").click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.press("Backspace");
+  // A mouse, held as long as a hand holds it: leaving the words takes the card off the board while the button is down.
+  await save.click({ delay: 90 });
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(cards.first()).toContainText("First line");
+  await expect(cards).toHaveCount(before);
+});
+
 // shortcut: the stack has no community host (the API's GROUP_HOST_URL), so this checks the form on a phone and the
 // answer when starting one is unavailable; check the community it starts once the stack runs a host.
-test("9. Starting a community from the phone says so when it cannot be started", async () => {
+test("10. Starting a community from the phone says so when it cannot be started", async () => {
   await page.goto(`${WEB}/communities/new`);
   await page.getByLabel("Name", { exact: true }).fill("Phone club");
   await page.getByLabel("Address").fill(`phone-${Date.now().toString(36)}`);
@@ -527,7 +551,7 @@ test("9. Starting a community from the phone says so when it cannot be started",
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Phone club");
 });
 
-test("10. The Messages box opens on the phone and fits its screen", async () => {
+test("11. The Messages box opens on the phone and fits its screen", async () => {
   await page.goto(`${WEB}/home`);
   await page
     .getByRole("link", { name: /^Messages/ })

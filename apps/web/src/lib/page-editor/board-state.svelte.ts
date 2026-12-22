@@ -232,7 +232,9 @@ export class BoardState {
     this.undoable = { what, before, after: JSON.stringify(result), focus: cellId(draft) };
     if (this.selected === draft.id) this.selected = null;
     void this.announce(`${what}. Not saved yet. Undo brings its words back.`);
-    void this.relayout(() => (this.documents = result));
+    // At once, not in a view transition: focus leaves on the press of a button, often Save, and a transition that starts
+    // under the pointer takes its release, so the button would never be clicked.
+    this.documents = result;
   };
 
   /**
