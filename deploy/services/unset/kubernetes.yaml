@@ -53,7 +53,7 @@ metadata:
   labels: { unset.sh/phase: app }
 spec:
   replicas: 2
-  # No surge: the `backend` role may hold 80 connections, which a third copy would pass.
+  # No surge: the `backend` role may hold 84 connections, which a third copy would pass.
   strategy: { rollingUpdate: { maxSurge: 0, maxUnavailable: 1 } }
   selector: { matchLabels: { app: api } }
   template:
@@ -92,9 +92,8 @@ spec:
                   ],
               }
             timeoutSeconds: 5
-          # Two minutes unready is a restart: Bun's Valkey client stops reconnecting for good after a longer outage of
-          # valkey-queue, and only a new process connects again.
-          livenessProbe: { <<: *probe, periodSeconds: 20, failureThreshold: 6 }
+          # Health also fails while Valkey or Postgres is away, which a restart cannot mend: that is readiness alone.
+          livenessProbe: { tcpSocket: { port: 8080 }, periodSeconds: 20, failureThreshold: 6 }
           startupProbe: { tcpSocket: { port: 8080 }, periodSeconds: 3, failureThreshold: 40 }
           # Requests still arrive for a moment after the pod is marked for removal.
           lifecycle: { preStop: { sleep: { seconds: 5 } } }
@@ -276,6 +275,9 @@ spec:
     metadata:
       labels: { app: plugin-runner }
     spec:
+      # Its users are other users on the node, so code that broke out of workerd and the container is nobody there.
+      # Plugins that Unset did not write also need gVisor (apps/plugin-runner/docs/isolation.md), which no node has.
+      hostUsers: false
       # It opens no connection, so it gets no DNS.
       dnsPolicy: None
       dnsConfig: { nameservers: [127.0.0.1] }
