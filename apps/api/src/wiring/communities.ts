@@ -16,7 +16,7 @@ import { serviceDid } from "../libs/atproto/service-identity.ts";
 import { atproto, guardedFetch, libraryFetch } from "../libs/egress/index.ts";
 import { type CommunityNotices, createCommunityNotices } from "../domains/communities/notices.ts";
 import { parseDid } from "../domains/identity/index.ts";
-import { MAX_FILE_BYTES } from "../domains/image/image.ts";
+import { MAX_FILE_BYTES } from "../shared/records/image.ts";
 import { checkedRead } from "../domains/image/served.ts";
 import { notify } from "../domains/notifications/notifications.ts";
 import { communitySource } from "../domains/notifications/settings.ts";

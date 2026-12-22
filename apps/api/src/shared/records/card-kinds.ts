@@ -3,7 +3,7 @@
 // with nothing to show is hidden, as sh.unset.card says.
 import { SURFACES, type Surface } from "@unset-sh/card-grid";
 import { sh } from "@unset-sh/lexicons";
-import { type ImageUse, imageUses, parseDocument } from "../image/document.ts";
+import { type ImageUse, imageUses, parseDocument } from "./document.ts";
 
 /** The string literals of a lexicon string type, without its open `UnknownString` member. */
 export type KnownValues<T> = T extends string ? (string extends T ? never : T) : never;

@@ -133,7 +133,7 @@
         "apps/api/src/domains/profile/operations.ts",
         "apps/api/src/domains/profile/profile.ts",
         "apps/api/src/domains/profile/profile.test.ts",
-        "apps/api/src/domains/profile/member-text.ts",
+        "apps/api/src/shared/records/member-text.ts",
         "apps/api/src/domains/page/visibility.ts",
         "apps/api/src/domains/page/visibility.test.ts",
         "apps/api/src/domains/profile/store.ts"

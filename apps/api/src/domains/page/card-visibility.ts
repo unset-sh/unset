@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo, ListedRecord } from "./card-repo.ts";
 import { type DocumentWrite, IMAGE_COLLECTION } from "./page-commit.ts";
-import { fileOf, imageUri, imageUris, namedImages, withImages } from "../profile/pictures.ts";
+import { fileOf, imageUri, imageUris, namedImages, withImages } from "./pictures.ts";
 import { type OwnedStores, readOwnedDocuments } from "./own-documents.ts";
 import { CARD_COLLECTION, cardRef, cardRefs, entriesFit } from "./public-page.ts";
 import type { StoreFailure } from "../profile/store.ts";

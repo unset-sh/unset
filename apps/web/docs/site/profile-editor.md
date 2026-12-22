@@ -390,7 +390,7 @@ them, so it is not sent, and closing its form takes it away. A new pictures card
 - A saved draft takes the reloaded card's `cid` only when that card holds the words or content and surface that were
   sent. A card still on the opened CID was not written; one with other words was changed elsewhere, so the draft keeps
   its CID and its next save reports the conflict. Its layout is taken once the card sits where it was sent. The API
-  stores the text it is sent unchanged (`apps/api/src/domains/profile/save-document.ts`).
+  stores the text it is sent unchanged (`apps/api/src/domains/page/save-document.ts`).
 - A new card takes the `rkey` that `saved` gives its entry, and only when the card there is a new one of its kind
   holding what was sent: two new empty cards of one kind hold the same, so only the answer tells them apart. When the
   answer names none (a conflict, or a commit that may have landed), a card that came back is taken only if it is the one

@@ -6,7 +6,7 @@ import { TID } from "@atproto/common-web";
 import type { Agent } from "@atproto/api";
 import { blobCid, recordCid, sh } from "@unset-sh/lexicons";
 import { stripMetadata } from "@unset-sh/picture-metadata";
-import { isRecordFile, parseImageRecord } from "../../../domains/image/image.ts";
+import { isRecordFile, parseImageRecord } from "../../../shared/records/image.ts";
 import { IMAGE_COLLECTION } from "../../../domains/page/page-commit.ts";
 import { type CardLoad, type CardRepo, type ListedRecord } from "../../../domains/page/card-repo.ts";
 import type { DocumentWrite } from "../../../domains/page/page-commit.ts";

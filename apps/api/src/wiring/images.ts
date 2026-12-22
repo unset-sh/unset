@@ -6,7 +6,7 @@ import { atproto, guardedFetch, libraryFetch } from "../libs/egress/index.ts";
 import { createImageWorker } from "../libs/image-worker/create.ts";
 import { keepConversions } from "../libs/image-worker/kept.ts";
 import { createCheckVerdicts } from "../libs/valkey/image-drafts.ts";
-import { MAX_FILE_BYTES } from "../domains/image/image.ts";
+import { MAX_FILE_BYTES } from "../shared/records/image.ts";
 import { checkedRead } from "../domains/image/served.ts";
 import { IMAGE_COLLECTION } from "../domains/page/page-commit.ts";
 import { PROFILE_COLLECTION } from "../domains/profile/profile.ts";

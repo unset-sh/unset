@@ -3,7 +3,7 @@
 import { sh } from "@unset-sh/lexicons";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { Did } from "../identity/index.ts";
-import { readLeniently } from "./lenient-record.ts";
+import { readLeniently } from "../../shared/records/lenient-record.ts";
 import type { PublicRecordRead } from "../page/public-page.ts";
 import type { RecordStore, StoreFailure } from "./store.ts";
 

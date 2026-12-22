@@ -16,7 +16,7 @@ import {
 import { heldFor, type Narrowings } from "../../domains/page/narrowing.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "../image/contracts.ts";
 import type { ProfilesPort } from "../profile/contracts.ts";
-import { addPicture, deletePicture, listPictures } from "../../domains/profile/pictures.ts";
+import { addPicture, deletePicture, listPictures } from "../../domains/page/pictures.ts";
 import {
   type DraftPictures,
   inReadingOrder,

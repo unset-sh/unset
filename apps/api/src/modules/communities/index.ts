@@ -6,7 +6,7 @@ import { type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "../.
 import { OPEN_SCREEN, type TextScreen, type Where } from "../../domains/text-safety/screen.ts";
 import { presentCards } from "../../domains/page/public-page.ts";
 import { IMAGE_COLLECTION } from "../../domains/page/page-commit.ts";
-import { parseImageRecord } from "../../domains/image/image.ts";
+import { parseImageRecord } from "../../shared/records/image.ts";
 import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/http/document-schema.ts";
 import { type Did, type HandleVerdict, namesOf, parseDid } from "../../domains/identity/index.ts";
 import { within } from "../../shared/within.ts";

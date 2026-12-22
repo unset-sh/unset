@@ -1,8 +1,8 @@
 // pictures.ts: the member's pictures from both stores, one per file, with the cards that use them; a delete that takes
 // the picture out of every card before its records go; and a new picture kept privately in the space.
 import { describe, expect, test } from "bun:test";
-import type { CardRepo, ListedRecord } from "../page/card-repo.ts";
-import type { DocumentWrite } from "../page/page-commit.ts";
+import type { CardRepo, ListedRecord } from "./card-repo.ts";
+import type { DocumentWrite } from "./page-commit.ts";
 import { addPicture, deletePicture, imageUris, listPictures, type Stores, withoutImages } from "./pictures.ts";
 
 const DID = "did:plc:pictures" as Parameters<typeof listPictures>[1];

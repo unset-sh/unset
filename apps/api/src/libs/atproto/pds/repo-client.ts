@@ -11,7 +11,7 @@ export type DidString = NonNullable<Client["did"]>;
 
 /**
  * A record is anybody's data. One broken link, file or date in it must not lose the whole answer: the owning domain
- * reads it field by field (domains/profile/lenient-record.ts).
+ * reads it field by field (shared/records/lenient-record.ts).
  */
 const READING = { strictResponseProcessing: false } as const;
 

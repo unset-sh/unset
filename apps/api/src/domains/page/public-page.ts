@@ -1,10 +1,10 @@
 // The cards an unsigned visitor sees on an account's main page. Name and description stay public whatever the page's
 // visibility; GET /users/:actor/profile (modules/profile) decides per caller whether they see the cards at all.
 import { fromJson, sh } from "@unset-sh/lexicons";
-import type { ImageUse } from "../image/document.ts";
+import type { ImageUse } from "../../shared/records/document.ts";
 import type { Did } from "../identity/index.ts";
-import { type CardBody, cardBody } from "./card-kinds.ts";
-import { readLeniently } from "../profile/lenient-record.ts";
+import { type CardBody, cardBody } from "../../shared/records/card-kinds.ts";
+import { readLeniently } from "../../shared/records/lenient-record.ts";
 import { PROFILE_COLLECTION } from "../profile/profile.ts";
 import {
   cardVisibility,

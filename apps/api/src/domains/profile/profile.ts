@@ -3,7 +3,7 @@
 import { sh } from "@unset-sh/lexicons";
 import { isReservedName } from "../identity/index.ts";
 import type { GeneratedAvatar, StoredBlob } from "./generated-avatar.ts";
-import { isPlainName, isPlainText } from "./member-text.ts";
+import { isPlainName, isPlainText } from "../../shared/records/member-text.ts";
 
 const profile = sh.unset.actor.profile;
 

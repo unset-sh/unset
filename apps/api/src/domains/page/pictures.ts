@@ -1,15 +1,15 @@
 // The member's pictures page: every library image in their repo and personal space, read from the PDS each time, with
 // the cards that use it. A picture is one file (blob CID) that may have a record in each store. Details in
 // docs/domains.md.
-import { markdownImageDestinations } from "../image/document.ts";
+import { markdownImageDestinations } from "../../shared/records/document.ts";
 import { blobCid } from "@unset-sh/lexicons";
-import { newImageRecord, parseImageRecord } from "../image/image.ts";
+import { newImageRecord, parseImageRecord } from "../../shared/records/image.ts";
 import type { Did } from "../identity/index.ts";
-import type { CardRepo, ListedRecord } from "../page/card-repo.ts";
-import type { DraftPictures } from "../page/own-documents.ts";
-import { type DocumentWrite, IMAGE_COLLECTION } from "../page/page-commit.ts";
-import { CARD_COLLECTION } from "../page/public-page.ts";
-import type { StoreFailure } from "./store.ts";
+import type { CardRepo, ListedRecord } from "./card-repo.ts";
+import type { DraftPictures } from "./own-documents.ts";
+import { type DocumentWrite, IMAGE_COLLECTION } from "./page-commit.ts";
+import { CARD_COLLECTION } from "./public-page.ts";
+import type { StoreFailure } from "../profile/store.ts";
 
 export type Store = "public" | "private";
 export type Stores = Readonly<Record<Store, CardRepo>>;
