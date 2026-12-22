@@ -41,11 +41,74 @@ export type LockPool = { readonly pool: Pool; readonly log: Logger };
 const LOCK_NOT_AVAILABLE = "55P03";
 const QUERY_CANCELED = "57014";
 
+/** Places to go on, how many are free and who waits for one, first come first served. */
+type Places = { free: number; readonly waiting: Set<() => void> };
+/** One lock pool's connections, and a queue for each lock this process holds or waits for. */
+type Queues = { readonly connections: Places; readonly locks: Map<string, Places> };
+const queuesOf = new WeakMap<Pool, Queues>();
+
+/** Waits at most `left` ms for one of `places`, and returns what gives it back. */
+function takePlace(places: Places, left: number): Promise<() => void> {
+  const leave = () => {
+    const [next] = places.waiting;
+    if (next === undefined) places.free += 1;
+    else next();
+  };
+  if (places.free > 0) {
+    places.free -= 1;
+    return Promise.resolve(leave);
+  }
+  return new Promise((resolve, reject) => {
+    const goOn = () => {
+      clearTimeout(timer);
+      places.waiting.delete(goOn);
+      resolve(leave);
+    };
+    const timer = setTimeout(() => {
+      places.waiting.delete(goOn);
+      reject(new LockError("lock.timeout"));
+    }, left);
+    places.waiting.add(goOn);
+  });
+}
+
+/**
+ * Waits for one of the pool's connections and returns what gives it back. Bun.sql has no limit on that wait: it queues
+ * `begin` without end and cannot take it back, so a caller that gave up would still run later. Here nobody asks the
+ * pool before a connection is free for them. Work on the same lock waits its turn first, without a connection, so one
+ * member's requests never hold more than one of them, however slow their server answers.
+ */
+async function takeConnection(pool: Pool, name: string, left: () => number): Promise<() => void> {
+  const queues: Queues = queuesOf.get(pool) ?? {
+    connections: { free: pool.options.max ?? 1, waiting: new Set() },
+    locks: new Map(),
+  };
+  queuesOf.set(pool, queues);
+  const turns = queues.locks.get(name) ?? { free: 1, waiting: new Set() };
+  const leftMs = left();
+  queues.locks.set(name, turns);
+  const endTurn = await takePlace(turns, leftMs);
+  const leave = () => {
+    endTurn();
+    if (turns.free === 1) queues.locks.delete(name);
+  };
+  try {
+    const release = await takePlace(queues.connections, left());
+    return () => {
+      release();
+      leave();
+    };
+  } catch (error) {
+    leave();
+    throw error;
+  }
+}
+
 type Outcome<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: unknown };
 
 /**
- * Runs `fn` while holding the lock on (`namespace`, `key`) in every replica. Waits at most `waitMs` for the lock
- * (`lock.timeout`). `fn` past `holdMs` is logged, not aborted; the transaction's idle timeout (`holdMs` + 5 s) ends
+ * Runs `fn` while holding the lock on (`namespace`, `key`) in every replica. Waits at most `waitMs` for the lock and a
+ * connection to hold it with (`lock.timeout`); `fn` never starts after that, even if both arrive. `fn` past `holdMs` is logged, not aborted; the transaction's idle timeout (`holdMs` + 5 s) ends
  * it, which releases the lock. `keepAlive` disables that idle timeout for bounded multi-call operations.
  * When the connection or the commit fails once `fn` has started, `fn`'s outcome still
  * stands and `lock.lost` is logged: the lock was released with the transaction either way.
@@ -66,14 +129,24 @@ export async function withAdvisoryLock<T>(
     lost = true;
     options.onLost?.();
   };
+  const until = performance.now() + waitMs;
+  /** What is left of the wait. Asked at each step, since a busy process runs its timers late. */
+  const left = () => {
+    const ms = Math.ceil(until - performance.now());
+    if (ms <= 0) throw new LockError("lock.timeout");
+    return ms;
+  };
+  const leave = await takeConnection(lock.pool, `${namespace}:${key}`, left);
   try {
+    left();
     await lock.pool.begin(async (tx) => {
+      const leftMs = left();
       // The role's own statement_timeout (2 s on `backend`) would cancel a longer wait first with 57014, so the wait
-      // gets `waitMs` + 1 s, and the role's value comes back once the lock is held. set_config takes bound values.
-      await tx`SELECT set_config('lock_timeout', ${`${waitMs}ms`}, true),
+      // gets what is left of `waitMs` + 1 s, and the role's value comes back once the lock is held. set_config takes bound values.
+      await tx`SELECT set_config('lock_timeout', ${`${leftMs}ms`}, true),
                       set_config('idle_in_transaction_session_timeout', ${options.keepAlive ? "0" : `${holdMs + 5000}ms`}, true)`;
       const roleTimeout = await tx<{ value: string }[]>`SELECT current_setting('statement_timeout') AS value`;
-      await tx`SELECT set_config('statement_timeout', ${`${waitMs + 1000}ms`}, true)`;
+      await tx`SELECT set_config('statement_timeout', ${`${leftMs + 1000}ms`}, true)`;
       try {
         await tx`SELECT pg_advisory_xact_lock(${namespace}::int4, hashtext(${key}))`;
       } catch (error) {
@@ -83,6 +156,7 @@ export async function withAdvisoryLock<T>(
           : error;
       }
       await tx`SELECT set_config('statement_timeout', ${String(roleTimeout[0]?.value ?? "0")}, true)`;
+      left();
       // Page saves and erasure retries make many bounded calls, so they opt out of the idle timeout: the lock lives until
       // fn finishes or the connection is lost. The watchdog still reports long holds.
       running = runWatched(lock.log, namespace, fn, holdMs);
@@ -95,6 +169,8 @@ export async function withAdvisoryLock<T>(
     if (running === undefined) throw error;
     markLost();
     lock.log.warn("lock.lost", { kind: namespaceName(namespace) });
+  } finally {
+    leave();
   }
   const outcome = await (running as Promise<Outcome<T>>);
   return settle(outcome);

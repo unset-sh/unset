@@ -219,15 +219,21 @@ describe("grant", () => {
     expect(held).toEqual([DID, DID]);
   });
 
-  test("end_if_last_ends_the_grant_when_the_lock_or_count_fails", async () => {
+  test("end_if_last_keeps_the_grant_and_reports_the_failure_when_the_lock_or_count_fails", async () => {
     const revoked: string[] = [];
     const fake = { revoke: async (did: string) => void revoked.push(did) } as unknown as GrantOptions["client"];
     const broken: SignInScopes = { during: (fn) => fn(), exclusive: async () => Promise.reject(new Error("timeout")) };
+    let signedOut = false;
+    const afterwards = async () => void (signedOut = true);
     const lockless = createGrant({ client: fake, ...deps, scopes: broken });
-    await lockless.endIfLast(DID, async () => 1, AbortSignal.timeout(1000));
+    const unlocked = lockless.endIfLast(DID, async () => 0, AbortSignal.timeout(1000), afterwards);
+    await expect(unlocked).rejects.toThrow("timeout");
     const countless = createGrant({ client: fake, ...deps });
-    await countless.endIfLast(DID, async () => Promise.reject(new Error("db down")), AbortSignal.timeout(1000));
-    expect(revoked).toEqual([DID, DID]);
+    const failing = async () => Promise.reject(new Error("db down"));
+    const uncounted = countless.endIfLast(DID, failing, AbortSignal.timeout(1000), afterwards);
+    await expect(uncounted).rejects.toThrow("db down");
+    expect(revoked).toEqual([]);
+    expect(signedOut).toBe(false);
   });
 
   test("end_if_last_runs_afterwards_under_the_lock_only_once_the_grant_is_settled", async () => {
