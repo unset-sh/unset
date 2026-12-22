@@ -105,7 +105,7 @@ mapper in `src/server/http/`:
 "description"`), so web can show the message beside that field. It is the field's name from the schema, never
   what was in it, and each route's schema lists the fields it can name. Alex agreed to it on 2026-11-25.
 - A body that does not parse (`400` `invalid_request`), request schema failures (`422` `invalid_request`) and
-  unexpected errors (`500` `failed`) go through the same mapper. Elysia 2.0.0-rc.6 does not read a body on GET
+  unexpected errors (`500` `failed`) go through the same mapper. Elysia 2.0.0-rc.10 does not read a body on GET
   or HEAD. Other methods in this API do, including a route that declares no body schema. A response that fails
   its own schema is a server failure: `500` `failed`. The log line names the route template and the word
   `response`, and does not include the invalid value or the validator's message.

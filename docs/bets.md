@@ -27,7 +27,7 @@ Five foundational choices would be costly to reverse. For each one, this page re
 
 ## 3. Release-candidate framework versions
 
-- **Decision:** Elysia 2.0.0-rc.6 with Eden Treaty 2.0.0-rc.1 and the matching OpenAPI plugin, and Drizzle ORM and Kit 1.0.0-rc.6 (Alex, 2026-11-30). Any other release candidate needs his approval, given so far only for Elysia's next one, in N08 ([stack](stack.md)). SvelteKit 3.2 and Bun 1.5.0 are stable releases ([stack](stack.md)).
+- **Decision:** Elysia 2.0.0-rc.10 with Eden Treaty 2.0.0-rc.1 and the matching OpenAPI plugin, and Drizzle ORM and Kit 1.0.0-rc.6 (Alex, 2026-11-30). Any other release candidate needs his approval; N08 used the one given for Elysia ([stack](stack.md)). SvelteKit 3.2 and Bun 1.5.0 are stable releases ([stack](stack.md)).
 - **Assumes:** these reach a final release without breaking the route contracts or the migration format we depend on.
 - **Would break it:** a final release that changes route option order, the Eden types, or Drizzle's migration folder format, or a security advisory with no fix on the release candidate.
 - **How we notice:** the dependency advisory check (`scripts/audit-advisories.ts`), whose 1.x Elysia advisories do not map onto the release candidate, so read Elysia's releases by hand; and `db:check` together with the live contract tests on each bump.

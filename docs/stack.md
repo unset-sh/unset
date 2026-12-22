@@ -17,7 +17,7 @@ version or copied-source revision.
 | Tailwind CSS      | 4.3.5                                                          | `packages/ui/src/styles/theme.css`              | [Vite plugin](https://tailwindcss.com/docs/installation/using-vite)                                                                                                                            |
 | Vitest            | 5.1.0                                                          | `apps/web` tests                                | Runs on Node ([guide](https://vitest.dev/guide/)), started by `bun run test`                                                                                                                   |
 | Testing Library   | Svelte 5.4.2, user-event 14.6.15, jest-dom 8.0.0; jsdom 31.2.0 | `apps/web` component tests (`*.svelte.test.ts`) | [Setup](https://testing-library.com/docs/svelte-testing-library/setup)                                                                                                                         |
-| Elysia            | 2.0.0-rc.6                                                     | API modules and chat-door routes                | [Feature layout](https://next.elysiajs.com/essential/best-practice/); advisory scanners cannot map 1.x Elysia advisories onto this release candidate — watch via the dependency advisory check |
+| Elysia            | 2.0.0-rc.10                                                    | API modules and chat-door routes                | [Feature layout](https://next.elysiajs.com/essential/best-practice/); advisory scanners cannot map 1.x Elysia advisories onto this release candidate — watch via the dependency advisory check |
 | Eden Treaty       | 2.0.0-rc.1                                                     | `apps/web` calls the internal API               | Generated type in `apps/api/internal/app.d.ts`                                                                                                                                                 |
 | Drizzle ORM / Kit | 1.0.0-rc.6                                                     | `packages/db`, API schemas and migrations       | [Schema declaration](https://orm.drizzle.team/docs/sql-schema-declaration)                                                                                                                     |
 | Matrix SDK        | 43.0.0; crypto WASM 18.9.2                                     | `apps/chat/src/matrix/`                         | Browser encryption and attachments; see the [chat boundary](README.md#the-apps-and-their-boundaries)                                                                                           |
@@ -44,8 +44,10 @@ scope follow the installed v2 types/source. Existing HTTP contracts and fail-clo
 requirements, including removal of undeclared JSON fields before handlers and generated Eden type checks.
 
 Alex approved one further step, for row N08 only: the newest compatible Elysia 2 release candidate, once its advisories
-are reviewed and the compatibility tests pass. Until N08 the pin stays `2.0.0-rc.6`. The approval covers no other release
-candidate, and Drizzle stays on its pin.
+were reviewed and the compatibility tests passed. N08 used it for `2.0.0-rc.10`. Elysia publishes no release notes for
+its candidates, so N08 tested the cases of the 1.x advisories on it, and `apps/api/src/server/http/elysia-contract.test.ts`
+keeps the ones the routes rely on. Eden and the OpenAPI plugin stay on `2.0.0-rc.1`: their `rc.2` changes only parts we
+do not use. Any other release candidate needs his approval, and Drizzle stays on its pin.
 
 **The 72-hour wait and the refactor.** The wait stays the rule for the whole repository. Alex made one exception
 (2026-12-22): a package that a [refactor row](current-status.md#rules-that-are-changing) upgrades may be adopted sooner.
