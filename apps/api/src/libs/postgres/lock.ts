@@ -41,39 +41,67 @@ export type LockPool = { readonly pool: Pool; readonly log: Logger };
 const LOCK_NOT_AVAILABLE = "55P03";
 const QUERY_CANCELED = "57014";
 
-/** The connections of one lock pool: how many are free, and who waits for one, first come first served. */
-type Seats = { free: number; readonly waiting: Set<() => void> };
-const seatsOf = new WeakMap<Pool, Seats>();
+/** Places to go on, how many are free and who waits for one, first come first served. */
+type Places = { free: number; readonly waiting: Set<() => void> };
+/** One lock pool's connections, and a queue for each lock this process holds or waits for. */
+type Queues = { readonly connections: Places; readonly locks: Map<string, Places> };
+const queuesOf = new WeakMap<Pool, Queues>();
 
-/**
- * Waits at most `waitMs` for one of the pool's connections and returns what gives it back. Bun.sql has no such limit:
- * it queues `begin` without end and cannot take it back, so a caller that gave up would still run later. Here nobody
- * asks the pool before a connection is free for them.
- */
-function takeSeat(pool: Pool, waitMs: number): Promise<() => void> {
-  const seats = seatsOf.get(pool) ?? { free: pool.options.max ?? 1, waiting: new Set() };
-  seatsOf.set(pool, seats);
+/** Waits at most `left` ms for one of `places`, and returns what gives it back. */
+function takePlace(places: Places, left: number): Promise<() => void> {
   const leave = () => {
-    const [next] = seats.waiting;
-    if (next === undefined) seats.free += 1;
+    const [next] = places.waiting;
+    if (next === undefined) places.free += 1;
     else next();
   };
-  if (seats.free > 0) {
-    seats.free -= 1;
+  if (places.free > 0) {
+    places.free -= 1;
     return Promise.resolve(leave);
   }
   return new Promise((resolve, reject) => {
-    const sit = () => {
+    const goOn = () => {
       clearTimeout(timer);
-      seats.waiting.delete(sit);
+      places.waiting.delete(goOn);
       resolve(leave);
     };
     const timer = setTimeout(() => {
-      seats.waiting.delete(sit);
+      places.waiting.delete(goOn);
       reject(new LockError("lock.timeout"));
-    }, waitMs);
-    seats.waiting.add(sit);
+    }, left);
+    places.waiting.add(goOn);
   });
+}
+
+/**
+ * Waits for one of the pool's connections and returns what gives it back. Bun.sql has no limit on that wait: it queues
+ * `begin` without end and cannot take it back, so a caller that gave up would still run later. Here nobody asks the
+ * pool before a connection is free for them. Work on the same lock waits its turn first, without a connection, so one
+ * member's requests never hold more than one of them, however slow their server answers.
+ */
+async function takeConnection(pool: Pool, name: string, left: () => number): Promise<() => void> {
+  const queues: Queues = queuesOf.get(pool) ?? {
+    connections: { free: pool.options.max ?? 1, waiting: new Set() },
+    locks: new Map(),
+  };
+  queuesOf.set(pool, queues);
+  const turns = queues.locks.get(name) ?? { free: 1, waiting: new Set() };
+  const leftMs = left();
+  queues.locks.set(name, turns);
+  const endTurn = await takePlace(turns, leftMs);
+  const leave = () => {
+    endTurn();
+    if (turns.free === 1) queues.locks.delete(name);
+  };
+  try {
+    const release = await takePlace(queues.connections, left());
+    return () => {
+      release();
+      leave();
+    };
+  } catch (error) {
+    leave();
+    throw error;
+  }
 }
 
 type Outcome<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: unknown };
@@ -108,7 +136,7 @@ export async function withAdvisoryLock<T>(
     if (ms <= 0) throw new LockError("lock.timeout");
     return ms;
   };
-  const leave = await takeSeat(lock.pool, waitMs);
+  const leave = await takeConnection(lock.pool, `${namespace}:${key}`, left);
   try {
     left();
     await lock.pool.begin(async (tx) => {

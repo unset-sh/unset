@@ -129,6 +129,24 @@ describe("advisory lock", () => {
     expect(others.map(({ times }) => times.start)).toEqual([0, 0, 0]);
   });
 
+  test("one_member's_waiting_work_leaves_the_other_connections_to_others", async () => {
+    const { lock } = await replica(4);
+    const gate = Promise.withResolvers<void>();
+    const order: number[] = [];
+    const first = hold(lock, DID, 0, { gate: gate.promise });
+    await first.started;
+    const waiting = Array.from({ length: 8 }, (_, i) =>
+      withAdvisoryLock(lock, LockNamespace.oauth, DID, async () => void order.push(i)),
+    );
+    const brief = codeOf(withAdvisoryLock(lock, LockNamespace.oauth, DID, async () => "late", { waitMs: 100 }));
+    const other = withAdvisoryLock(lock, LockNamespace.oauth, "did:plc:other", async () => "free", { waitMs: 1000 });
+    expect(await codeOf(other)).toBe("resolved");
+    expect(await brief).toBe("lock.timeout");
+    gate.resolve();
+    await Promise.all([first.done, ...waiting]);
+    expect(order).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+  });
+
   test("a_wait_that_is_over_never_runs_its_work_however_busy_the_process_was", async () => {
     const { lock } = await replica(1);
     let ran = false;
