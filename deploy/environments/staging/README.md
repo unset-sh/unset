@@ -389,6 +389,11 @@ Provision `tap-admin-password` before the first deploy that mounts it. Without t
 starts. The same deploy adds the `pds-tap` network on 10.250.38.144/28: check first that no other Docker network on the
 VM uses that range.
 
+The first deploy with `smokescreen-tap` makes `tap-egress` internal, so Docker must remove and recreate that network:
+stop `tap` first. Tap then fetches repos from `https://staging.unset.ac` through Smokescreen, so the VM's resolver must
+answer that name with its public address; a private one is refused. Afterwards write a record from a staging account and
+see it reach the index, and look in `smokescreen-tap`'s log for refused hosts.
+
 Complete these prerequisites:
 
 - **Variables in Coolify:** `UNSET_COMMIT`, all seven image digests, `CHAT_TICKET_PUBLIC_KEY`,

@@ -129,6 +129,7 @@ networks:
     internal: true
     name: unset-staging_synapse-media
   tap-egress:
+    internal: true
     name: unset-staging_tap-egress
   web-edge:
     internal: true
@@ -2101,6 +2102,33 @@ services:
     security_opt:
       - no-new-privileges:true
     user: 65532:65532
+  smokescreen-tap:
+    cap_drop:
+      - ALL
+    command:
+      - --listen-ip=0.0.0.0
+      - --listen-port=4750
+      - --deny-range=0.0.0.0/8
+      - --deny-range=192.0.0.0/24
+      - --deny-range=198.18.0.0/15
+      - --deny-range=240.0.0.0/4
+      - --max-concurrent-requests=64
+      - --max-request-rate=50
+      - --max-concurrent-connect-tunnels=64
+    cpus: 0.25
+    image: ghcr.io/stripe/smokescreen:v1.0.1@sha256:e62052a184ce5ef97c32b00a32583fc5376d4ca5d9ec941cf9a4566eef0556e8
+    logging:
+      driver: journald
+    mem_limit: 128m
+    networks:
+      smokescreen-egress: null
+      tap-egress: null
+    pids_limit: 128
+    read_only: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    user: 65532:65532
   synapse:
     cap_drop:
       - ALL
@@ -2278,6 +2306,9 @@ services:
       pds:
         condition: service_healthy
         required: true
+      smokescreen-tap:
+        condition: service_started
+        required: true
       tap-data-owner:
         condition: service_completed_successfully
         required: true
@@ -2295,6 +2326,9 @@ services:
         export TAP_ADMIN_PASSWORD
         exec dumb-init -- /tap run
     environment:
+      HTTP_PROXY: http://smokescreen-tap:4750
+      HTTPS_PROXY: http://smokescreen-tap:4750
+      NO_PROXY: pds:2583
       TAP_COLLECTION_FILTERS: sh.unset.*
       TAP_DATABASE_URL: sqlite:///data/tap.db
       TAP_FULL_NETWORK: "true"

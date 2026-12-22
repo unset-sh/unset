@@ -375,6 +375,51 @@ describe("Tap", () => {
   }, 240_000);
 });
 
+describe("Tap's way out", () => {
+  const INTERNAL = "10.250.39.106:8080";
+  const OUTSIDE = "203.0.113.10:8080";
+  /** Registers a made-up repo whose DID document names `endpoint` as its PDS, and has Tap read it. */
+  const follow = (did: string, endpoint: string) => {
+    const operation = {
+      alsoKnownAs: ["at://pointed.staging.unset.name"],
+      rotationKeys: [],
+      // An example key from https://atproto.com/specs/cryptography.
+      verificationMethods: { atproto: "did:key:zQ3shqwJEJyMBsBXCWyCBpUBMqxcon9oHB7mCvx4sSpMdLJwc" },
+      services: { atproto_pds: { type: "AtprotoPersonalDataServer", endpoint } },
+    };
+    const register = `await fetch("http://127.0.0.1:2582/${did}", { method: "POST", body: await Bun.stdin.text() })`;
+    run([...COMPOSE, "exec", "-T", "plc", "bun", "-e", register], JSON.stringify(operation));
+    const headers = { ...json, authorization: basic(adminPassword.tap) };
+    const body = JSON.stringify({ dids: [did] });
+    expect(status("probe-index", { url: "http://tap:2480/repos/add", method: "POST", headers, body })).toBe(200);
+  };
+  const asked = () => compose("logs", "--no-color", "--no-log-prefix", "listener").split("\n").filter(Boolean);
+  /** Tap has tried the repo and failed, which it says once the answer or the refusal is in. */
+  const tried = (did: string) =>
+    until("Tap's attempt at the repo", () =>
+      compose("logs", "--no-color", "tap")
+        .split("\n")
+        .some((line) => line.includes(did) && line.includes("failed to get repo"))
+        ? true
+        : undefined,
+    );
+
+  test("does not ask an internal address that a DID document names", async () => {
+    const did = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    follow(did, `http://${INTERNAL}`);
+    await tried(did);
+    expect(asked().filter((line) => line.includes(INTERNAL))).toEqual([]);
+  }, 90_000);
+
+  test("asks an outside server, and does not follow it to an internal address", async () => {
+    const did = "did:plc:cccccccccccccccccccccccc";
+    follow(did, `http://${OUTSIDE}`);
+    await tried(did);
+    expect(asked()).toContain(`asked ${OUTSIDE}/xrpc/com.atproto.sync.getRepo`);
+    expect(asked().filter((line) => line.includes(INTERNAL))).toEqual([]);
+  }, 90_000);
+});
+
 describe("the indexer", () => {
   test("is healthy, so its channel to Tap is open with the password", async () => {
     await healthy("indexer");
