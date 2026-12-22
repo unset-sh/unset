@@ -333,11 +333,26 @@ When the deploy moves new members' daily counts and report-once claims to the qu
 the API's queue user (`~* &* +@all`) already covers the new keys. At the switch, daily counts start over once, and a
 report sent just before the deploy can be forwarded twice.
 
-The first deploy with the queue Valkey on 9.2.2 needs nothing on the VM: it reads the file 9.0.9 left, and the API's
-queue user already covers BullMQ's keys (`bull:*`). Going back does: 9.0.9 cannot read a file that 9.2.2 has rewritten
-("Can't handle RDB format version") and does not start. To roll back to a commit with 9.0.9, stop `valkey-queue`, empty
-the `valkey-queue-data` volume, then deploy. Queued plugin events are lost, daily counts start over, and the jobs come
-back from Postgres.
+The first deploy with both Valkeys on 9.2.2 needs nothing on the VM. The queue reads the file 9.0.9 left, and the API's
+queue user already covers BullMQ's keys (`bull:*`). The cache keeps nothing on disk, so restarting it only loses picture
+drafts, which members upload again. The day's draft count moves to the queue Valkey and starts over once.
+
+From this version on the API counts its limits with a command the queue has only since 9.2, so the order matters:
+
+- **Upgrading: the queue first, then the API.** An older API works with a queue on 9.2.2. One Coolify deploy replaces
+  both, in no fixed order: an API that reaches the old queue answers 503 on `/health`, although that queue answers, and
+  becomes healthy by itself once the new one is there. If it stays at 503 while `valkey-queue` is healthy, look at the
+  version `valkey-server --version` prints inside `valkey-queue`. When web was not started because the API took too
+  long, deploy again.
+- **Going back to a commit with the queue on 9.0.9: the API first, then the queue.** 9.0.9 cannot read a file that 9.2.2
+  has rewritten ("Can't handle RDB format version") and does not start.
+  1. Stop `api` and `plugin-worker`, so nothing counts or queues any more.
+  2. Stop `valkey-queue` and empty the `valkey-queue-data` volume. Queued plugin events are lost, daily counts start
+     over, and the jobs come back from Postgres.
+  3. Deploy the older commit.
+
+A commit whose queue is already on 9.2.2 needs none of this, in either direction. The cache's version does not matter to
+the API's limits.
 
 Use the native Coolify **Deploy** action for the complete stack. Before deploying, set its source commit
 (`git_commit_sha`) and `UNSET_COMMIT` to the reviewed full SHA, and set the six image digests built and
@@ -673,7 +688,7 @@ An image rollback cannot reverse PDS or Synapse schema changes; retain VM315 unc
 
 Every long-running app container has a Docker health check: the image's `HEALTHCHECK` asks
 `127.0.0.1:${PROBE_PORT:-8081}/health` inside the container. The API answers 503 when a Postgres pool, OpenFGA or the
-queue Valkey does not answer. The graph worker, plugin worker and indexer answer 503 when their loop has not turned
+queue Valkey does not answer, or that Valkey is older than 9.2 and cannot count the limits. The graph worker, plugin worker and indexer answer 503 when their loop has not turned
 for 3 minutes (6 for the graph loop, above its 5-minute backoff); the indexer also needs Postgres and stops beating
 while Tap's channel is closed. Tap's own check asks its `/health` with the admin password. `docker inspect --format '{{.State.Health.Status}}' <container>` shows the state.
 Compose does not restart an unhealthy container; it only marks it.

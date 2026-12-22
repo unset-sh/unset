@@ -209,11 +209,12 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
         },
       },
       async ({ session, params, status }) => {
-        const allowed = await trust.allow(session.did, params.kind);
-        if (allowed !== "ok") return limitRefusal(status, allowed);
+        const at = new Date();
+        const allowed = await trust.allow(session.did, params.kind, at);
+        if (allowed === "limited" || allowed === "unavailable") return limitRefusal(status, allowed);
         const asked = await graph.ask(session.did, params.actor as Did, params.kind);
         if (asked.ok) return { state: asked.value };
-        await trust.refund(session.did, params.kind);
+        if (allowed === "charged") await trust.refund(session.did, params.kind, at);
         return refusal(status, asked.failure);
       },
     )

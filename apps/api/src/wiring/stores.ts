@@ -35,7 +35,7 @@ export async function wireStores({ config, log }: Base) {
   // Every decision on who may do what goes through `authorizer`; sign-in and each page change record what it reads.
   const { authz, authorizer, publicPages, facts, pluginProjection, finishComparison } = wireAuthz(config, log, pool);
   const valkeys = createValkeys(config);
-  const { cache: valkey, queue: queueValkey } = valkeys;
+  const { cache: valkey, queue: queueValkey, queueOptions } = valkeys;
   // config.ts holds all three or none, and none only in dev and test.
   const { INTERNAL_TLS_CERT: cert, INTERNAL_TLS_KEY: key, INTERNAL_TLS_CLIENT_CA: clientCa } = config;
   const tls =
@@ -77,6 +77,7 @@ export async function wireStores({ config, log }: Base) {
     valkeys,
     valkey,
     queueValkey,
+    queueOptions,
     tls,
     handles,
     appview,

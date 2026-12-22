@@ -123,8 +123,11 @@ export function createRateLimiter(table: PolicyTable, options: RateLimiterOption
       const found = keyFor(prefix, entry, subject);
       return found ? [bucketFor(found.key, prefix, found.capacity, entry, at)] : [];
     });
-    const empty = held.find((bucket) => bucket.tokens < 1);
-    if (empty) return { ok: false, retryAfterS: Math.max(1, Math.ceil((1 - empty.tokens) / empty.refillPerSec)) };
+    // The longest wait, since a retry after a shorter one would find another bucket still empty.
+    const waits = held
+      .filter((bucket) => bucket.tokens < 1)
+      .map((bucket) => Math.ceil((1 - bucket.tokens) / bucket.refillPerSec));
+    if (waits.length > 0) return { ok: false, retryAfterS: Math.max(1, ...waits) };
     for (const bucket of held) {
       bucket.tokens -= 1;
       bucket.lastSeen = at;

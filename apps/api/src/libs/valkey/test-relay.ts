@@ -19,6 +19,10 @@ export class Relay {
   connections = 0;
   /** Sent before the next answer, once: every later answer on that connection then goes to the wrong command. */
   planted = "";
+  /** A command this Valkey does not know, as one from before it was added: its name is changed on the way there. */
+  lacks: string | undefined;
+  /** Everything clients sent, so a test can count a command. */
+  sent = "";
 
   constructor(url: string) {
     this.#target = new URL(url);
@@ -49,7 +53,10 @@ export class Relay {
         });
       }
       client.on("data", (bytes) => {
-        const pass = () => !valkey.destroyed && valkey.write(bytes);
+        const text = bytes.toString("latin1");
+        this.sent += text;
+        const known = this.lacks === undefined ? text : text.replaceAll(this.lacks, "X".repeat(this.lacks.length));
+        const pass = () => !valkey.destroyed && valkey.write(known, "latin1");
         if (this.#mode === "mute") this.#held.push(pass);
         else pass();
       });

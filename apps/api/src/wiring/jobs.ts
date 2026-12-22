@@ -3,8 +3,8 @@
 import { createJobs } from "../libs/valkey/jobs.ts";
 import type { Stores } from "./stores.ts";
 
-export function wireJobs({ log, queueValkey }: Pick<Stores, "log" | "queueValkey">) {
-  if (queueValkey !== undefined) return createJobs({ valkey: queueValkey, log });
+export function wireJobs({ log, queueOptions }: Pick<Stores, "log" | "queueOptions">) {
+  if (queueOptions !== undefined) return createJobs({ valkey: queueOptions, log });
   log.warn("jobs.off");
   return undefined;
 }

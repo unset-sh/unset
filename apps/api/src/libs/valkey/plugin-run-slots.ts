@@ -2,7 +2,7 @@
 // A sorted set per member holds one lease per run, scored by when it expires, so nothing sweeps and a lost release frees
 // itself.
 import { MAX_RUNS_PER_MEMBER, type RunSlots } from "../../domains/plugins/index.ts";
-import { clientOf, type ValkeyOptions } from "./client.ts";
+import type { ValkeyClient } from "./client.ts";
 
 // Drops what expired, by the server's clock, then adds the lease if a place is left. Only a lease that was added moves
 // the key's own expiry, to its last lease's.
@@ -15,8 +15,7 @@ redis.call("ZADD", KEYS[1], now + tonumber(ARGV[2]), ARGV[1])
 redis.call("PEXPIREAT", KEYS[1], redis.call("ZRANGE", KEYS[1], -1, -1, "WITHSCORES")[2])
 return 1`;
 
-export function createRunSlots(options: ValkeyOptions): RunSlots {
-  const client = clientOf(options);
+export function createRunSlots(client: ValkeyClient): RunSlots {
   const placesKey = (member: string) => `plugin-run-leases:${member}`;
   return {
     async take(member, ttlMs) {
