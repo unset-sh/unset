@@ -1,6 +1,10 @@
 // config.ts: the internal API's TLS is all three files or none, and none only in dev and test:
 // mutual TLS between web and backend, staging included, and staging runs as prod.
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ConfigError, loadConfig } from "@unset-sh/server-kit";
 import { backendConfig, indexerConfig, oauthRedirectUri, pluginWorkerConfig } from "./config.ts";
 
 const TLS = ["INTERNAL_TLS_CERT", "INTERNAL_TLS_KEY", "INTERNAL_TLS_CLIENT_CA"] as const;
@@ -280,5 +284,77 @@ describe("the indexer", () => {
     const keys = Object.keys(indexerConfig.fields);
     for (const key of ["PG_AUTH_PASSWORD", "OPENFGA_KEY", "BETTER_AUTH_SECRET", "SEAL_KEYRING", "VALKEY_PASSWORD"])
       expect(keys).not.toContain(key);
+  });
+});
+
+describe("the indexer's Tap password file", () => {
+  const hex = "0123456789abcdefABCDEF0123456789".repeat(2);
+  let directory: string;
+  beforeAll(() => {
+    directory = mkdtempSync(join(tmpdir(), "unset-tap-password-"));
+  });
+  afterAll(() => rmSync(directory, { recursive: true, force: true }));
+
+  /** Why boot refuses the password file, or undefined when it does not. */
+  const refusal = (content: string | undefined, mode = 0o600) => {
+    const file = join(directory, crypto.randomUUID());
+    if (content !== undefined) {
+      writeFileSync(file, content);
+      chmodSync(file, mode);
+    }
+    try {
+      loadConfig(indexerConfig, { TAP_ADMIN_PASSWORD_FILE: file });
+    } catch (error) {
+      if (error instanceof ConfigError) return error.problems.find(({ key }) => key === "TAP_ADMIN_PASSWORD")?.reason;
+      throw error;
+    }
+    return undefined;
+  };
+  /** Its rule runs only once every key has parsed, so the rest of the settings are valid here. */
+  const load = (content: string) => {
+    const file = join(directory, crypto.randomUUID());
+    const other = join(directory, crypto.randomUUID());
+    writeFileSync(file, content, { mode: 0o600 });
+    writeFileSync(other, "p".repeat(64), { mode: 0o600 });
+    return () =>
+      loadConfig(indexerConfig, {
+        UNSET_ENV: "test",
+        UNSET_SERVICE: "indexer",
+        UNSET_COMMIT: "1".repeat(40),
+        LISTEN_PORT: "8080",
+        PG_HOST: "postgres",
+        PG_DATABASE: "unset",
+        PG_SSLMODE: "disable",
+        PG_PASSWORD_FILE: other,
+        TAP_URL: "http://tap:2480",
+        TAP_ADMIN_PASSWORD_FILE: file,
+      }).TAP_ADMIN_PASSWORD.reveal();
+  };
+
+  test.each([
+    ["no line end", hex],
+    ["LF", `${hex}\n`],
+    ["CRLF", `${hex}\r\n`],
+  ])("is read without its line end: %s", (_, content) => {
+    expect(load(content)()).toBe(hex);
+  });
+
+  test.each([
+    ["too long", `${hex}0`],
+    ["not hexadecimal", `${hex.slice(1)}g`],
+    ["two line ends", `${hex}\n\n`],
+    ["two lines", `${hex}\n${hex}\n`],
+  ])("refuses boot when it is %s", (_, content) => {
+    expect(load(content)).toThrow("TAP_ADMIN_PASSWORD invalid");
+  });
+
+  test.each([
+    ["empty", "", 0o600, "missing"],
+    ["whitespace only", " ".repeat(64), 0o600, "missing"],
+    ["too short", hex.slice(1), 0o600, "invalid"],
+    ["absent", undefined, 0o600, "unreadable"],
+    ["not permitted", hex, 0o000, "unreadable"],
+  ] as const)("refuses boot when it is %s", (_, content, mode, reason) => {
+    expect(refusal(content, mode)).toBe(reason);
   });
 });

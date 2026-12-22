@@ -33,6 +33,8 @@ const ALWAYS_JOBS = ["changes", "root", "scan"] as const;
 const WORKSPACES_JOB = "workspaces";
 /** Paths that workspaces read by file path, which no package.json records: a change there also rechecks these. */
 const PATH_READERS: Record<string, string[]> = {
+  // The publish builds of the three published packages end in this script.
+  "scripts/stage-package.ts": ["lexicons", "plugin-contract", "plugin-sdk"],
   // The API's runner integration test starts the runner.
   "apps/plugin-runner": ["api"],
   // chat brings its chat-synapse row, the Synapse black-box tests: the real door, the policy image, the API's
@@ -138,7 +140,8 @@ export function affectedIds(files: readonly string[], workspaces: readonly Works
 
 /** `$GITHUB_OUTPUT` lines: the affected workspaces' matrix rows as JSON, and whether there are any. */
 export function matrixOutput(root: string, affected: ReadonlySet<string>): string {
-  const rows = matrixRows(loadCiWorkspaces(root), affected);
+  const names = new Map(loadWorkspaces(root).map((workspace) => [workspace.id, workspace.name]));
+  const rows = matrixRows(loadCiWorkspaces(root), affected, names);
   return `matrix=${JSON.stringify(rows)}\nany=${rows.length > 0 ? "true" : "false"}\n`;
 }
 

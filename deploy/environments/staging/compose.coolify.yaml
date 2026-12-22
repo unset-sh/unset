@@ -74,6 +74,12 @@ networks:
     name: unset-staging_pds-api
   pds-egress:
     name: unset-staging_pds-egress
+  pds-tap:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.250.38.144/28
+    name: unset-staging_pds-tap
   personas:
     internal: true
     ipam:
@@ -321,6 +327,9 @@ secrets:
   synapse_signing_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/synapse-signing-key
     name: unset-staging_synapse_signing_key
+  tap_admin_password:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/tap-admin-password
+    name: unset-staging_tap_admin_password
   valkey_config:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/valkey.conf
     name: unset-staging_valkey_config
@@ -837,6 +846,7 @@ services:
       PG_PORT: "5432"
       PG_SSLMODE: disable
       PG_USER: indexer
+      TAP_ADMIN_PASSWORD_FILE: /run/secrets/tap_admin_password
       TAP_URL: http://tap:2480
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       UNSET_ENV: prod
@@ -856,6 +866,8 @@ services:
     secrets:
       - source: pg_indexer_password
         target: /run/secrets/pg_indexer_password
+      - source: tap_admin_password
+        target: /run/secrets/tap_admin_password
     security_opt:
       - no-new-privileges:true
     stop_grace_period: 30s
@@ -1174,6 +1186,7 @@ services:
       PDS_MOD_SERVICE_URL: http://ozone:3000
       PDS_PORT: "2583"
       PDS_SERVICE_HANDLE_DOMAINS: .staging.unset.name
+      PDS_SQLITE_SYNCHRONOUS_FULL: "true"
     healthcheck:
       interval: 10s
       retries: 6
@@ -1191,6 +1204,7 @@ services:
     networks:
       pds: null
       pds-egress: null
+      pds-tap: null
     pids_limit: 256
     read_only: true
     restart: unless-stopped
@@ -2266,23 +2280,49 @@ services:
       tap-data-owner:
         condition: service_completed_successfully
         required: true
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        file=/run/secrets/tap_admin_password
+        TAP_ADMIN_PASSWORD="$$(head -c 64 "$$file")" || exit 1
+        is() { printf "$$1" "$$TAP_ADMIN_PASSWORD" | cmp -s - "$$file"; }
+        refuse() { echo "tap_admin_password must be 64 hexadecimal characters and at most one line end" >&2; exit 1; }
+        case "$$TAP_ADMIN_PASSWORD" in *[!0-9A-Fa-f]*) refuse ;; esac
+        [ "$${#TAP_ADMIN_PASSWORD}" -eq 64 ] || refuse
+        is '%s' || is '%s\n' || is '%s\r\n' || refuse
+        export TAP_ADMIN_PASSWORD
+        exec dumb-init -- /tap run
     environment:
       TAP_COLLECTION_FILTERS: sh.unset.*
       TAP_DATABASE_URL: sqlite:///data/tap.db
       TAP_FULL_NETWORK: "true"
       TAP_PLC_URL: https://plc.directory
       TAP_RELAY_URL: http://pds:2583
+    healthcheck:
+      interval: 10s
+      retries: 6
+      test:
+        - CMD-SHELL
+        - |
+          basic="$$(printf 'admin:%s' "$$(head -c 64 /run/secrets/tap_admin_password)" | base64 | tr -d '\n')"
+          printf 'GET /health HTTP/1.0\r\nAuthorization: Basic %s\r\n\r\n' "$$basic" |
+            nc 127.0.0.1 2480 | head -n 1 | grep -q ' 200 '
+      timeout: 5s
     image: ghcr.io/bluesky-social/indigo/tap@sha256:5e20bfe416d29fcd215ed8bf99f10b2ab825a6de4e5599846dd33967ade2abeb
     logging:
       driver: journald
     mem_limit: 256m
     networks:
       index: null
-      pds: null
+      pds-tap: null
       tap-egress: null
     pids_limit: 256
     read_only: true
     restart: unless-stopped
+    secrets:
+      - source: tap_admin_password
+        target: /run/secrets/tap_admin_password
     security_opt:
       - no-new-privileges:true
     tmpfs:

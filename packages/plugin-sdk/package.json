@@ -10,7 +10,8 @@
     "./testing": "./testing.ts"
   },
   "scripts": {
-    "build": "bun run --filter @unset-sh/plugin-contract build && rm -rf dist && tsc -p tsconfig.build.json && bun ../../scripts/stage-package.ts",
+    "build": "bun run --filter '@unset-sh/plugin-sdk...' compile",
+    "compile": "rm -rf dist && tsc -p tsconfig.build.json && bun ../../scripts/stage-package.ts",
     "pack:check": "bun run build && cd dist && bun pm pack --dry-run",
     "check": "tsc -p . && bun test --randomize --coverage --coverage-reporter=text --coverage-reporter=lcov"
   },

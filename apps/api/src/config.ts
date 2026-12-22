@@ -18,6 +18,7 @@ import {
   optionalStr,
   optionalUrl,
   origin,
+  type Secret,
   secretFile,
   str,
   url,
@@ -402,8 +403,10 @@ export const pluginWorkerConfig = defineEntrypointConfig("plugin-worker", {
 export const indexerConfig = defineEntrypointConfig("indexer", {
   /** Tap's HTTP and WebSocket base, http://tap:2480 on the internal network. */
   TAP_URL: url({ protocols: ["http:", "https:"] }),
-  /** Tap's admin password (TAP_ADMIN_PASSWORD there), sent as basic auth; none only when Tap has none. */
-  TAP_ADMIN_PASSWORD: optionalSecretFile({ minBytes: 16 }),
+  /** Tap's admin password, sent as basic auth. Tap's entrypoint (deploy/services/atproto) accepts the same files. */
+  TAP_ADMIN_PASSWORD: withRule({ ...secretFile({ minBytes: 64 }), allowed: "64 hexadecimal characters" }, (config) =>
+    /^[0-9A-Fa-f]{64}$/.test((config.TAP_ADMIN_PASSWORD as Secret).reveal()),
+  ),
   ...postgresFieldsAs("indexer"),
   ...indexerPoolFields,
   /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `probeAnswer`). */

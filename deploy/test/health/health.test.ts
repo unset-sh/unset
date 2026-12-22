@@ -9,8 +9,9 @@ import { join } from "node:path";
 if (process.env.HEALTH_STACK !== "1")
   throw new Error("health.test.ts needs Docker: set HEALTH_STACK=1 (deploy/test/health/compose.yaml)");
 
-const PROJECT = "unset-health";
-const COMPOSE = ["docker", "compose", "-f", join(import.meta.dir, "compose.yaml")];
+// Named on every call: an inherited COMPOSE_PROJECT_NAME would otherwise choose whose volumes `down` removes.
+const PROJECT = `unset-health-${crypto.randomUUID().slice(0, 8)}`;
+const COMPOSE = ["docker", "compose", "-p", PROJECT, "-f", join(import.meta.dir, "compose.yaml")];
 const BUN_IMAGE = "oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d";
 const STUCK_MS = 5 * 60_000;
 const keys = mkdtempSync(join(tmpdir(), "unset-health-"));
@@ -43,8 +44,11 @@ beforeAll(async () => {
 }, 15 * 60_000);
 
 afterAll(() => {
-  Bun.spawnSync([...COMPOSE, "down", "--volumes", "--remove-orphans"], { env });
-  rmSync(keys, { recursive: true, force: true });
+  try {
+    run([...COMPOSE, "down", "--volumes", "--remove-orphans"]);
+  } finally {
+    rmSync(keys, { recursive: true, force: true });
+  }
 });
 
 describe("worker health checks", () => {
