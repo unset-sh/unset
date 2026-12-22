@@ -20,7 +20,7 @@ export function probeAnswer(
   return async (request) => {
     if (request.method !== "GET" || new URL(request.url).pathname !== "/health")
       return new Response(null, { status: 404 });
-    const counted = counts === undefined ? {} : withinLimit(counts());
+    const counted = withinLimit(counts);
     let ok = await ready().catch(() => false);
     let days = {};
     if (certificate !== undefined) {
@@ -38,11 +38,12 @@ export function probeAnswer(
 }
 
 /** The counts, or none when they fail or are late: the status is what matters to whoever restarts a container. */
-async function withinLimit(counts: Promise<Record<string, number>>): Promise<Record<string, number>> {
+async function withinLimit(counts?: () => Promise<Record<string, number>>): Promise<Record<string, number>> {
+  if (counts === undefined) return {};
   const late = Promise.withResolvers<Record<string, number>>();
   const timer = setTimeout(() => late.resolve({}), COUNTS_WITHIN_MS);
   try {
-    return await Promise.race([counts.catch(() => ({})), late.promise]);
+    return await Promise.race([counts().catch(() => ({})), late.promise]);
   } finally {
     clearTimeout(timer);
   }
