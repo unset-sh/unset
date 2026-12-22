@@ -499,7 +499,8 @@ process is not safe. Neither `up` nor a Coolify deploy promises that order, so d
    ```
 
 2. Only when an older image has run since that migration, as after a rollback: stop the older API in the same way
-   (`service=api`), then run the reset below. Both must be gone first, or they change levels behind it.
+   (`service=api`), then run the reset below. Both must be gone first, or they change levels behind it. The reset runs
+   before this deployment's migrations and works on every schema since `20261222090629_permission_facts`.
 3. Deploy. Migrations run first, then the new API and graph worker start.
 
 The reset closes every member's page to others, members without a recorded level included, until the new worker has read
@@ -515,8 +516,9 @@ ON CONFLICT (did) DO UPDATE
 DELETE FROM app.profile_level l
 WHERE NOT EXISTS (SELECT 1 FROM app.member m WHERE m.did = l.did)
   OR EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = l.did);
+DELETE FROM appview.page_change c USING app.member m WHERE m.did = c.did;
 INSERT INTO appview.page_change (did) SELECT did FROM app.member
-ON CONFLICT (did) DO UPDATE SET due_at = now(), attempts = 0, unread_since = NULL;
+ON CONFLICT (did) DO NOTHING;
 COMMIT;
 ```
 
