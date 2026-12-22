@@ -434,7 +434,7 @@ describe("staging-published-images.sh", () => {
     const given = world(pushed);
     const { code } = await fetch({
       ...given,
-      runs: { "image-staging-api.yml": [pushed as Run, { conclusion: "failure" }] },
+      runs: { "image-staging-api.yml": [pushed, { conclusion: "failure" }] },
       earlierAnswers: { "image-staging-api.yml": [running] },
     });
     expect(code).toBe(0);
