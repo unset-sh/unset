@@ -1,0 +1,95 @@
+# deploy.sh runs these once each: the OpenFGA store, its model for the deployed commit, and the PDS account that
+# publishes the lexicons. Each prints one id, which deploy.sh keeps in the `ids` ConfigMap. Like every Job here they
+# try again in the same pod: K3s opens a new pod's network rules just after it starts, so a first call can be refused.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: openfga-store
+  labels: { unset.sh/phase: openfga-store }
+spec:
+  backoffLimit: 4
+  template:
+    metadata:
+      labels: { app: openfga-setup }
+    spec:
+      restartPolicy: OnFailure
+      securityContext: { runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532 }
+      containers:
+        - name: setup
+          image: unset/api
+          args: [/bootstrap/create-store.ts]
+          env: [{ name: NODE_EXTRA_CA_CERTS, value: /run/secrets/data-ca.crt }]
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 500m, memory: 256Mi } }
+          volumeMounts:
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+            - { name: files, mountPath: /bootstrap, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: secrets, secret: { secretName: openfga-client, defaultMode: 0440 } }
+        - { name: files, configMap: { name: openfga-setup } }
+        - { name: tmp, emptyDir: { sizeLimit: 16Mi } }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: openfga-model
+  labels: { unset.sh/phase: openfga-model }
+spec:
+  backoffLimit: 4
+  template:
+    metadata:
+      labels: { app: openfga-setup }
+    spec:
+      restartPolicy: OnFailure
+      securityContext: { runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532 }
+      containers:
+        - name: setup
+          image: unset/api
+          workingDir: /app/packages/authz
+          args: [src/openfga/write-model.ts]
+          env:
+            - { name: FGA_URL, value: "https://openfga:8080" }
+            - { name: FGA_KEY_FILE, value: /run/secrets/openfga_key }
+            - { name: FGA_STORE_ID, valueFrom: { configMapKeyRef: { name: ids, key: OPENFGA_STORE_ID } } }
+            - { name: NODE_EXTRA_CA_CERTS, value: /run/secrets/data-ca.crt }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 500m, memory: 256Mi } }
+          volumeMounts: [{ name: secrets, mountPath: /run/secrets, readOnly: true }, { name: tmp, mountPath: /tmp }]
+      volumes:
+        - { name: secrets, secret: { secretName: openfga-client, defaultMode: 0440 } }
+        - { name: tmp, emptyDir: { sizeLimit: 16Mi } }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pds-setup
+  labels: { unset.sh/phase: pds-setup }
+spec:
+  backoffLimit: 4
+  template:
+    metadata:
+      labels: { app: pds-setup }
+    spec:
+      restartPolicy: OnFailure
+      securityContext: { runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532 }
+      containers:
+        - name: setup
+          image: unset/api
+          args: [/setup/pds-accounts.ts]
+          env:
+            - { name: PDS_URL, value: "http://pds:2583" }
+            - { name: LEXICON_HANDLE, value: lexicons.k3s.unset.name }
+            # From the second run on, the account the first one made.
+            - name: LEXICON_DID
+              valueFrom: { configMapKeyRef: { name: pds-lexicon, key: PDS_LEXICON_AUTHORITY_DID, optional: true } }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 500m, memory: 256Mi } }
+          volumeMounts:
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+            - { name: files, mountPath: /setup, readOnly: true }
+            - { name: lexicons, mountPath: /lexicons/sh/unset, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: secrets, secret: { secretName: pds-setup, defaultMode: 0440 } }
+        - { name: files, configMap: { name: pds-setup } }
+        # Made by deploy.sh from the deployed commit's packages/lexicons/lexicons.
+        - { name: lexicons, configMap: { name: lexicons } }
+        - { name: tmp, emptyDir: { sizeLimit: 16Mi } }

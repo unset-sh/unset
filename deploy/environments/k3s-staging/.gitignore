@@ -1,0 +1,2 @@
+# What these scripts keep for one cluster: its identity, the image digests of its releases, and the rendered manifests.
+local/
