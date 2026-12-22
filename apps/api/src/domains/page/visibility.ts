@@ -37,14 +37,14 @@ export function readVisibility(stored: unknown): Visibility {
   return isVisibility(value) ? value : "owner-only";
 }
 
-/**
- * The level a page's cards are copied to its audiences at. As `readVisibility`, but where there is no page its cards are
- * the owner's alone: they can be left from a closed page whose record another app deleted.
- */
-export const cardsLevel = (stored: unknown): Visibility => (stored === null ? "only-me" : readVisibility(stored));
-
 /** Whether the page names its level, as every page set public here does (`withVisibility`). */
 export const namesLevel = (stored: unknown): boolean => storedObject(stored).visibility !== undefined;
+
+/**
+ * The level for the page's cards that are not in the public repo. As `readVisibility`, but until a page names its level
+ * they are the owner's alone: they can be left from a closed page whose record another app deleted, or wrote anew.
+ */
+export const cardsLevel = (stored: unknown): Visibility => (namesLevel(stored) ? readVisibility(stored) : "only-me");
 
 /**
  * The page to write over `existing` with `visibility` set; cards and other fields are kept and not judged. A first page

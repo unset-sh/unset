@@ -14,6 +14,7 @@ import {
   PAGE_COLLECTION,
   readVisibility,
   type Visibility,
+  withVisibility,
 } from "./visibility.ts";
 
 export type Stores = { readonly public: CardRepo; readonly private: CardRepo };
@@ -169,9 +170,22 @@ async function onlyUsedBy(repo: CardRepo, did: Did, rkey: string, value: unknown
   return { ok: true as const, writes };
 }
 
+/** Writes the level out on a page that names none, as the public page it is. */
+async function nameLevel(repo: CardRepo, did: Did, now: string) {
+  const head = await repo.latestCommit(did);
+  if (!head.ok) return { ok: false as const, reason: head.failure };
+  const page = await repo.loadPage(did);
+  if (!page.ok) return { ok: false as const, reason: page.failure };
+  if (page.value === null || namesLevel(page.value)) return { ok: false as const, reason: "conflict" as const };
+  const { record } = withVisibility("public", page.value, now);
+  return commit(repo, did, head.cid, [{ op: "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record }]);
+}
+
 /**
  * Sets card `rkey`'s own level (null: same as the page) when it is still at `cid`, moving it between repo and space
- * when its place changes. Answers the card's CID.
+ * when its place changes. Answers the card's CID. A page that never named its level gets it written out before its first
+ * card leaves the repo, or nobody could be shown that card (visibility.ts `cardsLevel`); not while the space already
+ * holds cards, which can be a closed page's.
  */
 export async function setCardVisibility(
   stores: Stores,
@@ -231,6 +245,13 @@ export async function setCardVisibility(
     return answer(card.cid ?? cid);
   }
 
+  const first = privatePage.ok && entriesOf(did, privatePage.value, rkey).entries.length === 0;
+  if (to === stores.private && first && !namesLevel(publicPage.value)) {
+    const named = await nameLevel(stores.public, did, now);
+    if (!named.ok) return named;
+    return setCardVisibility(stores, did, rkey, cid, level, now, files);
+  }
+
   // Into the new store first: the card under the same key, its entry last on that page.
   const target = await to.latestCommit(did);
   if (!target.ok) return { ok: false, reason: target.failure };
@@ -283,8 +304,7 @@ export async function setCardVisibility(
 /**
  * After the page's own level changed, moves every card whose place no longer matches its level. Answers how many could
  * not be moved; the page's queued change (appview.page_change) has the graph worker retry them. Private cards are
- * published only on a page that names its level: one that names none can be a new page over the cards of a closed one
- * whose record was deleted.
+ * published only on a page that names its level (visibility.ts `cardsLevel`).
  */
 export async function rehomeCards(
   stores: Stores,

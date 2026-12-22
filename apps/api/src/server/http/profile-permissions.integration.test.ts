@@ -170,6 +170,14 @@ const DELETED = {
   chosen: did("gonechosen"),
   "only-me": did("goneonly"),
 } as const;
+/** The same, and then another app wrote a new page that names no level, with one public card. */
+const REMADE = {
+  "signed-in": did("remadesigned"),
+  followers: did("remadefollow"),
+  friends: did("remadefriend"),
+  chosen: did("remadechosen"),
+  "only-me": did("remadeonly"),
+} as const;
 /** Saved a page that names no level. */
 const NO_LEVEL = did("nolevel");
 /** Has a session and a page for signed-in members, but nothing says who owns either. */
@@ -459,6 +467,7 @@ beforeAll(async () => {
   const signedIn = [
     ...[...Object.values(VIEWERS), ...Object.values(OWNERS), REVOKED, ENDED],
     ...[NO_PAGE, NO_LEVEL, ERASED, ERASED_LATE, ...Object.values(RETURNED), ...Object.values(DELETED)],
+    ...Object.values(REMADE),
     ...[...Object.values(STRICTER), MISPLACED, HALF_MOVED, ...Object.values(INACTIVE)],
   ];
   for (const member of signedIn) {
@@ -476,6 +485,16 @@ beforeAll(async () => {
     await sql.run(`DELETE FROM appview.record WHERE did = '${owner}' AND collection = '${PAGE_COLLECTION}'`);
     // What the worker records when it finds no page.
     await recordLevel(owner, authzLevel(readVisibility(null)));
+  }
+  for (const [level, owner] of Object.entries(REMADE)) {
+    await savePage(owner, level);
+    await sql.run(`DELETE FROM appview.record WHERE did = '${owner}'`);
+    const repo = memoryRepo(owner);
+    repo.fill(undefined, ["public"]);
+    // No profile beside it, so that people search, which answers 50 at most, stays about the others.
+    for (const [path, value] of repo.records) await indexed(owner, path.split("/")[0] ?? "", value, path.split("/")[1]);
+    // What the worker records when it reads the new page.
+    await recordLevel(owner, authzLevel(readVisibility({})));
   }
   await indexed(NO_PAGE, "sh.unset.actor.profile", { $type: "sh.unset.actor.profile", displayName: "New" });
   tokens.set(UNOWNED, await members.signIn(UNOWNED));
@@ -571,10 +590,16 @@ describe("a page with something missing", () => {
     },
   );
 
-  test("a page that names no level is a public one, on which only its public cards are open to all", async () => {
-    expect(await seen(NO_LEVEL, null)).toEqual(sorted(SEEN.public.visitor));
-    expect(await seen(NO_LEVEL, VIEWERS.stranger)).toEqual(sorted(SEEN.public.stranger));
-  });
+  test.each([...Object.entries(REMADE), ["no one in particular", NO_LEVEL]] as const)(
+    "a page for %s, made again with no level, shows others only the cards in its public repo",
+    async (_level, owner) => {
+      for (const viewer of [null, ...Object.values(VIEWERS)]) expect(await seen(owner, viewer)).toEqual(["public"]);
+      expect(await seen(owner, owner)).toEqual(sorted(CARDS));
+      for (const audience of ["public", "followers", "friends", "chosen"])
+        expect(await seen(owner, owner, {}, `?as=${audience}`)).toEqual(["public"]);
+      expect(await seen(owner, VIEWERS.stranger, { authorizer: true })).toBe("503 authorization_unavailable");
+    },
+  );
 
   test("a page for signed-in members whose level was never recorded is kept from them", async () => {
     expect(await seen(UNOWNED, VIEWERS.stranger)).toBe(NOTHING);

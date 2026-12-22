@@ -92,7 +92,8 @@ describe("cumulative audience publication", () => {
 
   test.each([
     ["deleted", null, []],
-    ["on a page that names no level", { cards: [] }, ["follower"]],
+    ["made again with no level", { cards: [] }, []],
+    ["naming its level", { cards: [], visibility: "public" }, ["follower"]],
   ] as const)("with the page's record %s, its followers get only what it lets them", async (_how, stored, then) => {
     const w = world({ follower: "followers", inherits: "public" }, { follower: "followers", inherits: "public" });
     const pages = createProfileVisibility({

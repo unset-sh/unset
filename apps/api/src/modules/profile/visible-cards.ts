@@ -58,6 +58,8 @@ export function createVisibleCards({ privatePages, authorizer, publicPages, audi
     const principal = principalOf(viewer === null ? null : { did: viewer });
     // The owner's private cards and their copies can be left from a closed page whose record another app deleted.
     if (page.noPage === true && !isOwner) return restricted;
+    // Or wrote anew with no level: until it names one, everyone else sees what a visitor does.
+    if (page.noLevel === true && !isOwner) return publicCards(owner, page);
     // Someone the owner blocked sees what a visitor sees. Blocks that cannot be read count as a block.
     if (viewer !== null && !isOwner) {
       const read = await graph.safety(owner, viewer).catch(() => null);

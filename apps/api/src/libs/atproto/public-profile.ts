@@ -33,6 +33,8 @@ export type PublicProfileResult =
       readonly visibility: Visibility;
       /** The member has saved no page yet. */
       readonly noPage?: true;
+      /** The page names no level (domains/page/public-page.ts). */
+      readonly noLevel?: true;
       /** Public whatever the page's visibility; the default look when it cannot be read. */
       readonly style: MemberStyle;
     }
@@ -161,6 +163,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         cards: member.cards,
         visibility: member.visibility,
         ...(member.noPage ? { noPage: true } : {}),
+        ...(member.noLevel ? { noLevel: true } : {}),
         style,
       };
     },

@@ -241,7 +241,7 @@ export function plugin({
             const as = query.as;
             if (result.noPage === true || !audienceIncludes(as, visibility))
               return { ...shown, cards: [], restricted: true as const };
-            if (as === "public")
+            if (as === "public" || result.noLevel === true)
               return {
                 ...shown,
                 cards: presentCards(result.cards, result.cards),
