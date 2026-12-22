@@ -80,8 +80,7 @@ const OPEN = { openFga: "allow", postgres: "allow" } as const;
 
 const erase = async (did: Did) => {
   await createMemberRows(pool).forget({ did, userId: crypto.randomUUID(), sessionIds: [] });
-  await levels.forgetMember(did);
-  await fga.access.facts.forgetMember(did);
+  await facts().forgetMember(did);
 };
 const comeBack = (did: Did) =>
   createErasedMembers(pool, { pool: lockPool, log }, (_did, work) => work(new AbortController().signal)).returned(
