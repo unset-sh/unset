@@ -168,13 +168,18 @@ export function createJobs(options: Options): Jobs {
     const restore = async () => {
       if (sweeps.length === 0 || producer.status !== "ready") return;
       try {
-        const schedulers = await Promise.all(sweeps.map(({ id }) => queue.getJobScheduler(id)));
-        if (!missed && !schedulers.includes(undefined)) return;
-        missed = false;
-        for (const { id, cron } of sweeps) {
-          await enqueue(id);
-          await queue.upsertJobScheduler(id, { pattern: cron, tz: "UTC" }, { name: TICK, data: { id } });
+        if (!missed) {
+          const schedulers = await Promise.all(sweeps.map(({ id }) => queue.getJobScheduler(id)));
+          if (!schedulers.includes(undefined)) return;
         }
+        missed = false;
+        // At once, without a question first: Valkey may take a request whose answer comes too late.
+        await Promise.all(
+          sweeps.map(async ({ id, cron }) => {
+            await enqueue(id);
+            await queue.upsertJobScheduler(id, { pattern: cron, tz: "UTC" }, { name: TICK, data: { id } });
+          }),
+        );
       } catch (error) {
         missed = true;
         failed("restore")(error);

@@ -269,7 +269,8 @@ test("a failed job leaves its error's class in the queue, never its text, stack 
 
 test("a job that gave up stays reported after a later success, until its time is over", async () => {
   await setUp();
-  const app = here("a", { attempts: 1, reportMs: 5_000 });
+  // The look at the start is for nobody: one for all that is pending could ask for alice again after she gave up.
+  const app = here("a", { attempts: 1, reportMs: 5_000, sweepId: "nobody" });
   await want("alice", "fail");
   await ask(app, "alice");
   await until(() => app.logged("jobs.exhausted").length === 1);
