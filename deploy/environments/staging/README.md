@@ -394,6 +394,21 @@ stop `tap` first. Tap then fetches repos from `https://staging.unset.ac` through
 answer that name with its public address; a private one is refused. Afterwards write a record from a staging account and
 see it reach the index, and look in `smokescreen-tap`'s log for refused hosts.
 
+Start `smokescreen-tap` before `tap` every time. `deploy/test/atproto` shows what Tap does without it, or without
+plc.directory, which it reaches through it:
+
+- While Tap keeps running, accounts it already read still arrive. A new account arrives after its next retry, which
+  Tap makes after one minute, then two, and up to an hour apart.
+- After a restart, or a day after it last looked an account up, Tap has no key to check that account's changes with. It
+  logs `failed to parse operations`, drops them and moves on, and both containers stay healthy. The records arrive with
+  the account's next change, once Tap can look it up again (it keeps a failure for two minutes).
+- A deletion dropped that way never arrives: the record stays in our index
+  ([indigo#1561](https://github.com/bluesky-social/indigo/issues/1561)).
+
+Nothing of ours notices this yet. The check that N34 brings must compare two things for each account: Tap's revision
+(`/info/<did>`) with the PDS's (`com.atproto.sync.getLatestCommit`), which shows changes that have not arrived, and the
+list of records with ours, since after the next change the revisions agree and a dropped deletion still remains.
+
 Complete these prerequisites:
 
 - **Variables in Coolify:** `UNSET_COMMIT`, all seven image digests, `CHAT_TICKET_PUBLIC_KEY`,
