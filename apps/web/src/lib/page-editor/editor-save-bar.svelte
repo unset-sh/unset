@@ -20,6 +20,8 @@
       sessionEnded: boolean;
       signInAgain: boolean;
       saveIncomplete: boolean;
+      /** Says that a deletion did not finish; empty when none is left. */
+      undeleted: string;
       canUndo: boolean;
       unsaved: boolean;
       dirty: boolean;
@@ -47,7 +49,7 @@
   class="fixed inset-x-0 bottom-5 z-10 mx-auto w-[min(36rem,calc(100vw-1.5rem))] animate-in duration-250 slide-in-from-bottom motion-reduce:animate-none"
   bind:offsetHeight={barHeight}
 >
-  {#if status.tooLarge || status.sessionEnded || status.signInAgain || status.saveIncomplete || status.failure !== ""}
+  {#if status.tooLarge || status.sessionEnded || status.signInAgain || status.saveIncomplete || status.failure !== "" || status.undeleted !== ""}
     <Alert.Root id="save-notice" tabindex={-1} data-tone="danger" data-elevated>
       <Alert.Title>{status.saveIncomplete ? "Save incomplete" : "Not saved"}</Alert.Title>
       <Alert.Description>
@@ -63,6 +65,7 @@
         {:else}
           {status.failure}
         {/if}
+        {status.undeleted}
       </Alert.Description>
       <Alert.Action>
         <!-- A card deleted after the failure can still come back. -->

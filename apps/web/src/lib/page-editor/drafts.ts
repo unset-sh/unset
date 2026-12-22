@@ -34,6 +34,8 @@ export type Draft = {
   visibility: OwnedCard["visibility"] | null;
   /** A change to fewer people that is in effect but not over (OwnedCard); null once it is. */
   unfinished: OwnedCard["unfinished"] | null;
+  /** The unfinished change is a deletion the member asked for before. */
+  deleting: boolean;
   surface: Surface;
   deleted: boolean;
 };
@@ -81,7 +83,15 @@ export function sentText(text: string): string {
   return text.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
 }
 
-export function openedDraft({ rkey, cid, layout: stored, visibility, unfinished, ...card }: OwnedCard): Draft {
+export function openedDraft({
+  rkey,
+  cid,
+  layout: stored,
+  visibility,
+  unfinished,
+  deleting,
+  ...card
+}: OwnedCard): Draft {
   const layout = stored ?? null;
   const surface = card.surface ?? "filled";
   const text = card.kind === "text" ? card.text : "";
@@ -98,6 +108,7 @@ export function openedDraft({ rkey, cid, layout: stored, visibility, unfinished,
     openedSurface: surface,
     visibility: visibility ?? null,
     unfinished: unfinished ?? null,
+    deleting: deleting === true,
     surface,
     deleted: false,
   };

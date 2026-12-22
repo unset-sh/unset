@@ -82,6 +82,8 @@ export type DocumentSave = {
   }[];
   /** Not written; saving again is safe. A new card's rkey is empty in every list but `saved`. */
   readonly unsaved: readonly { readonly rkey: string; readonly index: number }[];
+  /** Deletions that did not finish, whose cards nobody else sees any more. `again`: the server goes on trying. */
+  readonly undeleted?: readonly { readonly rkey: string; readonly index: number; readonly again: boolean }[];
   readonly stopped?: "pds_unreachable" | "session_ended" | "scope_missing";
 };
 
@@ -285,6 +287,14 @@ export type Picture = {
   readonly records: readonly { readonly store: "public" | "private"; readonly rkey: string; readonly cid: string }[];
   /** `kind`: the card's kind, the last part of its content's $type (`pictures`, `article`, `projects`, `document`). */
   readonly uses: readonly { readonly store: "public" | "private"; readonly card: string; readonly kind: string }[];
+  /** Deleted and not gone yet: nobody else sees it. The API tries `again`, or `asks` the member. */
+  readonly deleting?: "again" | "asks";
+};
+
+/** Why a picture the member deleted is still theirs, and whether the API goes on by itself. */
+export type PictureHeld = {
+  readonly again: boolean;
+  readonly reason: "pds_unreachable" | "session_ended" | "scope_missing" | "failed" | "card_kept";
 };
 
 /** One of the member's signed-in browsers, as Settings › Security lists it. */
@@ -569,7 +579,13 @@ export type Accounts = {
   ): Promise<
     | {
         ok: true;
-        card: { readonly cid: string; readonly visibility?: CardLevel; readonly unfinished?: "moving" };
+        card: {
+          readonly cid: string;
+          readonly visibility?: CardLevel;
+          readonly unfinished?: "moving";
+          /** As `setVisibility`'s. */
+          readonly late?: true;
+        };
       }
     | Refusal
   >;
@@ -592,8 +608,18 @@ export type Accounts = {
   pictures(token: string, deadline: AbortSignal): Promise<{ ok: true; pictures: readonly Picture[] } | Refusal>;
   /** Keeps picture draft `draft` in the member's pictures, privately (their personal space). */
   addPicture(token: string, draft: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
-  /** Takes picture `file` out of every card that shows it, then deletes it. */
-  deletePicture(token: string, file: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /**
+   * Takes picture `file` out of every card that shows it, then deletes it. `records`: its records' keys. `held`: nobody
+   * else sees it from now on, and it is not deleted yet (the API's PictureHeldBody).
+   */
+  deletePicture(
+    token: string,
+    file: string,
+    records: readonly string[],
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; held?: PictureHeld } | Refusal>;
+  /** Ends a deletion that is not done: the cards that still hold the picture show it again. */
+  keepPicture(token: string, file: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** A draft of one of the member's own library images (record `rkey` at version `cid`), for a card. */
   libraryDraft(
     token: string,
@@ -606,12 +632,17 @@ export type Accounts = {
     token: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true; visibility: Visibility; chosen?: boolean; unfinished?: OwnedCard["unfinished"] } | Refusal>;
-  /** `unmoved`: cards that could not be moved to match the new level yet; choosing again retries. */
+  /**
+   * `unmoved`: cards that could not be moved to match the new level yet; choosing again retries. `late`: the choice is
+   * saved, and those it lets in may get some cards a little later, without the member doing anything.
+   */
   setVisibility(
     token: string,
     visibility: Visibility,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; visibility: Visibility; unmoved?: number; unfinished?: OwnedCard["unfinished"] } | Refusal>;
+  ): Promise<
+    { ok: true; visibility: Visibility; unmoved?: number; unfinished?: OwnedCard["unfinished"]; late?: true } | Refusal
+  >;
   preferences(token: string, deadline: AbortSignal): Promise<{ ok: true; preferences: Preferences } | Refusal>;
   /** Sets the preferences given and keeps the rest; answers them all as stored. */
   setPreferences(

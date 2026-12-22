@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { OwnedCard } from "#lib/card-board/cards.ts";
-import { openedDraft } from "./drafts.ts";
+import { type Draft, openedDraft } from "./drafts.ts";
 import UnfinishedNotice from "./unfinished-notice.svelte";
 
 const navigation = vi.hoisted(() => ({ refreshAll: vi.fn(() => Promise.resolve()) }));
@@ -25,10 +25,12 @@ let asked: { url: string; form: Record<string, unknown> }[] = [];
 const saved = () => Response.json({ cid: "bafykept", visibility: "friends" });
 let answer = saved;
 let said: string[] = [];
+let deleted: string[] = [];
 
 beforeEach(() => {
   asked = [];
   said = [];
+  deleted = [];
   answer = saved;
   vi.stubGlobal("fetch", async (url: string, init: { body: FormData }) => {
     asked.push({ url, form: Object.fromEntries(init.body) });
@@ -44,6 +46,7 @@ const show = (cards: readonly OwnedCard[], versions: readonly OwnedCard[]) =>
       versions,
       owner: OWNER,
       announce: (message: string) => said.push(message),
+      ondelete: (draft: Draft) => deleted.push(draft.rkey),
     },
   });
 
@@ -58,6 +61,15 @@ test.each([
   expect(asked).toEqual([{ url: "/me/cards/card/visibility", form: { cid, visibility: "friends", keep: "yes" } }]);
 });
 
+test("a card opened to more people whose copies are late says it is saved, and when they get it", async () => {
+  answer = () => Response.json({ cid: "bafykept", visibility: "friends", late: true });
+  show([MINE], [THEIRS]);
+  await fireEvent.click(screen.getByRole("button", { name: "Keep this one" }));
+  await waitFor(() =>
+    expect(said).toEqual(["Text card: seen by friends. Saved. It may take a little longer to reach them."]),
+  );
+});
+
 test("a choice that was not saved says so, and can be made again", async () => {
   answer = () => new Response("profile.pds_unavailable", { status: 503 });
   show([MINE], [THEIRS]);
@@ -65,6 +77,34 @@ test("a choice that was not saved says so, and can be made again", async () => {
   await waitFor(() => expect(said).toHaveLength(1));
   expect(said[0]).not.toContain("Saved");
   await waitFor(() => expect(screen.getByRole("button", { name: "Keep this one" })).toBeEnabled());
+});
+
+test("a card for everyone that another app opened again never says that everyone sees it", () => {
+  show([{ ...MINE, visibility: "public" }], []);
+  expect(screen.getByText(/opened to more people outside unset/)).toHaveTextContent(
+    "unset doesn't show it to everyone.",
+  );
+  expect(screen.queryByText(/at most/)).toBeNull();
+});
+
+test("a card whose deletion is still tried says it is hidden and not deleted, and can be shown again", async () => {
+  show([{ ...MINE, unfinished: "moving", deleting: true }], []);
+  expect(screen.getByText("Text card: not deleted yet")).toBeInTheDocument();
+  expect(screen.getByText(/nobody else sees it/)).toHaveTextContent("unset keeps trying");
+  expect(screen.queryByRole("button", { name: "Delete it again" })).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "Show it again" }));
+  await waitFor(() => expect(said).toEqual(["Text card: seen by friends. Saved."]));
+  expect(asked).toEqual([
+    { url: "/me/cards/card/visibility", form: { cid: "bafymine", visibility: "friends", keep: "yes" } },
+  ]);
+});
+
+test("a card whose deletion was refused can be deleted again or shown again", async () => {
+  show([{ ...MINE, deleting: true }], []);
+  expect(screen.getByText(/nobody else sees it/)).toHaveTextContent("unset stopped trying");
+  expect(screen.getByRole("button", { name: "Show it again" })).toBeEnabled();
+  await fireEvent.click(screen.getByRole("button", { name: "Delete it again" }));
+  expect(deleted).toEqual(["card"]);
 });
 
 test("a card with one version asks for a level, and one still being moved asks for nothing", () => {

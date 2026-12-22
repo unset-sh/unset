@@ -1,6 +1,7 @@
 <!--
   The cards only the member can settle, above the board: a change to fewer people left two versions of a card that
-  differ, or another app opened it again. Nobody new sees either until the member chooses.
+  differ, another app opened it again, or its deletion was refused. Nobody new sees any of them until the member
+  chooses. Also a card whose deletion is still being tried, which the member may keep after all.
 -->
 <script lang="ts">
   import { refreshAll } from "$app/navigation";
@@ -18,17 +19,20 @@
     versions,
     owner,
     announce,
+    ondelete,
   }: {
     drafts: readonly Draft[];
     /** The public copy of each card whose private one is on the board. */
     versions: readonly OwnedCard[];
     owner: string;
     announce: (message: string) => unknown;
+    /** Deletes the card with the next save. */
+    ondelete: (draft: Draft) => unknown;
   } = $props();
 
   const waiting = $derived(
     drafts
-      .filter((draft) => draft.unfinished === "conflict" && !draft.deleted)
+      .filter((draft) => (draft.unfinished === "conflict" || draft.deleting) && !draft.deleted)
       .map((draft) => ({ draft, other: versions.find((version) => version.rkey === draft.rkey) })),
   );
   let busy = $state(false);
@@ -50,11 +54,38 @@
 {#each waiting as { draft, other } (draft.id)}
   {@const name = cardName(draft.card.kind)}
   <Alert.Root role="status">
-    {#if other === undefined}
+    {#if other === undefined && draft.deleting}
+      <Alert.Title>{name}: not deleted yet</Alert.Title>
+      <Alert.Description>
+        {#if draft.unfinished === "moving"}
+          You deleted it, and nobody else sees it. Your account provider hasn't deleted it yet, so unset keeps trying.
+        {:else}
+          You deleted it, and nobody else sees it. Your account provider refused, or never said that it is gone, so
+          unset stopped trying.
+        {/if}
+        <div class="flex flex-wrap gap-2">
+          {#if draft.unfinished === "conflict"}
+            <Button type="button" size="sm" disabled={busy} onclick={() => void ondelete(draft)}>Delete it again</Button
+            >
+          {/if}
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={busy}
+            onclick={() => void keep(draft, draft.cid)}>Show it again</Button
+          >
+        </div>
+      </Alert.Description>
+    {:else if other === undefined}
       <Alert.Title>{name}: choose who sees it</Alert.Title>
       <Alert.Description>
         It was opened to more people outside unset, or a change here didn't finish. Until you choose from its menu,
-        unset shows it to {levelName(draft.visibility ?? "only-me").toLowerCase()} at most.
+        {#if draft.visibility === "public"}
+          unset doesn't show it to everyone.
+        {:else}
+          unset shows it to {levelName(draft.visibility ?? "only-me").toLowerCase()} at most.
+        {/if}
       </Alert.Description>
     {:else}
       <Alert.Title>{name}: two versions</Alert.Title>

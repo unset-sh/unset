@@ -86,6 +86,8 @@ const Owned = {
   visibility: t.Optional(CardLevel),
   /** A change to fewer people others are already held to: still being written, or waiting for the member's choice. */
   unfinished: t.Optional(t.UnionEnum(["moving", "conflict"])),
+  /** The unfinished change is a deletion: still tried (`moving`), or refused (`conflict`). The level is the one before. */
+  deleting: t.Optional(t.Literal(true)),
 };
 const OwnedCard = t.Union([
   ...cardSchema(Owned, { keepEmpty: true }).anyOf,
@@ -160,5 +162,10 @@ export const SavedDocumentsBody = closed({
   refused: t.Array(closed({ rkey: RkeyOrNew, code: RefusalCode, index: Index, field: t.Optional(ContentField) })),
   /** Not written; saving again is safe. */
   unsaved: t.Array(DraftRef),
+  /**
+   * Deletions that did not finish, also listed above; nobody but the caller sees these cards any more. `again`: the
+   * server goes on trying. Otherwise the caller deletes the card again or chooses who sees it.
+   */
+  undeleted: t.Optional(t.Array(closed({ rkey: Rkey, index: Index, again: t.Boolean() }))),
   stopped: t.Optional(t.Union([t.Literal("pds_unreachable"), t.Literal("session_ended"), t.Literal("scope_missing")])),
 });

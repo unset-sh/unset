@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Sent } from "./drafts.ts";
-import { placeOf, problemsOf, reasonOf } from "./refusals.ts";
+import { placeOf, problemsOf, reasonOf, undeletedText } from "./refusals.ts";
 
 const edit = (id: string, text: string): Sent => ({ id, rkey: `r-${id}`, cid: "c", text });
 const sent = new Map<string, Sent>([
@@ -137,4 +137,12 @@ describe("a card the text checks refuse", () => {
 
 test("a community's picture limit is said as such", () => {
   expect(reasonOf("image_limit", false)).toContain("as many pictures as it can today");
+});
+
+test("a deletion that did not finish says that nobody else sees the card, and what happens next", () => {
+  expect(undeletedText([])).toBe("");
+  expect(undeletedText([{ again: true }])).toMatch(/^Nobody else sees .*hasn't deleted it yet.*keeps trying/);
+  expect(undeletedText([{ again: true }, { again: false }])).toMatch(
+    /^Nobody else sees .*refused.*Save to delete it again/,
+  );
 });

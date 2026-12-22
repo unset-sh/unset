@@ -61,13 +61,9 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "pictures.unavailable": "Your pictures could not be reached right now. Try again in a minute.",
   "pictures.not_found": "That picture is already gone.",
   "pictures.changed": "Your cards changed while the picture was being deleted. Nothing was lost; try again.",
-  "pictures.in_text":
-    "A card's text still points at this picture in a way unset can't remove for you. Edit that card's text, then try again.",
   "privacy.conflict": "Your page changed somewhere else since you opened this. Reload, then choose again.",
-  // Every failure of a change leaves the profile shown to no more people than before (server PATCH /me/page).
   "privacy.sign_in_again": "To save these choices, unset needs a fresh sign-in. Sign in again, then save.",
-  "privacy.unavailable":
-    "Your choice could not be read or saved right now. Try again. Until then, no more people see your page than before.",
+  "privacy.unavailable": "Your choice could not be read or saved right now. Reload to see what is set, then try again.",
   "style.conflict": "Your page's look changed somewhere else since you opened this. Reload, then choose again.",
   "style.unavailable": "Your page's look could not be read or saved right now. Try again.",
   "style.sign_in_again": "To save your page's look, unset needs a fresh sign-in. Sign in again, then save.",
