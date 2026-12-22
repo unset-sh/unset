@@ -2492,7 +2492,7 @@ services:
       - --appendonly
       - "yes"
       - --appendfsync
-      - everysec
+      - always
       - --maxmemory-policy
       - noeviction
       - --dir
@@ -2505,7 +2505,7 @@ services:
         - CMD-SHELL
         - valkey-cli ping | grep -qE 'PONG|NOAUTH'
       timeout: 5s
-    image: valkey/valkey:9.0.9@sha256:576f01afef3e5fa0110d73dfc24b33369a16c74c16d5f31846c71fc345355d9d
+    image: valkey/valkey:9.2.2@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d
     logging:
       driver: journald
     mem_limit: 256m
