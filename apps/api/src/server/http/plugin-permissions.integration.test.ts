@@ -1,7 +1,7 @@
 // What an installed plugin may do for its member, over HTTP: the member runs it (POST /me/plugins/:name/invoke) or the
-// worker does for an event, and the plugin calls back with its run token on the runner's own listener (POST
-// /plugin-calls). Sessions and installations are in Postgres and OpenFGA decides; the runner stands in, and does what
-// `plugin` tells it with the token it was handed. Fails, never skips, without Postgres and OpenFGA.
+// worker does for an event, and the plugin calls Core back through its run. Sessions and installations are
+// in Postgres and OpenFGA decides; the runner stands in, and does what `plugin` tells it with the run's calls
+// (libs/plugin-sandbox tests the socket they arrive on). Fails, never skips, without Postgres and OpenFGA.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   type EventName,
@@ -15,14 +15,12 @@ import {
 } from "@unset-sh/plugin-contract";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { createPlugins, type InstallationStore } from "../../domains/plugins/index.ts";
+import { createPlugins, type InstallationStore, type RunCall } from "../../domains/plugins/index.ts";
 import { startTestMembers } from "../../libs/auth/test-members.ts";
 import { startTestOpenFga } from "../../libs/openfga/test-store.ts";
 import { createPluginInstallations } from "../../libs/postgres/plugin-installations.ts";
 import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
-import { createLogger } from "../../shared/log/index.ts";
 import { internalApi } from "./internal-api.ts";
-import { servePluginCalls } from "./serve.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
@@ -58,31 +56,24 @@ const manifest = (name: string): Manifest => ({
   settings: [],
 });
 
-const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
 let postgres: TestPostgres;
 let database: string;
 let members: Awaited<ReturnType<typeof startTestMembers>>;
 let fga: Awaited<ReturnType<typeof startTestOpenFga>>;
 let store: InstallationStore;
 let app: ReturnType<typeof internalApi>;
-let listener: ReturnType<typeof servePluginCalls>;
 const tokens = new Map<Did, string>();
 /** Every value a plugin stored, by member and plugin. */
 const values = new Map<string, Readonly<Record<string, object>>>();
-/** What the plugin does with the run token it gets, and the clock its deadline is read from. */
-let plugin: (token: string) => Promise<unknown>;
+/** What the plugin does with its way to call Core, and the clock its deadline is read from. */
+let plugin: (core: RunCall) => Promise<unknown>;
 let now: () => number;
 /** Whom the running system asks: OpenFGA, unless a test takes it away. */
 let decides: Pick<Authorizer, "may">;
 
-/** One call from a running plugin, as the runner sends it. */
-async function callCore(token: string, operation: string, input: unknown): Promise<unknown> {
-  const response = await fetch(`http://127.0.0.1:${listener.server?.port}/plugin-calls`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({ operation, input }),
-  });
-  const answer = (await response.json()) as { ok: boolean; error?: string };
+/** One call from a running plugin, as the runner passes it on. */
+async function callCore(core: RunCall, operation: string, input: unknown): Promise<unknown> {
+  const answer = await core(operation, input);
   return answer.ok ? "ok" : answer.error;
 }
 
@@ -141,7 +132,7 @@ beforeAll(async () => {
     projection: fga.access.plugins,
     runner: {
       timeoutMs: 1_000,
-      run: async (_package, _module, _input, token) => ({ ok: true, value: await plugin(token) }),
+      run: async (_package, _module, _input, core) => ({ ok: true, value: await plugin(core) }),
     },
     authorizer: { may: (...asked) => decides.may(...asked), ready: async () => true },
     blockedBy: async () => false,
@@ -159,7 +150,6 @@ beforeAll(async () => {
     },
     now: () => now(),
   });
-  listener = servePluginCalls(plugins, 0, log);
   app = internalApi(
     testDeps({
       sessions: { current: (headers) => members.sessions.current(headers) },
@@ -188,7 +178,6 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(async () => {
-  await listener?.stop();
   await members?.close();
   await postgres?.stop();
 });
@@ -213,7 +202,7 @@ test("the calls and the events are the eleven operations a member can grant", ()
 
 describe.each(CALLS)("a plugin's call to %s", (operation) => {
   const others = OPERATION_NAMES.filter((name) => name !== operation);
-  const call = (token: string) => callCore(token, operation, INPUTS[operation]);
+  const call = (core: RunCall) => callCore(core, operation, INPUTS[operation]);
 
   test("is answered with the grant, and denied without it", async () => {
     plugin = call;
@@ -231,7 +220,7 @@ describe.each(CALLS)("a plugin's call to %s", (operation) => {
       () => install(ME, [operation], { author: "did:web:someone.else" }),
     ]) {
       await install(ME, [operation]);
-      plugin = async (token) => [await call(token), await change(), await call(token)];
+      plugin = async (core) => [await call(core), await change(), await call(core)];
       expect(await run(ME)).toEqual(["ok", null, "denied"]);
     }
   });
@@ -250,9 +239,9 @@ describe.each(CALLS)("a plugin's call to %s", (operation) => {
     await install(ME, others, { name: "two" });
     plugin = call;
     expect(await run(ME, "two")).toBe("denied");
-    plugin = (token) => {
+    plugin = (core) => {
       now = () => Date.now() + LIMITS.runMs + 60_000;
-      return call(token);
+      return call(core);
     };
     expect(await run(ME)).toBe("denied");
   });
@@ -267,9 +256,9 @@ describe.each(EVENTS)("a run for %s", (event) => {
   let ran = 0;
   beforeEach(() => {
     ran = 0;
-    plugin = async (token) => {
+    plugin = async (core) => {
       ran += 1;
-      return callCore(token, event, {});
+      return callCore(core, event, {});
     };
   });
 
@@ -325,20 +314,19 @@ describe("a member's run", () => {
       [`${OTHER}/one`, {}],
     ]);
     expect(await run(ME)).toBe("ran");
-    plugin = (token) => callCore(token, "sh.unset.plugin.storage.read", INPUTS["sh.unset.plugin.storage.read"]);
+    plugin = (core) => callCore(core, "sh.unset.plugin.storage.read", INPUTS["sh.unset.plugin.storage.read"]);
     expect(await run(ME)).toBe("ok");
   });
 
-  test("a token is refused after its run, and one nobody issued always is", async () => {
+  test("a run's calls are refused once it has ended", async () => {
     await install(ME, OPERATION_NAMES);
-    let kept = "";
-    plugin = async (token) => {
-      kept = token;
-      return callCore(token, "sh.unset.plugin.settings.read", {});
+    let kept: RunCall | undefined;
+    plugin = async (core) => {
+      kept = core;
+      return callCore(core, "sh.unset.plugin.settings.read", {});
     };
     expect(await run(ME)).toBe("ok");
-    expect(await callCore(kept, "sh.unset.plugin.settings.read", {})).toBe("denied");
-    expect(await callCore("N".repeat(43), "sh.unset.plugin.settings.read", {})).toBe("denied");
+    expect(kept && (await callCore(kept, "sh.unset.plugin.settings.read", {}))).toBe("denied");
   });
 
   test("a member has two runs at once, and another member's are their own", async () => {
@@ -364,10 +352,10 @@ describe("a member's run", () => {
 
   test("a run has fifty calls and no more", async () => {
     await install(ME, OPERATION_NAMES);
-    plugin = async (token) => {
+    plugin = async (core) => {
       const answers = [];
       for (let i = 0; i <= LIMITS.callsPerRun; i += 1)
-        answers.push(await callCore(token, "sh.unset.plugin.settings.read", {}));
+        answers.push(await callCore(core, "sh.unset.plugin.settings.read", {}));
       return answers;
     };
     const answers = (await run(ME)) as string[];
