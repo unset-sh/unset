@@ -181,7 +181,9 @@ From the repository root, `bun run check` runs the standard product checks and u
 the disposable services in the root `compose.yaml`. That stack does not include a PDS. The separate
 [`check:pds` scenario](environments/chatbrowser/space-copy.check.ts) verifies key-copy storage, replacement
 and removal in a member's private space against a real PDS, and [`spaces.check.ts`](../apps/api/src/libs/atproto/spaces.check.ts)
-verifies the space behaviour Unset relies on ([docs/protocol/spaces.md](../docs/protocol/spaces.md)); a passing root check
+verifies the space behaviour Unset relies on ([docs/protocol/spaces.md](../docs/protocol/spaces.md)).
+[`new-card-race.check.ts`](../apps/api/src/libs/atproto/new-card-race.check.ts) sends two creates at one record key
+together, to the repo and to the personal space, and expects one card. A passing root check
 does not verify either.
 
 Run it after owner-authorized setup of the [chat browser environment](environments/chatbrowser/compose.yaml),
@@ -194,7 +196,8 @@ UNSET_COMMIT="$(git rev-parse HEAD)" docker compose run --rm -T --entrypoint bun
   -v "$PWD/space-copy.check.ts:/app/deploy/environments/chatbrowser/space-copy.check.ts:ro" \
   -w /app pds-setup test ./deploy/environments/chatbrowser/space-copy.check.ts
 UNSET_COMMIT="$(git rev-parse HEAD)" docker compose run --rm -T --entrypoint bun \
-  -w /app pds-setup test ./apps/api/src/libs/atproto/spaces.check.ts
+  -w /app pds-setup test ./apps/api/src/libs/atproto/spaces.check.ts \
+    ./apps/api/src/libs/atproto/pds-contract.check.ts ./apps/api/src/libs/atproto/new-card-race.check.ts
 ```
 
 This invokes the same test command as the root `check:pds` script directly inside the API image.

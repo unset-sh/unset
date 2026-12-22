@@ -132,6 +132,8 @@ calls, so a fake that drifts from the real answer fails somewhere. `bun run chec
 the chatbrowser stack (`deploy/environments/chatbrowser`), and the nightly full-stack run runs them too.
 `pds-contract.check.ts` holds each JSON answer to its output lexicon with `lexicons.assertValidXrpcOutput` from
 `@atproto/api`, and reads it with the API's own adapters.
+`new-card-race.check.ts` sends two creates at one record key to the PDS together, in the repo and in the personal space,
+and expects one card and one save told that it did not make it. It has no community space, as the stack has no group host.
 
 | Fake                                                                                                                                                              | In                                                                                                                                     | Checked by                                                                                                                                                                       |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
