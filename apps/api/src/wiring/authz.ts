@@ -113,6 +113,7 @@ export const recordInBoth = (
     await levels.record(did, visibility, readAt);
     const held = await settleLevel(levels, facts, did);
     // Left queued when this fails: the worker finds nothing to do.
+    // ast-grep-ignore: no-silent-catch
     if (queued !== undefined) await changes?.finished(queued).catch(() => undefined);
     if (held?.visibility !== visibility) throw new Error("profile level: a newer one is held");
   },
