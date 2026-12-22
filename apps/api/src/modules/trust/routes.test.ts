@@ -65,6 +65,24 @@ describe("GET /me/trust", () => {
     });
   });
 
+  test("use that cannot be read is null, never zero, beside the use that can", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        trustStatus: {
+          review: async () => ({ standing: { limited: true, reason: "reported", liftsAt: null }, ways: NONE }),
+          used: async () => ({ follow: null, friend: 0, upload: null }),
+        },
+      }),
+    );
+    const response = await app.handle(get());
+    expect([response.status, ((await response.json()) as { today: unknown }).today]).toEqual([
+      200,
+      { follow: { used: null, limit: 20 }, friend: { used: 0, limit: 10 }, upload: { used: null, limit: 20 } },
+    ]);
+  });
+
   test("a member a report holds has no date the limits lift", async () => {
     const app = internalApi(
       testDeps({

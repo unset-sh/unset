@@ -12,6 +12,7 @@ import { countProfileLevels } from "./libs/postgres/authorizer.ts";
 import { createPool } from "./libs/postgres/pool.ts";
 import { requireSchema } from "./libs/postgres/require-schema.ts";
 import { oauthSessionExists } from "./libs/postgres/oauth-stores.ts";
+import { createValkeys } from "./libs/valkey/create.ts";
 import { createAuthDatabase } from "./libs/auth/database.ts";
 import { createMemberUser } from "./libs/auth/member-user.ts";
 import { createNotificationStore } from "./libs/postgres/notification-store.ts";
@@ -70,15 +71,7 @@ const { pdsCall, guard, plcUrl, network, resolveDid, finishRenewals } = await cr
 ).catch(exitOnConfigError);
 // The cache Valkey the API uses, so a save there reaches this worker's delivery at once, and a picture check's
 // verdict is shared with the API.
-const valkey =
-  config.VALKEY_URL === undefined
-    ? undefined
-    : {
-        url: config.VALKEY_URL,
-        timeoutMs: config.VALKEY_TIMEOUT_MS,
-        ...(config.VALKEY_PASSWORD ? { password: config.VALKEY_PASSWORD.reveal() } : {}),
-        ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
-      };
+const { cache: valkey } = createValkeys(config);
 const { graph, graphDue, spaceNotify } = wireGraph({
   config,
   log,

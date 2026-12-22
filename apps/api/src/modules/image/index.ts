@@ -287,7 +287,8 @@ export function plugin({
       async ({ session, body, request, status }) => {
         if (!images.open) return status(403, problem(403, "uploads_off"));
         if (uploading.has(session.did)) return status(503, problem(503, "busy"));
-        const allowed = await trust.allow(session.did, "upload");
+        const at = new Date();
+        const allowed = await trust.allow(session.did, "upload", at);
         if (allowed === "limited") return status(429, problem(429, "new_member_limit"));
         if (allowed === "unavailable") return status(503, problem(503, "trust_unavailable"));
         uploading.add(session.did);
@@ -300,7 +301,9 @@ export function plugin({
           );
           if (result.ok) return status(201, { ...result.draft });
           const { code } = result;
-          if (code === "busy" || code === "unavailable") await trust.refund(session.did, "upload");
+          // The picture was not at fault: a check's refusal stays charged.
+          const blameless = code === "busy" || code === "unavailable" || code === "too_many";
+          if (allowed === "charged" && blameless) await trust.refund(session.did, "upload", at);
           switch (code) {
             case "no_session":
               return status(401, problem(401, code));

@@ -56,6 +56,10 @@ export const policies = definePolicies({
   // Founding a community makes a group and a did:plc on the host, which limits founding per address, and every
   // founding reaches it from unset's one address: 5 at once and 5 a day for one member, so one cannot spend it for all.
   communities: [PAGE_IP, SITE_CEILING, { capacity: 5, refillPerSec: 5 / 86_400, scope: "did" }],
+  // Asking to join a community with its form, and changing a community's settings: each as many as founding, counted
+  // apart, so neither spends a member's foundings nor the other.
+  communityJoins: [PAGE_IP, SITE_CEILING, { capacity: 5, refillPerSec: 5 / 86_400, scope: "did" }],
+  communitySettings: [PAGE_IP, SITE_CEILING, { capacity: 5, refillPerSec: 5 / 86_400, scope: "did" }],
   // A report a signed-out visitor sends (routes/report), which unset files with its moderators in its own name: 5 at once
   // and 10 an hour for one address, and 60 at once and one every 10 s for the whole site, so a flood never buries
   // Ozone's queue. In socket mode the edge holds the per-address part (deploy/environments/staging/traefik/web.yaml).

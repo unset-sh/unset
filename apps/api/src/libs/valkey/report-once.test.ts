@@ -1,6 +1,7 @@
 // The one-open-report rule against a real Valkey; fails, never skips, without one (VALKEY_URL, VALKEY_PASSWORD).
 import { expect, test } from "bun:test";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { clientOf } from "./client.ts";
 import { reportOnce } from "./report-once.ts";
 
 const url = process.env.VALKEY_URL;
@@ -17,7 +18,7 @@ test("a second report of the same account by the same member is not forwarded, a
   const forwarded: string[] = [];
   let fail = true;
   const report = reportOnce(
-    { url, password, timeoutMs: 2_000 },
+    clientOf({ url, password, timeoutMs: 2_000 }),
     async (_did, subject) => {
       forwarded.push(subject.kind === "account" ? subject.did : subject.uri);
       return fail ? { ok: false, failure: "pds_unreachable" } : { ok: true };

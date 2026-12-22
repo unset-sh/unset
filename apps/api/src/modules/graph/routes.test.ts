@@ -30,18 +30,19 @@ describe("graph routes", () => {
     expect(response.status).toBe(409);
   });
 
-  test("a new member past today's allowance is new_member_limit and nothing is asked; a failed ask gives it back", async () => {
+  test("a new member past today's allowance is new_member_limit and nothing is asked; a failed ask gives back what it was charged", async () => {
     const asked: string[] = [];
     const refunded: string[] = [];
-    const app = (answer: "ok" | "limited" | "unavailable", ask: "ok" | "failed") =>
+    let spentFor: Date | undefined;
+    const app = (answer: "charged" | "ok" | "limited" | "unavailable", ask: "ok" | "failed") =>
       internalApi(
         testDeps({
           sessions: signedIn,
           authorizer: allowed,
           trust: {
             ...testDeps().trust,
-            allow: async (_did, action) => (asked.push(action), answer),
-            refund: async (_did, action) => void refunded.push(action),
+            allow: async (_did, action, at) => (asked.push(action), (spentFor = at), answer),
+            refund: async (_did, action, at) => void refunded.push(at === spentFor ? action : "another moment"),
           },
           graph: {
             ask: async () =>
@@ -53,10 +54,12 @@ describe("graph routes", () => {
     expect([limited.status, ((await limited.json()) as { code: string }).code]).toEqual([429, "new_member_limit"]);
     const unknown = await app("unavailable", "ok").handle(send("PUT", `/users/${OTHER}/follow`));
     expect([unknown.status, ((await unknown.json()) as { code: string }).code]).toEqual([503, "trust_unavailable"]);
-    expect((await app("ok", "ok").handle(send("PUT", `/users/${OTHER}/follow`))).status).toBe(200);
-    expect(refunded).toEqual([]);
+    expect((await app("charged", "ok").handle(send("PUT", `/users/${OTHER}/follow`))).status).toBe(200);
+    // Not limited, so not charged: giving one back would undo an earlier action's.
     expect((await app("ok", "failed").handle(send("PUT", `/users/${OTHER}/friend`))).status).toBe(503);
-    expect(asked).toEqual(["friend", "follow", "follow", "friend"]);
+    expect(refunded).toEqual([]);
+    expect((await app("charged", "failed").handle(send("PUT", `/users/${OTHER}/friend`))).status).toBe(503);
+    expect(asked).toEqual(["friend", "follow", "follow", "friend", "friend"]);
     expect(refunded).toEqual(["friend"]);
   });
 

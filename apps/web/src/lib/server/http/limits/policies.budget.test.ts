@@ -98,6 +98,14 @@ describe("one member", () => {
     expect(refused("socket", paced(6, 0, found))).toBe(1);
   });
 
+  test("join_requests_and_settings_edits_spend_neither_foundings_nor_each_other", () => {
+    const five = (policy: string) => paced(5, 0, (at): Request => ({ at, policy, address: EDGE, did: member(1) }));
+    const all = [...five("communities"), ...five("communityJoins"), ...five("communitySettings")];
+    expect(refused("socket", all)).toBe(0);
+    for (const policy of ["communities", "communityJoins", "communitySettings"])
+      expect(refused("socket", [...all, { at: 0, policy, address: EDGE, did: member(1) }])).toBe(1);
+  });
+
   test("signing_out_eleven_browsers_at_once_passes_and_leaves_codes_free", () => {
     const change = (at: number): Request => ({ at, policy: "security", address: EDGE, did: member(1) });
     const code = (at: number): Request => ({ at, policy: "codes", address: EDGE, did: member(1) });

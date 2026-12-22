@@ -413,8 +413,8 @@ export type AgentRequest = {
   readonly returnTo: string;
 };
 
-/** One of today's allowances while limited: how many were used and how many a day allows. */
-export type Allowance = { readonly used: number; readonly limit: number };
+/** One of today's allowances while limited: how many were used, null when unknown, and how many a day allows. */
+export type Allowance = { readonly used: number | null; readonly limit: number };
 
 /** The member's limits as a new member, and the ways to lift them early. */
 export type Trust =

@@ -7,7 +7,7 @@ const LIMITED = {
   liftsAt: "2026-12-17T00:00:00.000Z",
   waysNeeded: 2,
   ways: { strongSignIn: true, networkHistory: false, friend: false, filledPage: false },
-  today: { follow: { used: 3, limit: 20 }, friend: { used: 0, limit: 10 }, upload: { used: 1, limit: 20 } },
+  today: { follow: { used: 3, limit: 20 }, friend: { used: null, limit: 10 }, upload: { used: 1, limit: 20 } },
 };
 
 describe("backend trust", () => {

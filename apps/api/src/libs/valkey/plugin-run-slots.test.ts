@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { MAX_RUNS_PER_MEMBER } from "../../domains/plugins/index.ts";
+import { clientOf } from "./client.ts";
 import { createRunSlots } from "./plugin-run-slots.ts";
 
 const url = process.env.VALKEY_URL;
@@ -13,7 +14,7 @@ function member(): Did {
   const id = Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => BASE32[b % 32]).join("");
   return parseDid(`did:plc:${id}`) as Did;
 }
-const slots = createRunSlots({ url, password, timeoutMs: 2_000 });
+const slots = createRunSlots(clientOf({ url, password, timeoutMs: 2_000 }));
 
 /** Takes every place of `who`, and answers their leases. */
 const takeAll = async (who: Did, ttlMs: number) => {
