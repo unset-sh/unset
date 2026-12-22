@@ -60,7 +60,11 @@ export const SERVICES: Record<Service, ServiceInfo> = {
   docker: {
     env: ["HEALTH_STACK"],
     start: "HEALTH_STACK=1 (each test starts the compose.yaml beside it itself; it needs only Docker)",
-    files: ["deploy/test/health/health.test.ts", "deploy/test/atproto/atproto.test.ts"],
+    files: [
+      "deploy/test/health/health.test.ts",
+      "deploy/test/atproto/atproto.test.ts",
+      "deploy/test/edge/edge.test.ts",
+    ],
   },
 };
 

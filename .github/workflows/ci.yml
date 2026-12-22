@@ -131,8 +131,8 @@ jobs:
       valkey-image: ${{ matrix['valkey-image'] }}
 
   # A staging push only: builds the API image and runs the indexer and plugin worker from it under Docker until their health checks
-  # turn unhealthy (deploy/test/health), then runs staging's PDS and Tap closed off (deploy/test/atproto); about 12
-  # minutes with the build. Not in `ci`'s needs, so it never gates a merge.
+  # turn unhealthy (deploy/test/health), then runs staging's PDS and Tap closed off (deploy/test/atproto) and Traefik in
+  # front of the PDS (deploy/test/edge); about 13 minutes with the build. Not in `ci`'s needs, so it never gates a merge.
   health-stack:
     if: github.event_name == 'push' && github.ref == 'refs/heads/staging'
     uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803

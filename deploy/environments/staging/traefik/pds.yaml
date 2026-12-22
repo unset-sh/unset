@@ -2,11 +2,31 @@
 # newly offered handles use .name. No catch-all for unrelated hostnames. The admin and invite-code calls are
 # not routed (Traefik answers 404) in any letter case, since the PDS's Express routes ignore case: they stay behind
 # Basic auth inside the network, at http://pds:2583.
+#
+# Visitors reach `pdssecure` in two ways, both from the connector's address. Pangolin sends staging.unset.ac over HTTPS
+# and sets X-Forwarded-For to the visitor. It passes handle names through as raw TLS, where the client writes every
+# header. So the TLS name decides: staging.unset.ac from the connector goes on to `pdsapex`, which believes that header,
+# and the rest stays here, where no name takes a password.
+# https://doc.traefik.io/traefik/v3.7/reference/routing-configuration/tcp/routing/rules-and-priority/
+tcp:
+  routers:
+    pds-own-name:
+      entryPoints: [pdssecure]
+      # The connector's network, as in traefik.override.yaml: nothing else may claim to speak for a visitor.
+      rule: HostSNI(`staging.unset.ac`) && ClientIP(`172.21.0.0/16`)
+      service: pds-apex
+      tls:
+        passthrough: true
+  services:
+    pds-apex:
+      loadBalancer:
+        servers:
+          - address: 127.0.0.1:8445
 http:
   routers:
     pds:
-      entryPoints: [pdssecure]
-      rule: (Host(`staging.unset.ac`) || HostRegexp(`^[a-z0-9-]+\.staging\.unset\.(ac|name)$`)) && !PathRegexp(`(?i)^/xrpc/com\.atproto\.(admin\.|server\.createinvitecode)`)
+      entryPoints: [pdsapex]
+      rule: Host(`staging.unset.ac`) && !PathRegexp(`(?i)^/xrpc/com\.atproto\.(admin\.|server\.createinvitecode)`)
       middlewares: [pds-headers]
       service: pds
       tls:
@@ -14,6 +34,23 @@ http:
         domains:
           - main: staging.unset.ac
             sans: ["*.staging.unset.name", "*.staging.unset.ac"]
+    # What checks a password or a reset code, in the XRPC API and behind the PDS's own pages (@atproto/pds 0.6.0,
+    # @atproto/oauth-provider 0.28.0 dist/router/create-api-middleware.js). The PDS's own limits stay off: they would
+    # count all of the API's calls as one address.
+    pds-passwords:
+      entryPoints: [pdsapex]
+      rule: Host(`staging.unset.ac`) && PathRegexp(`(?i)^/(xrpc/com\.atproto\.server\.(createsession|requestpasswordreset|resetpassword|deleteaccount)|@atproto/oauth-provider/~api/(sign-in|reset-password-))`)
+      priority: 1000
+      middlewares: [pds-headers, password-per-address]
+      service: pds
+      tls: {}
+    # A handle's own name only proves whose it is (https://atproto.com/specs/handle#handle-resolution).
+    pds-handles:
+      entryPoints: [pdssecure]
+      rule: HostRegexp(`^[a-z0-9-]+\.staging\.unset\.(ac|name)$`) && Path(`/.well-known/atproto-did`)
+      middlewares: [pds-headers]
+      service: pds
+      tls: {}
     # The API and graph worker reach the PDS here, on pds-api (compose.yaml), by its own name only.
     pds-internal:
       entryPoints: [pdsinternal]
@@ -39,6 +76,17 @@ http:
         contentTypeNosniff: true
         customResponseHeaders:
           X-Powered-By: ""
+    # Per visitor address, 20 at once and 6 a minute (the PDS's own limit would be 30 in 5 minutes). depth 1 is the
+    # rightmost X-Forwarded-For entry, the address Pangolin saw.
+    password-per-address:
+      rateLimit:
+        average: 6
+        period: 1m
+        burst: 20
+        sourceCriterion:
+          ipStrategy:
+            depth: 1
+            ipv6Subnet: 64
     ozone-headers:
       headers:
         stsSeconds: 86400

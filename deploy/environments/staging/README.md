@@ -104,7 +104,7 @@ docker network create --subnet 172.21.0.0/16 unset-staging-connector
 dc config --quiet
 ```
 
-Create the connector network only if absent, with the subnet that `forwardedheaders.trustedips` in `compose.yaml` trusts (see [Traefik](traefik/README.md)); if it exists with another subnet, change the flag instead. Attach the owner-managed Newt or supported Pangolin site
+Create the connector network only if absent, with the subnet that `forwardedheaders.trustedips` in `compose.yaml` and `ClientIP` in `traefik/pds.yaml` name (see [Traefik](traefik/README.md)); if it exists with another subnet, change those two instead. Attach the owner-managed Newt or supported Pangolin site
 connector to that network persistently in its own configuration; never attach it to `app`, `data` or `edge`.
 The connector and Traefik need outbound connectivity. No router port-forward to the VM is needed for
 Traefik's DNS-01 challenge.
@@ -210,7 +210,7 @@ but that is not a substitute for the external DNS/DID checks.
 Before public cutover, verify DNS for `staging.unset.cc`, `staging.unset.ac`, `*.staging.unset.name` and the
 retained `*.staging.unset.ac` alias. Verify DNS-01 permission and compatible CAA records for each zone,
 including `unset.name`, and Pangolin's verified upstream TLS. The PDS certificate covers the issuer and both
-handle wildcards and is requested explicitly. The PDS router listens only on `pdssecure` (`:8444` inside the connector network).
+handle wildcards and is requested explicitly. The PDS is reached only on `pdssecure` (`:8444` inside the connector network); the issuer's own name goes on from there to a loopback listener, and handle names answer only `/.well-known/atproto-did` (see [the Traefik guide](traefik/README.md#limit-requests-per-client-address)).
 Its apex Pangolin HTTPS resource verifies the upstream certificate chain and `staging.unset.ac` name;
 the gate Traefik TCP passthrough route passes the original TLS bytes through the raw tunnel to that same listener, so the
 browser verifies Traefik's wildcard certificate for the requested handle domain. No host port is published. Web and chat remain on

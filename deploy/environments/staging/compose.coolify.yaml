@@ -2408,6 +2408,10 @@ services:
       - --entrypoints.pdssecure.address=:8444
       - --entrypoints.pdssecure.http.tls=true
       - --entrypoints.pdssecure.http.aliasheadersstrategy=delete
+      - --entrypoints.pdsapex.address=127.0.0.1:8445
+      - --entrypoints.pdsapex.http.tls=true
+      - --entrypoints.pdsapex.http.aliasheadersstrategy=delete
+      - --entrypoints.pdsapex.forwardedheaders.trustedips=127.0.0.1/32
       - --entrypoints.pdsinternal.address=:443
       - --entrypoints.pdsinternal.http.tls=true
       - --entrypoints.pdsinternal.http.aliasheadersstrategy=delete

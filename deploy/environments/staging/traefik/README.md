@@ -100,7 +100,22 @@ recreated with another subnet (create it with `--subnet 172.21.0.0/16`, as the s
 
 Observed on 2026-12-10: a visitor's own `X-Forwarded-For` (one or two entries) and `X-Real-IP` are dropped, and web
 receives `X-Forwarded-For: <visitor>, 172.21.0.3`, so Pangolin overwrites the header. Not yet observed: two visitors
-from different addresses getting separate buckets. `pdssecure` keeps no forwarded trust and no limit.
+from different addresses getting separate buckets.
+
+The PDS's password and reset routes have a limit of their own, `password-per-address` in `pds.yaml`: 20 at once and
+6 a minute for one visitor address. The PDS's built-in limits stay off, because they would count all of the API's calls
+as one address; the API reaches the PDS through `pdsinternal`, which has no limit. Visitors reach the PDS in two ways,
+and only one names the visitor:
+
+- `staging.unset.ac` is an HTTPS resource in Pangolin, which sets `X-Forwarded-For`. Traefik recognises it by the TLS
+  name and the connector's network and hands it to `pdsapex`, a listener on loopback that keeps that header.
+- Handle names pass through Pangolin as raw TLS, so the client writes every header there. `pdssecure` keeps no
+  forwarded trust, and a handle's name answers only `/.well-known/atproto-did`.
+
+`deploy/test/edge` proves both with the real PDS. At the first deploy, check from two networks that one can still sign
+in at `https://staging.unset.ac` after the other was answered 429: if Pangolin does not set the header for this name as
+it does for web, every visitor shares one bucket. If the connector network gets another subnet, update the `ClientIP` in
+`pds.yaml` too: until then `staging.unset.ac` answers 404 from outside.
 
 ## Give every request a reference
 
