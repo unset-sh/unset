@@ -419,8 +419,8 @@ A save that gets no answer, or the server's own failure with no list of what was
 that read takes what did land as opened. The next Save sends every card again, a new one under the same key. What the
 lost save wrote comes back as a conflict, and the page read with that answer shows it is the member's own: it is not
 reported, and Save goes on once by itself with what is left, now on the right `cid`. It does so only if nothing was
-changed since the press of Save. A new card deleted after a lost answer counts as unsaved until the page is read, and
-Save then deletes it if it was made.
+changed since the press of Save. A new card deleted, or a new text card emptied, after a lost answer counts as unsaved
+until the page is read, and Save then deletes it if it was made.
 
 A reload that is not a save's (a theme change, the way back from the public view) lets unedited drafts follow their
 card and adds cards no draft holds. Edited drafts, new cards and drafts whose card is missing stay as they are, so a

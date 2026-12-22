@@ -53,12 +53,14 @@ export class SaveFlow {
   /** The keys of the new cards a save without an answer may have made. */
   #made = $derived(new SvelteSet([...this.#out.values()].flatMap((entry) => ("key" in entry && entry.key) || [])));
   /**
-   * A new card was deleted here after a save that got no answer: only the next read of the page tells whether there is a
-   * card to delete, so Save has something to do although it has nothing to send.
+   * A new card was deleted, or its words cleared, here after a save that got no answer: only the next read of the page
+   * tells whether there is a card to delete, so Save has something to do although it has nothing to send for it.
    */
   #unsettled = $derived.by(() => {
-    const ids = new SvelteSet(this.#board.documents.map((draft) => draft.id));
-    return this.#unanswered.some((sent) => [...sent.values()].some((entry) => "key" in entry && !ids.has(entry.id)));
+    const sending = new SvelteSet(this.changed.map((entry) => entry.id));
+    return this.#unanswered.some((sent) =>
+      [...sent.values()].some((entry) => "key" in entry && !sending.has(entry.id)),
+    );
   });
   /** A draft holds an edit, or was put back while a save that changed it is not known to have failed. */
   dirty = $derived.by(

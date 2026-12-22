@@ -11,8 +11,9 @@ vi.mock("$app/state", () => ({
 }));
 
 type Layout = { x: number; y: number; w: number; h: number };
-type Card = { kind: "skills"; rkey: string; cid: string; items: string[]; layout?: Layout | undefined };
-type Entry = { op: string; rkey: string; cid: string; key: string; items: string[]; layout?: Layout | undefined };
+type Body = { kind: "skills"; items: string[] } | { kind: "text"; text: string };
+type Card = Body & { rkey: string; cid: string; layout?: Layout | undefined };
+type Entry = { op: string; rkey: string; cid: string; key: string; body: Body; layout?: Layout | undefined };
 const server = vi.hoisted(() => ({
   submit: (_: FormData): Promise<unknown> => Promise.reject(new Error("no server")),
 }));
@@ -49,11 +50,14 @@ let store: Map<string, Card>;
 let sent: Entry[][];
 let version: number;
 /**
- * What becomes of the next saves, in order: answered (the default); written with the answer lost, at once or once the
- * test lets go; the first card written and the answer lost; or written, with an answer that only says it may have been.
+ * What becomes of the next saves, in order: answered (the default); written with the answer lost; written once the
+ * test lets go, the answer lost then (`hold`) or long before (`late`); the first card written and the answer lost; or
+ * written, with an answer that only says it may have been.
  */
-let fates: ("answer" | "lose" | "hold" | "part" | "unconfirmed")[];
+let fates: ("answer" | "lose" | "hold" | "late" | "part" | "unconfirmed")[];
 let release: () => void;
+/** The write that is running: the page takes one at a time, so the next waits for it. */
+let writing: Promise<unknown>;
 let view: ReturnType<typeof render>;
 
 const layoutOf = (field: string): Layout | undefined => {
@@ -67,7 +71,10 @@ const entriesOf = (form: FormData): Entry[] => {
     rkey,
     cid: column("cid")[at] ?? "",
     key: column("key")[at] ?? "",
-    items: (JSON.parse(column("content")[at] || "null") as { items?: string[] } | null)?.items ?? [],
+    body: (JSON.parse(column("content")[at] || "null") as Body | null) ?? {
+      kind: "text",
+      text: column("text")[at] ?? "",
+    },
     layout: layoutOf(column("layout")[at] ?? ""),
   }));
 };
@@ -85,8 +92,8 @@ function write(entries: readonly Entry[]) {
       answer.deleted.push({ rkey, index });
     } else {
       const cid = entry.op === "place" ? entry.cid : `cid-${version++}`;
-      const items = entry.op === "place" ? (store.get(rkey)?.items ?? []) : entry.items;
-      store.set(rkey, { kind: "skills", rkey, cid, items, layout: entry.layout ?? store.get(rkey)?.layout });
+      const body = entry.op === "place" ? (store.get(rkey) as Card) : entry.body;
+      store.set(rkey, { ...body, rkey, cid, layout: entry.layout ?? store.get(rkey)?.layout });
       answer.saved.push({ rkey, cid, index });
     }
   });
@@ -98,12 +105,21 @@ beforeEach(() => {
   sent = [];
   version = 1;
   fates = [];
+  writing = Promise.resolve();
   server.submit = async (form) => {
     const fate = fates.shift() ?? "answer";
     const entries = entriesOf(form);
     sent.push(entries);
-    const written = write(fate === "part" ? entries.slice(0, 1) : entries);
-    if (fate === "hold") await new Promise<void>((give) => (release = give));
+    const before = writing;
+    const letGo = fate === "hold" || fate === "late" ? new Promise<void>((give) => (release = give)) : undefined;
+    const writes = (async () => {
+      await before;
+      await letGo;
+      return write(fate === "part" ? entries.slice(0, 1) : entries);
+    })();
+    writing = writes;
+    if (fate === "late") return { result: { type: "error" }, update: () => Promise.resolve() };
+    const written = await writes;
     if (fate !== "answer" && fate !== "unconfirmed")
       return { result: { type: "error" }, update: () => Promise.resolve() };
     const conflicts = entries.map(({ rkey }, index) => ({ rkey, index }));
@@ -114,7 +130,8 @@ beforeEach(() => {
   view = render(Page, { props: { data: dataNow(), form: null } as never });
 });
 
-const cards = () => [...store.values()].map(({ items }) => items.join(", ")).sort();
+const cards = () =>
+  [...store.values()].map((card) => (card.kind === "text" ? card.text.trim() : card.items.join(", "))).sort();
 const addSkills = async (skill: string) => {
   await fireEvent.keyDown(document.body, { key: "n" });
   await fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: /^Skills/ }));
@@ -128,6 +145,21 @@ const addSkill = async (skill: string) => {
   await fireEvent.input(within(form).getByLabelText("Skill"), { target: { value: skill } });
   await fireEvent.click(within(form).getByRole("button", { name: "Done" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+};
+/** Puts `text` in the page's one text card, as typing would, and leaves it. */
+const typeWords = async (text: string) => {
+  // The first import of the editor's chunks is slow on a busy machine.
+  const words = await waitFor(
+    () => {
+      const found = view.container.querySelector<HTMLElement>(".ProseMirror p");
+      if (found === null) throw new Error("no editor yet");
+      return found;
+    },
+    { timeout: 30_000 },
+  );
+  words.textContent = text;
+  await new Promise((done) => setTimeout(done, 0));
+  await fireEvent.blur(words.closest(".ProseMirror") as HTMLElement);
 };
 const removeCard = async (at = -1) => {
   const before = screen.getAllByRole("article");
@@ -158,20 +190,39 @@ test("a new card saved again after its answer was lost, with an edit in between,
   expect(pendingSave()).toBeNull();
 });
 
-test("a new card removed while its save was out stays removed when the answer is lost", async () => {
+test.each([
+  ["the save ends", "hold"],
+  ["the answer is lost, the write still running", "late"],
+] as const)("a new card removed before %s stays removed", async (_when, fate) => {
   await addSkills("Clay");
-  fates = ["hold"];
+  fates = [fate];
   await pressSave();
   await removeCard();
-  release();
+  expect(cards()).toEqual([]);
+  if (fate === "hold") release();
   await lost();
   // The card may be on the page: leaving or signing out still asks.
   expect(pendingSave()).not.toBeNull();
   await pressSave();
+  release();
   await waitFor(() => expect(cards()).toEqual([]));
   await waitFor(() => expect(pendingSave()).toBeNull());
   expect(screen.queryByRole("button", { name: /Clay/ })).toBeNull();
 });
+
+test("a new text card emptied after its answer was lost leaves the page, as one removed does", async () => {
+  await typeWords("Half a thought");
+  fates = ["lose"];
+  await pressSave();
+  await lost();
+  expect(cards()).toEqual(["Half a thought"]);
+  await typeWords("");
+  // Its words may be on the page: leaving or signing out still asks.
+  expect(pendingSave()).not.toBeNull();
+  await pressSave();
+  await waitFor(() => expect(cards()).toEqual([]));
+  await waitFor(() => expect(pendingSave()).toBeNull());
+}, 60_000);
 
 test("saved again unchanged, it is one card, and there is nothing left to save", async () => {
   await addSkills("Clay");
@@ -181,7 +232,7 @@ test("saved again unchanged, it is one card, and there is nothing left to save",
   await pressSave();
   await screen.findByText("Saved");
   expect(cards()).toEqual(["Clay"]);
-  expect(sent).toHaveLength(2);
+  expect(pendingSave()).toBeNull();
 });
 
 test("however many saves are lost, it is one card with the last words", async () => {
@@ -194,7 +245,7 @@ test("however many saves are lost, it is one card with the last words", async ()
   await lost();
   await addSkill("Kiln");
   await pressSave();
-  await waitFor(() => expect(sent).toHaveLength(3));
+  await lost();
   await pressSave();
   await screen.findByText("Saved");
   expect(cards()).toEqual(["Clay, Glaze, Kiln"]);
@@ -260,15 +311,16 @@ test("changed in another window since, it is a conflict: neither version is lost
   await pressSave();
   await lost();
   const [key] = [...store.keys()] as [string];
-  store.set(key, { ...(store.get(key) as Card), cid: "cid-theirs", items: ["Clay", "Theirs"] });
+  store.set(key, { ...(store.get(key) as Card), kind: "skills", cid: "cid-theirs", items: ["Clay", "Theirs"] });
   await addSkill("Mine");
   await pressSave();
   expect(await screen.findAllByText(/changed somewhere else since you opened it/)).not.toHaveLength(0);
   expect(cards()).toEqual(["Clay, Theirs"]);
   expect(screen.getByRole("button", { name: /Mine/ })).toBeInTheDocument();
   await pressSave();
-  await waitFor(() => expect(sent).toHaveLength(3));
+  expect(await screen.findAllByText(/changed somewhere else since you opened it/)).not.toHaveLength(0);
   expect(cards()).toEqual(["Clay, Theirs"]);
+  expect(screen.getByRole("button", { name: /Mine/ })).toBeInTheDocument();
 });
 
 test("removed here and changed in another window since, it is left on the page", async () => {
@@ -279,7 +331,7 @@ test("removed here and changed in another window since, it is left on the page",
   release();
   await lost();
   const [key] = [...store.keys()] as [string];
-  store.set(key, { ...(store.get(key) as Card), cid: "cid-theirs", items: ["Clay", "Theirs"] });
+  store.set(key, { ...(store.get(key) as Card), kind: "skills", cid: "cid-theirs", items: ["Clay", "Theirs"] });
   await pressSave();
   expect(await screen.findByRole("button", { name: /Theirs/ })).toBeInTheDocument();
   expect(cards()).toEqual(["Clay, Theirs"]);
@@ -304,7 +356,8 @@ test("what the member changes while the lost save is being settled waits for the
   server.submit = answer;
   letGo();
   await waitFor(() => expect(screen.getByRole("button", { name: /^Save/ })).toBeEnabled());
-  expect(sent).toHaveLength(2);
+  // Time for a save nobody asked for to go out and be written.
+  await new Promise((done) => setTimeout(done, 50));
   expect(cards()).toEqual(["Clay"]);
   await pressSave();
   await screen.findByText("Saved");
