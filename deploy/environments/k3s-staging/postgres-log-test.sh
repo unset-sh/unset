@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Shows that no statement's text or parameters reach the database logs, where a role's password verifier could appear.
+# Shows that slow and refused statements leave no text or values in the database logs, where a role's password verifier
+# could appear. It does not cover a crash, whose log entry holds the statement (README, Check it).
 # Sends each server a slow statement, one with a bound value and a refused ALTER ROLE for a role that does not exist,
 # all with a made-up verifier, and looks for it in the pods' and the operator's logs. It changes no role and no data.
 set -euo pipefail

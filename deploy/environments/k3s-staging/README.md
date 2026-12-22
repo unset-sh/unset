@@ -103,7 +103,7 @@ registry, and `unset-keys` the generated key material, with no pods.
 | `cluster.sh`, `release.sh`                | Shared: the one cluster the scripts may touch, and what a complete release is                  |
 | `network-test.sh`, `network-control.yaml` | Shows from the running pods which paths are open and which are refused                         |
 | `exposure-test.sh`                        | Shows which of the nodes' ports answer from where it runs                                      |
-| `postgres-log-test.sh`                    | Shows that no statement's text reaches the database logs                                       |
+| `postgres-log-test.sh`                    | Shows that slow and refused statements stay out of the database logs                           |
 | `local/`                                  | Not in Git: the cluster's identity, the releases and the rendered manifests                    |
 
 ## Before you start
@@ -120,6 +120,7 @@ Check these once for a cluster, and again after a change to its machines. Withou
    and [When a node stops](#when-a-node-stops) would no longer be true.
 4. **The scripts know this cluster.** `./cluster.sh pin <context>` records the kubeconfig's context and the cluster's
    identity in `local/cluster`. Every script, `smoke.ts` included, stops before its first change when it meets another.
+   For anything by hand, use `./cluster.sh kubectl` with the usual arguments: it makes the same check first.
 
 `exposure-test.sh` reports and changes no firewall. Its result holds for the place it ran from.
 
@@ -154,7 +155,15 @@ PDS, because sign-in reads the permissions there.
 `network-test.sh` prints `ok`, `WRONG` or `UNCLEAR` for each path. A closed path is `ok` only if something else gets through
 to the same address at that moment, so it puts a pod without limits on each node (`network-control.yaml`) and removes it
 again. `postgres-log-test.sh` sends each database slow and refused statements with a made-up password verifier, and
-fails if one reaches a log. The databases log no statement text, so they do not name a slow query either.
+fails if one reaches a log. Statements are not logged, so no log names a slow query either.
+
+The database logs can still hold a value in two cases, which no setting used here closes:
+
+- When a Postgres process crashes, the server logs the statement that process was running, up to its first
+  1,024 bytes.
+- An error's own message or detail can quote a value, such as the key that was already taken or a word it could not read.
+
+Treat these logs as private, and replace a role's password if a crash was logged while it was being set.
 
 `smoke.ts` signs up a new member on the PDS, confirms the mailed
 code, makes a profile with a picture, opens it signed out, signs in again, uses a plugin, and writes a record straight to
@@ -167,12 +176,12 @@ None of the names is in public DNS. Point `k3s.unset.sh`, `k3s.unset.ac` and the
 on the client, and give it the environment's CA:
 
 ```sh
-kubectl -n unset get configmap public-keys -o jsonpath='{.data.edge-ca\.crt}' > local/edge-ca.crt
+./cluster.sh kubectl -n unset get configmap public-keys -o jsonpath='{.data.edge-ca\.crt}' > local/edge-ca.crt
 curl --cacert local/edge-ca.crt --resolve k3s.unset.sh:443:<a node> https://k3s.unset.sh/health
 ```
 
 The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail stops in Mailpit:
-`kubectl -n unset port-forward deploy/mailpit 8025`.
+`./cluster.sh kubectl -n unset port-forward deploy/mailpit 8025`.
 
 ## Differences from Compose
 
@@ -194,7 +203,7 @@ This is what the parts promise by their documentation. No node has been stopped 
 
 - **No address moves.** A client whose node is gone must use another one.
 - **With copies elsewhere:** web, the API, OpenFGA, `handle-dns`, Traefik and Postgres. Web needs a ready API, and the API
-  needs Postgres, OpenFGA and the queue. When one of them is away, pages, sign-in and saves may fail although web answers.
+  needs Postgres and OpenFGA. When one of them is away, pages, sign-in and saves may fail although web answers.
 - **One copy and no data:** the indexer, the graph worker, the plugin worker and runner, the image worker, the cache
   Valkey, the PLC server and Mailpit. Kubernetes starts them elsewhere about five minutes after the node is lost.
 - **One copy with a volume:** the PDS, Tap, RustFS, the queue Valkey, the PLC directory's database and the image registry.
@@ -202,7 +211,7 @@ This is what the parts promise by their documentation. No node has been stopped 
   node stopped writing. They return with the node, or after an operator who is sure that it is off
   [removes its pods](https://longhorn.io/docs/1.13.1/high-availability/node-failure/).
 
-While the PDS is away nobody can sign in, and while the queue is away the API is not ready.
+While the PDS is away nobody can sign in. While the queue is away the site works, [with less](#recover).
 
 **What is lost.** With one node: nothing that was written, as long as the other two are healthy. The cache Valkey and
 Mailpit's mail live in memory and always start empty. With two nodes, the cluster itself stops. Every volume has the
@@ -211,19 +220,20 @@ copies. Copies are no backup, and [there is none](#what-does-not-work-yet).
 
 ## Recover
 
-| What you see                                                   | What to do                                                                                                                                                                                                                                                                                           |
-| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `deploy.sh` stops at `Job migrate failed`                      | The API and web still run the earlier version. `deploy.sh` prints the Job's last lines. Correct the migration, and build and deploy again.                                                                                                                                                           |
-| The migration reports `checksum_mismatch`                      | A migration this cluster has applied was edited afterwards. Put its text back and make the change in a new migration. If the order of the branch's own migrations changed, [start a new database](#start-a-new-database).                                                                            |
-| The API is unready while the queue Valkey is away              | Bring the queue back; the API connects again by itself, without a restart. Follows, friend requests and uploads are refused until then. An unready API gets no new connections, so everything else works only as long as web still holds an old one: treat the site as down, and do not restart web. |
-| Uploads are refused while the cache Valkey is away             | Bring it back. Uploads work again within seconds, without a restart.                                                                                                                                                                                                                                 |
-| Pages do not follow what members change                        | Check `tap-0` and the indexer. After Tap returns, the indexer may take a minute to connect again.                                                                                                                                                                                                    |
-| A pod stays at `ImagePullBackOff`                              | Check `kubectl -n unset-build get pods`. The pull is tried again once the registry runs. If the registry lost its images, run `./images.sh <commit> --again` and `./deploy.sh <commit>`, with the commit that is deployed.                                                                           |
-| Saving fails with `too many connections`                       | The pools ask for more than the 84 connections the `backend` role may hold. `bun test scripts/k3s-staging.test.ts`, from the repository root, adds them up.                                                                                                                                          |
-| Saving fails after ten seconds, `LockError` in the log         | More than eight members change their pages at once. Each API copy has four connections for that (`page-lock` in `libs/postgres/create.ts`) and holds one for the whole change. Nothing was saved; try again. Adding connections needs a higher limit on the `backend` role.                          |
-| `plugin-runner`, `image-worker` or `pds-0` stays at `Init:0/1` | Its network rules are not in force. `kubectl -n unset logs <pod> -c await-policy` says so. Check `kubectl -n unset get networkpolicy` and K3s on that node; the pod starts by itself once the rules hold.                                                                                            |
-| `deploy.sh` or `images.sh` says another one runs               | Wait for it. If it was cut off, remove what it left, with the command it prints.                                                                                                                                                                                                                     |
-| A secret is missing                                            | Run `deploy.sh`. `secrets.sh` makes what is missing and never replaces what exists, so it does not rotate a secret.                                                                                                                                                                                  |
+| What you see                                                   | What to do                                                                                                                                                                                                                                                                  |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deploy.sh` stops at `Job migrate failed`                      | The API and web still run the earlier version. `deploy.sh` prints the Job's last lines. Correct the migration, and build and deploy again.                                                                                                                                  |
+| The migration reports `checksum_mismatch`                      | A migration this cluster has applied was edited afterwards. Put its text back and make the change in a new migration. If the order of the branch's own migrations changed, [start a new database](#start-a-new-database).                                                   |
+| The API's health answer shows `queueAway: 1`                   | The queue Valkey does not answer. The API stays ready and serves pages. Picture uploads are refused, and so are new members' follows and friend requests; background jobs wait. Bring the queue back: the API connects again by itself, without a restart.                  |
+| The API is not ready, and the queue Valkey was just changed    | That Valkey is older than 9.2 and cannot count the limits. Deploy the version in `../../services/valkey/`.                                                                                                                                                                  |
+| Uploads are refused while the cache Valkey is away             | Bring it back. Uploads work again within seconds, without a restart.                                                                                                                                                                                                        |
+| Pages do not follow what members change                        | Check `tap-0` and the indexer. After Tap returns, the indexer may take a minute to connect again.                                                                                                                                                                           |
+| A pod stays at `ImagePullBackOff`                              | Check `./cluster.sh kubectl -n unset-build get pods`. The pull is tried again once the registry runs. If the registry lost its images, run `./images.sh <commit> --again` and `./deploy.sh <commit>`, with the commit that is deployed.                                     |
+| Saving fails with `too many connections`                       | The pools ask for more than the 84 connections the `backend` role may hold. `bun test scripts/k3s-staging.test.ts`, from the repository root, adds them up.                                                                                                                 |
+| Saving fails after ten seconds, `LockError` in the log         | More than eight members change their pages at once. Each API copy has four connections for that (`page-lock` in `libs/postgres/create.ts`) and holds one for the whole change. Nothing was saved; try again. Adding connections needs a higher limit on the `backend` role. |
+| `plugin-runner`, `image-worker` or `pds-0` stays at `Init:0/1` | Its network rules are not in force. `./cluster.sh kubectl -n unset logs <pod> -c await-policy` says so. Check `./cluster.sh kubectl -n unset get networkpolicy` and K3s on that node; the pod starts by itself once the rules hold.                                         |
+| `deploy.sh` or `images.sh` says another one runs               | Wait for it. If it was cut off, remove what it left, with the command it prints.                                                                                                                                                                                            |
+| A secret is missing                                            | Run `deploy.sh`. `secrets.sh` makes what is missing and never replaces what exists, so it does not rotate a secret.                                                                                                                                                         |
 
 ### Start a new database
 
@@ -233,14 +243,14 @@ then take an empty database and keep the old one beside it. **Only for made-up m
 1. Create it with a `Database` of the CloudNativePG operator in `unset`: cluster `postgres`, owner `migrator`, template
    `template0`, both locales `en_US.utf8`, and `databaseReclaimPolicy: retain`. That setting keeps the database when the
    `Database` object is removed. It does not protect the volume.
-2. Name it for this cluster: `kubectl -n unset patch configmap ids --type=merge -p '{"data":{"PG_DATABASE":"<name>"}}'`.
+2. Name it for this cluster: `./cluster.sh kubectl -n unset patch configmap ids --type=merge -p '{"data":{"PG_DATABASE":"<name>"}}'`.
 3. Run `deploy.sh`. The migration fills it, takes every right from `PUBLIC` and lets each service's role connect. Then every
    service that opens Postgres restarts on it.
 4. Check the rights. The list must name `migrator`, `backend`, `backend_auth`, `door` and `indexer`, and no entry may
    start with `=`, which is `PUBLIC`:
 
    ```sh
-   kubectl -n unset exec postgres-1 -c postgres -- psql -XAtc "select datacl from pg_database where datname = '<name>'"
+   ./cluster.sh kubectl -n unset exec postgres-1 -c postgres -- psql -XAtc "select datacl from pg_database where datname = '<name>'"
    ```
 
 These keep what they had, and nothing brings them in line with the empty database:
@@ -260,5 +270,5 @@ the same gaps the other way round.
 Run `./deploy.sh <earlier commit>`. It applies that commit's images, manifests and set-up scripts together. If its release is
 no longer in `local/releases/`, build it first with `./images.sh <earlier commit>`. Migrations only go forward, so this works only when the earlier
 version can use the newer database. The queue Valkey does not go back below 9.2.2: an older one cannot read its file, and
-the API is not ready beside one. Going back and forth between two commits with the same migrations has been tried here; a
+the API is not ready beside one that answers. Going back and forth between two commits with the same migrations has been tried here; a
 restore has not.
