@@ -55,6 +55,17 @@ and decompressed bytes are all capped. Idempotent requests give each address but
 before trying the next; a POST keeps its whole deadline on one address, since a timeout does not prove the request was
 not applied.
 
+## Answers from AT Protocol servers (`libs/atproto/bounded-fetch.ts`)
+
+Anyone can run a PDS, so every answer is bounded before it is parsed: 1 MiB, 10 seconds, and 100 levels of objects and
+lists, since code that walks a record calls itself for each level. The indexer checks the depth of its messages too
+(`shared/json-depth.ts`). Only the erasure reads any depth: it needs no more than the record keys, and such a record
+must not keep a member's records from being deleted.
+
+A listing takes many answers, so `listing.ts` bounds their sum: 10,000 entries and about 16 MiB once parsed. A page too
+large for one answer is asked for again with 10 entries, then with 1. A listing that passes a bound is unavailable,
+never empty or cut short.
+
 ## Sign-in lock (`libs/atproto/oauth/sign-in-lock.ts`)
 
 The OAuth library's `callback` revokes the account's stored token set and deletes it before it stores the new one.

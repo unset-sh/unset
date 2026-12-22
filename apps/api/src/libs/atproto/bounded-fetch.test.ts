@@ -73,6 +73,21 @@ describe("boundAtprotoFetch", () => {
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
   });
 
+  test("json_nested_deeper_than_any_record_needs_is_refused_and_brackets_in_text_do_not_count", async () => {
+    const read = (body: string | Uint8Array<ArrayBuffer>) =>
+      boundAtprotoFetch(async () => new Response(body))(URL_PDS).then((response) => response.text());
+    const nested = (levels: number) => `${'{"a":['.repeat(levels / 2)}${"]}".repeat(levels / 2)}`;
+    expect(await read(nested(100))).toBe(nested(100));
+    await expect(read(nested(102))).rejects.toThrow("nested");
+    await expect(read(`\uFEFF \n${nested(102)}`)).rejects.toThrow("nested");
+    const flat = JSON.stringify({ text: `${"[".repeat(500)}\\"${"{".repeat(500)}`, list: Array(500).fill([{}]) });
+    expect(await read(flat)).toBe(flat);
+    // A file is no JSON, whatever its bytes say.
+    const file = new Uint8Array(1_000).fill(0x5b);
+    file.set([0xff, 0xd8, 0xff]);
+    expect(await read(file)).toHaveLength(1_000);
+  });
+
   test("a_call_with_no_deadline_times_out", async () => {
     const fetch = boundAtprotoFetch(() => new Promise(() => undefined), 40);
     const started = Date.now();

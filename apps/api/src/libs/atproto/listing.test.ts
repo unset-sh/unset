@@ -325,6 +325,8 @@ describe("erasing what a member wrote", () => {
     readonly keeps?: boolean;
     /** Carries out each first delete of a record and drops the connection before the answer. */
     readonly loses?: boolean;
+    /** Every private record it lists holds a value nested 5,000 levels deep. */
+    readonly deep?: boolean;
     /** Runs once, after the first page of the public cards was answered. */
     readonly meanwhile?: (kept: Map<string, string[]>) => void;
   };
@@ -393,7 +395,8 @@ describe("erasing what a member wrote", () => {
           const at = `${query.get("space")} ${query.get("collection")}`;
           if (at.endsWith("/sh.unset.space.inbox/self sh.unset.graph.notice")) world.inboxes.push(at);
           const { rkeys, ...rest } = page(at, query);
-          return Response.json({ records: rkeys.map((rkey) => ({ rkey })), ...rest });
+          const value = behaviour.deep === true ? (JSON.parse("[".repeat(5_000) + "]".repeat(5_000)) as unknown) : {};
+          return Response.json({ records: rkeys.map((rkey, at) => ({ rkey, value: at === 0 ? value : {} })), ...rest });
         }
         case "repo.listRecords": {
           const { rkeys, ...rest } = page(`${ME} ${query.get("collection")}`, query);
@@ -429,7 +432,12 @@ describe("erasing what a member wrote", () => {
       }
     };
     const { pdsCall } = createPdsCall({
-      client: { restore: async () => ({ fetchHandler }) },
+      client: {
+        restore: async () => ({
+          fetchHandler: (path: string, init: RequestInit) =>
+            boundAtprotoFetch((_url, sent) => fetchHandler(path, sent ?? {}))(`https://pds.test${path}`, init),
+        }),
+      },
       endSessions: async () => undefined,
       tokenSetRemains: async () => true,
       log: silent,
@@ -449,6 +457,12 @@ describe("erasing what a member wrote", () => {
   test("also deletes what was written while it ran", async () => {
     const meanwhile = (kept: Map<string, string[]>) => kept.get(CARDS)?.unshift("a-written-before-the-first-page");
     const { pdsCall, left } = store({ meanwhile }, full250);
+    expect(await createMemberRecordsCleanup(pdsCall)(ME)).toBe("ok");
+    expect(left()).toBe(0);
+  });
+
+  test("deletes a record nested too deep for anything else to read", async () => {
+    const { pdsCall, left } = store({ deep: true }, full250);
     expect(await createMemberRecordsCleanup(pdsCall)(ME)).toBe("ok");
     expect(left()).toBe(0);
   });

@@ -31,6 +31,7 @@ import {
   spaceOf,
 } from "../../../domains/graph/graph.ts";
 import { type Did, parseDid } from "../../../domains/identity/index.ts";
+import { readingAnyDepth } from "../../../shared/json-depth.ts";
 import type { Allowance } from "../listing.ts";
 import { createWebpUpload } from "./blob-upload.ts";
 import type { PdsResult } from "./pds-call.ts";
@@ -763,39 +764,41 @@ export function createMemberRecordsCleanup(pdsCall: PdsCall, timeoutMs = CLEANUP
     for (const [member, { at }] of earlier) if (at < Date.now() - EARLIER_MS) earlier.delete(member);
     const cleared = earlier.get(did)?.cleared ?? new Set<string>();
     earlier.set(did, { at: Date.now(), cleared });
-    const result = await pdsCall(
-      context(timeoutMs),
-      did,
-      async (agent) => {
-        await clearInboxes(agent, did, cleared);
-        const { data } = await agent.com.atproto.repo.describeRepo({ repo: did });
-        for (const collection of data.collections.filter((name) => name.startsWith("sh.unset."))) {
-          await emptied(
-            () => publicRecords(agent, did, collection),
-            async (page) => {
-              for (const rkeys of chunks(keysOf(page))) {
-                const writes = rkeys.map((rkey) => ({
-                  $type: "com.atproto.repo.applyWrites#delete" as const,
-                  collection,
-                  rkey,
-                }));
-                await agent.com.atproto.repo.applyWrites({ repo: did, writes });
-              }
-            },
-          );
-        }
-        for (const type of Object.keys(SPACE_POLICIES) as SpaceType[]) {
-          const space = await findSpace(agent, did, type);
-          if (space === undefined) continue;
-          for (const collection of UNSET_RECORD_COLLECTIONS) {
+    const result = await readingAnyDepth(() =>
+      pdsCall(
+        context(timeoutMs),
+        did,
+        async (agent) => {
+          await clearInboxes(agent, did, cleared);
+          const { data } = await agent.com.atproto.repo.describeRepo({ repo: did });
+          for (const collection of data.collections.filter((name) => name.startsWith("sh.unset."))) {
             await emptied(
-              () => spacePages(agent, did, space, collection),
-              (page) => deleteFromSpace(agent, did, space, collection, page),
+              () => publicRecords(agent, did, collection),
+              async (page) => {
+                for (const rkeys of chunks(keysOf(page))) {
+                  const writes = rkeys.map((rkey) => ({
+                    $type: "com.atproto.repo.applyWrites#delete" as const,
+                    collection,
+                    rkey,
+                  }));
+                  await agent.com.atproto.repo.applyWrites({ repo: did, writes });
+                }
+              },
             );
           }
-        }
-      },
-      { idempotent: true, timeoutMs },
+          for (const type of Object.keys(SPACE_POLICIES) as SpaceType[]) {
+            const space = await findSpace(agent, did, type);
+            if (space === undefined) continue;
+            for (const collection of UNSET_RECORD_COLLECTIONS) {
+              await emptied(
+                () => spacePages(agent, did, space, collection),
+                (page) => deleteFromSpace(agent, did, space, collection, page),
+              );
+            }
+          }
+        },
+        { idempotent: true, timeoutMs },
+      ),
     );
     if (result.kind === "ok") {
       earlier.delete(did);
