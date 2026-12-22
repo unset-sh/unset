@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { SENTENCE } from "../homepage-text.ts";
 import { jsonLd } from "../seo.ts";
 import { robots, sitemap } from "./crawlers.ts";
 import { HOME, homeSeo, publicPageSeo, siteSharing } from "./seo.ts";
@@ -42,7 +43,7 @@ describe("public page SEO", () => {
       width: 1200,
       height: 630,
     });
-    expect(siteSharing(on)).toEqual({ title: "unset", description: HOME.description, image: homeSeo(on).image });
+    expect(siteSharing(on)).toEqual({ title: "unset", description: SENTENCE, image: homeSeo(on).image });
     const image = { path: "/sharing/public-profile.png", alt: "Example profile", width: 1200, height: 630 };
     expect(publicPageSeo({ ...HOME, image }, on).image.url).toBe("https://unset.test/sharing/public-profile.png");
     expect(() => publicPageSeo({ ...HOME, image: { ...image, width: 0 } }, on)).toThrow();

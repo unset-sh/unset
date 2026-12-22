@@ -2,7 +2,7 @@
 // really be drawn on each screen and in each theme.
 import { expect, type Page, test } from "@playwright/test";
 import { checkPage } from "./checks.ts";
-import { HEADLINE } from "../../src/lib/components/welcome/introduction.ts";
+import { HEADLINE } from "../../src/lib/homepage-text.ts";
 
 const WEB = "https://local.unset.sh";
 

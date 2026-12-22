@@ -6,7 +6,7 @@ import { createServer as createHttpServer, request as httpRequest, type Server }
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { HEADLINE } from "#lib/components/welcome/introduction.ts";
+import { HEADLINE, SEARCH_DESCRIPTION, SENTENCE } from "#lib/homepage-text.ts";
 import { readPage } from "./read-page.ts";
 
 const WEB = join(import.meta.dirname, "..");
@@ -213,9 +213,10 @@ describe.each(["off", "on"] as const)("search listing %s", (listing) => {
     const titles = [...html.matchAll(/<title>([^<]*)<\/title>/g)];
     expect(titles).toHaveLength(1);
     const title = titles[0]?.[1];
-    expect(title).toBe("unset — Your page, projects and links");
+    expect(title).toBe(`unset — ${HEADLINE}`);
     const description = meta(html, "description");
-    expect(description).toContain("AT Protocol");
+    expect(description).toBe(SEARCH_DESCRIPTION);
+    expect(page.getByText(SENTENCE)).toBeDefined();
     const canonical = tags(html, "link").filter((tag) => tag.rel === "canonical");
     expect(canonical).toHaveLength(1);
     expect(canonical[0]?.href).toBe(`${ORIGIN}/`);
@@ -227,7 +228,7 @@ describe.each(["off", "on"] as const)("search listing %s", (listing) => {
       "og:site_name": "unset",
       "og:type": "website",
       "og:title": title,
-      "og:description": description,
+      "og:description": SENTENCE,
       "og:url": `${ORIGIN}/`,
       "og:image": IMAGE,
       "og:image:width": "1200",
@@ -237,7 +238,7 @@ describe.each(["off", "on"] as const)("search listing %s", (listing) => {
     for (const [name, value] of Object.entries({
       "twitter:card": "summary_large_image",
       "twitter:title": title,
-      "twitter:description": description,
+      "twitter:description": SENTENCE,
       "twitter:image": IMAGE,
     }))
       expect(meta(html, name)).toBe(value);

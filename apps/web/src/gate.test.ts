@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { FRAME_SOURCES } from "#lib/embeds/providers.ts";
 import { policyOf, ROUTES } from "#lib/server/http/routes.ts";
-import { HEADLINE } from "#lib/components/welcome/introduction.ts";
+import { HEADLINE } from "#lib/homepage-text.ts";
 import { readPage } from "./read-page.ts";
 
 const SEARCH_SETTINGS_MAX_BODY = ROUTES["/(app)/settings/search"].maxBody ?? 0;

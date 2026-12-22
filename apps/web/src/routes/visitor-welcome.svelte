@@ -7,7 +7,7 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
   import Logo from "#lib/components/logo.svelte";
-  import { HEADLINE, SENTENCE } from "#lib/components/welcome/introduction.ts";
+  import { HEADLINE_LINES, SENTENCE } from "#lib/homepage-text.ts";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
 </script>
@@ -22,7 +22,9 @@
   </header>
 
   <main id="main" tabindex="-1">
-    <h1>{HEADLINE}</h1>
+    <h1>
+      {HEADLINE_LINES[0]} <br />{HEADLINE_LINES[1]}
+    </h1>
     <p>{SENTENCE}</p>
     <Button class="min-w-32" href={resolve("/login")} data-sveltekit-reload variant="outline" size="lg">Sign in</Button>
     <div class="mountains" aria-hidden="true"></div>
@@ -137,9 +139,6 @@
 
   h1 {
     margin: 0;
-    /* Narrow enough to take two lines, of about the same length. */
-    max-width: 10em;
-    text-wrap: balance;
     font: var(--font-weight-medium) 2.5rem / 1.2 var(--font-heading);
     letter-spacing: -0.02em;
   }
