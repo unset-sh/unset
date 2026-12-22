@@ -29,9 +29,13 @@ describe("the AppView index", () => {
     await indexAda();
     expect(await index.read(DID, "sh.unset.actor.profile", "self")).toEqual({
       state: "found",
+      cid: "bafy",
+      rev: "3n3pfgfshrz2d",
       value: { $type: "sh.unset.actor.profile", displayName: "Ada" },
     });
-    expect(await index.read(DID, "sh.unset.actor.page", "self")).toEqual({ state: "missing" });
+    expect(await index.read(DID, "sh.unset.actor.page", "self")).toEqual({
+      state: "missing",
+    });
     expect(await index.standing(DID)).toBe("unrecorded");
   });
 
@@ -42,7 +46,9 @@ describe("the AppView index", () => {
       `INSERT INTO appview.account (did, active, status) VALUES ('${DID}', false, 'takendown')`,
     );
     for (const collection of ["sh.unset.actor.profile", "sh.unset.actor.page"])
-      expect(await index.read(DID, collection, "self")).toEqual({ state: "hidden" });
+      expect(await index.read(DID, collection, "self")).toEqual({
+        state: "hidden",
+      });
     expect(await index.standing(DID)).toBe("inactive");
     await postgres.sql(database, `UPDATE appview.account SET active = true WHERE did = '${DID}'`);
     expect(await index.standing(DID)).toBe("active");
@@ -53,7 +59,9 @@ describe("the AppView index", () => {
     const closed = await postgres.connectAs(database, "backend", 1);
     await closed.close();
     const down = createAppviewIndex(closed);
-    expect(await down.read(DID, "sh.unset.actor.profile", "self")).toEqual({ state: "unavailable" });
+    expect(await down.read(DID, "sh.unset.actor.profile", "self")).toEqual({
+      state: "unavailable",
+    });
     expect(await down.standing(DID)).toBe("unavailable");
   });
 
@@ -94,6 +102,28 @@ describe("the AppView index", () => {
     // Someone who deleted their unset.sh account is no longer listed, though the index still holds their profile.
     await postgres.sql(database, `INSERT INTO app.erased_member (did) VALUES ('did:plc:aaaaaaaaaaaaaaaaaaaaaaaa')`);
     expect(await handles("ada")).toEqual(["adafriends.test", "grace.test"]);
+  });
+
+  test("leaves out people closing their page, and once they have, only for a page version from before", async () => {
+    const [before, closed, after] = ["3n3pfgfshrz2a", "3n3pfgfshrz2b", "3n3pfgfshrz2c"];
+    await postgres.sql(
+      database,
+      `INSERT INTO appview.account (did, handle, active, status) VALUES ('${DID}', 'closing.test', true, 'active');
+       INSERT INTO appview.record (did, collection, rkey, cid, rev, value) VALUES
+         ('${DID}', 'sh.unset.actor.profile', 'self', 'bafy', '${before}', '{"displayName":"Closing"}'),
+         ('${DID}', 'sh.unset.actor.page', 'self', 'bafy', '${before}', '{"visibility":"public"}')`,
+    );
+    const found = async () => (await index.people("closing", 10, [])).length;
+    expect(await found()).toBe(1);
+    await postgres.sql(
+      database,
+      `INSERT INTO app.page_narrowing (did, card, level, due_at) VALUES ('${DID}', '', 'only-me', now())`,
+    );
+    expect(await found()).toBe(0);
+    await postgres.sql(database, `UPDATE app.page_narrowing SET state = 'finished', rev = '${closed}'`);
+    expect(await found()).toBe(0);
+    await postgres.sql(database, `UPDATE appview.record SET rev = '${after}' WHERE collection = 'sh.unset.actor.page'`);
+    expect(await found()).toBe(1);
   });
 
   test("leaves out people whose main page only its owner may see", async () => {
@@ -154,9 +184,16 @@ describe("the AppView index", () => {
          VALUES ('${did}', 'sh.unset.actor.profile', 'self', 'bafy', '3n3pfgfshrz2d', '{}')`,
     );
     expect(await index.standing(did)).toBe("unrecorded");
-    expect(await index.read(did, "sh.unset.actor.profile", "self")).toEqual({ state: "found", value: {} });
+    expect(await index.read(did, "sh.unset.actor.profile", "self")).toEqual({
+      state: "found",
+      cid: "bafy",
+      rev: "3n3pfgfshrz2d",
+      value: {},
+    });
     await postgres.sql(database, `INSERT INTO app.erased_member (did) VALUES ('${did}')`);
     expect(await index.standing(did)).toBe("erased");
-    expect(await index.read(did, "sh.unset.actor.profile", "self")).toEqual({ state: "hidden" });
+    expect(await index.read(did, "sh.unset.actor.profile", "self")).toEqual({
+      state: "hidden",
+    });
   });
 });

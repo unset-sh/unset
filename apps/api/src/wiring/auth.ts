@@ -46,7 +46,7 @@ export function wireAuth(
   stores: Stores,
   { chatAccounts, chatAccountMaker, chatLifecycle, chatServer, sessionEnds }: ChatAccounts,
   { memberLists, spaceReader }: GraphWiring,
-  { pages, runPageMutation, rehomePage, publishAudiences }: PageWiring,
+  { runPageMutation, settlePage, publishAudiences }: PageWiring,
   { plugins }: PluginWiring,
 ) {
   const {
@@ -167,8 +167,7 @@ export function wireAuth(
               // app wrote reaches them, and the cards moved to match it; then a page for an audience made before pages
               // were copied to its space gets copied. Not awaited.
               void runPageMutation(viewer.did, async () => {
-                await pages.sync(viewer.did);
-                await rehomePage(viewer.did);
+                await settlePage(viewer.did);
                 return publishAudiences(viewer.did);
               }).catch(warnOf(log, "sign_in.page_sync_failed"));
               void plugins?.sync(viewer.did).catch(warnOf(log, "sign_in.plugin_sync_failed"));

@@ -26,6 +26,7 @@ import { startTestOpenFga } from "../../libs/openfga/test-store.ts";
 import { createAppviewIndex } from "../../libs/postgres/appview-index.ts";
 import { createMembers } from "../../libs/postgres/members.ts";
 import { createNotificationStore } from "../../libs/postgres/notification-store.ts";
+import { createPageNarrowings } from "../../libs/postgres/page-narrowings.ts";
 import type { Pool } from "../../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
 import { createNotifications } from "../../modules/notifications/service.ts";
@@ -276,6 +277,7 @@ function api(outage: Outage = {}, ports: Parameters<typeof testDeps>[0] = {}) {
         plcUrl: new URL("https://plc.test"),
         dnsTimeoutMs: 100,
         index,
+        narrowings: createPageNarrowings(pool),
         // The directory knows every DID; the PDS holds only what `served` says.
         fetch: async (input) => {
           const url = new URL(input instanceof Request ? input.url : String(input));
@@ -526,22 +528,6 @@ const DEFECTS: readonly Defect[] = [
     must: NOTHING,
     fixedIn: "N13",
   },
-  {
-    what: "cards marked for fewer people are shown when the public page lists them",
-    owner: MISPLACED,
-    viewers: ["visitor", "stranger", "blocked"],
-    today: [...CARDS, "everyone"],
-    must: ["public"],
-    fixedIn: "N35",
-  },
-  {
-    what: "a card made private stays open when its public copy could not be removed",
-    owner: HALF_MOVED,
-    viewers: ["visitor", "stranger", "blocked"],
-    today: ["public"],
-    must: [],
-    fixedIn: "N37",
-  },
 ];
 
 describe("known defects", () => {
@@ -553,41 +539,8 @@ describe("known defects", () => {
       if (level !== "none")
         await facts.recordProfileVisibility(owner, authzLevel(readVisibility({ visibility: level })));
     }
-
-    const misplaced = memoryRepo(MISPLACED);
-    misplaced.fill("public", [...CARDS, "everyone"]);
-    await indexRepo(MISPLACED, misplaced.records);
-
-    // The real move, whose last step, the commit that takes the card out of the public repo, does not land.
-    const [open, own] = [memoryRepo(HALF_MOVED), memoryRepo(HALF_MOVED)];
-    open.fill("public", ["public"]);
-    const publicRepo: CardRepo = { ...open.repo, applyWrites: async () => ({ ok: false, failure: "pds_unreachable" }) };
-    const moved = await setCardVisibility(
-      { public: publicRepo, private: own.repo },
-      HALF_MOVED,
-      "public",
-      "cid",
-      "only-me",
-      "2026-12-02T12:00:00.000Z",
-      { read: async () => undefined },
-    );
-    expect(moved).toEqual({ ok: false, reason: "pds_unreachable" });
-    // The new copy is private, and the old one still says public, so no reader of the public repo can tell.
-    expect(levelsOf(own.records)).toEqual(["only-me"]);
-    expect(levelsOf(open.records)).toEqual(["public"]);
-    personal.set(HALF_MOVED, own);
-    await indexRepo(HALF_MOVED, open.records);
-
-    for (const owner of [MISPLACED, HALF_MOVED]) {
-      await facts.recordProfileOwner(owner);
-      await facts.recordProfileVisibility(owner, "public");
-    }
   });
 
-  const levelsOf = (records: ReadonlyMap<string, unknown>) =>
-    (records.get(`${PAGE_COLLECTION}/${MAIN_PAGE}`) as { cards: { visibility?: string }[] }).cards.map(
-      (card) => card.visibility,
-    );
   const said = (what: readonly string[] | string) => (typeof what === "string" ? what : `[${what.join(", ")}]`);
 
   test.each(
@@ -601,6 +554,64 @@ describe("known defects", () => {
   )("%s", async (_title, { owner, viewer, outage, today, must }) => {
     expect(must).not.toEqual(today);
     expect(await seen(owner, viewer === "visitor" ? null : VIEWERS[viewer], outage)).toEqual(today.toSorted());
+  });
+});
+
+describe("cards the public repo holds for fewer people", () => {
+  beforeAll(async () => {
+    const { facts } = fga.access;
+    const misplaced = memoryRepo(MISPLACED);
+    misplaced.fill("public", [...CARDS, "everyone"]);
+    await indexRepo(MISPLACED, misplaced.records);
+
+    // The real move, whose last step, the commit that takes the card out of the public repo, does not land.
+    const [open, own] = [memoryRepo(HALF_MOVED), memoryRepo(HALF_MOVED)];
+    open.fill("public", ["public"]);
+    const publicRepo: CardRepo = {
+      ...open.repo,
+      applyWrites: async () => ({ ok: false, failure: "pds_unreachable" }),
+    };
+    const moved = await setCardVisibility(
+      {
+        stores: { public: publicRepo, private: own.repo },
+        files: { read: async () => undefined },
+        narrowings: createPageNarrowings(pool),
+        withdraw: async () => true,
+        now: () => "2026-12-02T12:00:00.000Z",
+      },
+      HALF_MOVED,
+      "public",
+      "cid",
+      "only-me",
+    );
+    expect(moved).toEqual({ ok: false, reason: "pds_unreachable" });
+    personal.set(HALF_MOVED, own);
+    await indexRepo(HALF_MOVED, open.records);
+
+    for (const owner of [MISPLACED, HALF_MOVED]) {
+      tokens.set(owner, await members.signIn(owner));
+      await facts.recordProfileOwner(owner);
+      await facts.recordProfileVisibility(owner, "public");
+    }
+  });
+
+  test.each(["visitor", "stranger", "follower", "friend", "blocked"] as const)(
+    "a %s is shown only the public ones, whatever the public page lists",
+    async (viewer) => {
+      expect(await seen(MISPLACED, viewer === "visitor" ? null : VIEWERS[viewer])).toEqual(["public"]);
+    },
+  );
+
+  test.each(["visitor", "stranger", "follower", "friend", "blocked"] as const)(
+    "a %s is not shown a card made private whose public copy could not be removed",
+    async (viewer) => {
+      expect(await seen(HALF_MOVED, viewer === "visitor" ? null : VIEWERS[viewer])).toEqual([]);
+    },
+  );
+
+  test("the member sees each of them once", async () => {
+    expect(await seen(MISPLACED, MISPLACED)).toEqual([...CARDS, "everyone"].toSorted());
+    expect(await seen(HALF_MOVED, HALF_MOVED)).toEqual(["public"]);
   });
 });
 

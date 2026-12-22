@@ -3,10 +3,11 @@
 // idle_in_transaction_session_timeout 10 s). Two pools stand in for two backend replicas. There is
 // no pool_exhausted case: Bun.sql has no acquire timeout.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import type { LogEvent, LogFields, Logger } from "../../shared/log/index.ts";
 import { createRequestLock, LockError, LockNamespace, type LockPool, withAdvisoryLock } from "./lock.ts";
 import { MIGRATE_LOCK_ID } from "@unset-sh/db/migrate";
-import type { Pool } from "./pool.ts";
+import { createPool, type Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 let postgres: TestPostgres;
@@ -36,6 +37,36 @@ async function replica(max = 4) {
   open.push(pool);
   const lock: LockPool = { pool, log };
   return { lock, logged };
+}
+
+/** A line to Postgres that can go dead: Postgres sees its client leave, and the client is told nothing until `end`. */
+async function silentWire() {
+  const { hostname, port } = { hostname: process.env.PGHOST ?? "127.0.0.1", port: Number(process.env.PGPORT ?? 5432) };
+  const clients = new Set<Socket>();
+  const servers = new Set<Socket>();
+  let dead = false;
+  const server = createServer((client) => {
+    const upstream = connect(port, hostname);
+    clients.add(client);
+    servers.add(upstream);
+    client.on("data", (bytes) => !dead && upstream.write(bytes));
+    upstream.on("data", (bytes) => !dead && client.write(bytes));
+    upstream.on("close", () => !dead && client.destroy());
+    client.on("close", () => upstream.destroy());
+    for (const socket of [client, upstream]) socket.on("error", () => undefined);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    port: (server.address() as AddressInfo).port,
+    cut() {
+      dead = true;
+      for (const socket of servers) socket.destroy();
+    },
+    end() {
+      for (const socket of clients) socket.destroy();
+    },
+    stop: () => server.close(),
+  };
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -277,6 +308,41 @@ describe("advisory lock", () => {
         keepAlive: true,
       }),
     ).toBe("recovered");
+  });
+
+  test("a holder whose connection died without a word learns it by asking, and the next one has the lock", async () => {
+    const wire = await silentWire();
+    const { lock } = await replica();
+    const connection = await postgres.connectionAs(database, "backend");
+    const cut = createPool({
+      connection: { ...connection, hostname: "127.0.0.1", port: wire.port },
+      service: "test",
+      max: 1,
+      connectTimeoutS: 5,
+    });
+    let told = 0;
+    try {
+      const answers = await withAdvisoryLock(
+        { pool: cut, log: lock.log },
+        LockNamespace.pageAudience,
+        DID,
+        async (ask) => {
+          const before = await ask();
+          wire.cut();
+          const next = await withAdvisoryLock(lock, LockNamespace.pageAudience, DID, async (theirs) => theirs());
+          expect(told).toBe(0);
+          const after = await ask();
+          wire.end();
+          return { before, next, after };
+        },
+        { keepAlive: true, askMs: 200, onLost: () => (told += 1) },
+      );
+      expect(answers).toEqual({ before: true, next: true, after: false });
+      expect(told).toBe(1);
+    } finally {
+      wire.stop();
+      await cut.close();
+    }
   });
 
   test("adapter_shape", async () => {

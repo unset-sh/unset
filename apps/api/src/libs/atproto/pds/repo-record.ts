@@ -90,14 +90,18 @@ export async function saveRecord<C extends string>(
   );
 }
 
-/** The repo's current commit CID (com.atproto.sync.getLatestCommit). Read before the records a save builds on, so `applyRecordWrites` can swap on it. */
-export function latestCommit(pdsCall: PdsCall, ctx: PdsContext | null, did: Did): Promise<PdsResult<string>> {
+/** The repo's current commit, its CID and revision (com.atproto.sync.getLatestCommit). Read before the records a save builds on, so `applyRecordWrites` can swap on it. */
+export function latestCommit(
+  pdsCall: PdsCall,
+  ctx: PdsContext | null,
+  did: Did,
+): Promise<PdsResult<{ readonly cid: string; readonly rev: string }>> {
   return pdsCall(
     ctx,
     did,
     async (agent) => {
       const { data } = await agent.com.atproto.sync.getLatestCommit({ did });
-      return data.cid;
+      return { cid: data.cid, rev: data.rev };
     },
     { idempotent: true },
   );

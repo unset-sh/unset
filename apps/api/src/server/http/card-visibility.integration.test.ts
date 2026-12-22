@@ -1,10 +1,14 @@
-// Moving a card between the repo and the personal space when its level changes, over two in-memory stores.
-import { describe, expect, test } from "bun:test";
-import { checkedRead } from "../image/served.ts";
-import type { Did } from "../identity/index.ts";
-import type { CardRepo } from "./card-repo.ts";
-import { type PictureFiles, pictureFiles, rehomeCards, setCardVisibility } from "./card-visibility.ts";
-import { readOwnedDocuments } from "./own-documents.ts";
+// Moving a card between the repo and the personal space when its level changes. The PDS stands in as two in-memory
+// stores; the recorded changes are in Postgres.
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { createPageNarrowings } from "../../libs/postgres/page-narrowings.ts";
+import type { Pool } from "../../libs/postgres/pool.ts";
+import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
+import { checkedRead } from "../../domains/image/served.ts";
+import type { Did } from "../../domains/identity/index.ts";
+import type { CardRepo } from "../../domains/page/card-repo.ts";
+import { type PictureFiles, pictureFiles, rehomeCards, setCardVisibility } from "../../domains/page/card-visibility.ts";
+import { readOwnedDocuments } from "../../domains/page/own-documents.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const KINDS: Record<string, string> = {
@@ -14,7 +18,12 @@ const KINDS: Record<string, string> = {
 };
 const FILE_BYTES = new Uint8Array([1, 2, 3]);
 const FILE = "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy";
-const STORED = { $type: "blob", ref: { $link: FILE }, mimeType: "image/webp", size: 3 } as const;
+const STORED = {
+  $type: "blob",
+  ref: { $link: FILE },
+  mimeType: "image/webp",
+  size: 3,
+} as const;
 const IMAGE = {
   $type: "sh.unset.embed.image",
   image: STORED,
@@ -33,13 +42,30 @@ const RKEY = "3jzfcijpj2z2a";
 const URI = `at://${DID}/sh.unset.card/${RKEY}`;
 const NOW = "2026-12-02T00:00:00.000Z";
 const NO_FILES: PictureFiles = { read: async () => undefined };
-const CARD = { $type: "sh.unset.card", content: { $type: "sh.unset.md.defs#document", text: "Hi" } };
+const CARD = {
+  $type: "sh.unset.card",
+  content: { $type: "sh.unset.md.defs#document", text: "Hi" },
+};
+
+let postgres: TestPostgres;
+let database: string;
+let pool: Pool;
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+  pool = await postgres.connectAs(database, "backend");
+});
+afterAll(() => postgres.stop());
+beforeEach(() => postgres.empty(database));
 
 function store(records: Map<string, unknown>, name: string) {
   let head = 0;
   const repo: CardRepo = {
     latestCommit: async () => ({ ok: true, cid: `${name}${head}` }),
-    loadPage: async () => ({ ok: true, value: records.get("page/self") ?? null }),
+    loadPage: async () => ({
+      ok: true,
+      value: records.get("page/self") ?? null,
+    }),
     loadCard: async (_did, rkey) => {
       const value = records.get(`card/${rkey}`);
       return value === undefined ? { ok: false, failure: "not_found" } : { ok: true, value, cid: `${name}-cid` };
@@ -89,20 +115,38 @@ const world = (pageLevel?: string) => {
     [`card/${RKEY}`, CARD],
   ]);
   const closed = new Map<string, unknown>();
-  return { open, closed, stores: { public: store(open, "repo"), private: store(closed, "space") } };
+  const stores = {
+    public: store(open, "repo"),
+    private: store(closed, "space"),
+  };
+  const narrowings = createPageNarrowings(pool);
+  const moves = (files: PictureFiles) => ({
+    stores,
+    files,
+    narrowings,
+    withdraw: async () => true,
+    now: () => NOW,
+  });
+  return { open, closed, moves };
 };
 
 describe("changing a card's level", () => {
   test("a public card made owner-only moves into the space with its layout, and out of the repo", async () => {
     const w = world();
-    expect(await setCardVisibility(w.stores, DID, RKEY, "repo-cid", "owner-only", NOW, NO_FILES)).toEqual({
+    expect(await setCardVisibility(w.moves(NO_FILES), DID, RKEY, "repo-cid", "owner-only")).toMatchObject({
       ok: true,
       cid: "space-cid",
       visibility: "owner-only",
     });
     expect(w.closed.get(`card/${RKEY}`)).toEqual(CARD);
     expect(w.closed.get("page/self")).toMatchObject({
-      cards: [{ uri: URI, layout: { x: 0, y: 0, w: 2, h: 1 }, visibility: "owner-only" }],
+      cards: [
+        {
+          uri: URI,
+          layout: { x: 0, y: 0, w: 2, h: 1 },
+          visibility: "owner-only",
+        },
+      ],
     });
     expect(w.open.has(`card/${RKEY}`)).toBe(false);
     expect(w.open.get("page/self")).toMatchObject({ cards: [] });
@@ -110,12 +154,14 @@ describe("changing a card's level", () => {
 
   test("a private card made public again comes back to the repo, and signed-in to owner-only stays in the space", async () => {
     const w = world();
-    await setCardVisibility(w.stores, DID, RKEY, "repo-cid", "signed-in", NOW, NO_FILES);
-    expect(await setCardVisibility(w.stores, DID, RKEY, "space-cid", "owner-only", NOW, NO_FILES)).toMatchObject({
+    await setCardVisibility(w.moves(NO_FILES), DID, RKEY, "repo-cid", "signed-in");
+    expect(await setCardVisibility(w.moves(NO_FILES), DID, RKEY, "space-cid", "owner-only")).toMatchObject({
       ok: true,
     });
-    expect(w.closed.get("page/self")).toMatchObject({ cards: [{ uri: URI, visibility: "owner-only" }] });
-    expect(await setCardVisibility(w.stores, DID, RKEY, "space-cid", null, NOW, NO_FILES)).toEqual({
+    expect(w.closed.get("page/self")).toMatchObject({
+      cards: [{ uri: URI, visibility: "owner-only" }],
+    });
+    expect(await setCardVisibility(w.moves(NO_FILES), DID, RKEY, "space-cid", null)).toEqual({
       ok: true,
       cid: "repo-cid",
     });
@@ -125,14 +171,14 @@ describe("changing a card's level", () => {
 
   test("on a page for signed-in members, following the page keeps the card in the space", async () => {
     const w = world("signed-in");
-    await setCardVisibility(w.stores, DID, RKEY, "repo-cid", null, NOW, NO_FILES);
+    await setCardVisibility(w.moves(NO_FILES), DID, RKEY, "repo-cid", null);
     expect(w.closed.get(`card/${RKEY}`)).toEqual(CARD);
     expect(w.closed.get("page/self")).toMatchObject({ cards: [{ uri: URI }] });
   });
 
   test("a card changed since the editor read it is a conflict, and nothing moves", async () => {
     const w = world();
-    expect(await setCardVisibility(w.stores, DID, RKEY, "stale", "owner-only", NOW, NO_FILES)).toEqual({
+    expect(await setCardVisibility(w.moves(NO_FILES), DID, RKEY, "stale", "owner-only")).toEqual({
       ok: false,
       reason: "conflict",
     });
@@ -155,7 +201,7 @@ describe("a move that failed part way", () => {
 
   test("trying private again keeps the space's copy and takes the public one away", async () => {
     const w = halfMoved();
-    expect(await setCardVisibility(w.stores, DID, RKEY, "space-cid", "owner-only", NOW, NO_FILES)).toMatchObject({
+    expect(await setCardVisibility(w.moves(NO_FILES), DID, RKEY, "space-cid", "owner-only")).toMatchObject({
       ok: true,
     });
     expect(w.open.has(`card/${RKEY}`)).toBe(false);
@@ -165,7 +211,7 @@ describe("a move that failed part way", () => {
 
   test("trying public again keeps the repo's copy and takes the private one away", async () => {
     const w = halfMoved();
-    expect(await setCardVisibility(w.stores, DID, RKEY, "space-cid", null, NOW, NO_FILES)).toEqual({
+    expect(await setCardVisibility(w.moves(NO_FILES), DID, RKEY, "space-cid", null)).toEqual({
       ok: true,
       cid: "repo-cid",
     });
@@ -177,25 +223,27 @@ describe("a move that failed part way", () => {
 describe("after the page's own level changes", () => {
   test("a card that follows the page goes private with it, and comes back when the page is public again", async () => {
     const w = world("owner-only");
-    expect(await rehomeCards(w.stores, DID, NOW, NO_FILES, readOwnedDocuments)).toBe(0);
+    expect((await rehomeCards(w.moves(NO_FILES), DID, readOwnedDocuments)).unmoved).toBe(0);
     expect(w.closed.get(`card/${RKEY}`)).toEqual(CARD);
     expect(w.open.has(`card/${RKEY}`)).toBe(false);
     const page = w.open.get("page/self") as Record<string, unknown>;
     w.open.set("page/self", { ...page, visibility: "public" });
-    expect(await rehomeCards(w.stores, DID, NOW, NO_FILES, readOwnedDocuments)).toBe(0);
+    expect((await rehomeCards(w.moves(NO_FILES), DID, readOwnedDocuments)).unmoved).toBe(0);
     expect(w.open.get(`card/${RKEY}`)).toEqual(CARD);
     expect(w.closed.has(`card/${RKEY}`)).toBe(false);
   });
 
   test("a card already where its level puts it stays", async () => {
     const w = world();
-    expect(await rehomeCards(w.stores, DID, NOW, NO_FILES, readOwnedDocuments)).toBe(0);
+    expect((await rehomeCards(w.moves(NO_FILES), DID, readOwnedDocuments)).unmoved).toBe(0);
     expect(w.closed.size).toBe(0);
   });
 });
 
 describe("a page sync after a level change", () => {
-  const FILES: PictureFiles = { read: async (store) => (store === "public" ? FILE_BYTES : undefined) };
+  const FILES: PictureFiles = {
+    read: async (store) => (store === "public" ? FILE_BYTES : undefined),
+  };
 
   test("moves a card left public, counts one whose picture cannot be read, and moves it on a later try", async () => {
     const w = world("owner-only");
@@ -203,14 +251,20 @@ describe("a page sync after a level change", () => {
     const page = w.open.get("page/self") as { cards: unknown[] };
     w.open.set("page/self", {
       ...page,
-      cards: [...page.cards, { uri: `at://${DID}/sh.unset.card/${PICTURES}`, layout: { x: 2, y: 0, w: 2, h: 1 } }],
+      cards: [
+        ...page.cards,
+        {
+          uri: `at://${DID}/sh.unset.card/${PICTURES}`,
+          layout: { x: 2, y: 0, w: 2, h: 1 },
+        },
+      ],
     });
     w.open.set(`card/${PICTURES}`, PICTURE_CARD("pic", "repo-image/pic"));
     w.open.set("image/pic", IMAGE);
-    expect(await rehomeCards(w.stores, DID, NOW, NO_FILES, readOwnedDocuments)).toBe(1);
+    expect((await rehomeCards(w.moves(NO_FILES), DID, readOwnedDocuments)).unmoved).toBe(1);
     expect(w.closed.get(`card/${RKEY}`)).toEqual(CARD);
     expect(w.open.has(`card/${PICTURES}`)).toBe(true);
-    expect(await rehomeCards(w.stores, DID, NOW, FILES, readOwnedDocuments)).toBe(0);
+    expect((await rehomeCards(w.moves(FILES), DID, readOwnedDocuments)).unmoved).toBe(0);
     expect(w.open.has(`card/${PICTURES}`)).toBe(false);
     expect(w.closed.get(`card/${PICTURES}`)).toEqual(PICTURE_CARD("space-new", "space-image-cid"));
   });
@@ -222,7 +276,13 @@ describe("a page sync after a level change", () => {
       const page = w.open.get("page/self") as { cards: unknown[] };
       w.open.set("page/self", {
         ...page,
-        cards: [...page.cards, { uri: `at://${DID}/sh.unset.card/${PICTURES}`, layout: { x: 2, y: 0, w: 2, h: 1 } }],
+        cards: [
+          ...page.cards,
+          {
+            uri: `at://${DID}/sh.unset.card/${PICTURES}`,
+            layout: { x: 2, y: 0, w: 2, h: 1 },
+          },
+        ],
       });
       w.open.set(`card/${PICTURES}`, PICTURE_CARD("pic", "repo-image/pic"));
       w.open.set("image/pic", IMAGE);
@@ -234,7 +294,7 @@ describe("a page sync after a level change", () => {
         ),
         private: async () => ({ ok: false }),
       });
-      expect(await rehomeCards(w.stores, DID, NOW, files, readOwnedDocuments)).toBe(1);
+      expect((await rehomeCards(w.moves(files), DID, readOwnedDocuments)).unmoved).toBe(1);
       expect(w.open.has(`card/${PICTURES}`)).toBe(true);
       expect(w.closed.has(`card/${PICTURES}`)).toBe(false);
     }
@@ -252,13 +312,15 @@ describe("a page sync after a level change", () => {
 });
 
 describe("a card's pictures", () => {
-  const FILES: PictureFiles = { read: async (store) => (store === "public" ? FILE_BYTES : undefined) };
+  const FILES: PictureFiles = {
+    read: async (store) => (store === "public" ? FILE_BYTES : undefined),
+  };
 
   test("made private, its picture is copied into the space and leaves the repo", async () => {
     const w = world();
     w.open.set(`card/${RKEY}`, PICTURE_CARD("pic", "repo-image/pic"));
     w.open.set("image/pic", IMAGE);
-    expect(await setCardVisibility(w.stores, DID, RKEY, "repo-cid", "owner-only", NOW, FILES)).toMatchObject({
+    expect(await setCardVisibility(w.moves(FILES), DID, RKEY, "repo-cid", "owner-only")).toMatchObject({
       ok: true,
     });
     expect(w.closed.get("image/space-new")).toEqual(IMAGE);
@@ -272,7 +334,7 @@ describe("a card's pictures", () => {
     w.open.set("card/other", PICTURE_CARD("pic", "repo-image/pic"));
     w.open.set("image/pic", IMAGE);
     w.closed.set("image/kept", IMAGE);
-    expect(await setCardVisibility(w.stores, DID, RKEY, "repo-cid", "owner-only", NOW, NO_FILES)).toMatchObject({
+    expect(await setCardVisibility(w.moves(NO_FILES), DID, RKEY, "repo-cid", "owner-only")).toMatchObject({
       ok: true,
     });
     expect(w.closed.get(`card/${RKEY}`)).toEqual(PICTURE_CARD("kept", "space-image/kept"));
@@ -284,7 +346,7 @@ describe("a card's pictures", () => {
     const w = world();
     w.open.set(`card/${RKEY}`, PICTURE_CARD("pic", "repo-image/pic"));
     w.open.set("image/pic", IMAGE);
-    expect(await setCardVisibility(w.stores, DID, RKEY, "repo-cid", "owner-only", NOW, NO_FILES)).toEqual({
+    expect(await setCardVisibility(w.moves(NO_FILES), DID, RKEY, "repo-cid", "owner-only")).toEqual({
       ok: false,
       reason: "failed",
     });
@@ -297,9 +359,11 @@ describe("a card's pictures", () => {
     const w = world();
     w.open.set(`card/${RKEY}`, PICTURE_CARD("pic", "repo-image/pic"));
     w.open.set("image/pic", IMAGE);
-    await setCardVisibility(w.stores, DID, RKEY, "repo-cid", "owner-only", NOW, FILES);
-    const back: PictureFiles = { read: async (store) => (store === "private" ? FILE_BYTES : undefined) };
-    expect(await setCardVisibility(w.stores, DID, RKEY, "space-cid", null, NOW, back)).toMatchObject({ ok: true });
+    await setCardVisibility(w.moves(FILES), DID, RKEY, "repo-cid", "owner-only");
+    const back: PictureFiles = {
+      read: async (store) => (store === "private" ? FILE_BYTES : undefined),
+    };
+    expect(await setCardVisibility(w.moves(back), DID, RKEY, "space-cid", null)).toMatchObject({ ok: true });
     expect(w.open.get(`card/${RKEY}`)).toEqual(PICTURE_CARD("repo-new", "repo-image-cid"));
     expect(w.open.get("image/repo-new")).toEqual(IMAGE);
     expect(w.closed.get("image/space-new")).toEqual(IMAGE);

@@ -18,10 +18,16 @@ export const MAX_LISTED = 1000;
 export type ApplyRecords = readonly { readonly rkey: string; readonly cid: string }[];
 
 export type CardRepo = {
-  /** The repo's current commit CID. A save reads it before the page and cards it builds on. */
+  /**
+   * The repo's current commit: its CID, which a save reads before the page and cards it builds on, and in the public
+   * repo its revision (a TID, so revisions sort by time).
+   */
   latestCommit(
     did: Did,
-  ): Promise<{ readonly ok: true; readonly cid: string } | { readonly ok: false; readonly failure: StoreFailure }>;
+  ): Promise<
+    | { readonly ok: true; readonly cid: string; readonly rev?: string }
+    | { readonly ok: false; readonly failure: StoreFailure }
+  >;
   loadPage(
     did: Did,
   ): Promise<{ readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly failure: StoreFailure }>;

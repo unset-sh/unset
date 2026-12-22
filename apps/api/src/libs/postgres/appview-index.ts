@@ -9,7 +9,7 @@ import type { Pool } from "./pool.ts";
 const DATETIME = String.raw`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$`;
 
 export type IndexRead =
-  | { readonly state: "found"; readonly value: unknown }
+  | { readonly state: "found"; readonly value: unknown; readonly cid: string; readonly rev: string }
   /** Not indexed, for an account nothing hides. */
   | { readonly state: "missing" }
   /** The account was erased from unset.sh, or its host does not serve it. */
@@ -29,16 +29,18 @@ export function createAppviewIndex(pool: Pool) {
         const [row] = (await pool`
           SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
               OR EXISTS (SELECT 1 FROM appview.account WHERE did = ${did} AND NOT active) AS hidden,
-            r.did IS NOT NULL AS found, r.value
+            r.did IS NOT NULL AS found, r.value, r.cid, r.rev
           FROM (VALUES (1)) one LEFT JOIN appview.record r
             ON r.did = ${did} AND r.collection = ${collection} AND r.rkey = ${rkey}`) as {
           hidden: boolean;
           found: boolean;
           value: unknown;
+          cid: string;
+          rev: string;
         }[];
         if (row === undefined) return { state: "unavailable" };
         if (row.hidden) return { state: "hidden" };
-        return row.found ? { state: "found", value: row.value } : { state: "missing" };
+        return row.found ? { state: "found", value: row.value, cid: row.cid, rev: row.rev } : { state: "missing" };
       } catch {
         return { state: "unavailable" };
       }
@@ -64,7 +66,7 @@ export function createAppviewIndex(pool: Pool) {
     /**
      * Up to `limit` active accounts with a profile and an unset.sh account they have not deleted (app.erased_member), whose
      * indexed main page someone other than its owner may see (no page or no level reads as public, an unknown level as
-     * owner-only), whose handle, display name or description holds `words` (every one, when null),
+     * owner-only) and no unfinished change closes (narrowing.ts), whose handle, display name or description holds `words` (every one, when null),
      * handle prefixes first, then the latest profile edits or, for "joined", the newest `createdAt` the profile records
      * (one in the future or not an ISO 8601 UTC time goes last), from `offset` on. DIDs in `excluded` are left out first.
      * Throws when the database cannot answer.
@@ -89,6 +91,9 @@ export function createAppviewIndex(pool: Pool) {
         WHERE p.collection = 'sh.unset.actor.profile' AND p.rkey = 'self' AND a.active IS NOT FALSE
           AND (g.value->'visibility' IS NULL OR g.value->>'visibility' = ANY(${SHARED_VISIBILITIES}::text[]))
           AND NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = p.did)
+          AND NOT EXISTS (SELECT 1 FROM app.page_narrowing n
+            WHERE n.did = p.did AND n.card = '' AND n.level <> ALL(${SHARED_VISIBILITIES}::text[])
+              AND (n.state <> 'finished' OR g.rev <= n.rev))
           AND p.did <> ALL(${excluded}::text[])
           AND (${contains}::text IS NULL OR a.handle ILIKE ${contains} OR p.value->>'displayName' ILIKE ${contains}
             OR p.value->>'description' ILIKE ${contains})

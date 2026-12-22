@@ -18,7 +18,9 @@ const DOC = {
 /** An index holding `records` by collection, for an account at `standing`. */
 const indexOf = (records: Record<string, unknown>, standing: Standing): AppviewIndex => ({
   read: async (_did, collection) =>
-    collection in records ? { state: "found", value: records[collection] } : { state: "missing" },
+    collection in records
+      ? { state: "found", cid: "bafy", rev: "3n3pfgfshrz2d", value: records[collection] }
+      : { state: "missing" },
   standing: async () => standing,
   people: async () => [],
 });
@@ -127,7 +129,7 @@ describe("an account its host does not serve", () => {
       read: async (_did, collection) =>
         collection === "sh.unset.actor.page"
           ? { state: "hidden" }
-          : { state: "found", value: records["sh.unset.actor.profile"] },
+          : { state: "found", cid: "bafy", rev: "3n3pfgfshrz2d", value: records["sh.unset.actor.profile"] },
     };
     const { profiles } = reader(index);
     expect(await profiles.read(DID)).toEqual({ ok: false, reason: "not_found" });

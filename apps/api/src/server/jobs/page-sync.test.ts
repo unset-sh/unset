@@ -129,59 +129,47 @@ describe("page sync", () => {
 });
 
 describe("a page's sync in the worker", () => {
-  const steps: string[] = [];
-  let failures = 0;
-  const page = (answers: { synced?: boolean; unmoved?: number; lock?: "held" | "timeout" | "lost" }) =>
-    syncPage({
-      sync: async (did) => (steps.push(`sync ${did}`), answers.synced ?? true),
-      rehome: async (did) => (steps.push(`rehome ${did}`), answers.unmoved ?? 0),
-      locked: async (did, work) => {
-        if (answers.lock === "timeout") throw new Error("lock.timeout");
-        steps.push(`lock ${did}`);
-        const value = await work();
-        steps.push(`unlock ${did}`);
-        if (answers.lock === "lost") throw new Error("page lock lost");
-        return value;
-      },
-      failed: () => void (failures += 1),
-    });
-
-  test("syncs the level, then moves the cards under the page's lock", async () => {
-    steps.length = 0;
-    expect(await page({})(A)).toBe(true);
-    expect(steps).toEqual([`sync ${A}`, `lock ${A}`, `rehome ${A}`, `unlock ${A}`]);
-  });
-
-  test("is not done while a card stays where it was, the lock is not held, or the level did not sync", async () => {
-    steps.length = 0;
-    failures = 0;
-    expect(await page({ unmoved: 1 })(A)).toBe(false);
-    expect(failures).toBe(0);
-    expect(await page({ lock: "timeout" })(A)).toBe(false);
-    expect(failures).toBe(1);
-    steps.length = 0;
-    expect(await page({ synced: false })(A)).toBe(false);
-    expect(steps).toEqual([`sync ${A}`]);
-  });
-
-  test("a lock lost while the cards moved is not done, and is reported", async () => {
-    failures = 0;
-    expect(await page({ lock: "lost" })(A)).toBe(false);
-    expect(failures).toBe(1);
-  });
-
-  test("a change whose card stayed public is tried again later, not finished", async () => {
-    const done: Did[] = [];
-    const later: Did[] = [];
+  const free = <T>(_did: Did, work: () => Promise<T>) => work();
+  /** Whether one change to a page is done or left for later, and the failures reported. */
+  const oneChange = async (page: Partial<Parameters<typeof syncPage>[0]>) => {
+    let [outcome, failures] = ["neither", 0];
     await syncPageChanges(
       ports({
         take: async () => [change(A, 0)],
-        sync: page({ unmoved: 1 }),
-        done: async (c) => void done.push(c.did),
-        later: async (c) => void later.push(c.did),
+        sync: syncPage({
+          finish: async () => true,
+          locked: free,
+          failed: () => void (failures += 1),
+          ...page,
+        }),
+        done: async () => void (outcome = "done"),
+        later: async () => void (outcome = "later"),
       }),
     );
-    expect(done).toEqual([]);
-    expect(later).toEqual([A]);
+    return { outcome, failures };
+  };
+
+  test("is done once everything of the page is in place", async () => {
+    expect(await oneChange({})).toEqual({ outcome: "done", failures: 0 });
+  });
+
+  test("is tried again later while something of the page is left", async () => {
+    expect(await oneChange({ finish: async () => false })).toEqual({
+      outcome: "later",
+      failures: 0,
+    });
+  });
+
+  test("is tried again later, and reported, when it broke or its lock was not had or was lost", async () => {
+    const lost = async <T>(_did: Did, work: () => Promise<T>): Promise<T> => {
+      await work();
+      throw new Error("page lock lost");
+    };
+    for (const page of [
+      { finish: () => Promise.reject(new Error("down")) },
+      { locked: () => Promise.reject(new Error("lock.timeout")) },
+      { locked: lost },
+    ])
+      expect(await oneChange(page)).toEqual({ outcome: "later", failures: 1 });
   });
 });

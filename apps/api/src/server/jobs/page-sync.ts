@@ -32,26 +32,23 @@ export const reportPageSync =
   };
 
 /**
- * One page's sync for the graph worker: the authorizer's copy of its level, then its cards moved to match, under the
- * page's own lock. False when either is not done, a card stayed where it was or the lock could not be held or was
- * lost, so the change is tried again; a move that threw is also `failed`.
+ * One page's sync for the graph worker, under the page's own lock (domains/page/finish-narrowings.ts). False when
+ * something is left or the lock could not be held or was lost, so the change is tried again; one that threw is also
+ * `failed`.
  */
 export const syncPage =
   ({
-    sync,
-    rehome,
+    finish,
     locked,
     failed,
   }: {
-    readonly sync: (did: Did) => Promise<boolean>;
-    readonly rehome: (did: Did) => Promise<number>;
+    readonly finish: (did: Did) => Promise<boolean>;
     readonly locked: <T>(did: Did, work: () => Promise<T>) => Promise<T>;
     readonly failed: () => void;
   }) =>
   async (did: Did): Promise<boolean> => {
-    if (!(await sync(did))) return false;
     try {
-      return (await locked(did, () => rehome(did))) === 0;
+      return await locked(did, () => finish(did));
     } catch {
       failed();
       return false;

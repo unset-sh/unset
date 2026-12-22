@@ -36,7 +36,9 @@ function world(
     privatePages: {
       read: async (_owner, keep) => ({
         ok: true,
-        cards: privateCards.filter(([visibility]) => keep({ visibility })).map(([, card]) => card),
+        cards: privateCards
+          .filter(([visibility, card]) => keep({ uri: card.sourceUri ?? "", rkey: visibility, visibility }))
+          .map(([, card]) => card),
       }),
     },
     graph: {

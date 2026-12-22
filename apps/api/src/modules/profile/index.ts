@@ -6,7 +6,7 @@ import { Elysia } from "elysia";
 import { authz } from "../../server/http/route-guards.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
-import { cardVisibility } from "../../domains/page/visibility.ts";
+import { levelHeld } from "../../domains/page/narrowing.ts";
 import { DISCOVERABILITY_OFF, searchPresence } from "../../domains/profile/discoverability.ts";
 import type { DiscoverabilityPort } from "../discoverability/contracts.ts";
 import { createVisibleCards } from "./visible-cards.ts";
@@ -209,7 +209,9 @@ export function plugin({
       },
       async ({ params, query, request, status }) => {
         const viewer = await sessions.current(request.headers);
-        const result = await publicProfiles.read(params.actor, viewer?.did);
+        // A preview is an outsider's read, so what is hidden from them is hidden in it.
+        const previewing = query.as !== undefined && query.as !== "me";
+        const result = await publicProfiles.read(params.actor, previewing ? undefined : viewer?.did);
         if (result.ok) {
           const { profile, visibility } = result;
           const owner = profile.did as Did;
@@ -242,7 +244,7 @@ export function plugin({
                 cards: presentCards(result.cards, result.cards),
               };
             const extra = await privatePages.read(owner, (ref) =>
-              audienceIncludes(as, cardVisibility(visibility, ref.visibility)),
+              audienceIncludes(as, levelHeld(visibility, ref, result.held)),
             );
             if (!extra.ok) return status(503, problem(503, "pds_unreachable"));
             return {

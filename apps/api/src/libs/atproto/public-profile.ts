@@ -6,7 +6,14 @@ import { createDidResolver } from "@atproto-labs/did-resolver";
 import { AtprotoHandleResolver, CachedHandleResolver } from "@atproto-labs/handle-resolver";
 import { AtprotoIdentityResolver, IdentityResolverError } from "@atproto-labs/identity-resolver";
 import { asDid, DidError, extractPdsUrl } from "@atproto/did";
-import { type PublicCard, publicMember, publicPage, type PublicRecordRead } from "../../domains/page/public-page.ts";
+import { heldLevels, type Narrowing, outsideRead } from "../../domains/page/narrowing.ts";
+import {
+  forEveryone,
+  type PublicCard,
+  publicMember,
+  publicPage,
+  type PublicRecordRead,
+} from "../../domains/page/public-page.ts";
 import { chosenAvatar, readField } from "../../domains/profile/profile.ts";
 import { type MemberStyle, publicStyle } from "../../domains/profile/style.ts";
 import type { Did } from "../../domains/identity/index.ts";
@@ -34,6 +41,8 @@ export type PublicProfileResult =
       readonly visibility: Visibility;
       /** The member has saved no page yet. */
       readonly noPage?: true;
+      /** The most open level of each card an unfinished change still holds, by record key; absent when none is. */
+      readonly held?: ReadonlyMap<string, Visibility>;
       /** Public whatever the page's visibility; the default look when it cannot be read. */
       readonly style: MemberStyle;
     }
@@ -53,6 +62,8 @@ export type PublicProfileOptions = {
   readonly dnsTimeoutMs: number;
   /** Members' public records as Tap delivered them; none reads every record from the PDS. */
   readonly index?: AppviewIndex;
+  /** The member's unfinished changes to fewer people, which everyone else is held to; throws when they cannot be read. */
+  readonly narrowings?: { of(did: Did): Promise<readonly Narrowing[]> };
 };
 
 /** TXT as the handle resolver asks for it: null when the name has no record, throw when the lookup could not tell. */
@@ -111,7 +122,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       const indexed = await options.index.read(did, collection, rkey);
       switch (indexed.state) {
         case "found":
-          return { ok: true, value: indexed.value };
+          return { ok: true, value: indexed.value, rev: indexed.rev };
         case "missing":
           return fromPds(collection, rkey);
         case "hidden":
@@ -125,6 +136,14 @@ export function createPublicProfiles(options: PublicProfileOptions) {
     };
     return { read, fromPds, hidden: () => hidden };
   }
+  /** Undefined when they cannot be read: nobody but the member is shown the page then. */
+  const narrowingsOf = async (did: string): Promise<readonly Narrowing[] | undefined> => {
+    try {
+      return (await options.narrowings?.of(did as Did)) ?? [];
+    } catch {
+      return undefined;
+    }
+  };
   const standingOf = async (did: string): Promise<Standing> => (await options.index?.standing(did)) ?? "active";
 
   return {
@@ -135,8 +154,10 @@ export function createPublicProfiles(options: PublicProfileOptions) {
     async pageVisibility(did: Did): Promise<Visibility | undefined> {
       const standing = await standingOf(did);
       if (standing === "erased" || standing === "inactive" || standing === "unavailable") return undefined;
+      const narrowings = await narrowingsOf(did);
+      if (narrowings === undefined) return undefined;
       const records = recordReader(did, standing, async () => extractPdsUrl(await dids.resolve(asDid(did))));
-      const page = await publicPage(did, records.read, () => false);
+      const page = await publicPage(did, outsideRead(did, narrowings, records.read), () => false);
       return page.ok && !records.hidden() ? page.visibility : undefined;
     },
 
@@ -153,7 +174,8 @@ export function createPublicProfiles(options: PublicProfileOptions) {
 
     /**
      * `actor`'s public profile and page as `viewer` finds them. An account its host does not serve is `not_found`,
-     * except to its own member, who reads it from their PDS.
+     * except to its own member, who reads it from their PDS. Anyone but the member is held to their unfinished
+     * changes, and gets none of the public repo's cards that are marked for fewer people.
      */
     async read(actor: string, viewer?: Did): Promise<PublicProfileResult> {
       let resolved: Awaited<ReturnType<AtprotoIdentityResolver["resolve"]>>;
@@ -168,6 +190,8 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       const standing = await standingOf(resolved.did);
       if (standing === "unavailable") return { ok: false, reason: "unavailable" };
       const own = standing !== "erased" && viewer === resolved.did;
+      const narrowings = own ? [] : await narrowingsOf(resolved.did);
+      if (narrowings === undefined) return { ok: false, reason: "unavailable" };
       if (standing === "erased" || (standing === "inactive" && !own)) return { ok: false, reason: "not_found" };
       let service: URL;
       try {
@@ -179,7 +203,12 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         Promise.resolve(service),
       );
       const record = standing === "inactive" ? records.fromPds : records.read;
-      const [member, style] = await Promise.all([publicMember(resolved.did, record), publicStyle(record)]);
+      const [member, style] = await Promise.all([
+        own
+          ? publicMember(resolved.did, record)
+          : publicMember(resolved.did, outsideRead(resolved.did, narrowings, record), forEveryone),
+        publicStyle(record),
+      ]);
       if (records.hidden() && !own) return { ok: false, reason: "not_found" };
       if (!member.ok) {
         return member.reason === "not_found"
@@ -189,6 +218,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       const displayName = readField("displayName", member.profile);
       const description = readField("description", member.profile);
       const avatar = chosenAvatar(member.profile);
+      const held = heldLevels(narrowings);
       return {
         ok: true,
         profile: {
@@ -201,6 +231,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         cards: member.cards,
         visibility: member.visibility,
         ...(member.noPage ? { noPage: true } : {}),
+        ...(held.size === 0 ? {} : { held }),
         style,
       };
     },

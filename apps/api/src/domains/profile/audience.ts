@@ -3,6 +3,7 @@
 import { audienceIncludes } from "@unset-sh/authz/visibility";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "../page/card-repo.ts";
+import { heldPage, type Narrowings } from "../page/narrowing.ts";
 import type { DocumentWrite } from "../page/page-commit.ts";
 import { CARD_COLLECTION, cardRef, parsedPage } from "../page/public-page.ts";
 import { cardVisibility, MAIN_PAGE, PAGE_COLLECTION, type Visibility } from "../page/visibility.ts";
@@ -161,4 +162,42 @@ export async function publishAudience(
     if (!(await target.applyWrites(did, writes, head.cid)).ok) return false;
   }
   return true;
+}
+
+/**
+ * Publishes the audiences' copies of the member's page as it stands, each level held to their unfinished changes, so a
+ * record still open to more people gives nobody a copy back.
+ */
+export async function publishPage(
+  did: Did,
+  {
+    pages,
+    narrowings,
+    ...stores
+  }: {
+    readonly pages: {
+      get(did: Did): Promise<{ readonly ok: true; readonly visibility: Visibility } | { readonly ok: false }>;
+    };
+    readonly narrowings: Pick<Narrowings, "of">;
+    readonly private: CardRepo;
+    readonly audiences: AudienceStores;
+  },
+): Promise<boolean> {
+  const level = await pages.get(did);
+  if (!level.ok) return false;
+  const held = await narrowings.of(did);
+  return publishAudience(did, level.visibility, {
+    audiences: stores.audiences,
+    private: {
+      ...stores.private,
+      loadPage: async (owner) => {
+        const page = await stores.private.loadPage(owner);
+        return page.ok ? { ok: true, value: heldPage(owner, page.value, held) } : page;
+      },
+    },
+    currentVisibility: async () => {
+      const current = await pages.get(did);
+      return current.ok ? current.visibility : null;
+    },
+  });
 }

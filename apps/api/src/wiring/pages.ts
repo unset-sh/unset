@@ -3,11 +3,10 @@
 import { createProfileStore } from "../libs/atproto/pds/profile-store.ts";
 import { createPictureUpload, createWebpUpload } from "../libs/atproto/pds/blob-upload.ts";
 import { createRecordStore } from "../libs/atproto/pds/record-store.ts";
-import { createPrivatePages, createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
+import { createPrivatePages } from "../libs/atproto/pds/space-repo.ts";
 import { drawAvatar } from "../libs/avatar/draw.ts";
 import { createDiscoverabilityStore } from "../libs/postgres/discoverability-store.ts";
 import type { Did } from "../domains/identity/index.ts";
-import { AUDIENCE_SPACES, publishAudience, withdrawAudience } from "../domains/profile/audience.ts";
 import { createDiscoverability } from "../domains/profile/discoverability.ts";
 import { createProfiles } from "../domains/profile/operations.ts";
 import { createStyles, STYLE_COLLECTION, STYLE_KEY } from "../domains/profile/style.ts";
@@ -21,7 +20,7 @@ export function wirePages(
   { config, log, pool, pdsCall, handles, publicProfiles }: Stores,
   { libraryImages, privateImages }: Images,
   { images }: Uploads,
-  { pages, pageLease, pageCards, pageChanges, moveCards }: PageCards,
+  { pages, narrowings, pageLease, pageCards, pageChanges, finishPage, withdrawAudiences, publishAudiences }: PageCards,
   { raisePluginEvent }: PluginWiring,
 ) {
   const profiles = createProfiles({
@@ -51,38 +50,17 @@ export function wirePages(
     pageVisibility: (did) => publicProfiles.pageVisibility(did),
     handleOf: (did) => handles.verifyHandle(did),
   });
-  const audienceStores = {
-    followers: pageLease.guard(createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.followers)),
-    friends: pageLease.guard(createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.friends)),
-    chosen: pageLease.guard(createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.chosen)),
-  };
-  /** Caller holds the same owner lock for a source mutation or sign-in backfill. */
-  const publishAudiences = async (did: Did): Promise<boolean> => {
-    const level = await pages.get(did);
-    if (!level.ok) return false;
-    const published = await publishAudience(did, level.visibility, {
-      private: createSpaceCardRepo(pdsCall),
-      audiences: audienceStores,
-      currentVisibility: async () => {
-        const current = await pages.get(did);
-        return current.ok ? current.visibility : null;
-      },
-    });
-    if (!published) log.warn("page.audience_unpublished");
-    return published && pageLease.held();
-  };
   /** Has the graph worker move again the cards a level change left in the wrong place. */
   const queuePageChange = (did: Did): Promise<void> =>
     pageChanges.enqueue(did).catch(() => log.warn("page.retry_unqueued"));
-  /** Caller holds the page's lock: moves each card whose place no longer matches the page's level. */
-  const rehomePage = async (did: Did): Promise<void> => {
-    const unmoved = await moveCards(did);
-    if (unmoved > 0) await queuePageChange(did);
+  /** Caller holds the page's lock: brings the authorizer, each card's place and the unfinished changes up to date. */
+  const settlePage = async (did: Did): Promise<void> => {
+    if (!(await finishPage(did))) await queuePageChange(did);
   };
   return {
     pages,
     publishAudiences,
-    rehomePage,
+    settlePage,
     runPageMutation: pageLease.run,
     routes: {
       profiles: {
@@ -100,10 +78,7 @@ export function wirePages(
       publicProfiles,
       audiences: {
         publish: publishAudiences,
-        withdraw: async (did: Did) => {
-          const withdrawn = await withdrawAudience(did, audienceStores);
-          return withdrawn && pageLease.held();
-        },
+        withdraw: withdrawAudiences,
         run: pageLease.run,
       },
       styles: createStyles(
@@ -119,12 +94,11 @@ export function wirePages(
       pages: {
         ...pages,
         sync: (did: Did) => (!pageLease.held() ? Promise.resolve(false) : pages.sync(did)),
-        set: (did: Did, visibility: Parameters<typeof pages.set>[1]) =>
-          !pageLease.held()
-            ? Promise.resolve({ ok: false, reason: "pds_unreachable" } as const)
-            : pages.set(did, visibility),
+        set: (...args: Parameters<typeof pages.set>) =>
+          !pageLease.held() ? Promise.resolve({ ok: false, reason: "pds_unreachable" } as const) : pages.set(...args),
       },
       discoverability,
+      narrowings,
       cards: pageCards.public,
       privateCards: pageCards.private,
       images,

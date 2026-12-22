@@ -1,0 +1,1317 @@
+// A change to fewer people, stopped at every single write it makes. The member asks through their own routes, everyone
+// else looks through theirs, and the graph worker's pass runs in between, with the recorded changes and the index in
+// Postgres. The member's repo and spaces and OpenFGA stand in, naming records by their content as a PDS does. A write
+// is refused, or lands with its answer lost, or is the last thing the process does. After each, nobody sees more than
+// before, nothing the member wrote is gone, and the change ends clean or asks them. Fails, never skips, without Postgres, and
+// OpenFGA for the one race it is used in.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { recordCid } from "@unset-sh/lexicons";
+import {
+  type Authorizer,
+  type AuthzFacts,
+  ownProfile,
+  principalOf,
+  type ProfileVisibility,
+} from "../../domains/authz/index.ts";
+import type { CardRepo } from "../../domains/page/card-repo.ts";
+import { pictureFiles } from "../../domains/page/card-visibility.ts";
+import { finishPage } from "../../domains/page/finish-narrowings.ts";
+import type { Narrowings } from "../../domains/page/narrowing.ts";
+import { createPageLease } from "../../domains/page/page-lease.ts";
+import { readOwnedDocuments } from "../../domains/page/own-documents.ts";
+import { CARD_COLLECTION, publicPage, type PublicRecordRead } from "../../domains/page/public-page.ts";
+import { PAGE_COLLECTION } from "../../domains/page/visibility.ts";
+import { type Audience, publishPage, withdrawAudience } from "../../domains/profile/audience.ts";
+import { createProfileVisibility } from "../../domains/profile/operations.ts";
+import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { createAudiencePages } from "../../libs/atproto/audience-pages.ts";
+import { createPublicProfiles } from "../../libs/atproto/public-profile.ts";
+import { startTestOpenFga } from "../../libs/openfga/test-store.ts";
+import { createAppviewIndex } from "../../libs/postgres/appview-index.ts";
+import { createIndexWriter } from "../../libs/postgres/appview-ingest.ts";
+import { LockNamespace, withAdvisoryLock } from "../../libs/postgres/lock.ts";
+import { createPageNarrowings } from "../../libs/postgres/page-narrowings.ts";
+import type { Pool } from "../../libs/postgres/pool.ts";
+import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
+import { internalApi } from "./internal-api.ts";
+import type { Logger } from "../../shared/log/index.ts";
+import { testDeps } from "./test-deps/index.ts";
+
+const IMAGE_COLLECTION = "sh.unset.embed.image";
+const PROFILE_COLLECTION = "sh.unset.actor.profile";
+const NOW = "2026-12-02T12:00:00.000Z";
+const BYTES = new Uint8Array([1, 2, 3]);
+const BLOB = {
+  $type: "blob",
+  ref: { $link: "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy" },
+  mimeType: "image/webp",
+  size: 3,
+} as const;
+
+const silent: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => {} };
+
+const did = (name: string) => parseDid(`did:plc:${name.padEnd(24, "a")}`) as Did;
+const VIEWERS = {
+  visitor: null,
+  stranger: did("stranger"),
+  follower: did("follower"),
+  friend: did("friend"),
+} as const;
+type Viewer = keyof typeof VIEWERS;
+type Views = Record<Viewer, readonly string[]>;
+const ADMITTED: Record<Audience, readonly Did[]> = {
+  followers: [VIEWERS.follower],
+  friends: [VIEWERS.friend],
+  chosen: [],
+};
+
+type Fault = "is refused" | "lands but its answer is lost" | "is the process's last";
+class Gone extends Error {}
+
+let postgres: TestPostgres;
+let pool: Pool;
+let lockPool: Pool;
+let indexer: Pool;
+let sql: (text: string) => Promise<unknown>;
+let members = 0;
+
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  const database = await postgres.migratedDatabase();
+  pool = await postgres.connectAs(database, "backend");
+  lockPool = await postgres.connectAs(database, "backend");
+  indexer = await postgres.connectAs(database, "indexer");
+  sql = (text) => postgres.sql(database, text);
+}, 60_000);
+afterAll(() => postgres?.stop());
+
+/** Where a process stops for a while: with a write still to make, or with it sent and not yet arrived. */
+type Place = "before a write" | "a write to the repo" | "a write to a space" | "a write to our own stores";
+
+/** Makes write number `at` fail, or wait, counting every write to Postgres, OpenFGA, the repo and each space. */
+function faults() {
+  let stop: { place: Place; left: number; reached: () => void; resumed: Promise<void> } | undefined;
+  let count = 0;
+  let plan: { at: number; fault: Fault } | undefined;
+  let gone = false;
+  let hit = false;
+  return {
+    plan(at: number, fault: Fault) {
+      [count, plan, gone, hit] = [0, { at, fault }, false, false];
+    },
+    clear() {
+      [plan, gone] = [undefined, false];
+    },
+    hit: () => hit,
+    /** Stops whoever comes to `place` for the `at`th time from now, until `resume`. */
+    stopAt(place: Place, at: number) {
+      const [reached, resumed] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      stop = { place, left: at, reached: reached.resolve, resumed: resumed.promise };
+      return { reached: reached.promise, resume: resumed.resolve };
+    },
+    async come(place: Place) {
+      if (stop?.place !== place || (stop.left -= 1) > 0) return;
+      const here = stop;
+      stop = undefined;
+      here.reached();
+      await here.resumed;
+    },
+    async write<T>(land: () => Promise<T>, failed: () => T): Promise<T> {
+      if (gone) throw new Gone();
+      count += 1;
+      if (plan?.at !== count) return land();
+      hit = true;
+      if (plan.fault === "is refused") return failed();
+      await land();
+      if (plan.fault === "lands but its answer is lost") return failed();
+      gone = true;
+      throw new Gone();
+    },
+  };
+}
+type Faults = ReturnType<typeof faults>;
+
+/** A repo or a space: records by path, each named by its content, and a head that moves with every commit. */
+function memoryStore(gate: Faults, name: string) {
+  const records = new Map<string, Record<string, unknown>>();
+  const revs = new Map<string, string>();
+  const place = name === "open" ? "a write to the repo" : "a write to a space";
+  let head = 0;
+  /** As a TID does, a later one sorts after an earlier one. */
+  const rev = () => `3n3p${String(head).padStart(9, "0")}`;
+  let keys = 0;
+  let down = false;
+  const cid = (path: string) => recordCid(records.get(path));
+  const copy = (path: string) => structuredClone(records.get(path) ?? null);
+  const repo: CardRepo = {
+    latestCommit: async () => ({ ok: true, cid: `${name}${head}`, rev: rev() }),
+    loadPage: async () => ({
+      ok: true,
+      value: copy(`${PAGE_COLLECTION}/self`),
+    }),
+    loadCard: async (_did, rkey) => {
+      const path = `${CARD_COLLECTION}/${rkey}`;
+      return records.has(path)
+        ? { ok: true, value: copy(path), cid: await cid(path) }
+        : { ok: false, failure: "not_found" };
+    },
+    listRecords: async (_did, collection) => ({
+      ok: true,
+      records: await Promise.all(
+        [...records.keys()]
+          .filter((path) => path.startsWith(`${collection}/`))
+          .map(async (path) => ({
+            rkey: path.slice(collection.length + 1),
+            cid: await cid(path),
+            value: copy(path),
+          })),
+      ),
+    }),
+    allocateRkey: () => `${name}${String((keys += 1))}`,
+    uploadPicture: async () => ({ ok: true, file: BLOB }),
+    recordCid,
+    applyWrites: async (_did, writes, swap) => {
+      const refused = { ok: false, failure: "pds_unreachable" } as const;
+      await gate.come(place);
+      if (down) return refused;
+      return gate.write<Awaited<ReturnType<CardRepo["applyWrites"]>>>(
+        async () => {
+          if (swap !== `${name}${head}`) return { ok: false, failure: "conflict" };
+          head += 1;
+          const kept = writes.filter((write) => write.op !== "delete");
+          for (const write of writes) {
+            const path = `${write.collection}/${write.rkey}`;
+            if (write.op === "delete") records.delete(path);
+            else {
+              records.set(path, structuredClone(write.record));
+              revs.set(path, rev());
+            }
+          }
+          const cids = kept.map(async ({ collection, rkey }) => ({
+            rkey,
+            cid: await cid(`${collection}/${rkey}`),
+          }));
+          return { ok: true, records: await Promise.all(cids) };
+        },
+        () => refused,
+      );
+    },
+  };
+  return {
+    repo,
+    records,
+    cid,
+    put(path: string, value: Record<string, unknown>) {
+      head += 1;
+      records.set(path, value);
+      revs.set(path, rev());
+    },
+    /** The records as they stand, each at the revision that wrote it, as the indexer is told of them. */
+    events: (): Events =>
+      new Map(
+        [...records].map(([path, value]) => [path, { value: structuredClone(value), rev: revs.get(path) ?? "" }]),
+      ),
+    setDown: (now: boolean) => {
+      down = now;
+    },
+    read: async (collection: string, rkey: string): Promise<PublicRecordRead> => {
+      const path = `${collection}/${rkey}`;
+      return records.has(path) ? { ok: true, value: copy(path) } : { ok: false, reason: "not_found" };
+    },
+    image: async (_did: string, rkey: string, version: string) => {
+      const path = `${IMAGE_COLLECTION}/${rkey}`;
+      return records.has(path) && (await cid(path)) === version
+        ? { ok: true as const, bytes: BYTES, pixels: { width: 4, height: 3 } }
+        : { ok: false as const, reason: "not_found" as const };
+    },
+    /** The address of each picture held, as a card names it. */
+    pictures: async () =>
+      Promise.all(
+        [...records.keys()]
+          .filter((path) => path.startsWith(IMAGE_COLLECTION))
+          .map(async (path) => `${path.split("/")[1]}/${await cid(path)}`),
+      ),
+  };
+}
+type Store = ReturnType<typeof memoryStore>;
+type Events = ReadonlyMap<string, { readonly value: Record<string, unknown>; readonly rev: string }>;
+
+type Card = {
+  readonly rkey: string;
+  readonly text: string;
+  readonly level?: string;
+  readonly picture?: true;
+};
+type Shown = {
+  readonly text?: string;
+  readonly images?: readonly { readonly alt: string }[];
+  readonly rkey?: string;
+  readonly cid?: string;
+  readonly visibility?: string;
+  readonly unfinished?: string;
+};
+const textOf = (card: Shown) => card.text ?? card.images?.[0]?.alt ?? "";
+
+async function fill(owner: Did, store: Store, cards: readonly Card[]) {
+  for (const { rkey, text, picture } of cards) {
+    if (picture === true)
+      store.put(`${IMAGE_COLLECTION}/pic`, {
+        $type: IMAGE_COLLECTION,
+        image: BLOB,
+        aspectRatio: { width: 4, height: 3 },
+        createdAt: NOW,
+      });
+    const image = async () => ({
+      image: {
+        uri: `at://${owner}/${IMAGE_COLLECTION}/pic`,
+        cid: await store.cid(`${IMAGE_COLLECTION}/pic`),
+      },
+      alt: text,
+    });
+    store.put(`${CARD_COLLECTION}/${rkey}`, {
+      $type: CARD_COLLECTION,
+      content:
+        picture === true
+          ? { $type: "sh.unset.card.pictures", images: [await image()] }
+          : { $type: "sh.unset.md.defs#document", text },
+    });
+  }
+  store.put(`${PAGE_COLLECTION}/self`, {
+    $type: PAGE_COLLECTION,
+    createdAt: NOW,
+    visibility: "public",
+    cards: cards.map(({ rkey, level }) => ({
+      uri: `at://${owner}/${CARD_COLLECTION}/${rkey}`,
+      ...(level === undefined ? {} : { visibility: level }),
+    })),
+  });
+}
+
+/** Where each page's level is kept for the authorizer, and what it then answers. */
+type Levels = {
+  readonly facts: Pick<AuthzFacts, "recordProfileVisibility">;
+  readonly authorizer: Pick<Authorizer, "may">;
+};
+/** OpenFGA's part in short: everyone may view a page but one only for its owner. */
+function memoryLevels(): Levels {
+  const levels = new Map<string, ProfileVisibility>();
+  return {
+    facts: { recordProfileVisibility: async (member, level) => void levels.set(member, level) },
+    authorizer: {
+      may: async (principal, _action, resource) => {
+        const owner = [...levels].find(([member]) => JSON.stringify(resource).includes(member));
+        const own = owner !== undefined && JSON.stringify(principal).includes(owner[0]);
+        return own || owner?.[1] !== "owner-only" ? "allow" : "deny";
+      },
+    },
+  };
+}
+
+/** One member with a public page of `cards`, behind the internal API and the graph worker's pass. */
+async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
+  members += 1;
+  const LETTERS = "bcdefghijklmnopqrstuvwxyz234567";
+  const owner = did(`owner${LETTERS[Math.floor(members / 31)]}${LETTERS[members % 31]}`);
+  const gate = faults();
+  const [open, closed] = [memoryStore(gate, "open"), memoryStore(gate, "closed")];
+  const spaces = {
+    followers: memoryStore(gate, "followers"),
+    friends: memoryStore(gate, "friends"),
+    chosen: memoryStore(gate, "chosen"),
+  };
+  const lease = createPageLease((member, work, onLost) =>
+    withAdvisoryLock({ pool: lockPool, log: silent }, LockNamespace.pageAudience, member, work, {
+      keepAlive: true,
+      onLost,
+    }),
+  );
+  /** `repo` as the page's own code reaches it: it may stop before a write, and only then asks whether it holds the lock. */
+  const guarded = (repo: CardRepo): CardRepo => {
+    const held = lease.guard(repo);
+    return {
+      ...held,
+      applyWrites: async (...args) => {
+        await gate.come("before a write");
+        return held.applyWrites(...args);
+      },
+    };
+  };
+  const cardStores = { public: guarded(open.repo), private: guarded(closed.repo) };
+  const audiences = {
+    followers: guarded(spaces.followers.repo),
+    friends: guarded(spaces.friends.repo),
+    chosen: guarded(spaces.chosen.repo),
+  };
+  await fill(
+    owner,
+    open,
+    cards.filter((card) => card.level === undefined),
+  );
+  await fill(
+    owner,
+    closed,
+    cards.filter((card) => card.level !== undefined),
+  );
+  open.put(`${PROFILE_COLLECTION}/self`, {
+    $type: PROFILE_COLLECTION,
+    displayName: "Owner",
+  });
+
+  /** The index as the public repo stands, or as `records` say. */
+  const index = async (records: Events = open.events()) => {
+    const rows = await Promise.all(
+      [...records].map(async ([path, { value, rev }]) => {
+        const [collection, rkey] = path.split("/");
+        const cid = await recordCid(value);
+        return `('${owner}', '${collection}', '${rkey}', '${cid}', '${rev}', '${JSON.stringify(value)}')`;
+      }),
+    );
+    await sql(`DELETE FROM appview.record WHERE did = '${owner}';
+      INSERT INTO appview.record (did, collection, rkey, cid, rev, value) VALUES ${rows.join(", ")}`);
+  };
+  await sql(`INSERT INTO appview.account (did, handle, active, status, updated_at)
+    VALUES ('${owner}', 'owner${members}.test', true, 'active', now())`);
+  await index();
+
+  const stored = createPageNarrowings(pool);
+  const noAnswer = (): never => {
+    throw new Error("no answer");
+  };
+  const ours = async <T>(write: () => Promise<T>): Promise<T> => {
+    await gate.come("a write to our own stores");
+    return gate.write(write, noAnswer);
+  };
+  const narrowings: Narrowings = {
+    ...stored,
+    begin: lease.only((...args: Parameters<Narrowings["begin"]>) => ours(() => stored.begin(...args))),
+    update: (...args) => ours(() => stored.update(...args)),
+    clear: (...args) => ours(() => stored.clear(...args)),
+  };
+  const pages = createProfileVisibility({
+    store: cardStores.public,
+    facts: {
+      recordProfileVisibility: lease.only((member: Did, level: ProfileVisibility) =>
+        ours(() => levels.facts.recordProfileVisibility(member, level)),
+      ),
+    },
+    narrowings,
+    now: () => NOW,
+    pause: async () => undefined,
+  });
+  const publish = (member: Did) => publishPage(member, { pages, narrowings, private: closed.repo, audiences });
+  const withdraw = (member: Did) => withdrawAudience(member, audiences);
+  if (!(await publish(owner))) throw new Error("not published");
+
+  const api = internalApi(
+    testDeps({
+      sessions: {
+        current: async (headers) => {
+          const token = headers.get("authorization")?.slice("Bearer ".length);
+          return token === undefined ? null : ({ did: token as Did, sessionId: "s" } as never);
+        },
+      },
+      authorizer: levels.authorizer,
+      publicProfiles: createPublicProfiles({
+        plcUrl: new URL("https://plc.test"),
+        dnsTimeoutMs: 100,
+        index: createAppviewIndex(pool),
+        narrowings: stored,
+        fetch: async (input) => {
+          const url = new URL(input instanceof Request ? input.url : String(input));
+          if (url.host === "plc.test")
+            return Response.json({
+              "@context": ["https://www.w3.org/ns/did/v1"],
+              id: decodeURIComponent(url.pathname.slice(1)),
+              alsoKnownAs: [],
+              service: [
+                {
+                  id: "#atproto_pds",
+                  type: "AtprotoPersonalDataServer",
+                  serviceEndpoint: "https://pds.test",
+                },
+              ],
+            });
+          const [collection, rkey] = [url.searchParams.get("collection") ?? "", url.searchParams.get("rkey") ?? ""];
+          const found = await open.read(collection, rkey);
+          return found.ok
+            ? Response.json({
+                uri: `at://${owner}/${collection}/${rkey}`,
+                cid: await open.cid(`${collection}/${rkey}`),
+                value: found.value,
+              })
+            : Response.json({ error: "RecordNotFound" }, { status: 400 });
+        },
+      }),
+      narrowings,
+      pages,
+      cards: cardStores.public,
+      privateCards: cardStores.private,
+      audiences: { publish, withdraw, run: lease.run },
+      pageChanges: { enqueue: async () => undefined },
+      libraryImages: { read: open.image },
+      privateImages: { read: closed.image },
+      members: { has: async () => true, standing: async () => "known" },
+      discoverability: {
+        get: async () => ({ searchEngines: false, aiSearch: false }) as never,
+      },
+      privatePages: {
+        read: async (member, keep) => {
+          const page = await publicPage(member, closed.read, keep);
+          return page.ok ? page : { ok: false };
+        },
+      },
+      audiencePages: createAudiencePages({
+        read: async (viewer, space, _owner, collection, rkey) => {
+          const audience = space.split("/")[2]?.replace("sh.unset.space.", "") as Audience;
+          if (!ADMITTED[audience].includes(viewer)) return { ok: false, reason: "forbidden" };
+          const found = await spaces[audience].read(collection, rkey);
+          return found.ok ? { ok: true, value: found.value, cid: null } : { ok: false, reason: "not_found" };
+        },
+      }),
+      graph: {
+        ...testDeps().graph,
+        safety: async () => ({
+          ok: true,
+          value: { blocked: false, muted: false },
+        }),
+        side: async (viewer, _owner, kind) => ({
+          ok: true,
+          value: viewer === VIEWERS[kind === "follow" ? "follower" : "friend"] ? "accepted" : "none",
+        }),
+      },
+    }),
+  );
+  const ask = async (viewer: Did | null, path: string, method = "GET", body?: unknown) => {
+    const response = await api.handle(
+      new Request(`http://backend${path}`, {
+        method,
+        headers: {
+          ...(viewer === null ? {} : { authorization: `Bearer ${viewer}` }),
+          ...(body === undefined ? {} : { "content-type": "application/json" }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      }),
+    );
+    const json = response.headers.get("content-type")?.includes("json") === true;
+    return {
+      status: response.status,
+      body: json ? ((await response.json()) as Record<string, unknown>) : {},
+    };
+  };
+  const seen = async (viewer: Viewer, query = "", as = VIEWERS[viewer]) => {
+    const { status, body } = await ask(as, `/users/${owner}/profile${query}`);
+    if (status !== 200) throw new Error(`the page answered ${status} ${JSON.stringify(body)}`);
+    return (body.cards as Shown[]).map(textOf).toSorted();
+  };
+  return {
+    owner,
+    gate,
+    open,
+    closed,
+    spaces,
+    index,
+    ask: (path: string, method?: string, body?: unknown) => ask(owner, path, method, body),
+    seen,
+    /** Whether the page says it is kept from `viewer`. */
+    restricted: async (viewer: Viewer) =>
+      (await ask(VIEWERS[viewer], `/users/${owner}/profile`)).body.restricted === true,
+    preview: (as: string) => seen("visitor", `?as=${as}`, owner),
+    everyone: async () =>
+      Object.fromEntries(
+        await Promise.all((Object.keys(VIEWERS) as Viewer[]).map(async (each) => [each, await seen(each)] as const)),
+      ) as unknown as Views,
+    /** Whether `viewer` is given any picture the member has, in the repo or the space. */
+    pictures: async (viewer: Viewer) => {
+      const addresses = [...(await open.pictures()), ...(await closed.pictures())];
+      const answers = await Promise.all(
+        addresses.map((address) => ask(VIEWERS[viewer], `/users/${owner}/images/${address}`)),
+      );
+      return answers.some((answer) => answer.status !== 404);
+    },
+    /** What the member's own editor and settings show. */
+    own: async () => {
+      const [documents, page] = [await ask(owner, "/me/page/documents"), await ask(owner, "/me/page")];
+      if (documents.status !== 200 || page.status !== 200) throw new Error("the member cannot read their page");
+      return {
+        cards: documents.body.cards as Shown[],
+        versions: (documents.body.versions ?? []) as Shown[],
+        page: page.body as { visibility: string; unfinished?: string },
+      };
+    },
+    /** One pass of the graph worker. */
+    finish: () =>
+      lease.run(owner, () =>
+        finishPage(
+          {
+            moves: {
+              stores: cardStores,
+              files: pictureFiles({ public: open.image, private: closed.image }),
+              narrowings,
+              withdraw,
+              now: () => NOW,
+            },
+            pages,
+            read: readOwnedDocuments,
+            publish,
+          },
+          owner,
+        ),
+      ),
+    /** Tap's events for `records`, taken by the indexer; `resynced`: each at the repo's revision now, as a resync sends them. */
+    deliver: async (records: Events, resynced?: "resynced") => {
+      const head = await open.repo.latestCommit(owner);
+      const now = head.ok ? (head.rev ?? "") : "";
+      for (const [path, { value, rev }] of records) {
+        const [collection = "", rkey = ""] = path.split("/");
+        const write = { action: "create", cid: await recordCid(value), value } as const;
+        const at = resynced === undefined ? rev : now;
+        await createIndexWriter(indexer).apply({ id: 1, type: "record", did: owner, collection, rkey, rev: at, write });
+      }
+    },
+    /** Resolves once someone waits for the page's lock. */
+    lockWanted: async () => {
+      for (;;) {
+        const [{ waiting }] = (await pool`
+          SELECT count(*)::int AS waiting FROM pg_locks
+           WHERE locktype = 'advisory' AND NOT granted AND classid = ${LockNamespace.pageAudience}`) as [
+          { waiting: number },
+        ];
+        if (waiting > 0) return;
+      }
+    },
+    /** Cuts the connection the page's lock is held by; Postgres then gives the lock to whoever asks next. */
+    cutLock: () =>
+      sql(`SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND objsubid = 2
+        AND classid = ${LockNamespace.pageAudience}
+        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`),
+  };
+}
+type World = Awaited<ReturnType<typeof world>>;
+
+const SECRET = "secret";
+const OTHER = "other";
+const secretOf = async (w: World) => (await w.own()).cards.find((card) => card.rkey === SECRET);
+const setCard = async (w: World, visibility: string | null, keep?: true) =>
+  w.ask(`/me/page/cards/${SECRET}/visibility`, "PUT", {
+    cid: (await secretOf(w))?.cid,
+    visibility,
+    ...(keep === undefined ? {} : { keep }),
+  });
+const setPage = (w: World, visibility: string) => w.ask("/me/page", "PATCH", { visibility });
+
+type Change = {
+  readonly name: string;
+  readonly cards: readonly Card[];
+  readonly ask: (w: World) => ReturnType<World["ask"]>;
+  /** Whether the member's own routes say the change is what holds now. */
+  readonly holds: (w: World) => Promise<boolean>;
+  readonly after: Views;
+};
+const cardAt = (level: string) => async (w: World) => (await secretOf(w))?.visibility === level;
+const onlyOther: Views = {
+  visitor: [OTHER],
+  stranger: [OTHER],
+  follower: [OTHER],
+  friend: [OTHER],
+};
+const toFriends: Views = { ...onlyOther, friend: [OTHER, SECRET] };
+const CHANGES: readonly Change[] = [
+  {
+    name: "a public card with a picture, now only for the member",
+    cards: [
+      { rkey: SECRET, text: SECRET, picture: true },
+      { rkey: OTHER, text: OTHER },
+    ],
+    ask: (w) => setCard(w, "only-me"),
+    holds: cardAt("only-me"),
+    after: onlyOther,
+  },
+  {
+    name: "a public card, now for friends",
+    cards: [
+      { rkey: SECRET, text: SECRET },
+      { rkey: OTHER, text: OTHER },
+    ],
+    ask: (w) => setCard(w, "friends"),
+    holds: cardAt("friends"),
+    after: toFriends,
+  },
+  {
+    name: "a card for followers, now for friends",
+    cards: [
+      { rkey: SECRET, text: SECRET, level: "followers" },
+      { rkey: OTHER, text: OTHER },
+    ],
+    ask: (w) => setCard(w, "friends"),
+    holds: cardAt("friends"),
+    after: toFriends,
+  },
+  {
+    name: "a public page, now only for the member",
+    cards: [
+      { rkey: SECRET, text: SECRET, picture: true },
+      { rkey: OTHER, text: OTHER, level: "followers" },
+    ],
+    ask: (w) => setPage(w, "only-me"),
+    holds: async (w) => (await w.own()).page.visibility === "only-me",
+    after: { visitor: [], stranger: [], follower: [], friend: [] },
+  },
+];
+
+/** What `now` shows anyone beyond `most`. */
+const beyond = (now: Views, most: Views) =>
+  (Object.keys(VIEWERS) as Viewer[]).flatMap((viewer) =>
+    now[viewer].filter((text) => !most[viewer].includes(text)).map((text) => `${viewer}: ${text}`),
+  );
+const texts = async (w: World) => {
+  const { cards, versions } = await w.own();
+  return [...cards, ...versions].map(textOf);
+};
+/** What the member is told is still open. */
+const unfinished = async (w: World) => {
+  const { cards, page } = await w.own();
+  return [page.unfinished, ...cards.map((card) => card.unfinished)].filter((each) => each !== undefined);
+};
+/** The worker's passes, with the index catching up after each. */
+const settle = async (w: World) => {
+  for (let pass = 0; pass < 4; pass += 1) {
+    await w.finish();
+    await w.index();
+  }
+};
+const FAULTS: readonly Fault[] = ["is refused", "lands but its answer is lost", "is the process's last"];
+
+describe.each(CHANGES)("$name", ({ cards, ask, holds, after }) => {
+  /** Runs `check` for each write of `run` that `fault` can hit, until one run goes by untouched. */
+  const eachWrite = async (
+    fault: Fault,
+    begin: () => Promise<World>,
+    run: (w: World) => Promise<unknown>,
+    check: (w: World, answer: unknown, at: number) => Promise<void>,
+  ) => {
+    let at = 1;
+    for (; at < 60; at += 1) {
+      const w = await begin();
+      w.gate.plan(at, fault);
+      const answer = await run(w).catch(() => undefined);
+      w.gate.clear();
+      if (!w.gate.hit()) break;
+      try {
+        await check(w, answer, at);
+      } catch (error) {
+        throw new Error(`write ${at} ${fault}: ${error instanceof Error ? error.message : String(error)}`, {
+          cause: error,
+        });
+      }
+    }
+    expect(at).toBeGreaterThan(3);
+    expect(at).toBeLessThan(60);
+  };
+  /** Holds from now on: nobody it shuts out is given the card or its picture. */
+  const shut = async (w: World, most: Views = after) => {
+    expect(beyond(await w.everyone(), most)).toEqual([]);
+    if (cards.some((card) => card.picture))
+      for (const viewer of Object.keys(VIEWERS) as Viewer[])
+        expect([viewer, await w.pictures(viewer)]).toEqual([viewer, false]);
+  };
+  const clean = async (w: World) => {
+    expect(await unfinished(w)).toEqual([]);
+    expect(await w.everyone()).toEqual(after);
+    expect((await texts(w)).toSorted()).toEqual([OTHER, SECRET]);
+    expect(w.open.records.has(`${CARD_COLLECTION}/${SECRET}`)).toBe(false);
+    expect(await w.open.pictures()).toEqual([]);
+  };
+
+  test("holds at once, while the index still has the old records, and leaves nothing behind", async () => {
+    const w = await world(cards);
+    expect((await ask(w)).status).toBe(200);
+    expect(await w.everyone()).toEqual(after);
+    await settle(w);
+    await clean(w);
+  });
+
+  test.each(FAULTS)(
+    "a write %s, and the worker finishes it",
+    async (fault) => {
+      const before = await (await world(cards)).everyone();
+      await eachWrite(
+        fault,
+        () => world(cards),
+        ask,
+        async (w, answer) => {
+          const told = (answer as { status: number } | undefined)?.status === 200;
+          const held = await holds(w);
+          expect(beyond(await w.everyone(), before)).toEqual([]);
+          // Told it worked, or shown it as set, the member can rely on it.
+          if (told) expect(held).toBe(true);
+          if (held) await shut(w);
+          expect(await texts(w)).toContain(SECRET);
+          expect(await texts(w)).toContain(OTHER);
+          await settle(w);
+          if (held) await clean(w);
+          else expect(await w.everyone()).toEqual(before);
+        },
+      );
+    },
+    60_000,
+  );
+
+  test.each(FAULTS)(
+    "a write of the worker's own %s, and its next pass finishes it",
+    async (fault) => {
+      const halfway = async () => {
+        const w = await world(cards);
+        for (const store of [w.open, w.closed]) store.setDown(true);
+        await ask(w);
+        for (const store of [w.open, w.closed]) store.setDown(false);
+        expect(await holds(w)).toBe(true);
+        return w;
+      };
+      await eachWrite(
+        fault,
+        halfway,
+        (w) => w.finish(),
+        async (w) => {
+          await shut(w);
+          expect(await texts(w)).toContain(SECRET);
+          expect(await texts(w)).toContain(OTHER);
+          await settle(w);
+          await clean(w);
+        },
+      );
+    },
+    60_000,
+  );
+
+  test.each(FAULTS)(
+    "a write %s, the member edits the card, and both versions are kept",
+    async (fault) => {
+      const edited = "secret, edited";
+      const picture = cards.some((card) => card.picture);
+      await eachWrite(
+        fault,
+        () => world(cards),
+        ask,
+        async (w) => {
+          const held = await holds(w);
+          const card = await secretOf(w);
+          const edit = picture ? { restyle: true, surface: "plain" } : { text: edited };
+          const saved = await w.ask("/me/page/documents", "PATCH", {
+            documents: [{ rkey: SECRET, cid: card?.cid, ...edit }],
+          });
+          expect(saved.body.saved).toHaveLength(1);
+          const kept = picture ? SECRET : edited;
+          const most = Object.fromEntries(
+            Object.entries(after).map(([viewer, seen]) => [
+              viewer,
+              seen.flatMap((text) => (text === SECRET ? [SECRET, kept] : text)),
+            ]),
+          ) as unknown as Views;
+          if (held) await shut(w, most);
+          await settle(w);
+          for (const each of [kept, OTHER]) expect(await texts(w)).toContain(each);
+          if (!held) return;
+          await shut(w, most);
+          if ((await unfinished(w)).length === 0) return;
+          // Asked, with both versions in front of them, and free to end it.
+          expect(await unfinished(w)).toEqual(["conflict"]);
+          expect((await w.own()).versions).toHaveLength(1);
+          expect((await setCard(w, "only-me")).status).toBe(409);
+          expect((await w.own()).versions).toHaveLength(1);
+          expect((await setCard(w, "only-me", true)).status).toBe(200);
+          await settle(w);
+          expect(await unfinished(w)).toEqual([]);
+          expect((await texts(w)).toSorted()).toEqual([OTHER, kept].toSorted());
+          await shut(w, onlyOther);
+        },
+      );
+    },
+    60_000,
+  );
+});
+
+describe("while a change to fewer people is unfinished", () => {
+  const CARDS: readonly Card[] = [
+    { rkey: SECRET, text: SECRET },
+    { rkey: OTHER, text: OTHER },
+  ];
+  /** The private copy is written, and the public one could not be taken away. */
+  const halfMoved = async (cards = CARDS) => {
+    const w = await world(cards);
+    w.open.setDown(true);
+    expect(await setCard(w, "only-me")).toMatchObject({
+      status: 200,
+      body: { unfinished: "moving" },
+    });
+    w.open.setDown(false);
+    expect(w.open.records.has(`${CARD_COLLECTION}/${SECRET}`)).toBe(true);
+    return w;
+  };
+
+  /** Rewrites the text of the copy `store` holds of the card, as another app with the member's grant does. */
+  const rewrite = (store: Store, text: string) =>
+    store.put(`${CARD_COLLECTION}/${SECRET}`, {
+      $type: CARD_COLLECTION,
+      content: { $type: "sh.unset.md.defs#document", text },
+    });
+
+  test.each([
+    ["public", "open"],
+    ["private", "closed"],
+  ] as const)(
+    "the worker removes neither copy once the %s one was changed, and the member picks either",
+    async (_which, side) => {
+      for (const pick of ["cards", "versions"] as const) {
+        const w = await halfMoved();
+        rewrite(w[side], "changed elsewhere");
+        await settle(w);
+        expect(await unfinished(w)).toEqual(["conflict"]);
+        expect(await w.everyone()).toEqual(onlyOther);
+        expect((await texts(w)).toSorted()).toEqual(["changed elsewhere", OTHER, SECRET]);
+        const chosen = (await w.own())[pick].find((card) => card.rkey === SECRET) as Shown;
+        const kept = await w.ask(`/me/page/cards/${SECRET}/visibility`, "PUT", {
+          cid: chosen.cid,
+          visibility: "only-me",
+          keep: true,
+        });
+        expect(kept.status).toBe(200);
+        await settle(w);
+        expect((await texts(w)).toSorted()).toEqual([OTHER, textOf(chosen)].toSorted());
+        expect(await unfinished(w)).toEqual([]);
+        expect(await w.everyone()).toEqual(onlyOther);
+      }
+    },
+  );
+
+  test("an audience's space, which any app may read, gives up the card before the change is answered", async () => {
+    const w = await world([
+      { rkey: SECRET, text: SECRET, level: "followers" },
+      { rkey: OTHER, text: OTHER },
+    ]);
+    const held = () => [...w.spaces.followers.records.keys()].filter((path) => path.startsWith(CARD_COLLECTION));
+    expect(held()).toHaveLength(1);
+    w.closed.setDown(true);
+    expect(await setCard(w, "only-me")).toMatchObject({ status: 200, body: { unfinished: "moving" } });
+    expect(held()).toEqual([]);
+    // Nor does the worker give it back while the page in the personal space still names followers.
+    await w.finish();
+    expect(held()).toEqual([]);
+  });
+
+  test("the member's preview shows what others see", async () => {
+    const w = await halfMoved();
+    for (const audience of ["public", "followers", "friends"]) expect(await w.preview(audience)).toEqual([OTHER]);
+  });
+
+  test("the member sees the card once, at the level they chose", async () => {
+    const { cards, versions } = await (await halfMoved()).own();
+    expect(cards.filter((card) => card.rkey === SECRET)).toMatchObject([
+      { visibility: "only-me", unfinished: "moving" },
+    ]);
+    expect(versions).toEqual([]);
+  });
+
+  test("deleting the card deletes both copies", async () => {
+    const w = await halfMoved();
+    const card = await secretOf(w);
+    await w.ask("/me/page/documents", "PATCH", {
+      documents: [{ rkey: SECRET, cid: card?.cid, delete: true }],
+    });
+    await settle(w);
+    expect(await texts(w)).toEqual([OTHER]);
+    expect(w.open.records.has(`${CARD_COLLECTION}/${SECRET}`)).toBe(false);
+    expect(await w.everyone()).toEqual(onlyOther);
+  });
+
+  test("the member may open it to everyone again, and that ends it", async () => {
+    const w = await halfMoved();
+    expect((await setCard(w, null)).status).toBe(200);
+    await settle(w);
+    expect(await w.everyone()).toEqual({
+      visitor: [OTHER, SECRET],
+      stranger: [OTHER, SECRET],
+      follower: [OTHER, SECRET],
+      friend: [OTHER, SECRET],
+    });
+    expect(await unfinished(w)).toEqual([]);
+    expect(await texts(w)).toHaveLength(2);
+  });
+
+  test("opening it again that fails part way leaves it closed and asks the member", async () => {
+    const w = await halfMoved();
+    w.closed.setDown(true);
+    await setCard(w, null);
+    w.closed.setDown(false);
+    await settle(w);
+    expect(await w.everyone()).toEqual(onlyOther);
+    expect(await unfinished(w)).toEqual(["conflict"]);
+    expect((await setCard(w, null)).status).toBe(200);
+    expect((await w.everyone()).visitor).toEqual([OTHER, SECRET]);
+  });
+
+  test("a public copy another app writes back stays hidden, and the member is asked", async () => {
+    const w = await world(CARDS);
+    const [page, card] = [`${PAGE_COLLECTION}/self`, `${CARD_COLLECTION}/${SECRET}`];
+    const old = w.open.events();
+    await setCard(w, "only-me");
+    // The index has not caught up yet when the other app writes.
+    w.open.put(card, old.get(card)?.value ?? {});
+    w.open.put(page, old.get(page)?.value ?? {});
+    await settle(w);
+    expect(await w.everyone()).toEqual(onlyOther);
+    expect(await unfinished(w)).toEqual(["conflict"]);
+  });
+
+  test("a page another app opens again stays closed, and its cards stay private", async () => {
+    const w = await world(CARDS);
+    await setPage(w, "only-me");
+    const page = `${PAGE_COLLECTION}/self`;
+    w.open.put(page, { ...w.open.records.get(page), visibility: "public" });
+    await settle(w);
+    expect(await w.everyone()).toEqual({
+      visitor: [],
+      stranger: [],
+      follower: [],
+      friend: [],
+    });
+    expect(await unfinished(w)).toEqual(["conflict"]);
+    expect([...w.open.records.keys()].filter((path) => path.startsWith(CARD_COLLECTION))).toEqual([]);
+  });
+
+  test("an index sent back to any earlier version afterwards still shows nobody the card", async () => {
+    const w = await world(CARDS);
+    const first = w.open.events();
+    rewrite(w.open, "public too, for a while");
+    const second = w.open.events();
+    await setCard(w, "only-me");
+    await settle(w);
+    for (const old of [first, second]) {
+      await w.index(old);
+      expect(await w.everyone()).toEqual(onlyOther);
+    }
+  });
+
+  test("so does one sent back after a second ask, made when nothing public was left", async () => {
+    for (const settled of [false, true]) {
+      const w = await world(CARDS);
+      const old = w.open.events();
+      await setCard(w, "friends");
+      if (settled) await settle(w);
+      await setCard(w, "only-me");
+      await settle(w);
+      await w.index(old);
+      expect(await w.everyone()).toEqual(onlyOther);
+    }
+  });
+
+  test("a page sent back to when it was public stays closed", async () => {
+    const w = await world([{ rkey: OTHER, text: OTHER }]);
+    const first = w.open.events();
+    const page = `${PAGE_COLLECTION}/self`;
+    w.open.put(page, { ...w.open.records.get(page), createdAt: "2026-12-03T12:00:00.000Z" });
+    const second = w.open.events();
+    await setPage(w, "only-me");
+    await settle(w);
+    for (const old of [first, second]) {
+      await w.index(old);
+      expect((await w.everyone()).visitor).toEqual([]);
+    }
+  });
+
+  test("an old version coming back meanwhile does not keep the change open, and a new one later is shown", async () => {
+    const w = await world(CARDS);
+    const old = w.open.events();
+    await setCard(w, "only-me");
+    for (let pass = 0; pass < 4; pass += 1) {
+      await w.index(old);
+      await w.finish();
+    }
+    expect(await w.everyone()).toEqual(onlyOther);
+    // Another app publishes it once the change is over: the member's own doing.
+    for (const path of [`${CARD_COLLECTION}/${SECRET}`, `${PAGE_COLLECTION}/self`])
+      w.open.put(path, old.get(path)?.value ?? {});
+    await w.index();
+    expect((await w.everyone()).visitor).toEqual([OTHER, SECRET]);
+  });
+
+  test("what another app writes to the page while it is being closed is kept, and the page still closes", async () => {
+    const w = await world(CARDS);
+    const stop = w.gate.stopAt("a write to our own stores", 1);
+    const closing = setPage(w, "only-me");
+    await stop.reached;
+    const page = w.open.records.get(`${PAGE_COLLECTION}/self`) ?? {};
+    w.open.put(`${PAGE_COLLECTION}/self`, { ...page, title: "Written elsewhere" });
+    stop.resume();
+    expect((await closing).status).toBe(200);
+    expect((await w.everyone()).visitor).toEqual([]);
+    await settle(w);
+    expect(w.open.records.get(`${PAGE_COLLECTION}/self`)).toMatchObject({
+      title: "Written elsewhere",
+      visibility: "only-me",
+    });
+    expect((await w.everyone()).visitor).toEqual([]);
+  });
+
+  test("choosing the level another app already gave the page closes it before the index hears of that", async () => {
+    const w = await world(CARDS);
+    const page = w.open.records.get(`${PAGE_COLLECTION}/self`) ?? {};
+    w.open.put(`${PAGE_COLLECTION}/self`, { ...page, visibility: "only-me" });
+    expect((await w.everyone()).visitor).toEqual([OTHER, SECRET]);
+    expect(await w.restricted("visitor")).toBe(false);
+    expect((await setPage(w, "only-me")).status).toBe(200);
+    expect(await w.restricted("visitor")).toBe(true);
+    expect((await w.everyone()).visitor).toEqual([]);
+  });
+
+  test("the same old event delivered twice shows nobody the card", async () => {
+    const w = await world(CARDS);
+    const old = w.open.events();
+    await setCard(w, "only-me");
+    await settle(w);
+    for (let time = 0; time < 2; time += 1) {
+      await w.deliver(old);
+      expect(await w.everyone()).toEqual(onlyOther);
+    }
+  });
+
+  test("a full resync neither brings a closed card back nor hides one that is public again", async () => {
+    for (const missed of [true, false]) {
+      const w = await world(CARDS);
+      const old = w.open.events();
+      await setCard(w, "only-me");
+      await settle(w);
+      // The index may never have been told that the card went.
+      await w.index(missed ? old : w.open.events());
+      await w.deliver(w.open.events(), "resynced");
+      expect(await w.everyone()).toEqual(onlyOther);
+      // Public again by another app, and then by the member here.
+      for (const path of [`${CARD_COLLECTION}/${SECRET}`, `${PAGE_COLLECTION}/self`])
+        w.open.put(path, old.get(path)?.value ?? {});
+      await w.deliver(w.open.events(), "resynced");
+      expect((await w.everyone()).visitor).toEqual([OTHER, SECRET]);
+      expect((await setCard(w, "only-me")).status).toBe(200);
+      await settle(w);
+      await w.deliver(w.open.events(), "resynced");
+      expect(await w.everyone()).toEqual(onlyOther);
+      expect((await setCard(w, null)).status).toBe(200);
+      await w.deliver(w.open.events(), "resynced");
+      expect((await w.everyone()).visitor).toEqual([OTHER, SECRET]);
+    }
+  });
+
+  test("everyone else is refused, and the member is not, when Postgres cannot say what is unfinished", async () => {
+    const w = await halfMoved();
+    await sql("REVOKE SELECT ON app.page_narrowing FROM backend");
+    try {
+      await expect(w.seen("visitor")).rejects.toThrow("503");
+      await expect(w.seen("friend")).rejects.toThrow("503");
+      expect((await w.ask(`/users/${w.owner}/profile`)).status).toBe(200);
+    } finally {
+      await sql("GRANT SELECT ON app.page_narrowing TO backend");
+    }
+  });
+});
+
+describe("when a process loses the page's lock and another takes it", () => {
+  const CARDS: readonly Card[] = [
+    { rkey: SECRET, text: SECRET, picture: true },
+    { rkey: OTHER, text: OTHER },
+  ];
+  const all: Views = {
+    visitor: [OTHER, SECRET],
+    stranger: [OTHER, SECRET],
+    follower: [OTHER, SECRET],
+    friend: [OTHER, SECRET],
+  };
+  const nobody: Views = { visitor: [], stranger: [], follower: [], friend: [] };
+  const opened = () => world(CARDS);
+  /** The card is in both stores, and its change still to finish. */
+  const halfClosed = async () => {
+    const w = await world(CARDS);
+    w.open.setDown(true);
+    await setCard(w, "only-me");
+    w.open.setDown(false);
+    return w;
+  };
+  const closedBy = (change: (w: World) => Promise<unknown>) => async () => {
+    const w = await world(CARDS);
+    await change(w);
+    await settle(w);
+    return w;
+  };
+  const closeCard = (w: World) => setCard(w, "only-me");
+  const openCard = (w: World) => setCard(w, null);
+  const closePage = (w: World) => setPage(w, "only-me");
+  const openPage = (w: World) => setPage(w, "public");
+  const work = async (w: World) => ({ status: (await w.finish()) ? 200 : 503 });
+  const PAIRS: readonly {
+    readonly name: string;
+    readonly begin: () => Promise<World>;
+    readonly first: (w: World) => Promise<unknown>;
+    readonly second: (w: World) => Promise<{ status: number }>;
+    /** What the second ask, the member's latest, lets each viewer see. */
+    readonly most: Views;
+  }[] = [
+    { name: "closing a card, then opening it", begin: opened, first: closeCard, second: openCard, most: all },
+    { name: "finishing a close, then opening the card", begin: halfClosed, first: work, second: openCard, most: all },
+    {
+      name: "opening a card, then closing it",
+      begin: closedBy(closeCard),
+      first: openCard,
+      second: closeCard,
+      most: onlyOther,
+    },
+    {
+      name: "opening a half-closed card, then closing it",
+      begin: halfClosed,
+      first: openCard,
+      second: closeCard,
+      most: onlyOther,
+    },
+    { name: "two workers finishing one close", begin: halfClosed, first: work, second: work, most: onlyOther },
+    { name: "closing a page, then opening it", begin: opened, first: closePage, second: openPage, most: all },
+    {
+      name: "opening a page, then closing it",
+      begin: closedBy(closePage),
+      first: openPage,
+      second: closePage,
+      most: nobody,
+    },
+  ];
+  // An open's delete of the private copy, sent before the lock was lost, is the one write nothing refuses: see below.
+  const pairsAt = (place: Place) => PAIRS.filter(({ first }) => place !== "a write to a space" || first !== openCard);
+  const PLACES: readonly Place[] = [
+    "before a write",
+    "a write to the repo",
+    "a write to a space",
+    "a write to our own stores",
+  ];
+
+  describe.each(PLACES)("the first one stopped at %s", (place) => {
+    test.each(pairsAt(place))(
+      "$name",
+      async ({ begin, first, second, most }) => {
+        const wrong: string[] = [];
+        for (let run = 2; run < 80; run += 1) {
+          // Each stop twice: what was stopped goes on before the worker has finished the second ask, and after.
+          const [at, finished] = [Math.floor(run / 2), run % 2 === 1];
+          const w = await begin();
+          const stop = w.gate.stopAt(place, at);
+          const stopped = first(w).catch(() => undefined);
+          if (!(await Promise.race([stop.reached.then(() => true), stopped.then(() => false)]))) break;
+          await w.cutLock();
+          const done = (await second(w)).status === 200;
+          if (finished) await settle(w);
+          stop.resume();
+          await stopped;
+          const check = async (when: string) => {
+            for (const index of [false, true]) {
+              if (index) await w.index();
+              for (const each of beyond(await w.everyone(), most)) wrong.push(`${at}, ${finished}, ${when}: ${each}`);
+            }
+            if (!(await texts(w)).includes(SECRET)) wrong.push(`${at}, ${finished}, ${when}: the card is gone`);
+          };
+          if (!done) wrong.push(`${at}: the second ask was refused`);
+          await check("at once");
+          await settle(w);
+          await check("later");
+        }
+        expect(wrong).toEqual([]);
+      },
+      120_000,
+    );
+  });
+
+  test.each([
+    { name: "a card", close: closeCard, open: openCard, most: onlyOther },
+    { name: "a page", close: closePage, open: openPage, most: nobody },
+  ])("a publish still on its way never lands once the worker has finished closing $name", async (each) => {
+    const w = await closedBy(each.close)();
+    const stop = w.gate.stopAt("a write to the repo", 1);
+    const opening = each.open(w).catch(() => undefined);
+    await stop.reached;
+    await w.cutLock();
+    // Nothing is public by now, and the close's own write to the repo fails: the worker is left to make it.
+    w.open.setDown(true);
+    expect((await each.close(w)).body.unfinished).toBe("moving");
+    w.open.setDown(false);
+    await settle(w);
+    expect(await unfinished(w)).toEqual([]);
+    stop.resume();
+    await opening;
+    await w.index();
+    expect(await w.everyone()).toEqual(each.most);
+    await settle(w);
+    expect(await w.everyone()).toEqual(each.most);
+    expect(await texts(w)).toContain(SECRET);
+  });
+
+  /** An open stopped with its delete of the private copy sent, and the lock gone to a close. */
+  const lateDelete = async () => {
+    const w = await halfClosed();
+    const stop = w.gate.stopAt("a write to a space", 1);
+    const opening = openCard(w).catch(() => undefined);
+    await stop.reached;
+    await w.cutLock();
+    return { w, land: async () => (stop.resume(), await opening) };
+  };
+
+  test("a late delete of the private copy that lands during the close is made good", async () => {
+    const { w, land } = await lateDelete();
+    const publicDelete = w.gate.stopAt("a write to the repo", 1);
+    const closing = closeCard(w);
+    await publicDelete.reached;
+    await land();
+    publicDelete.resume();
+    expect((await closing).status).toBe(200);
+    await settle(w);
+    expect((await texts(w)).toSorted()).toEqual([OTHER, SECRET]);
+    expect(await unfinished(w)).toEqual([]);
+    expect(await w.everyone()).toEqual(onlyOther);
+    expect((await secretOf(w))?.visibility).toBe("only-me");
+  });
+
+  test("KNOWN LIMIT (decision 0023): one that lands after the close takes the last copy; nobody is shown more", async () => {
+    const { w, land } = await lateDelete();
+    expect((await closeCard(w)).status).toBe(200);
+    expect(await texts(w)).toContain(SECRET);
+    await land();
+    expect(await texts(w)).not.toContain(SECRET);
+    expect(await w.everyone()).toEqual(onlyOther);
+  });
+});
+
+describe("when a member closes their page while the worker syncs it", () => {
+  test.each(["the worker", "the member"])(
+    "%s began first: the page is closed to everyone else at the end",
+    async (first) => {
+      const { access } = await startTestOpenFga(fetch);
+      const w = await world([{ rkey: OTHER, text: OTHER }], access);
+      await access.facts.recordProfileOwner(w.owner);
+      await access.facts.recordProfileVisibility(w.owner, "public");
+      const may = (viewer: Did | null) =>
+        access.authorizer.may(principalOf(viewer === null ? null : { did: viewer }), "read", ownProfile(w.owner));
+      expect(await may(null)).toBe("allow");
+
+      // The first is stopped with its write to the authorizer still to make: it has read the page by then.
+      const member = () => setPage(w, "only-me");
+      const worker = async () => ({ status: (await w.finish()) ? 200 : 503 });
+      const [before, after] = first === "the worker" ? [worker, member] : [member, worker];
+      const stop = w.gate.stopAt("a write to our own stores", first === "the worker" ? 1 : 2);
+      const one = before();
+      await stop.reached;
+      const other = after();
+      // Without the page's lock the other one would be through by now.
+      await Promise.race([w.lockWanted(), other]);
+      stop.resume();
+      expect((await one).status).toBe(200);
+      expect((await other).status).toBe(200);
+
+      expect(await may(null)).toBe("deny");
+      expect(await may(VIEWERS.stranger)).toBe("deny");
+      expect(await may(w.owner)).toBe("allow");
+      await w.index();
+      for (const viewer of ["visitor", "stranger", "friend"] as const) expect(await w.seen(viewer)).toEqual([]);
+    },
+  );
+});

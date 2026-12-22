@@ -230,7 +230,7 @@ describe("applyRecordWrites", () => {
       },
     };
     const pdsCall: PdsCall = async (_ctx, _did, op) => ({ kind: "ok", value: await op(agent as never) });
-    expect(await latestCommit(pdsCall, null, DID)).toEqual({ kind: "ok", value: HEAD });
+    expect(await latestCommit(pdsCall, null, DID)).toEqual({ kind: "ok", value: { cid: HEAD, rev: "3jzfcijpj2z2a" } });
     expect(asked).toEqual([{ did: DID }]);
   });
 });

@@ -2,7 +2,7 @@
 // caller's own DID only. No Elysia here: the controller (./index.ts) turns each outcome into an HTTP answer.
 import type { Visibility } from "../../domains/page/visibility.ts";
 import type { Did } from "../../domains/identity/index.ts";
-import type { PublicCard } from "../../domains/page/public-page.ts";
+import type { CardRef, PublicCard } from "../../domains/page/public-page.ts";
 import type { MemberStyle } from "../../domains/profile/style.ts";
 
 export type ProfileView = {
@@ -36,7 +36,10 @@ export type ProfilesPort = {
 /** A profile anyone can read. `handle` is the resolver's string, including `handle.invalid`. */
 export type PublicProfileView = ProfileView & { readonly handle: string };
 export type PublicProfilesPort = {
-  /** `viewer`: who is reading; an account its host does not serve is not_found to everyone but its own member. */
+  /**
+   * `viewer`: who is reading. An account its host does not serve is not_found to everyone but its own member, and
+   * everyone but the member is held to their unfinished changes to fewer people (domains/page/narrowing.ts).
+   */
   read(
     actor: string,
     viewer?: Did,
@@ -49,6 +52,8 @@ export type PublicProfilesPort = {
         visibility: Visibility;
         /** The member has saved no page yet. */
         noPage?: true;
+        /** The most open level of each card an unfinished change still holds, by record key. */
+        held?: ReadonlyMap<string, Visibility>;
         /** The member's look, whoever reads the page. */
         style: MemberStyle;
       }
@@ -58,12 +63,13 @@ export type PublicProfilesPort = {
   >;
 };
 
-/** A page for followers, friends or the people chosen, read as `viewer` from the owner's audience space. */
+/** The cards `keep` lets through of a page for followers, friends or the people chosen, read as `viewer` from its space. */
 export type AudiencePagesPort = {
   read(
     viewer: Did,
     owner: Did,
     audience: "followers" | "friends" | "chosen",
+    keep: (ref: CardRef) => boolean,
   ): Promise<
     | { readonly ok: true; readonly cards: readonly PublicCard[] }
     | { readonly ok: false; readonly reason: "forbidden" | "unavailable" }
@@ -85,12 +91,17 @@ export type MembersPort = {
 export type PrivatePagesPort = {
   read(
     did: Did,
-    keep: (ref: { readonly visibility?: string }) => boolean,
+    keep: (ref: CardRef) => boolean,
   ): Promise<{ readonly ok: true; readonly cards: readonly PublicCard[] } | { readonly ok: false }>;
 };
 
 /** The owner's main page as its public records give it: its level, and the cards in the repo. */
-export type OwnerPage = { readonly visibility: Visibility; readonly cards: readonly PublicCard[] };
+export type OwnerPage = {
+  readonly visibility: Visibility;
+  readonly cards: readonly PublicCard[];
+  /** The most open level of each card an unfinished change still holds. */
+  readonly held?: ReadonlyMap<string, Visibility>;
+};
 
 export type SeenCards =
   | { readonly ok: true; readonly cards: readonly PublicCard[]; readonly restricted?: true }

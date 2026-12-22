@@ -340,13 +340,13 @@ describe("who sees the page and its private cards", () => {
     });
   // The space holds one card for signed-in members and one for the owner; `keep` picks.
   const space = (asked: string[]) => ({
-    read: async (did: string, keep: (ref: { visibility?: string }) => boolean) => {
+    read: async (did: string, keep: (ref: { uri: string; rkey: string; visibility?: string }) => boolean) => {
       asked.push(did);
       return {
         ok: true as const,
         cards: [
-          ...(keep({ visibility: "signed-in" }) ? [MEMBERS] : []),
-          ...(keep({ visibility: "owner-only" }) ? [MINE] : []),
+          ...(keep({ uri: "", rkey: "card", visibility: "signed-in" }) ? [MEMBERS] : []),
+          ...(keep({ uri: "", rkey: "card", visibility: "owner-only" }) ? [MINE] : []),
         ],
       };
     },
@@ -539,7 +539,13 @@ describe("the owner's Preview as", () => {
         privatePages: {
           read: async (_did, keep) => ({
             ok: true,
-            cards: keep({ visibility: "followers" }) ? [FOLLOWERS] : [],
+            cards: keep({
+              uri: "",
+              rkey: "followers",
+              visibility: "followers",
+            })
+              ? [FOLLOWERS]
+              : [],
           }),
         },
         sessions: {

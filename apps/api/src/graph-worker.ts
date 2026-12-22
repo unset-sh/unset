@@ -95,13 +95,12 @@ const { facts } = createOpenFgaAuthz({
 });
 // Moving a page's cards with the API's own pieces: the same guarded stores, page lock and checked picture reads, so a
 // picture Ozone refused stays where it is and the change is tried again.
-const { pages, pageLease, pageChanges, moveCards } = wirePageCards(
+const { pageLease, pageChanges, narrowings, finishPage } = wirePageCards(
   { log, pool, lockPool, pdsCall, facts },
   wireImages({ config, log, guard, plcUrl, pdsCall, valkey }),
 );
 const syncPageChange = syncPage({
-  sync: (did) => pages.sync(did),
-  rehome: moveCards,
+  finish: finishPage,
   locked: (did, work) =>
     pageLease.run(did, async () => {
       const value = await work();
@@ -126,6 +125,11 @@ const checkInactive = async (): Promise<void> => {
   } catch {
     log.warn("account.check_failed");
   }
+};
+/** Before each pass: inactive accounts are asked about again, and changes left unfinished get another try. */
+const beforePageSync = async (): Promise<void> => {
+  await checkInactive();
+  await narrowings.wake();
 };
 // Above the graph loop's longest backoff (300 s) and page sync's (160 s), so only a loop that stopped turning reads as down.
 const graphPulse = heartbeat(6 * 60_000);
@@ -161,7 +165,7 @@ const running = (async () => {
           done: pageChanges.done,
           later: pageChanges.later,
           sweep: pageChanges.sweep,
-          before: checkInactive,
+          before: beforePageSync,
           sync: syncPageChange,
           report: reportPageSync(log),
           beat: pagePulse.beat,
