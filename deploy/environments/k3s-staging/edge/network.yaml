@@ -23,7 +23,7 @@ spec:
     - ports: [{ port: 8444 }]
       from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset } }
-          podSelector: { matchExpressions: [{ key: app, operator: In, values: [api, graph-worker, pds, tap] }] }
+          podSelector: { matchExpressions: [{ key: app, operator: In, values: [api, pds, tap] }] }
   egress:
     - ports: [{ port: 3000 }]
       to:
