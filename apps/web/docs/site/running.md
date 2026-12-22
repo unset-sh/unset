@@ -175,14 +175,24 @@ page up to a minute behind a visibility or audience change.
 
 ## The app shell
 
-The page at `/` sits outside the app shell. A visitor gets the public prelaunch page
-(`src/routes/visitor-welcome.svelte`): a sign-in link to `/login`, GitHub and the privacy notice, with no form and no
-call to the API, so it shows while the API is down. A signed-in member gets `member-welcome.svelte`, with a link to
-`/home` and the Appearance buttons. A browser that sends a session cookie while the API is down gets the error page,
-since nothing can say whose it is. With no saved preference, both pages follow the device’s light or dark theme.
+The homepage, `/`, sits outside the app shell and depends on who asks:
 
-The visitor page's mountains (`src/lib/components/welcome/mountains/`) are stills of the design's dot-pattern effect,
-drawn in brand's ink on a transparent ground: one file per theme for phones, and two sizes per theme for wider screens.
+| Who asks                                      | What they get                                                                                                                                                       |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A visitor without a session                   | The public page (`src/routes/visitor-welcome.svelte`): a headline, a sentence, **Sign in** to `/login`, and links to GitHub and the privacy notice. It has no form. |
+| A signed-in member                            | `src/routes/member-welcome.svelte`, with a link to `/home` and the Appearance buttons.                                                                              |
+| A browser with a session cookie, the API down | The error page with 503, since nothing can say whose the session is.                                                                                                |
+
+The visitor's page asks the API for nothing, so it shows while the API is down. With no saved preference, both pages
+follow the device’s light or dark theme.
+
+The visitor's headline and sentence are a placeholder and may change. They live in `src/lib/homepage-text.ts`, with
+the search description; the title is made from the headline. Change them there: the page, its metadata and the tests
+read that file. The member's page has its own words, in its component.
+
+The mountains (`src/lib/components/welcome/mountains/`) are stills of the design's dot pattern, drawn in brand's ink on
+a transparent ground: one file per theme for phones, and two sizes per theme for wider screens.
+
 Pages under `src/routes/(app)/`, including `/home`, share one layout: a top bar that stays in place while the page
 scrolls, and a row of tabs at the top of the content area that scrolls away with it. A visitor sees the menu, search and Sign in. A
 member also sees Create, Messages, Notifications and an account menu with Sign out. Notifications is the inbox:
@@ -265,8 +275,10 @@ start when `CHAT_ORIGIN` names its own `ORIGIN`.
 
 ## Search and sharing
 
-The welcome page's title, description, canonical URL, sharing tags and WebSite structured data are present in its
-initial HTML. The canonical origin comes from `ORIGIN`, never a request header or query parameter.
+The homepage's title, description, canonical URL, sharing tags and WebSite structured data are present in its
+initial HTML, the same for a visitor and a member. A shared link shows the page's sentence, not the search
+description; pages without a preview of their own share that sentence under the title "unset". The canonical origin
+comes from `ORIGIN`, never a request header or query parameter.
 `/sharing/unset.png` is the standard 1200 × 630 Unset card when there is no specialised image.
 
 Keep `SEARCH_LISTING=off` for local development and staging. `/robots.txt` disallows crawling and `/sitemap.xml`
@@ -277,7 +289,7 @@ contains no entries, and no member's choice is read. With the setting `on`, both
   so search engines can read each page's indexing instructions, and refuses the named AI search crawlers every `/@`
   path except an `Allow: /@<handle or DID>$` line for each member who turned AI search on. Those lines come last, at
   most 10,000 and within 450 KiB. The crawler tokens are listed [below](#crawler-tokens).
-- the sitemap lists the welcome page and each member who let search engines list their page, at most 50,000 URLs.
+- the sitemap lists the homepage and each member who let search engines list their page, at most 50,000 URLs.
 - only a public page whose member opted in is listed; the API decides that and verifies each handle. Web writes only
   `/@` plus DID or handle characters.
 - a listing the API cannot give answers 503 (`no-store`), which RFC 9309 tells crawlers to read as "disallow
@@ -331,7 +343,7 @@ Web holds no grant and no account data. It keeps three cookies, all `__Host-`, `
 - `__Host-login_target`: for two minutes, where `/login/continue` sends the browser next. It is `SameSite=Strict`,
   so only our own sign-in form leads there.
 
-`/login` takes a handle and sends the browser to that account's server, which sends it back to `/auth/callback`. Its "Create an account" posts to `/login/create`, which sends the browser to the API's sign-up server (`SIGN_UP_SERVER`, prompt=create) instead, back through the same callback.
+`/login` takes a handle and sends the browser to that account's server, which sends it back to `/auth/callback`. Its "Create an account" posts to `/login/create`, which sends the browser to the API's sign-up server (`SIGN_UP_SERVER`, prompt=create) instead, back through the same callback. Sign-up is closed unless the API has that setting: the button is still shown, and pressing it answers "Creating an account here isn't open yet."
 A member whose sign-in predates a permission unset now asks for gets "Sign in again", a form posting to `/login/again`: it starts the authorization for the member's own DID, ends this browser's session only once that has started, and brings them back to the page they were on (`next`).
 The settings pages need a session; without one they send the visitor to `/login`. `POST /logout` ends this browser's session
 only, and the account's other browsers stay signed in.

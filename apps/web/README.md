@@ -6,6 +6,10 @@ Unset's SvelteKit application: routes, server rendering, screens, web sessions a
 It keeps the session cookie and calls [the API](../api) over the internal API. What each route and screen does is in
 [docs/README.md](../../docs/README.md).
 
+A signed-out visitor at `/` sees a short public page with a sign-in link and no form; a member sees their own welcome
+page. The visitor's words are a placeholder in `src/lib/homepage-text.ts`. See
+[the app shell](docs/site/running.md#the-app-shell).
+
 ## Responsibility
 
 Keep the complete web application together. Routes decode a web request and present the result. Authoritative
