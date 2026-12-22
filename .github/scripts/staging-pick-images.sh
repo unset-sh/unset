@@ -3,6 +3,7 @@
 # Inputs (env): REPO, GH_TOKEN, IN_REF, IN_API, IN_WEB, IN_CHAT_DOOR, IN_SYNAPSE, IN_IMAGE_WORKER, IN_INDEXER, IN_PERSONAS.
 # Writes sha/api/web/chat_door/synapse/image_worker/indexer/personas to $GITHUB_OUTPUT.
 set -euo pipefail
+source "$(dirname "$0")/staging-image-runs.sh"
 
 hex='^sha256:[0-9a-f]{64}$'
 
@@ -19,18 +20,6 @@ has_indexer_image() {
 
 full_sha() {
   gh api "repos/$REPO/commits/$1" --jq .sha
-}
-
-# The id of a successful push run of a workflow on staging at a commit, or nothing. The conclusion is read from each
-# run: the API's status=success filter can leave out a run that has finished successfully.
-run_at() {
-  gh api "repos/$REPO/actions/workflows/$1/runs?branch=staging&event=push&head_sha=$2&per_page=20" \
-    --jq '[.workflow_runs[] | select(.conclusion == "success")][0].id // empty'
-}
-
-# The pushed digest, which each image workflow's "pushed" job carries in its name.
-digest_of() {
-  gh api "repos/$REPO/actions/runs/$1/jobs" --jq '.jobs[].name' | sed -nE 's/^pushed (sha256:[0-9a-f]{64})$/\1/p' | head -n1
 }
 
 if [ -n "$IN_REF" ]; then
