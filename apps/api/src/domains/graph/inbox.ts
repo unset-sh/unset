@@ -319,22 +319,22 @@ export function createInbox(
     // to the member's own repo.
     const settle = async ({ writer, requests: sent, notices: left }: Left): Promise<Outcome> => {
       if (blocked.has(writer)) return OK;
-      const asked = await Promise.all(
-        (["follow", "friend"] as const).map(async (kind) => {
-          const request = sent[kind];
-          const createdAt = request.ok ? field(request.value, "createdAt") : undefined;
-          if (!request.ok || typeof createdAt !== "string" || field(request.value, "subject") !== me) return null;
-          const answered = await own.get(me, ANSWER, `${kind}:${writer}`);
-          const at = answered.ok && answered.value !== null ? field(answered.value.value, "createdAt") : undefined;
-          const requestId = idOf(request.value);
-          const answeredId = answered.ok && answered.value !== null ? idOf(answered.value.value) : undefined;
-          const handled =
-            requestId === undefined
-              ? answeredId === undefined && typeof at === "string" && at >= createdAt
-              : requestId === answeredId;
-          return handled ? null : { kind, createdAt, requestId };
-        }),
-      );
+      const asked: { kind: "follow" | "friend"; createdAt: string; requestId: string | undefined }[] = [];
+      for (const kind of ["follow", "friend"] as const) {
+        const request = sent[kind];
+        const createdAt = request.ok ? field(request.value, "createdAt") : undefined;
+        if (!request.ok || typeof createdAt !== "string" || field(request.value, "subject") !== me) continue;
+        const answered = await own.get(me, ANSWER, `${kind}:${writer}`);
+        if (!answered.ok) return fail(answered.failure);
+        const at = field(answered.value?.value, "createdAt");
+        const requestId = idOf(request.value);
+        const answeredId = idOf(answered.value?.value);
+        const handled =
+          requestId === undefined
+            ? answeredId === undefined && typeof at === "string" && at >= createdAt
+            : requestId === answeredId;
+        if (!handled) asked.push({ kind, createdAt, requestId });
+      }
       for (const record of newest(left)) {
         const kind = field(record.value, "kind");
         const createdAt = field(record.value, "createdAt");
@@ -355,7 +355,6 @@ export function createInbox(
         notices.push({ did: writer, kind: kind as NoticeKind, createdAt });
       }
       for (const request of asked) {
-        if (request === null) continue;
         if (request.kind === "follow") {
           await follows.answer(me, writer, true);
           continue;

@@ -286,6 +286,7 @@ describe("records others wrote in a space", () => {
       (query) => {
         if (query.get("cursor") === "long") return Response.json({ repos: [], cursor: "x".repeat(513) });
         if (query.get("cursor") === "same") return Response.json({ repos: [], cursor: "same" });
+        if (query.get("cursor") === "stuck") return Response.json({ repos: [{ repo: FRIEND }], cursor: "stuck" });
         const page = [removed, { repo: FRIEND }].slice(
           0,
           query.get("cursor") === "full" ? 2 : Number(query.get("limit")),
@@ -296,6 +297,7 @@ describe("records others wrote in a space", () => {
     expect(await reader.writers(ME, space, 2)).toEqual({ ok: true, repos: [FRIEND], cursor: "next" });
     expect(await reader.writers(ME, space, 1)).toEqual({ ok: true, repos: [], cursor: "next" });
     expect(await reader.writers(ME, space, 1, "same")).toEqual({ ok: true, repos: [] });
+    expect(await reader.writers(ME, space, 1, "stuck")).toEqual({ ok: false, reason: "unavailable" });
     expect(await reader.writers(ME, space, 1, "full")).toEqual({ ok: false, reason: "unavailable" });
     expect(await reader.writers(ME, space, 1, "long")).toEqual({ ok: false, reason: "unavailable" });
   });

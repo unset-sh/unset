@@ -215,8 +215,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
     },
 
     /**
-     * Record `collection`/`rkey` that `repo` wrote in `space`, read as `viewer`; `unavailable` past `left`. One too
-     * large for any answer reads as absent, like one that breaks its lexicon: nobody will ever read it.
+     * Record `collection`/`rkey` that `repo` wrote in `space`, read as `viewer`; `unavailable` past `left`.
      */
     async read(
       viewer: Did,
@@ -233,7 +232,9 @@ export function createSpaceReader(options: SpaceReaderOptions) {
         const body = parseWithin(await ask(auth, auth.repoHost, "com.atproto.space.getRecord", query), left);
         return { ok: true, value: body.value, cid: typeof body.cid === "string" ? body.cid : null };
       } catch (error) {
-        if (error instanceof BodyTooLargeError) return { ok: false, reason: "not_found" };
+        // Someone else's record too large for any answer reads as absent, like one that breaks its lexicon: nobody will
+        // ever read it. The viewer's own is unavailable, so nothing takes it for deleted; an export lists (`list`).
+        if (error instanceof BodyTooLargeError && repo !== viewer) return { ok: false, reason: "not_found" };
         return failed(error);
       }
     },
@@ -301,6 +302,8 @@ export function createSpaceReader(options: SpaceReaderOptions) {
             ? [entry.repo as Did]
             : [],
         );
+        // Entries behind the cursor they were asked with would come again for ever; an empty page there is the end.
+        if (next === cursor && cursor !== undefined && entries.length > 0) return { ok: false, reason: "unavailable" };
         return typeof next !== "string" || next === "" || next === cursor
           ? { ok: true, repos }
           : { ok: true, repos, cursor: next };

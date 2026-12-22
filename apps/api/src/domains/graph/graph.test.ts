@@ -1455,6 +1455,24 @@ describe("reading the inbox from other people's hosts", () => {
     expect(seen).toEqual(writers);
   });
 
+  test("a request whose answer cannot be looked up is left for later, not shown as unanswered", async () => {
+    const w = world();
+    await w.graph.ask(A, B, "friend");
+    await w.graph.answer(B, A, "friend", false);
+    await w.graph.ask(C, B, "friend");
+    const own = w.ports.own as { get: GraphPorts["own"]["get"] };
+    const get = own.get;
+    own.get = (did, collection, rkey) =>
+      collection === "sh.unset.graph.answer" && rkey === `friend:${A}`
+        ? Promise.resolve({ ok: false, failure: "pds_unreachable" })
+        : get(did, collection, rkey);
+    const load = await w.graph.inbox(B);
+    expect(load.ok && load.value.requests.map(({ did }) => did)).toEqual([C]);
+    expect(await w.graph.reconcile(B)).toEqual({ ok: false, failure: "pds_unreachable" });
+    own.get = get;
+    expect((await w.graph.reconcile(B)).ok).toBe(true);
+  });
+
   test("a writer who cannot be read is told apart from one who left nothing, and holds up nobody else", async () => {
     const w = world();
     const writers = crowd(24);
