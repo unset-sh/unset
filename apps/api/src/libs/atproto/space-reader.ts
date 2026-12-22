@@ -168,14 +168,12 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       { query },
     );
 
-  /**
-   * Why a read failed. A writer's host that throws fails only that read: anyone writes an inbox, and its records may be
-   * too large for any response, which reads as absent like a record that breaks its lexicon.
-   */
+  /** Why a read failed. A host that throws, or asks to be tried later, fails as one that does not answer. */
   const failed = (error: unknown) => {
     const { status } = error as { readonly status?: unknown };
-    if (error instanceof BodyTooLargeError || isNotFound(error)) return { ok: false, reason: "not_found" } as const;
-    if (typeof status !== "number" || status >= 500) return { ok: false, reason: "unavailable" } as const;
+    if (isNotFound(error)) return { ok: false, reason: "not_found" } as const;
+    if (typeof status !== "number" || status >= 500 || status === 429)
+      return { ok: false, reason: "unavailable" } as const;
     return { ok: false, reason: "forbidden" } as const;
   };
 
@@ -216,7 +214,10 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       }
     },
 
-    /** Record `collection`/`rkey` that `repo` wrote in `space`, read as `viewer`; `unavailable` past `left`. */
+    /**
+     * Record `collection`/`rkey` that `repo` wrote in `space`, read as `viewer`; `unavailable` past `left`. One too
+     * large for any answer reads as absent, like one that breaks its lexicon: nobody will ever read it.
+     */
     async read(
       viewer: Did,
       space: string,
@@ -232,6 +233,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
         const body = parseWithin(await ask(auth, auth.repoHost, "com.atproto.space.getRecord", query), left);
         return { ok: true, value: body.value, cid: typeof body.cid === "string" ? body.cid : null };
       } catch (error) {
+        if (error instanceof BodyTooLargeError) return { ok: false, reason: "not_found" };
         return failed(error);
       }
     },
@@ -251,11 +253,11 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       if (!auth.ok) return auth;
       const found: { rkey: string; value: unknown }[] = [];
       const signal = AbortSignal.timeout(SCAN_DEADLINE_MS);
-      const query = { space, repo, collection, limit: 100 };
+      const query = { space, repo, collection };
       try {
         const pages = pagesOf(
           "records",
-          (cursor) => ask(auth, auth.repoHost, "com.atproto.space.listRecords", { ...query, ...cursor }, signal),
+          (page) => ask(auth, auth.repoHost, "com.atproto.space.listRecords", { ...query, ...page }, signal),
           left,
         );
         for await (const page of pages) {

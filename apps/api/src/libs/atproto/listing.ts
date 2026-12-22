@@ -1,6 +1,8 @@
-// Reading a paged listing whole (records, members, writers) from a server we do not run. bounded-fetch.ts caps each
+// Reading a paged listing whole (records, members) from a server we do not run. bounded-fetch.ts caps each
 // answer; this bounds their sum. A listing past a bound, or one that never ends, throws, so a caller answers it as a
 // server it cannot reach and never takes part of a list for the whole.
+import { BodyTooLargeError } from "@unset-sh/server-kit";
+
 type Json = Record<string, unknown>;
 
 /** What a read may still take. Each page takes from it, so listings that share one share the bound. */
@@ -49,14 +51,34 @@ export function parseWithin(text: string, left: Allowance): Json {
   return parsed as Json;
 }
 
+/** What one page is asked for with. */
+export type PageQuery = { readonly limit: number; readonly cursor?: string };
+
+/** How many entries a page is asked for, and the smaller numbers tried when the answer is too large (bounded-fetch.ts). */
+const PAGE_LIMITS = [100, 10, 1] as const;
+
+/** One page's text. An entry too large for any answer throws, so a listing is never taken for whole without it. */
+async function askPage(ask: (page: PageQuery) => Promise<string>, cursor: string | undefined): Promise<string> {
+  let refused: unknown;
+  for (const limit of PAGE_LIMITS) {
+    try {
+      return await ask(cursor === undefined ? { limit } : { limit, cursor });
+    } catch (error) {
+      if (!(error instanceof BodyTooLargeError)) throw error;
+      refused = error;
+    }
+  }
+  throw refused;
+}
+
 /**
  * The entries of each page of a listing. `ask` answers one page's JSON text, `field` names its array. The listing ends
  * at a page without a cursor (atproto.com/specs/xrpc, "Cursors and Pagination"), or at an empty page that repeats the
  * cursor it was asked with; any other repeated cursor would never end.
  */
 export async function* pagesOf(
-  field: "members" | "records" | "repos",
-  ask: (cursor: Readonly<Record<string, string>>) => Promise<string>,
+  field: "members" | "records",
+  ask: (page: PageQuery) => Promise<string>,
   left: Allowance = listingAllowance(),
 ): AsyncGenerator<readonly Json[]> {
   const seen = new Set<string>();
@@ -64,7 +86,7 @@ export async function* pagesOf(
   // Pages hold up to 100 entries; twice as many as that takes leaves room for short ones, and none for endless ones.
   const pages = 1 + Math.ceil(left.records / 50);
   for (let page = 0; page < pages; page += 1) {
-    const body = parseWithin(await ask(cursor === undefined ? {} : { cursor }), left);
+    const body = parseWithin(await askPage(ask, cursor), left);
     const entries: unknown = body[field];
     if (!Array.isArray(entries)) throw new Error("The answer holds no list");
     left.records -= entries.length;

@@ -2,8 +2,8 @@
 // validate it with zod 3, which builds one issue per failing array element and has no fixed 3.x release. This wraps
 // the egress fetch the OAuth client already uses. It is not a second HTTP client. A body over 1 MiB is refused
 // before any parse (`BodyTooLargeError`), and a call with no deadline still ends.
-import { readCapped, untilAbort } from "@unset-sh/server-kit";
-import type { Fetch } from "../egress/index.ts";
+import { BodyTooLargeError, readCapped, untilAbort } from "@unset-sh/server-kit";
+import { type Fetch, NetGuardError } from "../egress/index.ts";
 
 /** One mebibyte, the same response cap libraryFetch asks the egress guard for. */
 export const ATPROTO_RESPONSE_MAX_BYTES = 1024 * 1024;
@@ -47,6 +47,10 @@ export function boundAtprotoFetch(guarded: Fetch, timeoutMs = ATPROTO_FETCH_TIME
     try {
       const response = await untilAbort(guarded(input, { ...init, signal }), signal);
       return await counted(response, signal);
+    } catch (error) {
+      // The guard under this has the same cap and meets the body first; callers know one error for both.
+      if (!(error instanceof NetGuardError) || error.code !== "egress.too_large") throw error;
+      throw new BodyTooLargeError(ATPROTO_RESPONSE_MAX_BYTES);
     } finally {
       clearTimeout(timer);
     }

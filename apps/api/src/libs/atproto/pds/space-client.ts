@@ -47,14 +47,14 @@ export async function xrpcText(agent: Pick<Agent, "fetchHandler">, nsid: string,
   });
 }
 
-/** Every page of a listing the member's PDS answers, 100 entries at a time (../listing.ts). */
+/** Every page of a listing the member's PDS answers (../listing.ts). */
 export const listed = (
   agent: Pick<Agent, "fetchHandler">,
   nsid: string,
   field: "members" | "records",
   query: Json,
   left?: Allowance,
-) => pagesOf(field, (cursor) => xrpcText(agent, nsid, { query: { ...query, limit: 100, ...cursor } }), left);
+) => pagesOf(field, (page) => xrpcText(agent, nsid, { query: { ...query, ...page } }), left);
 
 /** Every page of `collection` in the member's public repo; a record without its address or CID fails the listing. */
 export async function* publicRecords(

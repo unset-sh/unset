@@ -6,6 +6,7 @@ import { spacesOf } from "../../domains/account/export.ts";
 import { createGraph, type GraphPorts } from "../../domains/graph/graph.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
+import { boundAtprotoFetch } from "./bounded-fetch.ts";
 import { createCardRepo } from "./pds/card-repo.ts";
 import { createPdsCall } from "./pds/pds-call.ts";
 import {
@@ -32,8 +33,8 @@ const LISTINGS = ["repo.listRecords", "space.listRecords", "memberspace.listMemb
 /** The member's own PDS, whose listings `pages` answers, and how many pages were asked for. */
 function memberPds(pages: Pages, { callTimeoutMs, most = 300 }: { callTimeoutMs?: number; most?: number } = {}) {
   const asked = { pages: 0 };
-  const fetchHandler = async (path: string) => {
-    const url = new URL(path, "https://pds.test");
+  const answer = async (input: string | URL | Request) => {
+    const url = new URL(input instanceof Request ? input.url : input);
     const method = url.pathname.slice("/xrpc/com.atproto.".length);
     if (method === "space.listSpaces") {
       return Response.json({ spaces: [{ space: `at:space/${ME}/${url.searchParams.get("spaceType")}/self` }] });
@@ -48,6 +49,9 @@ function memberPds(pages: Pages, { callTimeoutMs, most = 300 }: { callTimeoutMs?
     if (method === "space.getRecord") return Response.json({ error: "RecordNotFound" }, { status: 400 });
     return Response.json({ uri: `at://${ME}/sh.unset.graph.declaration/self`, cid: CID });
   };
+  // The OAuth client's own fetch is bounded the same way (oauth/oauth-client.ts).
+  const bounded = boundAtprotoFetch(answer);
+  const fetchHandler = (path: string, init?: RequestInit) => bounded(new URL(path, "https://pds.test"), init);
   const { pdsCall } = createPdsCall({
     client: { restore: async () => ({ fetchHandler }) },
     endSessions: async () => undefined,
@@ -130,6 +134,21 @@ const full =
     return Response.json({ [listOf(query)]: records, ...(size === 0 ? {} : { cursor: String(from + size) }) });
   };
 
+/** `sizes.length` records of that many bytes each, as many to a page as asked. */
+const large =
+  (...sizes: number[]): Pages =>
+  (query) => {
+    const from = Number(query.get("cursor") ?? 0);
+    const page = sizes.slice(from, from + Number(query.get("limit")));
+    const records = page.map((size, at) => entry(String(from + at), { pad: "x".repeat(size) }));
+    return Response.json({
+      [listOf(query)]: records,
+      ...(page.length === 0 ? {} : { cursor: String(from + page.length) }),
+    });
+  };
+/** More than one answer may hold (bounded-fetch.ts). */
+const TOO_LARGE = 1024 * 1024 + 1;
+
 /** Pages of one entry without a key or CID that never end, `ms` apart. */
 const slowly =
   (ms: number): Pages =>
@@ -173,6 +192,16 @@ describe.each(listings)("%s", (_name, list) => {
     expect(asked.pages).toBe(1);
   });
 
+  test("too large for one answer together are listed whole in smaller pages", async () => {
+    const { pdsCall } = memberPds(large(...Array<number>(25).fill(60_000), 900_000, 900_000));
+    expect(await list(pdsCall)).toEqual({ ok: true, size: 27 });
+  });
+
+  test("with one too large for any answer are unavailable, never listed without it", async () => {
+    const { pdsCall } = memberPds(large(10, TOO_LARGE, 10));
+    expect(await list(pdsCall)).toEqual({ ok: false, failure: "pds_unreachable" });
+  });
+
   test("that repeat a cursor are unavailable", async () => {
     const { asked, pdsCall } = memberPds((query) =>
       Response.json({ [listOf(query)]: [entry("a")], cursor: next(query) % 2 === 0 ? "2" : "1" }),
@@ -205,6 +234,27 @@ describe("records others wrote in a space", () => {
       reason: "unavailable",
     });
     expect(asked.length).toBeLessThanOrEqual(17);
+  });
+
+  test("too large for one answer together are listed whole; with one too large for any, they are unavailable", async () => {
+    const { pdsCall } = memberPds(full(0));
+    const { reader } = await network(pdsCall, (repo) => large(600_000, repo === STRANGER ? TOO_LARGE : 600_000));
+    const listed = await reader.list(ME, space, FRIEND, "sh.unset.graph.notice");
+    expect(listed.ok && listed.records.map(({ rkey }) => rkey)).toEqual(["0", "1"]);
+    expect(await reader.list(ME, space, STRANGER, "sh.unset.graph.notice")).toEqual({
+      ok: false,
+      reason: "unavailable",
+    });
+  });
+
+  test("that cannot be listed whole leave their space out of an export, which says so", async () => {
+    const { pdsCall } = memberPds(full(0));
+    const { reader } = await network(
+      pdsCall,
+      () => (query) => (query.get("collection") === "sh.unset.bookmark" ? large(TOO_LARGE) : large(10))(query),
+    );
+    const held = await spacesOf(createSpaceFinder(pdsCall), reader.list, ME);
+    expect(held.map((each) => each.available)).toEqual([false, true, true, true]);
   });
 
   test("cost a member's inbox one page of a stranger who left too much, and nothing of anyone else", async () => {
