@@ -70,6 +70,7 @@ apps/api/src/**/test-deps/**
 packages/authz/src/**/*.test.ts
 packages/card-grid/src/**/*.test.ts
 packages/db/src/**/*.test.ts
+packages/db/src/**/test-*.ts
 packages/chat-envelope/src/**/*.test.ts
 packages/seal/src/**/*.test.ts
 packages/server-kit/src/**/*.test.ts

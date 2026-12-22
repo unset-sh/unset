@@ -61,7 +61,7 @@ The [workspace manifests](../package.json) and [stack guide](stack.md) record de
 | Package path                                      | Responsibility                                                                                           |
 | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `packages/authz`                                  | OpenFGA model and the `may()` authorization boundary                                                     |
-| `packages/db`                                     | Shared Drizzle schemas and database helpers; API owns migrations                                         |
+| `packages/db`                                     | Shared Drizzle schemas and database helpers, the migrations and the command that applies them            |
 | `packages/lexicons`                               | `sh.unset.*` lexicons and generated validation/types, published to the workspace as `@unset-sh/lexicons` |
 | `packages/chat-envelope`, `packages/seal`         | Signed service envelopes; stored secrets bound to their row and column                                   |
 | `packages/brand`, `packages/ui`                   | Visual assets and tokens; shared shadcn-svelte components                                                |

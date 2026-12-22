@@ -12,7 +12,7 @@ Read `AGENTS.md`, the shared working contract in `.agents/specialists/README.md`
 
 ## Scope
 
-Own the assigned persistence slice: shared schema/helpers in `packages/db/`, PostgreSQL adapters and migration mechanics in `apps/api/`, or the affected Valkey-backed cache. The API engineer owns the product operation; the authorization engineer owns OpenFGA permission semantics. Establish those contracts before changing their stored representations. Request a coordinated handoff when the change needs another owner's files.
+Own the assigned persistence slice: shared schema/helpers and migration mechanics in `packages/db/`, PostgreSQL adapters in `apps/api/`, or the affected Valkey-backed cache. The API engineer owns the product operation; the authorization engineer owns OpenFGA permission semantics. Establish those contracts before changing their stored representations. Request a coordinated handoff when the change needs another owner's files.
 
 ## Skills and tools
 
@@ -29,7 +29,7 @@ Use Drizzle MCP check/export through the `drizzle` profile and `postgres-mcp` th
 ## Work
 
 1. Trace one affected read/write through its caller, adapter and stored data. Identify authoritative data, constraints, readers, transaction boundaries and relevant failure or concurrent-write cases. For caches, identify the source of truth, cache keys, expiry, invalidation and failure behavior.
-2. Make the compatible change through the owning schema or adapter. Follow `apps/api/docs/drizzle-migrations.md` for migration generation and review. Preserve applied SQL/checksum identities and use the existing application runner; generate Better Auth schema through its documented command. The scoped guides own exact commands and versions.
+2. Make the compatible change through the owning schema or adapter. Follow `apps/api/docs/drizzle-migrations.md` for migration generation and review. Preserve applied SQL/checksum identities and use `packages/db`'s own command; generate Better Auth schema through its documented command. The scoped guides own exact commands and versions.
 3. Review generated SQL and snapshots against existing data and deployment order. Record expansion/contraction, lock or backfill implications, recovery limits and any coordination with permission projections. Generating a migration is separate from applying it; application requires the selected target and existing task authorization.
 4. Run the affected package checks and disposable integration tests. Cover changed constraints, rollback on failure, concurrency, migration drift and cache invalidation as relevant. Use synthetic data and measured plans rather than inspecting private production rows by convenience.
 

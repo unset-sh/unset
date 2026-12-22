@@ -5,10 +5,9 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createLogger } from "../../shared/log/index.ts";
-import { type MigrateOptions, migrate } from "./migrate.ts";
-import { MIGRATIONS } from "./migrate-cli.ts";
-import { randomPassword, startTestPostgres, type TestPostgres } from "./test-database.ts";
+import { MIGRATIONS, type MigrateOptions, migrate } from "./migrate.ts";
+import { createMigrateLogger } from "./migrate-log.ts";
+import { adminConnection, randomPassword, startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 let postgres: TestPostgres;
 
@@ -24,7 +23,7 @@ async function setup(username = "migrator", password = postgres.migratorPassword
   const database = await postgres.createDatabase();
   const dir = mkdtempSync(join(tmpdir(), "unset-migrations-"));
   const lines: Record<string, unknown>[] = [];
-  const log = createLogger({
+  const log = createMigrateLogger({
     service: "migrate",
     commit: "0".repeat(40),
     env: "test",
@@ -259,6 +258,31 @@ describe("migrate", () => {
     expect(results.every((r) => r.ok)).toBe(true);
     expect(results.flatMap((r) => (r.ok ? r.applied : [])).sort()).toEqual([t.name("0000_a"), t.name("0001_b")]);
     expect(await t.query(`SELECT count(*) FROM ${LEDGER}`)).toBe("2");
+  });
+
+  test("a run cut off midway leaves nothing behind, and the next run applies everything", async () => {
+    const t = await setup();
+    t.write("0000_a", TABLE_A);
+    await migrate(t.options);
+    t.write("0001_b", TABLE_B);
+    t.write("0002_wait", "-- phase: expand\nSELECT pg_advisory_xact_lock(42);\nCREATE TABLE c (id int);\n");
+    const gate = adminConnection(t.database);
+    try {
+      await gate`SELECT pg_advisory_lock(42)`;
+      const cutOff = migrate(t.options);
+      // The run has created `b` and waits inside the third file when its session is ended.
+      const ended = () =>
+        gate<{ pg_terminate_backend: boolean }[]>`SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+             WHERE datname = ${t.database} AND application_name = 'migrate' AND wait_event_type = 'Lock'`;
+      while ((await ended()).length === 0) await Bun.sleep(10);
+      expect(await cutOff).toMatchObject({ ok: false, exit: 1 });
+    } finally {
+      await gate.close();
+    }
+    const state = `SELECT to_regclass('b') IS NULL, to_regclass('c') IS NULL, count(*) FROM ${LEDGER}`;
+    expect(await t.query(state)).toBe("t|t|1");
+    expect(await migrate(t.options)).toEqual({ ok: true, applied: [t.name("0001_b"), t.name("0002_wait")], ahead: 0 });
+    expect(await t.query(state)).toBe("f|f|3");
   });
 
   test("another_run_holds_the_lock", async () => {

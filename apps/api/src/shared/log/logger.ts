@@ -27,13 +27,6 @@ const EVENTS = [
   "tls.cert_expiring",
   // A response that failed its own schema. The route template and the word `response` only.
   "http.response_schema",
-  // The migration runner: the database is ahead of this code (a rollback deploy), a migration failed (its
-  // version and Postgres SQLSTATE, never the error message, which can carry data), and the run finished.
-  "migrate.database_ahead",
-  "migrate.failed",
-  "migrate.done",
-  // The runtime roles' passwords set from their secret files after the migrations (the count of roles, never a name).
-  "migrate.passwords_set",
   // `seal:rewrap`: per column, values moved to the active key and values that did not open (both by key id, the
   // `kind`), values a concurrent write replaced, values still on an old key, and a skipped `form` column.
   "seal.rewrap_moved",

@@ -19,7 +19,6 @@
     "boundaries": "bun --bun depcruise --config .dependency-cruiser.cjs src scripts",
     "test": "bun test --randomize --coverage --coverage-reporter=text --coverage-reporter=lcov",
     "check": "bun run typecheck && bun run boundaries && bun run auth:check && bun run db:check && bun run test",
-    "migrate": "bun src/libs/postgres/migrate-cli.ts",
     "seal:rewrap": "bun src/libs/postgres/rewrap-cli.ts",
     "app-types": "bun scripts/app-types.ts",
     "auth:generate": "bun --bun x auth generate --config src/libs/auth/cli-config.ts --output ../../packages/db/src/auth-schema.ts -y",

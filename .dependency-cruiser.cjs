@@ -11,6 +11,11 @@ const PACKAGE_EDGES = [
     to: "server-kit",
     reason: "A keyring is read as a server-kit config field (type only outside tests).",
   },
+  {
+    from: "db",
+    to: "server-kit",
+    reason: "The migration command reads its configuration and logs through server-kit.",
+  },
   { from: "authz", to: "plugin-contract", reason: "Plugin grants are OpenFGA relations; the contract names them." },
   { from: "plugin-sdk", to: "plugin-contract", reason: "The SDK hands a plugin the operations the contract lists." },
   { from: "plugin-contract", to: "lexicons", reason: "Operations carry the sh.unset.* records they read and write." },

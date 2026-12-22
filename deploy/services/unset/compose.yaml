@@ -14,10 +14,10 @@ services:
   api:
     <<: *api
 
-  # One-shot: the same image runs the database migration (apps/api src/libs/postgres/migrate-cli.ts).
+  # One-shot: the same image runs the database migration (packages/db src/migrate-cli.ts).
   migrate:
     <<: *api
-    command: ["src/libs/postgres/migrate-cli.ts"]
+    command: ["/app/packages/db/src/migrate-cli.ts"]
     # Run once. Without this, Coolify (which sets `restart: unless-stopped` on a service that has none) would run the
     # migration again each time it exits (https://coolify.io/docs/applications/builds/docker-compose).
     restart: "no"

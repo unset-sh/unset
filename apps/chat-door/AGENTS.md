@@ -7,7 +7,7 @@ and sealed storage lock key in its own Postgres schema `door`, serves the built 
 CSP, runs the recovery-key setup claim, issues pushkeys, takes Synapse's counts on its internal count listener, and asks
 the API for contacts and names and to end a device.
 
-Use `api-engineer` for its routes, `data-engineer` for the `door` schema (its migrations live with the API's),
+Use `api-engineer` for its routes, `data-engineer` for the `door` schema (its migrations live in `packages/db`),
 `platform-engineer` for its image and Compose service, and `code-security-reviewer` for any change to what it
 accepts, through the [specialist guide](../../.agents/specialists/README.md).
 

@@ -4,26 +4,37 @@
 // Drizzle upgrades them. SQL history is never regenerated.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Connection } from "@unset-sh/server-kit";
 import { SQL } from "bun";
 import { drizzle } from "drizzle-orm/bun-sql";
 import { migrate as drizzleMigrate } from "drizzle-orm/bun-sql/migrator";
 import { type MigrationMeta, readMigrationFiles } from "drizzle-orm/migrator";
-import type { Logger } from "../../shared/log/index.ts";
-import type { Connection } from "./config.ts";
+import type { MigrateLogger } from "./migrate-log.ts";
+import { migrationsDir } from "./migrations-dir.ts";
 import { type LintProblem, lintMigration, type Phase, type QueryFiles } from "./sql-lint.ts";
 
 /** The advisory lock key every run takes: "unse" in ASCII. */
 export const MIGRATE_LOCK_ID = 0x756e7365;
 
+/**
+ * The repository's migrations, and the folder an index's `-- query:` path starts from: the API's, where the applied
+ * files were written. The command skips that look-up, since its image holds only the API's own sources; the tests make it.
+ */
+export const MIGRATIONS = {
+  dir: migrationsDir,
+  root: join(import.meta.dirname, "../../../apps/api"),
+  checkQueryFiles: true,
+} as const;
+
 export type MigrateOptions = {
   readonly connection: Connection;
   /** The migrations folder Drizzle Kit writes (drizzle.config.ts `out`). */
   readonly dir: string;
-  /** The repository root, against which an index's `-- query:` file is checked. */
+  /** The folder an index's `-- query:` file is looked up from (MIGRATIONS). */
   readonly root: string;
   /** False only in the migrate image, which holds no `-- query:` file (sqlLint's QueryFiles). */
   readonly checkQueryFiles: boolean;
-  readonly log: Logger;
+  readonly log: MigrateLogger;
   /** How long to wait for another run's lock. Default 60 s. */
   readonly lockWaitMs?: number;
   /** Waits between connection attempts while Postgres starts. Default 1, 2, 4, 8, 16 s (31 s in all). */
@@ -44,7 +55,7 @@ export type MigrateFailure = {
 /** `applied` names migration folders; `ahead` counts applied files this code does not have. */
 export type MigrateResult = { readonly ok: true; readonly applied: string[]; readonly ahead: number } | MigrateFailure;
 
-type Migration = MigrationMeta & { readonly legacyMillis?: number };
+export type Migration = MigrationMeta & { readonly legacyMillis?: number };
 
 /** Drizzle's default ledger, unchanged by the v1 upgrade. */
 const LEDGER = "drizzle.__drizzle_migrations";
@@ -68,23 +79,27 @@ const failure = (exit: 1 | 2 | 3, reason: string, extra: Partial<MigrateFailure>
   ...extra,
 });
 
-/** Reads the files through Drizzle and lints each one. Nothing here touches the database. */
+/** Reads the files through Drizzle, oldest first; throws when one is missing or malformed. */
+export function loadMigrations(dir: string): Migration[] {
+  // Upstream ignores directories without migration.sql. Refuse an incomplete migration rather than treating it
+  // as an intentionally older checkout. Non-migration metadata files (including the legacy map) are ignored.
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory() && /^\d{14}_/.test(entry.name) && !existsSync(join(dir, entry.name, "migration.sql"))) {
+      throw new Error("incomplete migration");
+    }
+  }
+  const legacy = readLegacyJournal(dir);
+  return readMigrationFiles({ migrationsFolder: dir }).map((meta): Migration => {
+    if (!/^\d{14}_.+/.test(meta.name) || !Number.isFinite(meta.folderMillis)) throw new Error("invalid migration name");
+    const legacyMillis = legacy.get(meta.name);
+    return { ...meta, ...(legacyMillis === undefined ? {} : { legacyMillis }) };
+  });
+}
+
+/** Loads the files and lints each one. Nothing here touches the database. */
 export function readMigrations(dir: string, queryFiles: QueryFiles): Migration[] | MigrateFailure {
   try {
-    // Upstream ignores directories without migration.sql. Refuse an incomplete migration rather than treating it
-    // as an intentionally older checkout. Non-migration metadata files (including the legacy map) are ignored.
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (entry.isDirectory() && /^\d{14}_/.test(entry.name) && !existsSync(join(dir, entry.name, "migration.sql"))) {
-        return failure(1, "unreadable_migrations");
-      }
-    }
-    const legacy = readLegacyJournal(dir);
-    const migrations = readMigrationFiles({ migrationsFolder: dir }).map((meta): Migration => {
-      if (!/^\d{14}_.+/.test(meta.name) || !Number.isFinite(meta.folderMillis))
-        throw new Error("invalid migration name");
-      const legacyMillis = legacy.get(meta.name);
-      return { ...meta, ...(legacyMillis === undefined ? {} : { legacyMillis }) };
-    });
+    const migrations = loadMigrations(dir);
     for (const m of migrations) {
       const sql = readFileSync(join(dir, m.name, "migration.sql"), "utf8");
       const phase = PHASE_LINE.exec(sql.split("\n")[0] ?? "")?.[1] as Phase | undefined;
@@ -135,7 +150,7 @@ function readLegacyJournal(dir: string): Map<string, number> {
 export async function migrate(options: MigrateOptions): Promise<MigrateResult> {
   const migrations = readMigrations(options.dir, options);
   if (!Array.isArray(migrations)) return report(options.log, migrations);
-  const client = await connect(options.connection, options.retryDelaysMs ?? [1000, 2000, 4000, 8000, 16000]);
+  const client = await connect(options.connection, "migrate", options.retryDelaysMs);
   if (client === null) return report(options.log, failure(1, "connect_failed"));
   try {
     return report(options.log, await migrateAsMigrator(client, migrations, options));
@@ -157,31 +172,40 @@ async function migrateAsMigrator(client: SQL, migrations: Migration[], options: 
   return result;
 }
 
+type LedgerRow = { readonly hash: string; readonly created_at: string; readonly name: string | null };
+
+/** The applied migrations. A v0 ledger has no `name` column, which reads as null. */
+export const readLedger = (client: SQL): Promise<LedgerRow[]> => client<LedgerRow[]>`
+  SELECT hash, created_at::text, to_jsonb(m)->>'name' AS name FROM drizzle.__drizzle_migrations m`;
+
+/** How the ledger differs from these files: applied from other SQL, applied but unknown here, and not applied. */
+export function compareLedger(migrations: readonly Migration[], rows: readonly LedgerRow[]) {
+  const byName = new Map(migrations.map((m) => [m.name, m]));
+  const byLegacyTime = new Map(migrations.filter((m) => m.legacyMillis !== undefined).map((m) => [m.legacyMillis, m]));
+  const known = rows.map((row) => ({
+    row,
+    migration: row.name === null ? byLegacyTime.get(Number(row.created_at)) : byName.get(row.name),
+  }));
+  const done = new Set(known.map(({ migration }) => migration));
+  return {
+    edited: known.flatMap(({ row, migration }) => (migration && migration.hash !== row.hash ? [migration] : [])),
+    ahead: known.filter(({ migration }) => migration === undefined).length,
+    pending: migrations.filter((m) => !done.has(m)),
+  };
+}
+
 async function migrateLocked(client: SQL, migrations: Migration[], dir: string): Promise<MigrateResult> {
   const [ledger] = await client<{ exists: boolean }[]>`SELECT to_regclass(${LEDGER}) IS NOT NULL AS exists`;
-  const rows =
-    ledger?.exists === true
-      ? await client<{ hash: string; created_at: string; name: string | null }[]>`
-          SELECT hash, created_at::text, to_jsonb(m)->>'name' AS name FROM drizzle.__drizzle_migrations m`
-      : [];
+  const rows = ledger?.exists === true ? await readLedger(client) : [];
   if (rows.some((row) => row.name === null) && !existsSync(join(dir, "legacy-journal.json"))) {
     return failure(1, "legacy_history_unavailable");
   }
-  const byName = new Map(migrations.map((m) => [m.name, m]));
-  const byLegacyTime = new Map(migrations.filter((m) => m.legacyMillis !== undefined).map((m) => [m.legacyMillis, m]));
-  const resolve = (row: (typeof rows)[number]) =>
-    row.name === null ? byLegacyTime.get(Number(row.created_at)) : byName.get(row.name);
-  const edited = rows.find((row) => (resolve(row)?.hash ?? row.hash) !== row.hash);
-  if (edited !== undefined) {
-    return failure(2, "checksum_mismatch", at(resolve(edited)));
-  }
+  const { edited, ahead, pending } = compareLedger(migrations, rows);
+  if (edited.length > 0) return failure(2, "checksum_mismatch", at(edited[0]));
   // The database is newer than this code (a rollback deploy): the old code runs against the expand-compatible schema.
-  const ahead = rows.filter((row) => resolve(row) === undefined).length;
   if (ahead > 0) return { ok: true, applied: [], ahead };
 
-  const done = new Set(rows.map((row) => resolve(row)?.name));
-  const pending = migrations.filter((m) => !done.has(m.name));
-  const newest = migrations.filter((m) => done.has(m.name)).at(-1)?.name;
+  const newest = migrations.filter((m) => !pending.includes(m)).at(-1)?.name;
   // v1 can apply older missing folders; Unset refuses to introduce one before an applied migration.
   const late = newest === undefined ? undefined : pending.find((m) => m.name.localeCompare(newest) <= 0);
   if (late !== undefined) return failure(3, "out_of_order", at(late));
@@ -198,7 +222,7 @@ async function migrateLocked(client: SQL, migrations: Migration[], dir: string):
 }
 
 /** The Postgres SQLSTATE of a driver error, never its message (which can quote row values). Bun.sql puts the server's code in `errno`. */
-function sqlstateOf(error: unknown): string | undefined {
+export function sqlstateOf(error: unknown): string | undefined {
   // Drizzle wraps the driver's error in DrizzleQueryError.cause.
   if (error instanceof Error && !(error instanceof SQL.PostgresError) && error.cause !== undefined) {
     return sqlstateOf(error.cause);
@@ -219,7 +243,11 @@ async function lock(client: SQL, waitMs: number): Promise<boolean> {
 }
 
 /** Connects, retrying while Postgres is unreachable or still starting; a refusal from a running server is final. */
-async function connect(connection: Connection, delaysMs: readonly number[]): Promise<SQL | null> {
+export async function connect(
+  connection: Connection,
+  applicationName: string,
+  delaysMs: readonly number[] = [1000, 2000, 4000, 8000, 16000],
+): Promise<SQL | null> {
   for (let attempt = 0; ; attempt += 1) {
     const client = new SQL({
       adapter: "postgres",
@@ -229,7 +257,7 @@ async function connect(connection: Connection, delaysMs: readonly number[]): Pro
       // A migration may take long; keep the one connection for the whole run.
       idleTimeout: 0,
       maxLifetime: 0,
-      connection: { application_name: "migrate", lock_timeout: "5s", statement_timeout: "15min" },
+      connection: { application_name: applicationName, lock_timeout: "5s", statement_timeout: "15min" },
     });
     try {
       await client`SELECT 1`;
@@ -249,7 +277,7 @@ async function connect(connection: Connection, delaysMs: readonly number[]): Pro
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-function report(log: Logger, result: MigrateResult): MigrateResult {
+function report(log: MigrateLogger, result: MigrateResult): MigrateResult {
   if (!result.ok) {
     const { reason, version, sqlstate } = result;
     log.error("migrate.failed", {

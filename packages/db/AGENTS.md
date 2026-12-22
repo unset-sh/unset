@@ -1,13 +1,12 @@
 # Shared database package
 
 Apply the [root instructions](../../AGENTS.md). This package owns the schema (the app's in
-`src/schema.ts`, Better Auth's in `src/auth-schema.ts`), the Drizzle Kit config, `db:generate` and the `db:check`
-drift check; the [API](../../apps/api/AGENTS.md) owns Better Auth's configuration and migration execution. The
-migration files live in `migrations/` here, and `@unset-sh/db/migrations-dir` exports their path.
+`src/schema.ts`, Better Auth's in `src/auth-schema.ts`), the Drizzle Kit config, `db:generate`, the `db:check` drift
+check, the migration files in `migrations/`, and `bun run migrate` (`src/migrate-cli.ts`), the one command that applies
+them. The [API](../../apps/api/AGENTS.md) owns Better Auth's configuration, and its image carries the command.
 
-Use `data-engineer` for delegated schema, query or migration-mechanics work. The API retains its
-migration-runner ownership; coordinate the affected files through the
-[specialist guide](../../.agents/specialists/README.md).
+Use `data-engineer` for delegated schema, query or migration-mechanics work. Coordinate files shared
+with the API through the [specialist guide](../../.agents/specialists/README.md).
 
 ## Task routing
 
@@ -21,12 +20,12 @@ migration-runner ownership; coordinate the affected files through the
 
 - Preserve separate application, auth and migrator roles and existing adapter boundaries.
 - ORM/Kit stay on the root's pinned release candidate. Preserve applied SQL bytes and the original millisecond identities in `legacy-journal.json`; further upgrades need their own scope.
-- Follow the API's [migration workflow](../../apps/api/docs/drizzle-migrations.md): generate and review separately from applying through the application runner. Never use `drizzle-kit push` or `drizzle-kit migrate`, or introduce another migration system here.
+- Follow the [migration workflow](../../apps/api/docs/drizzle-migrations.md): generate and review separately from applying through `bun run migrate`. Never use `drizzle-kit push` or `drizzle-kit migrate`, or introduce another migration system here.
 - Use parameterized queries, constraints and explicit transactions. A database transaction does not make PDS or OpenFGA writes atomic.
 - Plan around actual callers, existing data, deployment order and recovery. Destructive changes, irreversible migrations and production data access require explicit approval; MCP availability grants none.
 - Use synthetic fixtures and concrete workloads for plan/index analysis. Preserve public/private ownership and keep internal member UUIDs out of public contracts.
 
 ## Completion checks
 
-Run `bun run check` and `bun run db:check` here, then the affected API migration/integration checks linked above.
+Run `bun run check`, `bun test packages/db` (from the root, with a disposable Postgres) and `bun run db:check` here, then the affected API migration/integration checks linked above.
 Use explicitly selected disposable services; tests fail rather than skip when unavailable. Report executed checks and gaps.
