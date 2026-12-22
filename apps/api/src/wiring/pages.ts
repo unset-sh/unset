@@ -20,7 +20,17 @@ export function wirePages(
   { config, log, pool, pdsCall, identity, publicProfiles, publicPages }: Stores,
   { libraryImages, privateImages }: Images,
   { images }: Uploads,
-  { pages, narrowings, pageLease, pageCards, pageChanges, finishPage, withdrawAudiences, publishAudiences }: PageCards,
+  {
+    pages,
+    narrowings,
+    pageLease,
+    pageCards,
+    pageChanges,
+    finishPage,
+    withdrawAudiences,
+    publishAudiences,
+    dropAvatar,
+  }: PageCards,
   { raisePluginEvent }: PluginWiring,
 ) {
   const profiles = createProfiles({
@@ -51,6 +61,10 @@ export function wirePages(
     openToVisitors: (dids) => publicPages.openToVisitors(dids),
     handleOf: identity.handleOf,
   });
+  const profileChanged = (did: Did): void => {
+    const at = new Date().toISOString();
+    raisePluginEvent(did, "sh.unset.plugin.event.profileChanged", { at }, at);
+  };
   /** Has the graph worker move again the cards a level change left in the wrong place. */
   const queuePageChange = (did: Did): Promise<void> =>
     pageChanges.enqueue(did).catch(() => log.warn("page.retry_unqueued"));
@@ -69,12 +83,14 @@ export function wirePages(
         edit: async (...args: Parameters<typeof profiles.edit>) => {
           if (!pageLease.held()) return { ok: false, reason: "pds_unreachable" } as const;
           const edited = await profiles.edit(...args);
-          if (edited.ok) {
-            const at = new Date().toISOString();
-            raisePluginEvent(args[0], "sh.unset.plugin.event.profileChanged", { at }, at);
-          }
+          if (edited.ok) profileChanged(args[0]);
           return edited;
         },
+      },
+      dropAvatar: async (did: Did, file: string) => {
+        const result = await dropAvatar(did, file);
+        if (result.ok && result.dropped) profileChanged(did);
+        return result;
       },
       publicProfiles,
       audiences: {

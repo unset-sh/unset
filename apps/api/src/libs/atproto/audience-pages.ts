@@ -3,7 +3,7 @@
 // member list; unset only carries the viewer's own grant (space-reader.ts).
 import { type Audience, AUDIENCE_SPACES } from "../../domains/profile/audience.ts";
 import { spaceOf } from "../../domains/graph/graph.ts";
-import { withoutPicturesIn } from "../../domains/profile/pictures.ts";
+import { type GonePictures, withoutPicturesIn } from "../../domains/profile/pictures.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { PAGE_COLLECTION, MAIN_PAGE } from "../../domains/page/visibility.ts";
 import { type CardRef, type PublicCard, publicPage, type PublicRecordRead } from "../../domains/page/public-page.ts";
@@ -16,7 +16,7 @@ export function createAudiencePages(reader: Pick<ReturnType<typeof createSpaceRe
       owner: Did,
       audience: Audience,
       keep: (ref: CardRef) => boolean,
-      gone?: ReadonlySet<string>,
+      gone?: GonePictures,
     ): Promise<
       | { readonly ok: true; readonly cards: readonly PublicCard[] }
       | { readonly ok: false; readonly reason: "forbidden" | "unavailable" }

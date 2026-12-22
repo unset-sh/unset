@@ -16,9 +16,8 @@ import {
 } from "../../domains/page/card-visibility.ts";
 import { heldFor, type Narrowings, pictureRow, type ShownLevel, stricter } from "../../domains/page/narrowing.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "../image/contracts.ts";
-import type { ProfilesPort } from "../profile/contracts.ts";
 import { addPicture, listPictures } from "../../domains/profile/pictures.ts";
-import { holdPicture, keepPicture, tryPicture } from "../../domains/profile/picture-deletion.ts";
+import { holdPicture, keepPicture, type PictureDeletion, tryPicture } from "../../domains/profile/picture-deletion.ts";
 import {
   type DraftPictures,
   holdDeletes,
@@ -81,7 +80,7 @@ export type PageDeps = {
   readonly libraryImages: Pick<LibraryImagesPort, "read">;
   readonly privateImages: PrivateImagesPort;
   /** A picture deleted while it is the avatar takes the avatar back to the generated one first. */
-  readonly profiles: Pick<ProfilesPort, "get" | "edit">;
+  readonly dropAvatar: PictureDeletion["dropAvatar"];
   /** Queues the page for the graph worker, which moves again the cards a level change left in the wrong place. */
   readonly pageChanges: { enqueue(did: Did): Promise<void> };
   /** The automatic text checks on what a save writes (domains/text-safety). Left out, nothing is checked. */
@@ -119,7 +118,7 @@ export function plugin({
   audiences,
   libraryImages,
   privateImages,
-  profiles,
+  dropAvatar,
   pageChanges,
   textScreens = () => OPEN_SCREEN,
 }: PageDeps) {
@@ -704,17 +703,6 @@ export function plugin({
             keys = listed.pictures.find((each) => each.file === file)?.records.map((record) => record.rkey) ?? [];
           }
           const { row, before } = await holdPicture(narrowings, did, file, keys);
-          const dropAvatar = async (owner: Did, chosen: string) => {
-            const own = await profiles.get(owner);
-            if (!own.ok || own.profile.avatar !== chosen) return own;
-            const edited = await profiles.edit(owner, { avatar: null });
-            if (edited.ok) return edited;
-            const { reason } = edited;
-            return {
-              ok: false,
-              reason: reason === "field_refused" || reason === "avatar_refused" ? "failed" : reason,
-            } as const;
-          };
           const tried = await tryPicture(
             { stores, narrowings, withdraw: audiences.withdraw, dropAvatar },
             did,
@@ -756,10 +744,13 @@ export function plugin({
         },
       },
       async ({ session, params, status }) =>
-        audiences.run(session.did, async () =>
-          (await keepPicture(narrowings, session.did, params.file))
-            ? status(204, undefined)
-            : status(404, problem(404, "not_found")),
-        ),
+        audiences.run(session.did, async () => {
+          const { did } = session;
+          if (!(await keepPicture(narrowings, did, params.file))) return status(404, problem(404, "not_found"));
+          // The audiences' copies were made without it.
+          if (!(await audiences.publish(did)) && !(await publishLater(narrowings, did)))
+            return status(503, problem(503, "pds_unreachable"));
+          return status(204, undefined);
+        }),
     );
 }

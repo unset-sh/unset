@@ -50,9 +50,12 @@ unfinished, the CID of the public version it started from. It never holds conten
   From then on nobody else is shown one of those records: a card is shown without the picture, and a card with nothing
   else, or whose text names it in a form unset cannot remove, is not shown. The worker tries again as for a card, also
   when a card changed meanwhile. After a refusal, or when such a text is in the way, the member deletes the picture
-  again or shows it again. If it is their avatar, others see the generated one.
+  again or shows it again. If it is their avatar, others see the generated one, and one they chose meanwhile stays. The
+  copies for an audience are written without the picture. Once it is deleted, only cards from the public repo's revision
+  before that or earlier stay without it, so another picture put under the same key later shows.
 - **A card as open as its page goes with the page.** When the member opens the page while such a card's own change is
-  unfinished, the card is opened with it, as the member asked for both. Any other card's own change holds.
+  unfinished, the card is opened with it, as the member asked for both. Any other card's own change holds. When a page names
+  fewer people for the card, which another app may have chosen since, it is not opened, and the member is asked.
 - **A write belongs to its change.** Every write asks the page's lock first. Every public write names the head read
   before its change was recorded, and every move changes that head.
 

@@ -4,14 +4,13 @@
 // visit. An account erased here, or that its host does not serve, is not found, and nothing of it is read.
 import {
   heldLevels,
-  heldPictureKeys,
   holds,
   type Narrowing,
   outsideRead,
   pictureFile,
   WHOLE_PAGE,
 } from "../../domains/page/narrowing.ts";
-import { imageUri, withoutPicturesIn } from "../../domains/profile/pictures.ts";
+import { gonePictures, withoutPicturesIn } from "../../domains/profile/pictures.ts";
 import {
   CARD_COLLECTION,
   cardRefs,
@@ -222,12 +221,12 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       );
       const [record, ahead] =
         standing === "inactive" ? [records.fromPds, undefined] : [records.read, records.cardsAhead];
-      const gonePictures = new Set(narrowings.flatMap(heldPictureKeys).map((rkey) => imageUri(resolved.did, rkey)));
+      const gone = gonePictures(resolved.did, narrowings);
       const outside = outsideRead(resolved.did, narrowings, record);
       const [member, style] = await Promise.all([
         own
           ? publicMember(resolved.did, record, undefined, ahead)
-          : publicMember(resolved.did, withoutPicturesIn(gonePictures, outside), forEveryone, ahead),
+          : publicMember(resolved.did, withoutPicturesIn(gone, outside), forEveryone, ahead),
         publicStyle(record),
       ]);
       if (records.hidden() && !own) return { ok: false, reason: "not_found" };
@@ -255,7 +254,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         ...(member.noPage ? { noPage: true } : {}),
         ...(member.noLevel ? { noLevel: true } : {}),
         ...(held.size === 0 ? {} : { held }),
-        ...(gonePictures.size === 0 ? {} : { gonePictures }),
+        ...(gone.size === 0 ? {} : { gonePictures: gone }),
         ...(narrowings.length === 0 ? {} : { changes: new Set(narrowings.map((each) => each.version)) }),
         style,
       };

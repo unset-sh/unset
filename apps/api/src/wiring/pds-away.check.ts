@@ -13,7 +13,6 @@ import { CARD_COLLECTION } from "../domains/page/public-page.ts";
 import { IMAGE_COLLECTION } from "../domains/page/page-commit.ts";
 import { PAGE_COLLECTION } from "../domains/page/visibility.ts";
 import { DISCOVERABILITY_OFF } from "../domains/profile/discoverability.ts";
-import { createProfiles } from "../domains/profile/operations.ts";
 import { PROFILE_COLLECTION } from "../domains/profile/profile.ts";
 import { STYLE_COLLECTION } from "../domains/profile/style.ts";
 import { internalApi } from "../server/http/internal-api.ts";
@@ -29,7 +28,6 @@ import { agentOf, identity, newAccount, PDS } from "../libs/atproto/accounts.che
 import { createAudiencePages } from "../libs/atproto/audience-pages.ts";
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import { memberClient } from "../libs/atproto/pds/repo-client.ts";
-import { createProfileStore } from "../libs/atproto/pds/profile-store.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
 import { createMemberLists, createPrivatePages } from "../libs/atproto/pds/space-repo.ts";
 import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
@@ -213,7 +211,7 @@ async function world() {
       narrowings: api.narrowings,
       shownLevel: (...asked) => publicProfiles.shownLevel(...asked),
       pages: api.pages,
-      profiles: createProfiles({ store: createProfileStore(pdsCall) } as never),
+      dropAvatar: api.dropAvatar,
       cards: api.pageCards.public,
       privateCards: api.pageCards.private,
       audiences: { publish: api.publishAudiences, withdraw: api.withdrawAudiences, run: api.pageLease.run },

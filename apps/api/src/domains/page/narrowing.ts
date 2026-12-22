@@ -22,15 +22,30 @@ export const LATE_COPIES = "//";
 
 /**
  * The `card` of the deletion of a picture is this and the picture's file (its blob CID). Its `sourceCid` holds the keys
- * of the library records with that file, apart by spaces. While it holds, and after it, nobody else is shown a card with
- * one of those records in it.
+ * of the library records with that file, apart by spaces. Nobody else is shown one of them in a card. A key deleted for
+ * certain has `@` and the public repo's revision from just before: only a card from then or earlier still means the
+ * picture that is gone, and a later one may mean another put under the same key.
  */
 const PICTURE = "/picture/";
 export const pictureRow = (file: string): string => `${PICTURE}${file}`;
 export const pictureFile = ({ card }: Narrowing): string | undefined =>
   card.startsWith(PICTURE) ? card.slice(PICTURE.length) : undefined;
-export const heldPictureKeys = (row: Narrowing): readonly string[] =>
-  pictureFile(row) === undefined ? [] : (row.sourceCid ?? "").split(" ").filter((key) => key !== "");
+/** The keys of a picture's deletion, each with the last revision that means the deleted picture; undefined for any. */
+export type PictureKeys = ReadonlyMap<string, string | undefined>;
+export const pictureKeys = (row: Narrowing | undefined): PictureKeys =>
+  new Map(
+    row === undefined || pictureFile(row) === undefined
+      ? []
+      : (row.sourceCid ?? "").split(" ").flatMap((each) => {
+          const [key = "", rev] = each.split("@");
+          return key === "" ? [] : [[key, rev] as const];
+        }),
+  );
+/** `keys` as a row's `sourceCid`, with `more` held at any revision. */
+export const withPictureKeys = (keys: PictureKeys, more: readonly string[] = []): string =>
+  [...new Map([...keys, ...more.map((key) => [key, undefined] as const)])]
+    .map(([key, rev]) => (rev === undefined ? key : `${key}@${rev}`))
+    .join(" ");
 
 /**
  * `moving`: writes are left. `settling`: every write has landed, and the public repo is still to be seen without it. `conflict`:

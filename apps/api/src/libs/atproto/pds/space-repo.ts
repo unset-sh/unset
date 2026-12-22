@@ -8,7 +8,7 @@ import { blobCid, recordCid, sh } from "@unset-sh/lexicons";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import { isRecordFile, parseImageRecord } from "../../../domains/image/image.ts";
 import { IMAGE_COLLECTION } from "../../../domains/page/page-commit.ts";
-import { withoutPicturesIn } from "../../../domains/profile/pictures.ts";
+import { type GonePictures, withoutPicturesIn } from "../../../domains/profile/pictures.ts";
 import { type CardLoad, type CardRepo, type ListedRecord } from "../../../domains/page/card-repo.ts";
 import type { DocumentWrite } from "../../../domains/page/page-commit.ts";
 import {
@@ -246,7 +246,7 @@ export function createPrivatePages(pdsCall: PdsCall) {
     async read(
       did: Did,
       keep: (ref: CardRef) => boolean,
-      gone?: ReadonlySet<string>,
+      gone?: GonePictures,
     ): Promise<{ readonly ok: true; readonly cards: readonly PublicCard[] } | { readonly ok: false }> {
       const result = await pdsCall(
         context(),

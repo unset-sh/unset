@@ -87,6 +87,7 @@ export function wirePageCards(
     pageLease,
     pageCards,
     pageChanges: createPageChanges(pool),
+    dropAvatar,
     /** Finishes the page's unfinished changes and moves each card whose place no longer matches. */
     finishPage: (did: Did): Promise<PageFinished> =>
       finishPage({ moves, pages, publish: publishAudiences, dropAvatar }, did),

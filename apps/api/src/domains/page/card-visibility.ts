@@ -14,16 +14,17 @@ import {
   changeUnread,
   heldFor,
   heldPage,
-  heldPictureKeys,
   holds,
   holdTo,
   LATE_COPIES,
   letGo,
   type Narrowing,
   type Narrowings,
+  pictureKeys,
   pictureRow,
   type ShownLevel,
   stricter,
+  withPictureKeys,
 } from "./narrowing.ts";
 import {
   cardVisibility,
@@ -310,7 +311,7 @@ async function noteCopies(narrowings: Narrowings, did: Did, creates: readonly Do
     const file = write.op === "create" ? fileOf({ rkey: write.rkey, cid: "", value: write.record })?.file : undefined;
     const row = file === undefined ? undefined : heldFor(await narrowings.of(did), pictureRow(file));
     if (row !== undefined)
-      await narrowings.update(did, row, { sourceCid: [...heldPictureKeys(row), write.rkey].join(" ") });
+      await narrowings.update(did, row, { sourceCid: withPictureKeys(pictureKeys(row), [write.rkey]) });
   }
 }
 

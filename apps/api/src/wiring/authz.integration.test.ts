@@ -179,7 +179,7 @@ function backend(over: { store?: Partial<PageStore>; facts?: AuthzFacts; locks?:
         },
         pages: operations,
         publish: async () => true,
-        dropAvatar: async () => ({ ok: true }),
+        dropAvatar: async () => ({ ok: true, dropped: false }),
       },
       did,
     );

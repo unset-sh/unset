@@ -186,7 +186,8 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
   the editor until a try succeeds. An edited card shows its old words until the index hears of it.
 
 - A card whose own level is its page's, or everyone, is kept in by the page alone. When the page opens while that card's
-  change is unfinished, the card goes out with it (`card-visibility.ts` `rehomeCards`).
+  change is unfinished, the card goes out with it (`card-visibility.ts` `rehomeCards`), unless a page names fewer people
+  for that card: the member is asked then (`conflict`), as another app may have chosen that since.
 - If Postgres cannot say what is unfinished, everyone but the member gets 503.
 - A request already on its way when the member closes a page or card does not show what was closed. Before anyone else is
   answered with cards or a picture, Postgres is asked whether a change began since the page was read, or the account is
@@ -276,7 +277,7 @@ anyone else is shown it, from every store, and the picture's own route follows t
 
 | What happened                                                 | The row    | What happens next                                                    |
 | ------------------------------------------------------------- | ---------- | -------------------------------------------------------------------- |
-| Deleted                                                       | `finished` | Nothing; the records stay hidden                                     |
+| Deleted                                                       | `finished` | Nothing; older versions of the cards stay without it                 |
 | The PDS was away, the sign-in had ended, or a card changed    | `moving`   | The worker deletes it                                                |
 | The answer said nothing                                       | `moving`   | The worker deletes it if it is there, once; then the member is asked |
 | Refused, or a card's text names it in a form not removed here | `conflict` | The member deletes it again or shows it again                        |
@@ -284,6 +285,12 @@ anyone else is shown it, from every store, and the picture's own route follows t
 `DELETE /me/pictures/:file` answers 202 with `again` while the worker goes on, `GET /me/pictures` marks the picture
 `deleting`, and `POST /me/pictures/:file/keep` shows it again. A card moved meanwhile gets new records for its pictures;
 their keys join the row before they are written (`card-visibility.ts` `noteCopies`).
+
+A finished row keeps each key with the public repo's revision from just before the deletion (`key@rev`). The index can
+still hold cards from then or earlier, which are shown without the picture. A later card with the same key means another
+picture, and shows it. `publishPage` leaves a picture that is still being deleted out of the audiences' copies, by the
+same rule as a read (`withoutGone`). The avatar's file is given only if no deletion began, and the account still stands,
+by the time it was read (`modules/image` `memberAvatar`).
 
 ## Pictures and uploads
 

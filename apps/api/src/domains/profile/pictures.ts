@@ -9,6 +9,7 @@ import type { CardRepo, ListedRecord } from "../page/card-repo.ts";
 import type { DraftPictures } from "../page/own-documents.ts";
 import { type DocumentWrite, IMAGE_COLLECTION } from "../page/page-commit.ts";
 import { CARD_COLLECTION, type PublicRecordRead } from "../page/public-page.ts";
+import { type Narrowing, pictureKeys } from "../page/narrowing.ts";
 import type { StoreFailure } from "./store.ts";
 
 export type Store = "public" | "private";
@@ -122,22 +123,46 @@ export function withoutImages(value: unknown, uris: ReadonlySet<string>): unknow
   return kept;
 }
 
+/** Library records nobody else is shown in a card, by URI, up to a revision of the card or, undefined, in any. */
+export type GonePictures = ReadonlyMap<string, string | undefined>;
+
+/** The records of the pictures the member deleted, by the changes on record. */
+export function gonePictures(did: Did, narrowings: readonly Narrowing[]): GonePictures {
+  const gone = new Map<string, string | undefined>();
+  for (const [key, rev] of narrowings.flatMap((row) => [...pictureKeys(row)])) {
+    const uri = imageUri(did, key);
+    const known = gone.get(uri);
+    const last = rev === undefined || (gone.has(uri) && known === undefined) ? undefined : rev;
+    gone.set(uri, last !== undefined && known !== undefined && known > last ? known : last);
+  }
+  return gone;
+}
+
 /**
- * `read` with every card as someone else may see it while the pictures `gone` (record URIs) are being deleted, and once
- * they are. A card whose text names one in a form not removed here is left out as a whole.
+ * Card `value`, of the public repo's revision `rev` when the index knows it, as someone else may see it while `gone` are
+ * being deleted, and once they are. Undefined when its text names one in a form not removed here.
  */
+export function withoutGone(value: unknown, gone: GonePictures, rev?: string): unknown {
+  if (!isObject(value)) return value;
+  const uris = new Set(
+    [...gone].flatMap(([uri, last]) => (last === undefined || (rev !== undefined && rev <= last) ? [uri] : [])),
+  );
+  if (uris.size === 0) return value;
+  const content = withoutImages(value.content, uris);
+  return content === undefined ? undefined : { ...value, content };
+}
+
+/** `read` with every card `withoutGone`; one that cannot be shown so is left out as a whole. */
 export function withoutPicturesIn(
-  gone: ReadonlySet<string> | undefined,
+  gone: GonePictures | undefined,
   read: (collection: string, rkey: string) => Promise<PublicRecordRead>,
 ): typeof read {
   if (gone === undefined || gone.size === 0) return read;
   return async (collection, rkey) => {
     const found = await read(collection, rkey);
-    if (!found.ok || collection !== CARD_COLLECTION || !isObject(found.value)) return found;
-    const content = withoutImages(found.value.content, gone);
-    return content === undefined
-      ? { ok: false, reason: "not_found" }
-      : { ...found, value: { ...found.value, content } };
+    if (!found.ok || collection !== CARD_COLLECTION) return found;
+    const value = withoutGone(found.value, gone, found.rev);
+    return value === undefined ? { ok: false, reason: "not_found" } : { ...found, value };
   };
 }
 
@@ -216,6 +241,40 @@ export async function listPictures(
   return { ok: true, pictures: [...pictures.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)) };
 }
 
+/**
+ * A picture seen in neither store. `rev`: the public repo's revision from before that, so every card that means the
+ * picture is from then or earlier. `others`: the keys in use for other pictures.
+ */
+export type PictureGone = { readonly rev: string; readonly others: ReadonlySet<string> };
+
+/** The public repo's revision now; without one nothing can be called gone, so it is asked for again later. */
+async function publicRev(stores: Stores, did: Did): Promise<{ readonly ok: true; readonly rev: string } | Failed> {
+  const head = await stores.public.latestCommit(did);
+  if (!head.ok) return head;
+  return head.rev === undefined ? { ok: false, failure: "pds_unreachable" } : { ok: true, rev: head.rev };
+}
+
+const keysOfOthers = (reads: ReadonlyMap<Store, Read>, file: string): ReadonlySet<string> =>
+  new Set(
+    [...reads.values()].flatMap(({ images }) =>
+      images.filter((image) => fileOf(image)?.file !== file).map((image) => image.rkey),
+    ),
+  );
+
+/** Whether picture `file` is in neither store; undefined while a store still has it. */
+export async function pictureGone(
+  stores: Stores,
+  did: Did,
+  file: string,
+): Promise<{ readonly ok: true; readonly gone: PictureGone | undefined } | Failed> {
+  const before = await publicRev(stores, did);
+  if (!before.ok) return before;
+  const both = await readBoth(stores, did);
+  if (!both.ok) return both;
+  const there = [...both.reads.values()].some(({ images }) => images.some((image) => fileOf(image)?.file === file));
+  return { ok: true, gone: there ? undefined : { rev: before.rev, others: keysOfOthers(both.reads, file) } };
+}
+
 export type DeleteRefusal = "not_found" | "card_kept" | "conflict" | "unconfirmed";
 
 /**
@@ -223,7 +282,8 @@ export type DeleteRefusal = "not_found" | "card_kept" | "conflict" | "unconfirme
  * swapped on the head read first: a change in between is a `conflict` and that store
  * is not written. shortcut: if the second store's commit fails after the first landed, the picture stays listed in
  * the second; deleting again finishes it. Upgrade when a space commit can join a repo commit. `note` is told the keys of
- * the picture's records before anything is written, and stops the deletion with false.
+ * the picture's records before anything is written, and stops the deletion with false. `gone`: when it is in neither
+ * store any more.
  */
 export async function deletePicture(
   stores: Stores,
@@ -231,23 +291,32 @@ export async function deletePicture(
   file: string,
   note: (keys: readonly string[]) => Promise<boolean> = () => Promise.resolve(true),
 ): Promise<
-  { readonly ok: true } | Failed | { readonly ok: false; readonly code: DeleteRefusal; readonly card?: string }
+  | { readonly ok: true; readonly gone: PictureGone }
+  | Failed
+  | { readonly ok: false; readonly code: "not_found"; readonly gone: PictureGone }
+  | { readonly ok: false; readonly code: Exclude<DeleteRefusal, "not_found">; readonly card?: string }
 > {
+  // Before the records: one written after it is then later than it.
+  const before = await publicRev(stores, did);
+  if (!before.ok) return before;
   const both = await readBoth(stores, did);
   if (!both.ok) return both;
+  const others = keysOfOthers(both.reads, file);
   const named = new Set(
     [...both.reads].flatMap(([, { images }]) =>
       images.filter((image) => fileOf(image)?.file === file).map((image) => imageUri(did, image.rkey)),
     ),
   );
-  if (named.size === 0) return { ok: false, code: "not_found" };
+  if (named.size === 0) return { ok: false, code: "not_found", gone: { rev: before.rev, others } };
   if (!(await note([...named].map((uri) => uri.slice(imageUri(did, "").length)))))
     return { ok: false, code: "conflict" };
+  let { rev } = before;
   const plans: { store: Store; head: string; writes: DocumentWrite[] }[] = [];
   for (const store of both.reads.keys()) {
     const repo = stores[store];
     const head = await repo.latestCommit(did);
     if (!head.ok) return head;
+    if (store === "public") rev = head.rev ?? rev;
     // Read again after the head, so the swap protects exactly what the writes are built from.
     const result = await read(repo, did);
     if (!result.ok) return result;
@@ -274,7 +343,7 @@ export async function deletePicture(
         : { ok: false, failure };
     }
   }
-  return { ok: true };
+  return { ok: true, gone: { rev, others } };
 }
 
 export type AddRefusal = "image_draft_missing" | "record_invalid" | "conflict" | "unconfirmed";

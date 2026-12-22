@@ -22,9 +22,9 @@ import { createPageLease } from "../../domains/page/page-lease.ts";
 import { CARD_COLLECTION, type PublicRecordRead } from "../../domains/page/public-page.ts";
 import { PAGE_COLLECTION } from "../../domains/page/visibility.ts";
 import { type Audience, publishPage, withdrawAudience } from "../../domains/profile/audience.ts";
-import { createProfileVisibility, type Profiles, type ProfileStore } from "../../domains/profile/operations.ts";
+import { createProfileVisibility, type ProfileStore } from "../../domains/profile/operations.ts";
 import { dropAvatarIn } from "../../domains/profile/picture-deletion.ts";
-import { chosenAvatar, withAvatar } from "../../domains/profile/profile.ts";
+import { chosenAvatar } from "../../domains/profile/profile.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { createPublicPages, type PublicPages } from "../../domains/authz/public-page.ts";
 import { createAudiencePages } from "../../libs/atproto/audience-pages.ts";
@@ -177,7 +177,14 @@ function faults() {
 type Faults = ReturnType<typeof faults>;
 
 /** What a request has just got when something else happens, before it goes on. */
-type Moment = "the page" | "a decision" | "an audience's cards" | "the private cards" | "the picture's file";
+type Moment =
+  | "the page"
+  | "a decision"
+  | "an audience's cards"
+  | "the private cards"
+  | "the picture's file"
+  | "the avatar's file"
+  | "the profile record";
 
 /** Runs a change inside the next request to come to a moment, once. */
 function interruptions() {
@@ -687,12 +694,14 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
   const withdraw = (member: Did) => withdrawAudience(member, audiences);
   if (!(await publish(owner))) throw new Error("not published");
 
+  const meanwhile = interruptions();
   /** The member's profile record, at the same PDS. */
   const avatarStore: ProfileStore = {
-    load: async () =>
+    load: meanwhile.at("the profile record", async () =>
       gate.away()
         ? { ok: false, failure: "pds_unreachable" }
         : { ok: true, value: open.records.get(`${PROFILE_COLLECTION}/self`) ?? null },
+    ),
     save: async (_did, build) => {
       if (gate.away()) return { ok: false, failure: "pds_unreachable" };
       const built = build(open.records.get(`${PROFILE_COLLECTION}/self`) ?? null);
@@ -700,14 +709,8 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
       return built.ok ? { ok: true } : built;
     },
   };
-  const profileOf = async (): Promise<Awaited<ReturnType<Profiles["get"]>>> => {
-    const loaded = await avatarStore.load(owner);
-    if (!loaded.ok) return { ok: false, reason: loaded.failure };
-    const avatar = chosenAvatar(loaded.value);
-    return { ok: true, profile: { did: owner, ...(avatar === undefined ? {} : { avatar }) } };
-  };
-  const meanwhile = interruptions();
   const blocked = new Set<Did>();
+  let standing: () => Promise<"known" | "hidden"> = async () => "known";
   const profiles: ReturnType<typeof createPublicProfiles> = createPublicProfiles(
     online({
       index: createAppviewIndex(pool),
@@ -778,16 +781,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
         read: meanwhile.at("the page", (...asked: Parameters<typeof profiles.read>) => profiles.read(...asked)),
       },
       narrowings: { ...narrowings, of: look.of },
-      profiles: {
-        get: profileOf,
-        edit: async (member) => {
-          const dropped = await avatarStore.save(member, (existing) => ({
-            ok: true,
-            record: withAvatar(existing as Parameters<typeof withAvatar>[0], null),
-          }));
-          return dropped.ok ? profileOf() : { ok: false, reason: "pds_unreachable" };
-        },
-      },
+      dropAvatar: dropAvatarIn(avatarStore),
       shownLevel: (...asked) => profiles.shownLevel(...asked),
       pages,
       cards: cardStores.public,
@@ -796,10 +790,15 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
       pageChanges: { enqueue: async () => undefined },
       libraryImages: {
         read: meanwhile.at("the picture's file", open.image),
-        readAvatar: async () => ({ ok: true, bytes: BYTES }),
+        readAvatar: meanwhile.at("the avatar's file", async (_owner, cid) => {
+          const chosen = chosenAvatar(open.records.get(`${PROFILE_COLLECTION}/self`));
+          return chosen === undefined || (cid !== undefined && cid !== chosen)
+            ? { ok: false, reason: "not_found" }
+            : { ok: true, bytes: BYTES };
+        }),
       },
       privateImages: { read: meanwhile.at("the picture's file", closed.image) },
-      members: { has: async () => true, standing: async () => "known" },
+      members: { has: async () => true, standing: () => standing() },
       discoverability: {
         get: async () => ({ searchEngines: true, aiSearch: false, title: "Found by this", description: "" }),
       },
@@ -860,6 +859,10 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     duringLook: look.plan,
     /** Makes `change` in the middle of the next request that gets this far. */
     during: (after: Moment, change: () => Promise<unknown>) => meanwhile.plan(after, change),
+    /** What our own database says of the account from now on. */
+    stand: (now: "hidden" | "no answer") => {
+      standing = async () => (now === "hidden" ? now : noAnswer());
+    },
     block: (viewer: "stranger" | "follower" | "friend") => blocked.add(VIEWERS[viewer]),
     /** Whether the page says it is kept from `viewer`. */
     restricted: async (viewer: Viewer) =>
@@ -3376,6 +3379,110 @@ describe("a picture deleted while the member's PDS is away", () => {
     expect((await w.ask(`/me/pictures/${FILE}/keep`, "POST")).status).toBe(404);
     expect((await w.ask(`/me/pictures/${FILE}`, "DELETE")).status).toBe(204);
     expect(await w.seen("visitor")).toEqual(without);
+  });
+
+  describe("and is the avatar", () => {
+    const profile = `${PROFILE_COLLECTION}/self`;
+    const withPicture = async () => {
+      const w = await world(cardsAt());
+      w.open.put(profile, { ...w.open.records.get(profile), avatar: BLOB });
+      await w.index();
+      return w;
+    };
+
+    test("a picture chosen while the old one is being deleted stays the avatar", async () => {
+      const w = await withPicture();
+      w.during("the profile record", async () => {
+        w.open.put(profile, { ...w.open.records.get(profile), avatar: OTHER_BLOB });
+      });
+      expect((await remove(w)).status).toBe(204);
+      expect(w.open.records.get(profile)).toMatchObject({ avatar: OTHER_BLOB });
+    });
+
+    test.each([`?cid=${FILE}`, ""])(
+      "its file (%s) is not given once it is deleted while it was read",
+      async (query) => {
+        const w = await withPicture();
+        const file = () => w.askAs("visitor", `/users/${w.owner}/avatar${query}`);
+        expect((await file()).status).toBe(200);
+        w.during("the avatar's file", () => whileAway(w));
+        expect((await file()).status).toBe(404);
+        const done = await withPicture();
+        done.during("the avatar's file", () => remove(done));
+        expect((await done.askAs("visitor", `/users/${done.owner}/avatar${query}`)).status).toBe(404);
+      },
+    );
+
+    test.each([
+      ["hidden", 404],
+      ["no answer", 503],
+    ] as const)("its file is not given when the account is %s by the time it was read", async (now, status) => {
+      const w = await withPicture();
+      w.during("the avatar's file", async () => w.stand(now));
+      expect((await w.askAs("visitor", `/users/${w.owner}/avatar`)).status).toBe(status);
+    });
+  });
+
+  test.each(HOLDERS)("does not hide another picture put under its key later, from %s", async (_who, level, viewer) => {
+    for (const when of ["once it is deleted", "before the deletion is done"]) {
+      const w = await world(cardsAt(level));
+      const store = level === undefined ? w.open : w.closed;
+      const key = `${IMAGE_COLLECTION}/pic`;
+      const old = { ...store.records.get(key) };
+      const replace = async () => {
+        store.put(key, { ...old, image: OTHER_BLOB });
+        const image = { uri: `at://${w.owner}/${key}`, cid: await store.cid(key) };
+        store.put(`${CARD_COLLECTION}/${SECRET}`, {
+          $type: CARD_COLLECTION,
+          content: { $type: "sh.unset.card.pictures", images: [{ image, alt: SECRET }] },
+        });
+      };
+      await whileAway(w);
+      if (when === "before the deletion is done") {
+        await replace();
+        // Held under that key whatever it is by now, until the PDS has told.
+        await w.index();
+        expect([when, await w.seen(viewer)]).toEqual([when, without]);
+      }
+      await w.finish();
+      if (when === "once it is deleted") {
+        expect([when, await w.seen(viewer)]).toEqual([when, without]);
+        await replace();
+      }
+      await settle(w);
+      // What another app writes for an audience reaches it with the next change the member makes here.
+      if (level === "friends") expect((await setCard(w, level)).status).toBe(200);
+      expect([when, await w.seen(viewer)]).toEqual([when, [OTHER, SECRET]]);
+      expect([when, await w.pictures(viewer)]).toEqual([when, true]);
+    }
+  });
+
+  test("is in no copy for an audience while it is still to be deleted, and back when it is shown again", async () => {
+    const w = await world([...cardsAt("friends"), { rkey: "third", text: "third", level: "friends" }]);
+    const key = `${IMAGE_COLLECTION}/pic`;
+    const image = { uri: `at://${w.owner}/${key}`, cid: await w.closed.cid(key) };
+    const write = (rkey: string, text: string) =>
+      w.closed.put(`${CARD_COLLECTION}/${rkey}`, {
+        $type: CARD_COLLECTION,
+        content: { $type: "sh.unset.md.defs#document", text, images: [{ image, alt: "" }] },
+      });
+    write(SECRET, "words");
+    const copies = () => JSON.stringify([...w.spaces.friends.records]);
+    w.closed.refuseDeletes(true);
+    expect((await remove(w)).status).toBe(202);
+    await w.finish();
+    expect(copies()).toContain("words");
+    expect(copies()).toContain("third");
+    expect(copies()).not.toContain(image.uri);
+    // One whose text names it in a form that is not removed is left out as a whole.
+    write("third", `third ![x][y]\n\n[y]: ${image.uri}`);
+    expect((await remove(w)).status).toBe(202);
+    expect(copies()).toContain("words");
+    expect(copies()).not.toContain("third");
+    expect(copies()).not.toContain(image.uri);
+    expect((await w.ask(`/me/pictures/${FILE}/keep`, "POST")).status).toBe(204);
+    expect(copies()).toContain("third");
+    expect(copies()).toContain(image.uri);
   });
 });
 
