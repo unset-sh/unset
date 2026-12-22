@@ -54,6 +54,7 @@
     "build": "bun run --filter '*' compile",
     "check:agents": "bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts && python3 .agents/tools/export-clients.py --check && bun test --path-ignore-patterns '**/node_modules/**' ./scripts/agents",
     "check:fence": "bun test ./apps/api/src/libs/atproto/space-fence.check.ts ./apps/api/src/libs/atproto/space-grant.check.ts",
+    "check:pds-away": "bun test ./apps/api/src/libs/atproto/pds-away.check.ts",
     "check:pds": "bun test ./deploy/environments/chatbrowser/space-copy.check.ts ./apps/api/src/libs/atproto/spaces.check.ts ./apps/api/src/libs/atproto/pds-contract.check.ts",
     "format": "bun fmt",
     "boundaries": "bun --bun depcruise packages scripts apps/chat-server-policy/test --config .dependency-cruiser.cjs",
