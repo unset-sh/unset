@@ -353,6 +353,7 @@ describe("erasing a member's records", () => {
     const CAT = "did:plc:cccccccccccccccccccccccc";
     const GONE = "did:plc:dddddddddddddddddddddddd";
     const PENDING = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee";
+    const ODD = "did:plc:gggggggggggggggggggggggg";
     const inbox = (did: string) => `at:space/${did}/sh.unset.space.inbox/self`;
     const own = (type: string) => `at:space/${DID}/${type}/self`;
     // What the member wrote, by space and collection.
@@ -363,8 +364,9 @@ describe("erasing a member's records", () => {
       [`${inbox(BOB)} sh.unset.graph.notice`, ["3n1", "3n2"]],
       [`${inbox(CAT)} sh.unset.graph.notice`, ["3n3"]],
       [`${inbox(PENDING)} sh.unset.graph.notice`, ["3n4"]],
-      // A record the data model cannot read is skipped, never the end of the erasure.
-      [`${own("sh.unset.space.private")} sh.unset.graph.delivery`, ["attempt", "unreadable"]],
+      // A delivery off its lexicon still says whom it went to; one that names nobody is not the end of the erasure.
+      [`${inbox(ODD)} sh.unset.graph.notice`, ["3n5"]],
+      [`${own("sh.unset.space.private")} sh.unset.graph.delivery`, ["attempt", "off", "unreadable"]],
     ]);
     const values: Record<string, unknown> = {
       attempt: {
@@ -373,6 +375,7 @@ describe("erasing a member's records", () => {
         kind: "friendEnded",
         createdAt: "2026-12-05T12:00:00.000Z",
       },
+      off: JSON.parse(`{"__proto__": {}, "subject": "${ODD}"}`),
       unreadable: JSON.parse('{"__proto__": {}}'),
     };
     const drop = (at: string, rkey: string) =>
@@ -436,6 +439,7 @@ describe("erasing a member's records", () => {
         `${inbox(BOB)} sh.unset.graph.notice/3n2`,
         `${inbox(CAT)} sh.unset.graph.notice/3n3`,
         `${inbox(PENDING)} sh.unset.graph.notice/3n4`,
+        `${inbox(ODD)} sh.unset.graph.notice/3n5`,
       ].sort(),
     );
   });

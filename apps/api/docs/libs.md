@@ -59,8 +59,9 @@ not applied.
 
 Anyone can run a PDS, so every answer is bounded before it is parsed: 1 MiB, 10 seconds, and 100 levels of objects and
 lists, since code that walks a record calls itself for each level. The indexer checks the depth of its messages too
-(`shared/json-depth.ts`). Only the erasure reads any depth: it needs no more than the record keys, and such a record
-must not keep a member's records from being deleted.
+(`shared/json-depth.ts`). Only the erasure's listings that it reads for the record keys alone take any depth, so
+such a record is deleted like any other. The deliveries and member lists that name the people a member wrote to keep
+the bound: when one of those cannot be read, the erasure deletes none of them and reports that it did not finish.
 
 A listing takes many answers, so `listing.ts` bounds their sum: 10,000 entries and about 16 MiB once parsed. A page too
 large for one answer is asked for again with 10 entries, then with 1. A listing that passes a bound is unavailable,

@@ -10,8 +10,8 @@ const BEFORE_JSON = new Set([0xef, 0xbb, 0xbf, 0x20, 0x09, 0x0a, 0x0d]);
 const anyDepth = new AsyncLocalStorage<true>();
 
 /**
- * Runs `work` with answers of any depth let through. For the erasure alone: it reads only record keys, and a record
- * nested too deep must not keep a member's records from being deleted.
+ * Runs `work` with answers of any depth let through. For the erasure's listings that are read for their keys alone: a
+ * record nested too deep must not keep a member's records from being deleted.
  */
 export const readingAnyDepth = <T>(work: () => Promise<T>): Promise<T> => anyDepth.run(true, work);
 

@@ -362,11 +362,13 @@ describe("erasing what a member wrote", () => {
     readonly keeps?: boolean;
     /** Carries out each first delete of a record and drops the connection before the answer. */
     readonly loses?: boolean;
-    /** Every private record it lists holds a value nested 5,000 levels deep. */
-    readonly deep?: boolean;
+    /** The first entry it lists of these holds a value nested 5,000 levels deep. */
+    readonly deep?: (at: string) => boolean;
     /** Runs once, after the first page of the public cards was answered. */
     readonly meanwhile?: (kept: Map<string, string[]>) => void;
   };
+  const DEEP: unknown = JSON.parse("[".repeat(5_000) + "]".repeat(5_000));
+  const DELIVERY = "sh.unset.graph.delivery";
   const OWN = `at:space/${ME}/sh.unset.space.private/self`;
   const FOLLOWERS = `at:space/${ME}/sh.unset.space.followers/self`;
   const CARDS = `${ME} sh.unset.card`;
@@ -426,14 +428,19 @@ describe("erasing what a member wrote", () => {
         }
         case "memberspace.listMembers": {
           const { rkeys, ...rest } = page(`${query.get("space")} members`, query);
-          return Response.json({ members: rkeys.map((did) => ({ did, read: true })), ...rest });
+          const more = behaviour.deep?.("members") === true ? { note: DEEP } : {};
+          return Response.json({ members: rkeys.map((did) => ({ did, read: true, ...more })), ...rest });
         }
         case "space.listRecords": {
           const at = `${query.get("space")} ${query.get("collection")}`;
           if (at.endsWith("/sh.unset.space.inbox/self sh.unset.graph.notice")) world.inboxes.push(at);
           const { rkeys, ...rest } = page(at, query);
-          const value = behaviour.deep === true ? (JSON.parse("[".repeat(5_000) + "]".repeat(5_000)) as unknown) : {};
-          return Response.json({ records: rkeys.map((rkey, at) => ({ rkey, value: at === 0 ? value : {} })), ...rest });
+          const deep = behaviour.deep?.(at) === true;
+          const value = (rkey: string, index: number) => ({
+            subject: rkey,
+            ...(deep && index === 0 ? { note: DEEP } : {}),
+          });
+          return Response.json({ records: rkeys.map((rkey, index) => ({ rkey, value: value(rkey, index) })), ...rest });
         }
         case "repo.listRecords": {
           const { rkeys, ...rest } = page(`${ME} ${query.get("collection")}`, query);
@@ -499,9 +506,25 @@ describe("erasing what a member wrote", () => {
   });
 
   test("deletes a record nested too deep for anything else to read", async () => {
-    const { pdsCall, left } = store({ deep: true }, full250);
+    const { pdsCall, left } = store({ deep: (at) => at !== "members" && !at.endsWith(DELIVERY) }, full250);
     expect(await createMemberRecordsCleanup(pdsCall)(ME)).toBe("ok");
     expect(left()).toBe(0);
+  });
+
+  test("does not finish, and deletes nothing that names a correspondent, when one it cannot read may be missed", async () => {
+    const [other = ""] = PEOPLE;
+    const unsent = { [`${OWN} ${DELIVERY}`]: [other] };
+    const deliveries = store({ deep: (at) => at.endsWith(DELIVERY) }, unsent, []);
+    const all = deliveries.left();
+    expect(await createMemberRecordsCleanup(deliveries.pdsCall)(ME)).toBe("failed");
+    expect(deliveries.left()).toBe(all);
+
+    const lists = store({ deep: (at) => at === "members" }, { [`${FOLLOWERS} members`]: [other] }, []);
+    expect(await createMemberRecordsCleanup(lists.pdsCall)(ME)).toBe("failed");
+
+    const readable = store({}, unsent, []);
+    expect(await createMemberRecordsCleanup(readable.pdsCall)(ME)).toBe("ok");
+    expect(readable.left()).toBe(all - 2);
   });
 
   test("lists again after a delete whose answer was lost", async () => {

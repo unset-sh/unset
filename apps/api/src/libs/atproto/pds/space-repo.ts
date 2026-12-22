@@ -4,7 +4,7 @@
 import type { Logger } from "../../../shared/log/index.ts";
 import { TID } from "@atproto/common-web";
 import type { Agent } from "@atproto/api";
-import { blobCid, fromJson, recordCid, sh } from "@unset-sh/lexicons";
+import { blobCid, recordCid, sh } from "@unset-sh/lexicons";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import { isRecordFile, parseImageRecord } from "../../../domains/image/image.ts";
 import { IMAGE_COLLECTION } from "../../../domains/page/page-commit.ts";
@@ -608,8 +608,19 @@ const chunks = <T>(items: readonly T[]): T[][] =>
 /** What one listing that an erasure reads and keeps may take; no page of it is held. */
 const erasureAllowance = (): Allowance => ({ memory: Number.POSITIVE_INFINITY, records: 100_000 });
 
+type Server = Pick<Agent, "fetchHandler">;
+
+/**
+ * The member's PDS for listings read for their keys alone, so a record nested too deep is deleted like any other. A
+ * listing whose values name correspondents never goes through here: one that cannot be read fails the try instead, and
+ * nothing it might have named is deleted unseen.
+ */
+const forKeys = (agent: Agent): Server => ({
+  fetchHandler: (path, init) => readingAnyDepth(() => agent.fetchHandler(path, init)),
+});
+
 /** Each page of the records the member wrote to `collection` in `space`. */
-const spacePages = (agent: Agent, did: Did, space: string, collection: string) =>
+const spacePages = (agent: Server, did: Did, space: string, collection: string) =>
   listed(agent, "com.atproto.space.listRecords", "records", { space, repo: did, collection }, erasureAllowance());
 
 /** How many pages one collection is emptied by, at most. */
@@ -666,13 +677,9 @@ const KEPT_TO_THE_END: ReadonlySet<string> = new Set([BLOCK, MUTE]);
 /** The account a graph record names: in its key (an answer's is `kind:did`), or a delivery's subject. */
 function otherIn(collection: string, { rkey, value }: Json): string[] {
   if (collection === DELIVERY) {
-    // One record the data model cannot read must not stop the erasure for good.
-    try {
-      const parsed = sh.unset.graph.delivery.$safeParse(fromJson(value));
-      return parsed.success ? [parsed.value.subject] : [];
-    } catch {
-      return [];
-    }
+    // Taken as it is, so a delivery off its lexicon still says whom it went to; one with no subject went to nobody.
+    const subject = (value as Json | null | undefined)?.subject;
+    return typeof subject === "string" ? [subject] : [];
   }
   const at = typeof rkey === "string" ? rkey.indexOf("did:") : -1;
   return at === -1 ? [] : [String(rkey).slice(at)];
@@ -706,7 +713,8 @@ async function clearInboxes(agent: Agent, did: Did, before: Set<string>): Promis
   const own = await findSpace(agent, did);
   if (own !== undefined) {
     for (const collection of GRAPH_SIDES) {
-      const pages = () => spacePages(agent, did, own, collection);
+      const server = collection === DELIVERY ? agent : forKeys(agent);
+      const pages = () => spacePages(server, did, own, collection);
       const named = (page: readonly Json[]) => page.flatMap((record) => otherIn(collection, record));
       if (KEPT_TO_THE_END.has(collection)) {
         for await (const page of pages()) await clear(named(page), before);
@@ -738,7 +746,7 @@ async function clearInboxWrites(agent: Agent, did: Did, other: string) {
   for (const collection of INBOX_WRITES) {
     try {
       await emptied(
-        () => spacePages(agent, did, space, collection),
+        () => spacePages(forKeys(agent), did, space, collection),
         async (page) => {
           for (const rkey of keysOf(page)) await deleteInboxWrite(agent, did, space, collection, rkey);
         },
@@ -776,41 +784,39 @@ export function createMemberRecordsCleanup(pdsCall: PdsCall, timeoutMs = CLEANUP
     earlier.set(did, { at: Date.now(), cleared });
     const ctx = context(timeoutMs);
     const deadline = stop === undefined ? ctx.deadline : AbortSignal.any([ctx.deadline, stop]);
-    const result = await readingAnyDepth(() =>
-      pdsCall(
-        { ...ctx, deadline },
-        did,
-        async (agent) => {
-          await clearInboxes(agent, did, cleared);
-          const { data } = await agent.com.atproto.repo.describeRepo({ repo: did });
-          for (const collection of data.collections.filter((name) => name.startsWith("sh.unset."))) {
+    const result = await pdsCall(
+      { ...ctx, deadline },
+      did,
+      async (agent) => {
+        await clearInboxes(agent, did, cleared);
+        const { data } = await agent.com.atproto.repo.describeRepo({ repo: did });
+        for (const collection of data.collections.filter((name) => name.startsWith("sh.unset."))) {
+          await emptied(
+            () => publicRecords(forKeys(agent), did, collection),
+            async (page) => {
+              for (const rkeys of chunks(keysOf(page))) {
+                const writes = rkeys.map((rkey) => ({
+                  $type: "com.atproto.repo.applyWrites#delete" as const,
+                  collection,
+                  rkey,
+                }));
+                await agent.com.atproto.repo.applyWrites({ repo: did, writes });
+              }
+            },
+          );
+        }
+        for (const type of Object.keys(SPACE_POLICIES) as SpaceType[]) {
+          const space = await findSpace(agent, did, type);
+          if (space === undefined) continue;
+          for (const collection of UNSET_RECORD_COLLECTIONS) {
             await emptied(
-              () => publicRecords(agent, did, collection),
-              async (page) => {
-                for (const rkeys of chunks(keysOf(page))) {
-                  const writes = rkeys.map((rkey) => ({
-                    $type: "com.atproto.repo.applyWrites#delete" as const,
-                    collection,
-                    rkey,
-                  }));
-                  await agent.com.atproto.repo.applyWrites({ repo: did, writes });
-                }
-              },
+              () => spacePages(forKeys(agent), did, space, collection),
+              (page) => deleteFromSpace(agent, did, space, collection, page),
             );
           }
-          for (const type of Object.keys(SPACE_POLICIES) as SpaceType[]) {
-            const space = await findSpace(agent, did, type);
-            if (space === undefined) continue;
-            for (const collection of UNSET_RECORD_COLLECTIONS) {
-              await emptied(
-                () => spacePages(agent, did, space, collection),
-                (page) => deleteFromSpace(agent, did, space, collection, page),
-              );
-            }
-          }
-        },
-        { idempotent: true, timeoutMs, stop: deadline },
-      ),
+        }
+      },
+      { idempotent: true, timeoutMs, stop: deadline },
     );
     if (result.kind === "ok") {
       earlier.delete(did);
