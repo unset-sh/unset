@@ -22,7 +22,8 @@ unfinished, the CID of the public version it started from. It never holds conten
   records say. No row, state or retry ever opens anything.
 - **A failure keeps the stricter level.** Only the member asking again, through unset, lifts it.
 - **Nothing is deleted on a guess.** A retry removes the public copy only while it still matches the private one. If
-  either changed meanwhile, both stay, nobody else sees them, and the member chooses.
+  either changed meanwhile, both stay, nobody else sees them, and the member chooses. A member who deletes the private
+  copy during the change deletes the public one too only while it is the version the change started from.
 - **It never locks the member out.** An unfinished change does not stop them reading their page, exporting it or
   deleting a card or the account. New content for a card still waiting to leave the public repo is saved once the card
   has moved, which the save tries first; when that fails the editor keeps the text and says so.

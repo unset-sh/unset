@@ -1134,6 +1134,28 @@ describe("while a change to fewer people is unfinished", () => {
     expect(await w.everyone()).toEqual(onlyOther);
   });
 
+  test("deleting the card leaves a public copy another app changed meanwhile, for the member to decide about", async () => {
+    const w = await halfMoved();
+    const card = await secretOf(w);
+    rewrite(w.open, "changed elsewhere");
+    const deleted = await w.ask("/me/page/documents", "PATCH", {
+      documents: [{ rkey: SECRET, cid: card?.cid, delete: true }],
+    });
+    expect(deleted.body.deleted).toHaveLength(1);
+    for (const caughtUp of [false, true]) {
+      if (caughtUp) await settle(w);
+      expect((await texts(w)).toSorted()).toEqual([OTHER, "changed elsewhere"].toSorted());
+      expect(await unfinished(w)).toEqual(["conflict"]);
+      expect(await w.everyone()).toEqual(onlyOther);
+    }
+    // They may let everyone see it after all, or delete that one too.
+    const left = await secretOf(w);
+    await w.ask("/me/page/documents", "PATCH", { documents: [{ rkey: SECRET, cid: left?.cid, delete: true }] });
+    await settle(w);
+    expect(await texts(w)).toEqual([OTHER]);
+    expect(await w.everyone()).toEqual(onlyOther);
+  });
+
   test("the member may open it to everyone again, and that ends it", async () => {
     const w = await halfMoved();
     expect((await setCard(w, null)).status).toBe(200);

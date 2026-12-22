@@ -526,14 +526,18 @@ const stoppedBy = (reason: string) =>
 
 /**
  * Takes away the public copy a move left behind of a card the member has now deleted. One they have two versions of
- * stays, as they deleted only the other.
+ * stays, as they deleted only the other; so does one another app changed since the move began, which is then theirs to
+ * decide about and shown to nobody else.
  */
 export async function dropLeftCopy(moves: CardMoves, did: Did, rkey: string): Promise<boolean> {
   const row = (await moves.narrowings.of(did)).find((each) => each.card === rkey);
   if (row?.state !== "moving") return true;
   const open = await sideOf(moves.stores, "public", did, rkey);
   if (!open.ok) return false;
-  return open.side.copy === undefined || (await remove(did, rkey, open.side, open.side.copy, moves.now())).ok;
+  const { copy } = open.side;
+  if (copy === undefined) return true;
+  if (copy.cid !== row.sourceCid) return (await moves.narrowings.update(did, row, { state: "conflict" })) !== null;
+  return (await remove(did, rkey, open.side, copy, moves.now())).ok;
 }
 
 /** Every write of each change in `done` has landed, at the PDS and in the audiences' spaces. */
