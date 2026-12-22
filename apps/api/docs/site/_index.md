@@ -91,7 +91,7 @@ Web lets `unknown` through: the gate is an anti-abuse and contact measure, not a
 ## Expired sign-in state
 
 The API deletes expired OAuth state at startup and hourly in UTC through
-[Bun's native in-process cron](https://bun.com/docs/runtime/cron) (Bun 1.4.5). The
+[Bun's native in-process cron](https://bun.com/docs/runtime/cron) (Bun 1.5.0). The
 [cleanup lifecycle](https://github.com/unset-sh/unset/blob/staging/apps/api/src/server/jobs/cleanup.ts)
 uses the existing database pool and role. It runs without delaying HTTP readiness, contains failures, and cancels
 active work on shutdown. Each query has a five-second cancellation deadline; shutdown waits up to five seconds

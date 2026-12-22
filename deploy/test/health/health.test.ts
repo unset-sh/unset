@@ -11,7 +11,7 @@ if (process.env.HEALTH_STACK !== "1")
 
 const PROJECT = "unset-health";
 const COMPOSE = ["docker", "compose", "-f", join(import.meta.dir, "compose.yaml")];
-const BUN_IMAGE = "oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643";
+const BUN_IMAGE = "oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d";
 const STUCK_MS = 5 * 60_000;
 const keys = mkdtempSync(join(tmpdir(), "unset-health-"));
 const env = { ...process.env, HEALTH_SIGNING_KEY_FILE: join(keys, "signing_key") };

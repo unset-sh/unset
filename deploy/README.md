@@ -184,7 +184,7 @@ UNSET_COMMIT="$(git rev-parse HEAD)" docker compose run --rm -T --entrypoint bun
 ```
 
 This invokes the same test command as the root `check:pds` script directly inside the API image.
-Use the native test runner here: Bun 1.4.5 package-script execution reports `MissingShell` in the distroless
+Use the native test runner here: Bun 1.5.0 package-script execution reports `MissingShell` in the distroless
 image, including with `--shell=bun`.
 The check fails if its required environment is unavailable. It does not provision that environment or skip its
 assertions. Record its result separately from the root checks.

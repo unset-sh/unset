@@ -11,7 +11,7 @@ apply them through `packages/db`'s migration command, the only one. It owns role
 
 ## Generate and review a change
 
-Use Bun `1.4.5` and installed workspace dependencies. From `packages/db` (or `apps/api`, which
+Use Bun `1.5.0` and installed workspace dependencies. From `packages/db` (or `apps/api`, which
 forwards both):
 
 ```sh

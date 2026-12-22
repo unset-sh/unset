@@ -3,8 +3,8 @@
 # @sveltejs/adapter-node 6.0.2 README "Deploying"), so the runtime carries no node_modules: only build/, server.ts
 # and the server sources server.ts imports, which Bun runs as TypeScript.
 #
-# Both stages use the official Bun 1.4.5 images (.bun-version), pinned by their multi-arch index digests, the same as
-# backend's (https://hub.docker.com/r/oven/bun, tags 1.4.5-slim and 1.4.5-distroless, digests read 2026-11-27). The
+# Both stages use the official Bun 1.5.0 images (.bun-version), pinned by their multi-arch index digests, the same as
+# backend's (https://hub.docker.com/r/oven/bun, tags 1.5.0-slim and 1.5.0-distroless, digests read 2026-12-22). The
 # runtime stage is distroless (no shell, no package manager). scripts/image.test.ts holds every FROM to a digest.
 #
 # Built from the repository root, so the workspace's one lockfile applies:
@@ -17,7 +17,7 @@
 # for want of a token, rather than being fetched silently. The image carries no secret: deployment supplies each
 # <KEY>_FILE at run time.
 
-FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS build
+FROM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS build
 WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
 # Every workspace's manifest, so the frozen lockfile matches; only web's tree is installed.
@@ -80,7 +80,7 @@ RUN bun run --filter @unset-sh/ui build
 COPY packages/server-kit/src /app/packages/server-kit/src
 RUN bun run build
 
-FROM oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a AS runtime
+FROM oven/bun:1.5.0-distroless@sha256:68cb4fac8a13b70a8f4921ef471fef7978959debf5b7381210665a873b354df2 AS runtime
 LABEL org.opencontainers.image.source="https://github.com/unset-sh/unset"
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
 ENV NODE_ENV=production
