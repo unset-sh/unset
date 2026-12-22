@@ -23,7 +23,11 @@ unfinished, the CID of the public version it started from. It never holds conten
 - **A failure keeps the stricter level.** Only the member asking again, through unset, lifts it.
 - **Nothing is deleted on a guess.** A retry removes the public copy only while it still matches the private one. If
   either changed meanwhile, both stay, nobody else sees them, and the member chooses.
-- **It never locks the member out.** Their own page, editor, export and deletion do not depend on the row.
+- **It never locks the member out.** An unfinished change does not stop them reading their page, exporting it or
+  deleting a card or the account. New content for a card still waiting to leave the public repo is saved once the card
+  has moved, which the save tries first; when that fails the editor keeps the text and says so.
+- **New content follows the stricter level.** What the member writes for fewer people is not sent to the public repo,
+  and nothing is saved when the level cannot be read.
 - **It fails closed.** When the table cannot be read, others get 503.
 - **It retries itself.** Each unfinished row has its own due time and attempt count, and a sweep finds it.
 - **A finished row keeps one repo revision.** The public repo's revision is read before the card is seen to be gone.
