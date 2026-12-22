@@ -4,7 +4,7 @@
 import { sh } from "@unset-sh/lexicons";
 import type { Did } from "../identity/index.ts";
 import type { StoreFailure } from "../profile/store.ts";
-import type { Notification } from "./notifications.ts";
+import { isCommunityReason, type Notification } from "./notifications.ts";
 
 export const SETTINGS_COLLECTION = sh.unset.notification.settings.$nsid;
 export const SETTINGS_KEY = "self";
@@ -23,7 +23,6 @@ export type Settings = ReadonlyMap<Source, Choice>;
 
 const PLUGIN = /^plugin:[a-z][a-z0-9-]{1,39}$/;
 const COMMUNITY = /^community:did:plc:[a-z2-7]{24}$/;
-const COMMUNITY_REASONS: ReadonlySet<string> = new Set(["community_join_request", "community_accepted"]);
 const SECURITY_REASONS: ReadonlySet<string> = new Set(["sign_in", "chat_key_reset", "chat_history_deleted"]);
 const MAX_SOURCES = 500;
 
@@ -42,7 +41,7 @@ export const communitySource = (group: Did): `community:${Did}` => `community:${
 /** Who sent a notification. */
 export function sourceOf(notification: Pick<Notification, "reason" | "plugin" | "community">): Source {
   if (SECURITY_REASONS.has(notification.reason)) return "security";
-  if (COMMUNITY_REASONS.has(notification.reason))
+  if (isCommunityReason(notification.reason))
     return notification.community === undefined ? "communities" : communitySource(notification.community);
   if (notification.reason === "plugin") return pluginSource(notification.plugin ?? "");
   return "people";

@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { createGrant } from "../libs/atproto/oauth/grant.ts";
 import type { SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
+import { IdentityError } from "../domains/identity/index.ts";
 import { did, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
 import { createGroupGrantStores } from "../libs/postgres/group-grants.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
@@ -381,7 +382,7 @@ const grantOf = (on: Replica) =>
     client: on.client,
     dropTokenSet: (account) => on.signInLock.tokenSets.del(account),
     scopes: on.signInLock,
-    resolveHandle: async () => ({ status: "not_found" }),
+    resolveHandle: () => Promise.reject(new IdentityError("not_found")),
     log: silent,
   });
 

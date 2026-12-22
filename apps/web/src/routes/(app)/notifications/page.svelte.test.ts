@@ -35,6 +35,13 @@ test("the status line is on the page, empty, before the request is answered", ()
   expect(screen.getByRole("button", { name: "Accept request" })).toBeInTheDocument();
 });
 
+test("a request from someone whose handle can't be checked is named by their DID, not by the last one known", () => {
+  const requests = [{ did: DID, kind: "friend", lastHandle: "ada.example.com", createdAt: "2026-12-01T00:00:00.000Z" }];
+  const { container } = render(Page, { props: { data: { ...data, requests }, form: null } as unknown as Props });
+  expect(screen.getByRole("heading", { name: `${DID} wants to be friends` })).toBeInTheDocument();
+  expect(container).not.toHaveTextContent("ada.example.com");
+});
+
 test("the answer buttons are not busy until an answer is on its way", () => {
   render(Page, { props: { data, form: null } as unknown as Props });
   expect(screen.getByRole("button", { name: "Accept request" })).toHaveAttribute("aria-busy", "false");

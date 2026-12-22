@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Did } from "../domains/identity/index.ts";
 import { DEFAULT_STYLE } from "../domains/profile/style.ts";
+import { didDocument, identityOver, plcAnswering } from "../libs/atproto/identity.fake.ts";
 import type { NetGuard } from "../libs/egress/index.ts";
 import { internalApi } from "../server/http/internal-api.ts";
 import { testDeps } from "../server/http/test-deps/index.ts";
@@ -31,7 +32,7 @@ async function picture(viewer: Did, labels: readonly string[] | "down"): Promise
     config: { WEB_ORIGIN: "https://unset.example", OZONE_URL: "http://ozone:3000", OZONE_DID: OZONE } as never,
     log: createLogger({ service: "api", commit: "test", env: "test", write: () => {} }),
     guard,
-    plcUrl: new URL("https://plc.test"),
+    identity: identityOver({ fetch: plcAnswering(() => undefined) }),
     pdsCall: (async () => ({ kind: "ok", value: { bytes: FILE, pixels: { width: 1, height: 1 } } })) as never,
     valkey: undefined,
   });
@@ -111,13 +112,6 @@ describe("an avatar in another format", () => {
         const cts = "2026-12-01T12:00:00.000Z";
         return json({ labels: now.labels.map((val) => ({ src: OZONE, uri: OWNER, val, cts })) });
       }
-      if (host === "plc.test") {
-        return json({
-          "@context": ["https://www.w3.org/ns/did/v1"],
-          id: OWNER,
-          service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
-        });
-      }
       if (pathname.endsWith("getBlob")) return { status: 200, headers: { "content-type": "image/png" }, body: PNG };
       const avatar = { $type: "blob", ref: { $link: PNG_CID }, mimeType: "image/png", size: PNG.length };
       const value = { $type: "sh.unset.actor.profile", ...(now.avatar ? { avatar } : {}) };
@@ -135,7 +129,7 @@ describe("an avatar in another format", () => {
       } as never,
       log: createLogger({ service: "api", commit: "test", env: "test", write: () => {} }),
       guard: network,
-      plcUrl: new URL("https://plc.test"),
+      identity: identityOver({ fetch: plcAnswering(() => didDocument(OWNER, "https://pds.test")) }),
       pdsCall: () => Promise.reject(new Error("not used")),
       valkey: undefined,
     });

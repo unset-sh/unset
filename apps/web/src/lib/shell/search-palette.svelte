@@ -67,7 +67,7 @@
   let count = $state(0);
   const help = $derived(parseSearch(search).group === "help");
 
-  type Person = { did: string; handle?: string; displayName?: string; avatar?: string };
+  type Person = { did: string; handle?: string; lastHandle?: string; displayName?: string; avatar?: string };
   /** What to search for: a member's search with no prefix. */
   const words = $derived(signedIn ? webWords(search) : "");
   /** The last live answer, for the words it answered. */
@@ -247,8 +247,8 @@
                         did={person.did}
                       /></span
                     >
-                    {#if person.handle !== undefined && hasName(person)}
-                      <span class="truncate text-xs text-muted-foreground">@{person.handle}</span>
+                    {#if (person.handle ?? person.lastHandle) !== undefined && hasName(person)}
+                      <span class="truncate text-xs text-muted-foreground">@{person.handle ?? person.lastHandle}</span>
                     {/if}
                   </span>
                 </CommandLinkItem>

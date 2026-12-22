@@ -24,6 +24,10 @@ const indexAda = () =>
        VALUES ('${DID}', 'sh.unset.actor.profile', 'self', 'bafy', '3n3pfgfshrz2d', '{"$type":"sh.unset.actor.profile","displayName":"Ada"}')`,
   );
 
+/** The handle each found row's account has in `accounts`. */
+const namesOf = (accounts: readonly (readonly [string, string, ...unknown[]])[], found: readonly { did: string }[]) =>
+  found.map(({ did }) => accounts.find(([account]) => account === did)?.[1]);
+
 describe("the AppView index", () => {
   test("answers an indexed record, and misses one it has not got", async () => {
     await indexAda();
@@ -106,7 +110,7 @@ describe("the AppView index", () => {
       );
     }
     const handles = async (words: string | null, excluded: string[] = []) =>
-      (await index.people(words, 10, excluded)).map((row) => row.handle);
+      namesOf(rows, await index.people(words, 10, excluded));
     // Handle prefixes come first; among them, the latest edit.
     expect(await handles("ada")).toEqual(["adafriends.test", "ada.test", "grace.test"]);
     // A LIKE wildcard in the words is a plain character.
@@ -171,7 +175,7 @@ describe("the AppView index", () => {
                  VALUES ('${did}', 'sh.unset.actor.page', 'self', 'bafy', '3n3pfgfshrz2d', '${page}')`),
       );
     }
-    const handles = (await index.people("audience", 20, [])).map((row) => row.handle);
+    const handles = namesOf(pages, await index.people("audience", 20, []));
     expect(new Set(handles)).toEqual(new Set(["nopage.test", "nolevel.test", "public.test"]));
   });
 
@@ -193,7 +197,7 @@ describe("the AppView index", () => {
            VALUES ('${did}', 'sh.unset.actor.profile', 'self', 'bafy', '3n3pfgfshrz2d', '{"displayName":"Joiner","createdAt":"${createdAt}"}')`,
       );
     }
-    const handles = (await index.people("joiner", 10, [], 0, "joined")).map((row) => row.handle);
+    const handles = namesOf(rows, await index.people("joiner", 10, [], 0, "joined"));
     expect(handles.slice(0, 3)).toEqual(["newer.test", "offset.test", "older.test"]);
     expect(new Set(handles.slice(3))).toEqual(new Set(["future.test", "odd.test", "impossible.test", "now.test"]));
   });

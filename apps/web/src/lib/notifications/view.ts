@@ -12,6 +12,9 @@ export type NotificationView = Omit<ReasonScreen, "topicTitle" | "topicBody"> & 
   readonly seen: boolean;
   /** A plugin's notice opens the plugin's page, at the place it named, in place of `href`. */
   readonly plugin?: { readonly name: string; readonly at?: string };
+  /** The member the entry is about, by DID. */
+  readonly member?: string;
+  /** The community the entry is about, by DID, whose page it opens. */
   readonly community?: string;
 };
 
@@ -79,21 +82,18 @@ export function viewOf(entry: NotificationEntry): NotificationView | undefined {
     sentAt: entry.sentAt,
     seen: entry.seen,
     ...plugin,
-    ...(COMMUNITY_REASONS.has(entry.reason) && entry.topic !== null ? { community: entry.topic } : {}),
+    ...(entry.member === undefined ? {} : { member: entry.member }),
+    ...(entry.community === undefined ? {} : { community: entry.community }),
   };
 }
 
 /**
  * Whether `entry` is the pointer to a friend request the member can answer in the requests list, which then shows it once.
- * A request is named by its writer's handle, else their DID, as the pointer's topic is.
+ * Told by the writer's DID: a handle can be another's by the time the second list is read.
  */
 export function pointsAtRequest(
-  entry: Pick<NotificationView, "reason" | "topic">,
-  requests: readonly { readonly did: string; readonly handle?: string }[],
+  entry: Pick<NotificationView, "reason" | "member">,
+  requests: readonly { readonly did: string }[],
 ): boolean {
-  return (
-    entry.reason === "friend_request" &&
-    entry.topic !== null &&
-    requests.some((request) => request.handle === entry.topic || request.did === entry.topic)
-  );
+  return entry.reason === "friend_request" && requests.some((request) => request.did === entry.member);
 }

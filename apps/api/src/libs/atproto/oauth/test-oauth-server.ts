@@ -2,7 +2,8 @@
 // member's PDS with its authorization server, the lookup of the member's identity, and a client key for unset.
 import { JoseKey } from "@atproto/jwk-jose";
 import { Secret } from "@unset-sh/server-kit";
-import type { Did, IdentityNetwork } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../domains/identity/index.ts";
+import { didDocument, identityOver, plcAnswering } from "../identity.fake.ts";
 import { SCOPE } from "./scopes.ts";
 
 export const PDS = "https://pds-test.dev";
@@ -84,18 +85,6 @@ export function standInServer() {
   return Object.assign(state, { answer });
 }
 
-export const network: IdentityNetwork = {
-  txt: () => Promise.resolve({ kind: "records", records: [] }),
-  get: () =>
-    Promise.resolve({
-      kind: "response",
-      status: 200,
-      body: new TextEncoder().encode(
-        JSON.stringify({
-          "@context": ["https://www.w3.org/ns/did/v1"],
-          id: did,
-          service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: PDS }],
-        }),
-      ),
-    }),
-};
+export const identity = identityOver({
+  fetch: plcAnswering((asked) => (asked === did ? didDocument(did, PDS) : undefined)),
+});

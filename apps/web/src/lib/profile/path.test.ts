@@ -11,6 +11,12 @@ describe("profilePath", () => {
   });
 });
 
+test("a handle that can't be checked now names a member and never addresses them", () => {
+  const member = { did: "did:plc:abc", lastHandle: "ada.example.com" };
+  expect(profileName(member)).toBe("@ada.example.com");
+  expect(profilePath(member)).toBe("/@did:plc:abc");
+});
+
 describe("profileName", () => {
   test("the display name when set", () => {
     expect(profileName({ did: "did:plc:abc", handle: "ada.example.com", displayName: "Ada" })).toBe("Ada");

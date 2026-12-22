@@ -1,10 +1,10 @@
 // The loopback client's metadata, and construction of the library client over our stores,
-// lock, fetch and identity resolvers.
+// lock, fetch and identity resolver.
 import { describe, expect, test } from "bun:test";
 import { JoseKey } from "@atproto/jwk-jose";
-import { createDidResolver, type IdentityNetwork } from "../../../domains/identity/index.ts";
 import type { LogEvent, LogFields, Logger } from "../../../shared/log/index.ts";
 import { BodyTooLargeError, ConfigError, Secret } from "@unset-sh/server-kit";
+import { didDocument, identityOver, plcAnswering } from "../identity.fake.ts";
 import {
   clientMetadata,
   createOAuthClient,
@@ -33,22 +33,16 @@ const silentLog: Logger = {
   logError: () => undefined,
 };
 
-const bytes = (body: unknown) => new TextEncoder().encode(JSON.stringify(body));
-
 /** Client options with no network: every fetch answers 503 and no handle resolves. */
 function baseOptions() {
-  const network: IdentityNetwork = {
-    txt: async () => ({ kind: "no_record" }),
-    get: async () => ({ kind: "unavailable" }),
-  };
   return {
     redirectUri: REDIRECT,
     stateStore: memory<SavedState>(),
     sessionStore: memory<SavedSession>(),
     requestLock: async <T>(_name: string, fn: () => T | PromiseLike<T>) => fn(),
     fetch: async () => new Response(null, { status: 503 }),
-    network,
-    resolveDid: createDidResolver({ network, plcUrl: new URL("https://plc.directory"), cacheTtlS: 60, cacheMax: 10 }),
+    identityResolver: identityOver({ fetch: async () => new Response(null, { status: 503 }) }).oauth,
+    knownPds: () => undefined,
     log: silentLog,
   };
 }
@@ -155,75 +149,19 @@ describe("client", () => {
     expect(back.publicJwk).toEqual(key.publicJwk);
   });
 
-  test("library_identity_cache_bypassed", async () => {
-    // atproto.com/specs/oauth: identity data used for auth is cached under 10 minutes. The library would put a 1-hour
-    // DID cache in front of ours (@atproto-labs/did-resolver did-cache-memory.js), so each lookup must reach our
-    // resolver, which decides its own freshness.
-    const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
-    const document = {
-      id: did,
-      service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.example" }],
-    };
-    const options = baseOptions();
-    const real = createDidResolver({
-      network: { ...options.network, get: async () => ({ kind: "response", status: 200, body: bytes(document) }) },
-      plcUrl: new URL("https://plc.directory"),
-      cacheTtlS: 60,
-      cacheMax: 10,
-    });
-    let calls = 0;
-    const resolveDid: Parameters<typeof createOAuthClient>[0]["resolveDid"] = (...args) => {
-      calls += 1;
-      return real(...args);
-    };
-    const { client } = await createOAuthClient({ ...options, resolveDid });
-    await client.identityResolver.resolve(did).catch(() => undefined);
-    await client.identityResolver.resolve(did).catch(() => undefined);
-    expect(calls).toBe(2);
-  });
-
-  test("library_handle_cache_bypassed", async () => {
-    // The library's handle cache (@atproto-labs/handle-resolver cached-handle-resolver.js) keeps a handle ten minutes;
-    // each lookup must reach our resolver too.
-    const options = baseOptions();
-    let lookups = 0;
-    const network: IdentityNetwork = {
-      ...options.network,
-      txt: async () => {
-        lookups += 1;
-        return { kind: "records", records: ["did=did:plc:aaaaaaaaaaaaaaaaaaaaaaaa"] };
-      },
-    };
-    const { client } = await createOAuthClient({ ...options, network });
-    await client.identityResolver.resolve("alice.example.com").catch(() => undefined);
-    await client.identityResolver.resolve("alice.example.com").catch(() => undefined);
-    expect(lookups).toBe(2);
-  });
-
   test("oauth_fetch_refuses_an_oversized_body_before_the_library_parses_it", async () => {
     const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
     const huge = "x".repeat(1024 * 1024 + 1);
     let fetches = 0;
     let parsed = 0;
     const options = baseOptions();
-    const document = {
-      id: did,
-      alsoKnownAs: ["at://alice.example.com"],
-      service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.example.com" }],
-    };
-    const network: IdentityNetwork = {
-      txt: async () => ({ kind: "records", records: [`did=${did}`] }),
-      get: async () => ({ kind: "response", status: 200, body: bytes(document) }),
-    };
     const { client } = await createOAuthClient({
       ...options,
-      network,
-      resolveDid: createDidResolver({
-        network,
-        plcUrl: new URL("https://plc.directory"),
-        cacheTtlS: 60,
-        cacheMax: 10,
-      }),
+      knownPds: () => undefined,
+      identityResolver: identityOver({
+        txt: async () => [`did=${did}`],
+        fetch: plcAnswering(() => didDocument(did, "https://pds.example.com", ["alice.unset.sh"])),
+      }).oauth,
       fetch: async () => {
         fetches += 1;
         return new Response(huge, { status: 200, headers: { "content-type": "application/json" } });
@@ -236,7 +174,7 @@ describe("client", () => {
     }) as typeof JSON.parse;
     let thrown: unknown;
     try {
-      await client.authorize("alice.example.com");
+      await client.authorize("alice.unset.sh");
     } catch (error) {
       thrown = error;
     } finally {

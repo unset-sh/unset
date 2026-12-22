@@ -302,12 +302,15 @@ export const backendConfig = defineEntrypointConfig("backend", {
   INTERNAL_HOSTS: withRule(list(str({ pattern: HOSTNAME }), { default: [] }), internalHostsHold),
   IDENTITY_HTTP_TIMEOUT_MS: int({ min: 100, max: 30_000, default: 5_000 }),
   IDENTITY_DNS_TIMEOUT_MS: int({ min: 100, max: 30_000, default: 3_000 }),
-  DID_DOC_CACHE_TTL_S: int({ min: 1, max: 3_600, default: 300 }),
-  DID_DOC_CACHE_MAX: int({ min: 1, max: 100_000, default: 10_000 }),
-  // The handle shown with a profile is cached once checked both ways (domains/identity/verify-handle.ts).
-  HANDLE_VERIFY_TTL_S: int({ min: 1, max: 3_600, default: 600 }),
-  HANDLE_INVALID_TTL_S: int({ min: 1, max: 3_600, default: 60 }),
-  HANDLE_CACHE_MAX: int({ min: 1, max: 100_000, default: 10_000 }),
+  /**
+   * How long a DID document or a handle's DID is used without asking again (libs/atproto/identity.ts). Under the ten
+   * minutes the OAuth spec recommends for sign-in flows, which use it too (atproto.com/specs/oauth).
+   */
+  IDENTITY_CACHE_TTL_S: int({ min: 1, max: 599, default: 300 }),
+  /** The same for a refusal: a handle or DID that does not exist, or a handle its account does not name. */
+  IDENTITY_ABSENT_TTL_S: int({ min: 1, max: 599, default: 60 }),
+  /** Accounts kept in memory, for members and for everyone else each. */
+  IDENTITY_CACHE_MAX: int({ min: 1, max: 100_000, default: 10_000 }),
   ...tlsFields,
   ...uploadFields,
   ...chatFields,
