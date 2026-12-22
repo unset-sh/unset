@@ -1,6 +1,7 @@
 // One uploaded picture to the file a library image holds: one WebP of at most 1,500,000 bytes, upright, sRGB, no
 // metadata. Only JPEG, PNG, WebP and AVIF are read. See docs/design.md.
 import sharp, { type Metadata, type OutputInfo } from "sharp";
+import { isAnimated } from "./header.ts";
 import { allowOnly } from "./loaders.ts";
 
 /** The most bytes an upload may have: a 30 MB camera photo. */
@@ -40,10 +41,12 @@ const refused = (code: ConvertCode): Converted => ({ ok: false, code });
 export async function convert(bytes: Uint8Array): Promise<Converted> {
   allowOnly([...READERS, HEIF_READER]);
   if (bytes.byteLength > MAX_UPLOAD_BYTES) return refused("too_large");
+  if (isAnimated(bytes)) return refused("animated");
   const options = { limitInputPixels: MAX_PIXELS, failOn: "error", autoOrient: true } as const;
   let metadata: Metadata;
   try {
-    metadata = await sharp(bytes, options).metadata();
+    // Only the header is read here, with no limit, so that too many pixels is answered as such below.
+    metadata = await sharp(bytes, { ...options, limitInputPixels: false }).metadata();
   } catch {
     // A blocked loader and bytes no loader recognises both fail here, before any pixel is decoded.
     return refused("unsupported");

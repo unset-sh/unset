@@ -40,6 +40,42 @@ function animatedWebp(still: Uint8Array, width: number, height: number): Uint8Ar
 
 const bytes = async (image: Sharp) => new Uint8Array(await image.toBuffer());
 
+/** A PNG chunk: its length, type, data and checksum. */
+const pngChunk = (type: string, data: Uint8Array) => {
+  const body = Buffer.concat([Buffer.from(type), data]);
+  const chunk = Buffer.alloc(body.byteLength + 8);
+  chunk.writeUInt32BE(data.byteLength, 0);
+  body.copy(chunk, 4);
+  chunk.writeUInt32BE(Bun.hash.crc32(body), body.byteLength + 4);
+  return chunk;
+};
+
+/** A still PNG with an animation control chunk (two frames, forever) after its header, which makes it an APNG. */
+async function animatedPng(): Promise<Uint8Array> {
+  const still = Buffer.from(await bytes(base().png()));
+  const control = pngChunk("acTL", Buffer.from([0, 0, 0, 2, 0, 0, 0, 0]));
+  const afterHeader = 8 + 25;
+  return new Uint8Array(Buffer.concat([still.subarray(0, afterHeader), control, still.subarray(afterHeader)]));
+}
+
+/** An AVIF with one of its brands rewritten: the file type box keeps its size, so nothing else moves. */
+async function avifWithBrand(at: number): Promise<Uint8Array> {
+  const file = Buffer.from(await bytes(base().avif()));
+  file.write("avis", at, "latin1");
+  return new Uint8Array(file);
+}
+
+/** A header that claims 30000 by 30000 pixels, past what libvips itself takes under the worker's limit. */
+const hugePng = () =>
+  new Uint8Array(
+    Buffer.concat([
+      Buffer.from("\x89PNG\r\n\x1a\n", "latin1"),
+      pngChunk("IHDR", Buffer.from([0, 0, 0x75, 0x30, 0, 0, 0x75, 0x30, 8, 2, 0, 0, 0])),
+      pngChunk("IDAT", Bun.deflateSync(new Uint8Array(1))),
+      pngChunk("IEND", new Uint8Array()),
+    ]),
+  );
+
 describe("convert", () => {
   test("a_jpeg_turned_upright_with_its_metadata_removed", async () => {
     const jpeg = await bytes(
@@ -143,6 +179,23 @@ describe("worker", () => {
     const worker = createWorker(() => Promise.resolve({ ok: false, code: "failed" }));
     expect((await post(worker, new Uint8Array([1]))).status).toBe(500);
   });
+
+  test("a_picture_with_too_many_pixels_is_too_large", async () => {
+    for (const input of [hugePng()]) {
+      const response = await post(createWorker(), input);
+      expect(await response.json()).toEqual({ status: 422, code: "too_large" });
+    }
+  });
+
+
+  test("an_animated_png_and_an_avif_sequence_are_animated", async () => {
+    // Offsets 8 and 16 are the major brand and the first compatible one.
+    for (const input of [await animatedPng(), await avifWithBrand(8), await avifWithBrand(16)]) {
+      const response = await post(createWorker(), input);
+      expect(await response.json()).toEqual({ status: 422, code: "animated" });
+    }
+  });
+
 
   test("past_two_jobs_at_once_answers_busy", async () => {
     let release = () => {};
