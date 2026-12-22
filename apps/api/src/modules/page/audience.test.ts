@@ -39,6 +39,13 @@ function world() {
           return { ok: true, visibility };
         },
       },
+      narrowings: {
+        ...testDeps().narrowings,
+        begin: async (_did, ask) => {
+          events.push("hold");
+          return { ...ask, version: "1", state: ask.state ?? "moving", rev: null };
+        },
+      },
       cards: { loadPage: async () => ({ ok: true, value: null }) },
       privateCards: { loadPage: async () => ({ ok: true, value: null }) },
     }),
@@ -63,13 +70,14 @@ describe("audience publication around page mutations", () => {
   });
 
   test.each([
-    ["/me/page/documents", "PATCH", { documents: [{ rkey: RKEY, cid: CID, delete: true }] }],
-    ["/me/page/documents", "PATCH", { documents: [{ rkey: RKEY, cid: CID, text: "Replacement" }] }],
-    [`/me/pictures/${CID}`, "DELETE", undefined],
-  ])("%s %s also refuses destructive edits until withdrawal succeeds", async (path, method, body) => {
+    // The deleted card is hidden from everyone else before anything can fail.
+    ["/me/page/documents", "PATCH", { documents: [{ rkey: RKEY, cid: CID, delete: true }] }, ["hold"]],
+    ["/me/page/documents", "PATCH", { documents: [{ rkey: RKEY, cid: CID, text: "Replacement" }] }, []],
+    [`/me/pictures/${CID}`, "DELETE", undefined, []],
+  ])("%s %s also refuses destructive edits until withdrawal succeeds", async (path, method, body, first) => {
     const w = world();
     w.controls.withdrawal = false;
     expect((await w.request(path, body, method)).status).toBe(503);
-    expect(w.events).toEqual(["lock", "withdraw", "unlock"]);
+    expect(w.events).toEqual(["lock", ...first, "withdraw", "unlock"]);
   });
 });

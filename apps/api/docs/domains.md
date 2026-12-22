@@ -138,18 +138,41 @@ For example, a member hides a card and the PDS stops answering before the public
 still holds it. The worker tries again after 30 seconds, then waits longer each time, up to about an hour, and does not
 give up.
 
+A second example: the PDS is away when a member with a public page chooses their followers. The page cannot be read, so
+`changeUnread` (`narrowing.ts`) compares the choice with what others are shown now, by the index and the changes on
+record (`libs/atproto/public-profile.ts` `shownLevel`):
+
+| The choice, against what others are shown | Recorded | The member gets                    | Others                                       |
+| ----------------------------------------- | -------- | ---------------------------------- | -------------------------------------------- |
+| As many people or fewer                   | yes      | 200, `unfinished: "moving"`        | held to it at once; the worker writes it     |
+| More people, or `public`                  | no       | 503, not saved                     | as before; a stricter change on record stays |
+| Cannot be told                            | yes      | 503, not saved: choose again later | held to it at once, or to a stricter page    |
+
+The last row happens when nobody can say what the page holds, for example when the index never had it. The record can
+only close the page, so it is kept, and the worker ends with the stricter of the two. A later choice of more people,
+made once the PDS answers, replaces it as any other. A card's own level follows the same table
+(`card-visibility.ts` `recordUnread`).
+
 - A failure never puts the wider level back. The member's next choice does, once it has finished.
 - The copy left behind is deleted only while moving it again would make exactly the private copy
   (`card-visibility.ts` `sameCard`). Otherwise both stay, nobody else sees either, and the editor shows the member both.
 - `PATCH /me/page` and the card's own route answer 200 with `unfinished: "moving"` when the change is recorded but a
   later step failed: it is in effect, and the worker finishes it (`finish-narrowings.ts`).
+- Both answer 200 with `late: true` when a change to more people is in effect but the copies for followers, friends or
+  close friends could not be published. The worker publishes them (`narrowing.ts` `LATE_COPIES`), and nobody has to save
+  again.
+- Taking someone off the close friends list is not such a change. The list is on the member's PDS and nowhere else, so
+  it fails while that PDS is away. The person can read nothing kept there meanwhile, and stays on the list until the
+  member removes them again.
 - A finished change keeps the public repo's revision (`rev`), not a CID. The index stores the revision of each record,
   so an old event delivered again stays hidden whichever version it carries, and content published later shows.
 - A change is finished only when the repo answers that it has no record under that card's own key. A record that breaks
   the lexicon, or that the page no longer names, still counts: it moves with its page, or the change becomes a
   `conflict`. One that cannot be read leaves the change `settling` for the next turn.
-- Deleting a public card starts at `settling`, recorded before the commit (`own-documents.ts` `recordingDeletes`), so
-  the card is gone for everyone even while the index gets no events. An edited card shows its old words until the index
+- Deleting a card is recorded before anything is asked of the PDS (`own-documents.ts` `holdDeletes`), as `conflict`: if
+  the save goes no further, nobody else sees the card, and the member deletes it again or chooses who sees it. A commit
+  that may have deleted the public card makes it `settling` (`tellingDeletes`), so the card is gone for everyone even
+  while the index gets no events. Words in the same save stay in the editor until a try succeeds. An edited card shows its old words until the index
   hears of it.
 - If Postgres cannot say what is unfinished, everyone but the member gets 503.
 - A request already on its way when the member closes a page or card does not show what was closed. Before anyone else is

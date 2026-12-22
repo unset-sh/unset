@@ -100,6 +100,7 @@ export function wirePages(
       },
       discoverability,
       narrowings,
+      shownLevel: (did: Did, card: string) => publicProfiles.shownLevel(did, card),
       cards: pageCards.public,
       privateCards: pageCards.private,
       images,

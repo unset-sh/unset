@@ -14,6 +14,11 @@ export const WHOLE_PAGE = "";
  * nobody to anything ("/" is in no record key): a reader who began before then sees that something changed.
  */
 export const REOPENED = "/";
+/**
+ * The `card` of the row that says the audiences' copies are still to be published after a change to more people, so the
+ * graph worker does it. Like REOPENED it holds nobody to anything.
+ */
+export const LATE_COPIES = "//";
 
 /**
  * `moving`: writes are left. `settling`: every write has landed, and the public repo is still to be seen without it. `conflict`:
@@ -42,9 +47,9 @@ export type Narrowing = {
   readonly rev: string | null;
 };
 
-/** `state`: `settling` for a deletion, which leaves no write for a retry to finish; `moving` when left out. */
+/** `state`: `conflict` for a deletion, which no retry may finish for the member; `moving` when left out. */
 export type Ask = Pick<Narrowing, "card" | "level" | "ownLevel" | "withPage" | "sourceCid"> & {
-  readonly state?: "settling";
+  readonly state?: "conflict";
 };
 
 /** Every method throws when the store cannot answer. */
@@ -52,11 +57,11 @@ export type Narrowings = {
   readonly of: (did: Did) => Promise<readonly Narrowing[]>;
   /** Records what the member asks for now, over any earlier change to the same card, whose `rev` it keeps. */
   readonly begin: (did: Did, ask: Ask) => Promise<Narrowing>;
-  /** Moves `held` along; null when a later ask replaced it. */
+  /** Moves `held` along; null when a later ask replaced it. Another `level` makes it a new version. */
   readonly update: (
     did: Did,
     held: Narrowing,
-    to: Partial<Pick<Narrowing, "state" | "sourceCid" | "rev">>,
+    to: Partial<Pick<Narrowing, "level" | "state" | "sourceCid" | "rev">>,
   ) => Promise<Narrowing | null>;
   /** Forgets `held`, unless a later ask replaced it, and leaves the member's REOPENED row with a new version. */
   readonly clear: (did: Did, held: Narrowing) => Promise<void>;
@@ -70,6 +75,51 @@ export const heldFor = (narrowings: readonly Narrowing[], card: string): Narrowi
 
 /** The less open of two levels. */
 export const stricter = (left: Visibility, right: Visibility): Visibility => (narrows(left, right) ? right : left);
+
+/**
+ * The level others are shown card `card` at, or the page for WHOLE_PAGE, by the index and the changes on record;
+ * undefined when that cannot be told, or they are not shown it.
+ */
+export type ShownLevel = (did: Did, card: string) => Promise<Visibility | undefined>;
+
+/**
+ * What asking for `asked` changes while the record that holds the level now cannot be read. `shown`: what a ShownLevel
+ * says; `row`: the last change on record, whose level can be out of date once it is finished. `unknown`: the record
+ * may hold a stricter level already.
+ */
+export function changeUnread(
+  asked: Visibility,
+  shown: Visibility | undefined,
+  row: Narrowing | undefined,
+): "narrower" | "wider" | "unknown" {
+  const most = shown ?? (row !== undefined && holds(row) ? row.level : undefined);
+  if (asked === "public" || (most !== undefined && narrows(asked, most))) return "wider";
+  const least = most ?? row?.level;
+  return !narrows(asked, "only-me") || (least !== undefined && !narrows(asked, least)) ? "narrower" : "unknown";
+}
+
+/** What `holdTo` did, for `letGo`: the row now, and the card's row before. */
+export type Hold = { readonly row: Narrowing; readonly before: Narrowing | undefined };
+
+/**
+ * Holds a card to `ask.level` before anything is asked of the member's PDS, which may take long to answer or not
+ * answer. A change the card is held to already stays, at the stricter of the two levels. `known`: the changes on record.
+ */
+export async function holdTo(narrowings: Narrowings, did: Did, known: readonly Narrowing[], ask: Ask): Promise<Hold> {
+  const before = known.find((each) => each.card === ask.card);
+  if (before === undefined || !holds(before)) return { row: await narrowings.begin(did, ask), before };
+  if (!narrows(before.level, ask.level)) return { row: before, before };
+  const row = await narrowings.update(did, before, { level: ask.level });
+  if (row === null) throw new Error("page narrowing replaced");
+  return { row, before };
+}
+
+/** Puts a card back as it was before `holdTo`, once it is certain that nothing changed; a later ask stays. */
+export async function letGo(narrowings: Narrowings, did: Did, { row, before }: Hold): Promise<void> {
+  if (before === undefined) await narrowings.clear(did, row);
+  else if (holds(before)) await narrowings.update(did, row, { level: before.level, state: before.state });
+  else await narrowings.update(did, row, { state: "finished", rev: before.rev });
+}
 
 /** The level each card is still held to, by record key. */
 export const heldLevels = (narrowings: readonly Narrowing[]): ReadonlyMap<string, Visibility> =>

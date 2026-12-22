@@ -65,7 +65,8 @@ export function createPageNarrowings(pool: Pool): Narrowings & {
       const next = { ...held, ...to };
       const [row] = (await pool`
         UPDATE app.page_narrowing
-        SET state = ${next.state}, source_cid = ${next.sourceCid}, rev = ${next.rev},
+        SET level = ${next.level}, state = ${next.state}, source_cid = ${next.sourceCid}, rev = ${next.rev},
+          version = CASE WHEN level = ${next.level} THEN version ELSE pg_catalog.gen_random_uuid() END,
           attempts = CASE WHEN state = ${next.state} THEN attempts ELSE 0 END,
           due_at = CASE WHEN state = ${next.state} THEN due_at ELSE now() + ${FIRST_WAIT}::interval END
         WHERE did = ${did} AND card = ${held.card} AND version = ${held.version}::uuid

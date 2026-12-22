@@ -20,6 +20,11 @@ unfinished, the CID of the public version it started from. It never holds conten
 
 - **It only removes access.** Every read by someone other than the member takes the stricter of the row and what the
   records say. No row, state or retry ever opens anything.
+- **It does not wait for the member's PDS.** When the page or card cannot be read, the level asked for is compared with
+  what others are shown: the index and the rows already here. A level for fewer people is recorded and in effect, and the
+  graph worker writes it once the PDS answers. A level for more people records nothing, leaves a row already here as it
+  is, and is refused as not saved. When what others are shown cannot be told either, the level is recorded as a limit,
+  and the member is still told that it was not saved: the page may already say something stricter, which then stands.
 - **A failure keeps the stricter level.** Only the member asking again, through unset, lifts it.
 - **Nothing is deleted on a guess.** A retry removes the public copy only while it still matches the private one. If
   either changed meanwhile, both stay, nobody else sees them, and the member chooses. A member who deletes the private
@@ -35,10 +40,11 @@ unfinished, the CID of the public version it started from. It never holds conten
 - **It retries itself.** Each unfinished row has its own due time and attempt count, and a sweep finds it.
 - **A finished row keeps one repo revision.** The public repo's revision is read before the card is seen to be gone.
   Everything the index has at or before it stays hidden; anything later is new.
-- **Deleting a public card is the narrowest change.** It is recorded the same way before the commit, since the index
-  others read can hear of it much later. Nothing is left to retry, so the row starts where a finished move does: waiting
-  for the repo to be seen without the card. A commit the repo refuses puts the row back as it was. One whose answer is
-  lost leaves the card hidden, and the member is asked if it turns out to be there still.
+- **Deleting a card is the narrowest change.** It is recorded the same way, before anything is asked of the PDS. No
+  retry deletes for the member: once a commit may have deleted the public card, the row waits for the repo to be seen
+  without it, since the index others read can hear of it much later. A deletion that did not finish leaves the card with
+  the member and hidden from everyone else, and the editor asks them to delete it again or choose who sees it. Only a
+  save refused because the card or page changed meanwhile puts the row back as it was.
 - **A write belongs to its change.** Every write asks the page's lock first. Every public write names the head read
   before its change was recorded, and every move changes that head.
 
@@ -66,6 +72,14 @@ a read of its owner's page.
 The finished row keeps a card's key and a revision after the content is gone. It keeps no CID and no content. The rows
 stay until the card is opened to everyone again or the account is erased. One row for each member then stays, which holds
 only a version, so an answer already on its way can tell that something was closed and opened again.
+
+A change to more people is in effect once the page record and the recorded level say so. When only the audiences' copies
+fail after that, a row that holds nobody asks the worker to publish them, and the answer says that they are late.
+
+A PDS can also take long to answer. What others are shown now is known without it, so a change to fewer people than that
+is recorded first, and once more after the read, because every public write must name the head from before its change. A
+page or card the index does not have yet is held only when the read has failed; until then others are shown it only if
+the PDS answers them.
 
 A change that finds nothing public left still commits the page record unchanged, to move the head. Followers of the repo
 see that a commit happened, not what it was about.

@@ -10,15 +10,17 @@ import {
   landed,
   moveInside,
   pictureFiles,
+  publishLater,
   rehomeCards,
-  setCardVisibility,
+  chooseCardVisibility,
 } from "../../domains/page/card-visibility.ts";
-import { heldFor, type Narrowings } from "../../domains/page/narrowing.ts";
+import { heldFor, type Narrowings, type ShownLevel, stricter } from "../../domains/page/narrowing.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "../image/contracts.ts";
 import type { ProfilesPort } from "../profile/contracts.ts";
 import { addPicture, deletePicture, listPictures } from "../../domains/profile/pictures.ts";
 import {
   type DraftPictures,
+  holdDeletes,
   inReadingOrder,
   readOwnedDocuments,
   saveOwnedPages,
@@ -54,6 +56,8 @@ export type PageDeps = {
   readonly pages: PagesPort;
   /** The caller's unfinished changes to fewer people. */
   readonly narrowings: Narrowings;
+  /** What others are shown of the caller's page now, told without their PDS. */
+  readonly shownLevel: ShownLevel;
   readonly cards: CardRepo;
   /** The same over the member's personal space, where their private cards live (libs/atproto/pds/space-repo.ts). */
   readonly privateCards: CardRepo;
@@ -88,6 +92,7 @@ export function plugin({
   sessions,
   pages,
   narrowings,
+  shownLevel,
   cards,
   privateCards,
   images,
@@ -103,6 +108,7 @@ export function plugin({
     stores: { public: cards, private: privateCards },
     files: pictureFiles({ public: libraryImages.read, private: privateImages.read }),
     narrowings,
+    shownLevel,
     withdraw: audiences.withdraw,
     now: () => new Date().toISOString(),
   };
@@ -148,11 +154,12 @@ export function plugin({
             const change = heldFor(unfinished, card.rkey);
             if (change?.state === "conflict") return { ...card, unfinished: change.state };
             if (change?.state !== "moving") return card;
-            const { visibility: _before, ...rest } = card;
-            // The level the caller chose, though the card may still name the one before.
+            const { visibility: before, ...rest } = card;
+            const chosen = change.ownLevel;
+            // The level the caller chose, though the card may still name the one before; a stricter one there stays.
             return {
               ...rest,
-              ...(change.ownLevel === null ? {} : { visibility: change.ownLevel }),
+              ...(chosen === null ? {} : { visibility: before === undefined ? chosen : stricter(before, chosen) }),
               unfinished: change.state,
             };
           };
@@ -215,8 +222,9 @@ export function plugin({
             "the answer is `unfinished` and the server goes on with it. `conflict` too when the card has two versions " +
             "that differ: neither is shown to anyone else until one is sent with `keep`; and when a card to be made " +
             "public names a private picture that was replaced since, which publishes nothing. Audience copies are withdrawn " +
-            "before the change. For a change to more people, an incomplete republication returns 503; reload the card " +
-            "before retrying because the canonical change may have landed.",
+            "before the change, and published again after it. For a change to more people `late` says that failed: the " +
+            "card is changed, and the server publishes them later. While the caller's PDS does not answer, a change " +
+            "to fewer people is recorded and answered `unfinished`, and one to more people is refused (503).",
           tags: ["page"],
         },
       },
@@ -224,7 +232,7 @@ export function plugin({
         audiences.run(session.did, async () => {
           const { did } = session;
           const level = body.visibility === null ? {} : { visibility: body.visibility };
-          const result = await setCardVisibility(
+          const result = await chooseCardVisibility(
             moves,
             did,
             params.rkey,
@@ -240,14 +248,16 @@ export function plugin({
               if (result.narrowing !== undefined) await landed(narrowings, did, [result.narrowing]);
               return { cid: result.cid, ...level };
             }
-            if (result.narrowing === undefined) return status(503, problem(503, "pds_unreachable"));
+            const late = result.narrowing === undefined;
+            if (late && !(await publishLater(narrowings, did))) return status(503, problem(503, "pds_unreachable"));
             await pageChanges.enqueue(did);
-            return { cid: result.cid, ...level, unfinished: "moving" as const };
+            return { cid: result.cid, ...level, ...(late ? { late } : { unfinished: "moving" as const }) };
           }
           const { reason } = result;
           // Others are held to it already and the graph worker finishes it; a dead grant needs the member first.
           const left = heldFor(await narrowings.of(did), params.rkey);
-          if (left?.state === "moving" && left.ownLevel === body.visibility && !NEEDS_SIGN_IN.has(reason)) {
+          const changing = left?.state === "moving" && left.ownLevel === body.visibility && result.unsure !== true;
+          if (changing && !NEEDS_SIGN_IN.has(reason)) {
             await pageChanges.enqueue(did);
             return { cid: body.cid, ...level, unfinished: "moving" as const };
           }
@@ -292,7 +302,9 @@ export function plugin({
             "One com.atproto.repo.applyWrites commit of the records that changed, swapped on the repo commit read " +
             "before them, so a write in between refuses it. Each named card's stored CID must still be the one the " +
             "editor opened. A text or `surface` change updates that markdown card. `delete: true` deletes a " +
-            "card of any kind and removes its page entries. `place: true`, with a rkey, CID and an optional " +
+            "card of any kind and removes its page entries; nobody else sees it from the request on, and when the " +
+            "deletion does not finish it is `unfinished: conflict` until the caller deletes it again or chooses who " +
+            "sees it. `place: true`, with a rkey, CID and an optional " +
             "`layout`, places a card of any kind without writing its record, so a save that only moves cards " +
             "does not send their content. `restyle: true`, with a rkey, CID, `surface` and an optional " +
             "`layout`, places a card of any kind and writes its record with only `surface` changed; a surface " +
@@ -343,6 +355,8 @@ export function plugin({
             }
             seen.add(rkey);
           }
+          // A card the member deletes is gone for everyone else from here on, whatever the PDS answers and when.
+          const deletes = await holdDeletes(narrowings, session.did, body.documents);
           // Existing content and deletions can revoke readable data; layout-only saves need no withdrawal.
           const changesContent = body.documents.some((document) => document.rkey !== "" && !("place" in document));
           if (changesContent && !(await audiences.withdraw(session.did)))
@@ -366,6 +380,7 @@ export function plugin({
               public: textScreens({ author: session.did, repo: session.did }),
               private: textScreens({ author: session.did, space: "the author's personal space" }),
             },
+            deletes,
           );
           // A card deleted while it was being moved out of the public repo leaves nothing there.
           for (const { rkey } of result.deleted) if (!(await dropLeftCopy(moves, session.did, rkey))) break;
@@ -450,8 +465,10 @@ export function plugin({
             "Sets `visibility` on the caller's main page, keeping its cards and every other field, with a " +
             "compare-and-swap on the CID it read (`conflict` when it changed in between), and records the level " +
             "with the authorizer. A change to fewer people is recorded first and holds everyone else from then on; " +
-            "when a later step fails the answer is `unfinished` and the server goes on with it. One to more people " +
-            "reaches the authorizer last; `authorization_unavailable` then means trying again. Unset answers the profile's cards only to the callers the level allows " +
+            "when a later step fails, or the caller's PDS does not answer, the answer is `unfinished` and the server " +
+            "goes on with it. One to more people is refused while the PDS does not answer (503), and " +
+            "reaches the authorizer last; `authorization_unavailable` then means trying again. `late` says that it is " +
+            "saved and the copies for the audiences are not published yet; the server does that later. Unset answers the profile's cards only to the callers the level allows " +
             "(`GET /users/:actor/profile`); the page record itself stays public on the network, so the level is a " +
             "request to other apps.",
           tags: ["page"],
@@ -471,13 +488,15 @@ export function plugin({
                 ...moved,
                 ...(narrowing !== undefined && unmoved === 0 ? [narrowing] : []),
               ]);
-            if (unmoved > 0 || !published) await pageChanges.enqueue(did);
             const unfinished = narrowing !== undefined && (unmoved > 0 || !published);
-            if (!published && !unfinished) return status(503, problem(503, "pds_unreachable"));
+            const late = !published && !unfinished;
+            if (late && !(await publishLater(narrowings, did))) return status(503, problem(503, "pds_unreachable"));
+            if (unmoved > 0 || !published) await pageChanges.enqueue(did);
             return {
               visibility: result.visibility,
               ...(unmoved === 0 ? {} : { unmoved }),
               ...(unfinished ? { unfinished: "moving" as const } : {}),
+              ...(late ? { late } : {}),
             };
           }
           const { reason } = result;

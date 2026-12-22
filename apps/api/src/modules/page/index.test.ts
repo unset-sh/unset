@@ -309,6 +309,10 @@ describe("saving the caller's cards", () => {
       testDeps({
         sessions: signedIn,
         authorizer: allowed,
+        narrowings: {
+          ...testDeps().narrowings,
+          begin: async (_did, ask) => ({ ...ask, version: "1", state: ask.state ?? "moving", rev: null }),
+        },
         cards: {
           loadPage: async () => ({ ok: true, value: null }),
           latestCommit: async () => ({ ok: false, failure: "pds_unreachable" }),

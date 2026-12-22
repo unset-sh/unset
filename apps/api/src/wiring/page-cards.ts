@@ -34,7 +34,7 @@ export const leasedFacts = <F extends Pick<AuthzFacts, "readingNow" | "recordPro
 });
 
 export function wirePageCards(
-  { log, pool, pageLockPool, pdsCall, facts, publicRepos }: PageCardDeps,
+  { log, pool, pageLockPool, pdsCall, facts, publicRepos, publicProfiles }: PageCardDeps,
   { libraryImages, privateImages }: Pick<Images, "libraryImages" | "privateImages">,
 ) {
   const pageLease = createPageLease((did, work, onLost) =>
@@ -51,6 +51,7 @@ export function wirePageCards(
     store: publicRepos === undefined ? pageCards.public : readWithoutGrant(pageCards.public, publicRepos),
     facts: leasedFacts(pageLease, facts),
     narrowings,
+    ...(publicProfiles === undefined ? {} : { shownLevel: (did, card) => publicProfiles.shownLevel(did, card) }),
     now,
   });
   const audienceStores = {
@@ -89,5 +90,7 @@ export function wirePageCards(
 type PageCardDeps = Pick<Stores, "log" | "pool" | "pageLockPool" | "pdsCall" | "facts"> & {
   /** For the graph worker, which has no member at hand to sign in again: pages are read without a grant too. */
   readonly publicRepos?: PublicRepos;
+  /** For the API, where members choose who sees their page: the graph worker never does. */
+  readonly publicProfiles?: Pick<Stores["publicProfiles"], "shownLevel">;
 };
 export type PageCards = ReturnType<typeof wirePageCards>;

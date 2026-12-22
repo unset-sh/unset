@@ -20,6 +20,8 @@ export const PageBody = closed({
    * when only choosing again ends it.
    */
   unfinished: t.Optional(Unfinished),
+  /** After a change to more people that is saved: the copies for the audiences are not published yet; the server does it. */
+  late: t.Optional(t.Literal(true)),
   /** On a read: whether the member ever chose a level (setup asks until they have). */
   chosen: t.Optional(t.Boolean()),
 });
@@ -43,6 +45,8 @@ export const CardVisibilityAnswer = closed({
   cid: Cid,
   visibility: t.Optional(CardLevel),
   unfinished: t.Optional(t.Literal("moving")),
+  /** As PageBody's. */
+  late: t.Optional(t.Literal(true)),
 });
 export const CardMissing = Problem(404, ["not_found"]);
 

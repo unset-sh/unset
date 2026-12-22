@@ -12,7 +12,7 @@ import {
 } from "./page-commit.ts";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
-import { heldLevels, heldPage, holds, levelHeld, type Narrowing, type Narrowings } from "./narrowing.ts";
+import { heldLevels, heldPage, type Hold, holdTo, letGo, levelHeld, type Narrowings } from "./narrowing.ts";
 import { CARD_COLLECTION, type CardLayout, cardRefs, parsedCard } from "./public-page.ts";
 import { type CardBody, ownerCardBody, type Surface, type UnknownCard } from "./card-kinds.ts";
 import { createDocument, saveDocument, type SaveDocumentCode, surfaceOf } from "../profile/save-document.ts";
@@ -675,30 +675,55 @@ export type OwnedStores = {
   >;
 };
 
+/** The cards a save deletes, each held to its owner until it is known what became of it. */
+export type DeleteHolds = Map<string, Hold>;
+
 /**
- * The public repo, recording each card a save deletes as closed to everyone else before the commit: the index others
- * read may hear of it much later. Once the repo is seen without the card the graph worker ends the record, which then
- * hides every version from before. A refused commit puts things back; one that may have landed leaves the card hidden,
- * and the worker asks the member if it is still there. A card already held to a change stays with that one.
+ * Holds each card `drafts` delete to its owner, before anything is asked of the PDS. Unless the save then finds that the
+ * card changed meanwhile, it stays held: until it is seen gone, or the member deletes it again or chooses who sees it.
  */
-const recordingDeletes = (repo: CardRepo, narrowings: Narrowings): CardRepo => ({
+export async function holdDeletes(
+  narrowings: Narrowings,
+  did: Did,
+  drafts: readonly DocumentDraft[],
+): Promise<DeleteHolds> {
+  const held: DeleteHolds = new Map();
+  const going = drafts.filter((draft) => "delete" in draft && draft.rkey !== "");
+  const known = going.length === 0 ? [] : await narrowings.of(did);
+  for (const { rkey } of going) {
+    const ask = { card: rkey, level: "only-me", ownLevel: null, withPage: false, sourceCid: null } as const;
+    held.set(rkey, await holdTo(narrowings, did, known, { ...ask, state: "conflict" }));
+  }
+  return held;
+}
+
+/**
+ * A store that says what its commit made of the cards in `held`. The graph worker ends the row of a card that may be
+ * gone from the repo (`settling`): the index others read may hear of it much later, and a card that is still there is
+ * the member's to answer. It cannot look into the space, so a row waits there for the commit's own answer. A commit
+ * refused because the page changed puts things back.
+ */
+const tellingDeletes = (
+  repo: CardRepo,
+  narrowings: Narrowings,
+  held: DeleteHolds,
+  place: "repo" | "space",
+): CardRepo => ({
   ...repo,
   async applyWrites(did, writes, swap) {
-    const going = writes.filter((write) => write.op === "delete" && write.collection === CARD_COLLECTION);
-    const known = going.length === 0 ? [] : await narrowings.of(did);
-    const begun: { readonly row: Narrowing; readonly before: Narrowing | undefined }[] = [];
-    for (const { rkey } of going) {
-      const before = known.find((each) => each.card === rkey);
-      if (before !== undefined && holds(before)) continue;
-      const ask = { card: rkey, level: "only-me", ownLevel: null, withPage: false, sourceCid: null } as const;
-      begun.push({ row: await narrowings.begin(did, { ...ask, state: "settling" }), before });
-    }
+    const going = writes.flatMap((write) => {
+      const hold = write.op === "delete" && write.collection === CARD_COLLECTION ? held.get(write.rkey) : undefined;
+      return hold === undefined ? [] : [hold];
+    });
+    const end = async () => {
+      for (const { row } of going)
+        if (row.state === "conflict") await narrowings.update(did, row, { state: "settling" });
+    };
+    if (place === "repo") await end();
     const written = await repo.applyWrites(did, writes, swap);
-    if (written.ok || written.failure === "unconfirmed" || written.failure === "pds_unreachable") return written;
-    for (const { row, before } of begun) {
-      if (before === undefined) await narrowings.clear(did, row);
-      else await narrowings.update(did, row, { state: "finished", rev: before.rev });
-    }
+    if (written.ok && place === "space") await end();
+    if (!written.ok && written.failure === "conflict") for (const hold of going) await letGo(narrowings, did, hold);
+    for (const { row } of going) held.delete(row.card);
     return written;
   },
 });
@@ -721,7 +746,9 @@ export async function saveOwnedPages(
     public: OPEN_SCREEN,
     private: OPEN_SCREEN,
   },
+  deletes?: DeleteHolds,
 ): Promise<OwnedSave> {
+  const held = deletes ?? (await holdDeletes(stores.narrowings, did, drafts));
   const nothingSaved = (failure: StoreFailure): OwnedSave => {
     const stopped = stoppedOf(failure);
     return {
@@ -743,8 +770,8 @@ export async function saveOwnedPages(
     if (!read.ok) return read;
     const recorded = await stores.narrowings.of(did);
     const level = readVisibility(heldPage(did, read.at.page, recorded));
-    const held = heldLevels(recorded);
-    const closed = cardRefs(did, read.at.page).filter((ref) => levelHeld(level, ref, held) !== "public");
+    const levels = heldLevels(recorded);
+    const closed = cardRefs(did, read.at.page).filter((ref) => levelHeld(level, ref, levels) !== "public");
     return { ok: true as const, at: read.at, level, closed: new Set(closed.map((ref) => ref.rkey)) };
   };
   // Read only when a draft may be for the repo. Without the level nothing says who may see the card, so nothing is
@@ -800,7 +827,7 @@ export async function saveOwnedPages(
     open.drafts.length === 0
       ? none
       : await saveOwnedDocuments(
-          recordingDeletes(stores.public, stores.narrowings),
+          tellingDeletes(stores.public, stores.narrowings, held, "repo"),
           did,
           open.drafts,
           now,
@@ -810,8 +837,20 @@ export async function saveOwnedPages(
         ),
     closed.drafts.length === 0
       ? none
-      : await saveOwnedDocuments(stores.private, did, closed.drafts, now, pictures, screens.private),
+      : await saveOwnedDocuments(
+          tellingDeletes(stores.private, stores.narrowings, held, "space"),
+          did,
+          closed.drafts,
+          now,
+          pictures,
+          screens.private,
+        ),
   ];
+  // Not sent, as the card is not the one the member opened.
+  for (const { rkey } of answers.flatMap((answer) => answer.conflicts)) {
+    const hold = held.get(rkey);
+    if (hold !== undefined) await letGo(stores.narrowings, did, hold);
+  }
   const back = <T extends { readonly index: number }>(part: 0 | 1, items: readonly T[]) =>
     items.map((item) => ({ ...item, index: (part === 0 ? open : closed).at[item.index] as number }));
   const stopped = answers[0]?.stopped ?? answers[1]?.stopped ?? notMoved;

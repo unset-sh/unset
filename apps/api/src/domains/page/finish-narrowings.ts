@@ -1,10 +1,11 @@
 // The graph worker's pass over one member's page, also run at sign-in: finishes the changes to fewer people a request
 // left part way (narrowing.ts), brings the authorizer and each card's place in line with the page, then ends
-// each change whose writes have all landed. Everything it does may be repeated, and none of it opens anything.
+// each change whose writes have all landed. It also publishes the copies a change to more people left late, for the
+// audiences the page already names. Everything it does may be repeated, and none of it opens anything to anyone else.
 import type { Did } from "../identity/index.ts";
 import type { ProfileVisibilityOperations } from "../profile/operations.ts";
 import { type CardMoves, landed, rehomeCards, setCardVisibility } from "./card-visibility.ts";
-import { heldFor, type Narrowing, WHOLE_PAGE } from "./narrowing.ts";
+import { heldFor, LATE_COPIES, type Narrowing, WHOLE_PAGE } from "./narrowing.ts";
 import { narrows } from "./visibility.ts";
 
 export type PageFinish = {
@@ -23,7 +24,9 @@ export type PageFinished = "done" | "cards" | "unread";
 /** Caller holds the page's lock. */
 export async function finishPage({ moves, pages, publish }: PageFinish, did: Did): Promise<PageFinished> {
   const { narrowings } = moves;
-  const moving = (await narrowings.of(did)).filter((each) => each.state === "moving");
+  const waiting = (await narrowings.of(did)).filter((each) => each.state === "moving");
+  const late = heldFor(waiting, LATE_COPIES);
+  const moving = waiting.filter((each) => each !== late);
   if (moving.length > 0 && !(await moves.withdraw(did))) return (await pages.sync(did)) ? "cards" : "unread";
   const withdrawn: CardMoves = { ...moves, withdraw: () => Promise.resolve(true) };
 
@@ -42,7 +45,9 @@ export async function finishPage({ moves, pages, publish }: PageFinish, did: Did
     else if (result.reason !== "two_versions" && result.reason !== "page_invalid") left += 1;
   }
   const { unmoved, moved } = await rehomeCards(withdrawn, did, new Set(cards.map((each) => each.card)));
-  if (moving.length + moved.length > 0 && !(await publish(did))) return level ? "cards" : "unread";
+  if ((late !== undefined || moving.length + moved.length > 0) && !(await publish(did)))
+    return level ? "cards" : "unread";
+  if (late !== undefined) await narrowings.clear(did, late);
   await landed(narrowings, did, [
     ...done,
     ...moved,
