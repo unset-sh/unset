@@ -70,8 +70,13 @@ allowed, in or out, and each rule opens one path. For example, the plugin runner
 the connection the API already opened. `network-test.sh` tries the API, Postgres, DNS, the internet and the ports of the
 pod's own node from the running pod, and each must be refused. No pod of the app can reach the internet.
 
-The plugin runner's container also has a read-only root, no capabilities, the runtime's seccomp profile, no Kubernetes
-token, and users that are nobody on the node. [The runner's isolation page](../../../apps/plugin-runner/docs/isolation.md)
+Kubernetes starts a new pod about 0.2 s before K3s applies its rules, and a connection opened in that gap stays open.
+The plugin runner and the image worker, which handle what strangers wrote, therefore start with an init container
+(`await-policy.ts`) that tries the node's kubelet and the Kubernetes API until both refuse. That takes about two seconds.
+If the rules never arrive, the pod stays at `Init:0/1`.
+
+These two also run as users that are nobody on the node. Like every container of the app, theirs have a read-only root,
+no capabilities, the runtime's seccomp profile and no Kubernetes token. [The runner's isolation page](../../../apps/plugin-runner/docs/isolation.md)
 asks for gVisor on separate nodes before it runs plugins that Unset did not write. No node here has gVisor, so only
 Unset's own Hello plugin runs.
 
@@ -167,6 +172,7 @@ A Postgres copy waits for its node to return, because no two share one.
 | A pod stays at `ImagePullBackOff`                      | Check `kubectl -n unset-build get pods`. The pull is tried again once the registry runs. If the registry lost its images, run `images.sh` and `deploy.sh`.                                                                                                                       |
 | Saving fails with `too many connections`               | The pools ask for more than the 84 connections the `backend` role may hold. `bun test scripts/k3s-staging.test.ts`, from the repository root, adds them up.                                                                                                                      |
 | Saving fails after ten seconds, `LockError` in the log | More than eight members change their pages at once. Each API copy has four connections for that (`page-lock` in `libs/postgres/create.ts`) and holds one for the whole change. Nothing was saved; try again. Adding connections needs a higher limit on the `backend` role.      |
+| `plugin-runner` or `image-worker` stays at `Init:0/1`  | Its network rules are not in force. `kubectl -n unset logs <pod> -c await-policy` says so. Check `kubectl -n unset get networkpolicy` and K3s on that node; the pod starts by itself once the rules hold.                                                                        |
 | A secret is missing                                    | Run `deploy.sh`. `secrets.sh` makes what is missing and never replaces what exists, so it does not rotate a secret.                                                                                                                                                              |
 
 ### Start a new database
