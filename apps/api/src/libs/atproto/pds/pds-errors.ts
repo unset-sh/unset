@@ -156,10 +156,13 @@ class UncertainWriteError extends Error {
   override readonly name = "UncertainWriteError";
 }
 
+/** Whether the official client's call got one of the refusals after which nothing was written. */
+export const wroteNothing = (error: unknown): boolean => WROTE_NOTHING.some((refusal) => isRefusal(error, refusal));
+
 /** Why a write by the official client failed: `error` itself, unless it is an answer after which it may have landed. */
 export function writeFailure(error: unknown): unknown {
   if (!(error instanceof XrpcResponseError)) return error;
-  if (WROTE_NOTHING.some((refusal) => isRefusal(error, refusal))) return error;
+  if (wroteNothing(error)) return error;
   // The grant does not cover the call (@atproto/oauth-scopes 0.6.0 scope-missing-error.js, RFC 6750 section 3.1).
   if (error.status === 403 && scopeMissing(error)) return error;
   return new UncertainWriteError("The answer does not say whether the write landed", { cause: error });

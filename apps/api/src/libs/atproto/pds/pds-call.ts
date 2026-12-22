@@ -10,7 +10,7 @@ import { Agent } from "@atproto/api";
 import { untilAbort } from "@unset-sh/server-kit";
 import type { Did } from "../../../domains/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
-import { className, opFailure, restoreOutcome, statusOf } from "./pds-errors.ts";
+import { className, opFailure, restoreOutcome, statusOf, wroteNothing } from "./pds-errors.ts";
 import { memberClient } from "./repo-client.ts";
 import type { PdsOperation } from "./repo-record.ts";
 
@@ -21,7 +21,15 @@ export const PDS_UPLOAD_TIMEOUT_MS = 30_000;
 
 export type PdsResult<T> =
   | { readonly kind: "ok"; readonly value: T }
-  | { readonly kind: "transient"; readonly code: "pds_unavailable" | "pds_rate_limited" | "lock_timeout" }
+  | {
+      readonly kind: "transient";
+      readonly code: "pds_unavailable" | "pds_rate_limited" | "lock_timeout";
+      /**
+       * Set only when the call certainly wrote nothing: `op` never ran, or its one request got a refusal that the PDS
+       * documents. Left out, a write may have landed, in this attempt or the one before it.
+       */
+      readonly wroteNothing?: "not_sent" | "refused";
+    }
   | { readonly kind: "auth_dead" }
   | { readonly kind: "scope_missing"; readonly scope?: string }
   | { readonly kind: "rejected"; readonly xrpcError: string; readonly status: number };
@@ -72,6 +80,7 @@ export type CallOpts = {
 };
 
 const unavailable = { kind: "transient", code: "pds_unavailable" } as const;
+const notSent = { ...unavailable, wroteNothing: "not_sent" } as const;
 
 function backoffMs(): number {
   return 200 + Math.floor(Math.random() * 401);
@@ -142,11 +151,11 @@ export function createPdsCall(deps: PdsCallDeps) {
     return { kind: "auth_dead" };
   }
 
-  /** Inside the attempt that failed: ends its grant. A member who signed in again meanwhile has only to try again. */
+  /** Inside the restore that failed: ends its grant. A member who signed in again meanwhile has only to try again. */
   async function authDead(ctx: PdsContext | null, did: Did): Promise<PdsResult<never>> {
     try {
       await deps.endSessions(did);
-      if (await deps.tokenSetRemains(did)) return unavailable;
+      if (await deps.tokenSetRemains(did)) return notSent;
     } catch (error: unknown) {
       deps.log.warn("pds.unexpected", { kind: className(error) });
     }
@@ -161,9 +170,9 @@ export function createPdsCall(deps: PdsCallDeps) {
       } catch (error: unknown) {
         const outcome = restoreOutcome(error);
         if (outcome === "auth_dead") return authDead(ctx, did);
-        if (outcome === "lock_timeout") return { kind: "transient", code: "lock_timeout" } as const;
+        if (outcome === "lock_timeout") return { ...notSent, code: "lock_timeout" } as const;
         if (outcome === "unexpected") deps.log.warn("pds.unexpected", { kind: className(error) });
-        return unavailable;
+        return notSent;
       }
     });
   }
@@ -176,7 +185,7 @@ export function createPdsCall(deps: PdsCallDeps) {
   ): Promise<PdsResult<T>> {
     // A request past its deadline has already answered 503, so nothing may start for it (before restore, which can
     // refresh tokens and wait on the lock, and again before each attempt).
-    if (spent(ctx)) return unavailable;
+    if (spent(ctx)) return notSent;
     const key = `pds:${did}`;
     const { stop } = opts;
     // A client that stops is this call's own, never the request's shared one.
@@ -191,7 +200,7 @@ export function createPdsCall(deps: PdsCallDeps) {
     let attempt = 0;
     while (attempt < 2) {
       attempt += 1;
-      if (spent(ctx)) return unavailable;
+      if (spent(ctx)) return attempt === 1 ? notSent : unavailable;
       const timer = AbortSignal.timeout(timeoutMs);
       const signal = ctx === null ? timer : AbortSignal.any([timer, ctx.deadline]);
       try {
@@ -205,7 +214,8 @@ export function createPdsCall(deps: PdsCallDeps) {
           const live = await deps.tokenSetRemains(did).catch(() => true);
           if (!live) return dead(ctx);
           deps.log.warn("pds.401_with_live_set");
-          return unavailable;
+          // Only an attempt that may have landed is followed by another.
+          return attempt === 1 && wroteNothing(error) ? { ...unavailable, wroteNothing: "refused" } : unavailable;
         }
         if (failure.kind === "rate_limited") return { kind: "transient", code: "pds_rate_limited" };
         if (failure.kind === "scope_missing") {

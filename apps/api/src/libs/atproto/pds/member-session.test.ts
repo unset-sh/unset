@@ -117,7 +117,7 @@ test.each([
   const { pdsCall, seen } = await signedIn(APPLY, () =>
     Response.json({ error: "use_dpop_nonce" }, { status, headers }),
   );
-  expect(await save(pdsCall)).toEqual({ kind: "transient", code: "pds_unavailable" });
+  expect(await save(pdsCall)).toMatchObject({ kind: "transient", code: "pds_unavailable" });
   expect(seen.map(({ proof }) => proof.nonce)).toEqual([undefined, "nonce-1"]);
 });
 

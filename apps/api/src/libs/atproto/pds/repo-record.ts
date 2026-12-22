@@ -79,7 +79,8 @@ export async function saveRecord<C extends string>(
   const built = build(stored.value === null ? null : stored.value.value);
   if (!built.ok) return { kind: "ok", value: { kind: "refused", code: built.code } };
   // A record that is there but came without its CID cannot be swapped on, and null would say there is none.
-  if (stored.value !== null && stored.value.cid === null) return { kind: "transient", code: "pds_unavailable" };
+  if (stored.value !== null && stored.value.cid === null)
+    return { kind: "transient", code: "pds_unavailable", wroteNothing: "not_sent" };
   const swap = stored.value?.cid ?? null;
   return pdsCall(
     ctx,

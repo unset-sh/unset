@@ -54,6 +54,7 @@ function harness(
   return { ...api, ended, lines, fetches: () => fetches, ctx };
 }
 
+const IDEMPOTENT = { idempotent: true };
 // `deadlineAt` is on performance.now()'s clock, like the route handler's (shared/http routes.ts).
 const far = () => performance.now() + 60_000;
 const httpError = (status: number, name = "XRPCError") => Object.assign(new Error(name), { status, name });
@@ -151,6 +152,16 @@ describe("pdsCall", () => {
     expect(lines).toEqual([]);
   });
 
+  test("pdsCall.a_refusal_after_an_attempt_that_may_have_landed_settles_nothing", async () => {
+    const refused = () => Response.json({ error: "AccountDeactivated" }, { status: 401 });
+    const answers = [new Response(null, { status: 503 }), refused(), refused()];
+    const { pdsCall, fetches } = harness({ fetch: async () => answers.shift() as Response });
+    const upload = () => pdsCall(null, DID, (_xrpc, client) => client.uploadBlob(new Uint8Array([1])), IDEMPOTENT);
+    expect(await upload()).toEqual({ kind: "transient", code: "pds_unavailable" });
+    expect(fetches()).toBe(2);
+    expect(await upload()).toEqual({ kind: "transient", code: "pds_unavailable", wroteNothing: "refused" });
+  });
+
   test("pdsCall.401_auth_dead", async () => {
     const { pdsCall, ended, ctx } = harness({ token: false });
     const cleared = { value: false };
@@ -229,6 +240,7 @@ describe("pdsCall", () => {
     expect(await pdsCall(null, DID, async () => "no", { idempotent: true })).toEqual({
       kind: "transient",
       code: "lock_timeout",
+      wroteNothing: "not_sent",
     });
     expect(ended).toEqual([]);
   });
@@ -356,7 +368,7 @@ describe("pdsCall", () => {
       },
       { idempotent: false },
     );
-    expect(result).toEqual({ kind: "transient", code: "pds_unavailable" });
+    expect(result).toEqual({ kind: "transient", code: "pds_unavailable", wroteNothing: "not_sent" });
     expect(calls).toBe(0);
   });
 
@@ -385,7 +397,7 @@ describe("pdsCall", () => {
         { idempotent: false },
       );
       await new Promise((done) => setTimeout(done, 30));
-      expect(result).toEqual({ kind: "transient", code: "pds_unavailable" });
+      expect(result).toEqual({ kind: "transient", code: "pds_unavailable", wroteNothing: "not_sent" });
       expect(calls).toBe(0);
       expect(unhandled).toEqual([]);
     } finally {

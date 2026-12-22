@@ -119,6 +119,14 @@ refusal that the PDS source documents, under the status it comes with (`WROTE_NO
 answer, a 5xx, a 408, a 429, a 409 that is no `InvalidSwap` and any other name leave it open, and so does a result that
 is not the one of its own write. A deleted card stays hidden from readers until the repo has been seen without it.
 
+A call that failed for now says when it certainly wrote nothing (`wroteNothing` in `pds-call.ts`):
+
+| `wroteNothing` | When                                                            | A commit of cards comes back as |
+| -------------- | --------------------------------------------------------------- | ------------------------------- |
+| `not_sent`     | The session could not be restored, or the time was already up   | `pds_unreachable`               |
+| `refused`      | A documented 401, while the member's credentials are still here | `failed`                        |
+| Left out       | Anything else, or an earlier attempt may have landed            | `unconfirmed`                   |
+
 **An uncertain write is never sent again.** Only a request that the PDS refused before it ran it goes out twice: the
 OAuth library answers a DPoP nonce challenge ([RFC 9449, section 9](https://www.rfc-editor.org/rfc/rfc9449#section-9))
 and an expired token once each.

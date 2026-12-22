@@ -161,6 +161,31 @@ describe("applyRecordWrites", () => {
     });
   });
 
+  // Each of WROTE_NOTHING in pds-errors.ts, and the same name where that PDS never gives it.
+  test.each([
+    ["InvalidRequest", 400, 409],
+    ["InvalidToken", 400, 401],
+    ["BlobNotFound", 400, 404],
+    ["InvalidMimeType", 400, 415],
+    ["InvalidSize", 400, 413],
+    ["AuthenticationRequired", 401, 403],
+    ["AuthMissing", 401, 400],
+    ["AccountTakedown", 401, 403],
+    ["AccountDeactivated", 401, 403],
+    ["invalid_token", 401, 400],
+    ["invalid_dpop_proof", 401, 400],
+    ["use_dpop_nonce", 401, 400],
+    ["AccountNotFound", 403, 401],
+    ["PayloadTooLarge", 413, 400],
+    ["PayloadTooLargeError", 413, 500],
+    ["UnsupportedMediaType", 415, 400],
+    ["UnsupportedMediaTypeError", 415, 500],
+  ])("%s wrote nothing under a %i, and says nothing of the commit under a %i", async (error, documented, other) => {
+    const save = (status: number) => createCardRepo(pds({ error }, status).pdsCall).applyWrites(DID, TEXT, HEAD);
+    expect(await save(documented)).toEqual({ ok: false, failure: "failed" });
+    expect(await save(other)).toEqual({ ok: false, failure: "unconfirmed" });
+  });
+
   test.each([
     ["a bare 408", "Request Timeout", 408],
     ["a named 408", { error: "RequestTimeout" }, 408],
@@ -224,12 +249,13 @@ describe("applyRecordWrites", () => {
 });
 
 describe("the card repo's commit", () => {
-  test("a 401, a 403 scope refusal or a lock timeout wrote nothing; a 429, a timeout or a 5xx may have landed", async () => {
+  test("an ended session, a missing scope and a call that says so wrote nothing; any other may have landed", async () => {
     const cases = [
       [{ kind: "auth_dead" }, "session_ended"],
       [{ kind: "scope_missing" }, "scope_missing"],
       [{ kind: "transient", code: "pds_rate_limited" }, "unconfirmed"],
-      [{ kind: "transient", code: "lock_timeout" }, "pds_unreachable"],
+      [{ kind: "transient", code: "lock_timeout", wroteNothing: "not_sent" }, "pds_unreachable"],
+      [{ kind: "transient", code: "pds_unavailable", wroteNothing: "refused" }, "failed"],
       [{ kind: "transient", code: "pds_unavailable" }, "unconfirmed"],
     ] as const;
     for (const [answer, failure] of cases) {

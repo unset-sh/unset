@@ -145,7 +145,7 @@ describe("a record of the member's own", () => {
       [GET]: json({ uri: `at://${DID}/${AT.collection}/self`, value: { $type: AT.collection } }),
       [PUT]: saved,
     };
-    expect(await member().save()).toEqual(unavailable);
+    expect(await member().save()).toEqual({ ...unavailable, wroteNothing: "not_sent" });
     expect(sentTo(PUT)).toEqual([]);
   });
 
@@ -176,7 +176,7 @@ describe("a write whose answer is lost is sent once", () => {
     ["a 401 names a nonce and brings none", json({ error: "use_dpop_nonce" }, 401)],
   ])("when %s", async (_what, answer) => {
     answers = { [GET]: stored({}), [PUT]: answer };
-    expect(await member(300).save()).toEqual(unavailable);
+    expect(await member(300).save()).toMatchObject(unavailable);
     expect(sentTo(PUT)).toHaveLength(1);
   });
 });

@@ -58,8 +58,9 @@ export function createCardRepo(pdsCall: PdsCall): CardRepo {
     recordCid,
     async applyWrites(did, writes, swapCommit) {
       const result = await applyRecordWrites(pdsCall, context(), did, writes, swapCommit);
-      // The commit may have landed, unless the session's lock timed out, which is before it is sent.
-      if (result.kind === "transient" && result.code !== "lock_timeout") return { ok: false, failure: "unconfirmed" };
+      if (result.kind === "transient" && result.wroteNothing === undefined)
+        return { ok: false, failure: "unconfirmed" };
+      if (result.kind === "transient" && result.wroteNothing === "refused") return { ok: false, failure: "failed" };
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
       if (result.value.kind !== "saved") return { ok: false, failure: result.value.kind };
       return { ok: true, records: result.value.records };
