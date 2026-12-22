@@ -74,6 +74,23 @@ test("the plugin runner and the image worker open no connection", () => {
   }
 });
 
+test("what this cluster runs beside our images is what Compose runs", async () => {
+  for (const service of ["valkey", "mailpit", "traefik", "openfga", "rustfs"]) {
+    const compose = YAML.parse(await Bun.file(`${root}deploy/services/${service}/compose.yaml`).text()) as {
+      services: Record<string, { image?: string }>;
+    };
+    const pinned = Object.values(compose.services).flatMap(({ image }) => (image === undefined ? [] : [image]));
+    const running = (await read(`deploy/services/${service}/kubernetes.yaml`)).flatMap(({ spec }) =>
+      (spec?.template?.spec.containers ?? []).map(({ image }) => image),
+    );
+    expect(running.length, service).toBeGreaterThan(0);
+    expect(
+      running.filter((image) => !pinned.includes(image)),
+      service,
+    ).toEqual([]);
+  }
+});
+
 test("one indexer reads Tap", () => {
   expect(named(workloads, "indexer")).toMatchObject({ replicas: 1, strategy: { type: "Recreate" } });
   expect(named(policies, "tap").ingress).toEqual([
