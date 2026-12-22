@@ -23,6 +23,7 @@
   import CodeDialog from "../components/cards/code-dialog.svelte";
   import AddCardDialog from "./add-card-dialog.svelte";
   import DiscardDialog from "./discard-dialog.svelte";
+  import type { Draft } from "./drafts.ts";
   import EditorBoard from "./editor-board.svelte";
   import EditorSaveBar from "./editor-save-bar.svelte";
   import MarkdownDialog from "./markdown-dialog.svelte";
@@ -51,6 +52,12 @@
   const board = new BoardState(() => data.cards);
   const dialogs = new EditorDialogs(board);
   const drag = new BoardDrag(board);
+  /** From the notice, whose button goes with it: the next card takes the focus. */
+  async function deleteAgain(draft: Draft) {
+    const next = board.remove(draft);
+    await tick();
+    document.getElementById(next)?.focus();
+  }
   // Discarding unsaved words asks first; the "Nothing to save" notice has no words to lose and discards at once.
   let confirmingDiscard = $state(false);
   const discardFocus = focusReturn();
@@ -106,6 +113,7 @@
         versions={data.versions ?? []}
         owner={target.owner}
         announce={board.announce}
+        ondelete={deleteAgain}
       />
     {/if}
     <EditorBoard {data} {target} {board} {drag} {forms} {dialogs} addFlow={add} {flow} {keys} />
@@ -117,6 +125,7 @@
         sessionEnded: flow.sessionEnded,
         signInAgain: flow.signInAgain,
         saveIncomplete: flow.saveIncomplete,
+        undeleted: flow.undeleted,
         canUndo: board.canUndo,
         unsaved: flow.unsaved,
         dirty: flow.dirty,

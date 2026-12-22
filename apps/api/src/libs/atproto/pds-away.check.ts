@@ -26,6 +26,7 @@ import { startTestPostgres, type TestPostgres } from "../postgres/test-database.
 import { agentOf, identity, newAccount, PDS } from "./accounts.check.ts";
 import { createAudiencePages } from "./audience-pages.ts";
 import { createCardRepo } from "./pds/card-repo.ts";
+import { memberClient } from "./pds/repo-client.ts";
 import type { PdsCall } from "./pds/repo-record.ts";
 import { createMemberLists, createPrivatePages } from "./pds/space-repo.ts";
 import { createPublicProfiles } from "./public-profile.ts";
@@ -63,7 +64,7 @@ const startPds = async () => {
 /** As accounts.check.ts's, but a PDS that is away is one that may answer later. */
 const pdsCall = (async (_context, did, op) => {
   try {
-    return { kind: "ok", value: await op(agentOf(did)) };
+    return { kind: "ok", value: await op(agentOf(did), memberClient(agentOf(did), did)) };
   } catch (error) {
     const { status = 0, error: xrpcError = "" } = error as { status?: number; error?: string };
     return status >= 400 && status < 500
@@ -317,20 +318,21 @@ test("a card closed while the PDS is stopped is gone at once, and leaves the rep
   expect(await w.everyone()).toEqual({ visitor: ["other"], stranger: ["other"], follower: BOTH });
 }, 120_000);
 
-test("a card deleted while the PDS is stopped is gone at once, and is the member's to delete again once it is back", async () => {
+test("a card deleted while the PDS is stopped is gone at once, and is deleted once it is back", async () => {
   const w = await world();
   const cid = await w.cid();
   await stopPds();
   try {
-    expect((await w.remove(cid)).status).toBe(503);
+    expect(await w.remove(cid)).toMatchObject({
+      status: 200,
+      body: { deleted: [], undeleted: [{ rkey: KEY, again: true }], stopped: "pds_unreachable" },
+    });
     expect(await w.everyone()).toMatchObject({ visitor: ["other"], stranger: ["other"] });
   } finally {
     await startPds();
   }
-  expect(await w.work()).toEqual([[KEY, "only-me", "conflict"]]);
   expect(await w.atPds()).toEqual({ level: "public", cards: [true, true] });
   expect(await w.everyone()).toEqual({ visitor: ["other"], stranger: ["other"], follower: ["other"] });
-  expect((await w.remove(cid)).body.deleted).toHaveLength(1);
   expect(await w.work()).toEqual([[KEY, "only-me", "finished"]]);
   expect(await w.atPds()).toEqual({ level: "public", cards: [false, true] });
   expect(await w.everyone()).toEqual({ visitor: ["other"], stranger: ["other"], follower: ["other"] });

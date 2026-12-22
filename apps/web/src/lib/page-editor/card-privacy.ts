@@ -37,6 +37,7 @@ export async function setPrivacy(
     draft.cid = card.cid;
     draft.visibility = card.visibility ?? null;
     draft.unfinished = card.unfinished ?? null;
+    draft.deleting = false;
     const said =
       level === null ? `${name} follows the page. Saved.` : `${name}: seen by ${label.toLowerCase()}. Saved.`;
     void announce(card.late === true ? `${said} It may take a little longer to reach them.` : said);

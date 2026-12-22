@@ -213,6 +213,7 @@ function memoryStore(gate: Faults, name: string) {
   let down = false;
   let missedPages = 0;
   let closedTo = false;
+  let keepsCards = false;
   const ungranted = new Set<string>();
   let unanswered: string | undefined;
   /** Paths whose record is larger than any answer may be. */
@@ -271,6 +272,7 @@ function memoryStore(gate: Faults, name: string) {
       await gate.come(place);
       if (closedTo) return { ok: false, failure: "scope_missing" };
       if (down || gate.away()) return refused;
+      if (keepsCards && writes.some((write) => write.op === "delete")) return { ok: false, failure: "failed" };
       return gate.write<Awaited<ReturnType<CardRepo["applyWrites"]>>>(
         async () => {
           if (swap !== `${name}${head}`) return { ok: false, failure: "conflict" };
@@ -346,6 +348,7 @@ function memoryStore(gate: Faults, name: string) {
         if (closedTo || writes.some((write) => ungranted.has(write.collection)))
           return answer("ScopeMissingError", 403);
         if (down) return answer("InternalServerError", 503);
+        if (keepsCards && writes.some(({ $type }) => $type.endsWith("#delete"))) return answer("InvalidRequest", 400);
         return gate.write(
           () => apply(writes),
           () => answer("InternalServerError", 503),
@@ -390,6 +393,10 @@ function memoryStore(gate: Faults, name: string) {
       ),
     setDown: (now: boolean) => {
       down = now;
+    },
+    /** Whether a commit that deletes anything is refused, with nothing written. */
+    refuseDeletes: (now: boolean) => {
+      keepsCards = now;
     },
     /** The next `times` reads of the page get no answer. */
     missPages: (times: number) => {
@@ -1701,41 +1708,100 @@ describe("a card deleted, or closed, while the member's PDS is away or slow", ()
     return { answer, visitor };
   };
   const BOTH = [OTHER, SECRET];
+  /** The answer to a deletion the PDS did not hear of. */
+  const notYet = {
+    saved: [],
+    deleted: [],
+    conflicts: [],
+    refused: [],
+    unsaved: [{ rkey: SECRET, index: 0 }],
+    undeleted: [{ rkey: SECRET, index: 0, again: true }],
+    stopped: "pds_unreachable",
+  };
   const held = async (w: World) => (await w.recorded()).filter(([, , state]) => state !== "finished");
 
   test.each([
     ["everyone", PUBLIC],
     ["friends", FRIENDS],
-  ])("a card for %s is gone for them at once, stays the member's, and can be deleted again", async (_who, cards) => {
+  ])("a card for %s is gone for them at once, and is deleted once the PDS is back", async (_who, cards) => {
     const w = await world(cards);
     const cid = (await secretOf(w))?.cid;
     const { answer, visitor } = await whileAway(w, () => remove(w, cid));
-    expect(answer.status).toBe(503);
+    expect(answer.body).toEqual(notYet);
     expect(visitor).toEqual([OTHER]);
-    for (let pass = 0; pass < 2; pass += 1) {
-      expect(await w.everyone()).toEqual(onlyOther);
-      expect(await w.pictures("visitor")).toBe(false);
-      expect((await texts(w)).toSorted()).toEqual([OTHER, SECRET]);
-      expect(await unfinished(w)).toEqual(["conflict"]);
-      await settle(w);
-    }
-    // The editor still has the version it opened.
-    expect((await remove(w, cid)).body.deleted).toHaveLength(1);
+    // The worker's tries while the PDS is still away change nothing.
+    w.gate.setAway(true);
+    await settle(w);
+    w.gate.setAway(false);
+    expect(await w.everyone()).toEqual(onlyOther);
+    expect(await w.pictures("visitor")).toBe(false);
+    // The member still has the card, at the level it had, and is told that its deletion is tried again.
+    const { cards: own } = await w.own();
+    expect(own.find((card) => card.rkey === SECRET)).toMatchObject({ unfinished: "moving", deleting: true });
+    expect(own.find((card) => card.rkey === SECRET)?.visibility).toBe(cards[0]?.level);
     await settle(w);
     expect(await texts(w)).toEqual([OTHER]);
     expect(await w.everyone()).toEqual(onlyOther);
     expect(await held(w)).toEqual([]);
+    // The editor, still open, tries its save again: the card is deleted, not changed by someone else.
+    expect((await remove(w, cid)).body).toMatchObject({ deleted: [{ rkey: SECRET, index: 0 }], conflicts: [] });
+    expect(await held(w)).toEqual([]);
+  });
+
+  test.each([
+    ["everyone", PUBLIC, "public"],
+    ["friends", FRIENDS, "friends"],
+  ] as const)(
+    "a card for %s whose deletion is refused stays hidden until the member deletes it again or shows it again",
+    async (_who, cards, level) => {
+      for (const answer of ["again", "show"]) {
+        const w = await world(cards);
+        const before = await w.everyone();
+        const store = level === "public" ? w.open : w.closed;
+        store.refuseDeletes(true);
+        const refused = await remove(w);
+        expect(refused.body).toMatchObject({ deleted: [], undeleted: [{ rkey: SECRET, index: 0, again: false }] });
+        expect(refused.body.stopped).toBeUndefined();
+        await settle(w);
+        store.refuseDeletes(false);
+        await settle(w);
+        expect(await w.everyone()).toEqual(onlyOther);
+        const card = (await w.own()).cards.find((each) => each.rkey === SECRET);
+        expect(card).toMatchObject({ unfinished: "conflict", deleting: true });
+        if (answer === "again") expect((await remove(w, card?.cid)).body.deleted).toHaveLength(1);
+        else {
+          // What the notice's button sends.
+          const chosen = { cid: card?.cid, visibility: level, keep: true };
+          expect((await w.ask(`/me/page/cards/${SECRET}/visibility`, "PUT", chosen)).status).toBe(200);
+        }
+        await settle(w);
+        expect(await w.everyone()).toEqual(answer === "again" ? onlyOther : before);
+        expect((await texts(w)).includes(SECRET)).toBe(answer === "show");
+        expect(await held(w)).toEqual([]);
+      }
+    },
+  );
+
+  test("a card changed by another app before its deletion is tried again is kept, and asked about", async () => {
+    const w = await world(PUBLIC);
+    const cid = (await secretOf(w))?.cid;
+    await whileAway(w, () => remove(w, cid));
+    const path = `${CARD_COLLECTION}/${SECRET}`;
+    w.open.put(path, { ...w.open.records.get(path), createdAt: "2026-12-22T13:00:00.000Z" });
+    await settle(w);
+    expect(await w.everyone()).toEqual(onlyOther);
+    expect((await texts(w)).toSorted()).toEqual(BOTH.toSorted());
+    expect(await unfinished(w)).toEqual(["conflict"]);
+    expect((await remove(w)).body.deleted).toHaveLength(1);
+    await settle(w);
+    expect(await texts(w)).toEqual([OTHER]);
   });
 
   test("a card on its way to friends that is then deleted reaches no friend", async () => {
     const w = await world(PUBLIC);
     const cid = (await secretOf(w))?.cid;
     await whileAway(w, () => w.ask(`/me/page/cards/${SECRET}/visibility`, "PUT", { cid, visibility: "friends" }));
-    expect((await whileAway(w, () => remove(w, cid))).answer.status).toBe(503);
-    await settle(w);
-    expect(await w.everyone()).toEqual(onlyOther);
-    expect((await texts(w)).toSorted()).toEqual([OTHER, SECRET]);
-    expect((await remove(w)).body.deleted).toHaveLength(1);
+    expect((await whileAway(w, () => remove(w, cid))).answer.body).toEqual(notYet);
     await settle(w);
     expect(await texts(w)).toEqual([OTHER]);
     expect(await w.everyone()).toEqual(onlyOther);
@@ -1762,7 +1828,9 @@ describe("a card deleted, or closed, while the member's PDS is away or slow", ()
           { rkey: OTHER, cid: cidOf(OTHER), text: "new words" },
         ],
       });
-    expect((await whileAway(w, save)).answer.status).toBe(503);
+    const { answer } = await whileAway(w, save);
+    expect(answer.body).toMatchObject({ saved: [], deleted: [], unsaved: [{ index: 0 }, { index: 1 }] });
+    expect(answer.body).toMatchObject({ undeleted: [{ rkey: SECRET, again: true }], stopped: "pds_unreachable" });
     const again = await save();
     expect(again.body).toMatchObject({ saved: [{ rkey: OTHER }], deleted: [{ rkey: SECRET }], conflicts: [] });
     await settle(w);
@@ -2581,10 +2649,14 @@ describe("while the index gets no events at all", () => {
       else expect([at, answer?.body.deleted ?? []]).toEqual([at, []]);
       for (let pass = 0; pass < 3; pass += 1) await w.finish();
       if (landed) expect([at, await w.everyone()]).toEqual([at, onlyOther]);
-      // Not deleted: the card is still the member's, and they can delete it.
-      else expect((await texts(w)).includes(SECRET)).toBe(true);
-      if (!landed) expect((await remove(w)).body.deleted).toHaveLength(1);
+      const kept = (await texts(w)).includes(SECRET);
+      // Told that it is tried again: so it was. Not recorded: the card is the member's, and they can delete it.
+      const [left] = (answer?.body.undeleted ?? []) as { again: boolean }[];
+      if (left?.again === true) expect([at, kept]).toEqual([at, false]);
+      if (kept) expect((await remove(w)).body.deleted).toHaveLength(1);
+      for (let pass = 0; pass < 2; pass += 1) await w.finish();
       expect([at, await w.everyone()]).toEqual([at, onlyOther]);
+      expect((await w.recorded()).filter(([, , state]) => state !== "finished")).toEqual([]);
     }
   });
 });

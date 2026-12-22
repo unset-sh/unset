@@ -133,7 +133,7 @@ export function plugin({
             "holds every card a reader would show, in page order, in the public profile's shape (`kind`, `surface`, " +
             "the typed body, `layout`), each with its record key and the CID a later save must swap on. `unfinished` marks " +
             "a card others are already kept from while its move is written (`moving`), or until the caller chooses " +
-            "(`conflict`). `versions` holds the public copy of a card whose private one differs; " +
+            "(`conflict`); `deleting` says that the change is a deletion. `versions` holds the public copy of a card whose private one differs; " +
             "`PUT /me/page/cards/:rkey/visibility` with `keep` ends that.",
           tags: ["page"],
         },
@@ -152,8 +152,9 @@ export function plugin({
           const moved = new Set(own.map((card) => card.rkey));
           const marked = (card: (typeof own)[number]) => {
             const change = heldFor(unfinished, card.rkey);
-            if (change?.state === "conflict") return { ...card, unfinished: change.state };
-            if (change?.state !== "moving") return card;
+            if (change?.state !== "moving" && change?.state !== "conflict") return card;
+            if (change.deletes === true) return { ...card, unfinished: change.state, deleting: true as const };
+            if (change.state === "conflict") return { ...card, unfinished: change.state };
             const { visibility: before, ...rest } = card;
             const chosen = change.ownLevel;
             // The level the caller chose, though the card may still name the one before; a stricter one there stays.
@@ -303,8 +304,8 @@ export function plugin({
             "before them, so a write in between refuses it. Each named card's stored CID must still be the one the " +
             "editor opened. A text or `surface` change updates that markdown card. `delete: true` deletes a " +
             "card of any kind and removes its page entries; nobody else sees it from the request on, and when the " +
-            "deletion does not finish it is `unfinished: conflict` until the caller deletes it again or chooses who " +
-            "sees it. `place: true`, with a rkey, CID and an optional " +
+            "deletion does not finish it is in `undeleted`: the server tries again (`again`), or, after a refusal, the " +
+            "caller deletes it again or chooses who sees it. `place: true`, with a rkey, CID and an optional " +
             "`layout`, places a card of any kind without writing its record, so a save that only moves cards " +
             "does not send their content. `restyle: true`, with a rkey, CID, `surface` and an optional " +
             "`layout`, places a card of any kind and writes its record with only `surface` changed; a surface " +
@@ -359,8 +360,14 @@ export function plugin({
           const deletes = await holdDeletes(narrowings, session.did, body.documents);
           // Existing content and deletions can revoke readable data; layout-only saves need no withdrawal.
           const changesContent = body.documents.some((document) => document.rkey !== "" && !("place" in document));
-          if (changesContent && !(await audiences.withdraw(session.did)))
-            return status(503, problem(503, "pds_unreachable"));
+          if (changesContent && !(await audiences.withdraw(session.did))) {
+            if (deletes.size === 0) return status(503, problem(503, "pds_unreachable"));
+            const unsaved = body.documents.map(({ rkey }, index) => ({ rkey, index }));
+            const undeleted = unsaved.filter(({ rkey }) => deletes.has(rkey)).map((each) => ({ ...each, again: true }));
+            const nothing = { saved: [], deleted: [], conflicts: [], refused: [] };
+            return { ...nothing, unsaved, undeleted, stopped: "pds_unreachable" as const };
+          }
+          const asked = new Set(deletes.keys());
           const result = await saveOwnedPages(
             {
               public: cards,
@@ -385,12 +392,19 @@ export function plugin({
           // A card deleted while it was being moved out of the public repo leaves nothing there.
           for (const { rkey } of result.deleted) if (!(await dropLeftCopy(moves, session.did, rkey))) break;
           const published = await audiences.publish(session.did);
+          for (const { rkey } of result.deleted) asked.delete(rkey);
+          const left = asked.size === 0 ? [] : await narrowings.of(session.did);
+          const undeleted = body.documents.flatMap(({ rkey }, index) => {
+            const change = asked.has(rkey) ? heldFor(left, rkey) : undefined;
+            return change?.deletes === true ? [{ rkey, index, again: change.state === "moving" }] : [];
+          });
           return {
             saved: result.saved.map((document) => ({ ...document })),
             deleted: result.deleted.map((document) => ({ ...document })),
             conflicts: result.conflicts.map((document) => ({ ...document })),
             refused: result.refused.map((document) => ({ ...document })),
             unsaved: result.unsaved.map((document) => ({ ...document })),
+            ...(undeleted.length === 0 ? {} : { undeleted }),
             ...(result.stopped === undefined && published
               ? {}
               : { stopped: result.stopped ?? ("pds_unreachable" as const) }),

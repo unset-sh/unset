@@ -26,10 +26,19 @@ type Row = {
 const FIRST_WAIT = "30 seconds";
 const DOUBLINGS = 7;
 
+/**
+ * In `own_level`, the level the card's page entry gets: it gets none, as the card is deleted. A version that does not
+ * know the word reads the strictest level (`levelOf`).
+ */
+const DELETED = "deleted";
+const ownLevelOf = (change: { readonly ownLevel: Narrowing["ownLevel"]; readonly deletes?: true | undefined }) =>
+  change.deletes === true ? DELETED : change.ownLevel;
+
 const narrowingOf = (row: Row): Narrowing => ({
   card: row.card,
   level: levelOf(row.level),
-  ownLevel: row.own_level === null ? null : levelOf(row.own_level),
+  ownLevel: row.own_level === null || row.own_level === DELETED ? null : levelOf(row.own_level),
+  ...(row.own_level === DELETED ? { deletes: true as const } : {}),
   withPage: row.with_page,
   version: row.version,
   state: row.state,
@@ -51,8 +60,8 @@ export function createPageNarrowings(pool: Pool): Narrowings & {
     async begin(did, ask) {
       const [row] = (await pool`
         INSERT INTO app.page_narrowing (did, card, level, own_level, with_page, source_cid, state, due_at)
-        VALUES (${did}, ${ask.card}, ${ask.level}, ${ask.ownLevel}, ${ask.withPage}, ${ask.sourceCid},
-          ${ask.state ?? "moving"}, now() + ${FIRST_WAIT}::interval)
+        VALUES (${did}, ${ask.card}, ${ask.level}, ${ownLevelOf(ask)}, ${ask.withPage}, ${ask.sourceCid},
+          'moving', now() + ${FIRST_WAIT}::interval)
         ON CONFLICT (did, card) DO UPDATE
           SET level = EXCLUDED.level, own_level = EXCLUDED.own_level, with_page = EXCLUDED.with_page,
             source_cid = EXCLUDED.source_cid, version = pg_catalog.gen_random_uuid(), state = EXCLUDED.state,
@@ -65,7 +74,8 @@ export function createPageNarrowings(pool: Pool): Narrowings & {
       const next = { ...held, ...to };
       const [row] = (await pool`
         UPDATE app.page_narrowing
-        SET level = ${next.level}, state = ${next.state}, source_cid = ${next.sourceCid}, rev = ${next.rev},
+        SET level = ${next.level}, own_level = ${ownLevelOf(next)}, with_page = ${next.withPage},
+          state = ${next.state}, source_cid = ${next.sourceCid}, rev = ${next.rev},
           version = CASE WHEN level = ${next.level} THEN version ELSE pg_catalog.gen_random_uuid() END,
           attempts = CASE WHEN state = ${next.state} THEN attempts ELSE 0 END,
           due_at = CASE WHEN state = ${next.state} THEN due_at ELSE now() + ${FIRST_WAIT}::interval END

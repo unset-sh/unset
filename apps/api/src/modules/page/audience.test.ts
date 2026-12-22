@@ -43,7 +43,7 @@ function world() {
         ...testDeps().narrowings,
         begin: async (_did, ask) => {
           events.push("hold");
-          return { ...ask, version: "1", state: ask.state ?? "moving", rev: null };
+          return { ...ask, version: "1", state: "moving", rev: null };
         },
       },
       cards: { loadPage: async () => ({ ok: true, value: null }) },
@@ -71,13 +71,21 @@ describe("audience publication around page mutations", () => {
 
   test.each([
     // The deleted card is hidden from everyone else before anything can fail.
-    ["/me/page/documents", "PATCH", { documents: [{ rkey: RKEY, cid: CID, delete: true }] }, ["hold"]],
-    ["/me/page/documents", "PATCH", { documents: [{ rkey: RKEY, cid: CID, text: "Replacement" }] }, []],
-    [`/me/pictures/${CID}`, "DELETE", undefined, []],
-  ])("%s %s also refuses destructive edits until withdrawal succeeds", async (path, method, body, first) => {
+    ["/me/page/documents", "PATCH", { documents: [{ rkey: RKEY, cid: CID, delete: true }] }, ["hold"], 200],
+    ["/me/page/documents", "PATCH", { documents: [{ rkey: RKEY, cid: CID, text: "Replacement" }] }, [], 503],
+    [`/me/pictures/${CID}`, "DELETE", undefined, [], 503],
+  ])("%s %s also refuses destructive edits until withdrawal succeeds", async (path, method, body, first, status) => {
     const w = world();
     w.controls.withdrawal = false;
-    expect((await w.request(path, body, method)).status).toBe(503);
+    const answer = await w.request(path, body, method);
+    expect(answer.status).toBe(status);
+    // The deletion is on record, so the caller is told that it is tried again.
+    if (status === 200)
+      expect(await answer.json()).toMatchObject({
+        deleted: [],
+        undeleted: [{ again: true }],
+        stopped: "pds_unreachable",
+      });
     expect(w.events).toEqual(["lock", ...first, "withdraw", "unlock"]);
   });
 });

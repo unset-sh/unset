@@ -45,23 +45,30 @@ export type Narrowing = {
    * or before it is an old one, whichever it is.
    */
   readonly rev: string | null;
+  /**
+   * The member deleted the card. `moving`: the worker deletes it, while it is still version `sourceCid`; with none, its
+   * own try was the last. `conflict`: it could not be deleted, and the member says what now.
+   */
+  readonly deletes?: true;
 };
 
-/** `state`: `conflict` for a deletion, which no retry may finish for the member; `moving` when left out. */
-export type Ask = Pick<Narrowing, "card" | "level" | "ownLevel" | "withPage" | "sourceCid"> & {
-  readonly state?: "conflict";
-};
+export type Ask = Pick<Narrowing, "card" | "level" | "ownLevel" | "withPage" | "sourceCid" | "deletes">;
 
 /** Every method throws when the store cannot answer. */
 export type Narrowings = {
   readonly of: (did: Did) => Promise<readonly Narrowing[]>;
   /** Records what the member asks for now, over any earlier change to the same card, whose `rev` it keeps. */
   readonly begin: (did: Did, ask: Ask) => Promise<Narrowing>;
-  /** Moves `held` along; null when a later ask replaced it. Another `level` makes it a new version. */
+  /**
+   * Moves `held` along; null when a later ask replaced it. Another `level` makes it a new version. `deletes` stays with
+   * the `ownLevel` it came with: another one ends it.
+   */
   readonly update: (
     did: Did,
     held: Narrowing,
-    to: Partial<Pick<Narrowing, "level" | "state" | "sourceCid" | "rev">>,
+    to: Partial<Pick<Narrowing, "level" | "ownLevel" | "withPage" | "state" | "sourceCid" | "rev">> & {
+      readonly deletes?: true | undefined;
+    },
   ) => Promise<Narrowing | null>;
   /** Forgets `held`, unless a later ask replaced it, and leaves the member's REOPENED row with a new version. */
   readonly clear: (did: Did, held: Narrowing) => Promise<void>;
@@ -98,7 +105,7 @@ export function changeUnread(
   return !narrows(asked, "only-me") || (least !== undefined && !narrows(asked, least)) ? "narrower" : "unknown";
 }
 
-/** What `holdTo` did, for `letGo`: the row now, and the card's row before. */
+/** What was recorded before the PDS was asked, for `letGo`: the row now, and the card's row before. */
 export type Hold = { readonly row: Narrowing; readonly before: Narrowing | undefined };
 
 /**
@@ -114,11 +121,11 @@ export async function holdTo(narrowings: Narrowings, did: Did, known: readonly N
   return { row, before };
 }
 
-/** Puts a card back as it was before `holdTo`, once it is certain that nothing changed; a later ask stays. */
+/** Puts a card back as it was before its hold, once it is certain that nothing changed; a later ask stays. */
 export async function letGo(narrowings: Narrowings, did: Did, { row, before }: Hold): Promise<void> {
-  if (before === undefined) await narrowings.clear(did, row);
-  else if (holds(before)) await narrowings.update(did, row, { level: before.level, state: before.state });
-  else await narrowings.update(did, row, { state: "finished", rev: before.rev });
+  if (before === undefined) return narrowings.clear(did, row);
+  const { level, ownLevel, withPage, state, sourceCid, rev, deletes } = before;
+  await narrowings.update(did, row, { level, ownLevel, withPage, state, sourceCid, rev, deletes });
 }
 
 /** The level each card is still held to, by record key. */

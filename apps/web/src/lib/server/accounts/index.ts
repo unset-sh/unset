@@ -82,6 +82,8 @@ export type DocumentSave = {
   }[];
   /** Not written; saving again is safe. A new card's rkey is empty in every list but `saved`. */
   readonly unsaved: readonly { readonly rkey: string; readonly index: number }[];
+  /** Deletions that did not finish, whose cards nobody else sees any more. `again`: the server goes on trying. */
+  readonly undeleted?: readonly { readonly rkey: string; readonly index: number; readonly again: boolean }[];
   readonly stopped?: "pds_unreachable" | "session_ended" | "scope_missing";
 };
 

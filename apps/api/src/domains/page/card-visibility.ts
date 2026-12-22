@@ -7,7 +7,7 @@ import type { Did } from "../identity/index.ts";
 import type { CardRepo, ListedRecord } from "./card-repo.ts";
 import { type DocumentWrite, IMAGE_COLLECTION } from "./page-commit.ts";
 import { fileOf, imageUri, imageUris, namedImages, withImages } from "../profile/pictures.ts";
-import { type OwnedStores, readOwnedDocuments } from "./own-documents.ts";
+import { mayPass, type OwnedStores, readOwnedDocuments } from "./own-documents.ts";
 import { CARD_COLLECTION, cardRef, cardRefs, entriesFit } from "./public-page.ts";
 import type { StoreFailure } from "../profile/store.ts";
 import {
@@ -590,7 +590,7 @@ export async function moveInside(
   const [recorded, page] = [await moves.narrowings.of(did), await moves.stores.public.loadPage(did)];
   if (!page.ok) return { ok: false, stopped: stoppedBy(page.failure) };
   const own = heldFor(recorded, rkey);
-  if (own?.state === "conflict") return { ok: false, conflict: true };
+  if (own?.state === "conflict" || own?.deletes === true) return { ok: false, conflict: true };
   const entry = cardRefs(did, page.value).find((ref) => ref.rkey === rkey);
   const level = entry?.visibility === undefined ? null : readVisibility(entry);
   const result = await setCardVisibility(
@@ -624,6 +624,44 @@ export async function dropLeftCopy(moves: CardMoves, did: Did, rkey: string): Pr
   if (copy === undefined) return true;
   if (copy.cid !== row.sourceCid) return (await moves.narrowings.update(did, row, { state: "conflict" })) !== null;
   return (await remove(did, rkey, open.side, copy, moves.now())).ok;
+}
+
+/**
+ * The worker's try at a deletion the member asked for (`row`), from both stores; true when nothing is left for another
+ * try. Only the version they deleted goes. The PDS being away, or the sign-in having ended, leaves it for later. After a
+ * refusal, or when the card is still there after the worker's own unanswered try, it is the member's to answer.
+ */
+export async function finishDelete(moves: CardMoves, did: Did, row: Narrowing): Promise<boolean> {
+  const { stores, narrowings } = moves;
+  const ask = async () => (await narrowings.update(did, row, { state: "conflict" })) !== null;
+  const later = (reason: string): Promise<boolean> => (mayPass(reason) ? Promise.resolve(false) : ask());
+  const open = await sideOf(stores, "public", did, row.card);
+  if (!open.ok) return later(open.reason);
+  const closed = await sideOf(stores, "private", did, row.card);
+  // A grant without the space permission cannot tell whether the card is there, unless it is seen in the repo.
+  if (!closed.ok && (closed.reason !== "scope_missing" || open.side.copy === undefined)) return later(closed.reason);
+  const sides = [open.side, ...(closed.ok ? [closed.side] : [])].flatMap((side) =>
+    side.copy === undefined ? [] : [{ side, copy: side.copy }],
+  );
+  const [first, second] = sides;
+  if (first !== undefined) {
+    const known = row.sourceCid !== null && sides.some(({ copy }) => copy.cid === row.sourceCid);
+    if (!known || (second !== undefined && !(await sameCard(stores, did, first.copy, second.copy)))) return ask();
+  }
+  let last: Narrowing | null = row;
+  for (const { side, copy } of sides) {
+    // Before the commit: whatever stops this, the next try only looks.
+    last = await narrowings.update(did, row, { sourceCid: null });
+    if (last === null) return false;
+    const removed = await remove(did, row.card, side, copy, moves.now());
+    if (removed.ok) continue;
+    if (removed.reason === "unconfirmed") return false;
+    if (removed.reason !== "conflict" && !mayPass(removed.reason)) return ask();
+    // Nothing was written, so this try does not count.
+    await narrowings.update(did, row, { sourceCid: row.sourceCid });
+    return false;
+  }
+  return (await narrowings.update(did, last, { state: "settling" })) !== null;
 }
 
 /**

@@ -40,11 +40,14 @@ unfinished, the CID of the public version it started from. It never holds conten
 - **It retries itself.** Each unfinished row has its own due time and attempt count, and a sweep finds it.
 - **A finished row keeps one repo revision.** The public repo's revision is read before the card is seen to be gone.
   Everything the index has at or before it stays hidden; anything later is new.
-- **Deleting a card is the narrowest change.** It is recorded the same way, before anything is asked of the PDS. No
-  retry deletes for the member: once a commit may have deleted the public card, the row waits for the repo to be seen
-  without it, since the index others read can hear of it much later. A deletion that did not finish leaves the card with
-  the member and hidden from everyone else, and the editor asks them to delete it again or choose who sees it. Only a
-  save refused because the card or page changed meanwhile puts the row back as it was.
+- **Deleting a card is the narrowest change.** It is recorded the same way, before anything is asked of the PDS, and the
+  member is told that the card is hidden and not deleted yet. Where another try can help, because the PDS was away, the
+  sign-in had ended or no answer came, the worker deletes the card, and only the version the member deleted. It stops and
+  asks the member after a refusal, when the card has changed, or when its own try got no answer and the card is still
+  there. The member then deletes it again or shows it again. Until one of these has happened the card stays hidden. Only
+  a save refused because the card or page changed meanwhile puts the row back as it was.
+- **A card as open as its page goes with the page.** When the member opens the page while such a card's own change is
+  unfinished, the card is opened with it, as the member asked for both. Any other card's own change holds.
 - **A write belongs to its change.** Every write asks the page's lock first. Every public write names the head read
   before its change was recorded, and every move changes that head.
 

@@ -311,7 +311,7 @@ describe("saving the caller's cards", () => {
         authorizer: allowed,
         narrowings: {
           ...testDeps().narrowings,
-          begin: async (_did, ask) => ({ ...ask, version: "1", state: ask.state ?? "moving", rev: null }),
+          begin: async (_did, ask) => ({ ...ask, version: "1", state: "moving", rev: null }),
         },
         cards: {
           loadPage: async () => ({ ok: true, value: null }),

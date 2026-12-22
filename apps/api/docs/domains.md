@@ -130,7 +130,7 @@ It moves through these states:
 | ---------- | ------------------------------------------------------------------- | ----------------------------------------------------------- |
 | `moving`   | Writes are left at the PDS or in an audience's space                | The graph worker, or the member asking again, finishes them |
 | `settling` | Every write landed; the public repo is still to be seen without it  | The worker has looked                                       |
-| `conflict` | The two copies differ, or the card was opened again elsewhere       | The member chooses a version or a level                     |
+| `conflict` | The copies differ, it was opened elsewhere, or a deletion failed    | The member chooses a version or a level, or deletes it      |
 | `finished` | Index versions up to one repo revision stay hidden; later ones show | The card is opened to everyone again here                   |
 
 For example, a member hides a card and the PDS stops answering before the public copy is deleted. The member gets
@@ -169,11 +169,24 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
 - A change is finished only when the repo answers that it has no record under that card's own key. A record that breaks
   the lexicon, or that the page no longer names, still counts: it moves with its page, or the change becomes a
   `conflict`. One that cannot be read leaves the change `settling` for the next turn.
-- Deleting a card is recorded before anything is asked of the PDS (`own-documents.ts` `holdDeletes`), as `conflict`: if
-  the save goes no further, nobody else sees the card, and the member deletes it again or chooses who sees it. A commit
-  that may have deleted the public card makes it `settling` (`tellingDeletes`), so the card is gone for everyone even
-  while the index gets no events. Words in the same save stay in the editor until a try succeeds. An edited card shows its old words until the index
-  hears of it.
+- Deleting a card is recorded before anything is asked of the PDS (`own-documents.ts` `holdDeletes`), with the version the
+  member deleted. Nobody else sees the card from then on. How it ends:
+
+  | What the PDS did                                | The row                     | What happens next                                           |
+  | ----------------------------------------------- | --------------------------- | ----------------------------------------------------------- |
+  | Deleted it                                      | `settling`, then `finished` | Nothing                                                     |
+  | Was away, or the sign-in had ended              | `moving`                    | The worker deletes it, also right after the next sign-in    |
+  | Gave no answer, or one that proves nothing      | `moving`                    | The worker looks, and deletes it once if it is still there  |
+  | Refused: a broken request, a missing permission | `conflict`                  | The member deletes it again or shows it again               |
+  | Refused, as the page had changed                | as before the deletion      | The save is a conflict, and the editor reads the page again |
+
+  The worker (`card-visibility.ts` `finishDelete`) asks the member instead when the card is no longer that version, or
+  when its own try got no answer and the card is still there. The save's answer lists such deletions in `undeleted`, with
+  `again` while the worker goes on, and `GET /me/page/documents` marks the card `deleting`. Words in the same save stay in
+  the editor until a try succeeds. An edited card shows its old words until the index hears of it.
+
+- A card whose own level is its page's, or everyone, is kept in by the page alone. When the page opens while that card's
+  change is unfinished, the card goes out with it (`card-visibility.ts` `rehomeCards`).
 - If Postgres cannot say what is unfinished, everyone but the member gets 503.
 - A request already on its way when the member closes a page or card does not show what was closed. Before anyone else is
   answered with cards or a picture, Postgres is asked whether a change began since the page was read, or the account is

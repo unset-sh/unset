@@ -1,10 +1,10 @@
 // The graph worker's pass over one member's page, also run at sign-in: finishes the changes to fewer people a request
-// left part way (narrowing.ts), brings the authorizer and each card's place in line with the page, then ends
+// left part way, and the deletions (narrowing.ts), brings the authorizer and each card's place in line with the page, then ends
 // each change whose writes have all landed. It also publishes the copies a change to more people left late, for the
 // audiences the page already names. Everything it does may be repeated, and none of it opens anything to anyone else.
 import type { Did } from "../identity/index.ts";
 import type { ProfileVisibilityOperations } from "../profile/operations.ts";
-import { type CardMoves, landed, rehomeCards, setCardVisibility } from "./card-visibility.ts";
+import { type CardMoves, finishDelete, landed, rehomeCards, setCardVisibility } from "./card-visibility.ts";
 import { heldFor, LATE_COPIES, type Narrowing, WHOLE_PAGE } from "./narrowing.ts";
 import { narrows } from "./visibility.ts";
 
@@ -38,6 +38,10 @@ export async function finishPage({ moves, pages, publish }: PageFinish, did: Did
   const done: Narrowing[] = [];
   const cards = moving.filter((each) => each.card !== WHOLE_PAGE);
   for (const card of cards) {
+    if (card.deletes === true) {
+      if (!(await finishDelete(withdrawn, did, card))) left += 1;
+      continue;
+    }
     const result = await setCardVisibility(withdrawn, did, card.card, null, card.ownLevel, "retry");
     if (result.ok) done.push(result.narrowing ?? card);
     // The member deleted it meanwhile.
@@ -83,7 +87,8 @@ async function settle({ moves, pages }: Omit<PageFinish, "publish">, did: Did): 
       if (!card.ok && card.failure !== "not_found") continue;
       again = card.ok;
     }
-    if (again) await narrowings.update(did, each, { state: "conflict" });
+    // Deleted, and there again since: what is asked of the member is who sees it.
+    if (again) await narrowings.update(did, each, { state: "conflict", deletes: undefined });
     // Kept for a card that was never public too: a reader already on its way tells from the row that it changed.
     else await narrowings.update(did, each, { state: "finished", rev: head.rev, sourceCid: null });
   }

@@ -47,7 +47,8 @@
         When you choose fewer people, everyone else on unset stops seeing the page or card at once, even if your account
         provider is not answering. Your choice is saved there once it answers. If you choose more people while it is not
         answering, nothing changes, and you are asked to try again. A card you delete is gone for everyone else at once
-        too; if deleting it didn't finish, your editor asks you to delete it again.
+        too. If your account provider can't delete it yet, unset tries again; if it refuses, your editor asks what to
+        do.
       </p>
       {#if signedIn}
         <p>
