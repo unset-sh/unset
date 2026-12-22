@@ -180,7 +180,7 @@ async function workerPass(over: Pass = {}): Promise<number> {
     pages: operations,
     pageLease: lease,
     moveCards: over.cards ?? (async () => 0),
-    repair: repairLevel(levels, openFga),
+    repair: repairLevel(levels, openFga, fga.access.authorizer),
   });
   return syncPageChanges({ ...pageSync, report: () => undefined });
 }
@@ -472,6 +472,43 @@ test("a level nobody confirmed is never written to OpenFGA, whatever it says", a
   expect(await open(did)).toEqual(CLOSED);
   await workerPass();
   expect(await open(did)).toEqual(OPEN);
+});
+
+/** What OpenFGA answers a visitor and a signed-in member about the page. */
+const onOpenFga = async (did: Did) => {
+  const { authorizer } = fga.access;
+  return Promise.all([null, { did: READER }].map((as) => authorizer.may(principalOf(as), "read", ownProfile(did))));
+};
+const READER = parseDid("did:plc:zzzzzzzzzzzzzzzzzzzzzzzz") as Did;
+
+describe("a page both stores differ on, whose PDS does not answer", () => {
+  test.each(["public", "signed-in"] as const)(
+    "stays narrowed by a process of an earlier version, which leaves Postgres at %s",
+    async (level) => {
+      const did = await member();
+      await facts().recordProfileVisibility(did, level, await levels.readingNow());
+      await fga.access.facts.recordProfileVisibility(did, "owner-only");
+      putPage(did, "owner-only");
+      await changes.enqueue(did);
+      await workerPass({ store: PDS_DOWN });
+      expect(await onOpenFga(did)).toEqual(["deny", "deny"]);
+      await workerPass();
+      expect(await open(did)).toEqual(CLOSED);
+    },
+  );
+
+  test.each([
+    ["signed-in", ["deny", "allow"]],
+    ["owner-only", ["deny", "deny"]],
+  ] as const)("is narrowed to the %s Postgres holds", async (level, then) => {
+    const did = await member();
+    await facts().recordProfileVisibility(did, "public", await levels.readingNow());
+    const failing = facts({ openFga: fga.down.facts });
+    expect(await outcome(failing.recordProfileVisibility(did, level, await levels.readingNow()))).toBe("refused");
+    expect(await onOpenFga(did)).toEqual(["allow", "allow"]);
+    await workerPass({ store: PDS_DOWN });
+    expect(await onOpenFga(did)).toEqual([...then]);
+  });
 });
 
 describe("a page nobody can read", () => {

@@ -2,7 +2,7 @@
 // Postgres decide from is recorded in both whatever the mode, so either can take over from the other.
 import type { BackendConfig } from "../config.ts";
 import { type ComparisonReport, compareAuthorizers } from "../domains/authz/comparison.ts";
-import type { AuthzFacts, Authorizer } from "../domains/authz/index.ts";
+import { type AuthzFacts, type Authorizer, ownProfile, principalOf } from "../domains/authz/index.ts";
 import type { Did } from "../domains/identity/index.ts";
 import { createPublicPages } from "../domains/authz/public-page.ts";
 import { createAuthz } from "../libs/openfga/create.ts";
@@ -36,7 +36,7 @@ export function wireAuthz(config: AuthzConfig, log: Logger, pool: Pool) {
     /** For the graph worker, inside a change it took from the queue, which stays there until the worker is done. */
     queued: {
       facts: recordInBoth(levels, authz.facts),
-      repair: repairLevel(levels, authz.facts),
+      repair: repairLevel(levels, authz.facts, authz.authorizer),
     },
     pluginProjection: authz.plugins,
     /** Reports the last counts of a comparison, once the requests are done. */
@@ -57,7 +57,11 @@ const SETTLE_ROUNDS = 3;
  * whoever wrote last then finds what they missed and writes that. An erased member's level, and one that is not
  * verified, is the owner's alone, which leaves no tuple of it; their ownership is not touched, since a sign-in records it just before the erasure ends.
  */
-async function settleLevel(levels: Levels, facts: OpenFgaFacts, did: Did): Promise<HeldLevel | null> {
+async function settleLevel(
+  levels: Levels,
+  facts: Pick<OpenFgaFacts, "recordProfileVisibility">,
+  did: Did,
+): Promise<HeldLevel | null> {
   let held = await levels.held(did);
   for (let round = 0; round < SETTLE_ROUNDS && held !== null; round++) {
     await facts.recordProfileVisibility(did, held.visibility);
@@ -69,11 +73,26 @@ async function settleLevel(levels: Levels, facts: OpenFgaFacts, did: Did): Promi
   throw new Error("profile level: still changing");
 }
 
-/** For a queued change (server/jobs/page-sync.ts): settles the level, and says whether the member is erased. */
-export const repairLevel =
-  (levels: Levels, facts: OpenFgaFacts) =>
-  async (did: Did): Promise<"level" | "erased"> =>
-    (await settleLevel(levels, facts, did))?.from === ERASED ? "erased" : "level";
+/**
+ * For a queued change (server/jobs/page-sync.ts), before its page is read: settles a level narrower than the one
+ * OpenFGA holds, and says whether the member is erased. Never a wider one: a process of a version that knows only
+ * OpenFGA narrows a page there and leaves Postgres as it was, so only reading the page can show that it is open.
+ */
+export const repairLevel = (levels: Levels, facts: OpenFgaFacts, openFga: Authorizer) => {
+  const narrowing: Pick<OpenFgaFacts, "recordProfileVisibility"> = {
+    async recordProfileVisibility(did, visibility) {
+      if (visibility === "public") return;
+      if (visibility === "signed-in") {
+        const visitor = await openFga.may(principalOf(null), "read", ownProfile(did));
+        if (visitor === "deny") return;
+        if (visitor !== "allow") throw new Error("profile level: OpenFGA did not answer");
+      }
+      await facts.recordProfileVisibility(did, visibility);
+    },
+  };
+  return async (did: Did): Promise<"level" | "erased"> =>
+    (await settleLevel(levels, narrowing, did))?.from === ERASED ? "erased" : "level";
+};
 
 /**
  * Who owns a profile or account needs no recording in Postgres. A level goes there first, where the later read wins, and

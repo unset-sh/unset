@@ -122,7 +122,7 @@ or event bus. Each follows the same rule, and a new queue follows it too:
   again during the run is not lost. The plugin stream's pending entries play the same part: an unfinished delivery is
   claimed again once idle.
 - A `page_change` run holds the page's own lease throughout (`domains/page/page-lease.ts`, wired in
-  `wiring/page-sync.ts`). It first copies the level Postgres holds to OpenFGA, which needs nothing from the member's PDS.
+  `wiring/page-sync.ts`). It first copies the level Postgres holds to OpenFGA when that narrows the page, which needs nothing from the member's PDS.
   Then it syncs the level with the page record, read from the public repo when the member's grant has ended, and moves each card
   that level puts in the other store, reading public pictures through the same Ozone check as
   the API (`wiring/picture-check.ts`) (`server/jobs/page-sync.ts` `syncPage`); a card that stays where it was keeps the change

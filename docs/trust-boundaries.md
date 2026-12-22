@@ -69,8 +69,9 @@ page record. Once the tuples are gone, a visitor is told that the page is restri
 of it still says.
 
 **When something fails.** The member is told to try again, and the queued page stays. The graph worker takes it a minute
-later and, holding the page's lock, copies the level Postgres holds to OpenFGA and reads the page record once more. A
-level nobody has confirmed from the record is copied as owner-only. A member's page leaves the queue only once its record
+later and, holding the page's lock, copies the level Postgres holds to OpenFGA if it is the narrower one, then reads the
+page record once more. Only that read can open a page. A level nobody has confirmed from the record is copied as
+owner-only. A member's page leaves the queue only once its record
 was read and both stores hold its level; after eight tries `page.level_unsettled` counts what is still queued. While a
 decision cannot be had, a reader gets an error, never the page.
 
