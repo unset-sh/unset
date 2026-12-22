@@ -87,6 +87,8 @@ let grantDown = false;
 const owners: Did[] = [];
 const accountOwners: Did[] = [];
 let engineDown = false;
+/** Holds an erasure at its last step, in the authorization engine. */
+let beforeForgetting: () => Promise<void> = async () => undefined;
 /** The session references the stand-in door was asked to end, and whether it answers. */
 const doorEnded: string[] = [];
 let doorDown = false;
@@ -105,6 +107,7 @@ const facts = {
     accountOwners.push(did);
   },
   async forgetMember(did: Did) {
+    await beforeForgetting();
     if (engineDown) throw new Error("openfga down");
     forgotten.push(did);
   },
@@ -338,6 +341,7 @@ beforeEach(async () => {
   for (const list of [ended, owners, accountOwners, doorEnded, forgotten, recordsCleared, deactivated]) list.length = 0;
   grantDown = false;
   engineDown = false;
+  beforeForgetting = async () => undefined;
   doorDown = false;
   chatDown = false;
   chatConfigured = true;
@@ -1612,6 +1616,27 @@ describe("deleting the account", () => {
     expect(await retryErasures()).toBe(1);
     expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "1"]);
     await admin(`DELETE FROM app.erased_member WHERE did = '${DID_C}'`);
+  });
+
+  test("a sign-in while the account route is deleting them leaves the erasure on record until it is confirmed", async () => {
+    const token = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    const [reached, released] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    beforeForgetting = () => {
+      reached.resolve();
+      return released.promise;
+    };
+    const removing = remove(token);
+    await reached.promise;
+    const during = await signIn(DID_C);
+    expect(await userIdOf(DID_C)).toBe(userId);
+    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["1", "1"]);
+    released.resolve();
+    expect(await removing).toEqual([204]);
+    expect(await whoami(during)).toBe(401);
+    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["1", "1"]);
+    await retryErasures();
+    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "1"]);
   });
 
   test("a sign-up made before the terms step, or with a sign-in in the last 30 days, stays", async () => {
