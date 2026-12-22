@@ -119,6 +119,10 @@ or in the personal space, since another client can put one in either (`domains/i
 gets their own private pictures, to see, move or remove them. Ozone cannot label a record in a space, so for those the
 labels that count are the account's and those of a public copy under the same key.
 
+An avatar another app wrote as PNG or JPEG is converted once and the WebP kept in the API's memory, 32 MiB in all
+(`libs/image-worker/kept.ts`), so readers do not take the worker's places from uploads. Every read still asks for the
+profile, the file and the check, so a removed or blocked avatar is gone at once.
+
 ### The known-abuse screen
 
 The last step before a draft is kept is the screen (`domains/image/safety.ts`), so drafts, private pictures and public

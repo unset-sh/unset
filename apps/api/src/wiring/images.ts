@@ -4,6 +4,7 @@ import { createPublicImages } from "../libs/atproto/public-image.ts";
 import { createPrivateImages } from "../libs/atproto/pds/space-repo.ts";
 import { atproto, guardedFetch, libraryFetch } from "../libs/egress/index.ts";
 import { createImageWorker } from "../libs/image-worker/create.ts";
+import { keepConversions } from "../libs/image-worker/kept.ts";
 import { createCheckVerdicts } from "../libs/valkey/image-drafts.ts";
 import { MAX_FILE_BYTES } from "../domains/image/image.ts";
 import { checkedRead } from "../domains/image/served.ts";
@@ -21,6 +22,8 @@ const imageRecord = (did: string, rkey: string) => `at://${did}/${IMAGE_COLLECTI
 export function wireImages({ config, log, guard, plcUrl, pdsCall, valkey }: ImageDeps) {
   const pictureCheck = createPictureCheck(config, guard);
   const imageConverter = createImageWorker(config);
+  // Anyone may read an avatar, so its conversion is kept; an upload's picture is new each time.
+  const avatarConverter = imageConverter === undefined ? undefined : keepConversions(imageConverter);
   const publicImages = createPublicImages({
     fetch: libraryFetch(guard, plcUrl),
     // The file's own cap: the lexicon's largest file, over atproto's 1 MiB for everything else.
@@ -29,7 +32,7 @@ export function wireImages({ config, log, guard, plcUrl, pdsCall, valkey }: Imag
       maxBytes: MAX_FILE_BYTES,
     }),
     plcUrl,
-    convert: imageConverter,
+    convert: avatarConverter,
   });
   const cachedVerdicts = valkey === undefined ? undefined : createCheckVerdicts(valkey);
   // A cache miss or a lost write only means the picture is checked again.
@@ -60,6 +63,7 @@ export function wireImages({ config, log, guard, plcUrl, pdsCall, valkey }: Imag
   return {
     pictureCheck,
     imageConverter,
+    avatarConverter,
     verdicts,
     libraryImages,
     privateImages,
