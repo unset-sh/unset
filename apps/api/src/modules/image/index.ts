@@ -139,7 +139,7 @@ export function plugin({
           const viewer = await sessions.current(request.headers);
           const owner = parseDid(params.actor);
           if (viewer !== null && owner !== null && (await embedSeen(viewer.did, owner, params.rkey, params.cid)))
-            result = await privateImages.read(owner, params.rkey, params.cid);
+            result = await privateImages.read(owner, params.rkey, params.cid, viewer.did);
         }
         if (result.ok) {
           set.headers["content-type"] = "application/octet-stream";
@@ -317,7 +317,8 @@ export function plugin({
           body.rkey,
           body.cid,
         );
-        if (!read.ok && read.reason === "not_found") read = await privateImages.read(session.did, body.rkey, body.cid);
+        if (!read.ok && read.reason === "not_found")
+          read = await privateImages.read(session.did, body.rkey, body.cid, session.did);
         if (!read.ok) {
           return read.reason === "not_found"
             ? status(404, problem(404, "not_found"))

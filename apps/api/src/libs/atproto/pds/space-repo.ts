@@ -16,7 +16,6 @@ import {
   publicPage,
   type PublicRecordRead,
 } from "../../../domains/page/public-page.ts";
-import type { PrivateImagesPort } from "../../../modules/image/contracts.ts";
 import type { StoreFailure } from "../../../domains/profile/store.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "../../../domains/page/visibility.ts";
 import {
@@ -232,18 +231,19 @@ export function createPrivatePages(pdsCall: PdsCall) {
 /**
  * A library image in a member's personal space (a private card's picture), read with their own grant: the record at
  * version `cid`, then its file (com.atproto.space.getBlob), answered only when it is the WebP the record names, with
- * Exif and XMP stripped as public-image.ts does. The caller decides first whether the viewer may see it.
+ * Exif and XMP stripped as public-image.ts does. The caller decides first whether the viewer may see it, and checks it
+ * for anyone but the owner (wiring/images.ts).
  */
-export function createPrivateImages(pdsCall: PdsCall): PrivateImagesPort {
+export function createPrivateImages(pdsCall: PdsCall) {
   return {
-    async read(
+    read: async (
       did: Did,
       rkey: string,
       cid: string,
     ): Promise<
       | { readonly ok: true; readonly bytes: Uint8Array; readonly pixels: { width: number; height: number } }
       | { readonly ok: false; readonly reason: "not_found" }
-    > {
+    > => {
       const result = await pdsCall(
         context(),
         did,

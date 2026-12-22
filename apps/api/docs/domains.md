@@ -114,6 +114,11 @@ check fails closed: no check mounted means no uploads, and a check that throws o
 configured, the only check is `skipCheckForTestAccounts`, mounted only on the closed list of web origins whose
 accounts are all test accounts; that list does not grow by configuration.
 
+A picture read back from a PDS passes the same check before anyone but its owner is given it, whether it is in the repo
+or in the personal space, since another client can put one in either (`domains/image/served.ts`). The owner always
+gets their own private pictures, to see, move or remove them. Ozone cannot label a record in a space, so for those the
+labels that count are the account's and those of a public copy under the same key.
+
 ### The known-abuse screen
 
 The last step before a draft is kept is the screen (`domains/image/safety.ts`), so drafts, private pictures and public
