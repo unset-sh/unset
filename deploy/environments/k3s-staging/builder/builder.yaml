@@ -14,8 +14,8 @@ spec:
   restartPolicy: Never
   containers:
     - name: buildkitd
-      # docker.io/moby/buildkit:v0.35.1
-      image: moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+      # docker.io/moby/buildkit:v0.35.2
+      image: moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
       securityContext: { privileged: true }
       readinessProbe: { exec: { command: [buildctl, debug, workers] }, periodSeconds: 3 }
       resources:

@@ -1,4 +1,4 @@
-# The registry (docker.io/library/registry:3.0.0). The builder pushes to registry:5000; each node pulls through its own
+# The registry (docker.io/library/registry:3.1.5). The builder pushes to registry:5000; each node pulls through its own
 # loopback at localhost:30500, the one address containerd takes plain HTTP from without node configuration. The host
 # firewall drops NodePorts from outside. Workloads name images by digest, so what a node runs is what was built.
 apiVersion: v1
@@ -41,7 +41,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: registry
-          image: registry@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e
+          image: registry@sha256:4462e9291b968e7103f505f94c7613450e6939a5e74809470b3984353f116e8e
           env:
             - { name: REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY, value: /data }
             - { name: OTEL_TRACES_EXPORTER, value: none }
