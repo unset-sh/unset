@@ -8,8 +8,6 @@ const root = new URL("..", import.meta.url).pathname;
 type Rule = { ports?: { port: number }[]; to?: object[]; from?: object[] };
 type Container = { image: string; resources?: { limits?: object }; env?: { name: string; value?: string }[] };
 type Pod = { securityContext?: { runAsUser?: number }; containers: Container[] };
-  containers: { image: string; resources?: { limits?: object } }[];
-};
 type Manifest = {
   kind: string;
   metadata: { name: string };
