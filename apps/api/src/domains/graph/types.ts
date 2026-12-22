@@ -13,7 +13,7 @@ export const ANSWER = lex.answer.$nsid;
 export const BLOCK = lex.block.$nsid;
 export const MUTE = lex.mute.$nsid;
 export const DELIVERY = lex.delivery.$nsid;
-/** The most people one member picks for "People I choose": as many as a read of the list returns. */
+/** The most people one member picks for "People I choose". */
 export const CHOSEN_LIMIT = 1000;
 
 export const INBOX = sh.unset.space.inbox.$nsid;
@@ -41,6 +41,9 @@ export type Done<T> = Promise<
 export type Read =
   | { readonly ok: true; readonly value: unknown }
   | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" };
+
+/** What a read may still take, in memory and in records (libs/atproto/listing.ts); reads that share one share the bound. */
+export type Allowance = { memory: number; records: number };
 
 export type GraphPorts = {
   /** The member's own records in their private space. */
@@ -81,12 +84,14 @@ export type GraphPorts = {
       | { readonly ok: true; readonly space: string }
       | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "unsupported" }
     >;
-    read(viewer: Did, space: string, repo: Did, collection: string, rkey: string): Promise<Read>;
+    /** `unavailable` for a record, or a listing, that does not fit in `left`; without one the reader's own bound holds. */
+    read(viewer: Did, space: string, repo: Did, collection: string, rkey: string, left?: Allowance): Promise<Read>;
     list(
       viewer: Did,
       space: string,
       repo: Did,
       collection: string,
+      left?: Allowance,
     ): Promise<
       | { readonly ok: true; readonly records: readonly { rkey: string; value: unknown }[] }
       | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }

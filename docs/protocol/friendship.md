@@ -80,6 +80,8 @@ bun run --cwd apps/api graph:worker
 
 Run it with the same backend configuration, OAuth keys and database access as the API. It does not start an HTTP listener. It enumerates saved grants in pages of 100, processes two accounts concurrently, and checks authorization before reconciliation. Successful complete passes wait 30 seconds; failures back off from 20 seconds to five minutes. Revoked grants cannot be used to keep synchronizing.
 
+Anyone can write to an inbox, so one read takes at most 200 notices and 256 KiB from each writer and follows at most 1,000 writers. A writer past that is skipped, as one whose host does not answer; an inbox past it is unavailable. No list is ever cut short and used as if it were whole.
+
 API and worker operations share a per-account PostgreSQL advisory lock, with a separate pool to avoid starving OAuth refresh locks. This serializes Unset replicas; it is not a transaction across PDS hosts, does not fence external applications, and does not guarantee exclusivity after a database lock connection is lost. Compatible apps must preserve idempotency and identity checks. Shutdown stops scheduling accounts and waits for active reconciliation to settle.
 
 New private delivery and public declaration permissions require renewed OAuth consent. Missing declaration-publication scope is tolerated for existing grants; such an account is not newly advertised until consent permits publication. Missing required delivery permissions produce an error rather than silently dropping withdrawal. Do not enable the worker rollout without testing consent upgrade on the target host.

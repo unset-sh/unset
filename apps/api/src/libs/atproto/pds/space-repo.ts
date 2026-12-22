@@ -7,7 +7,7 @@ import { blobCid, fromJson, recordCid, sh } from "@unset-sh/lexicons";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import { isRecordFile, parseImageRecord } from "../../../domains/image/image.ts";
 import { IMAGE_COLLECTION } from "../../../domains/page/page-commit.ts";
-import { type CardLoad, type CardRepo, type ListedRecord, MAX_LISTED } from "../../../domains/page/card-repo.ts";
+import { type CardLoad, type CardRepo, type ListedRecord } from "../../../domains/page/card-repo.ts";
 import type { DocumentWrite } from "../../../domains/page/page-commit.ts";
 import {
   CARD_COLLECTION,
@@ -44,6 +44,8 @@ import {
   getRecord,
   isNotFound,
   type Json,
+  listed,
+  publicRecords,
   SPACE_POLICIES,
   type SpaceType,
   xrpc,
@@ -121,19 +123,12 @@ export function createSpaceCardRepo(pdsCall: PdsCall, type: SpaceType = PRIVATE_
           const space = await findSpace(agent, did, type);
           const records: ListedRecord[] = [];
           if (space === undefined) return records;
-          let cursor: string | undefined;
-          do {
-            const data = await xrpc(agent, "com.atproto.space.listRecords", {
-              query: { space, repo: did, collection, limit: 100, ...(cursor === undefined ? {} : { cursor }) },
-            });
-            const listed = Array.isArray(data.records) ? (data.records as Json[]) : [];
-            for (const record of listed) {
-              if (typeof record.rkey === "string" && typeof record.cid === "string") {
-                records.push({ rkey: record.rkey, cid: record.cid, value: record.value });
-              }
+          const pages = listed(agent, "com.atproto.space.listRecords", "records", { space, repo: did, collection });
+          for await (const page of pages) {
+            for (const { rkey, cid, value } of page) {
+              if (typeof rkey === "string" && typeof cid === "string") records.push({ rkey, cid, value });
             }
-            cursor = listed.length > 0 && typeof data.cursor === "string" ? data.cursor : undefined;
-          } while (cursor !== undefined && records.length < MAX_LISTED);
+          }
           return records;
         },
         true,
@@ -349,16 +344,8 @@ async function listMembers(
   const space = await findSpace(agent, did, type);
   if (space === undefined) return [];
   const found: string[] = [];
-  let cursor: string | undefined;
-  // shortcut: at most 10 pages of 100; page past that when a list grows longer.
-  for (let page = 0; page < 10; page += 1) {
-    const listed = await xrpc(agent, "com.atproto.memberspace.listMembers", {
-      query: { space, limit: 100, ...(cursor === undefined ? {} : { cursor }) },
-    });
-    const members = Array.isArray(listed.members) ? (listed.members as Member[]) : [];
-    for (const member of members) if (typeof member.did === "string" && keep(member)) found.push(member.did);
-    cursor = typeof listed.cursor === "string" ? listed.cursor : undefined;
-    if (cursor === undefined) break;
+  for await (const page of listed(agent, "com.atproto.memberspace.listMembers", "members", { space })) {
+    for (const member of page as Member[]) if (typeof member.did === "string" && keep(member)) found.push(member.did);
   }
   return found;
 }
@@ -494,19 +481,10 @@ export function createPublicRecords(pdsCall: PdsCall) {
     list: (did: Did, collection: string) =>
       call(did, async (agent) => {
         const found: { rkey: string }[] = [];
-        let cursor: string | undefined;
-        for (let page = 0; page < 100; page++) {
-          const { data } = await agent.com.atproto.repo.listRecords({
-            repo: did,
-            collection,
-            limit: 100,
-            ...(cursor === undefined ? {} : { cursor }),
-          });
-          found.push(...data.records.map((record) => ({ rkey: record.uri.split("/").pop() ?? "" })));
-          if (data.cursor === undefined || data.cursor === "" || data.cursor === cursor) return found;
-          cursor = data.cursor;
+        for await (const page of publicRecords(agent, did, collection)) {
+          for (const { rkey } of page) found.push({ rkey });
         }
-        throw new Error("Repo record listing exceeded the page bound");
+        return found;
       }),
     put: (did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) =>
       call(did, (agent) => agent.com.atproto.repo.putRecord({ repo: did, collection, rkey, record: { ...record } })),
@@ -541,26 +519,11 @@ export function createPrivateRecords(pdsCall: PdsCall) {
           const space = await findSpace(agent, did);
           if (space === undefined) return [];
           const found: { rkey: string; value: unknown }[] = [];
-          const seen = new Set<string>();
-          let cursor: string | undefined;
-          for (let page = 0; page < 100; page++) {
-            const listed = await xrpc(agent, "com.atproto.space.listRecords", {
-              query: { space, repo: did, collection, limit: 100, ...(cursor === undefined ? {} : { cursor }) },
-            });
-            const records = Array.isArray(listed.records)
-              ? (listed.records as { rkey?: unknown; value?: unknown }[])
-              : [];
-            found.push(
-              ...records.flatMap((record) =>
-                typeof record.rkey === "string" ? [{ rkey: record.rkey, value: record.value }] : [],
-              ),
-            );
-            cursor = typeof listed.cursor === "string" && listed.cursor !== "" ? listed.cursor : undefined;
-            if (cursor === undefined) return found;
-            if (seen.has(cursor)) throw new Error("Space record listing repeated a cursor");
-            seen.add(cursor);
+          const pages = listed(agent, "com.atproto.space.listRecords", "records", { space, repo: did, collection });
+          for await (const page of pages) {
+            for (const { rkey, value } of page) if (typeof rkey === "string") found.push({ rkey, value });
           }
-          throw new Error("Space record listing exceeded the page bound");
+          return found;
         },
         { idempotent: true },
       ).then((result) => done(result)),

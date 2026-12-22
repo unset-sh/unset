@@ -36,12 +36,12 @@ export function createContext(ports: GraphPorts): Context {
   const { own, foreign, members, now } = ports;
   const reader: GraphPorts["reader"] = {
     ...ports.reader,
-    async read(viewer, space, repo, collection, rkey) {
-      const read = await ports.reader.read(viewer, space, repo, collection, rkey);
+    async read(viewer, space, repo, collection, rkey, left) {
+      const read = await ports.reader.read(viewer, space, repo, collection, rkey, left);
       return !read.ok || lexical(collection, read.value) ? read : { ok: false, reason: "not_found" };
     },
-    async list(viewer, space, repo, collection) {
-      const listed = await ports.reader.list(viewer, space, repo, collection);
+    async list(viewer, space, repo, collection, left) {
+      const listed = await ports.reader.list(viewer, space, repo, collection, left);
       return listed.ok
         ? { ok: true, records: listed.records.filter((record) => lexical(collection, record.value)) }
         : listed;

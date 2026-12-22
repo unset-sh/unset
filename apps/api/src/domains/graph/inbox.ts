@@ -23,6 +23,7 @@ import {
   idOf,
   sameAttempt,
   spaceOf,
+  type Allowance,
   type Notice,
   type NoticeKind,
   type Outcome,
@@ -36,12 +37,26 @@ const READ_BATCH = 8;
 /** How long one inbox read starts new batches of writers; the rest wait for the next load. */
 const READ_BUDGET_MS = 15_000;
 
+/**
+ * What one writer may leave in one inbox read: far more than two people's requests and notices to each other come to
+ * (a notice is about 300 bytes). Anyone may write there, so each has their own share and none can use up another's; a
+ * writer past it is one whose host does not answer. All 1,000 writers the reader follows fit in memory at that.
+ */
+const writerShare = (): Allowance => ({ memory: 256 * 1024, records: 200 });
+
 /** What `fetchInbox` read for each writer: their requests and notices. */
 type Fetched = readonly {
   readonly writer: Did;
   readonly requests: Readonly<Record<"follow" | "friend", Read>>;
-  readonly left: readonly { readonly rkey: string; readonly value: unknown }[];
+  readonly left: readonly { readonly value: unknown }[];
 }[];
+
+/** The fields the inbox uses, so a record's other content is not held while the rest is read. */
+function used(value: unknown): Readonly<Record<string, unknown>> {
+  const fields = ["subject", "kind", "createdAt", "requestId", "peerRequestId"];
+  return Object.fromEntries(fields.map((name) => [name, field(value, name)]));
+}
+const usedOf = (read: Read): Read => (read.ok ? { ok: true, value: used(read.value) } : read);
 
 /**
  * `read` for each item, READ_BATCH at a time, in the items' order, until `until` (a time in ms).
@@ -170,12 +185,17 @@ export function createInbox(
     const soft = <T>(work: Promise<T>) => (lenient ? work.catch(() => unreadable) : work);
     const until = lenient ? Date.now() + READ_BUDGET_MS : Infinity;
     const read = await inBatches(open, until, async (writer) => {
+      const share = writerShare();
       const [follow, friend] = await Promise.all([
-        soft(reader.read(me, space, writer, REQUEST.follow, "self")),
-        soft(reader.read(me, space, writer, REQUEST.friend, "self")),
+        soft(reader.read(me, space, writer, REQUEST.follow, "self", share)),
+        soft(reader.read(me, space, writer, REQUEST.friend, "self", share)),
       ]);
-      const left = await soft(reader.list(me, space, writer, NOTICE));
-      return { writer, requests: { follow, friend }, left: left.ok ? left.records : [] };
+      const left = await soft(reader.list(me, space, writer, NOTICE, share));
+      return {
+        writer,
+        requests: { follow: usedOf(follow), friend: usedOf(friend) },
+        left: left.ok ? left.records.map(({ value }) => ({ value: used(value) })) : [],
+      };
     });
     return { ok: true, value: read };
   }
@@ -348,7 +368,7 @@ export function createInbox(
     const blocked = await own.get(me, BLOCK, other);
     if (!blocked.ok) return fail(blocked.failure);
     if (blocked.value !== null) return OK;
-    const left = await reader.list(me, spaceOf(me, INBOX), other, NOTICE);
+    const left = await reader.list(me, spaceOf(me, INBOX), other, NOTICE, writerShare());
     if (!left.ok) return left.reason === "unavailable" ? fail("pds_unreachable") : OK;
     for (const record of endingsFirst(left.records)) {
       const createdAt = field(record.value, "createdAt");

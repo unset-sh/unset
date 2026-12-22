@@ -1,0 +1,81 @@
+// Reading a paged listing whole (records, members, writers) from a server we do not run. Each answer is capped by the
+// fetch (bounded-fetch.ts); this bounds their sum. A listing past a bound, or one that never ends, throws, so a caller
+// answers it as a server it cannot reach and never takes part of a list for the whole.
+type Json = Record<string, unknown>;
+
+/** What a read may still take. Each page takes from it, so listings that share one share the bound. */
+export type Allowance = {
+  /** Roughly the bytes of memory the parsed answers fill (`weigh`). */
+  memory: number;
+  records: number;
+};
+
+/**
+ * For one listing. A page's 100 cards of text at the lexicon's limit (80,000 bytes) fill 8 MB, and 10,000 follows or
+ * pictures 5 to 8 MB, so an ordinary member stays far below. The API has 1 GB for every request together.
+ */
+export const listingAllowance = (): Allowance => ({ memory: 16 * 1024 * 1024, records: 10_000 });
+
+/** 10,000 records at 100 a page, with room for short pages. */
+const MAX_PAGES = 200;
+
+const QUOTE = 0x22;
+const COMMA = 0x2c;
+const BACKSLASH = 0x5c;
+const OPEN_ARRAY = 0x5b;
+const OPEN_OBJECT = 0x7b;
+
+/**
+ * Roughly the memory a JSON text fills once parsed. Its length alone says little: `[]` is 2 bytes of text and 72 of
+ * memory. Measured on Bun 1.4.5, the most a hostile text filled was three times this.
+ */
+function weigh(text: string): number {
+  let weight = text.length;
+  let quoted = false;
+  for (let at = 0; at < text.length; at += 1) {
+    const code = text.charCodeAt(at);
+    if (code === BACKSLASH) at += 1;
+    else if (code === QUOTE) quoted = !quoted;
+    else if (quoted) continue;
+    else if (code === OPEN_ARRAY || code === OPEN_OBJECT) weight += 64;
+    else if (code === COMMA) weight += 8;
+  }
+  return weight;
+}
+
+/** Parses `text` once `left` has room for it, and takes it from there. */
+export function parseWithin(text: string, left: Allowance): Json {
+  left.memory -= weigh(text);
+  if (left.memory < 0) throw new Error("The answers are larger than this read allows");
+  const parsed: unknown = JSON.parse(text);
+  if (typeof parsed !== "object" || parsed === null) throw new Error("The answer is not an object");
+  return parsed as Json;
+}
+
+/**
+ * The entries of each page of a listing. `ask` answers one page's JSON text, `field` names its array. The listing ends
+ * at a page without a cursor (atproto.com/specs/xrpc, "Cursors and Pagination"), or at an empty page that repeats the
+ * cursor it was asked with; any other repeated cursor would never end.
+ */
+export async function* pagesOf(
+  field: "members" | "records" | "repos",
+  ask: (cursor: Readonly<Record<string, string>>) => Promise<string>,
+  left: Allowance = listingAllowance(),
+): AsyncGenerator<readonly Json[]> {
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const body = parseWithin(await ask(cursor === undefined ? {} : { cursor }), left);
+    const entries: unknown = body[field];
+    if (!Array.isArray(entries)) throw new Error("The answer holds no list");
+    left.records -= entries.length;
+    if (left.records < 0) throw new Error("The listing is longer than this read allows");
+    yield entries.filter((entry): entry is Json => typeof entry === "object" && entry !== null);
+    const next = body.cursor;
+    if (typeof next !== "string" || next === "" || (entries.length === 0 && next === cursor)) return;
+    if (seen.has(next)) throw new Error("The listing repeated a cursor");
+    seen.add(next);
+    cursor = next;
+  }
+  throw new Error("The listing has too many pages");
+}
