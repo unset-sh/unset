@@ -71,7 +71,7 @@ const housekeeping = wireHousekeeping(stores, uploads, chatAccounts, auth, plugi
 const clients = {
   db: stores.database,
   authDatabase: stores.authDatabase,
-  openfga: stores.authz,
+  authorizer: stores.authorizer,
   openfgaSeed: authzSeed(config),
   valkey: stores.valkeys,
 };
