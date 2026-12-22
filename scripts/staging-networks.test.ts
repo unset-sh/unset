@@ -24,15 +24,17 @@ describe.each(["compose.coolify.yaml"])("%s", (file) => {
     expect(compose.networks.plugins?.internal).toBe(true);
   });
 
-  test("tap_shares_a_network_with_the_pds_and_the_indexer_only", () => {
+  test("tap_shares_a_network_with_the_pds_the_indexer_and_its_proxy_only", () => {
     const networks = Object.keys(compose.networks).filter((network) => membersOf(network).includes("tap"));
     expect(Object.fromEntries(networks.map((network) => [network, membersOf(network)]))).toEqual({
       index: ["indexer", "tap"],
       "pds-tap": ["pds", "tap"],
-      "tap-egress": ["tap"],
+      "tap-egress": ["smokescreen-tap", "tap"],
     });
     expect(compose.networks.index?.internal).toBe(true);
     expect(compose.networks["pds-tap"]?.internal).toBe(true);
+    expect(compose.networks["tap-egress"]?.internal).toBe(true);
+    expect(membersOf("smokescreen-egress")).toEqual(["smokescreen", "smokescreen-tap"]);
   });
 
   test("the_pds_is_reached_by_traefik_ozone_tap_and_the_testers'_enrolment_only", () => {

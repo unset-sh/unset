@@ -1,5 +1,11 @@
 {
-  "adoptedBeforeRule": [],
+  "adoptedBeforeRule": [
+    {
+      "name": "nodemailer",
+      "version": "10.6.11",
+      "removeAfter": "2026-12-25T11:00:06Z"
+    }
+  ],
   "vulnerabilityFixes": [
     {
       "name": "cross-spawn",

@@ -192,11 +192,20 @@ services:
       TAP_COLLECTION_FILTERS: sh.unset.*
       # The relay is the one PDS, which has no listReposByCollection, so enumerate every repo it hosts.
       TAP_FULL_NETWORK: "true"
+      # A member's DID document names the server Tap fetches their repo from, and this image does not check the address.
+      # So everything but the PDS beside it goes through Smokescreen, which refuses private addresses. Go reads these
+      # (golang.org/x/net/http/httpproxy); it never sends loopback addresses to a proxy, where Tap's own API asks for
+      # its password.
+      HTTP_PROXY: http://smokescreen-tap:4750
+      HTTPS_PROXY: http://smokescreen-tap:4750
+      NO_PROXY: pds:2583
     networks: [index, pds-tap, tap-egress]
     depends_on:
       tap-data-owner:
         condition: service_completed_successfully
       pds:
         condition: service_healthy
+      smokescreen-tap:
+        condition: service_started
     cpus: 0.5
     logging: *logging
