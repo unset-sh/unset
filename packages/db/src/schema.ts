@@ -318,6 +318,31 @@ export const pluginInstallation = app.table(
   ],
 );
 
+/**
+ * Who sees a member's page, as the permission decision holds it (apps/api libs/postgres/authorizer.ts): written before
+ * a page is narrowed and after it is widened. The page record on the member's PDS is the choice itself; no row here
+ * means their page is theirs alone.
+ */
+export const profileLevel = app.table(
+  "profile_level",
+  {
+    did: did().primaryKey(),
+    visibility: text().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => [check("profile_level_visibility", sql`${table.visibility} IN ('public', 'signed-in', 'owner-only')`)],
+);
+
+/**
+ * The DID of each account that has signed in to unset.sh and still exists, from Better Auth's own table, so the API's
+ * role learns that and nothing else of `auth`. Read-only: it is granted no write.
+ */
+export const member = app
+  .view("member", { did: text().notNull() })
+  .as(sql`SELECT "accountId" AS did FROM auth.account WHERE "providerId" = 'atproto'`);
+
 /** The chat door's own tables (apps/chat-door), read and written only by its role `door`. */
 const door = pgSchema("door");
 
