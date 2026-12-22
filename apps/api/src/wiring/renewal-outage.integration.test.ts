@@ -86,7 +86,7 @@ const guarded = (request: Request): Promise<Response> => {
     },
   );
   const deadline = broken?.deadlineMs === undefined ? {} : { signal: AbortSignal.timeout(broken.deadlineMs) };
-  return libraryFetch(guard, new URL("https://plc.directory"))(request, deadline);
+  return libraryFetch(guard)(request, deadline);
 };
 
 /** A signed-in member whose access token has run out, so that the next call renews it. */

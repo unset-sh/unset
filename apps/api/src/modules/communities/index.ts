@@ -8,7 +8,8 @@ import { presentCards } from "../../domains/page/public-page.ts";
 import { IMAGE_COLLECTION } from "../../domains/page/page-commit.ts";
 import { parseImageRecord } from "../../domains/image/image.ts";
 import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/http/document-schema.ts";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { type Did, type HandleVerdict, namesOf, parseDid } from "../../domains/identity/index.ts";
+import { within } from "../../shared/within.ts";
 import { authz, type AuthzDeps } from "../../server/http/route-guards.ts";
 import { ALWAYS, Problem, problem } from "../../server/http/problem.ts";
 import { activityEntries, activityPage } from "../../domains/communities/activity.ts";
@@ -67,6 +68,8 @@ export type CommunityDeps = AuthzDeps & {
   readonly communities: CommunityDirectoryPort;
   readonly listedCommunities: CommunityListPort;
   readonly membership: MembershipPort;
+  /** A member's handle, checked both ways. Never throws. */
+  readonly memberHandle: (did: Did) => Promise<HandleVerdict>;
   readonly tabs: CommunityTabsPort;
   readonly tabStore: TabStorePort;
   /** The caller's uploaded picture drafts (domains/image/upload.ts), which a tab save publishes as the group. */
@@ -111,15 +114,8 @@ const memberRefusals = {
   503: StandingRefused[503],
 };
 
-/** A standing as the route answers it. */
-function standingBody(did: Did, { requests, tabs, ...standing }: Standing) {
-  return {
-    did,
-    ...standing,
-    tabs: [...tabs],
-    ...(requests === undefined ? {} : { requests: requests.map((each) => ({ ...each })) }),
-  };
-}
+/** How long a list waits for all of its names together: anyone can put a slow host behind theirs. */
+const NAME_PATIENCE_MS = 2_000;
 
 export function plugin({
   sessions,
@@ -128,6 +124,7 @@ export function plugin({
   communities,
   listedCommunities,
   membership,
+  memberHandle,
   tabs,
   tabStore,
   images,
@@ -146,6 +143,23 @@ export function plugin({
     const failure: MemberFailure = read.reason === "not_found" ? "not_found" : "host_unreachable";
     return { ok: false as const, failure };
   };
+
+  /** Everyone in `people`, each with the names an answer may give them; one that cannot be checked in time has none. */
+  const named = <T extends { readonly did: Did }>(people: readonly T[]) =>
+    Promise.all(
+      people.map(async (person) => ({
+        ...person,
+        ...namesOf(await within(memberHandle(person.did), NAME_PATIENCE_MS, { status: "unavailable" })),
+      })),
+    );
+
+  /** A standing as the route answers it. */
+  const standingBody = async (did: Did, { requests, tabs, ...standing }: Standing) => ({
+    did,
+    ...standing,
+    tabs: [...tabs],
+    ...(requests === undefined ? {} : { requests: await named(requests) }),
+  });
 
   return new Elysia({ name: "communities" })
     .use(authz({ sessions, authorizer }))
@@ -677,20 +691,15 @@ export function plugin({
           return group.failure === "unavailable"
             ? status(503, problem(503, "communities_unavailable"))
             : refuseMember(status, group.failure);
-        const [joined, listed, standing] = await Promise.all([
+        const [joined, standing] = await Promise.all([
           group.membership.joined(session.did, group.did),
-          group.membership.members(session.did, group.did),
           group.membership.standing(session.did, group.did),
         ]);
         if (!joined.ok) return refuseMember(status, joined.failure);
-        const entries = activityEntries(
-          joined.value,
-          listed.ok ? listed.value : [],
-          standing.ok ? (standing.value.requests ?? []) : [],
-        );
+        const entries = activityEntries(joined.value, standing.ok ? (standing.value.requests ?? []) : []);
         const page = activityPage(entries, query.cursor);
         return {
-          data: page.entries.map((entry) => ({ ...entry })),
+          data: await named(page.entries),
           ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
         };
       },
@@ -705,7 +714,8 @@ export function plugin({
           summary: "A community's members",
           description:
             "The first hundred members of the community `actor` names, each with their roles, for a caller the " +
-            "group host lets read its members (org.atgrp.internal.listMembers as the caller); `forbidden` otherwise.",
+            "group host lets read its members (org.atgrp.internal.listMembers as the caller); `forbidden` otherwise. " +
+            "`handle` is one that verifies both ways, `lastHandle` the last that did while it cannot be checked.",
           tags: ["communities"],
         },
       },
@@ -716,14 +726,9 @@ export function plugin({
             ? status(503, problem(503, "communities_unavailable"))
             : refuseMember(status, group.failure);
         const listed = await group.membership.members(session.did, group.did);
-        if (listed.ok)
-          return {
-            data: listed.value.map((member) => ({
-              ...member,
-              roles: [...member.roles],
-            })),
-          };
-        return refuseMember(status, listed.failure);
+        if (!listed.ok) return refuseMember(status, listed.failure);
+        const members = await named(listed.value);
+        return { data: members.map((member) => ({ ...member, roles: [...member.roles] })) };
       },
     )
     .get(

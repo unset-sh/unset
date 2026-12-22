@@ -6,6 +6,14 @@ import { BodyTooLargeError, readCapped } from "@unset-sh/server-kit";
 import { nestedTooDeep } from "../../shared/json-depth.ts";
 import { type Fetch, NetGuardError } from "../egress/index.ts";
 
+/** An answer whose JSON is nested too deep to walk. */
+export class NestedTooDeepError extends Error {
+  constructor() {
+    super("The answer is nested too deep");
+    this.name = "NestedTooDeepError";
+  }
+}
+
 /** One mebibyte, the same response cap libraryFetch asks the egress guard for. */
 export const ATPROTO_RESPONSE_MAX_BYTES = 1024 * 1024;
 
@@ -19,7 +27,7 @@ export function boundAtprotoFetch(guarded: Fetch): Fetch {
       const response = await guarded(input, init);
       if (response.body === null) return response;
       const bytes = await readCapped(response, ATPROTO_RESPONSE_MAX_BYTES);
-      if (nestedTooDeep(bytes)) throw new Error("The answer is nested too deep");
+      if (nestedTooDeep(bytes)) throw new NestedTooDeepError();
       const { status, statusText, headers } = response;
       return new Response(bytes, { status, statusText, headers });
     } catch (error) {

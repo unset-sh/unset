@@ -16,6 +16,7 @@
   let {
     name,
     handle,
+    lastHandle,
     did,
     description,
     editHref,
@@ -30,6 +31,8 @@
   }: {
     name: string;
     handle?: string | undefined;
+    /** What `handle` was, while it can't be checked: shown, never linked. */
+    lastHandle?: string | undefined;
     did: string;
     description?: string | undefined;
     editHref?: string | undefined;
@@ -53,6 +56,8 @@
 
   // The public page's address names the handle, as profilePath (routes/(app)/@[actor=actor]/path.ts) does.
   const publicActor = $derived(handle && handle !== "handle.invalid" ? handle : did);
+
+  const shownHandle = $derived(handle ?? lastHandle);
 
   const panelId = $props.id();
   const titleId = `${panelId}-title`;
@@ -115,8 +120,8 @@
             Only your page's audience can open this link. Sharing it adds no one.
           </p>
         {/if}
-      {:else if handle}
-        <p data-profile-handle>@{handle}</p>
+      {:else if shownHandle}
+        <p data-profile-handle>@{shownHandle}</p>
       {/if}
     </div>
     {#if ownPage}
@@ -202,10 +207,10 @@
       <AvatarPicker chosen={avatar !== undefined} />
     {/if}
     <dl class="m-0 text-sm">
-      {#if handle}
+      {#if shownHandle}
         <div class={row}>
           <dt class={term}>Handle</dt>
-          <dd class="m-0 min-w-0 font-mono [overflow-wrap:anywhere]">{handle}</dd>
+          <dd class="m-0 min-w-0 font-mono [overflow-wrap:anywhere]">{shownHandle}</dd>
         </div>
       {/if}
     </dl>

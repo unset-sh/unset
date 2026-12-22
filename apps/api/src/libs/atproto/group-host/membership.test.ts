@@ -128,7 +128,7 @@ describe("a member's dealings with groups", () => {
     });
   });
 
-  test("one who admits sees the requests waiting beside the group, with each asker's handle and what they wrote", async () => {
+  test("one who admits sees the requests waiting beside the group, with what each wrote and not the handle the host says", async () => {
     const { port } = membership(() =>
       Response.json({
         group: { did: GROUP, viewer: { member: true, actions: ["admit"] } },
@@ -145,7 +145,7 @@ describe("a member's dealings with groups", () => {
     );
     const read = await port.standing(ME, GROUP);
     expect(read.ok && read.value.requests).toEqual([
-      { did: ASKER, handle: "b.unset.test", createdAt: "2026-12-09T01:00:00.000Z", message: "Why join?\nFun" },
+      { did: ASKER, createdAt: "2026-12-09T01:00:00.000Z", message: "Why join?\nFun" },
     ]);
   });
 
@@ -322,7 +322,7 @@ describe("a member's dealings with groups", () => {
     });
   });
 
-  test("the member list keeps each member's DID, handle and role keys", async () => {
+  test("the member list keeps each member's DID and role keys, and not the handle the host says", async () => {
     const { port } = membership(() =>
       Response.json({
         members: [
@@ -338,7 +338,7 @@ describe("a member's dealings with groups", () => {
     expect(await port.members(ME, GROUP)).toEqual({
       ok: true,
       value: [
-        { did: ME, handle: "me.unset.test", roles: ["admin", "member"] },
+        { did: ME, roles: ["admin", "member"] },
         { did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did, roles: [] },
       ],
     });

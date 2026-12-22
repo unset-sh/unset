@@ -3,17 +3,17 @@
 //   2. the space host (the authority's PDS) trades it for a space credential bound to a fresh P-256 key, after its
 //      policy admits the viewer (a member list, or the owner alone);
 //   3. the read is signed with that key and asks for a record MAC keyed to the writer's `#atproto_kem` key.
-// The space host decides access; unset only carries the viewer's own grant. Space hosts and DID documents are reached
-// through the egress guard, as public-profile.ts does.
+// The space host decides access; unset only carries the viewer's own grant. Space hosts are reached
+// through the egress guard, at the address identity.ts vouches for.
 import { P256Keypair } from "@atproto/crypto";
-import { createDidResolver } from "@atproto-labs/did-resolver";
-import { extractPdsUrl } from "@atproto/did";
+import { extractKemKey } from "@atproto/did";
 import { createSpaceSigHeaders, encapsulate, formatMacRequest, RECORD_MAC_PROFILE } from "@atproto/space";
 import { fromJson, sh } from "@unset-sh/lexicons";
-import type { Did } from "../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../domains/identity/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
 import { BodyTooLargeError } from "@unset-sh/server-kit";
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
+import type { Identity } from "./identity.ts";
 import { type Allowance, listingAllowance, pagesOf, parseWithin } from "./listing.ts";
 import type { PdsContext } from "./pds/pds-call.ts";
 import type { PdsCall } from "./pds/repo-record.ts";
@@ -27,18 +27,19 @@ export type SpaceRead =
 
 export type SpaceReaderOptions = {
   readonly pdsCall: PdsCall;
-  /** The guarded fetch for DID documents and space hosts. */
+  /** The guarded fetch for space hosts. */
   readonly fetch: Fetch;
-  readonly plcUrl: URL;
+  readonly identity: Pick<Identity, "documentOf" | "pdsOf">;
   readonly notify?: (space: string) => { readonly endpoint: string; readonly token: string } | undefined;
   /** Told when the host could not confirm the notify endpoint, so the viewer's space is read without updates. */
   readonly unconfirmed?: (viewer: Did, space: string) => void;
 };
 
 /** A space's authority DID: `at:space/<did>/<type>/<skey>`. */
-export const spaceAuthority = (space: string): string | undefined => {
+export const spaceAuthority = (space: string): Did | undefined => {
   const [scheme, did, type, skey, ...rest] = space.split("/");
-  return scheme === "at:space" && did?.startsWith("did:") && type && skey && rest.length === 0 ? did : undefined;
+  if (scheme !== "at:space" || !did || !type || !skey || rest.length > 0) return undefined;
+  return parseDid(did) ?? undefined;
 };
 
 type Json = Record<string, unknown>;
@@ -54,14 +55,11 @@ const MAX_CURSOR = 512;
 const SCAN_DEADLINE_MS = 15_000;
 
 export function createSpaceReader(options: SpaceReaderOptions) {
-  const guarded = Object.assign(boundAtprotoFetch(options.fetch), { preconnect: () => undefined });
-  const dids = createDidResolver({ fetch: guarded, plcDirectoryUrl: options.plcUrl });
+  const guarded = boundAtprotoFetch(options.fetch);
   // One credential per (viewer, space) for 10 seconds, long enough for one page's reads. A space host checks the
   // member list when it issues a credential, not on each read, so a longer hold would let someone just removed (an
   // ended friendship) keep reading until it ran out.
   const credentials = new Map<string, { readonly token: string; readonly key: P256Keypair; readonly until: number }>();
-
-  const doc = async (did: string) => dids.resolve(did as Parameters<typeof dids.resolve>[0]);
 
   const issuing = new Map<string, ReturnType<typeof issue>>();
 
@@ -127,16 +125,14 @@ export function createSpaceReader(options: SpaceReaderOptions) {
     let repoHost: URL | undefined;
     let kem: string | undefined;
     try {
-      host = extractPdsUrl(await doc(authority));
+      host = await options.identity.pdsOf(authority);
       if (repo !== undefined) {
-        const writer = await doc(repo);
-        repoHost = extractPdsUrl(writer);
-        kem = writer.verificationMethod?.find((method) => method.id.endsWith("#atproto_kem"))?.publicKeyMultibase;
+        repoHost = await options.identity.pdsOf(repo);
+        kem = extractKemKey(await options.identity.documentOf(repo)).publicKeyMultibase;
       }
     } catch {
       return { ok: false as const, reason: "unavailable" as const };
     }
-    if (repo !== undefined && kem === undefined) return { ok: false as const, reason: "unavailable" as const };
     const held = await credential(viewer, space, host);
     if (!held.ok) return held;
     const { headers } = await createSpaceSigHeaders({
@@ -186,7 +182,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       if (spaceAuthority(space) !== viewer || options.notify?.(space) === undefined) return false;
       let host: URL;
       try {
-        host = extractPdsUrl(await doc(viewer));
+        host = await options.identity.pdsOf(viewer);
       } catch {
         return false;
       }
@@ -201,7 +197,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "unsupported" }
     > {
       try {
-        const host = extractPdsUrl(await doc(did));
+        const host = await options.identity.pdsOf(did);
         const record = await readPublicRecord(guarded, host, did, sh.unset.graph.declaration.$type, "self");
         if (!record.ok) return { ok: false, reason: record.reason === "failed" ? "unsupported" : record.reason };
         const declaration = sh.unset.graph.declaration.$safeParse(fromJson(record.value));

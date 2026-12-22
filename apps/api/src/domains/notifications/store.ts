@@ -27,7 +27,7 @@ export type NotificationStore = {
   markSeen(viewer: NotificationViewer, upTo: NotificationId): Promise<void>;
   /**
    * Inserts the notification unless the member was already sent `limit` like it in the last `hours`; true when
-   * inserted. Alike: the same plugin, else the same reason and member it is about, else the same reason and topic.
+   * inserted. Alike: the same plugin, else the same reason and the member or community it is about, else the same reason and topic.
    * Concurrent inserts of like notifications are counted one after another.
    */
   insertUnder(userId: string, notification: Notification, limit: number, hours: number): Promise<boolean>;

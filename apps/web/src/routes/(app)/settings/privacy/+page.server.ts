@@ -50,11 +50,8 @@ export const load = async ({ locals, cookies }: Pick<RequestEvent, "locals" | "c
           const read = await services()
             .accounts.publicProfile(did, locals.deadline)
             .catch(() => null);
-          return {
-            did,
-            name: read?.ok ? (read.profile.displayName ?? read.profile.handle ?? did) : did,
-            handle: read?.ok ? read.profile.handle : undefined,
-          };
+          const handle = read?.ok ? (read.profile.handle ?? read.profile.lastHandle) : undefined;
+          return { did, name: (read?.ok ? read.profile.displayName : undefined) ?? handle ?? did, handle };
         }),
       )
     : null;

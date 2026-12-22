@@ -47,6 +47,19 @@ async function sent(viewer: NotificationViewer, minutes: readonly number[]): Pro
 }
 
 describe("notification store", () => {
+  test("a community's notice is held by its DID, as its name can become another's", async () => {
+    const store = listingEntries();
+    const admitting = member(at(0));
+    const riders = `did:plc:${"g".repeat(24)}` as Did;
+    const notice = { reason: "community_join_request", community: riders, topic: "riders.c.unset.test" } as const;
+    expect(await store.insertUnder(admitting.userId, notice, 1, 24)).toBe(true);
+    // Renamed since: still the same community, so still too soon.
+    expect(await store.insertUnder(admitting.userId, { ...notice, topic: "bikers.c.unset.test" }, 1, 24)).toBe(false);
+    expect(await store.list(admitting, 10)).toMatchObject([
+      { community: riders, topic: "riders.c.unset.test", about: null },
+    ]);
+  });
+
   test("a member lists only their own entries, newest first", async () => {
     const store = listingEntries();
     const alice = member(at(0));

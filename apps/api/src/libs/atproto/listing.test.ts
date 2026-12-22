@@ -18,6 +18,7 @@ import {
   createSpaceCardRepo,
   createSpaceFinder,
 } from "./pds/space-repo.ts";
+import { online } from "./identity.fake.ts";
 import { createSpaceReader } from "./space-reader.ts";
 
 const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
@@ -71,36 +72,40 @@ async function network(
 ) {
   const key = (await P256Keypair.create()).did().slice("did:key:".length);
   const asked: string[] = [];
-  const reader = createSpaceReader({
-    pdsCall,
-    fetch: async (input) => {
-      const url = new URL(input instanceof Request ? input.url : String(input));
-      if (url.host === "plc.test") {
-        const did = decodeURIComponent(url.pathname.slice(1));
-        return Response.json({
-          "@context": ["https://www.w3.org/ns/did/v1"],
-          id: did,
-          verificationMethod: [
-            { id: `${did}#atproto_kem`, type: "Multikey", controller: did, publicKeyMultibase: key },
-          ],
-          service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
-        });
-      }
-      const method = url.pathname.slice("/xrpc/com.atproto.space.".length);
-      const repo = url.searchParams.get("repo") as Did;
-      if (method === "authorizeSpaceSync") return Response.json({ credential: "credential" });
-      if (method === "listWriters") return writers(url.searchParams);
-      if (method === "getRecord") {
-        return repo === FRIEND && url.searchParams.get("collection") === "sh.unset.graph.friendRequest"
-          ? Response.json({ cid: CID, value: { subject: ME, createdAt: "2026-12-05T12:00:00.000Z", requestId: "r1" } })
-          : Response.json({ error: "RecordNotFound" }, { status: 400 });
-      }
-      asked.push(repo);
-      if (asked.length > 300) return Response.json({}, { status: 501 });
-      return pages(repo)(url.searchParams);
-    },
-    plcUrl: new URL("https://plc.test"),
-  });
+  const reader = createSpaceReader(
+    online({
+      pdsCall,
+      fetch: async (input) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (url.host === "plc.test") {
+          const did = decodeURIComponent(url.pathname.slice(1));
+          return Response.json({
+            "@context": ["https://www.w3.org/ns/did/v1"],
+            id: did,
+            verificationMethod: [
+              { id: `${did}#atproto_kem`, type: "Multikey", controller: did, publicKeyMultibase: key },
+            ],
+            service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
+          });
+        }
+        const method = url.pathname.slice("/xrpc/com.atproto.space.".length);
+        const repo = url.searchParams.get("repo") as Did;
+        if (method === "authorizeSpaceSync") return Response.json({ credential: "credential" });
+        if (method === "listWriters") return writers(url.searchParams);
+        if (method === "getRecord") {
+          return repo === FRIEND && url.searchParams.get("collection") === "sh.unset.graph.friendRequest"
+            ? Response.json({
+                cid: CID,
+                value: { subject: ME, createdAt: "2026-12-05T12:00:00.000Z", requestId: "r1" },
+              })
+            : Response.json({ error: "RecordNotFound" }, { status: 400 });
+        }
+        asked.push(repo);
+        if (asked.length > 300) return Response.json({}, { status: 501 });
+        return pages(repo)(url.searchParams);
+      },
+    }),
+  );
   return { asked, reader };
 }
 

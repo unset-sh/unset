@@ -109,7 +109,7 @@ export type DiscoverabilityOptions = {
   readonly pageVisibility: (did: Did) => Promise<Visibility | undefined>;
   /** Those whose public page a signed-out visitor may read (authz/public-page.ts). Never throws. */
   readonly openToVisitors: (dids: readonly Did[]) => Promise<ReadonlySet<Did>>;
-  /** The member's handle verdict (identity/verify-handle.ts), cached there. Never throws. */
+  /** The member's handle verdict (libs/atproto/identity.ts), cached there. Never throws. */
   readonly handleOf: (did: Did) => Promise<HandleVerdict>;
 };
 
@@ -137,8 +137,8 @@ export function createDiscoverability(options: DiscoverabilityOptions) {
 
     /**
      * The members whose page is public in their own repo and open to a visitor, and who turned `kind` on, capped
-     * (LISTING_CAPS), with the handle their page is addressed by when it verifies. A member whose repo, handle or
-     * permission cannot be checked now is left out.
+     * (LISTING_CAPS), with the handle their page is addressed by when it verifies, else by DID. A member whose repo or
+     * permission cannot be checked now, or whose handle nobody could check for an hour, is left out.
      */
     async listed(kind: ListingKind): Promise<readonly ListedMember[]> {
       const dids = await store.optedIn(kind, LISTING_CAPS[kind]);

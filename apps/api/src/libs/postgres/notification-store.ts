@@ -3,9 +3,12 @@
 // an entry marked older-sessions-only stays out of reach of any browser signed in after it was sent.
 // This app's sessions live in `auth`, which the backend role cannot read, so the session id
 // and its start time arrive as parameters from the auth adapter.
+import { parseDid } from "../../domains/identity/index.ts";
 import {
   type Entry,
+  isCommunityReason,
   KEEP_DAYS,
+  type Notification,
   type NotificationId,
   REQUESTER_HIDDEN_HOURS,
   type Reason,
@@ -20,6 +23,7 @@ type Row = {
   id: string;
   reason: string;
   topic: string | null;
+  about: string | null;
   text: string | null;
   plugin: string | null;
   plugin_place: string | null;
@@ -27,12 +31,19 @@ type Row = {
   seen: boolean;
 };
 
+/** The account an entry is about: a member, or the community whose reason it is (`isCommunityReason`). */
+const aboutOf = ({ about, community }: Notification): string | null => about ?? community ?? null;
+
 const entryOf = (row: Row): Entry | null => {
   if (!(REASONS as readonly string[]).includes(row.reason)) return null;
+  const about = row.about === null ? null : parseDid(row.about);
+  const isCommunity = isCommunityReason(row.reason);
   return {
     id: row.id as NotificationId,
     reason: row.reason as Reason,
     topic: row.topic,
+    about: isCommunity ? null : about,
+    ...(isCommunity && about !== null ? { community: about } : {}),
     text: row.text,
     plugin: row.plugin,
     place: row.plugin_place,
@@ -69,7 +80,7 @@ export function createNotificationStore(pool: Pool) {
           ${userId}::uuid,
           ${notification.reason},
           ${notification.topic ?? null},
-          ${notification.about ?? null},
+          ${aboutOf(notification)},
           ${notification.text ?? null},
           ${notification.plugin ?? null},
           ${notification.place ?? null},
@@ -87,7 +98,7 @@ export function createNotificationStore(pool: Pool) {
     async list(viewer: NotificationViewer, limit: number, after?: NotificationId) {
       const rows = await pool<(Row & { unseen: number })[]>`
         WITH visible AS (
-          SELECT n.id, n.user_id, n.reason, n.topic, n.text, n.plugin, n.plugin_place, n.created_at, n.counted,
+          SELECT n.id, n.user_id, n.reason, n.topic, n.about, n.text, n.plugin, n.plugin_place, n.created_at, n.counted,
                  coalesce(n.created_at <= ss.seen_at, false)
                    OR (NOT n.older_sessions_only AND coalesce(n.created_at <= ac.seen_at, false))
                    OR (n.older_sessions_only AND n.seen_at IS NOT NULL) AS seen
@@ -106,7 +117,7 @@ export function createNotificationStore(pool: Pool) {
         tallied AS (
           SELECT v.*, (count(*) FILTER (WHERE NOT v.seen AND v.counted) OVER ())::int AS unseen FROM visible v
         )
-        SELECT n.id, n.reason, n.topic, n.text, n.plugin, n.plugin_place, n.created_at, n.seen, n.unseen
+        SELECT n.id, n.reason, n.topic, n.about, n.text, n.plugin, n.plugin_place, n.created_at, n.seen, n.unseen
           FROM tallied n
          -- Keyset paging on the sort order below; a cursor that names none of this member's entries matches nothing.
          WHERE (${after ?? null}::uuid IS NULL OR EXISTS (
@@ -128,7 +139,7 @@ export function createNotificationStore(pool: Pool) {
            AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
            AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
                 OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
-        RETURNING n.id, n.reason, n.topic, n.text, n.plugin, n.plugin_place, n.created_at, false AS seen
+        RETURNING n.id, n.reason, n.topic, n.about, n.text, n.plugin, n.plugin_place, n.created_at, false AS seen
       `;
       return rowsOf(rows);
     },
@@ -148,7 +159,7 @@ export function createNotificationStore(pool: Pool) {
                 AND (u.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
                      OR u.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
            )
-        RETURNING n.id, n.reason, n.topic, n.text, n.plugin, n.plugin_place, n.created_at, false AS seen
+        RETURNING n.id, n.reason, n.topic, n.about, n.text, n.plugin, n.plugin_place, n.created_at, false AS seen
       `;
       return rowsOf(rows);
     },
@@ -187,9 +198,9 @@ export function createNotificationStore(pool: Pool) {
     },
 
     async insertUnder(userId, notification, limit, hours): Promise<boolean> {
-      // A plugin's notices are counted by the plugin; one about a member by its reason and that member, any
+      // A plugin's notices are counted by the plugin; one about a member or a community by its reason and them, any
       // other source's by its reason and topic. A transaction-scoped advisory lock on that makes concurrent sends count one after another.
-      const source = notification.plugin ?? notification.about ?? notification.topic ?? null;
+      const source = notification.plugin ?? aboutOf(notification) ?? notification.topic ?? null;
       const replaces = notification.plugin !== undefined && notification.dedupeKey !== undefined;
       return await pool.begin(async (tx) => {
         await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`${userId}/${notification.reason}/${source ?? ""}`}, 0))`;
@@ -209,7 +220,7 @@ export function createNotificationStore(pool: Pool) {
           `;
         const rows = await tx<{ id: string }[]>`
           INSERT INTO app.notification (user_id, reason, topic, about, text, plugin, plugin_place, dedupe_key, counted)
-          VALUES (${userId}::uuid, ${notification.reason}, ${notification.topic ?? null}, ${notification.about ?? null},
+          VALUES (${userId}::uuid, ${notification.reason}, ${notification.topic ?? null}, ${aboutOf(notification)},
                   ${notification.text ?? null},
                   ${notification.plugin ?? null}, ${notification.place ?? null}, ${notification.dedupeKey ?? null},
                   ${notification.counted ?? true})

@@ -32,7 +32,7 @@ import { eraseMember } from "../../domains/account/erasure.ts";
 import { exportMember, spacesOf } from "../../domains/account/export.ts";
 import type { Localpart } from "../../domains/chat/account.ts";
 import type { EmailAnswer } from "../../domains/identity/email.ts";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { type Did, IdentityError, parseDid } from "../../domains/identity/index.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { createChat } from "../../modules/chat/service.ts";
 import { createChatAccountMaker, LOCALPART } from "../../domains/chat/account.ts";
@@ -153,7 +153,7 @@ function standInGrant(lock: ReturnType<typeof createSignInLock>): Grant {
       await lock.tokenSets.del(did);
     },
     scopes: lock,
-    resolveHandle: async () => ({ status: "not_found" }),
+    resolveHandle: () => Promise.reject(new IdentityError("not_found")),
     log,
   });
   return {

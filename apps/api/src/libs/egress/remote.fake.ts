@@ -11,11 +11,11 @@ import type { LookupAnswer } from "./resolve.ts";
 
 const TEST_HOSTS = ["unset.ac", "bsky.social", "plc.directory", "pds.example", "files.example", "pds-test.dev"];
 
-/** A key and self-signed certificate for TEST_HOSTS, made with the openssl CLI. */
-export function testCertificate(): { key: string; cert: string } {
+/** A key and self-signed certificate for TEST_HOSTS and `more`, made with the openssl CLI. */
+export function testCertificate(more: readonly string[] = []): { key: string; cert: string } {
   const dir = mkdtempSync(join(tmpdir(), "net-guard-tls-"));
   try {
-    const san = TEST_HOSTS.map((host) => `DNS:${host}`).join(",");
+    const san = [...TEST_HOSTS, ...more].map((host) => `DNS:${host}`).join(",");
     const run = spawnSync(
       "openssl",
       [
