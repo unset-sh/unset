@@ -1,5 +1,5 @@
 // The main flows on a phone, once per profile (playwright.config.ts: iphone in WebKit, pixel in Chromium): sign-in
-// and setup, a text card, the card editor, a community and the Messages box. Runs against
+// and setup, a text card, the card editor, moving a card, the page's look, a community and the Messages box. Runs against
 // deploy/environments/chatbrowser; failures leave screenshots in .agents/artifacts/phone/results.
 import { type Browser, type CDPSession, expect, type Page, test } from "@playwright/test";
 
@@ -178,9 +178,48 @@ test("4. A block is dragged by touch to another place in the card", async ({ bro
   await expect(lines).toHaveText(["Second line", "First line"], { timeout: 5_000 });
 });
 
+test("5. A card moves one place, and keeps the size chosen for it while the phone shows it smaller", async () => {
+  await page.goto(`${WEB}/me/@${handle}`);
+  const cards = page.getByRole("article", { name: /^Text card/ });
+  for (const words of ["Second card", "Third card"]) {
+    await page.getByRole("button", { name: "Add a card" }).click();
+    await page.getByText("Writing, headings and lists").click();
+    await cards.last().getByRole("textbox").tap();
+    await page.keyboard.type(words);
+  }
+  const third = cards.filter({ hasText: "Third card" });
+  const choose = async (menu: string, row: string | RegExp) => {
+    await third.getByRole("button", { name: /actions$/ }).tap();
+    await page.getByRole("menuitem", { name: menu, exact: true }).tap();
+    await page
+      .getByRole("menuitem", { name: row })
+      .or(page.getByRole("menuitemradio", { name: row }))
+      .tap();
+    await expect(page.getByRole("menu")).toHaveCount(0);
+  };
+  await choose("Size", "3 wide, 3 tall");
+  await expect(third).toHaveAccessibleName(/3 wide, 3 tall, shown 2 wide, 2 tall on this screen/);
+  await choose("Move", /^Move earlier/);
+  await expect(cards).toContainText(["First line", "Third card", "Second card"]);
+  await page.getByRole("button", { name: "Discard changes" }).tap();
+});
+
+test("6. A colour for the page is chosen by touching its name or its radio", async () => {
+  await page.goto(`${WEB}/settings/appearance`);
+  await page.getByText("Orange", { exact: true }).tap();
+  await expect(page.getByRole("radio", { name: "Orange" })).toBeChecked();
+  await page.getByRole("radio", { name: "Violet" }).tap();
+  await expect(page.getByRole("radio", { name: "Violet" })).toBeChecked();
+  await expect(page).toHaveURL(`${WEB}/settings/appearance`);
+  await page.getByRole("button", { name: "Save your page's look" }).tap();
+  await expect(page.getByRole("status").filter({ hasText: "Saved. Your page shows it now." })).toBeVisible();
+  await page.getByText("Green", { exact: true }).tap();
+  await expect(page.getByText("Saved. Your page shows it now.")).toHaveCount(0);
+});
+
 // shortcut: the stack has no community host (the API's GROUP_HOST_URL), so this checks the form on a phone and the
 // answer when starting one is unavailable; check the community it starts once the stack runs a host.
-test("5. Starting a community from the phone says so when it cannot be started", async () => {
+test("7. Starting a community from the phone says so when it cannot be started", async () => {
   await page.goto(`${WEB}/communities/new`);
   await page.getByLabel("Name", { exact: true }).fill("Phone club");
   await page.getByLabel("Address").fill(`phone-${Date.now().toString(36)}`);
@@ -189,7 +228,7 @@ test("5. Starting a community from the phone says so when it cannot be started",
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Phone club");
 });
 
-test("6. The Messages box opens on the phone and fits its screen", async () => {
+test("8. The Messages box opens on the phone and fits its screen", async () => {
   await page.goto(`${WEB}/home`);
   await page
     .getByRole("link", { name: /^Messages/ })

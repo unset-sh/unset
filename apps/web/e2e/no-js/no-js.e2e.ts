@@ -1,4 +1,4 @@
-// unset.sh with JavaScript off: missing pages, sign-in, adding a picture and the safety menu, as a Tor Browser user on
+// unset.sh with JavaScript off: missing pages, sign-in, adding a picture, the safety menu and the page's look, as a Tor Browser user on
 // "Safest" would use them. Runs against deploy/environments/chatbrowser with members 4 and 5 (e2e/members.ts). Every
 // page visited has each of its forms checked against the server and is checked by axe in both themes. Failures leave
 // screenshots in .agents/artifacts/no-js/.
@@ -178,4 +178,29 @@ test("4. Mute, block and report through the native menu and plain forms", async 
   await report.getByLabel("Spam").check();
   await report.getByRole("button", { name: "Send report" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Your report was sent" })).toBeVisible();
+});
+
+test("5. A colour and a theme are chosen from their words or their radio, and an unchanged save says so", async ({
+  browser,
+}) => {
+  const page = await signedIn(browser, dana);
+  await page.goto(`${WEB}/settings/appearance`);
+  await checkPage(page, "appearance");
+  const save = page.getByRole("button", { name: "Save your page's look" });
+  await page.getByText("Orange", { exact: true }).click();
+  await expect(page.getByRole("radio", { name: "Orange" })).toBeChecked();
+  await page.getByRole("radio", { name: /^Classic/ }).click();
+  await save.click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved. Your page shows it now." })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Orange" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: /^Classic/ })).toBeChecked();
+  await save.click();
+  await expect(page.getByRole("status").filter({ hasText: "No changes." })).toBeVisible();
+  await page.getByText("Light background").click();
+  await expect(page.getByRole("radio", { name: /^Light/ })).toBeChecked();
+
+  await page.goto(`${WEB}/settings/accessibility`);
+  await checkPage(page, "accessibility");
+  await page.getByRole("radio", { name: "Larger", exact: true }).click();
+  await expect(page.getByRole("radio", { name: "Larger", exact: true })).toBeChecked();
 });
