@@ -43,6 +43,13 @@
         Your name, picture and description are public. Your page can be for everyone, your followers, your friends,
         close friends you choose, or only you. Pictures you upload are private until a card you share shows them.
       </p>
+      <p>
+        When you choose fewer people, everyone else on unset stops seeing the page or card at once, even if your account
+        provider is not answering. Your choice is saved there once it answers. If you choose more people while it is not
+        answering, nothing changes, and you are asked to try again. A card or picture you delete is gone for everyone
+        else at once too. If your account provider can't delete it yet, unset tries again; if it refuses, unset asks you
+        what to do.
+      </p>
       {#if signedIn}
         <p>
           <a class="underline" href={resolve("/(app)/settings/privacy")}>Privacy settings</a> set your page's audience

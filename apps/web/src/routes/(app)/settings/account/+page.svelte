@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { settingsTitle } from "#lib/shell/settings.ts";
   // Settings › Account: the member's identity, a link to their sign-in server, signing out and deleting the unset.sh
   // account. Both are plain forms; with script, Delete stays off until the typed handle (or DID) matches and asks once
@@ -275,7 +276,13 @@
           then="Type your handle below and delete your account."
         />
       {/if}
-      <form method="POST" action="?/delete" class="flex flex-col gap-4" bind:this={deleteForm} use:enhance={deleting}>
+      <form
+        method="POST"
+        action={asOpened("?/delete")}
+        class="flex flex-col gap-4"
+        bind:this={deleteForm}
+        use:enhance={deleting}
+      >
         <div class="flex items-start gap-3 rounded-lg border p-3">
           <Checkbox id="delete-records" name="records" value="delete" bind:checked={clearRecords} class="mt-0.5" />
           <div class="flex flex-col gap-1">

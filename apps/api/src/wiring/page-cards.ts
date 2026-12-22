@@ -18,6 +18,8 @@ import { AUDIENCE_SPACES, publishPage, withdrawAudience } from "../domains/profi
 import { recordedCopies } from "../domains/profile/copies.ts";
 import { createProfileVisibility } from "../domains/profile/operations.ts";
 import { createPageLease } from "../domains/page/page-lease.ts";
+import { dropAvatarIn, type PictureDeletion } from "../domains/profile/picture-deletion.ts";
+import { createProfileStore } from "../libs/atproto/pds/profile-store.ts";
 import type { Images } from "./images.ts";
 import type { Stores } from "./stores.ts";
 
@@ -36,26 +38,34 @@ export const leasedFacts = <F extends Pick<AuthzFacts, "readingNow" | "recordPro
   ),
 });
 
+/** One writer at a time for a page, in every process: a member's, by their DID, or a community's tab. */
+export const wirePageLease = ({ log, pageLockPool }: Pick<Stores, "log" | "pageLockPool">) =>
+  createPageLease((name, work, onLost) =>
+    withAdvisoryLock({ pool: pageLockPool, log }, LockNamespace.pageAudience, name, work, { keepAlive: true, onLost }),
+  );
+
 export function wirePageCards(
-  { log, pool, pageLockPool, pdsCall: unleased, facts, publicRepos }: PageCardDeps,
+  { log, pool, pageLockPool, pdsCall: unleased, facts, publicRepos, publicProfiles }: PageCardDeps,
   { libraryImages, privateImages }: Pick<Images, "libraryImages" | "privateImages">,
 ) {
-  const pageLease = createPageLease((did, work, onLost) =>
-    withAdvisoryLock({ pool: pageLockPool, log }, LockNamespace.pageAudience, did, work, { keepAlive: true, onLost }),
-  );
+  const pageLease = wirePageLease({ log, pageLockPool });
   // The guard stops a store before it starts; this, each request that writes, after what the store reads first.
   const pdsCall = underLease(unleased, pageLease);
   const guardedSpace = (type: SpaceType) =>
     pageLease.guard(createSpaceCardRepo(pdsCall, type, () => log.warn("pds.space_unfenced")));
-  const pageCards = { public: pageLease.guard(createCardRepo(pdsCall)), private: guardedSpace(PRIVATE_SPACE) };
   const files = pictureFiles({ public: libraryImages.read, private: privateImages.read });
   const recorded = createPageNarrowings(pool);
   const narrowings = { ...recorded, begin: pageLease.only(recorded.begin) };
+  const pageCards = { public: pageLease.guard(createCardRepo(pdsCall)), private: guardedSpace(PRIVATE_SPACE) };
+  const profiles = createProfileStore(pdsCall);
+  const dropAvatar: PictureDeletion["dropAvatar"] = async (did, file) =>
+    pageLease.held() ? dropAvatarIn(profiles)(did, file) : { ok: false, reason: "pds_unreachable" };
   const now = () => new Date().toISOString();
   const pages = createProfileVisibility({
     store: publicRepos === undefined ? pageCards.public : readWithoutGrant(pageCards.public, publicRepos),
     facts: leasedFacts(pageLease, facts),
     narrowings,
+    ...(publicProfiles === undefined ? {} : { shownLevel: (did, card) => publicProfiles.shownLevel(did, card) }),
     now,
   });
   const audienceStores = {
@@ -89,8 +99,9 @@ export function wirePageCards(
     pageLease,
     pageCards,
     pageChanges: createPageChanges(pool),
+    dropAvatar,
     /** Finishes the page's unfinished changes and moves each card whose place no longer matches. */
-    finishPage: (did: Did): Promise<PageFinished> => finishPage({ moves, pages, ...copies }, did),
+    finishPage: (did: Did): Promise<PageFinished> => finishPage({ moves, pages, ...copies, dropAvatar }, did),
     /** Its part that needs no grant, for a member who is signed in nowhere. */
     confirmPage: (did: Did) => confirmPage({ moves, pages, ...copies }, did),
   };
@@ -99,5 +110,7 @@ export function wirePageCards(
 type PageCardDeps = Pick<Stores, "log" | "pool" | "pageLockPool" | "pdsCall" | "facts"> & {
   /** For the page job, which has no member at hand to sign in again: pages are read without a grant too. */
   readonly publicRepos?: PublicRepos;
+  /** For the API, where members choose who sees their page: the page job never does. */
+  readonly publicProfiles?: Pick<Stores["publicProfiles"], "shownLevel">;
 };
 export type PageCards = ReturnType<typeof wirePageCards>;

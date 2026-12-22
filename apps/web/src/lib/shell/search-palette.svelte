@@ -7,6 +7,7 @@
   navigates: a redirect or refusal shows as a line in the palette.
 -->
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { hasName, profileName } from "#lib/profile/path.ts";
   import OfficialBadge from "#lib/profile/official-badge.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
@@ -38,7 +39,7 @@
   } from "#lib/shell/commands.ts";
   import { messageForString } from "#lib/errors/index.ts";
   import { SHELL_TEXT as T } from "#lib/shell/nav.ts";
-  import { isTheme, type Theme } from "#lib/theme.ts";
+  import { isTheme, wearTheme } from "#lib/theme.ts";
   import { enhance } from "$app/forms";
   import { refreshAll } from "$app/navigation";
   import { resolve } from "$app/paths";
@@ -159,23 +160,17 @@
     const theme = formData.get("theme");
     return async ({ result, update }) => {
       if (result.type !== "success" || !isTheme(theme)) return update();
-      wear(theme);
+      wearTheme(theme);
       await refreshAll();
     };
   };
-  function wear(theme: Theme): void {
-    document.documentElement.dataset.theme = theme;
-    document
-      .querySelector('meta[name="color-scheme"]')
-      ?.setAttribute("content", theme === "system" ? "light dark" : theme);
-  }
 </script>
 
 <!-- Forms outlive the dialog, and the bar submits the dialog's. Sign out navigates; theme actions stay on the page. -->
 {#if variant === "dialog"}
   {#each actions as command (command.id)}
     {#if "theme" in command}
-      <form method="POST" action={command.action} hidden id="palette-{command.id}" use:enhance={submitted}>
+      <form method="POST" action={asOpened(command.action)} hidden id="palette-{command.id}" use:enhance={submitted}>
         <input type="hidden" name="theme" value={command.theme} />
       </form>
     {:else}

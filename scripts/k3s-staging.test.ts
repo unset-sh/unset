@@ -142,7 +142,7 @@ test("one indexer reads Tap", () => {
   ]);
 });
 
-test("the API's and graph worker's pools fit the 84 connections the backend role may hold", async () => {
+test("the pools of the API's copies fit the 84 connections the backend role may hold", async () => {
   const shared = await Bun.file(`${root}deploy/environments/k3s-staging/app/api.env`).text();
   const setting = (name: string, key: string) =>
     Number(
@@ -151,6 +151,6 @@ test("the API's and graph worker's pools fit the 84 connections the backend role
     );
   const pools = (name: string) => setting(name, "PG_POOL_MAX") + setting(name, "LOCK_POOL_MAX");
   // Beside those, the lock pools of a fixed size, as in staging-connection-budget.test.ts.
-  const api = (named(workloads, "api").replicas ?? 1) * (pools("api") + 4 + 7 * 2);
-  expect(api + pools("graph-worker") + 1 + 2).toBeLessThanOrEqual(84);
+  const api = (named(workloads, "api").replicas ?? 1) * (pools("api") + 4 + 9 * 2);
+  expect(api).toBeLessThanOrEqual(84);
 });

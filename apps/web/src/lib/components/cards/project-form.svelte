@@ -4,7 +4,6 @@
   Cancel and Escape leave it as it was.
 -->
 <script lang="ts">
-  import IconButton from "../icon-button.svelte";
   import { tick, untrack } from "svelte";
   import {
     altError,
@@ -20,14 +19,15 @@
   import type { Uploaded, UploadedFile } from "#lib/image-library/upload.ts";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
-  import * as Popover from "@unset-sh/ui/components/ui/popover/index.js";
   import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
   import PictureField from "./picture-field.svelte";
+  import ItemFormActions from "./item-form-actions.svelte";
 
   let {
     item,
     refused,
     onapply,
+    onremove,
     owner,
     upload,
     uploaded,
@@ -37,6 +37,8 @@
     /** The field of this project the last save refused ("title", "uri", "image"), and why. */
     refused?: { key: string | undefined; reason: string } | undefined;
     onapply: (item: ProjectWrite) => void;
+    /** Takes it off the card; absent for a new one. */
+    onremove?: () => void;
     /** The DID of the profile the card is on, whose library images alone the picture field draws. */
     owner: string;
     upload: (file: File) => Promise<Uploaded>;
@@ -144,10 +146,5 @@
       {uploaded}
     />
   </Field.Group>
-  <div class="sticky bottom-0 -mb-4 flex justify-end gap-2 bg-popover pb-4">
-    <Popover.Close>
-      {#snippet child({ props })}<IconButton {...props} variant="outline" icon="close" label="Cancel" />{/snippet}
-    </Popover.Close>
-    <IconButton type="submit" icon="done" label="Done" />
-  </div>
+  <ItemFormActions item="project" {onremove} />
 </form>

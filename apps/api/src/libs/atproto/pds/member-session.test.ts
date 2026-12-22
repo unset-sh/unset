@@ -7,7 +7,7 @@ import { SCOPE } from "../oauth/scopes.ts";
 import { did, identity, PDS, signingKeyset, standInServer } from "../oauth/test-oauth-server.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { createWebpUpload } from "./blob-upload.ts";
-import { createPdsCall } from "./pds-call.ts";
+import { createPdsCall, underLease } from "./pds-call.ts";
 import { applyRecordWrites } from "./repo-record.ts";
 
 const CID = "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm";
@@ -106,6 +106,19 @@ test("a commit refused for its old token is sent again with the renewed one", as
     ["DPoP at-1-0", "nonce-1"],
     ["DPoP at-1-1", "nonce-1"],
   ]);
+});
+
+test.each([
+  ["with the nonce it asked for", 1],
+  ["with a renewed token", 2],
+])("a commit the PDS refused is not sent again %s once its lease is lost", async (_what, sent) => {
+  const old = { "www-authenticate": 'DPoP error="invalid_token"' };
+  const { pdsCall, seen } = await signedIn(APPLY, () =>
+    Response.json({ error: "invalid_token" }, { status: 401, headers: old }),
+  );
+  const held = underLease(pdsCall, { stillHeld: async () => seen.length < sent });
+  expect(await save(held)).toMatchObject({ kind: "transient", code: "pds_unavailable" });
+  expect(seen).toHaveLength(sent);
 });
 
 test.each([

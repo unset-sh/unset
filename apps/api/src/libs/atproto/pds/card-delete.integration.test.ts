@@ -189,7 +189,17 @@ function member(credentials: Credentials = "gone") {
     },
     showToEveryone: () => setCardVisibility(moves, DID, RKEY, CID, null),
     /** One pass of the page job over the page. */
-    finish: () => finishPage({ moves, pages, publish: async () => true, owed: async () => false }, DID),
+    finish: () =>
+      finishPage(
+        {
+          moves,
+          pages,
+          publish: async () => true,
+          owed: async () => false,
+          dropAvatar: async () => ({ ok: true, dropped: false }),
+        },
+        DID,
+      ),
     /** How many cards a visitor is shown. */
     shown: async () => {
       const read = await profiles.read(DID, READER);
@@ -223,37 +233,100 @@ test.each<[string, Answer, Credentials]>([
 
 test.each<[string, Answer, Credentials]>([
   ["a broken request", refusal("InvalidRequest", 400), "gone"],
-  ["a head that moved", refusal("InvalidSwap", 400), "gone"],
   ["a missing scope", refusal("ScopeMissingError", 403), "gone"],
   ["a scope challenge", () => Response.json({ error: "Forbidden" }, { status: 403, headers: NO_SCOPE }), "gone"],
   ["an account it does not know", refusal("AccountNotFound", 403), "gone"],
-  ["a deactivated account, their credentials gone", refusal("AccountDeactivated", 401), "gone"],
   ["a deactivated account, their credentials remaining", refusal("AccountDeactivated", 401), "remaining"],
   ["a deactivated account, their credentials unknown", refusal("AccountDeactivated", 401), "unknown"],
-])(
-  "a card whose deletion the PDS refused for %s is shown as before, also after the worker's pass",
-  async (_what, answer, credentials) => {
+])("a card whose deletion the PDS refused for %s stays hidden, and is the member's to answer", async (...row) => {
+  const [, answer, credentials] = row;
+  const refused = async () => {
     const them = member(credentials);
     them.pds.nextCommit(false, answer);
     await them.deleteCard();
-    expect([them.pds.holdsCard(), await them.shown()]).toEqual([true, 1]);
-    expect(await them.finish()).toBe("done");
-    expect([await them.change(), await them.shown()]).toEqual([undefined, 1]);
-  },
-);
+    // The worker does not ask again what was refused.
+    for (let pass = 0; pass < 2; pass += 1) {
+      expect([them.pds.holdsCard(), await them.change(), await them.shown()]).toEqual([true, "conflict", 0]);
+      expect(await them.finish()).toBe("done");
+    }
+    return them;
+  };
+  const again = await refused();
+  expect((await again.deleteCard()).deleted).toHaveLength(1);
+  await again.finish();
+  expect([again.pds.holdsCard(), await again.change(), await again.shown()]).toEqual([false, "finished", 0]);
+  const kept = await refused();
+  expect(await kept.showToEveryone()).toMatchObject({ ok: true });
+  await kept.finish();
+  expect([kept.pds.holdsCard(), await kept.change(), await kept.shown()]).toEqual([true, undefined, 1]);
+});
 
-test("a deletion that was never sent tells the member their PDS is out of reach, and the card stays hidden", async () => {
+test("a card whose deletion was refused for a head that moved is shown as before, as the save was refused whole", async () => {
+  const them = member();
+  them.pds.nextCommit(false, refusal("InvalidSwap", 400));
+  expect((await them.deleteCard()).conflicts).toHaveLength(1);
+  expect([them.pds.holdsCard(), await them.shown()]).toEqual([true, 1]);
+  expect(await them.finish()).toBe("done");
+  expect([await them.change(), await them.shown()]).toEqual([undefined, 1]);
+});
+
+test("a card whose deletion found the sign-in over stays hidden, and is deleted by itself after the next sign-in", async () => {
+  const them = member("gone");
+  them.pds.nextCommit(false, refusal("AccountDeactivated", 401));
+  expect(await them.deleteCard()).toMatchObject({ deleted: [], stopped: "session_ended" });
+  expect([them.pds.holdsCard(), await them.change(), await them.shown()]).toEqual([true, "moving", 0]);
+  // The pass a sign-in runs.
+  expect(await them.finish()).toBe("done");
+  expect([them.pds.holdsCard(), await them.change(), await them.shown()]).toEqual([false, "finished", 0]);
+});
+
+test("a deletion that was never sent tells the member their PDS is out of reach, stays hidden, and is sent once it can", async () => {
   const them = member();
   const saved = await them.deleteCard(() => them.pds.signInAnswers(false));
   expect(saved).toMatchObject({ unsaved: [{ rkey: RKEY }], conflicts: [], stopped: "pds_unreachable" });
   // A deletion that did not get as far as the PDS is held to all the same (domains/page/own-documents.ts).
   expect([them.pds.holdsCard(), await them.shown()]).toEqual([true, 0]);
+  for (let pass = 0; pass < 3; pass += 1) {
+    expect(await them.finish()).not.toBe("done");
+    expect([them.pds.holdsCard(), await them.change(), await them.shown()]).toEqual([true, "moving", 0]);
+  }
+  them.pds.signInAnswers(true);
+  expect(await them.finish()).toBe("done");
+  expect([them.pds.holdsCard(), await them.change(), await them.shown()]).toEqual([false, "finished", 0]);
 });
 
-test("a card whose deletion was lost stays hidden for the member to decide, and goes when they delete it again", async () => {
+/** The member's deletion got no usable answer and did not land, and neither did the worker's one try after it. */
+async function lostTwice() {
   const them = member();
   them.pds.nextCommit(false, bare401);
   await them.deleteCard();
+  expect([await them.change(), await them.shown()]).toEqual(["moving", 0]);
+  them.pds.nextCommit(false, bare401);
+  expect(await them.finish()).toBe("cards");
+  expect([await them.change(), await them.shown()]).toEqual(["moving", 0]);
+  return them;
+}
+
+test("a card whose deletion was lost stays hidden, and the worker deletes it", async () => {
+  const them = member();
+  them.pds.nextCommit(false, bare401);
+  await them.deleteCard();
+  expect(await them.finish()).toBe("done");
+  expect([them.pds.holdsCard(), await them.change(), await them.shown()]).toEqual([false, "finished", 0]);
+});
+
+test("a card whose deletion the worker's own try got no answer to, and landed, is over", async () => {
+  const them = member();
+  them.pds.nextCommit(false, bare401);
+  await them.deleteCard();
+  them.pds.nextCommit(true, bare401);
+  await them.finish();
+  expect(await them.finish()).toBe("done");
+  expect([them.pds.holdsCard(), await them.change(), await them.shown()]).toEqual([false, "finished", 0]);
+});
+
+test("a card whose deletion was lost twice stays hidden for the member to decide, and goes when they delete it again", async () => {
+  const them = await lostTwice();
   await them.finish();
   expect([await them.change(), await them.shown()]).toEqual(["conflict", 0]);
   expect((await them.deleteCard()).deleted).toHaveLength(1);
@@ -261,10 +334,8 @@ test("a card whose deletion was lost stays hidden for the member to decide, and 
   expect([them.pds.holdsCard(), await them.shown()]).toEqual([false, 0]);
 });
 
-test("a card whose deletion was lost is shown again once the member chooses everyone", async () => {
-  const them = member();
-  them.pds.nextCommit(false, bare401);
-  await them.deleteCard();
+test("a card whose deletion was lost twice is shown again once the member chooses everyone", async () => {
+  const them = await lostTwice();
   await them.finish();
   expect(await them.showToEveryone()).toMatchObject({ ok: true });
   await them.finish();
@@ -277,7 +348,7 @@ test("a deleted card that cannot be read for a while stays hidden, and the chang
   await them.deleteCard();
   them.pds.cardReadable(false);
   await them.finish();
-  expect([await them.change(), await them.shown()]).toEqual(["settling", 0]);
+  expect([await them.change(), await them.shown()]).toEqual(["moving", 0]);
   them.pds.cardReadable(true);
   await them.finish();
   expect([await them.change(), await them.shown()]).toEqual(["finished", 0]);

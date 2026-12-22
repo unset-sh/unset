@@ -1,5 +1,5 @@
 // A member who signs in on a second browser while the first one works, on a real PDS: both browsers stay signed in. Two
-// API processes and a graph worker, each with the wiring that ships, share the Postgres PGHOST names.
+// API processes, which run the background jobs too, each with the wiring that ships, share the Postgres PGHOST names.
 //   SPACES_PDS=http://127.0.0.1:2583 SPACES_HANDLE_DOMAIN=.test SPACES_OPEN_SIGN_UP=true \
 //     bun test ./apps/api/src/wiring/second-sign-in.check.ts
 // ROUNDS is the number of second sign-ins in the race. It fails, not skips, without the PDS.
@@ -32,7 +32,7 @@ afterEach(async () => {
   for (const pool of open.splice(0)) await pool.close();
 });
 
-/** An API process or a graph worker, for every member. */
+/** An API process, for every member. */
 async function startProcess() {
   const [pool, lockPool] = [
     await postgres.connectAs(database, "backend", 4),
@@ -125,7 +125,7 @@ const expired = (saved: SavedSession): SavedSession => ({
 describe("a second sign-in", () => {
   for (const [where, processes] of [
     ["the API process that serves both", 1],
-    ["the graph worker's process", 2],
+    ["another API process, for a job", 2],
   ] as const) {
     test(`leaves both browsers signed in when a call in ${where} began before it`, async () => {
       const m = await member();

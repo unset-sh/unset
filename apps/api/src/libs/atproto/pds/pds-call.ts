@@ -11,6 +11,7 @@ import { untilAbort } from "@unset-sh/server-kit";
 import type { Did } from "../../../domains/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { StoreError } from "../../../shared/store-error.ts";
+import { askingToWrite } from "../write-check.ts";
 import { className, opFailure, restoreOutcome, statusOf, wroteNothing } from "./pds-errors.ts";
 import { memberClient } from "./repo-client.ts";
 import type { PdsCall, PdsOperation } from "./repo-record.ts";
@@ -88,7 +89,10 @@ export type CallOpts = {
 
 /** What a writer holds while it may write for a member, such as the lock on their page. */
 export type WriteLease = {
-  /** Asked just before each request that writes to `did`'s PDS, a retry's too: no more is sent once it says no. */
+  /**
+   * Asked as each request that writes to `did`'s PDS leaves (write-check.ts), after any renewal of their credentials and
+   * for a retry too: no more is sent once it says no.
+   */
   readonly stillHeld: (did: Did) => Promise<boolean>;
 };
 
@@ -100,8 +104,6 @@ export const underLease =
 
 const unavailable = { kind: "transient", code: "pds_unavailable" } as const;
 const notSent = { ...unavailable, wroteNothing: "not_sent" } as const;
-
-const isRead = ({ method = "GET" }: RequestInit): boolean => ["GET", "HEAD"].includes(method.toUpperCase());
 
 function backoffMs(): number {
   return 200 + Math.floor(Math.random() * 401);
@@ -166,9 +168,8 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
       const send = own.fetchHandler.bind(own);
       return (url, init) =>
         deps.attempt(async () => {
-          if (!isRead(init)) await mayWrite();
           stop?.throwIfAborted();
-          return send(url, init);
+          return askingToWrite(mayWrite, () => send(url, init));
         }, own);
     };
     let send = requestsOn(session);

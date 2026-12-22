@@ -14,6 +14,7 @@ import {
   createPublicRecords,
   createSpaceCardRepo,
 } from "./space-repo.ts";
+import { renewingPds, sessionOver } from "./test-session.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
@@ -31,9 +32,8 @@ function pds({ loses, spaces = true, status = 200 }: { loses?: string; spaces?: 
   const writes: string[] = [];
   const { pdsCall } = createPdsCall({
     client: {
-      restore: async () => ({
-        async fetchHandler(path: string, init: RequestInit) {
-          const url = new URL(path, "https://pds.example");
+      restore: async () =>
+        sessionOver(async (url, init) => {
           const nsid = url.pathname.slice("/xrpc/".length);
           const isWrite = init.method?.toUpperCase() === "POST";
           if (isWrite) writes.push(nsid);
@@ -46,8 +46,7 @@ function pds({ loses, spaces = true, status = 200 }: { loses?: string; spaces?: 
             return Response.json({ space: `at:space/${DID}/${FRIENDS}/self` });
           if (!isWrite) return Response.json({ error: "RepoNotFound", message: "no repo" }, { status: 400 });
           return Response.json(status === 200 ? {} : { error: "InternalServerError" }, { status });
-        },
-      }),
+        }),
     },
     attempt: (use) => use(),
     endSessions: async () => undefined,
@@ -123,6 +122,22 @@ test.each<[string, string, (call: PdsCall) => Promise<unknown>]>([
   expect(writes).toEqual([nsid]);
 });
 
+test.each([
+  ["goes out once they are renewed while its lease is held", true],
+  ["never leaves once its lease is lost while they are renewed, and the new ones are kept", false],
+])("a write that waits for the member's credentials %s", async (_what, keeps) => {
+  const { pdsCall, writes, reached, release, refreshToken } = await renewingPds(FRIENDS);
+  let held = true;
+  const call = underLease(pdsCall, { stillHeld: async () => held });
+  const admitted = createMemberLists(call, silent).add(DID, FRIENDS, [OTHER]);
+  await reached;
+  held = keeps;
+  release();
+  expect((await admitted).ok).toBe(keeps);
+  expect(writes).toEqual(keeps ? [PUT_MEMBERS] : []);
+  expect(refreshToken()).toBe("rt-1-1");
+});
+
 test("a public page is saved while its member's lease is held, and not after", async () => {
   const save = (call: PdsCall) =>
     createCardRepo(call).applyWrites(DID, [{ op: "create", collection: CARD, rkey: KEY, record }], HEAD);
@@ -153,13 +168,11 @@ test.each([
       restore: async () => {
         const newer = ++restored > 1;
         if (newer) held = keeps;
-        return {
-          fetchHandler: async (path: string) => {
-            if (!newer) throw new StoreError("store.superseded");
-            writes.push(path);
-            return Response.json({ uri: `at://${DID}/sh.unset.graph.follow/${OTHER}`, cid: HEAD });
-          },
-        };
+        if (!newer) return { fetchHandler: () => Promise.reject(new StoreError("store.superseded")) };
+        return sessionOver(async (at) => {
+          writes.push(at.pathname);
+          return Response.json({ uri: `at://${DID}/sh.unset.graph.follow/${OTHER}`, cid: HEAD });
+        });
       },
     },
     attempt: (use) => use(),
