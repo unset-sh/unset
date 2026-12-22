@@ -2,12 +2,15 @@
 import { X509Certificate } from "node:crypto";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** Well under the 3 s the image's HEALTHCHECK waits for the whole answer. */
+const COUNTS_WITHIN_MS = 1_000;
 export const CERT_WARN_DAYS = 21;
 
 /**
  * The answer to the image's HEALTHCHECK, for a plain HTTP listener each app opens on 127.0.0.1 only: under mutual TLS
  * a probe inside the container has no client certificate, and must not be given one. Only GET /health answers; a
- * `ready` that throws counts as down. `counts` are shown for whoever watches, and never change the status. Web-standard Request and Response, so each app hosts it with its own server.
+ * `ready` that throws counts as down. `counts` are shown for whoever watches: they never change the status, and are left
+ * out when they fail or take over a second. Web-standard Request and Response, so each app hosts it with its own server.
  */
 export function probeAnswer(
   ready: () => Promise<boolean>,
@@ -17,6 +20,7 @@ export function probeAnswer(
   return async (request) => {
     if (request.method !== "GET" || new URL(request.url).pathname !== "/health")
       return new Response(null, { status: 404 });
+    const counted = counts === undefined ? {} : withinLimit(counts());
     let ok = await ready().catch(() => false);
     let days = {};
     if (certificate !== undefined) {
@@ -26,10 +30,22 @@ export function probeAnswer(
         ok = false;
       }
     }
-    // Counts that cannot be had are left out: the status is what restarts a container.
-    const shown = await counts?.().catch(() => ({}));
-    return Response.json({ status: ok ? "ok" : "unavailable", ...days, ...shown }, { status: ok ? 200 : 503 });
+    return Response.json(
+      { status: ok ? "ok" : "unavailable", ...days, ...(await counted) },
+      { status: ok ? 200 : 503 },
+    );
   };
+}
+
+/** The counts, or none when they fail or are late: the status is what matters to whoever restarts a container. */
+async function withinLimit(counts: Promise<Record<string, number>>): Promise<Record<string, number>> {
+  const late = Promise.withResolvers<Record<string, number>>();
+  const timer = setTimeout(() => late.resolve({}), COUNTS_WITHIN_MS);
+  try {
+    return await Promise.race([counts.catch(() => ({})), late.promise]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function certificateDaysLeft(pem: string, now: number = Date.now()): number {

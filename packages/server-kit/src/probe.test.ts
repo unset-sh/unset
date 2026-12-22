@@ -70,6 +70,15 @@ describe("probeAnswer", () => {
     const without = await failing(at("/health"));
     expect([without.status, await without.json()]).toEqual([200, { status: "ok" }]);
   });
+
+  test("answers_without_counts_that_take_over_a_second", async () => {
+    const answer = probeAnswer(
+      () => Promise.resolve(true),
+      undefined,
+      () => new Promise(() => undefined),
+    );
+    expect(await (await answer(at("/health"))).json()).toEqual({ status: "ok" });
+  }, 3_000);
 });
 
 describe("heartbeat", () => {
