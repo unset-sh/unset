@@ -258,6 +258,65 @@ describe("a redirect", () => {
   });
 });
 
+describe("what a whole call may use, over a redirect", () => {
+  /** A guard for the two-address service, whose name takes `dnsMs` to look up. */
+  const slowNames = (dnsMs: number) => {
+    const dial = loopbackDial(http.port);
+    const lookup = async () => {
+      await Bun.sleep(dnsMs);
+      return [{ address: "10.0.0.14" }, { address: "10.0.0.15" }];
+    };
+    const settings = { internalHosts: [], allowLoopback: false, commit: "c".repeat(40) };
+    return { guard: createNetGuardWith(settings, { lookup, ...dial.hooks }), dialled: dial.dialled };
+  };
+  /** Answers the nth request, counted from 1; "lost" drops its connection. */
+  const answering = (...answers: ("lost" | "redirect" | "ok")[]) => {
+    handler = (_req, res) => {
+      const answer = answers.shift();
+      if (answer === "lost") return res.destroy();
+      if (answer === "redirect") res.writeHead(302, { location: "/next" });
+      return res.end("ok");
+    };
+  };
+
+  test("one lost connection may be made good, at either target, and a second one ends the call", async () => {
+    const [A, B] = ["10.0.0.14", "10.0.0.15"];
+    for (const [answers, outcome, tried] of [
+      [["lost", "redirect", "ok"], "answered", [A, B, A]],
+      [["redirect", "lost", "ok"], "answered", [A, A, B]],
+      [["lost", "redirect", "lost", "ok"], "egress.connect", [A, B, A]],
+    ] as const) {
+      answering(...answers);
+      const { guard, dialled } = slowNames(0);
+      expect(await codeOf(guard.request(service, { url: SERVICE, redirects: 1 }))).toBe(outcome);
+      expect(dialled).toEqual([...tried]);
+    }
+  });
+
+  test("the time DNS, a lost connection and a redirect took is not there for the body", async () => {
+    const [limit, step, body] = [1_000, 150, 600];
+    const run = (wait: number) => {
+      const steps = ["lost", "redirect", "ok"];
+      handler = (_req, res) => {
+        const answer = steps.shift();
+        if (answer === "ok") {
+          res.write("the body has started");
+          setTimeout(() => res.end(), body);
+          return;
+        }
+        setTimeout(() => {
+          if (answer === "lost") return res.destroy();
+          res.writeHead(302, { location: "/next" });
+          return res.end();
+        }, wait);
+      };
+      return codeOf(slowNames(wait).guard.request(service, { url: SERVICE, redirects: 1, timeoutMs: limit }));
+    };
+    expect(await run(0)).toBe("answered"); // the body alone fits
+    expect(await run(step)).toBe("egress.timeout"); // after 4 steps of 150 ms it does not
+  });
+});
+
 describe("the fetch libraries are given", () => {
   const fetchOn = (port: number, defaults: FetchDefaults = {}) => guardedFetch(guardOn(port).guard, service, defaults);
 

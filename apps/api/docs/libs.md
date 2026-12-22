@@ -79,8 +79,8 @@ One deadline covers the whole call: the upload, DNS, every hop and the answer's 
 arrives and as it decodes, and one sent in several encodings at once is refused. Whatever ends a call early closes its
 connection.
 
-A request is sent at most twice. A GET, PUT or DELETE gives the first address five seconds to answer, and goes to the
-second only after that time or a connection that failed or was lost. An answer that is no HTTP, a certificate that does
+A GET, PUT or DELETE gives the first address five seconds to answer, and goes to the second only after that time or a
+connection that failed or was lost. It may do so once in the whole call, whichever hop of a redirect needs it. An answer that is no HTTP, a certificate that does
 not fit and a body cut short are final. A POST is sent once, with its whole deadline, since a timeout does not prove
 that it was not applied.
 

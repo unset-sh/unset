@@ -348,20 +348,23 @@ function dialOnce(
 }
 
 type Prepared = { method: string; headers: Headers; body: Uint8Array | undefined };
+/** Whether the call may still go to a second address: once in all, whichever hop needs it. */
+type Fallback = { left: boolean };
 
 /**
  * One answer from the vetted addresses. A timeout or a lost connection does not prove that a request was never applied,
  * so a POST is sent once, to one address, with the whole deadline. A method that may be repeated has ADDRESS_TIMEOUT_MS
  * to get headers from the first address, and is then sent once more, to the second, if the connection was the problem.
+ * That is once for the whole call: a redirect brings no new try.
  */
 async function dialVetted(
   [first, second]: readonly string[],
-  method: string,
+  fallback: Fallback,
   signal: AbortSignal,
   dial: (address: string, signal: AbortSignal) => Promise<Response>,
 ): Promise<Response> {
   if (first === undefined) throw new NetGuardError("egress.dns_failed");
-  if (second === undefined || method === "POST") return dial(first, signal);
+  if (second === undefined || !fallback.left) return dial(first, signal);
   const slow = abortAfter(ADDRESS_TIMEOUT_MS);
   try {
     return await dial(first, AbortSignal.any([signal, slow.signal]));
@@ -370,6 +373,7 @@ async function dialVetted(
   } finally {
     slow.clear();
   }
+  fallback.left = false;
   return dial(second, signal);
 }
 
@@ -377,6 +381,7 @@ async function dialVetted(
 async function exchange(
   target: Target,
   prepared: Prepared,
+  fallback: Fallback,
   timeoutMs: number,
   signal: AbortSignal,
   settings: NetGuardSettings,
@@ -395,7 +400,7 @@ async function exchange(
   if (target.loopbackOnly && !addresses.every((a) => classifyAddress(a) === "loopback")) {
     throw new NetGuardError("egress.private_address");
   }
-  return dialVetted(addresses, prepared.method, signal, (address, until) =>
+  return dialVetted(addresses, fallback, signal, (address, until) =>
     dialOnce(address, target, prepared, until, settings, hooks),
   );
 }
@@ -415,11 +420,13 @@ async function guarded(
   try {
     if (signal.aborted) throw new NetGuardError("egress.timeout"); // before any DNS lookup
     const body = await bufferBody(req.body, limits.requestBytes, signal);
+    const method = req.method ?? "GET";
+    const fallback = { left: method !== "POST" };
     let url = req.url;
     for (let left = req.redirects ?? 0; ; left -= 1) {
       const target = checkTarget(policy, url, settings);
-      const prepared = { method: req.method ?? "GET", headers, body };
-      const response = await exchange(target, prepared, limits.timeoutMs, signal, settings, hooks);
+      const prepared = { method, headers, body };
+      const response = await exchange(target, prepared, fallback, limits.timeoutMs, signal, settings, hooks);
       seen.status = response.status;
       try {
         const read = await readBody(response, left > 0, req, limits.maxBytes, signal);
