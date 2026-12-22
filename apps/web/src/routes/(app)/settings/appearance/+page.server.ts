@@ -1,6 +1,7 @@
 // GET and POST /settings/appearance: the member's theme, kept in this browser's `__Host-theme` cookie, which the gate
 // applies to every page rendered for them (hooks.server.ts `themed`), and their page's look (sh.unset.actor.style),
-// kept in their repo through the API so it travels with the account. Plain forms, so both work with no script.
+// kept in their repo through the API so it travels with the account. Plain forms, so both work with no script. A refused
+// look comes back as it was chosen (`attempted`), over what the page has now.
 import { fail } from "@sveltejs/kit";
 import { messageOf } from "#lib/errors/index.ts";
 import { isAccent, isTypography, type PageStyle } from "#lib/page-style/choices.ts";
@@ -26,8 +27,9 @@ export const actions = {
     if (!form.has("accent") && !form.has("typography")) {
       const theme = single(form, "theme");
       if (!isTheme(theme)) return fail(400, { error: messageOf("prefs.invalid") });
+      const unchanged = cookies.get("__Host-theme") === theme;
       putCookie(cookies, "theme", theme);
-      return { saved: theme };
+      return { saved: theme, unchanged };
     }
     const accent = single(form, "accent");
     const typography = single(form, "typography");
@@ -35,14 +37,24 @@ export const actions = {
       return fail(400, { styleError: messageOf("prefs.invalid") });
     }
     const edit: Partial<{ -readonly [K in keyof PageStyle]: PageStyle[K] }> = {};
-    if (accent !== single(form, "was-accent")) edit.accent = accent;
-    if (typography !== single(form, "was-typography")) edit.typography = typography;
-    if (Object.keys(edit).length === 0) return { styleSaved: { accent, typography } };
+    const was = { accent: single(form, "was-accent"), typography: single(form, "was-typography") };
+    if (accent !== was.accent) edit.accent = accent;
+    if (typography !== was.typography) edit.typography = typography;
+    if (Object.keys(edit).length === 0) return { styleSaved: { accent, typography }, unchanged: true };
     const saved = await services().accounts.setStyle(memberOf(locals).token, edit, locals.deadline);
-    if (!saved.ok)
-      return fail(saved.code === "style.conflict" ? 409 : 400, {
-        styleError: messageOf(saved.code),
-      });
+    if (!saved.ok) {
+      const refused = { styleError: messageOf(saved.code), attempted: edit };
+      if (saved.code === "style.conflict") {
+        const now = await services().accounts.style(memberOf(locals).token, locals.deadline);
+        return fail(409, { ...refused, ...(now.ok ? { current: now.style } : {}) });
+      }
+      // What the form was opened on, for a page whose own read of the look fails as well.
+      const opened =
+        isAccent(was.accent) && isTypography(was.typography)
+          ? { accent: was.accent, typography: was.typography }
+          : null;
+      return fail(400, { ...refused, ...(opened === null ? {} : { opened }) });
+    }
     return { styleSaved: saved.style };
   },
 } satisfies Actions;

@@ -9,6 +9,8 @@ type Entry = {
   layout?: string;
   surface?: string;
   content?: string;
+  key?: string;
+  audience?: string;
 };
 
 const links = { kind: "links", items: [{ uri: "https://a.example/", label: "A" }] } as const;
@@ -24,9 +26,64 @@ function form(...entries: Entry[]): FormData {
     data.append("layout", entry.layout ?? "");
     data.append("surface", entry.surface ?? "");
     data.append("content", entry.content ?? "");
+    data.append("key", entry.key ?? "");
+    data.append("audience", entry.audience ?? "");
   }
   return data;
 }
+
+describe("the key of a new card", () => {
+  const KEY = "3jzfcijpj2z2k";
+  test("goes with its text or content", () => {
+    expect(
+      draftsOfForm(
+        form(
+          { rkey: "", cid: "", key: KEY, text: "New" },
+          { op: "content", rkey: "", cid: "", key: KEY, content: linksJson },
+        ),
+      ),
+    ).toEqual([
+      { rkey: "", cid: "", key: KEY, text: "New" },
+      { rkey: "", cid: "", key: KEY, content: links },
+    ]);
+  });
+
+  test("may be missing from a form of a page opened before cards had one", () => {
+    const old = form({ rkey: "", cid: "", text: "New" });
+    old.delete("key");
+    expect(draftsOfForm(old)).toEqual([{ rkey: "", cid: "", text: "New" }]);
+  });
+
+  test("is a TID, and only a new card has one", () => {
+    expect(draftsOfForm(form({ rkey: "", cid: "", key: "self", text: "New" }))).toBeNull();
+    expect(draftsOfForm(form({ rkey: "3a", cid: "c1", key: KEY, text: "Edit" }))).toBeNull();
+    const uneven = form({ rkey: "", cid: "", text: "One" }, { rkey: "", cid: "", text: "Two" });
+    uneven.delete("key");
+    uneven.append("key", KEY);
+    expect(draftsOfForm(uneven)).toBeNull();
+  });
+});
+
+describe("whom the editor showed as reading a card", () => {
+  test("goes with the text or content it writes, and is a level this version knows", () => {
+    const [text, content] = [
+      { rkey: "3a", cid: "c1", text: "New", audience: "friends" },
+      { op: "content", rkey: "", cid: "", content: linksJson, audience: "only-me" },
+    ];
+    expect(draftsOfForm(form(text, content))).toEqual([
+      { rkey: "3a", cid: "c1", audience: "friends", text: "New" },
+      { rkey: "", cid: "", audience: "only-me", content: links },
+    ]);
+    expect(draftsOfForm(form({ ...text, audience: "everyone" }))).toBeNull();
+    expect(draftsOfForm(form({ op: "delete", rkey: "3a", cid: "c1", audience: "friends" }))).toBeNull();
+  });
+
+  test("may be missing from a form of a page opened before entries named it, and is then not made up", () => {
+    const old = form({ rkey: "3a", cid: "c1", text: "New" });
+    old.delete("audience");
+    expect(draftsOfForm(old)).toEqual([{ rkey: "3a", cid: "c1", text: "New" }]);
+  });
+});
 
 describe("draftsOfForm", () => {
   test("reads edits, new cards, places, layouts, surfaces and deletes in order", () => {

@@ -56,10 +56,10 @@ export type ItemsActions = {
 export type CardActions = {
   /** Its type's limits and surfaces (@unset-sh/card-grid). */
   rules: CardRules;
-  /** Its size on the desktop board, which the size grid checks. */
+  /** The size the member chose, the card's on the desktop board, which the size grid checks; a narrower board may show it smaller. */
   size: CardSize;
   surface: Surface;
-  /** Whether the board shows the desktop's five columns, where a card has a column. A tablet or phone packs the cards in order, where only up and down change anything. */
+  /** Whether the board shows the desktop's five columns, where a card has a column. A tablet or phone packs the cards in order, where only earlier and later change anything. */
   across: boolean;
   /** Whether `move` changes the grid. */
   canMove: (move: Move) => boolean;
@@ -97,8 +97,8 @@ export type CardActions = {
 const MOVES: readonly { move: Move; label: string; icon: IconName; shortcut: string; across?: true }[] = [
   { move: "left", label: "Move left", icon: "tabler:arrow-left", shortcut: "Alt ←", across: true },
   { move: "right", label: "Move right", icon: "tabler:arrow-right", shortcut: "Alt →", across: true },
-  { move: "up", label: "Move up", icon: "tabler:arrow-up", shortcut: "Alt ↑" },
-  { move: "down", label: "Move down", icon: "tabler:arrow-down", shortcut: "Alt ↓" },
+  { move: "earlier", label: "Move earlier", icon: "tabler:arrow-up", shortcut: "Alt ↑" },
+  { move: "later", label: "Move later", icon: "tabler:arrow-down", shortcut: "Alt ↓" },
 ];
 /** A card's own level, as the editor offers it: the page's five audiences. */
 export type CardPrivacy = "public" | "followers" | "friends" | "chosen" | "only-me";

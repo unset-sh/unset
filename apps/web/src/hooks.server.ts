@@ -17,7 +17,7 @@ import {
 } from "#lib/server/http/csp.ts";
 import { type ClientIp, createClientIpResolver, createEdgeRequestId } from "#lib/server/http/index.ts";
 import { type PolicyName, refusalOf } from "#lib/server/http/limits/policies.ts";
-import { limitFor, type PageGroup, type RoutePolicy } from "#lib/server/http/policy.ts";
+import { limitFor, openedForOf, type PageGroup, type RoutePolicy } from "#lib/server/http/policy.ts";
 import { refusalAction, refusalPage, wantsPage } from "#lib/server/http/refusal-page.ts";
 import { policyOf } from "#lib/server/http/routes.ts";
 import { config, markLogged, stylesheet } from "#lib/server/runtime.ts";
@@ -183,6 +183,10 @@ async function sessionProblem(
       redirect(303, ended ? withErrorParam("/login", "login.session_ended") : "/login");
     }
     return undefined;
+  }
+  // First, so another member's window changes nothing: it is not counted, sent on to a setup page, or read any further.
+  if (policy.openedFor === true && event.request.method === "POST" && openedForOf(event.url) !== member.did) {
+    return plain(409, "account.changed");
   }
   if (termsGate(policy, member.legal, AGREED_VERSIONS) === "terms") redirect(303, TERMS_PATH);
   if (emailGate(policy.session, member.email) === "verify") redirect(303, VERIFY_EMAIL_PATH);

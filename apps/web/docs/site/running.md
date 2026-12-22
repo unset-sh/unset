@@ -359,6 +359,17 @@ always asks backend, and the next page read asks again, so signing out, agreeing
 takes effect at once. `__Host-sid` is sent again only when backend moves the session's end, which it does at most once
 a day.
 
+One browser has one session, so signing in as another account in one tab changes who every open tab sends its forms as.
+Each form or upload that publishes, deletes, or changes who sees or may do something therefore names the member its page
+was drawn for (`src/lib/shell/opened-for.ts` `asOpened`), and its route's policy says `openedFor`. The gate compares the
+two before it counts the request, applies the setup gates or reads the body, and answers a mismatch or a missing name
+with 409 `account.changed`: nothing is sent to backend, and an editor keeps its words. The page editor, a member's or a
+community tab's, names the member it was opened by (`target.ts` `member`) for as long as it stays on screen: a reload
+after the switch reads the root layout for the new member, while the editor still holds the first one's words. Signing in to the page's own
+account again lets the same window save. A new route that takes a member's post must set `openedFor`, or be listed with
+its reason in `src/lib/server/http/routes.test.ts`. This guards against a mix-up, not an attack: backend still
+authorises every operation by the session.
+
 A sign-in lands on `/setup/continue`, which shows the setup roadmap (`/setup`) while a required step is left and
 goes home otherwise. Each step's state comes from what the member saved (`src/lib/setup/steps.ts`): the terms, a
 display name, a passkey. Only the terms and the profile hold a member in setup: the passkey step offers **Skip for

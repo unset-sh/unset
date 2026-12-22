@@ -36,40 +36,43 @@
   <!-- Whose page this is: a card draws only this member's own library images (library-image.ts). -->
   {@const owner = shown.profile.did}
   {@const profile = shown.profile}
-  <PageEditor data={shown} {form} target={profileTarget(owner)}>
-    {#snippet header()}
-      {#if shown !== data}
-        <Alert.Root role="status">
-          <Alert.Description>Your page couldn't be refreshed just now. Your changes here are kept.</Alert.Description>
-        </Alert.Root>
-      {/if}
-      {#if shown.pageLevel === null}
-        <Alert.Root role="status">
-          <Alert.Description>Who sees your page could not be read right now. Reload to try again.</Alert.Description>
-        </Alert.Root>
-      {/if}
-      <ProfileHeader
-        name={shown.name}
-        handle={profile.handle}
-        lastHandle={profile.lastHandle}
-        did={profile.did}
-        description={profile.description}
-        avatar={profile.avatar}
-        editHref={shown.asPublic ? undefined : "/settings/profile"}
-        editing={!shown.asPublic}
-        ownPage
-        origin={page.url.origin}
-        shared={shown.pageLevel === "public"}
-        viewingAs={shown.previewAs ?? undefined}
-      />
-    {/snippet}
-    {#snippet preview()}
-      <PublicPreview data={shown} {owner} />
-    {/snippet}
-    {#snippet publicLink()}
-      <a data-role="text-link" href={resolve("/(app)/@[actor=actor]", { actor: owner })}
-        >{page.url.host}/@{page.params.actor}</a
-      >
-    {/snippet}
-  </PageEditor>
+  <!-- One editor for one member: another account's page never opens with this one's unsaved words. -->
+  {#key owner}
+    <PageEditor data={shown} {form} target={profileTarget(owner)}>
+      {#snippet header()}
+        {#if shown !== data}
+          <Alert.Root role="status">
+            <Alert.Description>Your page couldn't be refreshed just now. Your changes here are kept.</Alert.Description>
+          </Alert.Root>
+        {/if}
+        {#if shown.pageLevel === null}
+          <Alert.Root role="status">
+            <Alert.Description>Who sees your page could not be read right now. Reload to try again.</Alert.Description>
+          </Alert.Root>
+        {/if}
+        <ProfileHeader
+          name={shown.name}
+          handle={profile.handle}
+          lastHandle={profile.lastHandle}
+          did={profile.did}
+          description={profile.description}
+          avatar={profile.avatar}
+          editHref={shown.asPublic ? undefined : "/settings/profile"}
+          editing={!shown.asPublic}
+          ownPage
+          origin={page.url.origin}
+          shared={shown.pageLevel === "public"}
+          viewingAs={shown.previewAs ?? undefined}
+        />
+      {/snippet}
+      {#snippet preview()}
+        <PublicPreview data={shown} {owner} />
+      {/snippet}
+      {#snippet publicLink()}
+        <a data-role="text-link" href={resolve("/(app)/@[actor=actor]", { actor: owner })}
+          >{page.url.host}/@{page.params.actor}</a
+        >
+      {/snippet}
+    </PageEditor>
+  {/key}
 {/if}

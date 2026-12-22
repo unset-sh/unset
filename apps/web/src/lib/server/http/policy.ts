@@ -25,6 +25,12 @@ export type RoutePolicy = Readonly<{
    * /setup/email. `onboarding`: as required, without the email gate. `optional`: anyone may see it. Absent: no read.
    */
   session?: "required" | "onboarding" | "optional";
+  /**
+   * A signed-in member's POST must name the member its window was opened for (#lib/shell/opened-for.ts `asOpened`), and
+   * is refused when the session is another's or it names none. Set on every route where the wrong account would publish,
+   * delete, or change who sees or may do something; routes.test.ts lists the others that take a body, and why.
+   */
+  openedFor?: true;
   /** A page unset.sh's own chat box frame may show (`frame-ancestors 'self'`); every other page refuses any frame. */
   framable?: true;
   /** A plugin's own UI page: served under PLUGIN_FRAME_CSP, a sandbox with no origin and no network, framed by this origin only. */
@@ -34,6 +40,12 @@ export type RoutePolicy = Readonly<{
   /** /health only: no host check and no rate limit, so the container probe always reaches it. */
   probe?: true;
 }>;
+
+/** The member a POST's address says its window was opened for: its form action's value (`?/save=<did>`), else `member`. */
+export function openedForOf(url: URL): string | null {
+  const action = [...url.searchParams].find(([key]) => key.startsWith("/"));
+  return action === undefined || action[1] === "" ? url.searchParams.get("member") : action[1];
+}
 
 /** The policy this request counts against: its form action's, else the route's write policy, else `limit`. The action is the query's first key starting with `/`. */
 export function limitFor(method: string, url: URL, policy: RoutePolicy): PolicyName {

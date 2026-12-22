@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { CARD_TYPES } from "@unset-sh/card-grid";
@@ -55,6 +56,8 @@
   /** Keeps the tab across a form post or edit, so a no-JS answer lands where it was asked. */
   const withQuery = (key: string) => `${here}${here.includes("?") ? "&" : "?"}${key}`;
   const editHref = $derived(withQuery("edit"));
+  /** Every save names its tab, the Public one too, and the community: the action takes neither for another. */
+  const saveAction = $derived(`${page.url.pathname}?tab=${cardTab}&edit&community=${data.community.did}&/save`);
   /** The tab's cards as this editing visit last read them: a reload that fails while it goes on keeps the drafts. */
   let lastRead: { where: string; cards: NonNullable<typeof data.editing> } | null = null;
   const where = $derived(`${data.community.did} ${data.tab}`);
@@ -91,7 +94,7 @@
       {#if data.shell.signedIn && standing?.status === "member"}
         <Badge variant="secondary">Member</Badge>
       {:else if data.shell.signedIn && standing?.status === "pending"}
-        <form {@attach pending} method="POST" action={withQuery("/withdraw")}>
+        <form {@attach pending} method="POST" action={asOpened(withQuery("/withdraw"))}>
           <Button type="submit" size="sm" variant="outline">Withdraw request</Button>
         </form>
       {:else if data.shell.signedIn && standing?.joinPolicy === "approval"}
@@ -99,7 +102,7 @@
           >Ask to join</Button
         >
       {:else if data.shell.signedIn && standing !== null && standing.joinPolicy !== "invite"}
-        <form {@attach pending} method="POST" action={withQuery("/join")}>
+        <form {@attach pending} method="POST" action={asOpened(withQuery("/join"))}>
           <Button type="submit" size="sm">Join</Button>
         </form>
       {/if}
@@ -199,28 +202,31 @@
     {/if}
     {#if editing !== null}
       <noscript><p class="text-sm">Editing this page needs JavaScript. Turn it on to change these cards.</p></noscript>
-      <PageEditor
-        data={{ cards: editing, asPublic: false, profile: data.community, pageLevel: cardTab }}
-        form={form !== null && "save" in form ? form : null}
-        target={communityTarget(data.community.did, `${editHref}&/save`, data.community.handle, cardTab)}
-      >
-        {#snippet header()}
-          <p class="text-sm text-muted-foreground">
-            {data.tab === "public"
-              ? "Anyone can see these cards."
-              : data.tab === "admins"
-                ? "Only admins can see these cards."
-                : "Only members can see these cards."}
-          </p>
-        {/snippet}
-        {#snippet publicLink()}
-          <a
-            href="{resolve('/(app)/communities/[actor=actor]', {
-              actor: data.community.handle,
-            })}{data.tab === 'public' ? '' : `?tab=${data.tab}`}">{page.url.host}{here}</a
-          >
-        {/snippet}
-      </PageEditor>
+      <!-- One editor for one tab of one community: another's never opens with these cards' unsaved words. -->
+      {#key where}
+        <PageEditor
+          data={{ cards: editing, asPublic: false, profile: data.community, pageLevel: cardTab }}
+          form={form !== null && "save" in form ? form : null}
+          target={communityTarget(data.community.did, data.self, saveAction, data.community.handle, cardTab)}
+        >
+          {#snippet header()}
+            <p class="text-sm text-muted-foreground">
+              {data.tab === "public"
+                ? "Anyone can see these cards."
+                : data.tab === "admins"
+                  ? "Only admins can see these cards."
+                  : "Only members can see these cards."}
+            </p>
+          {/snippet}
+          {#snippet publicLink()}
+            <a
+              href="{resolve('/(app)/communities/[actor=actor]', {
+                actor: data.community.handle,
+              })}{data.tab === 'public' ? '' : `?tab=${data.tab}`}">{page.url.host}{here}</a
+            >
+          {/snippet}
+        </PageEditor>
+      {/key}
     {:else if data.signInAgain}
       <Alert.Root>
         <Alert.Title>Sign in again to see this page</Alert.Title>
@@ -278,11 +284,11 @@
                   {/if}
                 </span>
                 <span class="flex gap-2">
-                  <form {@attach pending} method="POST" action={withQuery("/admit")}>
+                  <form {@attach pending} method="POST" action={asOpened(withQuery("/admit"))}>
                     <input type="hidden" name="did" value={request.did} />
                     <Button type="submit" size="sm" aria-label="Let {who} in">Let in</Button>
                   </form>
-                  <form {@attach pending} method="POST" action={withQuery("/decline")}>
+                  <form {@attach pending} method="POST" action={asOpened(withQuery("/decline"))}>
                     <input type="hidden" name="did" value={request.did} />
                     <Button type="submit" size="sm" variant="outline" aria-label="Decline {who}">Decline</Button>
                   </form>
@@ -334,7 +340,7 @@
     {#if onlyAdmin}
       <p class="text-sm text-muted-foreground">You're its only admin, so you can't leave yet.</p>
     {:else}
-      <form {@attach pending} method="POST" action={withQuery("/leave")} class="self-start">
+      <form {@attach pending} method="POST" action={asOpened(withQuery("/leave"))} class="self-start">
         <Button type="submit" variant="outline" size="sm">Leave {name}</Button>
       </form>
     {/if}

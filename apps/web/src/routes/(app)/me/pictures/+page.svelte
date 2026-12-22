@@ -2,6 +2,7 @@
   // Your pictures, newest first with the avatar first. A picture is private until a card uses it. Adding sends the file to
   // POST /me/images first; with script off a plain form posts there and comes back with ?added or ?error. A tile opens
   // its picture via ?open=<file>. Delete always asks first.
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { tick } from "svelte";
   import { enhance } from "$app/forms";
   import { messageOf, readErrorParam } from "#lib/errors/index.ts";
@@ -47,6 +48,20 @@
     [isAvatar(picture) && "your avatar", picture.uses.length > 0 && `on ${cards(picture.uses.length)}`]
       .filter(Boolean)
       .join(", ") || "not used";
+
+  type Held = { readonly again: boolean; readonly reason: string };
+  /** What became of a deletion that is not done: hidden already, and what happens next. */
+  function heldText({ again, reason }: Held): string {
+    const hidden = "Nobody else sees this picture any more.";
+    if (reason === "card_kept")
+      return `${hidden} A card's text points at it in a way unset can't remove, so nobody else sees that card either. Edit the card's text, then delete the picture again.`;
+    if (reason === "scope_missing")
+      return `${hidden} To delete it, unset needs a fresh sign-in. Sign in again, then delete it again.`;
+    if (reason === "session_ended") return `${hidden} Your sign-in ended, so unset deletes it after you sign in again.`;
+    return again
+      ? `${hidden} Your account provider hasn't deleted it yet, so unset keeps trying.`
+      : `${hidden} Your account provider refused to delete it. Delete it again, or show it again.`;
+  }
 
   const PAGE_SIZE = 60;
   const MAX_SHOWN = 6000;
@@ -106,7 +121,7 @@
     if (file === undefined || adding !== null) return;
     adding = file.name;
     addFailure = null;
-    const answer = await uploadPicture(file, resolve("/(app)/me/images"));
+    const answer = await uploadPicture(file, asOpened(resolve("/(app)/me/images")));
     if (answer.ok) {
       draft = answer.draft;
       await tick();
@@ -120,6 +135,13 @@
   const tile =
     "focus-visible:ring-ring relative block aspect-square overflow-hidden rounded-lg bg-muted outline-none focus-visible:ring-2 focus-visible:ring-offset-2";
 </script>
+
+{#snippet keep(file: string)}
+  <form method="POST" action={asOpened("?/keep")} use:enhance class="mt-2">
+    <input type="hidden" name="file" value={file} />
+    <Button type="submit" variant="outline" size="sm">Show it again</Button>
+  </form>
+{/snippet}
 
 <svelte:head><title>Your pictures · unset</title></svelte:head>
 
@@ -151,7 +173,7 @@
       <form
         bind:this={addForm}
         method="POST"
-        action="?/add"
+        action={asOpened("?/add")}
         hidden
         use:enhance={() =>
           async ({ update }) => {
@@ -167,7 +189,7 @@
       <noscript>
         <form
           method="POST"
-          action="{resolve('/(app)/me/images')}?then=pictures"
+          action={asOpened(`${resolve("/(app)/me/images")}?then=pictures`)}
           enctype="multipart/form-data"
           class="flex flex-wrap items-center gap-2"
         >
@@ -196,6 +218,18 @@
     <LoadProblem title="Your pictures couldn't be loaded" />
   {/if}
   {#if form !== null && "deleted" in form}<p role="status">The picture is deleted, and gone from every card.</p>{/if}
+  {#if form !== null && "kept" in form}<p role="status">
+      The picture is kept, and back on the cards that hold it.
+    </p>{/if}
+  {#if form !== null && "held" in form && form.held !== undefined}
+    <Alert.Root role="status">
+      <Alert.Title>Picture not deleted yet</Alert.Title>
+      <Alert.Description>
+        <p>{heldText(form.held)}</p>
+        {@render keep(form.file)}
+      </Alert.Description>
+    </Alert.Root>
+  {/if}
 
   <div class="grid gap-6 {panelOpen ? 'lg:grid-cols-[minmax(0,1fr)_22rem]' : ''}">
     {#if panelOpen}
@@ -258,8 +292,25 @@
               label="Download this picture"
             />
           </div>
-          <form method="POST" action="?/delete" use:enhance class="flex flex-col gap-3 border-t pt-4">
+          {#if selected.deleting !== undefined && !(form !== null && "held" in form)}
+            <Alert.Root>
+              <Alert.Title>Not deleted yet</Alert.Title>
+              <Alert.Description>
+                <p>
+                  Nobody else sees this picture.
+                  {selected.deleting === "again"
+                    ? "Your account provider hasn't deleted it yet, so unset keeps trying."
+                    : "It could not be deleted, and unset stopped trying. Delete it again, or show it again."}
+                </p>
+                {@render keep(selected.file)}
+              </Alert.Description>
+            </Alert.Root>
+          {/if}
+          <form method="POST" action={asOpened("?/delete")} use:enhance class="flex flex-col gap-3 border-t pt-4">
             <input type="hidden" name="file" value={selected.file} />
+            {#each selected.records as record (`${record.store}:${record.rkey}`)}
+              <input type="hidden" name="record" value={record.rkey} />
+            {/each}
             {#if confirming}
               <input type="hidden" name="confirm" value="yes" />
               <Alert.Root variant="destructive">
@@ -356,11 +407,14 @@
                 class="size-full object-cover"
               />
               <span class="sr-only">
-                Picture added {day(picture.createdAt)}, {usage(picture)}{isPrivate(picture) ? ", private" : ""}
+                Picture added {day(picture.createdAt)}, {usage(picture)}{isPrivate(picture)
+                  ? ", private"
+                  : ""}{picture.deleting === undefined ? "" : ", not deleted yet"}
               </span>
               <span class="pointer-events-none absolute inset-x-1 bottom-1 flex gap-1" aria-hidden="true">
                 {#if isPrivate(picture)}<Badge variant="secondary"><Icon name="private" size={16} /></Badge>{/if}
-                {#if unused(picture)}<Badge variant="secondary">Not used</Badge>{/if}
+                {#if picture.deleting !== undefined}<Badge variant="secondary">Not deleted yet</Badge>
+                {:else if unused(picture)}<Badge variant="secondary">Not used</Badge>{/if}
               </span>
             </a>
           </li>

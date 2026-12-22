@@ -34,6 +34,7 @@ const editor: ItemEditor<ProjectsContent> = {
   onchange: () => {},
   closeFocus: () => null,
   formFocus: () => null,
+  restored: null,
   problem: undefined,
   padding: { top: 0, bottom: 0 },
   upload: async () => ({ ok: false, message: "", signIn: false }),

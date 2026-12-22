@@ -42,6 +42,7 @@ const POLICIES: Readonly<Record<string, readonly string[]>> = {
     "POST /me/images/from-library",
     "POST /me/inbox/answers",
     "POST /me/pictures",
+    "POST /me/pictures/:file/keep",
     "POST /reports",
     "PUT /me/chosen/:did",
     "PUT /me/discoverability",

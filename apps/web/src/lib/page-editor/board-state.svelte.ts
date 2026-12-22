@@ -6,8 +6,10 @@ import type { CardSize } from "@unset-sh/card-grid";
 import type { OwnedCard } from "#lib/card-board/cards.ts";
 import type { ItemContent } from "#lib/card-board/content.ts";
 import type { Move } from "#lib/card-board/layout.ts";
+import type { Visibility } from "@unset-sh/authz/visibility";
 import type { WordsActions } from "#lib/components/markdown-body/index.ts";
 import { cardName, type KIND_ORDER } from "#lib/components/cards/registry.ts";
+import { CardReaders } from "./card-readers.svelte.ts";
 import {
   addedDraft,
   cleared,
@@ -41,6 +43,8 @@ const MOVED: Record<Move, string> = {
   right: "moved right",
   up: "moved up",
   down: "moved down",
+  earlier: "moved earlier",
+  later: "moved later",
   wider: "made wider",
   narrower: "made narrower",
 };
@@ -53,6 +57,8 @@ export class BoardState {
   documents = $state<Draft[]>([]);
   /** The cards the last save left unwritten and why, by draft id; shown while the card still holds what was sent. */
   problems = $state.raw<ReadonlyMap<string, Problem>>(new SvelteMap());
+  /** Whom each card's unsaved words are for, and the warnings when a save would show them to more people. */
+  readonly readers: CardReaders;
   /** What each card's editor offers its right-click menu, by draft id; an entry is null until that editor exists. */
   words = $state<Record<string, WordsActions | null | undefined>>({});
   /** The card the member is working on: brand draws its ring and the pointer's handles. Null when none is. */
@@ -66,6 +72,9 @@ export class BoardState {
   undoable = $state.raw<{ what: string; before: Draft[]; after: string; focus: string } | null>(null);
   // Typing and item edits end Undo themselves, so this whole-board compare only runs for the rarer changes.
   canUndo = $derived(this.undoable !== null && JSON.stringify(this.documents) === this.undoable.after);
+
+  /** The element the last Undo hands focus to, a new object each time: a display that turns shows it first. */
+  restored = $state.raw<{ readonly id: string } | null>(null);
 
   /** The cards on the grid, in reading order. */
   placed = $derived(shown(this.documents));
@@ -93,7 +102,8 @@ export class BoardState {
   /** The control a card's menu hands focus to when it closes, by id; null leaves it to the menu. */
   #focusAfterMenu: string | null = null;
 
-  constructor(cards: () => readonly OwnedCard[]) {
+  constructor(cards: () => readonly OwnedCard[], pageLevel: () => Visibility | null) {
+    this.readers = new CardReaders(pageLevel);
     this.documents = untrack(() => this.opened(cards()));
   }
 
@@ -103,6 +113,8 @@ export class BoardState {
   opened = (cards: readonly OwnedCard[]): Draft[] => (cards.length > 0 ? openedDrafts(cards) : [this.added([])]);
 
   problemOf = (draft: Draft): Problem | undefined => {
+    const warning = this.readers.warningOf(draft);
+    if (warning !== undefined) return warning;
     const found = this.problems.get(draft.id);
     if (found === undefined || (found.text !== undefined && found.text !== draft.text)) return undefined;
     return found.content === undefined || found.content === JSON.stringify(draft.content) ? found : undefined;
@@ -227,7 +239,20 @@ export class BoardState {
     this.undoable = { what, before, after: JSON.stringify(result), focus: cellId(draft) };
     if (this.selected === draft.id) this.selected = null;
     void this.announce(`${what}. Not saved yet. Undo brings its words back.`);
-    void this.relayout(() => (this.documents = result));
+    // At once, not in a view transition: focus leaves on the press of a button, often Save, and a transition that starts
+    // under the pointer takes its release, so the button would never be clicked.
+    this.documents = result;
+  };
+
+  /**
+   * Takes what a save or a reload read into the drafts. An Undo still on offer then goes back to `before` with the same
+   * read taken in, so it undoes its own change and nothing of what was read.
+   */
+  reconcile = (take: (drafts: readonly Draft[]) => Draft[]) => {
+    const kept = this.canUndo ? this.undoable : null;
+    this.documents = take($state.snapshot(this.documents));
+    this.undoable =
+      kept === null ? null : { ...kept, before: take(kept.before), after: JSON.stringify(this.documents) };
   };
 
   /** Puts the drafts back as they stood before the change Undo is for, and focuses what came back. */
@@ -235,7 +260,10 @@ export class BoardState {
     if (!this.canUndo || this.undoable === null) return;
     const { before, focus } = this.undoable;
     this.undoable = null;
-    await this.relayout(() => (this.documents = before));
+    await this.relayout(() => {
+      this.documents = before;
+      this.restored = { id: focus };
+    });
     const target = document.getElementById(focus);
     target?.focus({ preventScroll: true });
     target?.scrollIntoView({ block: "nearest" });

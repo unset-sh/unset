@@ -3,7 +3,6 @@
   the embed (content.ts embedOf) or shows what is wrong next to each field; Cancel and Escape leave the card as it was.
 -->
 <script lang="ts">
-  import IconButton from "../icon-button.svelte";
   import { tick, untrack } from "svelte";
   import {
     EMBED_LIMITS,
@@ -16,7 +15,7 @@
   import { FRAME_SITES } from "#lib/embeds/providers.ts";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
-  import * as Popover from "@unset-sh/ui/components/ui/popover/index.js";
+  import ItemFormActions from "./item-form-actions.svelte";
 
   let {
     content,
@@ -85,10 +84,5 @@
       {#if errorOf("title") !== undefined}<Field.Error id="{id}-title-error">{errorOf("title")}</Field.Error>{/if}
     </Field.Field>
   </Field.Group>
-  <div class="sticky bottom-0 -mb-4 flex justify-end gap-2 bg-popover pb-4">
-    <Popover.Close>
-      {#snippet child({ props })}<IconButton {...props} variant="outline" icon="close" label="Cancel" />{/snippet}
-    </Popover.Close>
-    <IconButton type="submit" icon="done" label="Done" />
-  </div>
+  <ItemFormActions />
 </form>
