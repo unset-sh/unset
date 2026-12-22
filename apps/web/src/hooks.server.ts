@@ -240,7 +240,6 @@ export const handle: Handle = async (input) => {
   const given = event.request.headers.get("x-request-id") ?? undefined;
   event.locals.reqId = edgeRequestId(given, event.getClientAddress()) ?? randomUUID();
   event.locals.steps = [];
-  if (event.request.method === "GET" || event.request.method === "HEAD") event.locals.reads = new Map();
   let status = 500;
   try {
     const response = await notModified(event.request, withoutFramework(await respond(input)));

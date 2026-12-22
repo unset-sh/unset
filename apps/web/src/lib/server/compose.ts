@@ -13,7 +13,6 @@ import { ceilingsOf, createLimiter, type Limiter, type SharedBuckets } from "./h
 import { policiesFor } from "./http/limits/policies.ts";
 import { ROUTES } from "./http/routes.ts";
 import { createLogger, type Logger } from "./log/index.ts";
-import { sharedReads } from "./shared-reads.ts";
 import { timedCalls } from "./timing.ts";
 import { requestLocals } from "./request.ts";
 import { config, publishAgentLane, shutdown } from "./runtime.ts";
@@ -86,14 +85,7 @@ function build(sharedBuckets: SharedBuckets | undefined): Services {
     const unwatch = watchCertificate(tls.cert, (count) => log.warn("tls.cert_expiring", { count }));
     shutdown.close.push(() => Promise.resolve(unwatch()));
   }
-  // Reads a page's layout and helpers both make: the setup roadmap and home each read the profile, the shell and the
-  // roadmap each read the chat setup.
-  const accounts = sharedReads(timedCalls(createBackendAccounts(backend)), [
-    "profile",
-    "chatSetup",
-    "visibility",
-    "confirmMethods",
-  ]);
+  const accounts = timedCalls(createBackendAccounts(backend));
   publishAgentLane(
     createAgentLane({
       forward: createAgentForwarder(createBackendClient(backend)),

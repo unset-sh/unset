@@ -108,8 +108,8 @@ adapter-node documents a [custom server](https://svelte.dev/docs/kit/adapter-nod
 Everything else lives on the SvelteKit side. The `init` hook builds the services (`src/lib/server/compose.ts`),
 Valkey's shared rate-limit store included. Headers that depend on the route (CSP, indexing, caching) are set in the
 `handle` hook, which also answers a page's conditional GET itself so its 304 keeps every header of the 200. The hook
-puts the request id, the step times and the shared reads on `event.locals` and writes the log line; code that is not
-handed the event reads them through SvelteKit's `getRequestEvent` (`src/lib/server/request.ts`).
+puts the request id and the step times on `event.locals` and writes the log line; code that is not handed the event reads
+them through SvelteKit's `getRequestEvent` (`src/lib/server/request.ts`).
 
 adapter-bun has no such entry point. Its generated server owns `Bun.serve`'s `fetch` and `routes`, and immutable
 files are answered by Bun's static routes before any code runs, so those responses would carry no CSP, `nosniff` or
@@ -163,9 +163,8 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
   method, such as `notifications` or `chat-count`) and the page's own render (`resolve`) are timed. The response
   carries them as a `Server-Timing` header (`session;dur=42.1`), so a browser's network panel shows them, and the log
   line as `steps` (`session=42,notifications=30`). Steps can overlap, since loads call backend side by side.
-- Shared reads. Within one GET or HEAD request, the profile, chat setup, page visibility and confirmation methods are
-  read from backend once per member, so a layout and a page, or two helpers of one page, share the answer. A form post
-  reads them again, after its action.
+- No repeated reads on Home. The page hands the profile it read to the setup check (`src/lib/server/setup.ts`), and the
+  shell and the setup check share one chat setup read, kept on that request's `event.locals`.
 
 Each route has one row in `src/lib/server/http/routes.ts`, keyed by its SvelteKit route id (`event.route.id`), which
 `handle` reads before any load, action or endpoint runs. The row names the route's group, session, rate limit and body
