@@ -2,6 +2,7 @@
 // first write, a stale rev is a conflict, and a card that is not there is not_found.
 import { describe, expect, test } from "bun:test";
 import type { Agent } from "@atproto/api";
+import { recordCid } from "@unset-sh/lexicons";
 import type { Did } from "../../../domains/identity/index.ts";
 import { KEY_COPY_READ } from "../../egress/library-fetch.ts";
 import { SCOPE, SPACES_SCOPE } from "../oauth/scopes.ts";
@@ -12,8 +13,11 @@ import {
   createPrivateRecords,
   createMemberRecordsCleanup,
   createSpaceCardRepo,
+  spaceWrite,
   UNSET_RECORD_COLLECTIONS,
 } from "./space-repo.ts";
+import type { CardRepo } from "../../../domains/page/card-repo.ts";
+import { context, xrpc } from "./space-client.ts";
 import { createPdsCall, type PdsResult } from "./pds-call.ts";
 import type { PdsCall } from "./repo-record.ts";
 
@@ -21,7 +25,18 @@ const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const SPACE = `at:space/${DID}/sh.unset.space.private/3n3nuu23k2l2d`;
 
 function pds() {
-  const state = { space: null as string | null, rev: 0, records: new Map<string, unknown>(), created: 0 };
+  const state = {
+    space: null as string | null,
+    rev: 0,
+    records: new Map<string, unknown>(),
+    created: 0,
+    /** Awaited before a batch arrives. */
+    arrives: undefined as (() => Promise<void>) | undefined,
+    /** Whether the sign-in is older than the fence. */
+    beforeFence: false,
+    /** Whether the answer to a batch that landed gets back. */
+    answers: true,
+  };
   const json = (body: unknown, status = 200) => Response.json(body, { status });
   const fetchHandler = async (path: string, init: RequestInit) => {
     const url = new URL(path, "https://pds.example");
@@ -48,66 +63,193 @@ function pds() {
           ? json({ error: "RecordNotFound", message: "no record" }, 400)
           : json({ value, cid: "bafyreicid" });
       }
+      case "com.atproto.space.listRecords": {
+        const collection = `${url.searchParams.get("collection")}/`;
+        const keys = [...state.records.keys()].filter((key) => key.startsWith(collection));
+        return json({ records: keys.map((key) => ({ rkey: key.slice(collection.length), cid: "bafyreicid" })) });
+      }
       case "com.atproto.space.applyWrites": {
-        state.rev += 1;
+        await state.arrives?.();
+        // All or nothing, by what is there on arrival (@atproto/pds 0.6.0, actor-store/space).
         const writes = body.writes as { $type: string; collection: string; rkey: string; value?: unknown }[];
-        return json({
-          results: writes.map((write) => {
-            const key = `${write.collection}/${write.rkey}`;
-            if (write.$type.endsWith("#delete")) {
-              state.records.delete(key);
-              return {};
-            }
-            state.records.set(key, write.value);
-            return { uri: `${SPACE}/${DID}/${key}`, cid: "bafyreicid" };
-          }),
-        });
+        if (state.beforeFence && writes.some((write) => write.collection === "sh.unset.fence"))
+          return json({ error: "ScopeMissingError", message: "Missing required scope" }, 403);
+        const cids = await Promise.all(
+          writes.map((write) => (write.value === undefined ? "" : recordCid(write.value))),
+        );
+        const next = new Map(state.records);
+        const results: { uri?: string; cid?: string }[] = [];
+        for (const [at, write] of writes.entries()) {
+          const [key, creates] = [`${write.collection}/${write.rkey}`, write.$type.endsWith("#create")];
+          if (next.has(key) === creates)
+            return json({ error: creates ? "RecordAlreadyExists" : "RecordNotFound", message: key }, 400);
+          if (write.$type.endsWith("#delete")) {
+            next.delete(key);
+            results.push({});
+            continue;
+          }
+          next.set(key, write.value);
+          results.push({ uri: `${SPACE}/${DID}/${key}`, cid: cids[at] ?? "" });
+        }
+        state.records = next;
+        state.rev += 1;
+        return state.answers ? json({ results }) : json({ error: "InternalServerError" }, 503);
       }
       default:
         return json({ error: "MethodNotImplemented" }, 501);
     }
   };
   const agent = { fetchHandler } as unknown as Agent;
-  const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: Agent) => Promise<unknown>) => ({
-    kind: "ok",
-    value: await op(agent),
-  })) as never;
-  return { state, repo: createSpaceCardRepo(pdsCall) };
+  const pdsCall = (async (_ctx, _did, op) => {
+    try {
+      return { kind: "ok", value: await op(agent) };
+    } catch (error) {
+      const { status, error: xrpcError } = error as { status: number; error: string };
+      return status === 400 ? { kind: "rejected", xrpcError, status } : { kind: "transient", code: "pds_unavailable" };
+    }
+  }) as PdsCall;
+  /** What an image from before the fence sends: its own writes and nothing else. */
+  const older = (writes: Parameters<CardRepo["applyWrites"]>[1]) =>
+    pdsCall(
+      context(),
+      DID,
+      (agent) =>
+        xrpc(agent, "com.atproto.space.applyWrites", {
+          body: { space: SPACE, repo: DID, writes: writes.map(spaceWrite) },
+        }),
+      { idempotent: false },
+    );
+  const unfenced = { batches: 0 };
+  const repo = createSpaceCardRepo(pdsCall, undefined, () => {
+    unfenced.batches += 1;
+  });
+  return { state, repo, older, unfenced };
 }
 
 const card = { $type: "sh.unset.card", content: { $type: "sh.unset.md.defs#document", text: "Members only." } };
 
+const [CARD, KEY] = ["sh.unset.card", "3jzfcijpj2z2a"] as const;
+const withText = (text: string) => ({ ...card, content: { ...card.content, text } });
+const headOf = async (repo: CardRepo): Promise<string> => {
+  const head = await repo.latestCommit(DID);
+  if (!head.ok) throw new Error(head.failure);
+  return head.cid;
+};
+const create = (repo: CardRepo, head: string, rkey: string = KEY) =>
+  repo.applyWrites(DID, [{ op: "create", collection: CARD, rkey, record: card }], head);
+const update = (repo: CardRepo, head: string, text: string) =>
+  repo.applyWrites(DID, [{ op: "update", collection: CARD, rkey: KEY, record: withText(text) }], head);
+const remove = (repo: CardRepo, head: string) =>
+  repo.applyWrites(DID, [{ op: "delete", collection: CARD, rkey: KEY }], head);
+
 describe("a member's private space", () => {
   test("the first write makes the space, and the card reads back from it", async () => {
     const { state, repo } = pds();
-    expect(await repo.latestCommit(DID)).toEqual({ ok: true, cid: "none" });
+    expect(await repo.latestCommit(DID)).toMatchObject({ ok: true });
     expect(await repo.loadCard(DID, "3jzfcijpj2z2a")).toEqual({ ok: false, failure: "not_found" });
-    const saved = await repo.applyWrites(
-      DID,
-      [{ op: "create", collection: "sh.unset.card", rkey: "3jzfcijpj2z2a", record: card }],
-      "none",
-    );
-    expect(saved).toEqual({ ok: true, records: [{ rkey: "3jzfcijpj2z2a", cid: "bafyreicid" }] });
+    const cid = await recordCid(card);
+    expect(await create(repo, await headOf(repo))).toEqual({ ok: true, records: [{ rkey: KEY, cid }] });
     expect(state.created).toBe(1);
-    expect(await repo.loadCard(DID, "3jzfcijpj2z2a")).toEqual({ ok: true, value: card, cid: "bafyreicid" });
+    expect(await repo.loadCard(DID, KEY)).toMatchObject({ ok: true, value: card });
   });
 
   test("a write built on an older rev is a conflict and writes nothing", async () => {
     const { state, repo } = pds();
-    await repo.applyWrites(
-      DID,
-      [{ op: "create", collection: "sh.unset.card", rkey: "3jzfcijpj2z2a", record: card }],
-      "none",
-    );
-    expect(
-      await repo.applyWrites(DID, [{ op: "delete", collection: "sh.unset.card", rkey: "3jzfcijpj2z2a" }], "none"),
-    ).toEqual({
-      ok: false,
-      failure: "conflict",
-    });
-    expect(state.records.size).toBe(1);
+    const before = await headOf(repo);
+    await create(repo, before);
+    expect(await remove(repo, before)).toEqual({ ok: false, failure: "conflict" });
+    expect(await repo.loadCard(DID, KEY)).toMatchObject({ ok: true });
     expect(state.created).toBe(1);
   });
+});
+
+describe("a batch to the private space that arrives after another one", () => {
+  /** `batch` sent now, and arriving once `meanwhile` is over. */
+  const late = async (w: ReturnType<typeof pds>, batch: () => Promise<unknown>, meanwhile: () => Promise<unknown>) => {
+    const [sent, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    w.state.arrives = async () => {
+      w.state.arrives = undefined;
+      sent.resolve();
+      await go.promise;
+    };
+    const answer = batch();
+    await sent.promise;
+    await meanwhile();
+    go.resolve();
+    return answer;
+  };
+
+  test("is a conflict, and the card written meanwhile stays", async () => {
+    const w = pds();
+    await create(w.repo, await headOf(w.repo));
+    const head = await headOf(w.repo);
+    const answer = await late(
+      w,
+      () => remove(w.repo, head),
+      async () => expect(await update(w.repo, await headOf(w.repo), "newer")).toMatchObject({ ok: true }),
+    );
+    expect(answer).toEqual({ ok: false, failure: "conflict" });
+    expect(await w.repo.loadCard(DID, KEY)).toMatchObject({ value: { content: { text: "newer" } } });
+  });
+
+  test("is a conflict too when it was the space's very first, however many came after", async () => {
+    const w = pds();
+    const head = await headOf(w.repo);
+    const other = "3jzfcijpj2z2b";
+    const answer = await late(
+      w,
+      () => create(w.repo, head, other),
+      async () => {
+        await create(w.repo, await headOf(w.repo));
+        for (const text of ["one", "two"]) await update(w.repo, await headOf(w.repo), text);
+      },
+    );
+    expect(answer).toEqual({ ok: false, failure: "conflict" });
+    expect(await w.repo.loadCard(DID, other)).toEqual({ ok: false, failure: "not_found" });
+  });
+
+  test("lets one of twenty first ones through", async () => {
+    const { repo } = pds();
+    const head = await headOf(repo);
+    const keys = Array.from({ length: 20 }, (_, at) => `3jzfcijpj2z${String(at + 2).padStart(2, "2")}`);
+    const answers = await Promise.all(keys.map((key) => create(repo, head, key)));
+    expect(answers.filter((each) => each.ok)).toHaveLength(1);
+    expect(answers.filter((each) => !each.ok && each.failure === "conflict")).toHaveLength(19);
+  });
+});
+
+test("a batch whose answer is lost is saved when it landed, and unconfirmed when nothing shows that it did", async () => {
+  const { state, repo } = pds();
+  state.answers = false;
+  expect(await create(repo, await headOf(repo))).toEqual({
+    ok: true,
+    records: [{ rkey: KEY, cid: await recordCid(card) }],
+  });
+  state.arrives = () => Promise.reject(Object.assign(new Error("timed out"), { status: 503 }));
+  expect(await update(repo, await headOf(repo), "newer")).toEqual({ ok: false, failure: "unconfirmed" });
+  expect(await repo.loadCard(DID, KEY)).toMatchObject({ value: card });
+});
+
+test("an older image, which knows no fence, and this one both write to the same space", async () => {
+  const w = pds();
+  await create(w.repo, await headOf(w.repo));
+  await w.older([{ op: "update", collection: CARD, rkey: KEY, record: withText("older image") }]);
+  expect(await w.repo.loadCard(DID, KEY)).toMatchObject({ value: { content: { text: "older image" } } });
+  expect(await update(w.repo, await headOf(w.repo), "this image")).toMatchObject({ ok: true });
+  await w.older([{ op: "delete", collection: CARD, rkey: KEY }]);
+  expect(await w.repo.loadCard(DID, KEY)).toEqual({ ok: false, failure: "not_found" });
+  expect(await create(w.repo, await headOf(w.repo))).toMatchObject({ ok: true });
+});
+
+test("each batch of a sign-in older than the fence is counted, and none once it may write the fence", async () => {
+  const w = pds();
+  w.state.beforeFence = true;
+  await create(w.repo, await headOf(w.repo));
+  expect(await update(w.repo, await headOf(w.repo), "newer")).toMatchObject({ ok: true });
+  expect(w.unfenced.batches).toBe(2);
+  w.state.beforeFence = false;
+  expect(await update(w.repo, await headOf(w.repo), "newest")).toMatchObject({ ok: true });
+  expect(w.unfenced.batches).toBe(2);
 });
 
 describe("a library image in a member's private space", () => {

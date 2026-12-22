@@ -197,11 +197,13 @@ export function serve(
   /** Run once the requests in flight are done. */
   onDrained?: () => Promise<void>,
   stopWithinMs?: number,
+  /** Counts the health answer shows beside its status, which they never change. */
+  counts?: () => Promise<Record<string, number>>,
 ) {
   let probe: Bun.Server<undefined> | undefined;
   try {
     app.listen(apiListen(ports.api, tls));
-    probe = Bun.serve({ hostname: "127.0.0.1", port: ports.probe, fetch: probeAnswer(ready, tls?.cert) });
+    probe = Bun.serve({ hostname: "127.0.0.1", port: ports.probe, fetch: probeAnswer(ready, tls?.cert, counts) });
   } catch (error) {
     log.error("http.listen_failed", { kind: error instanceof Error ? error.name : typeof error });
     process.exit(1);

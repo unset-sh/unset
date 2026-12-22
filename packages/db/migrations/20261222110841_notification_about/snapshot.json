@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "21ccfae6-94fb-4f78-bff7-0207c12f3a06",
+  "prevIds": [
+    "09f06c7a-564f-455a-84d8-56bf6be559c9"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "notification",
+        "about"
+      ],
+      "writes": [
+        "s|col|app.notification.about",
+        "n|col|app.notification.about",
+        "e|col|app.notification.about"
+      ],
+      "reads": [
+        "n|tbl|app.notification",
+        "n|sch|app"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "notification",
+        "name": "about",
+        "type": "types.did",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

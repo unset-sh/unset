@@ -80,8 +80,120 @@ app's nested metadata survives an edit; an entry the save removes or re-addresse
 A card is stored where its level puts it, against the page's own level (`visibility.ts` `cardVisibility`): a public
 card in the member's repo, any other in their personal space. A change within one store rewrites only the card's page
 entry. A change across stores writes the card and its entry in the new store first, then deletes them from the old
-one, so a failure part way leaves the card in both places, never in neither. The next change of its level keeps the
-copy where that level puts it and deletes the other.
+one, so a failure part way leaves the card in both places, never in neither.
+
+#### Changes to fewer people
+
+Making a card or a page less open takes several writes, in stores that share no transaction. If one fails, a reader of
+the store it missed would still find the card open. So the change is recorded in `app.page_narrowing` before anything
+else (`narrowing.ts`, [decision 0023](../../../docs/decisions/0023-a-pending-change-only-removes-access.md)). While it is
+there, every read by someone else takes the stricter of the recorded level and what the records say: a card with an
+unfinished change leaves the page before its content is read, and its picture goes with it.
+
+This diagram follows one public card that its owner makes visible to themselves only. Arrows are calls at run time.
+
+```mermaid
+sequenceDiagram
+    actor M as Member
+    participant A as API
+    participant P as Postgres
+    participant S as Member's spaces
+    participant R as Public repo
+    participant W as Graph worker
+    M->>A: Show this card to me only
+    A->>P: Take the page's lock, record the change (moving)
+    Note over A,P: From here nobody else is shown the card
+    A->>S: Withdraw the audiences' copies
+    A->>S: Write the private card and its page entry
+    A->>R: Delete the public card, its page entry and its pictures
+    A->>S: Check the private card is there, or write it again
+    A->>S: Publish what each audience may still see
+    alt every write landed
+        A->>P: Mark the change settling
+        A-->>M: 200
+    else a write failed or its answer was lost
+        A->>P: Queue the page
+        A-->>M: 200, unfinished: moving
+        W->>P: Take the lock, read the change
+        W->>S: Repeat what is missing
+        W->>R: Delete the public card if it still matches
+        W->>P: Mark the change settling
+    end
+    W->>R: Look for the card once more
+    W->>P: Mark it finished, with the repo's revision
+```
+
+The record hides the card before the first write that can fail, so a failure delays the clean-up and never the privacy.
+It moves through these states:
+
+| State      | Meaning                                                             | Ends when                                                   |
+| ---------- | ------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `moving`   | Writes are left at the PDS or in an audience's space                | The graph worker, or the member asking again, finishes them |
+| `settling` | Every write landed; the public repo is still to be seen without it  | The worker has looked                                       |
+| `conflict` | The two copies differ, or the card was opened again elsewhere       | The member chooses a version or a level                     |
+| `finished` | Index versions up to one repo revision stay hidden; later ones show | The card is opened to everyone again here                   |
+
+For example, a member hides a card and the PDS stops answering before the public copy is deleted. The member gets
+`unfinished: "moving"` and sees the card as private. A visitor's next page has no such card, though the public repo
+still holds it. The worker tries again after 30 seconds, then waits longer each time, up to about an hour, and does not
+give up.
+
+- A failure never puts the wider level back. The member's next choice does, once it has finished.
+- The copy left behind is deleted only while moving it again would make exactly the private copy
+  (`card-visibility.ts` `sameCard`). Otherwise both stay, nobody else sees either, and the editor shows the member both.
+- `PATCH /me/page` and the card's own route answer 200 with `unfinished: "moving"` when the change is recorded but a
+  later step failed: it is in effect, and the worker finishes it (`finish-narrowings.ts`).
+- A finished change keeps the public repo's revision (`rev`), not a CID. The index stores the revision of each record,
+  so an old event delivered again stays hidden whichever version it carries, and content published later shows.
+- A change is finished only when the repo answers that it has no record under that card's own key. A record that breaks
+  the lexicon, or that the page no longer names, still counts: it moves with its page, or the change becomes a
+  `conflict`. One that cannot be read leaves the change `settling` for the next turn.
+- Deleting a public card starts at `settling`, recorded before the commit (`own-documents.ts` `recordingDeletes`), so
+  the card is gone for everyone even while the index gets no events. An edited card shows its old words until the index
+  hears of it.
+- If Postgres cannot say what is unfinished, everyone but the member gets 503.
+- A request already on its way when the member closes a page or card may still show what was open when it asked. It never
+  gets words written after that: once the private cards are read, the table is asked again, and if a change began in
+  between, that answer leaves them out (`modules/profile/visible-cards.ts`). A finished row stays for this too. When a
+  row goes because the page or card is open to everyone again, the member's `REOPENED` row gets a new version, so a
+  close and a reopening in between are seen as well.
+- Taking the public copy away never writes over a private one. If another app changed that copy and took it off the page
+  meanwhile, it goes back on the page with its new content, and the member is asked who sees it.
+- What the member writes for fewer people is not sent to the public repo. A new card goes where the page's level puts
+  it, held to an unfinished change. A card that is not public any more but has not moved yet is moved before its new
+  content is saved; if it cannot be moved, or the level cannot be read, the save answers it as `unsaved` with `stopped`
+  (`own-documents.ts` `saveOwnedPages`). A sign-in without the permission for personal spaces is one such case: the
+  member is asked to sign in again.
+- That choice and the write belong to one revision of the repo. The save names the head read before the page it was
+  judged by, so when another app closes the page or a card in between, the PDS refuses it and the member is asked to
+  reload.
+
+One process at a time changes a member's page, under a Postgres lock (`page-lease.ts`). Each write asks first whether
+the lock is still held. A public write also names the repo head it was built from, and every move changes that head, so
+the public repo refuses a write from a process that lost the lock. A space has no such check. So each batch to the
+personal space or an audience's that changes the page there, its cards or their pictures also ends a fence record and
+makes the next (`libs/atproto/pds/space-fence.ts`,
+[decision 0024](../../../docs/decisions/0024-a-fence-orders-writes-to-a-members-spaces.md)).
+A delete, an edit or a layout that arrives after a later batch is refused whole, and the caller reads the page again.
+Before a card's other copy goes, the page of the copy that stays is written, which ends the fence every older batch was
+built on.
+
+Two kinds of writer end no fence: an API or worker image from before it, and a member whose sign-in is older than the
+permission to write it (each such batch logs `pds.space_unfenced`). What they send late can still land. After taking the
+public copy away, the move therefore looks for the private card once more and puts it back if it is gone. The first
+publish to an audience starts with an empty page, so that taking copies away always meets something to end
+(`domains/profile/audience.ts`). The member's editor reads the page, its cards and their pictures by name, so the fence never
+shows there.
+
+These rules cover what unset shows. The member's own PDS answers anyone directly until the public copy is deleted, and
+another app may keep what it has already read.
+
+The behaviour is tested by interrupting each step in
+[`unfinished-narrowing.integration.test.ts`](../src/server/http/unfinished-narrowing.integration.test.ts). To count
+cards stored twice, without printing content or changing anything, run `bun run duplicates:count <did>` or
+`bun run duplicates:count --all` in `apps/api`.
+
+#### Pictures of a moved card
 
 When another app deletes the page record, the cards of a page that was closed are still in the personal space and its
 audiences' spaces. Until a page record names its level they are the owner's alone: nobody else is shown one, a "Preview
@@ -97,6 +209,17 @@ A card's pictures go with it: each library image record it names gets a record o
 written in the same commit as the card, and the card names that one. Leaving the repo, a picture no other public card
 names leaves it too, so a picture is public on the network exactly while a public card shows it; the space keeps its
 copy for the member's pictures page.
+
+A card names each picture by address and version (CID), and another app can replace the record at that address. A private
+picture is copied into the repo only as the version the card names. If it was replaced, nothing is published: a member
+who opened the card gets `conflict`, and a card that was to follow its opened page waits for the member, shown to nobody
+else. A public picture that was replaced moves to the space as it is, since everyone could see it already and it must not
+keep a card from being closed. The audiences' spaces get no picture copies: their cards name the private record, which is
+served only at the version named.
+
+Unset serves a picture only to its owner, or with a card that shows it and that the caller is shown (`modules/image`),
+wherever the picture is kept. One left in the repo by a failed delete, or by a record no page lists, is not served to
+anyone else. This costs one read of the owner's page per picture.
 
 ### The pictures page
 
@@ -317,7 +440,7 @@ start. The order keeps that retry open as long as possible: chat, what plugins s
 which leave the session and its permission in place; then the AT Protocol grant, whose token set takes every session of
 the member with it (migration 0006); the authorization facts last. Better Auth deletes the user, accounts and passkeys
 after this returns (`libs/auth/user-erasure.ts`, run from `better-auth.ts` `beforeDelete`). The rows step also
-deletes other members' follow and friend notifications that name the member by DID or handle, and records the DID in
+deletes other members' follow and friend notifications about the member, whatever handle they had then, and records the DID in
 `app.erased_member`; once every step is done, this process drops its cached DID document and handle verdict (others
 expire theirs within `DID_DOC_CACHE_TTL_S` and `HANDLE_VERIFY_TTL_S`). Chat deletes every key backup version before the
 Matrix user is deactivated, since the deactivation ends the sign-in that needs.
@@ -389,6 +512,7 @@ long we keep it" (`apps/web/src/lib/legal/privacy.md`). The backup column is set
 | `app.group_grant`                                                           | Communities                                                      | Revoked at each host, then deleted                                     | Until deletion                                                                                                    | Set by P05    |
 | `app.plugin_installation` and plugin data                                   | Plugins                                                          | Deleted (`forgetPlugins`)                                              | Until the plugin is removed                                                                                       | Set by P05    |
 | `app.profile_level`                                                         | Not exported (follows the page record)                           | Deleted with the rows; closed again at the next sign-in                | Until deletion                                                                                                    | Set by P05    |
+| `app.page_narrowing`                                                        | Not exported (work queue; the PDS holds the level and the card)  | Deleted                                                                | Unfinished: until done. Finished: the repo revision, until opened again                                           |
 | `app.graph_due`, `appview.page_change`                                      | Not exported (work queues)                                       | Deleted; a `page_change` not due yet when it is due                    | Cleared with the work, an inbox `place` (names nobody) included; a page nobody can read stays until it can        | Set by P05    |
 | `app.erasure_pending`                                                       | Not exported                                                     | Written: the DID, until the retry confirms the erasure finished        | Deleted when the erasure is done or at the next sign-in                                                           | Set by P05    |
 | `app.erased_member`                                                         | Not exported                                                     | Written: the DID alone                                                 | Deleted at the next sign-in                                                                                       | Set by P05    |

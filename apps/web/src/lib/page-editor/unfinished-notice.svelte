@@ -1,0 +1,83 @@
+<!--
+  The cards only the member can settle, above the board: a change to fewer people left two versions of a card that
+  differ, or another app opened it again. Nobody new sees either until the member chooses.
+-->
+<script lang="ts">
+  import { refreshAll } from "$app/navigation";
+  import { type OwnedCard } from "#lib/card-board/cards.ts";
+  import ProfileCard from "#lib/components/cards/profile-card.svelte";
+  import { cardName } from "#lib/components/cards/registry.ts";
+  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import { levelName, PRIVACY_NAMES } from "./card-actions.ts";
+  import { setPrivacy } from "./card-privacy.ts";
+  import type { Draft } from "./drafts.ts";
+
+  let {
+    drafts,
+    versions,
+    owner,
+    announce,
+  }: {
+    drafts: readonly Draft[];
+    /** The public copy of each card whose private one is on the board. */
+    versions: readonly OwnedCard[];
+    owner: string;
+    announce: (message: string) => unknown;
+  } = $props();
+
+  const waiting = $derived(
+    drafts
+      .filter((draft) => draft.unfinished === "conflict" && !draft.deleted)
+      .map((draft) => ({ draft, other: versions.find((version) => version.rkey === draft.rkey) })),
+  );
+  let busy = $state(false);
+
+  /** The level on the card, as the menu can send it; one it no longer offers is kept to the member. */
+  const levelOf = (draft: Draft) =>
+    draft.visibility === null || draft.visibility === undefined
+      ? null
+      : (PRIVACY_NAMES.find(([value]) => value === draft.visibility)?.[0] ?? "only-me");
+
+  async function keep(draft: Draft, cid: string) {
+    busy = true;
+    const done = await setPrivacy(draft, levelOf(draft), cardName(draft.card.kind), announce, cid);
+    if (done) await refreshAll();
+    busy = false;
+  }
+</script>
+
+{#each waiting as { draft, other } (draft.id)}
+  {@const name = cardName(draft.card.kind)}
+  <Alert.Root role="status">
+    {#if other === undefined}
+      <Alert.Title>{name}: choose who sees it</Alert.Title>
+      <Alert.Description>
+        It was opened to more people outside unset, or a change here didn't finish. Until you choose from its menu,
+        unset shows it to {levelName(draft.visibility ?? "only-me").toLowerCase()} at most.
+      </Alert.Description>
+    {:else}
+      <Alert.Title>{name}: two versions</Alert.Title>
+      <Alert.Description>
+        It changed while it was being made private. Only you see it until you choose one. The other one is deleted.
+        {#if other.kind !== "unknown"}
+          <div class="my-2 w-full max-w-sm" data-other-version>
+            <ProfileCard card={other} label="The other version" size={{ w: 2, h: 2 }} {owner} editing />
+          </div>
+        {/if}
+        <div class="flex flex-wrap gap-2">
+          <Button type="button" size="sm" disabled={busy} onclick={() => void keep(draft, draft.cid)}
+            >Keep the one on your page</Button
+          >
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={busy}
+            onclick={() => void keep(draft, other.cid)}>Keep this one</Button
+          >
+        </div>
+      </Alert.Description>
+    {/if}
+  </Alert.Root>
+{/each}

@@ -3,6 +3,7 @@
 import type { AuthzFacts, ReadAt } from "../authz/index.ts";
 import type { Did } from "../identity/index.ts";
 import type { DraftPictures } from "../page/own-documents.ts";
+import type { CardRepo } from "../page/card-repo.ts";
 import { type AvatarPorts, type StoredBlob, uploadGeneratedAvatar } from "./generated-avatar.ts";
 import {
   type FieldRefusal,
@@ -18,11 +19,13 @@ import {
   withGeneratedAvatar,
 } from "./profile.ts";
 import type { RecordStore, StoreFailure } from "./store.ts";
+import { heldFor, heldPage, holds, type Narrowing, type Narrowings, stricter, WHOLE_PAGE } from "../page/narrowing.ts";
 import {
   authzLevel,
+  MAIN_PAGE,
   narrows,
-  type PageRecord,
   cardsLevel,
+  PAGE_COLLECTION,
   readVisibility,
   type Visibility,
   withVisibility,
@@ -139,7 +142,8 @@ export function createProfiles(options: ProfilesOptions) {
 /** @public */
 export type Profiles = ReturnType<typeof createProfiles>;
 
-export type PageStore = RecordStore<PageRecord, never>;
+/** The member's public repo, as their page's level is read and written there. */
+export type PageStore = Pick<CardRepo, "latestCommit" | "loadPage" | "applyWrites">;
 
 /** Why who sees the profile could not be changed. */
 export type VisibilityFailure = StoreFailure | "conflict" | "authorization_unavailable";
@@ -147,6 +151,7 @@ export type VisibilityFailure = StoreFailure | "conflict" | "authorization_unava
 export type VisibilityOptions = {
   readonly store: PageStore;
   readonly facts: Pick<AuthzFacts, "readingNow" | "recordProfileVisibility">;
+  readonly narrowings: Narrowings;
   /** An ISO 8601 time, for a first page's createdAt. */
   readonly now: () => string;
   /** Waits between tries of a level the authorizer refused; a timer unless a test stands in. */
@@ -156,20 +161,17 @@ export type VisibilityOptions = {
 /** The waits before the second and third try of a level, so a blip in the authorizer does not leave it stale. */
 const RETRY_MS = [100, 400] as const;
 
-/** The less open of two levels. A failed reread records this. */
-const narrower = (left: Visibility, right: Visibility): Visibility => (narrows(left, right) ? right : left);
-
 /**
  * Who sees the member's profile: read from their main page, changed there and in the authorizer. A narrowing is
- * recorded with the authorizer before the page is written, a widening only after, so a failure halfway never shows the
- * profile to more people than chosen. If the narrowing's write fails the page is reread and its level recorded (the
- * narrower of the two when that fails too). Each level is tried three times. Readers (modules/profile/visible-cards.ts)
- * hold a page to the stricter of its record and the authorizer's tuples, so a level still landing never opens the
- * page; `sync` reconciles the tuples with the record. The page record is public on the network, so another app may
- * still show its cards.
+ * recorded (domains/page/narrowing.ts) before anything else and holds from then on: a failure after that leaves it to
+ * the graph worker's `resume`, and nothing here goes back to the wider level. A widening reaches the page first, then
+ * the authorizer. Each level is tried three times. Readers (modules/profile/visible-cards.ts) hold a page to the
+ * stricter of its record, the unfinished change and the authorizer's tuples; `sync` reconciles the tuples. The page
+ * record is public on the network, so another app may still show its cards. A save swaps on the repo head read before
+ * its page: whatever was written meanwhile, a newer level most of all, refuses it.
  */
 export function createProfileVisibility(options: VisibilityOptions) {
-  const { store, facts } = options;
+  const { store, facts, narrowings } = options;
   const pause = options.pause ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   /** Records the level, trying three times; false when the authorizer took none of them. */
   async function recorded(did: Did, visibility: Visibility, readAt: ReadAt): Promise<boolean> {
@@ -186,58 +188,127 @@ export function createProfileVisibility(options: VisibilityOptions) {
 
   /** Asked before each read of a page whose level is recorded; null when the database cannot say. */
   const readingNow = (): Promise<ReadAt | null> => facts.readingNow().catch(() => null);
+  const load = async (did: Did) => {
+    const head = await store.latestCommit(did);
+    if (!head.ok) return head;
+    const page = await store.loadPage(did);
+    return page.ok ? { ok: true as const, value: page.value, head: head.cid } : page;
+  };
+  /** One commit over what `load` read, even when the level is the same: it moves the head, so an older save cannot land. */
+  const save = async (did: Did, visibility: Visibility, over: { readonly value: unknown; readonly head: string }) => {
+    const { record } = withVisibility(visibility, over.value, options.now());
+    const op = over.value === null ? "create" : "update";
+    const write = { op, collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record } as const;
+    const saved = await store.applyWrites(did, [write], over.head);
+    if (saved.ok) return undefined;
+    return saved.failure === "unconfirmed" ? "pds_unreachable" : saved.failure;
+  };
 
   return {
-    async get(
-      did: Did,
-    ): Promise<{ ok: true; visibility: Visibility; chosen: boolean } | { ok: false; reason: StoreFailure }> {
-      const loaded = await store.load(did);
+    /** The member's level, as an unfinished change holds it, and where that change stands. `stored`: what the page says. */
+    async get(did: Did): Promise<
+      | {
+          ok: true;
+          visibility: Visibility;
+          chosen: boolean;
+          stored: Visibility;
+          unfinished?: "moving" | "conflict";
+        }
+      | { ok: false; reason: StoreFailure }
+    > {
+      const loaded = await store.loadPage(did);
       if (!loaded.ok) return { ok: false, reason: loaded.failure };
+      const held = heldFor(await narrowings.of(did), WHOLE_PAGE);
+      const stored = readVisibility(loaded.value);
       // Whether the member ever chose: a page with no level reads as public, but nobody picked that.
       const chosen = typeof loaded.value === "object" && loaded.value !== null && "visibility" in loaded.value;
-      return { ok: true, visibility: readVisibility(loaded.value), chosen };
-    },
-
-    /** The level the page's cards are copied to its audiences at (page/visibility.ts); null when it cannot be read. */
-    async cardsLevel(did: Did): Promise<Visibility | null> {
-      const loaded = await store.load(did);
-      return loaded.ok ? cardsLevel(loaded.value) : null;
-    },
-
-    async set(
-      did: Did,
-      visibility: Visibility,
-    ): Promise<{ ok: true; visibility: Visibility } | { ok: false; reason: VisibilityFailure }> {
-      const readAt = await readingNow();
-      if (readAt === null) return { ok: false, reason: "authorization_unavailable" };
-      const loaded = await store.load(did);
-      if (!loaded.ok) return { ok: false, reason: loaded.failure };
-      const before = readVisibility(loaded.value);
-      const narrowing = narrows(before, visibility);
-      if (narrowing && !(await recorded(did, visibility, readAt)))
-        return { ok: false, reason: "authorization_unavailable" };
-      const saved = await store.save(did, (existing) => withVisibility(visibility, existing, options.now()));
-      if (!saved.ok) {
-        if (narrowing) {
-          const again = await store.load(did);
-          await recorded(did, again.ok ? readVisibility(again.value) : narrower(before, visibility), readAt);
-        }
-        return { ok: false, reason: "code" in saved ? saved.code : saved.failure };
-      }
-      if (!narrowing && !(await recorded(did, visibility, readAt)))
-        return { ok: false, reason: "authorization_unavailable" };
-      return { ok: true, visibility };
+      return {
+        ok: true,
+        visibility: held === undefined ? stored : stricter(stored, held.level),
+        chosen: chosen || held !== undefined,
+        stored,
+        ...(held?.state === "moving" || held?.state === "conflict" ? { unfinished: held.state } : {}),
+      };
     },
 
     /**
-     * Reconciles the authorizer with the page record: records the level the page holds now, so a failed write or a
-     * change another app made reaches the tuples. False when the page or the authorizer could not answer.
+     * The level the page's cards are copied to its audiences at (page/visibility.ts), as an unfinished change holds it;
+     * null when it cannot be read.
+     */
+    async cardsLevel(did: Did): Promise<Visibility | null> {
+      const loaded = await store.loadPage(did);
+      return loaded.ok ? cardsLevel(heldPage(did, loaded.value, await narrowings.of(did))) : null;
+    },
+
+    /**
+     * Sets the level. `withdraw` takes the audiences' copies away before the page changes. `narrowing` is the recorded
+     * change, for `landed` once the cards have moved and the audiences are published; on a failure it stays in force.
+     */
+    async set(
+      did: Did,
+      visibility: Visibility,
+      withdraw: (did: Did) => Promise<boolean> = () => Promise.resolve(true),
+    ): Promise<
+      | { ok: true; visibility: Visibility; narrowing?: Narrowing }
+      | { ok: false; reason: VisibilityFailure; narrowing?: Narrowing }
+    > {
+      const readAt = await readingNow();
+      if (readAt === null) return { ok: false, reason: "authorization_unavailable" };
+      const loaded = await load(did);
+      if (!loaded.ok) return { ok: false, reason: loaded.failure };
+      const row = (await narrowings.of(did)).find((each) => each.card === WHOLE_PAGE);
+      const stored = readVisibility(loaded.value);
+      const held = row !== undefined && holds(row) ? row : undefined;
+      const before = held === undefined ? stored : stricter(stored, held.level);
+      const ask = { card: WHOLE_PAGE, level: visibility, ownLevel: null, withPage: false, sourceCid: null };
+
+      // The level it already has is recorded too: a wider one sent before it may still be on its way.
+      if (visibility !== "public" && !narrows(visibility, before)) {
+        const narrowing = await narrowings.begin(did, ask);
+        if (!(await withdraw(did))) return { ok: false, reason: "pds_unreachable", narrowing };
+        if (!(await recorded(did, visibility, readAt)))
+          return { ok: false, reason: "authorization_unavailable", narrowing };
+        const failure = await save(did, visibility, loaded);
+        return failure === undefined ? { ok: true, visibility, narrowing } : { ok: false, reason: failure, narrowing };
+      }
+
+      // Asking for more people: until that is done the page stays as it was, and a failure leaves it to the member.
+      if (row !== undefined) await narrowings.update(did, row, { state: "conflict" });
+      if (!(await withdraw(did))) return { ok: false, reason: "pds_unreachable" };
+      const failure = await save(did, visibility, loaded);
+      if (failure !== undefined) return { ok: false, reason: failure };
+      if (!(await recorded(did, visibility, readAt))) return { ok: false, reason: "authorization_unavailable" };
+      if (row === undefined) return { ok: true, visibility };
+      if (visibility === "public") {
+        await narrowings.clear(did, row);
+        return { ok: true, visibility };
+      }
+      return { ok: true, visibility, narrowing: await narrowings.begin(did, ask) };
+    },
+
+    /** Finishes `held`, a change to the whole page: its level reaches the authorizer, then the page if it is still open to more. */
+    async resume(did: Did, held: Narrowing): Promise<boolean> {
+      const readAt = await readingNow();
+      if (readAt === null || !(await recorded(did, held.level, readAt))) return false;
+      const loaded = await load(did);
+      if (!loaded.ok) return false;
+      // Saved even when the page has the level already: that moves the head, so a wider page still on its way is refused.
+      return (await save(did, stricter(readVisibility(loaded.value), held.level), loaded)) === undefined;
+    },
+
+    /**
+     * Reconciles the authorizer with the page: records the level its record holds now, or the stricter one of an
+     * unfinished change, so a failed write or a change another app made reaches the tuples. False when the page or the
+     * authorizer could not answer.
      */
     async sync(did: Did): Promise<boolean> {
       const readAt = await readingNow();
       if (readAt === null) return false;
-      const loaded = await store.load(did);
-      return loaded.ok && (await recorded(did, readVisibility(loaded.value), readAt));
+      const loaded = await store.loadPage(did);
+      if (!loaded.ok) return false;
+      const held = heldFor(await narrowings.of(did), WHOLE_PAGE);
+      const stored = readVisibility(loaded.value);
+      return recorded(did, held === undefined ? stored : stricter(stored, held.level), readAt);
     },
   };
 }

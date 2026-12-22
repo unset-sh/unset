@@ -5,8 +5,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { type AuthzFacts, type Authorizer, ownProfile, principalOf, type ReadAt } from "../domains/authz/index.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
+import type { CardRepo } from "../domains/page/card-repo.ts";
+import { finishPage } from "../domains/page/finish-narrowings.ts";
 import { createPageLease } from "../domains/page/page-lease.ts";
-import { PAGE_COLLECTION, type PageRecord, readVisibility, type Visibility } from "../domains/page/visibility.ts";
+import { PAGE_COLLECTION, readVisibility, type Visibility } from "../domains/page/visibility.ts";
 import { createProfileVisibility, type PageStore } from "../domains/profile/operations.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { startTestOpenFga } from "../libs/openfga/test-store.ts";
@@ -16,8 +18,10 @@ import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
 import { createPageChanges } from "../libs/postgres/page-changes.ts";
+import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import { createPool, type Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { testDeps } from "../server/http/test-deps/index.ts";
 import { PAGE_SYNC_ATTEMPTS, syncPageChanges } from "../server/jobs/page-sync.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { recordInBoth, repairLevel } from "./authz.ts";
@@ -121,20 +125,31 @@ const record = async (did: Did, level: "public" | "owner-only", by = facts()) =>
   outcome(by.recordProfileVisibility(did, level, await by.readingNow()));
 
 /** The pages on the members' PDS. */
-const pages = new Map<Did, PageRecord>();
+const pages = new Map<Did, Readonly<Record<string, unknown>>>();
+/** How many writes each page has taken: the head a commit swaps on. */
+const heads = new Map<Did, number>();
 const putPage = (did: Did, visibility: Visibility) =>
   pages.set(did, { $type: "sh.unset.actor.page", createdAt: "2026-12-01T12:00:00.000Z", visibility });
+const headOf = (did: Did) => `head${heads.get(did) ?? 0}`;
 const pageStore: PageStore = {
-  load: async (did) => ({ ok: true, value: pages.get(did) ?? null }),
-  save: async (did, build) => {
-    const built = build(pages.get(did) ?? null);
-    if (!built.ok) return built;
-    pages.set(did, built.record);
-    return { ok: true };
+  latestCommit: async (did) => ({ ok: true, cid: headOf(did), rev: "3n3pfgfshrz2d" }),
+  loadPage: async (did) => ({ ok: true, value: pages.get(did) ?? null }),
+  applyWrites: async (did, writes, swap) => {
+    if (swap !== headOf(did)) return { ok: false, failure: "conflict" };
+    heads.set(did, (heads.get(did) ?? 0) + 1);
+    for (const write of writes) if (write.op !== "delete") pages.set(did, write.record);
+    return { ok: true, records: [] };
   },
 };
+/** The page has no card in either place. */
+const NO_CARDS: CardRepo = {
+  ...testDeps().cards,
+  latestCommit: async () => ({ ok: true, cid: "head", rev: "3n3pfgfshrz2d" }),
+  loadPage: async () => ({ ok: true, value: null }),
+  listRecords: async () => ({ ok: true, records: [] }),
+};
 /** A member's PDS that answers nothing. */
-const PDS_DOWN: Partial<PageStore> = { load: async () => ({ ok: false, failure: "pds_unreachable" }) };
+const PDS_DOWN: Partial<PageStore> = { loadPage: async () => ({ ok: false, failure: "pds_unreachable" }) };
 /** One process: its page's lock, and what it does to a page under it. */
 function backend(over: { store?: Partial<PageStore>; facts?: AuthzFacts; locks?: Pool } = {}) {
   const lease = createPageLease((did, work, onLost) =>
@@ -143,13 +158,31 @@ function backend(over: { store?: Partial<PageStore>; facts?: AuthzFacts; locks?:
       onLost,
     }),
   );
+  const store = { ...pageStore, ...over.store };
+  const narrowings = createPageNarrowings(pool);
   const operations = createProfileVisibility({
-    store: { ...pageStore, ...over.store },
+    store,
+    narrowings,
     facts: leasedFacts(lease, over.facts ?? facts()),
     now: () => new Date().toISOString(),
     pause: async () => undefined,
   });
-  return { lease, operations };
+  const finish = (did: Did) =>
+    finishPage(
+      {
+        moves: {
+          stores: { public: { ...NO_CARDS, ...store }, private: NO_CARDS },
+          files: { read: async () => undefined },
+          narrowings,
+          withdraw: async () => true,
+          now: () => new Date().toISOString(),
+        },
+        pages: operations,
+        publish: async () => true,
+      },
+      did,
+    );
+  return { lease, operations, finish };
 }
 
 /** How long the worker would have waited between its tries, in milliseconds. */
@@ -169,7 +202,7 @@ async function workerPass(over: Pass = {}): Promise<number> {
   // The minutes until a change left behind by a lost process is due, which nothing but the database's clock can pass.
   await sql("UPDATE appview.page_change SET due_at = now()");
   const openFga = over.openFga ?? fga.access.facts;
-  const { lease, operations } = backend({ facts: recordInBoth(levels, openFga), ...over });
+  const { lease, finish } = backend({ facts: recordInBoth(levels, openFga), ...over });
   const pageSync = wirePageSync({
     log,
     pool,
@@ -184,9 +217,12 @@ async function workerPass(over: Pass = {}): Promise<number> {
           UPDATE app.profile_level SET read_at = read_at - ${wait} WHERE did = '${change.did}'`);
       },
     },
-    pages: operations,
     pageLease: lease,
-    moveCards: over.cards ?? (async () => 0),
+    finishPage: async (did) => {
+      const finished = await finish(did);
+      if (finished === "unread" || over.cards === undefined) return finished;
+      return (await over.cards()) === 0 ? finished : "cards";
+    },
     repair: async (did) => {
       await repairLevel(levels, openFga, fga.access.authorizer)(did);
       await over.repaired?.();
@@ -326,7 +362,7 @@ describe.each(OVERTAKING)("a public level overtaken on its way to OpenFGA by %s"
     const died = gate();
     void record(did, "public", facts({ openFga: overtaken(overtake, died.pass) }));
     await died.reached;
-    await workerPass({ store: { load: async () => ({ ok: false, failure: "session_ended" }) } });
+    await workerPass({ store: { loadPage: async () => ({ ok: false, failure: "session_ended" }) } });
     expect(await open(did)).toEqual(CLOSED);
   });
 
@@ -335,7 +371,7 @@ describe.each(OVERTAKING)("a public level overtaken on its way to OpenFGA by %s"
     const died = gate();
     void record(did, "public", facts({ openFga: overtaken(overtake, died.pass) }));
     await died.reached;
-    const store: Partial<PageStore> = { load: async () => ({ ok: false, failure: "session_ended" }) };
+    const store: Partial<PageStore> = { loadPage: async () => ({ ok: false, failure: "session_ended" }) };
     for (let pass = 0; pass < PAGE_SYNC_ATTEMPTS + 2; pass++)
       expect(await workerPass({ openFga: fga.down.facts, store })).toBe(1);
     expect(await workerPass({ store })).toBe(1);
@@ -389,7 +425,7 @@ describe.each([
     await stopped.reached;
     expect(await cutLock()).toBe("t");
     const winner = backend();
-    expect(await winner.lease.run(did, () => winner.operations.set(did, newer))).toEqual({
+    expect(await winner.lease.run(did, () => winner.operations.set(did, newer))).toMatchObject({
       ok: true,
       visibility: newer,
     });
@@ -409,10 +445,10 @@ test("a change whose lock is known to be lost records no level", async () => {
   const { lease, operations } = backend({
     locks: losingLockPool,
     store: {
-      load: async (owner) => {
+      loadPage: async (owner) => {
         await cutLock();
         while (lease.held()) await Bun.sleep(5);
-        return pageStore.load(owner);
+        return pageStore.loadPage(owner);
       },
     },
   });
@@ -420,16 +456,23 @@ test("a change whose lock is known to be lost records no level", async () => {
   expect(await open(did)).toEqual(CLOSED);
 });
 
-test("a narrowing the member's PDS did not take leaves the page as open as its record still says", async () => {
+test("a narrowing the member's PDS did not take is in force from then on, and the worker finishes it", async () => {
   const did = await member();
   putPage(did, "public");
   await record(did, "public");
-  const { lease, operations } = backend({ store: { save: async () => ({ ok: false, failure: "pds_unreachable" }) } });
-  expect(await lease.run(did, () => operations.set(did, "owner-only"))).toEqual({
+  const { lease, operations } = backend({
+    store: { applyWrites: async () => ({ ok: false, failure: "pds_unreachable" }) },
+  });
+  expect(await lease.run(did, () => operations.set(did, "owner-only"))).toMatchObject({
     ok: false,
     reason: "pds_unreachable",
   });
-  expect(await open(did)).toEqual(OPEN);
+  expect(await open(did)).toEqual(CLOSED);
+  expect(readVisibility(pages.get(did))).toBe("public");
+  await changes.enqueue(did);
+  expect(await workerPass()).toBe(1);
+  expect(readVisibility(pages.get(did))).toBe("owner-only");
+  expect(await open(did)).toEqual(CLOSED);
 });
 
 test("the worker syncing a page while its member narrows it leaves it narrowed", async () => {
@@ -440,9 +483,9 @@ test("the worker syncing a page while its member narrows it leaves it narrowed",
   const saving = gate();
   const { lease, operations } = backend({
     store: {
-      save: async (...args) => {
+      applyWrites: async (...args) => {
         await saving.pass();
-        return pageStore.save(...args);
+        return pageStore.applyWrites(...args);
       },
     },
   });
@@ -453,7 +496,7 @@ test("the worker syncing a page while its member narrows it leaves it narrowed",
   const pass = workerPass();
   await Promise.race([pass, Bun.sleep(500)]);
   saving.release();
-  expect(await narrowed).toEqual({ ok: true, visibility: "owner-only" });
+  expect(await narrowed).toMatchObject({ ok: true, visibility: "owner-only" });
   await pass;
   expect(await open(did)).toEqual(CLOSED);
 });
@@ -469,9 +512,9 @@ test("the worker that lost the page's lock before reading it leaves it to the me
   expect(await cutLock()).toBe("t");
   const { lease, operations } = backend({
     store: {
-      save: async (...args) => {
+      applyWrites: async (...args) => {
         await saving.pass();
-        return pageStore.save(...args);
+        return pageStore.applyWrites(...args);
       },
     },
   });
@@ -482,7 +525,7 @@ test("the worker that lost the page's lock before reading it leaves it to the me
   expect(await pass).toBe(1);
   expect(await open(did)).toEqual(CLOSED);
   saving.release();
-  expect(await narrowed).toEqual({ ok: true, visibility: "owner-only" });
+  expect(await narrowed).toMatchObject({ ok: true, visibility: "owner-only" });
   await workerPass();
   expect(await open(did)).toEqual(CLOSED);
 });
@@ -760,7 +803,7 @@ test.each([0, PAGE_SYNC_ATTEMPTS - 1])(
     // Long enough for both to finish, were nothing to hold them back.
     await Promise.race([other, Bun.sleep(500)]);
     writing.release();
-    expect(await narrowed).toEqual({ ok: true, visibility: "owner-only" });
+    expect(await narrowed).toMatchObject({ ok: true, visibility: "owner-only" });
     await other;
     await workerPass();
     expect(await open(did)).toEqual(CLOSED);

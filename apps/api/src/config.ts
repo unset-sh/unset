@@ -115,16 +115,16 @@ const uploadFields = {
   VALKEY_TLS_CA: withRule(optionalSecretFile({ minBytes: 64 }), uploadsHold),
   VALKEY_TIMEOUT_MS: int({ min: 10, max: 5_000, default: 1_000 }),
   /**
-   * The Valkey that keeps what a restart must not lose, the plugin event stream, apart from the cache
-   * at VALKEY_URL (deploy/services/valkey). Same CA and scheme; its own ACL user (VALKEY_QUEUE_USER) and password
-   * (VALKEY_QUEUE_PASSWORD), never in the URL. Unset: both live at VALKEY_URL.
+   * The Valkey that keeps what a restart must not lose, the background jobs and the plugin event stream, apart from the
+   * cache at VALKEY_URL (deploy/services/valkey). Same CA and scheme; its own ACL user (VALKEY_QUEUE_USER) and password
+   * (VALKEY_QUEUE_PASSWORD), never in the URL. Only dev and test may leave it out: both then live at VALKEY_URL, and
+   * without that no job runs.
    */
-  VALKEY_QUEUE_URL: withRule(
-    optionalUrl({ protocols: ["redis:", "rediss:"] }),
-    (config) =>
-      typeof config.VALKEY_QUEUE_URL !== "string" ||
-      (typeof config.VALKEY_URL === "string" &&
-        new URL(config.VALKEY_URL).protocol === new URL(config.VALKEY_QUEUE_URL).protocol),
+  VALKEY_QUEUE_URL: withRule(optionalUrl({ protocols: ["redis:", "rediss:"] }), (config) =>
+    typeof config.VALKEY_QUEUE_URL === "string"
+      ? typeof config.VALKEY_URL === "string" &&
+        new URL(config.VALKEY_URL).protocol === new URL(config.VALKEY_QUEUE_URL).protocol
+      : isDevOrTest(config),
   ),
   VALKEY_QUEUE_USER: valkeyUser(),
   VALKEY_QUEUE_PASSWORD: withRule(optionalSecretFile({ minBytes: 32 }), (config) =>

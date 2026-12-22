@@ -3,6 +3,7 @@
 import { audienceIncludes } from "@unset-sh/authz/visibility";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "../page/card-repo.ts";
+import { heldPage, type Narrowings } from "../page/narrowing.ts";
 import type { DocumentWrite } from "../page/page-commit.ts";
 import { CARD_COLLECTION, cardRef, parsedPage } from "../page/public-page.ts";
 import { cardVisibility, MAIN_PAGE, PAGE_COLLECTION, type Visibility } from "../page/visibility.ts";
@@ -27,9 +28,16 @@ const keysOf = (did: Did, entries: readonly Entry[]) =>
     }),
   );
 
+/** The keys of the copies `target` holds, asked of the space itself: another app may have changed what the page names. */
+async function heldCopies(target: CardRepo, did: Did): Promise<ReadonlySet<string> | undefined> {
+  const listed = await target.listRecords(did, CARD_COLLECTION);
+  return listed.ok ? new Set(listed.records.map((record) => record.rkey)) : undefined;
+}
+
 /**
  * Remove readable copies before a mutation can narrow or delete their canonical source. No source write follows
- * failure.
+ * failure. A space with no page and no card is left alone: a publish still on its way to it only opens it
+ * (`publishAudience`).
  */
 export async function withdrawAudience(did: Did, stores: AudienceStores): Promise<boolean> {
   let ok = true;
@@ -41,17 +49,14 @@ export async function withdrawAudience(did: Did, stores: AudienceStores): Promis
       continue;
     }
     const held = await target.loadPage(did);
-    if (!held.ok) {
+    const copies = await heldCopies(target, did);
+    if (!held.ok || copies === undefined) {
       ok = false;
       continue;
     }
-    if (held.value === null) continue;
-    const writes: DocumentWrite[] = [...keysOf(did, entriesOf(held.value))].map((rkey) => ({
-      op: "delete",
-      collection: CARD_COLLECTION,
-      rkey,
-    }));
-    writes.push({ op: "delete", collection: PAGE_COLLECTION, rkey: MAIN_PAGE });
+    const writes: DocumentWrite[] = [...copies].map((rkey) => ({ op: "delete", collection: CARD_COLLECTION, rkey }));
+    if (held.value !== null) writes.push({ op: "delete", collection: PAGE_COLLECTION, rkey: MAIN_PAGE });
+    if (writes.length === 0) continue;
     if (!(await target.applyWrites(did, writes, head.cid)).ok) ok = false;
   }
   return ok;
@@ -59,7 +64,9 @@ export async function withdrawAudience(did: Did, stores: AudienceStores): Promis
 
 /**
  * Reconcile from the current canonical private page, finishing removals across all spaces before additions. Callers
- * serialize this with source mutations; a space has no server-side CAS. False means incomplete: a retry reads afresh.
+ * serialize this with source mutations; a batch sent before the lock was lost is refused by the space's fence once a
+ * later one landed there (decision 0024). For that a withdrawal must find something to take away, so a space without a
+ * page first gets an empty one, in a batch of its own. False means incomplete: a retry reads afresh.
  */
 export async function publishAudience(
   did: Did,
@@ -108,7 +115,8 @@ export async function publishAudience(
     const held = await target.loadPage(did);
     if (!held.ok) return false;
     const heldEntries = entriesOf(held.value);
-    const heldKeys = keysOf(did, heldEntries);
+    const heldKeys = await heldCopies(target, did);
+    if (heldKeys === undefined) return false;
     const keepPage = entries.length > 0 || (isAudience(visibility) && audienceIncludes(audience, visibility));
     const removed = [...heldKeys].filter((rkey) => !desired.has(rkey));
     const writes: DocumentWrite[] = removed.map((rkey) => ({ op: "delete", collection: CARD_COLLECTION, rkey }));
@@ -137,28 +145,61 @@ export async function publishAudience(
   }
   for (const { target, entries, desired, heldKeys, keepPage, hadPage } of plans) {
     if (!keepPage) continue;
-    if (!(await current())) return false;
+    const pageWith = (op: "create" | "update", kept: Entry): DocumentWrite => ({
+      op,
+      collection: PAGE_COLLECTION,
+      rkey: MAIN_PAGE,
+      record: { $type: PAGE_COLLECTION, createdAt: new Date().toISOString(), ...kept },
+    });
+    if (!hadPage) {
+      const empty = await target.latestCommit(did);
+      if (!empty.ok || !(await target.applyWrites(did, [pageWith("create", { cards: [] })], empty.cid)).ok)
+        return false;
+    }
+    // The space's fence before the source is looked at again: a close after that look ends it.
     const head = await target.latestCommit(did);
-    if (!head.ok) return false;
+    if (!head.ok || !(await current())) return false;
     const writes: DocumentWrite[] = [];
     for (const rkey of desired) {
       const record = sourceCards.get(rkey);
       if (record === undefined) return false;
       writes.push({ op: heldKeys.has(rkey) ? "update" : "create", collection: CARD_COLLECTION, rkey, record });
     }
-    writes.push({
-      op: hadPage ? "update" : "create",
-      collection: PAGE_COLLECTION,
-      rkey: MAIN_PAGE,
-      record: {
-        $type: PAGE_COLLECTION,
-        createdAt: new Date().toISOString(),
-        ...(source.value as Entry),
-        visibility,
-        cards: entries,
-      },
-    });
+    writes.push(pageWith("update", { ...(source.value as Entry), visibility, cards: entries }));
     if (!(await target.applyWrites(did, writes, head.cid)).ok) return false;
   }
   return true;
+}
+
+/**
+ * Publishes the audiences' copies of the member's page as it stands, each level held to their unfinished changes, so a
+ * record still open to more people gives nobody a copy back.
+ */
+export async function publishPage(
+  did: Did,
+  {
+    pages,
+    narrowings,
+    ...stores
+  }: {
+    readonly pages: { cardsLevel(did: Did): Promise<Visibility | null> };
+    readonly narrowings: Pick<Narrowings, "of">;
+    readonly private: CardRepo;
+    readonly audiences: AudienceStores;
+  },
+): Promise<boolean> {
+  const level = await pages.cardsLevel(did);
+  if (level === null) return false;
+  const held = await narrowings.of(did);
+  return publishAudience(did, level, {
+    audiences: stores.audiences,
+    private: {
+      ...stores.private,
+      loadPage: async (owner) => {
+        const page = await stores.private.loadPage(owner);
+        return page.ok ? { ok: true, value: heldPage(owner, page.value, held) } : page;
+      },
+    },
+    currentVisibility: () => pages.cardsLevel(did),
+  });
 }
