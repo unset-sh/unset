@@ -37,7 +37,7 @@ export const actions = {
     const edit: Partial<{ -readonly [K in keyof PageStyle]: PageStyle[K] }> = {};
     if (accent !== single(form, "was-accent")) edit.accent = accent;
     if (typography !== single(form, "was-typography")) edit.typography = typography;
-    if (Object.keys(edit).length === 0) return { styleSaved: { accent, typography } };
+    if (Object.keys(edit).length === 0) return { styleSaved: { accent, typography }, unchanged: true };
     const saved = await services().accounts.setStyle(memberOf(locals).token, edit, locals.deadline);
     if (!saved.ok)
       return fail(saved.code === "style.conflict" ? 409 : 400, {

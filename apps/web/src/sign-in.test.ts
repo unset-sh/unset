@@ -1470,6 +1470,13 @@ describe("the app shell", () => {
     });
     expect(saved.body).toMatch(/id="accent-violet"[^>]*\schecked(?![\w:-])/);
     expect(browser.jar.get("__Host-theme")).toBeUndefined();
+    state.calls.length = 0;
+    const same = await browser.call("/settings/appearance", {
+      form: { accent: "violet", typography: "default", "was-accent": "violet", "was-typography": "default" },
+    });
+    expect(same.body).toContain("No changes.");
+    expect(same.body).not.toContain("Your page shows it now");
+    expect(state.calls.filter((call) => call.path === "/me/style" && call.method !== "GET")).toEqual([]);
     const refused = await browser.call("/settings/appearance", { form: { accent: "crimson", typography: "default" } });
     expect(refused.status).toBe(400);
     expect(state.style.accent).toBe("violet");
