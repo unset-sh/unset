@@ -26,6 +26,8 @@ export function createPageLease(hold: HoldLock) {
   };
   return {
     held,
+    /** For a store whose one write is several requests: asked again before each of them. */
+    stillHeld,
     /** `repo`, refusing writes once the lock is lost. */
     guard: (repo: CardRepo): CardRepo => ({
       ...repo,

@@ -57,6 +57,7 @@ describe("a community tab as its admins edit it", () => {
     const store = createTabStore({
       url: new URL("https://groups.unset.test"),
       did: "did:web:groups.unset.test",
+      stillHeld: async () => true,
       pdsCall,
       fetch: index({}),
       asGroup: async () => ({ ok: false, failure: "forbidden" }),
@@ -77,6 +78,7 @@ describe("a community tab as its admins edit it", () => {
     const store = createTabStore({
       url: new URL("https://groups.unset.test"),
       did: "did:web:groups.unset.test",
+      stillHeld: async () => true,
       pdsCall: stale,
       fetch: index({}),
       asGroup: async () => ({ ok: true, value: { fetchHandler: async () => Response.json({}) } }),
@@ -90,6 +92,7 @@ describe("a community tab as its admins edit it", () => {
     const store = createTabStore({
       url: new URL("https://groups.unset.test"),
       did: "did:web:groups.unset.test",
+      stillHeld: async () => true,
       pdsCall,
       fetch: index({ "3jzfcijpj2z2a": { text: "hi" } }),
       asGroup,
@@ -109,6 +112,7 @@ describe("a community tab as its admins edit it", () => {
     const store = createTabStore({
       url: new URL("https://groups.unset.test"),
       did: "did:web:groups.unset.test",
+      stillHeld: async () => true,
       pdsCall,
       fetch: index(null),
       asGroup,
@@ -149,6 +153,7 @@ describe("a community tab as its admins edit it", () => {
     createTabStore({
       url: new URL("https://groups.unset.test"),
       did: "did:web:groups.unset.test",
+      stillHeld: async () => true,
       pdsCall,
       fetch: index(cards),
       asGroup,

@@ -88,6 +88,7 @@ export function wireCommunities(
           pdsCall,
           fetch: libraryFetch(guard),
         });
+  const tabLease = wirePageLease(stores);
   const communityTabStore =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
       ? undefined
@@ -97,8 +98,8 @@ export function wireCommunities(
           pdsCall,
           fetch: libraryFetch(guard),
           asGroup: actAsGroup,
+          stillHeld: tabLease.stillHeld,
         });
-  const tabLease = wirePageLease(stores);
   const communityJoinForms =
     config.GROUP_HOST_URL === undefined ||
     groupHostDid === undefined ||
