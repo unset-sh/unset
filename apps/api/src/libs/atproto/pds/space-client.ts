@@ -13,7 +13,7 @@ export async function xrpc(
   nsid: string,
   input: { readonly query: Json } | { readonly body: Json },
 ) {
-  const path =
+  const path: `/${string}` =
     "query" in input
       ? `/xrpc/${nsid}?${new URLSearchParams(Object.entries(input.query).map(([k, v]): [string, string] => [k, String(v)])).toString()}`
       : `/xrpc/${nsid}`;

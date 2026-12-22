@@ -1,8 +1,10 @@
 // Work that takes one lock while it holds another, through the pools and locks the API really builds: it must always
 // end, however many members do it at once. Fails, never skips, without Postgres.
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { createSealer, parseKeyring } from "@unset-sh/seal";
 import { Secret } from "@unset-sh/server-kit";
 import { type Did, parseDid } from "../domains/identity/index.ts";
+import type { SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
 import { createAuthDatabase } from "../libs/auth/index.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
@@ -10,6 +12,7 @@ import { createNetGuard } from "../libs/egress/index.ts";
 import { createDatabase, type Database } from "../libs/postgres/create.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createRequestLock } from "../libs/postgres/lock.ts";
+import { createOAuthSessionStore } from "../libs/postgres/oauth-stores.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import type { Logger } from "../shared/log/index.ts";
@@ -18,6 +21,9 @@ import { wirePageCards } from "./page-cards.ts";
 import { wirePlugins } from "./plugins.ts";
 
 const log: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => undefined };
+const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
+if (keyring === undefined) throw new Error("test keyring did not parse");
+const sealer = createSealer(keyring);
 const members = [..."abcdefghijkl"].map((name) => parseDid(`did:plc:${name.repeat(24)}`) as Did);
 
 let postgres: TestPostgres;
@@ -97,7 +103,7 @@ test("an erasure tried again deletes what plugins stored, with one connection fo
     const [member] = members as [Did];
     const lock = createRequestLock({ pool: pools.lockPool, log }, { keepAlive: true });
     const signIns = createSignInLock({
-      store: { get: async () => undefined, set: async () => {}, del: async () => {} },
+      store: createOAuthSessionStore({ pool: pools.pool, sealer, log }),
       lock,
     });
     const erased = createErasedMembers(pools.pool, { pool: pools.erasureLockPool, log }, signIns.exclusive);
@@ -155,11 +161,7 @@ test.each([
       name,
       `INSERT INTO app.profile_level (did, visibility, verified) VALUES ('${member}', 'public', true)`,
     );
-    const sessionStore = {
-      get: async () => undefined,
-      set: async () => {},
-      del: async (did: string) => void (await pools.pool`DELETE FROM app.oauth_session WHERE did = ${did}`),
-    };
+    const sessionStore = createOAuthSessionStore<SavedSession>({ pool: pools.pool, sealer, log });
     const lock = createRequestLock({ pool: pools.lockPool, log }, { keepAlive: true });
     const { routes } = wireAuth(
       {

@@ -35,7 +35,7 @@ content (`save-content.ts`). The route has already required `may(update)` on the
 surface did not change is omitted. The page record is rewritten only when its entries change: a card added or deleted,
 or a named card moved or laid out anew. A missing card is a conflict, not a create.
 
-The save is a compare-and-swap on the repo commit (`@atproto/api` 0.32.7 `applyWrites` `swapCommit`; there is no
+The save is a compare-and-swap on the repo commit (`@atproto/api` 0.34.2 `applyWrites` `swapCommit`; there is no
 per-record swap). The head is read first, then the page and cards, and the commit is refused if anything was written
 to the repo in between. The editor's CIDs are compared against those reads, so a card changed since the editor opened
 it is a conflict, and the page is rewritten from the copy the swap protects, its visibility included. A delete names
@@ -259,8 +259,9 @@ over ten minutes old.
 
 Only the resulting standing is stored (`app.member_trust`): `limited`, `held`, `restricted` or `lifted`, when the
 seven days end and when the ways were last looked at. The ways themselves are never stored. Today's use of each
-allowance is a counter in Valkey that expires after two days (`libs/valkey/daily-counts.ts`); without Valkey one
-API process counts alone. A spend that then fails for the server's reasons (a PDS or the image worker down) is given
+allowance is a counter in Valkey that expires after two days (`libs/valkey/daily-counts.ts`); with no queue Valkey configured, one
+API process counts alone. When a configured one does not answer, the action is refused
+([Valkey](libs.md#valkey-libsvalkey)). A spend that then fails for the server's reasons (a PDS or the image worker down) is given
 back; a picture the check refused is not.
 
 A report sent through unset (`POST /reports`, a chat report) holds a limited member: the seven days no longer lift the
@@ -329,7 +330,8 @@ later. A sign-up after the old user is gone forgets the erasure at once.
 Storing a grant does not touch either row. A retry holds the account's OAuth sign-in lock, then the per-DID erasure lock;
 a sign-in holds the same sign-in lock from its callback to its session, so the two never interleave. Both locks stay held
 until the retry's work ends, and each erasure step starts only within the erasure's deadline. A lock that goes with its
-connection ends that deadline, so the retry stops before its next step and leaves the user for the next try. The retry rechecks
+connection ends that deadline, so an erasure stops before its next step and leaves the user for the next try. It does so
+after its last step too: a sign-in may ride on the user by then, and its grant would stay behind without a session. The retry rechecks
 under the lock: a user created after the erasure began, or an abandoned sign-up that has since signed in or agreed, means
 the member is back and both rows go; no user at all means the erasure finished and the DID stays in
 `app.erased_member`. A failed try is logged with its step and attempt number.

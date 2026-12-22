@@ -21,13 +21,13 @@
     "publish-network": "bun scripts/publish-network.ts"
   },
   "dependencies": {
-    "@atproto/lex-cbor": "0.1.11",
-    "@atproto/lex-data": "0.1.11",
-    "@atproto/lex-json": "0.1.11",
-    "@atproto/lex-schema": "0.4.0"
+    "@atproto/lex-cbor": "0.1.13",
+    "@atproto/lex-data": "0.1.13",
+    "@atproto/lex-json": "0.2.1",
+    "@atproto/lex-schema": "0.4.2"
   },
   "devDependencies": {
-    "@atproto/lex": "0.8.0",
+    "@atproto/lex": "0.8.4",
     "@types/bun": "catalog:",
     "typescript": "catalog:"
   },

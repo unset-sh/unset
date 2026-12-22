@@ -1,11 +1,11 @@
 # One simulated tester's image (src/main.ts): Bun serving /mcp and /health, and the Chromium that Playwright drives.
 # Built from the repository root, so the workspace's one lockfile applies:
 #   docker build -f apps/personas/Dockerfile .
-# The context is limited by Dockerfile.dockerignore beside this file. Both stages use the official Bun 1.4.5 image
+# The context is limited by Dockerfile.dockerignore beside this file. Both stages use the official Bun 1.5.0 image
 # (.bun-version), pinned by the same multi-arch index digest as apps/image-worker/Dockerfile. The browser is the build
 # Playwright pins for the locked @playwright/test version, downloaded by its own CLI; its system libraries come from
 # the CLI's `install-deps`, which asks Debian's apt for exactly the packages that build needs.
-FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS deps
+FROM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS deps
 WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
 # Every workspace's manifest, so the frozen lockfile matches; only the tester's production tree is installed.
@@ -36,7 +36,7 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 WORKDIR /app/apps/personas
 RUN bun x playwright install chromium
 
-FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS runtime
+FROM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS runtime
 LABEL org.opencontainers.image.source="https://github.com/unset-sh/unset"
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
 ENV NODE_ENV=production \

@@ -1,7 +1,13 @@
 // Classifying a PDS failure. Pure: no I/O. The mappings are the error classes of the OAuth client and our own lock and
 // egress errors. A message is never logged: TokenRefreshError's text contains the DID.
 
-import { OAuthResponseError, TokenInvalidError, TokenRefreshError, TokenRevokedError } from "@atproto/oauth-client";
+import {
+  AuthMethodUnsatisfiableError,
+  OAuthResponseError,
+  TokenInvalidError,
+  TokenRefreshError,
+  TokenRevokedError,
+} from "@atproto/oauth-client";
 import { NetGuardError } from "../../egress/index.ts";
 
 const NET_TRANSIENT = new Set([
@@ -62,14 +68,14 @@ export function restoreOutcome(error: unknown): "auth_dead" | "lock_timeout" | "
   if (
     error instanceof TokenRefreshError ||
     error instanceof TokenRevokedError ||
+    // Also a member who moved their PDS, and a stored set the library cannot read.
     error instanceof TokenInvalidError ||
+    // Our client key the set is bound to is no longer in the keyset.
+    error instanceof AuthMethodUnsatisfiableError ||
     errorCode(error) === "invalid_grant"
   ) {
     return "auth_dead";
   }
-  // The library throws TypeError('Issuer mismatch') when the user moved their PDS.
-  if (error instanceof TypeError && error.message === "Issuer mismatch") return "auth_dead";
-  if (error instanceof Error && error.name === "AuthMethodUnsatisfiableError") return "auth_dead";
   if (isLockTimeout(error)) return "lock_timeout";
   if (netTransient(error)) return "unavailable";
   if (error instanceof OAuthResponseError && error.status >= 500) return "unavailable";

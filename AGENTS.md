@@ -78,7 +78,7 @@ a missing service, retry or accept a snapshot to turn red into green (T28).
 ## Runtime, privacy and operations
 
 - Pinned Bun, exact versions, packages wait 72 hours ([docs/stack.md](docs/stack.md)). Keep the TypeScript 6 / 7 split.
-  Drizzle `1.0.0-rc.6` and Elysia `2.0.0-rc.6` are Alex's choice; another needs his approval ([one is given](docs/stack.md)).
+  Drizzle `1.0.0-rc.6` and Elysia `2.0.0-rc.10` are Alex's choice; another needs his approval ([stack](docs/stack.md)).
 - Keep private messages, personal data and needless identifiers out of logs, errors, screenshots, bundles, commits
   and prompts. Use synthetic fixtures. Source uploads need an explicit data-access decision.
 - Alex provisions production credentials, keys and write tokens. Until the first production deployment, agents

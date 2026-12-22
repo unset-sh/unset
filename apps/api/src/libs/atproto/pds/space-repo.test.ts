@@ -490,6 +490,7 @@ describe("clearing a member's records once their sign-in lock is lost", () => {
       },
       endSessions: async () => undefined,
       tokenSetRemains: async () => true,
+      attempt: (use) => use(),
       log: { info: () => undefined, warn: () => undefined, error: () => undefined, logError: () => undefined },
     });
     return { calls, left: () => ({ notices, cards: cards.length }), clear: createMemberRecordsCleanup(pdsCall) };

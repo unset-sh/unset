@@ -59,6 +59,6 @@ describe("network history", () => {
   });
 
   test("an AppView that fails is a failure, not an account with no history", async () => {
-    expect(appview(() => json({}, 502)).history(DID)).rejects.toThrow();
+    await expect(appview(() => json({}, 502)).history(DID)).rejects.toThrow();
   });
 });

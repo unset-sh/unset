@@ -65,7 +65,7 @@ export function wireAuth(
   const { client, clientFor, network, resolveDid, sessionStore, signInLock, groupGrants, publicGuard } = stores;
   const grant = createGrant({
     client,
-    dropTokenSet: (did) => sessionStore.del(did),
+    dropTokenSet: (did) => signInLock.tokenSets.del(did),
     scopes: signInLock,
     resolveHandle: async (handle) => {
       const parsed = parseHandle(handle);

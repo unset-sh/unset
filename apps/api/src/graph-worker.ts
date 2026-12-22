@@ -2,6 +2,7 @@
 // authorizer in line with each main page whose visibility the index saw change.
 import { bootOrExit, exitOnConfigError, heartbeat, onProcessEvents, probeAnswer } from "@unset-sh/server-kit";
 import { backendConfig } from "./config.ts";
+import { STOP_WITHIN_MS } from "./libs/atproto/oauth/renewals.ts";
 import { createAtprotoRuntime } from "./wiring/atproto-runtime.ts";
 import { NOTIFIED_SWEEP_MS, runGraphWorker, UNNOTIFIED_SWEEP_MS } from "./server/jobs/graph-worker.ts";
 import { createLogger, warnOnFailure } from "./shared/log/index.ts";
@@ -58,9 +59,12 @@ const authDatabase = createAuthDatabase({
   max: config.PG_AUTH_POOL_MAX,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
 });
-const { pdsCall, guard, plcUrl, network, resolveDid } = await createAtprotoRuntime(config, pool, lockPool, log).catch(
-  exitOnConfigError,
-);
+const { pdsCall, guard, plcUrl, network, resolveDid, finishRenewals } = await createAtprotoRuntime(
+  config,
+  pool,
+  lockPool,
+  log,
+).catch(exitOnConfigError);
 // The cache Valkey the API uses, so a save there reaches this worker's delivery at once, and a picture check's
 // verdict is shared with the API.
 const valkey =
@@ -154,6 +158,7 @@ const running = (async () => {
       ),
     ]);
   } finally {
+    await finishRenewals();
     await Promise.allSettled([
       probe.stop(),
       authDatabase.close(),
@@ -164,8 +169,12 @@ const running = (async () => {
     ]);
   }
 })();
-onProcessEvents(log, () => {
-  shutdown.abort();
-  return running;
-});
+onProcessEvents(
+  log,
+  () => {
+    shutdown.abort();
+    return Promise.all([running, finishRenewals()]);
+  },
+  { graceMs: STOP_WITHIN_MS },
+);
 await running;

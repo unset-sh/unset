@@ -935,7 +935,7 @@
       "caveats": [
         "Official Elysia v2 skill entrypoint, metadata and all 23 linked reference files are preserved byte for byte. No scripts, hooks, application packages or global configuration were installed.",
         "Standalone skill license is undeclared/unverified. The owner explicitly requested direct installation into this private repository; do not infer a license from the Elysia framework.",
-        "SKILL.md targets 2.0.0-rc.0 or newer; metadata and versions.md disclose an older beta.32 source baseline, including uncommitted upstream changes. Verify examples against installed Elysia 2.0.0-rc.6, Eden 2.0.0-rc.1 and OpenAPI 2.0.0-rc.1; this installation does not upgrade packages.",
+        "SKILL.md targets 2.0.0-rc.0 or newer; metadata and versions.md disclose an older beta.32 source baseline, including uncommitted upstream changes. Verify examples against installed Elysia 2.0.0-rc.10, Eden 2.0.0-rc.1 and OpenAPI 2.0.0-rc.1; this installation does not upgrade packages.",
         "The skill directs agents to official current documentation, which requires network access when consulted. Local installed types, source and focused tests settle version conflicts; preserve existing authentication, authorization and wire contracts.",
         "Integration, deployment, migration and model-provider examples are reference material, not permission to perform those actions or send private data."
       ],

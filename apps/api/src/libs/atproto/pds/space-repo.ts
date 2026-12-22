@@ -258,7 +258,7 @@ export function createPrivateImages(pdsCall: PdsCall): PrivateImagesPort {
           if (record === null || record.cid !== cid) return null;
           const parsed = parseImageRecord(record.value);
           if (!parsed.ok) return null;
-          const path = `/xrpc/com.atproto.space.getBlob?${new URLSearchParams({ space, repo: did, cid: blobCid(parsed.record.image) }).toString()}`;
+          const path: `/${string}` = `/xrpc/com.atproto.space.getBlob?${new URLSearchParams({ space, repo: did, cid: blobCid(parsed.record.image) }).toString()}`;
           const response = await agent.fetchHandler(path, { method: "GET" });
           if (!response.ok) return null;
           const bytes = new Uint8Array(await response.arrayBuffer());

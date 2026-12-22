@@ -726,8 +726,8 @@ its certificate at start only, so a renewed certificate takes effect when the se
 3. Retire: nothing to remove for a leaf under the same CA.
 
 A new CA is a longer change: first add the new CA to every trust file beside the old one, recreate every service that
-trusts it, then move leaves to the new CA one by one, and remove the old CA last. Whether Bun 1.4.5 accepts two CA
-certificates in one file is unverified here; check a handshake from each client before retiring the old CA.
+trusts it, then move leaves to the new CA one by one, and remove the old CA last. Bun 1.5.0's `fetch`
+accepts leaves of either CA when one file holds both; check a handshake from each client before retiring the old CA.
 
 ## Group host
 

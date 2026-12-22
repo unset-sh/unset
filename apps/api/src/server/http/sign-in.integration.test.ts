@@ -137,10 +137,7 @@ let chatConfigured = true;
  * it, then does what the OAuth client's `callback` does with the store: deletes the account's old token set,
  * then stores the new one. Everything else is the real grant; its revoke deletes the set, as the library's does.
  */
-function standInGrant(
-  store: ReturnType<typeof createOAuthSessionStore>,
-  lock: ReturnType<typeof createSignInLock>,
-): Grant {
+function standInGrant(lock: ReturnType<typeof createSignInLock>): Grant {
   const client = {
     revoke: async (did: string) => {
       if (grantDown) throw new Error("authorization server down");
@@ -152,7 +149,7 @@ function standInGrant(
     client: client as never,
     dropTokenSet: async (did) => {
       if (grantDown) throw new Error("db down");
-      await store.del(did);
+      await lock.tokenSets.del(did);
     },
     scopes: lock,
     resolveHandle: async () => ({ status: "not_found" }),
@@ -199,7 +196,7 @@ beforeAll(async () => {
     lock: (...asked) => (lockDown ? Promise.reject(new LockError("lock.timeout")) : requestLock(...asked)),
   });
   signInLockOf = () => signInLock;
-  const grant = standInGrant(store, signInLock);
+  const grant = standInGrant(signInLock);
   erasedMembers = createErasedMembers(backend, { pool: lockPool, log }, signInLock.exclusive);
   eraseUser = createUserErasure(authDatabase, (member, deadline) =>
     eraseMember(
@@ -1738,6 +1735,21 @@ describe("deleting the account", () => {
     endingGroups = async () => undefined;
     expect(await retryErasures()).toBe(1);
     expect([await userIdOf(DID_C), engineKnows.has(DID_C), await erasedRow()]).toEqual(["", false, "1"]);
+  });
+
+  test("a deletion that loses its lock at its last step leaves no credentials of a sign-in since", async () => {
+    const token = await signIn(DID_C);
+    let since = "";
+    beforeForgetting = async () => {
+      await cutLocks();
+      since = await signIn(DID_C);
+    };
+    expect(await remove(token)).toEqual([503, "failed"]);
+    expect(await whoami(since)).toBe(DID_C);
+    beforeForgetting = async () => undefined;
+    expect(await retryErasures()).toBe(1);
+    expect([await userIdOf(DID_C), await whoami(since)]).toEqual(["", 401]);
+    expect(await oauthSessionExists(backend, DID_C)).toBe(false);
   });
 
   test("deleting an account twice at once takes nothing of the account signed up for after it", async () => {

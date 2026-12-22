@@ -98,18 +98,22 @@ export function createPluginEvents(
       }
     }
     if (taken.length >= count) return taken;
-    const read = (await client.send("XREADGROUP", [
-      "GROUP",
-      GROUP,
-      consumer,
-      "COUNT",
-      String(count - taken.length),
-      "BLOCK",
-      String(blockMs),
-      "STREAMS",
-      stream,
-      ">",
-    ])) as [string, Entry[]][] | Record<string, Entry[]> | null;
+    const read = (await client.send(
+      "XREADGROUP",
+      [
+        "GROUP",
+        GROUP,
+        consumer,
+        "COUNT",
+        String(count - taken.length),
+        "BLOCK",
+        String(blockMs),
+        "STREAMS",
+        stream,
+        ">",
+      ],
+      { blockMs },
+    )) as [string, Entry[]][] | Record<string, Entry[]> | null;
     const entries = read === null ? [] : Array.isArray(read) ? (read[0]?.[1] ?? []) : (read[stream] ?? []);
     for (const [id, fields] of entries) {
       const event = eventOf(fields);
