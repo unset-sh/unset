@@ -251,6 +251,9 @@ needs Valkey 9.2. It adds one, refuses past the limit without counting, and give
 An older queue Valkey would answer everything else and refuse every count, so the API is not ready with one: `/health`
 asks for the command once per connection, and answers 503 without it. The cache's version does not matter here.
 
+A queue Valkey that does not answer is another matter: the API stays ready, because pages need no queue. What does need
+it refuses by itself (the table above), and the health answer inside the container shows `queueAway: 1`.
+
 For example, a plugin may send a member 10 notices an hour. The first at 10:05 starts the hour, the eleventh is
 refused, and at 11:05 the count is gone.
 

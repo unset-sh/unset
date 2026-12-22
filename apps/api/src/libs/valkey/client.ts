@@ -100,14 +100,14 @@ export function clientOf(options: ValkeyOptions): ValkeyClient {
   };
 }
 
-/** Whether `ask` answers yes within `timeoutMs`; a refusal or a wait past it reads as no. */
-export async function answers(ask: () => Promise<boolean>, timeoutMs: number): Promise<boolean> {
+/** What `ask` answers within `timeoutMs`; a failure or a wait past it reads as `otherwise`. */
+export async function answerWithin<T>(ask: () => Promise<T>, timeoutMs: number, otherwise: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<false>((resolve) => {
-    timer = setTimeout(() => resolve(false), timeoutMs);
+  const late = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(otherwise), timeoutMs);
   });
   try {
-    return await Promise.race([ask().catch(() => false), late]);
+    return await Promise.race([ask().catch(() => otherwise), late]);
   } finally {
     clearTimeout(timer);
   }

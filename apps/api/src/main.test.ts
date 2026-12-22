@@ -11,6 +11,7 @@ import { createSpaceNotify } from "./domains/graph/space-notify.ts";
 import { type Did, parseDid } from "./domains/identity/index.ts";
 import { startTestMembers } from "./libs/auth/test-members.ts";
 import { startTestPostgres, type TestPostgres } from "./libs/postgres/test-database.ts";
+import { Relay } from "./libs/valkey/test-relay.ts";
 
 const apiDir = `${import.meta.dir}/..`;
 
@@ -208,6 +209,7 @@ describe("boot with its services", () => {
       const health = await fetch(`http://127.0.0.1:${probe}/health`);
       expect(await health.json()).toEqual({
         status: "ok",
+        queueAway: 0,
         jobsExhausted: 0,
         pagesStuck: 0,
         pagesOldestS: 0,
@@ -251,6 +253,80 @@ describe("boot with its services", () => {
     },
     60_000,
   );
+
+  test("serves members while the queue is away, also from its start, and its health answer shows the outage", async () => {
+    const database = await postgres.migratedDatabase();
+    const members = await startTestMembers(postgres, database, env.WEB_ORIGIN ?? "");
+    const queue = new Relay(valkeyUrl as string);
+    await queue.up();
+    const queueUrl = `${queue.url}/8`;
+    await queue.down();
+    const [listen, probe, calls] = [freePort(), freePort(), freePort()];
+    const child = Bun.spawn(["bun", "src/main.ts"], {
+      cwd: apiDir,
+      env: {
+        ...env,
+        PG_DATABASE: database,
+        AUTHZ_MODE: "postgres",
+        VALKEY_QUEUE_URL: queueUrl,
+        LISTEN_PORT: String(listen),
+        PROBE_PORT: String(probe),
+        PLUGIN_CALLS_PORT: String(calls),
+      },
+      stdout: "ignore",
+      stderr: "ignore",
+      timeout: 60_000,
+    });
+    const ask = async (port: number, path: string, token = "") => {
+      const answer = await fetch(`http://127.0.0.1:${port}${path}`, { headers: { authorization: `Bearer ${token}` } });
+      return { status: answer.status, body: (await answer.json()) as Record<string, unknown> };
+    };
+    /** What a deploy, a page of the member's settings and a count kept in the queue answer now. */
+    const seen = async () => {
+      // Another member each time: these have no real grant, and the first call that finds out ends their session.
+      const did = parseDid(
+        `did:plc:${crypto
+          .randomUUID()
+          .replaceAll(/[^a-z2-7]/g, "a")
+          .slice(0, 24)}`,
+      ) as Did;
+      const token = await members.signIn(did);
+      const [health, passkeys, trust] = [
+        await ask(probe, "/health"),
+        await ask(listen, "/me/passkeys", token),
+        await ask(listen, "/me/trust", token),
+      ];
+      const today = trust.body.today as { follow: { used: number | null } } | undefined;
+      return {
+        health: health.status,
+        queueAway: health.body.queueAway,
+        passkeys: passkeys.status,
+        followsToday: today?.follow.used,
+      };
+    };
+    const outage = { health: 200, queueAway: 1, passkeys: 200, followsToday: null };
+    const back = { health: 200, queueAway: 0, passkeys: 200, followsToday: 0 };
+    const becomes = async (wanted: typeof outage | typeof back) => {
+      const deadline = performance.now() + 15_000;
+      while (!Bun.deepEquals(await seen(), wanted) && performance.now() < deadline) await Bun.sleep(200);
+      expect(await seen()).toEqual(wanted);
+    };
+    try {
+      expect(await healthWithin(child, 30_000, probe)).toBe(200);
+      expect(await seen()).toEqual(outage);
+      await queue.up();
+      await becomes(back);
+      queue.mode = "mute";
+      expect(await seen()).toEqual(outage);
+      queue.mode = "open";
+      await becomes(back);
+    } finally {
+      child.kill("SIGTERM");
+      await child.exited;
+      await Promise.all([queue.down(), members.close()]);
+    }
+    expect(child.exitCode).toBe(0);
+  }, 90_000);
 
   test("comparing the two that can decide, reports what it counted as it stops, naming nobody", async () => {
     const did = parseDid(`did:plc:${"c".repeat(24)}`) as Did;

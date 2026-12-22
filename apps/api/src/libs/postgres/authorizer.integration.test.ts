@@ -121,17 +121,21 @@ describe("a decision beside a change", () => {
     let narrowed = false;
     const answers: { after: boolean; answer: string }[] = [];
     const reader = async () => {
-      for (let i = 0; i < 60; i += 1) {
+      // Until each reader has asked ten times after the change, however fast the machine is.
+      for (let later = 0; later < 10;) {
         const after = narrowed;
         answers.push({ after, answer: await read(did) });
+        if (after) later += 1;
       }
     };
     await Promise.all([
       ...Array.from({ length: 5 }, reader),
       (async () => {
         await Bun.sleep(10);
-        await record(did, "owner-only");
-        narrowed = true;
+        // Also when it fails, or the readers would never stop.
+        await record(did, "owner-only").finally(() => {
+          narrowed = true;
+        });
       })(),
     ]);
     const after = answers.filter((each) => each.after).map((each) => each.answer);

@@ -12,7 +12,8 @@ let postgres: TestPostgres;
 beforeAll(async () => {
   postgres = await startTestPostgres();
 });
-afterAll(() => postgres.stop());
+// Each dropped database costs a checkpoint, which on a slow disk adds up to more than the default 5 seconds.
+afterAll(() => postgres.stop(), 60_000);
 
 const LEDGER = "drizzle.__drizzle_migrations";
 const state = async (database: string, role: "backend" | "indexer" = "backend", dir?: string) =>
