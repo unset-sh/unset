@@ -64,8 +64,8 @@ const read = (grant: PdsResult<never>, answer: () => Response, pdsOf: () => Prom
 const ENDED = { kind: "auth_dead" } as PdsResult<never>;
 const held = () => Response.json({ uri: `at://${DID}/sh.unset.actor.page/self`, cid: CID, value: PAGE });
 
-describe("a member's page once their grant has ended", () => {
-  test("is read from their public repo, with nothing there as no page", async () => {
+describe("a member's page their grant does not reach", () => {
+  test("is read from their public repo once it has ended, with nothing there as no page", async () => {
     expect((await read(ENDED, held)).loaded).toEqual({ ok: true, value: PAGE });
     const none = () => Response.json({ error: "RecordNotFound" }, { status: 400 });
     expect((await read(ENDED, none)).loaded).toEqual({ ok: true, value: null });
@@ -80,8 +80,21 @@ describe("a member's page once their grant has ended", () => {
     expect((await read(ENDED, held, () => Promise.reject(new Error("down")))).loaded).toEqual(unread);
   });
 
-  test("is not looked for there while the grant is held", async () => {
-    const down = await read({ kind: "transient" } as PdsResult<never>, held);
-    expect(down).toEqual({ loaded: { ok: false, failure: "pds_unreachable" }, asked: [] });
+  test.each([
+    ["does not cover the call", { kind: "scope_missing" }, "scope_missing"],
+    ["cannot be renewed for now", { kind: "transient", code: "pds_unavailable" }, "pds_unreachable"],
+    ["is refused by the PDS", { kind: "rejected", xrpcError: "InvalidRequest", status: 400 }, "failed"],
+  ] as const)(
+    "is read from their public repo when it %s, and unread only when that fails as well",
+    async (_why, grant, failure) => {
+      expect(await read(grant, held)).toEqual({ loaded: { ok: true, value: PAGE }, asked: [PDS.host] });
+      const down = await read(grant, () => new Response(null, { status: 502 }));
+      expect(down.loaded).toEqual({ ok: false, failure });
+    },
+  );
+
+  test("is not looked for there once the grant has read it", async () => {
+    const once = await read({ kind: "ok", value: { cid: CID, value: PAGE } as never }, held);
+    expect(once).toEqual({ loaded: { ok: true, value: PAGE }, asked: [] });
   });
 });

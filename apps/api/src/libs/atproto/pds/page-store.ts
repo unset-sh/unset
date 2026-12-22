@@ -18,14 +18,15 @@ export function createPageStore(pdsCall: PdsCall, operationMs = RECORD_OPERATION
 export type PublicRepos = { readonly fetch: Fetch; readonly pdsOf: (did: Did) => Promise<URL | null> };
 
 /**
- * `store`, which reads a page from its member's public repo when unset.sh holds no grant to ask with: the page record is
- * public, so a member who signed out everywhere still has their level read.
+ * `store`, which reads a page from its member's public repo when their grant did not read it, whatever the reason: the
+ * page record is public. A grant can have ended, lack the permission, or wait for a sign-in server that is down while
+ * the PDS answers, and a page left unread for that would be closed though anyone can read it.
  */
 export const readWithoutGrant = (store: PageStore, { fetch, pdsOf }: PublicRepos): PageStore => ({
   ...store,
   async load(did) {
     const loaded = await store.load(did);
-    if (loaded.ok || loaded.failure !== "session_ended") return loaded;
+    if (loaded.ok) return loaded;
     const pds = await pdsOf(did).catch(() => null);
     if (pds === null) return loaded;
     const read = await readPublicRecord(fetch, pds, did, PAGE_COLLECTION, MAIN_PAGE);
