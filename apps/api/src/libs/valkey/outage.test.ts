@@ -1,11 +1,13 @@
 // What the Valkey stores do while Valkey is down, silent or back again: a real Valkey behind a TCP relay that the test
 // cuts, mutes and restores. Fails, never skips, without one (VALKEY_URL, VALKEY_PASSWORD).
 import { afterEach, expect, test } from "bun:test";
+import { Secret } from "@unset-sh/server-kit";
 import { parseDid, type Did } from "../../domains/identity/index.ts";
 import { createAgentBudget } from "./agent-budget.ts";
 import { clientOf } from "./client.ts";
-import { createDailyCounts } from "./daily-counts.ts";
-import { createDraftStore } from "./image-drafts.ts";
+import { createDailyCounts, utcDay } from "./daily-counts.ts";
+import { createValkeys } from "./create.ts";
+import { createCheckVerdicts, createDraftStore } from "./image-drafts.ts";
 import { createPluginEvents } from "./plugin-events.ts";
 import { createNoticeLimit } from "./plugin-notices.ts";
 import { reportOnce } from "./report-once.ts";
@@ -104,6 +106,100 @@ test("no limit counts for free while Valkey is away or silent, a report still go
   expect(await notices(alice, "Notes")).toBe(false);
   expect((await drafts.put(alice, image)).ok).toBe(true);
 }, 30_000);
+
+/** The API's cache and queue as two servers, each behind a relay of its own, with the stores that use them. */
+async function twoServers() {
+  const [cacheRelay, queueRelay] = [await startRelay(), await startRelay()];
+  const { cache, queue, ready } = createValkeys({
+    VALKEY_URL: cacheRelay.url,
+    VALKEY_PASSWORD: new Secret(password as string),
+    VALKEY_QUEUE_URL: queueRelay.url,
+    VALKEY_QUEUE_USER: "default",
+    VALKEY_QUEUE_PASSWORD: new Secret(password as string),
+    VALKEY_TIMEOUT_MS: TIMEOUT_MS,
+    VALKEY_TLS_CA: undefined,
+  });
+  if (cache === undefined || queue === undefined) throw new Error("both servers are configured");
+  const sent: string[] = [];
+  return {
+    cacheRelay,
+    queueRelay,
+    cache,
+    queue,
+    ready,
+    sent,
+    drafts: createDraftStore({ cache, queue }),
+    verdicts: createCheckVerdicts(cache),
+    counts: createDailyCounts(queue),
+    budget: createAgentBudget(queue, 1),
+    notices: createNoticeLimit(queue, 1),
+    report: reportOnce(queue, async (did) => (sent.push(did), { ok: true }), 60_000),
+  };
+}
+
+/** Both ways a server goes away: its connections refused, and its connections silent. */
+const OUTAGES = [
+  ["down", (relay: Relay) => relay.down(), (relay: Relay) => relay.up()],
+  ["silent", async (relay: Relay) => void (relay.mode = "mute"), async (relay: Relay) => void (relay.mode = "open")],
+] as const;
+const IMAGE = { webp: new Uint8Array([1, 2, 3]), width: 1, height: 1 };
+
+test.each(OUTAGES)(
+  "with only the cache %s, limits count and the API is ready; only what it keeps fails",
+  async (_, takeAway, bringBack) => {
+    const api = await twoServers();
+    const [alice, hash] = [member(), crypto.randomUUID()];
+    const kept = await api.drafts.put(alice, IMAGE);
+    if (!kept.ok) throw new Error("the first draft is kept");
+    await takeAway(api.cacheRelay);
+    expect(await failsAfter(api.drafts.put(alice, IMAGE))).toBeLessThan(SOON_MS);
+    expect(await failsAfter(api.drafts.take(alice, kept.id))).toBeLessThan(SOON_MS);
+    expect(await failsAfter(api.verdicts.get(hash))).toBeLessThan(SOON_MS);
+    expect(await api.ready()).toBe(true);
+    expect(await api.counts.spend(alice, "friend", 1, now)).toBe(true);
+    expect(await api.counts.spend(alice, "friend", 1, now)).toBe(false);
+    expect(await api.budget(alice, "agent")).toEqual({ ok: true });
+    expect((await api.budget(alice, "agent")).ok).toBe(false);
+    expect([await api.notices(alice, "Notes"), await api.notices(alice, "Notes")]).toEqual([true, false]);
+    await bringBack(api.cacheRelay);
+    await worksAgain(() => api.cache.ping());
+    // The draft whose file could not be written used one of the day's: the count is taken before the file.
+    expect((await api.drafts.put(alice, IMAGE)).ok).toBe(true);
+    expect(await api.queue.get(`image-drafts-day:${alice}:${utcDay(new Date())}`)).toBe("3");
+  },
+);
+
+test.each(OUTAGES)(
+  "with only the queue %s, no limit counts for free and the API is not ready; what the cache keeps still reads",
+  async (_, takeAway, bringBack) => {
+    const api = await twoServers();
+    const [alice, hash] = [member(), crypto.randomUUID()];
+    const kept = await api.drafts.put(alice, IMAGE);
+    if (!kept.ok) throw new Error("the first draft is kept");
+    await api.verdicts.set(hash, "clear");
+    expect(await api.ready()).toBe(true);
+    await takeAway(api.queueRelay);
+    const written = api.cacheRelay.sent.length;
+    expect(await failsAfter(api.drafts.put(alice, IMAGE))).toBeLessThan(SOON_MS);
+    // Nothing is stored that was not counted first.
+    expect(api.cacheRelay.sent.length).toBe(written);
+    expect(await failsAfter(api.counts.spend(alice, "friend", 1, now))).toBeLessThan(SOON_MS);
+    expect(await failsAfter(api.budget(alice, "agent"))).toBeLessThan(SOON_MS);
+    expect(await failsAfter(api.notices(alice, "Notes"))).toBeLessThan(SOON_MS);
+    expect(await api.report(alice, { kind: "account", did: alice }, "spam", "")).toEqual({ ok: true });
+    expect(api.sent).toEqual([alice]);
+    expect(await api.ready()).toBe(false);
+    expect((await api.drafts.take(alice, kept.id))?.webp).toEqual(IMAGE.webp);
+    expect(await api.verdicts.get(hash)).toBe("clear");
+    await bringBack(api.queueRelay);
+    await worksAgain(() => api.queue.ping());
+    expect(await api.ready()).toBe(true);
+    // Nothing from the outage was counted late: each still has its whole limit.
+    expect(await api.counts.spend(alice, "friend", 1, now)).toBe(true);
+    expect(await api.budget(alice, "agent")).toEqual({ ok: true });
+    expect(await api.notices(alice, "Notes")).toBe(true);
+  },
+);
 
 test(
   "stores work again after an outage longer than Bun's client retries, also one that never connected before",
