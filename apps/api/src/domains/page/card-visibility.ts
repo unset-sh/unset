@@ -11,7 +11,16 @@ import { type OwnedStores, readOwnedDocuments } from "./own-documents.ts";
 import { CARD_COLLECTION, cardRef, cardRefs, entriesFit } from "./public-page.ts";
 import type { StoreFailure } from "../profile/store.ts";
 import { heldFor, heldPage, holds, type Narrowing, type Narrowings, stricter } from "./narrowing.ts";
-import { cardVisibility, MAIN_PAGE, narrows, PAGE_COLLECTION, readVisibility, type Visibility } from "./visibility.ts";
+import {
+  cardVisibility,
+  MAIN_PAGE,
+  namesLevel,
+  narrows,
+  PAGE_COLLECTION,
+  readVisibility,
+  type Visibility,
+  withVisibility,
+} from "./visibility.ts";
 
 export type Stores = { readonly public: CardRepo; readonly private: CardRepo };
 
@@ -344,6 +353,9 @@ async function keepPrivate(stores: Stores, did: Did, rkey: string, value: unknow
  * answers its CID. `cid` is the version the asker saw, or null for whichever is there. `by`: the member; the member's
  * choice of the one version to keep (`choice`); their page, whose level the card follows; or a retry of the recorded
  * change. Two copies that differ are both kept, and shown to nobody else, until the member chooses.
+ *
+ * A page that never named its level gets it written out before its first card leaves the repo, or nobody could be shown
+ * that card (visibility.ts `cardsLevel`); not while the space already holds cards, which can be a closed page's.
  */
 export async function setCardVisibility(
   moves: CardMoves,
@@ -424,6 +436,15 @@ export async function setCardVisibility(
   } else change = row;
 
   if (!(await moves.withdraw(did))) return { ok: false, reason: "pds_unreachable" };
+  // After the change is recorded, so the card is hidden whatever stops this, and before the first copy is written.
+  const leaves = asked !== "public" && open.copy !== undefined;
+  if (leaves && closed.entries.length === 0 && open.page !== null && !namesLevel(open.page)) {
+    const { record: named } = withVisibility(pageLevel, open.page, now);
+    const written = await commit(open.repo, did, open.head, [
+      { op: "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record: named },
+    ]);
+    return written.ok ? setCardVisibility(moves, did, rkey, cid, level, by) : written;
+  }
   // Two copies that match: the one already in place stays. Two that differ: the one the member named.
   const keep = to.copy !== undefined && (matching || to.copy.cid === cid) ? to.copy : undefined;
   const placed =
@@ -548,7 +569,8 @@ async function cardsInRepo(repo: CardRepo, did: Did, page: unknown) {
 /**
  * After the page's own level changed, moves every card whose place no longer matches its level. `unmoved` counts those
  * that could not be, which the graph worker tries again; `moved` holds the changes to fewer people that are done. A card
- * the member is still changing on its own, or has two versions of, is left to that; so is one in `tried`.
+ * the member is still changing on its own, or has two versions of, is left to that; so is one in `tried`. Only a page
+ * that names its level opens any card (visibility.ts `cardsLevel`).
  */
 export async function rehomeCards(
   moves: CardMoves,
@@ -573,7 +595,8 @@ export async function rehomeCards(
     if (tried.has(card.rkey) || (change !== undefined && (!change.withPage || change.state === "conflict"))) continue;
     const opens = cardVisibility(level, card.visibility) === "public";
     // A card its page closed, on a page that opened again before the card had moved, is let go of too.
-    if ((card.place === "public") !== opens || (opens && change !== undefined)) misplaced.set(card.rkey, card);
+    const waiting = card.place === "private" || change !== undefined;
+    if (opens ? waiting && namesLevel(page.value) : card.place === "public") misplaced.set(card.rkey, card);
   }
   let unmoved = (open.ok ? 0 : 1) + (closed.ok ? 0 : 1);
   const moved: Narrowing[] = [];

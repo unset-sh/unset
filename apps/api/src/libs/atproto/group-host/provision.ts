@@ -222,12 +222,11 @@ export function createGroupFounding(options: GroupFoundingOptions) {
       });
       return { ok: false, failure: made.status >= 500 ? "host_unreachable" : "failed" };
     }
-    // The group now exists with the member as its founder, so only unset's grant on it can still be lost: one more try,
-    // then the member is told it exists.
+    // The group now exists with the member as its founder, so only unset's grant on it can still be lost. The store tries
+    // for some seconds (group-grants.ts); then the member is told it exists.
     const group = made.tokenSet.sub as Did;
-    const save = () => options.saveGrant(member, group, made);
     try {
-      await save().catch(save);
+      await options.saveGrant(member, group, made);
     } catch (error) {
       log.error("community.found_failed", { phase: "grant", kind: error instanceof Error ? error.name : "unknown" });
       return { ok: false, failure: "incomplete" };

@@ -19,7 +19,7 @@ Seven of the eight app folders are Bun workspaces. `chat-server-policy`, with no
 | App                                              | Responsibility and entry point                                                                                                                                                                                                                                                    |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [web](../apps/web)                               | SvelteKit pages, server rendering and the unset.sh session cookie. `server.ts` runs the built handler. Its server-only backend adapter calls the internal API through Eden Treaty.                                                                                                |
-| [api](../apps/api)                               | Product operations, sessions, authorization checks, AT Protocol access and database migrations. `src/main.ts` calls each area's wiring (`src/wiring/`) and mounts the internal Elysia routes.                                                                                     |
+| [api](../apps/api)                               | Product operations, sessions, authorization checks and AT Protocol access; `packages/db` owns the migrations. `src/main.ts` calls each area's wiring (`src/wiring/`) and mounts the internal Elysia routes.                                                                       |
 | [chat](../apps/chat)                             | Vite and Svelte browser app for direct messages, also framed by web as its chat dock. `src/matrix/` owns Matrix SDK integration, device verification and encryption; `src/core/` defines the app’s framework-free types and rules.                                                |
 | [chat-door](../apps/chat-door)                   | Public chat entry point on unset.cc. `src/main.ts` serves chat assets, redeems API tickets with Synapse, and wires browser devices, passkeys and sealed storage lock keys in the `door` database schema. A separate internal listener handles counts and session-ending requests. |
 | [chat-server-policy](../apps/chat-server-policy) | Synapse image and `unset_chat_policy` Python module. Enforces ticket sign-in, encrypted two-person rooms, request limits and chat media policy.                                                                                                                                   |
@@ -52,7 +52,7 @@ flowchart LR
 
 The main app’s operations use the web-to-API boundary. Chat has its own origin, browser devices and sessions. The API signs chat tickets and coordinates account operations; the chat page runs end-to-end encryption in the browser. Its Matrix client accepts messages and shares keys only with cross-signed devices.
 
-**API** (`apps/api`) is Elysia 2.0.0-rc.6. `src/main.ts` builds each dependency once, through the area wiring in `src/wiring/`, and hands it to the routes. Sign-in is a Better Auth session plus an AT Protocol OAuth grant. Better Auth stores that session in Postgres through Drizzle on its own Bun SQL pool and Postgres role. Product queries use Drizzle on Bun's SQL client. Who may do what goes through `may()` in `packages/authz`. Record shapes are the schemas in `packages/lexicons`, and `lex` generates the types.
+**API** (`apps/api`) is an Elysia server. `src/main.ts` builds each dependency once, through the area wiring in `src/wiring/`, and hands it to the routes. Sign-in is a Better Auth session plus an AT Protocol OAuth grant. Better Auth stores that session in Postgres through Drizzle on its own Bun SQL pool and Postgres role. Product queries use Drizzle on Bun's SQL client. Who may do what goes through `may()` in `packages/authz`. Record shapes are the schemas in `packages/lexicons`, and `lex` generates the types.
 
 ## Where shared code belongs
 
@@ -98,16 +98,8 @@ A new feature adds the same folders, named for the concept:
 
 ## Versions
 
-| Piece       | Version                              | Docs                                                                                      |
-| ----------- | ------------------------------------ | ----------------------------------------------------------------------------------------- |
-| Bun         | 1.4.5                                | [Workspaces](https://bun.com/docs/pm/workspaces), [SQL](https://bun.com/docs/runtime/sql) |
-| SvelteKit   | 3.2.0                                | [Migrating to SvelteKit 3](https://svelte.dev/docs/kit/migrating-to-sveltekit-3)          |
-| Elysia      | 2.0.0-rc.6                           | [Feature layout](https://next.elysiajs.com/essential/best-practice.html)                  |
-| Eden        | 2.0.0-rc.1                           | Type generated from the server routes                                                     |
-| Drizzle     | ORM and Kit 1.0.0-rc.6               | [Bun SQL](https://orm.drizzle.team/docs/get-started/bun-sql-new)                          |
-| Better Auth | 1.7.30                               | [Sessions](https://better-auth.com/docs/concepts/session-management)                      |
-| OpenFGA     | server 1.23.0, SDK 0.9.8             | Model in `packages/authz/model`                                                           |
-| AT Protocol | `@atproto/*` as pinned on the server | [AT Protocol](https://atproto.com)                                                        |
+[How the stack is used](stack.md) lists each pinned version, where it runs and its official documentation. The
+manifests, `.bun-version` and `bun.lock` decide.
 
 ## Run the checks
 

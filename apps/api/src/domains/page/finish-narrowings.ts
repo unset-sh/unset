@@ -14,16 +14,24 @@ export type PageFinish = {
   readonly publish: (did: Did) => Promise<boolean>;
 };
 
-/** Caller holds the page's lock. False when something is left that another try may finish. */
-export async function finishPage({ moves, pages, publish }: PageFinish, did: Did): Promise<boolean> {
+/**
+ * What a pass leaves for another try. `cards`: the page was read and its level recorded, and a card, a copy or a change
+ * is still to be finished. `unread`: the page could not be read, or its level not recorded.
+ */
+export type PageFinished = "done" | "cards" | "unread";
+
+/** Caller holds the page's lock. */
+export async function finishPage({ moves, pages, publish }: PageFinish, did: Did): Promise<PageFinished> {
   const { narrowings } = moves;
   const moving = (await narrowings.of(did)).filter((each) => each.state === "moving");
-  if (moving.length > 0 && !(await moves.withdraw(did))) return false;
+  if (moving.length > 0 && !(await moves.withdraw(did))) return (await pages.sync(did)) ? "cards" : "unread";
   const withdrawn: CardMoves = { ...moves, withdraw: () => Promise.resolve(true) };
 
   const whole = heldFor(moving, WHOLE_PAGE);
-  const level = whole === undefined ? await pages.sync(did) : await pages.resume(did, whole);
-  let left = level ? 0 : 1;
+  const closed = whole !== undefined && (await pages.resume(did, whole));
+  // A change that cannot be written still has its level recorded, held to it, from a page anyone can read.
+  const level = closed || (await pages.sync(did));
+  let left = whole === undefined || closed ? 0 : 1;
   const done: Narrowing[] = [];
   const cards = moving.filter((each) => each.card !== WHOLE_PAGE);
   for (const card of cards) {
@@ -34,10 +42,15 @@ export async function finishPage({ moves, pages, publish }: PageFinish, did: Did
     else if (result.reason !== "two_versions" && result.reason !== "page_invalid") left += 1;
   }
   const { unmoved, moved } = await rehomeCards(withdrawn, did, new Set(cards.map((each) => each.card)));
-  if (moving.length + moved.length > 0 && !(await publish(did))) return false;
-  await landed(narrowings, did, [...done, ...moved, ...(whole !== undefined && level && unmoved === 0 ? [whole] : [])]);
+  if (moving.length + moved.length > 0 && !(await publish(did))) return level ? "cards" : "unread";
+  await landed(narrowings, did, [
+    ...done,
+    ...moved,
+    ...(whole !== undefined && closed && unmoved === 0 ? [whole] : []),
+  ]);
   await settle({ moves, pages }, did);
-  return left + unmoved === 0;
+  if (!level) return "unread";
+  return left + unmoved === 0 ? "done" : "cards";
 }
 
 /**

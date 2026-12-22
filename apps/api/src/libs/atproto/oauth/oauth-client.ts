@@ -19,6 +19,7 @@ import {
 import { buildAtprotoLoopbackClientMetadata } from "@atproto/oauth-types";
 import type { Consistency, Did, IdentityNetwork, ResolvedDid } from "../../../domains/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
+import { StoreError } from "../../../shared/store-error.ts";
 import { ConfigError, type Secret } from "@unset-sh/server-kit";
 import type { OAuthClientMetadata } from "../../../modules/session/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
@@ -65,8 +66,14 @@ function withJwk<V extends { dpopKey: Key }, S extends { dpopJwk: PrivateJwk }>(
     async get(key, options) {
       const saved = await store.get(key, options);
       if (saved === undefined) return undefined;
-      const { dpopJwk, ...rest } = saved;
-      return { ...rest, dpopKey: await JoseKey.fromJWK(dpopJwk) } as unknown as V;
+      try {
+        const { dpopJwk, ...rest } = saved;
+        return { ...rest, dpopKey: await JoseKey.fromJWK(dpopJwk) } as unknown as V;
+      } catch (error) {
+        // The seal proved the value is what we stored, so a key that does not load is our fault, or our release's. The
+        // library would take a TypeError here for bad credentials and delete them.
+        throw new StoreError("store.unavailable", { cause: error });
+      }
     },
     async set(key, value) {
       const { dpopKey, ...rest } = value;

@@ -1,29 +1,40 @@
 // Work that takes one lock while it holds another, through the pools and locks the API really builds: it must always
 // end, however many members do it at once. Fails, never skips, without Postgres.
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { createSealer, parseKeyring } from "@unset-sh/seal";
 import { Secret } from "@unset-sh/server-kit";
 import { type Did, parseDid } from "../domains/identity/index.ts";
+import type { SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
+import { createAuthDatabase } from "../libs/auth/index.ts";
+import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createNetGuard } from "../libs/egress/index.ts";
 import { createDatabase, type Database } from "../libs/postgres/create.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createRequestLock } from "../libs/postgres/lock.ts";
+import { createOAuthSessionStore } from "../libs/postgres/oauth-stores.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import type { Logger } from "../shared/log/index.ts";
+import { wireAuth } from "./auth.ts";
 import { wirePageCards } from "./page-cards.ts";
 import { wirePlugins } from "./plugins.ts";
 
 const log: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => undefined };
+const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
+if (keyring === undefined) throw new Error("test keyring did not parse");
+const sealer = createSealer(keyring);
 const members = [..."abcdefghijkl"].map((name) => parseDid(`did:plc:${name.repeat(24)}`) as Did);
 
 let postgres: TestPostgres;
+let name: string;
 let connection: Awaited<ReturnType<TestPostgres["connectionAs"]>>;
 const open: Database[] = [];
 
 beforeAll(async () => {
   postgres = await startTestPostgres();
-  connection = await postgres.connectionAs(await postgres.migratedDatabase(), "backend");
+  name = await postgres.migratedDatabase();
+  connection = await postgres.connectionAs(name, "backend");
 });
 afterEach(async () => {
   for (const { ready: _, ...pools } of open.splice(0))
@@ -92,7 +103,7 @@ test("an erasure tried again deletes what plugins stored, with one connection fo
     const [member] = members as [Did];
     const lock = createRequestLock({ pool: pools.lockPool, log }, { keepAlive: true });
     const signIns = createSignInLock({
-      store: { get: async () => undefined, set: async () => {}, del: async () => {} },
+      store: createOAuthSessionStore({ pool: pools.pool, sealer, log }),
       lock,
     });
     const erased = createErasedMembers(pools.pool, { pool: pools.erasureLockPool, log }, signIns.exclusive);
@@ -130,3 +141,71 @@ test("an erasure tried again deletes what plugins stored, with one connection fo
     await store.stop(true);
   }
 }, 15_000);
+
+test.each([
+  ["keeps its lock deletes the member", false, "ok", "0|0"],
+  ["loses its lock part-way deletes nothing more", true, "failed", "1|1"],
+] as const)("an account deletion that %s", async (_what, loses, outcome, left) => {
+  const pools = database(2);
+  const member = members[loses ? 1 : 2] as Did;
+  const webOrigin = "http://127.0.0.1:8080";
+  const signedIn = await startTestMembers(postgres, name, webOrigin);
+  const authDatabase = createAuthDatabase({
+    connection: await postgres.connectionAs(name, "backend_auth"),
+    max: 2,
+    connectTimeoutS: 5,
+  });
+  try {
+    const token = await signedIn.signIn(member);
+    await postgres.sql(
+      name,
+      `INSERT INTO app.profile_level (did, visibility, verified) VALUES ('${member}', 'public', true)`,
+    );
+    const sessionStore = createOAuthSessionStore<SavedSession>({ pool: pools.pool, sealer, log });
+    const lock = createRequestLock({ pool: pools.lockPool, log }, { keepAlive: true });
+    const { routes } = wireAuth(
+      {
+        ...pools,
+        log,
+        authDatabase,
+        config: { WEB_ORIGIN: webOrigin, BETTER_AUTH_SECRET: new Secret("s".repeat(48)), UNSET_ENV: "test" },
+        client: { revoke: () => sessionStore.del(member) },
+        sessionStore,
+        signInLock: createSignInLock({ store: sessionStore, lock }),
+        groupGrants: { groupsOf: async () => [] },
+        handles: { invalidateHandle: () => undefined },
+        resolveDid: { forget: () => undefined },
+        facts: { forgetMember: async () => undefined },
+      } as never,
+      {
+        chatAccounts: {
+          // The erasure's first step.
+          find: async () => {
+            if (loses) {
+              await postgres.sql(
+                name,
+                `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+                  WHERE usename = 'backend' AND state = 'idle in transaction' AND datname = current_database()`,
+              );
+              await Bun.sleep(100);
+            }
+            return null;
+          },
+        },
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    expect(await routes.accounts.delete(new Headers({ authorization: `Bearer ${token}` }))).toBe(outcome);
+    const kept = await postgres.sql(
+      name,
+      `SELECT (SELECT count(*) FROM auth.account WHERE "accountId" = '${member}'),
+        (SELECT count(*) FROM app.profile_level WHERE did = '${member}')`,
+    );
+    expect(kept).toBe(left);
+  } finally {
+    await authDatabase.close();
+    await signedIn.close();
+  }
+});

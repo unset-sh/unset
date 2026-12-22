@@ -4,8 +4,9 @@ The user approved the coordinated upgrade to **Drizzle ORM and Kit `1.0.0-rc.6`*
 packages are installed and pinned in the owning manifests and root lockfile. This is an explicitly approved
 release candidate, not the npm stable channel. Future upgrades need their own scope.
 
-Bun `1.4.5` matches `.bun-version`; its official release archive checksum was verified before installation
-in ignored `.agents/tools/.runtime/bun/`. The provenance record is `bun-1.4.5.provenance.json` there. Bun was
+These tools run on their own Bun `1.4.5`, apart from the application's Bun in `.bun-version`, until a verified
+newer one is installed here. Its official release archive checksum was verified before installation in ignored
+`.agents/tools/.runtime/bun/`. The provenance record is `bun-1.4.5.provenance.json` there. Bun was
 released November 19 and Drizzle RC6 November 20, 2026.
 No global runtime or settings changed.
 

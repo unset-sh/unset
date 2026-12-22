@@ -40,15 +40,28 @@ export type GrantCheck = "live" | ReturnType<typeof restoreOutcome>;
 export type PdsCallDeps = {
   /** The one OAuth client. `restore` is called only in this file (the guard scans for `client.restore(`). */
   readonly client: OauthClient;
-  /** Ends every session on the DID's grant: deleting its token set cascades to them (migration 0006). */
+  /** Runs one use of the DID's token set, so that a delete in it takes only the set it used (sign-in-lock.ts). */
+  readonly attempt: <T>(use: () => Promise<T>) => Promise<T>;
+  /**
+   * Inside `attempt`: ends every session on the grant that failed, by deleting its token set, which cascades to them
+   * (migration 0006). A set a newer sign-in stored stays.
+   */
   readonly endSessions: (did: Did) => Promise<void>;
-  /** One SELECT: the token set is still stored. A 401 with the set gone is `auth_dead`. */
+  /** One SELECT: a token set is stored. A 401 with the set gone is `auth_dead`. */
   readonly tokenSetRemains: (did: Did) => Promise<boolean>;
   readonly log: Logger;
   readonly callTimeoutMs?: number;
 };
 
-type CallOpts = { readonly idempotent: boolean; readonly timeoutMs?: number };
+export type CallOpts = {
+  readonly idempotent: boolean;
+  readonly timeoutMs?: number;
+  /**
+   * Once this aborts, no further request of `op` is sent, reads included: a call without it only stops waiting for an `op`
+   * that goes on. A request already sent cannot be called back, so the PDS may still carry that one out.
+   */
+  readonly stop?: AbortSignal;
+};
 
 const unavailable = { kind: "transient", code: "pds_unavailable" } as const;
 
@@ -96,20 +109,54 @@ function delay(ms: number, deadline: AbortSignal): Promise<void> {
   });
 }
 
-/** The XRPC client over one restored session. Only this file constructs it (pds-call.guard). */
-function xrpcFromSession(session: SessionFetch): Agent {
-  return new Agent(session);
-}
-
 export function createPdsCall(deps: PdsCallDeps) {
   const timeoutDefault = deps.callTimeoutMs ?? PDS_CALL_TIMEOUT_MS;
 
-  async function authDead(ctx: PdsContext | null, did: Did): Promise<PdsResult<never>> {
-    await deps.endSessions(did).catch((error: unknown) => {
-      deps.log.warn("pds.unexpected", { kind: className(error) });
-    });
+  /**
+   * The XRPC client over one restored session. Only this file constructs it (pds-call.guard). Each request is its own
+   * use of the token set: the library refreshes it, and deletes one the PDS still refuses. The session stays the
+   * library's own object, since callers read its token's facts through `agent.sessionManager`. It sends nothing once
+   * `stop` has aborted.
+   */
+  function xrpcFromSession(session: SessionFetch, stop?: AbortSignal): Agent {
+    const send = session.fetchHandler.bind(session);
+    session.fetchHandler = (url, init) =>
+      deps.attempt(async () => {
+        stop?.throwIfAborted();
+        return send(url, init);
+      });
+    return new Agent(session);
+  }
+
+  function dead(ctx: PdsContext | null): PdsResult<never> {
     ctx?.clearSession?.();
     return { kind: "auth_dead" };
+  }
+
+  /** Inside the attempt that failed: ends its grant. A member who signed in again meanwhile has only to try again. */
+  async function authDead(ctx: PdsContext | null, did: Did): Promise<PdsResult<never>> {
+    try {
+      await deps.endSessions(did);
+      if (await deps.tokenSetRemains(did)) return unavailable;
+    } catch (error: unknown) {
+      deps.log.warn("pds.unexpected", { kind: className(error) });
+    }
+    return dead(ctx);
+  }
+
+  /** The session, or how restoring it failed. */
+  function restore(ctx: PdsContext | null, did: Did): Promise<SessionFetch | PdsResult<never>> {
+    return deps.attempt(async () => {
+      try {
+        return await deps.client.restore(did);
+      } catch (error: unknown) {
+        const outcome = restoreOutcome(error);
+        if (outcome === "auth_dead") return authDead(ctx, did);
+        if (outcome === "lock_timeout") return { kind: "transient", code: "lock_timeout" } as const;
+        if (outcome === "unexpected") deps.log.warn("pds.unexpected", { kind: className(error) });
+        return unavailable;
+      }
+    });
   }
 
   async function pdsCall<T>(
@@ -122,20 +169,14 @@ export function createPdsCall(deps: PdsCallDeps) {
     // refresh tokens and wait on the lock, and again before each attempt).
     if (spent(ctx)) return unavailable;
     const key = `pds:${did}`;
-    let xrpc = ctx?.memo.get(key) as Agent | undefined;
+    const { stop } = opts;
+    // A client that stops is this call's own, never the request's shared one.
+    let xrpc = stop === undefined ? (ctx?.memo.get(key) as Agent | undefined) : undefined;
     if (xrpc === undefined) {
-      let session: SessionFetch;
-      try {
-        session = await deps.client.restore(did);
-      } catch (error: unknown) {
-        const outcome = restoreOutcome(error);
-        if (outcome === "auth_dead") return authDead(ctx, did);
-        if (outcome === "lock_timeout") return { kind: "transient", code: "lock_timeout" };
-        if (outcome === "unexpected") deps.log.warn("pds.unexpected", { kind: className(error) });
-        return unavailable;
-      }
-      xrpc = xrpcFromSession(session);
-      ctx?.memo.set(key, xrpc);
+      const session = await restore(ctx, did);
+      if ("kind" in session) return session;
+      xrpc = xrpcFromSession(session, stop);
+      if (stop === undefined) ctx?.memo.set(key, xrpc);
     }
     const timeoutMs = opts.timeoutMs ?? timeoutDefault;
     let attempt = 0;
@@ -155,7 +196,7 @@ export function createPdsCall(deps: PdsCallDeps) {
         }
         if (failure.kind === "unauthorized") {
           const live = await deps.tokenSetRemains(did).catch(() => true);
-          if (!live) return authDead(ctx, did);
+          if (!live) return dead(ctx);
           deps.log.warn("pds.401_with_live_set");
           return unavailable;
         }
@@ -195,18 +236,20 @@ export function createPdsCall(deps: PdsCallDeps) {
     return unavailable;
   }
 
-  async function checkGrant(did: Did, signal: AbortSignal): Promise<GrantCheck> {
+  function checkGrant(did: Did, signal: AbortSignal): Promise<GrantCheck> {
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeoutDefault)]);
-    try {
-      await untilAbort(deps.client.restore(did, "auto"), deadline);
-      return "live";
-    } catch (error: unknown) {
-      if (deadline.aborted) return "unavailable";
-      const outcome = restoreOutcome(error);
-      if (outcome === "auth_dead") await authDead(null, did);
-      if (outcome === "unexpected") deps.log.warn("pds.unexpected", { kind: className(error) });
-      return outcome;
-    }
+    return deps.attempt(async () => {
+      try {
+        await untilAbort(deps.client.restore(did, "auto"), deadline);
+        return "live";
+      } catch (error: unknown) {
+        if (deadline.aborted) return "unavailable";
+        const outcome = restoreOutcome(error);
+        if (outcome === "auth_dead") return (await authDead(null, did)).kind === "auth_dead" ? outcome : "live";
+        if (outcome === "unexpected") deps.log.warn("pds.unexpected", { kind: className(error) });
+        return outcome;
+      }
+    });
   }
 
   return { pdsCall, checkGrant };

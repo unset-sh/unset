@@ -11,9 +11,13 @@ The web process is SvelteKit's adapter-node build, served by `server.ts` on Bun.
 `bun install --frozen-lockfile` at the repository root and with the settings below supplied:
 
 ```sh
+bun run prerequisites
 bun run build
 bun server.ts
 ```
+
+`prerequisites` generates what web imports from the other workspace packages. Without it, a fresh checkout's build fails
+with `Could not resolve '@unset-sh/ui/...'`. Run it again when one of those packages changes.
 
 Settings come from the environment. They are declared to SvelteKit in `src/env.ts`
 ([environment variables](https://svelte.dev/docs/kit/environment-variables)) from the fields in
@@ -393,7 +397,7 @@ page, script or log line holds it, and a fragment never reaches a server or a `R
 
 ## The image
 
-`Dockerfile` builds the image that deployment runs: `vite build` in a build stage, then a distroless Bun 1.4.5 stage
+`Dockerfile` builds the image that deployment runs: `vite build` in a build stage, then a distroless Bun stage
 that runs `bun server.ts` as uid 65532 with no `node_modules`, because the build bundles every dependency. The image
 takes every setting above from its environment and holds no secret. It sets `LISTEN_HOST=0.0.0.0` so the private
 container network can reach it; local published ports must be restricted to loopback. A host process instead defaults

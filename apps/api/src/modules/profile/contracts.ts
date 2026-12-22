@@ -52,6 +52,8 @@ export type PublicProfilesPort = {
         visibility: Visibility;
         /** The member has saved no page yet. */
         noPage?: true;
+        /** The page names no level: only the cards here are for anyone but its owner. */
+        noLevel?: true;
         /** The most open level of each card an unfinished change still holds, by record key. */
         held?: ReadonlyMap<string, Visibility>;
         /** The changes to fewer people that this answer already accounts for, by version. */
@@ -101,6 +103,10 @@ export type PrivatePagesPort = {
 export type OwnerPage = {
   readonly visibility: Visibility;
   readonly cards: readonly PublicCard[];
+  /** There is no page record: never saved, or deleted. */
+  readonly noPage?: true;
+  /** The record names no level: only the cards in the repo are for anyone but the owner. */
+  readonly noLevel?: true;
   /** The most open level of each card an unfinished change still holds. */
   readonly held?: ReadonlyMap<string, Visibility>;
   /** The changes to fewer people that this page already accounts for, by version. */

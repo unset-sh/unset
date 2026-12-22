@@ -141,7 +141,7 @@ export function outsideRead(did: string, narrowings: readonly Narrowing[], read:
     const whole = narrowings.find((each) => each.card === WHOLE_PAGE);
     if (!found.ok) {
       return found.reason === "not_found" && whole !== undefined && holds(whole)
-        ? { ok: true, value: { visibility: whole.level, cards: [] } }
+        ? { ok: true, value: { visibility: "only-me", cards: [] } }
         : found;
     }
     const page = objectOf(found.value);

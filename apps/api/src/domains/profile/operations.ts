@@ -1,6 +1,6 @@
 // The profile operations for the signed-in member: read their profile, edit its name and description, and choose who
 // sees it. The record lives in their repo behind the ProfileStore port (./store.ts).
-import type { AuthzFacts } from "../authz/index.ts";
+import type { AuthzFacts, ReadAt } from "../authz/index.ts";
 import type { Did } from "../identity/index.ts";
 import type { DraftPictures } from "../page/own-documents.ts";
 import type { CardRepo } from "../page/card-repo.ts";
@@ -19,11 +19,12 @@ import {
   withGeneratedAvatar,
 } from "./profile.ts";
 import type { RecordStore, StoreFailure } from "./store.ts";
-import { heldFor, holds, type Narrowing, type Narrowings, stricter, WHOLE_PAGE } from "../page/narrowing.ts";
+import { heldFor, heldPage, holds, type Narrowing, type Narrowings, stricter, WHOLE_PAGE } from "../page/narrowing.ts";
 import {
   authzLevel,
   MAIN_PAGE,
   narrows,
+  cardsLevel,
   PAGE_COLLECTION,
   readVisibility,
   type Visibility,
@@ -149,7 +150,7 @@ export type VisibilityFailure = StoreFailure | "conflict" | "authorization_unava
 
 export type VisibilityOptions = {
   readonly store: PageStore;
-  readonly facts: Pick<AuthzFacts, "recordProfileVisibility">;
+  readonly facts: Pick<AuthzFacts, "readingNow" | "recordProfileVisibility">;
   readonly narrowings: Narrowings;
   /** An ISO 8601 time, for a first page's createdAt. */
   readonly now: () => string;
@@ -173,10 +174,10 @@ export function createProfileVisibility(options: VisibilityOptions) {
   const { store, facts, narrowings } = options;
   const pause = options.pause ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   /** Records the level, trying three times; false when the authorizer took none of them. */
-  async function recorded(did: Did, visibility: Visibility): Promise<boolean> {
+  async function recorded(did: Did, visibility: Visibility, readAt: ReadAt): Promise<boolean> {
     for (const wait of [0, ...RETRY_MS]) {
       if (wait > 0) await pause(wait);
-      const landed = await facts.recordProfileVisibility(did, authzLevel(visibility)).then(
+      const landed = await facts.recordProfileVisibility(did, authzLevel(visibility), readAt).then(
         () => true,
         () => false,
       );
@@ -185,6 +186,8 @@ export function createProfileVisibility(options: VisibilityOptions) {
     return false;
   }
 
+  /** Asked before each read of a page whose level is recorded; null when the database cannot say. */
+  const readingNow = (): Promise<ReadAt | null> => facts.readingNow().catch(() => null);
   const load = async (did: Did) => {
     const head = await store.latestCommit(did);
     if (!head.ok) return head;
@@ -229,6 +232,15 @@ export function createProfileVisibility(options: VisibilityOptions) {
     },
 
     /**
+     * The level the page's cards are copied to its audiences at (page/visibility.ts), as an unfinished change holds it;
+     * null when it cannot be read.
+     */
+    async cardsLevel(did: Did): Promise<Visibility | null> {
+      const loaded = await store.loadPage(did);
+      return loaded.ok ? cardsLevel(heldPage(did, loaded.value, await narrowings.of(did))) : null;
+    },
+
+    /**
      * Sets the level. `withdraw` takes the audiences' copies away before the page changes. `narrowing` is the recorded
      * change, for `landed` once the cards have moved and the audiences are published; on a failure it stays in force.
      */
@@ -240,6 +252,8 @@ export function createProfileVisibility(options: VisibilityOptions) {
       | { ok: true; visibility: Visibility; narrowing?: Narrowing }
       | { ok: false; reason: VisibilityFailure; narrowing?: Narrowing }
     > {
+      const readAt = await readingNow();
+      if (readAt === null) return { ok: false, reason: "authorization_unavailable" };
       const loaded = await load(did);
       if (!loaded.ok) return { ok: false, reason: loaded.failure };
       const row = (await narrowings.of(did)).find((each) => each.card === WHOLE_PAGE);
@@ -252,7 +266,8 @@ export function createProfileVisibility(options: VisibilityOptions) {
       if (visibility !== "public" && !narrows(visibility, before)) {
         const narrowing = await narrowings.begin(did, ask);
         if (!(await withdraw(did))) return { ok: false, reason: "pds_unreachable", narrowing };
-        if (!(await recorded(did, visibility))) return { ok: false, reason: "authorization_unavailable", narrowing };
+        if (!(await recorded(did, visibility, readAt)))
+          return { ok: false, reason: "authorization_unavailable", narrowing };
         const failure = await save(did, visibility, loaded);
         return failure === undefined ? { ok: true, visibility, narrowing } : { ok: false, reason: failure, narrowing };
       }
@@ -262,7 +277,7 @@ export function createProfileVisibility(options: VisibilityOptions) {
       if (!(await withdraw(did))) return { ok: false, reason: "pds_unreachable" };
       const failure = await save(did, visibility, loaded);
       if (failure !== undefined) return { ok: false, reason: failure };
-      if (!(await recorded(did, visibility))) return { ok: false, reason: "authorization_unavailable" };
+      if (!(await recorded(did, visibility, readAt))) return { ok: false, reason: "authorization_unavailable" };
       if (row === undefined) return { ok: true, visibility };
       if (visibility === "public") {
         await narrowings.clear(did, row);
@@ -273,7 +288,8 @@ export function createProfileVisibility(options: VisibilityOptions) {
 
     /** Finishes `held`, a change to the whole page: its level reaches the authorizer, then the page if it is still open to more. */
     async resume(did: Did, held: Narrowing): Promise<boolean> {
-      if (!(await recorded(did, held.level))) return false;
+      const readAt = await readingNow();
+      if (readAt === null || !(await recorded(did, held.level, readAt))) return false;
       const loaded = await load(did);
       if (!loaded.ok) return false;
       // Saved even when the page has the level already: that moves the head, so a wider page still on its way is refused.
@@ -286,11 +302,13 @@ export function createProfileVisibility(options: VisibilityOptions) {
      * authorizer could not answer.
      */
     async sync(did: Did): Promise<boolean> {
+      const readAt = await readingNow();
+      if (readAt === null) return false;
       const loaded = await store.loadPage(did);
       if (!loaded.ok) return false;
       const held = heldFor(await narrowings.of(did), WHOLE_PAGE);
       const stored = readVisibility(loaded.value);
-      return recorded(did, held === undefined ? stored : stricter(stored, held.level));
+      return recorded(did, held === undefined ? stored : stricter(stored, held.level), readAt);
     },
   };
 }

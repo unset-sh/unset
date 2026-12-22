@@ -12,8 +12,8 @@ params:
 ---
 
 `apps/api` in [unset-sh/unset](https://github.com/unset-sh/unset) is the product's server, shared by the web app
-and future clients. It holds the domain rules, the internal API, AT Protocol sign-in, database migrations and the
-server image.
+and future clients. It holds the domain rules, the internal API, AT Protocol sign-in and the server image. The
+database schema and its migrations live in `packages/db`.
 
 The running API serves health, sign-in, the caller's session and the caller's profile. Web is the only caller.
 Paths, status codes and the way each route wraps Better Auth are in
@@ -49,15 +49,10 @@ The wrapper refuses a response larger than 1 MiB (1,048,576 bytes) before `@atpr
 identity network, which stops at 64 KiB. This cap is on staging at `aa4199e203e10a05b25023df91df2c89128c415a`,
 which contains the change from pull request 186.
 
-`@atproto` still depends on Zod 3. `apps/api/package.json` pins `@atproto/api` 0.30.3 and
-`@atproto/oauth-client` 0.9.3. Those packages and `@atproto/lexicon` declare `zod` at `^3.23.8`. The lockfile
-resolves that range to `zod` 3.25.76 under each `@atproto` package. Better Auth resolves a separate `zod`
-4.6.7. [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) covers every Zod release below
-4.6.6, so the Better Auth copy sits outside the advisory and the `@atproto` copy sits inside it. On 28
-November 2026 the npm registry's current releases were `@atproto/api` 0.32.9, `@atproto/oauth-client` 0.9.8
-and `@atproto/lexicon` 0.7.22. Each of those releases, and the `next` and `alpha` tags published for the same
-packages, depends on `zod` `^3.23.8`. None depends on Zod 4.6.6 or later. The advisory stays open until
-upstream ships a release line that does not pull vulnerable Zod 3. These package versions are unchanged.
+The `@atproto` packages still depend on Zod 3 (`^3.23.8`), which the lockfile resolves to 3.25.76.
+[GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) covers every Zod release below 4.6.6, so that
+copy is inside the advisory; Better Auth's own copy, 4.6.7, is not. No Zod 3 release fixes it, and Zod 4 is not forced on
+packages written for 3. The accepted advisory and when to look again are in `scripts/audit-advisories.baseline.json`.
 
 ## Confirmed email
 
@@ -91,7 +86,7 @@ Web lets `unknown` through: the gate is an anti-abuse and contact measure, not a
 ## Expired sign-in state
 
 The API deletes expired OAuth state at startup and hourly in UTC through
-[Bun's native in-process cron](https://bun.com/docs/runtime/cron) (Bun 1.4.5). The
+[Bun's native in-process cron](https://bun.com/docs/runtime/cron). The
 [cleanup lifecycle](https://github.com/unset-sh/unset/blob/staging/apps/api/src/server/jobs/cleanup.ts)
 uses the existing database pool and role. It runs without delaying HTTP readiness, contains failures, and cancels
 active work on shutdown. Each query has a five-second cancellation deadline; shutdown waits up to five seconds

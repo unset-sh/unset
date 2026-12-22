@@ -161,6 +161,7 @@ describe("a library image", () => {
   /** The owner's public page, with one card that shows the picture. */
   const shown = {
     sessions: { current: async () => null },
+    authorizer: { may: async () => "allow" as const },
     publicProfiles: {
       read: async () => ({
         ok: true as const,
@@ -195,6 +196,17 @@ describe("a library image", () => {
     expect(response.headers.get("content-type")).toBe("application/octet-stream");
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(FILE);
     expect(asked).toEqual([[DID, RKEY, VERSION]]);
+  });
+
+  test("a_public_page_closed_to_visitors_gives_them_no_picture_either", async () => {
+    for (const [decision, status] of [
+      ["deny", 404],
+      ["unavailable", 503],
+    ] as const) {
+      const authorizer = { may: async () => decision };
+      const libraryImages = { read: () => Promise.reject(new Error("read all the same")) };
+      expect((await read(internalApi(testDeps({ ...shown, authorizer, libraryImages })))).status).toBe(status);
+    }
   });
 
   test("each_failure_is_its_status_and_code", async () => {
@@ -248,12 +260,15 @@ describe("a library image", () => {
     const base = testDeps();
     const app = ({
       viewer,
+      page = "allow",
       decision = "allow",
       blocked = false,
       privateCards = [card(VERSION)],
       followerCards = null,
     }: {
       viewer: string | null;
+      /** Whether the caller may read the page at all, and `decision`, its cards for signed-in members. */
+      page?: "allow" | "deny" | "unavailable";
       decision?: "allow" | "deny";
       blocked?: boolean | null;
       privateCards?: never[];
@@ -302,12 +317,17 @@ describe("a library image", () => {
           sessions: {
             current: async () => (viewer === null ? null : { did: viewer, expiresAt: new Date() }) as never,
           },
-          authorizer: { may: async () => decision },
+          authorizer: { may: async (_who, action) => (action === "read" ? page : decision) },
         }),
       );
     expect((await read(app({ viewer: null }))).status).toBe(404);
     expect((await read(app({ viewer: OTHER, decision: "deny" }))).status).toBe(404);
     expect((await read(app({ viewer: OTHER, privateCards: [card("bafyother")] }))).status).toBe(404);
+    for (const [page, status] of [
+      ["deny", 404],
+      ["unavailable", 503],
+    ] as const)
+      expect((await read(app({ viewer: OTHER, page, followerCards: [card(VERSION)] }))).status).toBe(status);
     expect((await read(app({ viewer: OTHER, blocked: true }))).status).toBe(404);
     expect((await read(app({ viewer: OTHER, blocked: null }))).status).toBe(404);
     expect(asked).toEqual([]);

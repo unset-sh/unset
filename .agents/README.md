@@ -214,7 +214,7 @@ assert a redistribution licence. The separate framework's MIT licence is not
 assigned to these files.
 
 The skill targets v2 release candidates, but its metadata and version reference
-retain an older beta.32 source baseline. Keep the installed Elysia `2.0.0-rc.6`,
+retain an older beta.32 source baseline. Keep the installed Elysia `2.0.0-rc.10`,
 Eden `2.0.0-rc.1` and OpenAPI `2.0.0-rc.1` versions and existing authentication,
 authorization and API contracts. Consult the relevant local references. The
 vendored skill is the guide. The preview index lives at

@@ -97,10 +97,10 @@ export function plugin({
     if (viewer === owner) return "yes";
     const page = await publicProfiles.read(owner);
     if (!page.ok) return page.reason === "not_found" || page.reason === "no_records" ? "no" : "unavailable";
-    // Everyone is shown a public page's public cards, so these need no question about the viewer.
-    if (page.visibility === "public" && showsImage(page.cards, owner, rkey, cid)) return "yes";
-    if (viewer === null) return "no";
-    const seen = await visibleCards.seen(viewer, owner, page);
+    // What a visitor is shown everyone is, so most pictures need no question about the viewer.
+    const open = await visibleCards.seen(null, owner, page);
+    if (open.ok && showsImage(open.cards, owner, rkey, cid)) return "yes";
+    const seen = viewer === null ? open : await visibleCards.seen(viewer, owner, page);
     if (!seen.ok) return "unavailable";
     return showsImage(seen.cards, owner, rkey, cid) ? "yes" : "no";
   };

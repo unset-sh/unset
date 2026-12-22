@@ -72,7 +72,8 @@ export function createAppviewIndex(pool: Pool) {
     /**
      * Up to `limit` active accounts with a profile and an unset.sh account they have not deleted (app.erased_member), whose
      * indexed main page someone other than its owner may see (no page or no level reads as public, an unknown level as
-     * owner-only) and no unfinished change closes (narrowing.ts), whose handle, display name or description holds `words` (every one, when null),
+     * owner-only), no unfinished change closes (narrowing.ts) and is not closed until its record is read again
+     * (app.profile_level, authorizer.ts), whose handle, display name or description holds `words` (every one, when null),
      * handle prefixes first, then the latest profile edits or, for "joined", the newest `createdAt` the profile records
      * (one in the future or not an ISO 8601 UTC time goes last), from `offset` on. DIDs in `excluded` are left out first.
      * Throws when the database cannot answer.
@@ -100,6 +101,8 @@ export function createAppviewIndex(pool: Pool) {
           AND NOT EXISTS (SELECT 1 FROM app.page_narrowing n
             WHERE n.did = p.did AND n.card = '' AND n.level <> ALL(${SHARED_VISIBILITIES}::text[])
               AND (n.state <> 'finished' OR g.rev <= n.rev))
+          AND NOT EXISTS (SELECT 1 FROM app.profile_level l
+            WHERE l.did = p.did AND NOT l.verified AND l.read_at > '-infinity')
           AND p.did <> ALL(${excluded}::text[])
           AND (${contains}::text IS NULL OR a.handle ILIKE ${contains} OR p.value->>'displayName' ILIKE ${contains}
             OR p.value->>'description' ILIKE ${contains})

@@ -5,7 +5,7 @@
 import { type Agent, type ComAtprotoRepoApplyWrites, lexToJson } from "@atproto/api";
 import type { DocumentWrite } from "../../../domains/page/page-commit.ts";
 import type { Did } from "../../../domains/identity/index.ts";
-import type { PdsContext, PdsResult } from "./pds-call.ts";
+import type { CallOpts, PdsContext, PdsResult } from "./pds-call.ts";
 
 export type RecordAddress = { readonly collection: string; readonly rkey: string };
 export type StoredRecord = { readonly value: unknown; readonly cid: string | null };
@@ -14,7 +14,7 @@ export type PdsCall = <T>(
   ctx: PdsContext | null,
   did: Did,
   op: (xrpc: Agent) => Promise<T>,
-  opts: { readonly idempotent: boolean; readonly timeoutMs?: number },
+  opts: CallOpts,
 ) => Promise<PdsResult<T>>;
 
 export function isXrpcError(error: unknown, name: string): boolean {

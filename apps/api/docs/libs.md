@@ -55,6 +55,41 @@ and decompressed bytes are all capped. Idempotent requests give each address but
 before trying the next; a POST keeps its whole deadline on one address, since a timeout does not prove the request was
 not applied.
 
+## Valkey (`libs/valkey`)
+
+Every store in `libs/valkey` reaches Valkey through `clientOf` in `client.ts`, so all of them behave alike when Valkey
+is slow, silent or gone. A command answers or fails within `VALKEY_TIMEOUT_MS`, connecting included. The plugin worker's
+blocking read is the one exception: it gets the time it asks Valkey to wait as well.
+
+```mermaid
+flowchart TD
+  A[A store sends a command] --> B{Connected?}
+  B -- yes --> E[Send it once]
+  B -- no --> C{Did connecting fail in the last 3 s?}
+  C -- yes --> F[Fail at once]
+  C -- no --> D[Connect; commands arriving meanwhile share this attempt]
+  D -- connected --> E
+  D -- refused or too late --> F2[Fail, and start the 3 s pause]
+  E -- answered in time --> G[Return the answer]
+  E -- no answer in time --> H[Fail and close the connection]
+```
+
+For example, Valkey stops for a minute while members add friends. The first request tries to connect and fails; for the
+next three seconds the others fail at once; then one tries again. After Valkey returns, the next attempt connects, at
+most three seconds later, and no one restarts the API. The same holds when Valkey was down as the API started.
+
+- **Nothing runs late.** Bun's Redis client can queue commands while it reconnects, for minutes, so a write would land long
+  after its request had failed. That queue is off, and no command is sent twice.
+- **No outage is too long.** Bun's own reconnecting gives up for good after about 30 seconds, so it is off too.
+- **One limit.** A command that reached Valkey just before it went silent may have run, although its caller saw a failure.
+
+What a failure means is the caller's choice: a daily allowance refuses the action, while notification settings are read
+from the member's PDS instead. Web has its own client for rate limits (`apps/web/src/lib/server/valkey/buckets.ts`), which
+never waits for a connection and limits from process memory meanwhile.
+
+[`outage.test.ts`](../src/libs/valkey/outage.test.ts) holds these rules against a real Valkey that it cuts off, silences and
+restores. Client options: [Bun's Redis guide](https://bun.com/docs/runtime/redis).
+
 ## Sign-in lock (`libs/atproto/oauth/sign-in-lock.ts`)
 
 The OAuth library's `callback` revokes the account's stored token set and deletes it before it stores the new one.
@@ -69,7 +104,78 @@ library takes around every token read, from first use until the scope ends. Insi
 for that account reuse what the scope holds, so one scope uses one lock and one lock-pool client however often the
 library asks (a second client from the same bounded pool could wait on itself). A delete inside a sign-in waits for the
 scope to end and is dropped when a store follows it, so the old set is replaced in place. An `exclusive` scope deletes at
-once, and its lock stays held until its work ends rather than lapsing with the lock's usual idle timeout.
+once, and its lock stays held until its work ends rather than lapsing with the lock's usual idle timeout. An account's
+deletion holds an `exclusive` scope too, until its user is gone (`libs/auth/accounts.ts`), and stops before its next step
+when `lost` says the lock went.
+
+Holding the lock is not enough on its own. It goes with its Postgres connection, and the work under it may run on; and
+every other use of a token set, a restore or one call to the member's PDS (an `attempt`), has let go of it before it
+deletes a set that failed. By then another replica may have finished a sign-in. So each scope remembers the versions it
+read or wrote, by their ciphertext, and names them in everything it stores or deletes:
+
+| Work                                      | May store over                                           | May delete                   |
+| ----------------------------------------- | -------------------------------------------------------- | ---------------------------- |
+| A sign-in that read a set                 | only that set; not at all once it knows its lock is lost | that set, and its own        |
+| A sign-in that found none                 | nothing: it stores only where there is still none        | its own                      |
+| A renewal                                 | only the set it read                                     | the same                     |
+| A sign-out, or the deletion of an account | does not store                                           | the set stored when it began |
+
+So a sign-in fails when the set it read is gone, because the member signed out or deleted their account meanwhile. They
+can sign in again. A set that turns out dead and is deleted in that moment has the same effect.
+
+A sign-out or a deletion never hands the OAuth library another set than the one it began with, or the library would revoke
+it. If a newer set is stored at the end, it fails: a sign-out keeps its session, and a deletion is tried again. For example:
+
+```mermaid
+sequenceDiagram
+  participant A as API process 1
+  participant DB as Postgres
+  participant B as API process 2
+  A->>DB: Read token set 1, under the account's lock
+  A->>A: The refresh is refused; the lock is let go
+  B->>DB: The member signs in again: token set 2 replaces 1
+  A->>DB: Delete token set 1, if it is still the one stored
+  DB-->>A: Nothing deleted
+  Note over A: The request answers "try again", and the new session stays
+```
+
+When nobody signed in meanwhile, the same delete removes the set and every session on it, and the member signs in again.
+A failure of the database is never a reason to delete: the stores and the lock turn an error they do not know into
+`store.unavailable` or `lock.unavailable`, because the library reads a bare `TypeError` as credentials it cannot use. A
+stored key that does not load counts as such a failure too.
+
+### How long a renewal may take
+
+A refresh token works once. From the moment it is sent until the new set is stored, stopping loses the login: when the
+library cannot store the new set, it revokes it and deletes the old one. So the store keeps offering the new set to a
+failing Postgres, for example while it restarts. The limits fit together like this, counted from taking the lock:
+
+| When                     | What                                             | Limit                                                    |
+| ------------------------ | ------------------------------------------------ | -------------------------------------------------------- |
+| before the token is sent | look up the member's server                      | the library's 10 s; nothing is lost                      |
+| the token is sent        | wait for the server's answer                     | 10 s                                                     |
+| the answer is there      | store the new set, in tries of 2 s               | until 9 s after taking the lock, but at least 4 s        |
+| storing gave up          | revoke the new set, delete the old one           | 2 s for the revoke                                       |
+| meanwhile                | another replica waits for the lock               | 10 s, then its caller hears "try again"                  |
+| at SIGTERM               | send no more refresh tokens, wait for those sent | 20 s for the whole stop; the container is killed at 30 s |
+
+With a server that answers within five seconds, the other replica always gets its turn. A slower one can make it give up,
+which costs a retry and never a login. The longest renewal after the token is sent is about 18 seconds, inside the 20 a
+stop allows. If Postgres is away for longer than the table allows, the member signs in again.
+
+A sign-out that cannot take the lock, count the other sessions or end the grant fails and keeps its session, so the member
+can try again. The hourly session sweep ends a grant that no session names once it is an hour old.
+
+What a sign-in beside the deletion of its account does is under [Account erasure](domains.md#account-erasure).
+
+unset's grants on communities (`libs/postgres/group-grants.ts`) follow the same rules in a smaller form. A renewal
+replaces only the grant it read, within the limits above, and deletes no other. Today nothing renews one: they are saved
+when a community is founded and revoked when the account is deleted. The save is tried for 4 s, because the community
+already exists by then, and is refused while the founder's account is being deleted.
+
+Tests: [`member-grants.integration.test.ts`](../src/wiring/member-grants.integration.test.ts) with two processes' wiring on
+one database, and [`outage.integration.test.ts`](../src/libs/postgres/outage.integration.test.ts) for the errors.
+Specification: [OAuth for AT Protocol](https://atproto.com/specs/oauth).
 
 ## Founding a community (`libs/atproto/group-host/provision.ts`)
 
@@ -119,11 +225,21 @@ or event bus. Each follows the same rule, and a new queue follows it too:
   the lease and deletes only while that lease still holds, so a crash leaves the row to come back, and a change queued
   again during the run is not lost. The plugin stream's pending entries play the same part: an unfinished delivery is
   claimed again once idle.
-- A `page_change` run syncs the page's level with the authorizer, then moves each card its level puts in the other
-  store under the page's own lease (`domains/page/page-lease.ts`), reading public pictures through the same Ozone check as
+- A `page_change` run holds the page's own lease throughout (`domains/page/page-lease.ts`, wired in
+  `wiring/page-sync.ts`). It first copies the level Postgres holds to OpenFGA when that narrows the page, which needs nothing from the member's PDS.
+  Then it syncs the level with the page record, read from the public repo when the member's grant does not read it, and moves each card
+  that level puts in the other store, reading public pictures through the same Ozone check as
   the API (`wiring/picture-check.ts`) (`server/jobs/page-sync.ts` `syncPage`); a card that stays where it was keeps the change
   queued and backing off. `PATCH /me/page` and sign-in queue the page themselves when a card stayed, so a move the PDS
   refused is tried again even when the indexer saw no change.
+- Each write of a page level also queues the page beforehand, due a minute later, and takes that back once both stores
+  have the level (`wiring/authz.ts`, `page-changes.ts` `ahead` and `finished`). It is not taken back when anything else
+  queued the page.
+- A page out of tries (eight, about an hour) is dropped only when its record was read and just a card is out of place.
+  Otherwise it stays, tried every 64 minutes, then every six hours from the 30th try, and `page.level_unsettled` counts
+  it. `unread_since` holds when the first try failed to read it, and only a try that reads it clears that. A day later
+  the page is closed to everyone but its owner until it can be read (`page.closed_unread`). The queue holds at most one row per DID; a DID with no account here leaves it at its
+  first run, and a member's row goes with their erasure, so members bound it even when a PDS never comes back.
 - `app.page_narrowing` is not a queue of its own: before each pass the graph worker queues `page_change` for every
   unfinished change that is due (`libs/postgres/page-narrowings.ts` `wake`), backing off from 30 seconds to about an
   hour and never giving up, so a `page_change` dropped after its last try does not end one.

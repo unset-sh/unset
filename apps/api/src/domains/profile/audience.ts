@@ -182,18 +182,16 @@ export async function publishPage(
     narrowings,
     ...stores
   }: {
-    readonly pages: {
-      get(did: Did): Promise<{ readonly ok: true; readonly visibility: Visibility } | { readonly ok: false }>;
-    };
+    readonly pages: { cardsLevel(did: Did): Promise<Visibility | null> };
     readonly narrowings: Pick<Narrowings, "of">;
     readonly private: CardRepo;
     readonly audiences: AudienceStores;
   },
 ): Promise<boolean> {
-  const level = await pages.get(did);
-  if (!level.ok) return false;
+  const level = await pages.cardsLevel(did);
+  if (level === null) return false;
   const held = await narrowings.of(did);
-  return publishAudience(did, level.visibility, {
+  return publishAudience(did, level, {
     audiences: stores.audiences,
     private: {
       ...stores.private,
@@ -202,9 +200,6 @@ export async function publishPage(
         return page.ok ? { ok: true, value: heldPage(owner, page.value, held) } : page;
       },
     },
-    currentVisibility: async () => {
-      const current = await pages.get(did);
-      return current.ok ? current.visibility : null;
-    },
+    currentVisibility: () => pages.cardsLevel(did),
   });
 }

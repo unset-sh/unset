@@ -8,10 +8,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { recordCid } from "@unset-sh/lexicons";
 import {
   type Authorizer,
-  type AuthzFacts,
   ownProfile,
   principalOf,
   type ProfileVisibility,
+  type ReadAt,
 } from "../../domains/authz/index.ts";
 import type { CardRepo } from "../../domains/page/card-repo.ts";
 import { pictureFiles } from "../../domains/page/card-visibility.ts";
@@ -425,7 +425,7 @@ async function fill(owner: Did, store: Store, cards: readonly Card[]) {
 
 /** Where each page's level is kept for the authorizer, and what it then answers. */
 type Levels = {
-  readonly facts: Pick<AuthzFacts, "recordProfileVisibility">;
+  readonly facts: { recordProfileVisibility(member: Did, level: ProfileVisibility): Promise<void> };
   readonly authorizer: Pick<Authorizer, "may">;
 };
 /** OpenFGA's part in short: everyone may view a page but one only for its owner. */
@@ -527,7 +527,8 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
   const pages = createProfileVisibility({
     store: cardStores.public,
     facts: {
-      recordProfileVisibility: lease.only((member: Did, level: ProfileVisibility) =>
+      readingNow: async () => NOW as ReadAt,
+      recordProfileVisibility: lease.only((member: Did, level: ProfileVisibility, _readAt: ReadAt) =>
         ours(() => levels.facts.recordProfileVisibility(member, level)),
       ),
     },
@@ -1581,6 +1582,76 @@ describe("a reader who already has words the member wrote for themselves", () =>
   });
 });
 
+describe("a page that names no level", () => {
+  const PAGE = `${PAGE_COLLECTION}/self`;
+  const unnamed = (w: World) => {
+    const { visibility: _level, ...page } = w.open.records.get(PAGE) ?? {};
+    w.open.put(PAGE, page);
+    return w.index();
+  };
+  const CARDS: readonly Card[] = [
+    { rkey: SECRET, text: SECRET, picture: true },
+    { rkey: OTHER, text: OTHER },
+  ];
+
+  test.each(FAULTS)(
+    "gets it with its first card for fewer people, seen by nobody else meanwhile when a write %s",
+    async (fault) => {
+      for (let at = 1; ; at += 1) {
+        const w = await world(CARDS);
+        await unnamed(w);
+        w.gate.plan(at, fault);
+        await setCard(w, "friends").catch(() => undefined);
+        w.gate.clear();
+        const hit = w.gate.hit();
+        // Before the change is recorded nothing has happened; from then on only friends may have the card.
+        const recorded = (await secretOf(w))?.visibility === "friends";
+        if (recorded) expect([at, beyond(await w.everyone(), toFriends)]).toEqual([at, []]);
+        await settle(w);
+        if (recorded) {
+          expect([at, await w.everyone()]).toEqual([at, toFriends]);
+          expect(w.open.records.get(PAGE)).toMatchObject({ visibility: "public" });
+        } else expect([at, w.open.records.has(`${CARD_COLLECTION}/${SECRET}`)]).toEqual([at, true]);
+        if (!hit) break;
+      }
+    },
+  );
+
+  test("written anew by another app while it closes, or after, shows none of the member's private cards", async () => {
+    for (const finished of [false, true]) {
+      const w = await world(CARDS);
+      const written = { $type: PAGE_COLLECTION, createdAt: NOW, cards: [] };
+      if (!finished) w.open.setDown(true);
+      await setPage(w, "followers");
+      if (finished) await settle(w);
+      w.open.setDown(false);
+      w.open.put(PAGE, written);
+      await w.index();
+      if (finished) {
+        await settle(w);
+        expect(await w.everyone()).toEqual({ visitor: [], stranger: [], follower: [], friend: [] });
+        expect([...w.open.records.keys()].filter((path) => path === `${CARD_COLLECTION}/${SECRET}`)).toEqual([]);
+        continue;
+      }
+      // The member's own choice still stands: the page gets the level they asked for, and no more.
+      await settle(w);
+      expect(
+        beyond(await w.everyone(), { ...toFriends, visitor: [], stranger: [], follower: [OTHER, SECRET] }),
+      ).toEqual([]);
+      expect(w.open.records.get(PAGE)).toMatchObject({ visibility: "followers" });
+    }
+  });
+
+  test("whose record another app deleted while it closes shows nobody anything", async () => {
+    const w = await world(CARDS);
+    w.open.setDown(true);
+    await setPage(w, "followers");
+    w.open.records.delete(PAGE);
+    await w.index();
+    expect(await w.everyone()).toEqual({ visitor: [], stranger: [], follower: [], friend: [] });
+  });
+});
+
 describe("while the index gets no events at all", () => {
   const CARDS: readonly Card[] = [
     { rkey: SECRET, text: SECRET, picture: true },
@@ -1780,7 +1851,7 @@ describe("when a process loses the page's lock and another takes it", () => {
   const openCard = (w: World) => setCard(w, null);
   const closePage = (w: World) => setPage(w, "only-me");
   const openPage = (w: World) => setPage(w, "public");
-  const work = async (w: World) => ({ status: (await w.finish()) ? 200 : 503 });
+  const work = async (w: World) => ({ status: (await w.finish()) === "done" ? 200 : 503 });
   const PAIRS: readonly {
     readonly name: string;
     readonly begin: () => Promise<World>;
@@ -1977,7 +2048,7 @@ describe("when a member closes their page while the worker syncs it", () => {
 
       // The first is stopped with its write to the authorizer still to make: it has read the page by then.
       const member = () => setPage(w, "only-me");
-      const worker = async () => ({ status: (await w.finish()) ? 200 : 503 });
+      const worker = async () => ({ status: (await w.finish()) === "done" ? 200 : 503 });
       const [before, after] = first === "the worker" ? [worker, member] : [member, worker];
       const stop = w.gate.stopAt("a write to our own stores", first === "the worker" ? 1 : 2);
       const one = before();

@@ -2,7 +2,7 @@
 // the real @atproto/api Agent over a fake fetchHandler, except where the test throws before any XRPC.
 
 import { describe, expect, test } from "bun:test";
-import { TokenRefreshError } from "@atproto/oauth-client";
+import { AuthMethodUnsatisfiableError, TokenInvalidError, TokenRefreshError } from "@atproto/oauth-client";
 import type { Did } from "../../../domains/identity/index.ts";
 import type { LogEvent, Logger } from "../../../shared/log/index.ts";
 import { createPdsCall, type PdsContext } from "./pds-call.ts";
@@ -37,10 +37,11 @@ function harness(
             }
           : world.restore(),
     },
+    attempt: (use) => use(),
     endSessions: async (did) => {
       ended.push(did);
     },
-    tokenSetRemains: async () => world.token !== false,
+    tokenSetRemains: async () => world.token !== false && ended.length === 0,
     log,
   });
   const ctx = (deadlineAt: number, deadline: AbortSignal = new AbortController().signal): PdsContext => ({
@@ -164,7 +165,8 @@ describe("pdsCall", () => {
       { idempotent: true },
     );
     expect(result).toEqual({ kind: "auth_dead" });
-    expect(ended).toEqual([DID]);
+    // The set is gone already, and the sessions on it with it (migration 0006): nothing is left to end.
+    expect(ended).toEqual([]);
     expect(cleared.value).toBe(true);
   });
 
@@ -186,7 +188,7 @@ describe("pdsCall", () => {
   test("pdsCall.issuer_mismatch_auth_dead", async () => {
     const { pdsCall, ended } = harness({
       restore: async () => {
-        throw new TypeError("Issuer mismatch");
+        throw new TokenInvalidError(DID, "invalid", { cause: new TypeError("Issuer mismatch") });
       },
     });
     expect(await pdsCall(null, DID, async () => "no", { idempotent: true })).toEqual({ kind: "auth_dead" });
@@ -196,9 +198,7 @@ describe("pdsCall", () => {
   test("pdsCall.auth_method_unsatisfiable_auth_dead", async () => {
     const { pdsCall, ended } = harness({
       restore: async () => {
-        const error = new Error("key gone");
-        error.name = "AuthMethodUnsatisfiableError";
-        throw error;
+        throw new AuthMethodUnsatisfiableError("key gone");
       },
     });
     expect(await pdsCall(null, DID, async () => "no", { idempotent: true })).toEqual({ kind: "auth_dead" });

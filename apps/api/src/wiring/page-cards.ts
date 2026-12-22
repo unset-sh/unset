@@ -3,22 +3,38 @@
 // (graph-worker.ts) move cards with these same pieces.
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import { PRIVATE_SPACE } from "../libs/atproto/oauth/scopes.ts";
+import { type PublicRepos, readWithoutGrant } from "../libs/atproto/pds/page-store.ts";
 import { createSpaceCardRepo, type SpaceType } from "../libs/atproto/pds/space-repo.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createPageChanges } from "../libs/postgres/page-changes.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
+import type { AuthzFacts } from "../domains/authz/index.ts";
 import type { Did } from "../domains/identity/index.ts";
 import { type CardMoves, pictureFiles } from "../domains/page/card-visibility.ts";
-import { finishPage } from "../domains/page/finish-narrowings.ts";
+import { finishPage, type PageFinished } from "../domains/page/finish-narrowings.ts";
 import { AUDIENCE_SPACES, publishPage, withdrawAudience } from "../domains/profile/audience.ts";
 import { createProfileVisibility } from "../domains/profile/operations.ts";
 import { createPageLease } from "../domains/page/page-lease.ts";
-import type { ProfileVisibility } from "../domains/authz/index.ts";
 import type { Images } from "./images.ts";
 import type { Stores } from "./stores.ts";
 
+/**
+ * `facts` as a page change may use them: a page is read as of now, and its level recorded, only while its lock is held.
+ * Whoever has the lock next may be narrowing the page, and a level read after theirs would win over it.
+ */
+export const leasedFacts = <F extends Pick<AuthzFacts, "readingNow" | "recordProfileVisibility">>(
+  lease: Pick<ReturnType<typeof createPageLease>, "only">,
+  facts: F,
+): F => ({
+  ...facts,
+  readingNow: lease.only(() => facts.readingNow()),
+  recordProfileVisibility: lease.only((...level: Parameters<AuthzFacts["recordProfileVisibility"]>) =>
+    facts.recordProfileVisibility(...level),
+  ),
+});
+
 export function wirePageCards(
-  { log, pool, pageLockPool, pdsCall, facts }: PageCardDeps,
+  { log, pool, pageLockPool, pdsCall, facts, publicRepos }: PageCardDeps,
   { libraryImages, privateImages }: Pick<Images, "libraryImages" | "privateImages">,
 ) {
   const pageLease = createPageLease((did, work, onLost) =>
@@ -32,12 +48,8 @@ export function wirePageCards(
   const narrowings = { ...recorded, begin: pageLease.only(recorded.begin) };
   const now = () => new Date().toISOString();
   const pages = createProfileVisibility({
-    store: pageCards.public,
-    facts: {
-      recordProfileVisibility: pageLease.only((did: Did, level: ProfileVisibility) =>
-        facts.recordProfileVisibility(did, level),
-      ),
-    },
+    store: publicRepos === undefined ? pageCards.public : readWithoutGrant(pageCards.public, publicRepos),
+    facts: leasedFacts(pageLease, facts),
     narrowings,
     now,
   });
@@ -69,11 +81,13 @@ export function wirePageCards(
     pageLease,
     pageCards,
     pageChanges: createPageChanges(pool),
-    /** Finishes the page's unfinished changes and moves each card whose place no longer matches; false when some is left. */
-    finishPage: async (did: Did): Promise<boolean> =>
-      (await finishPage({ moves, pages, publish: publishAudiences }, did)) && pageLease.held(),
+    /** Finishes the page's unfinished changes and moves each card whose place no longer matches. */
+    finishPage: (did: Did): Promise<PageFinished> => finishPage({ moves, pages, publish: publishAudiences }, did),
   };
 }
 
-type PageCardDeps = Pick<Stores, "log" | "pool" | "pageLockPool" | "pdsCall" | "facts">;
+type PageCardDeps = Pick<Stores, "log" | "pool" | "pageLockPool" | "pdsCall" | "facts"> & {
+  /** For the graph worker, which has no member at hand to sign in again: pages are read without a grant too. */
+  readonly publicRepos?: PublicRepos;
+};
 export type PageCards = ReturnType<typeof wirePageCards>;

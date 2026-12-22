@@ -104,9 +104,11 @@ export type DiscoverabilityOptions = {
   readonly store: DiscoverabilityStore;
   /**
    * The level the member's main page holds in their public repo, read as a signed-out visitor reads it (public-page.ts
-   * `publicPage`), or undefined when the repo could not be read. The authorizer's projection is not asked.
+   * `publicPage`), or undefined when the repo could not be read.
    */
   readonly pageVisibility: (did: Did) => Promise<Visibility | undefined>;
+  /** Those whose public page a signed-out visitor may read (authz/public-page.ts). Never throws. */
+  readonly openToVisitors: (dids: readonly Did[]) => Promise<ReadonlySet<Did>>;
   /** The member's handle verdict (identity/verify-handle.ts), cached there. Never throws. */
   readonly handleOf: (did: Did) => Promise<HandleVerdict>;
 };
@@ -134,9 +136,9 @@ export function createDiscoverability(options: DiscoverabilityOptions) {
     },
 
     /**
-     * The members whose page is public in their own repo and who turned `kind` on, capped (LISTING_CAPS), with the
-     * handle their page is addressed by when it verifies. A member whose repo or handle cannot be checked now is left
-     * out.
+     * The members whose page is public in their own repo and open to a visitor, and who turned `kind` on, capped
+     * (LISTING_CAPS), with the handle their page is addressed by when it verifies. A member whose repo, handle or
+     * permission cannot be checked now is left out.
      */
     async listed(kind: ListingKind): Promise<readonly ListedMember[]> {
       const dids = await store.optedIn(kind, LISTING_CAPS[kind]);
@@ -149,8 +151,12 @@ export function createDiscoverability(options: DiscoverabilityOptions) {
             return { did, visibility, verdict };
           }),
         );
-        for (const { did, visibility, verdict } of checked) {
-          if (visibility !== "public" || verdict.status === "unavailable") continue;
+        const listable = checked.filter(
+          ({ visibility, verdict }) => visibility === "public" && verdict.status !== "unavailable",
+        );
+        const open = await options.openToVisitors(listable.map(({ did }) => did));
+        for (const { did, verdict } of listable) {
+          if (!open.has(did)) continue;
           members.push(verdict.status === "verified" ? { did, handle: verdict.handle } : { did });
         }
       }

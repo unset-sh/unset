@@ -4,12 +4,25 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { createPageNarrowings } from "../../libs/postgres/page-narrowings.ts";
 import type { Pool } from "../../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
+import type { ReadAt } from "../../domains/authz/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
+import { type Narrowing, WHOLE_PAGE } from "../../domains/page/narrowing.ts";
 import type { Visibility } from "../../domains/page/visibility.ts";
 import { createProfileVisibility, type PageStore } from "../../domains/profile/operations.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const NOW = "2026-11-25T15:00:00.000Z";
+
+const HELD: Narrowing = {
+  card: WHOLE_PAGE,
+  level: "only-me",
+  ownLevel: null,
+  withPage: false,
+  version: crypto.randomUUID(),
+  state: "moving",
+  sourceCid: null,
+  rev: null,
+};
 
 let postgres: TestPostgres;
 let database: string;
@@ -36,6 +49,7 @@ function world(
     rereadFails?: boolean;
     factFails?: (visibility: Visibility) => boolean;
     factFailsTimes?: number;
+    clockFails?: boolean;
   } = {},
 ) {
   let value: unknown = options.stored ?? null;
@@ -46,6 +60,7 @@ function world(
     latestCommit: async () => ({ ok: true, cid: "head" }),
     loadPage: async () => {
       reads += 1;
+      events.push("page read");
       if (options.rereadFails === true && reads > 1) return { ok: false, failure: "pds_unreachable" };
       return { ok: true, value };
     },
@@ -76,6 +91,11 @@ function world(
     store,
     narrowings,
     facts: {
+      readingNow: async () => {
+        if (options.clockFails) throw new Error("postgres down");
+        events.push("time asked");
+        return NOW as ReadAt;
+      },
       recordProfileVisibility: async (_did, level) => {
         if (options.factFails?.(level) || factFailures < (options.factFailsTimes ?? 0)) {
           factFailures += 1;
@@ -88,8 +108,40 @@ function world(
     now: () => NOW,
     pause: async () => undefined,
   });
-  return { visibility, events, value: () => value };
+  return {
+    visibility,
+    /** What was written, in order, without the times asked for. */
+    get events() {
+      return events.filter((event) => !["time asked", "page read"].includes(event));
+    },
+    order: events,
+    value: () => value,
+  };
 }
+
+describe("the time a level counts from", () => {
+  test("is asked before the page is read, for a change, its retry and a sync alike", async () => {
+    for (const work of [
+      (w: ReturnType<typeof world>) => w.visibility.set(DID, "public"),
+      (w: ReturnType<typeof world>) => w.visibility.set(DID, "only-me"),
+      (w: ReturnType<typeof world>) => w.visibility.resume(DID, HELD),
+      (w: ReturnType<typeof world>) => w.visibility.sync(DID),
+    ]) {
+      const w = world({ stored: { visibility: "signed-in", createdAt: NOW } });
+      await work(w);
+      expect(w.order.slice(0, 2)).toContain("time asked");
+      expect(w.order.indexOf("time asked")).toBeLessThan(w.order.indexOf("page read"));
+    }
+  });
+
+  test("that cannot be had records and writes nothing", async () => {
+    const w = world({ clockFails: true });
+    expect(await w.visibility.set(DID, "only-me")).toEqual({ ok: false, reason: "authorization_unavailable" });
+    expect(await w.visibility.resume(DID, HELD)).toBe(false);
+    expect(await w.visibility.sync(DID)).toBe(false);
+    expect(w.order).toEqual([]);
+  });
+});
 
 describe("changing who sees the profile", () => {
   test("a widening writes the page, then tells the authorizer", async () => {

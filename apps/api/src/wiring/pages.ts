@@ -17,7 +17,7 @@ import type { Stores } from "./stores.ts";
 import type { Uploads } from "./uploads.ts";
 
 export function wirePages(
-  { config, log, pool, pdsCall, handles, publicProfiles }: Stores,
+  { config, log, pool, pdsCall, handles, publicProfiles, publicPages }: Stores,
   { libraryImages, privateImages }: Images,
   { images }: Uploads,
   { pages, narrowings, pageLease, pageCards, pageChanges, finishPage, withdrawAudiences, publishAudiences }: PageCards,
@@ -44,10 +44,11 @@ export function wirePages(
     },
   });
   // Search and AI: the member's choices in Postgres; a page counts as public for the listing when the member's own
-  // repo says so, read as a signed-out visitor reads it (the repo, not the authorizer, decides who may read a page).
+  // repo says so, read as a signed-out visitor reads it, and a visitor may read it.
   const discoverability = createDiscoverability({
     store: createDiscoverabilityStore(pool),
     pageVisibility: (did) => publicProfiles.pageVisibility(did),
+    openToVisitors: (dids) => publicPages.openToVisitors(dids),
     handleOf: (did) => handles.verifyHandle(did),
   });
   /** Has the graph worker move again the cards a level change left in the wrong place. */
@@ -55,7 +56,7 @@ export function wirePages(
     pageChanges.enqueue(did).catch(() => log.warn("page.retry_unqueued"));
   /** Caller holds the page's lock: brings the authorizer, each card's place and the unfinished changes up to date. */
   const settlePage = async (did: Did): Promise<void> => {
-    if (!(await finishPage(did))) await queuePageChange(did);
+    if ((await finishPage(did)) !== "done" || !pageLease.held()) await queuePageChange(did);
   };
   return {
     pages,

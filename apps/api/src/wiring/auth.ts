@@ -65,7 +65,7 @@ export function wireAuth(
   const { client, clientFor, network, resolveDid, sessionStore, signInLock, groupGrants, publicGuard } = stores;
   const grant = createGrant({
     client,
-    dropTokenSet: (did) => sessionStore.del(did),
+    dropTokenSet: (did) => signInLock.tokenSets.del(did),
     scopes: signInLock,
     resolveHandle: async (handle) => {
       const parsed = parseHandle(handle);
@@ -108,7 +108,7 @@ export function wireAuth(
     webOrigin: config.WEB_ORIGIN,
     grant,
     facts,
-    erase: (userId) => eraseUser(userId),
+    erase: (userId) => eraseUser(userId, signInLock.lost()),
     returned: (did, signedUp) => erasedMembers.returned(did, signedUp),
     // Only where chat is configured, so a stack without chat keeps no chat rows.
     drawChatAccount: async (did) => chatAccountMaker?.draw(did),
@@ -182,7 +182,7 @@ export function wireAuth(
       },
       passkeys,
       confirmations: createConfirmations(auth, sendMail, createCodeAttempts(authDatabase), methodChanges),
-      accounts: createAccounts(auth, log),
+      accounts: createAccounts(auth, log, signInLock.exclusive),
       clearRecords: createMemberRecordsCleanup(pdsCall),
       deletionRequests: createDeletionRequests(auth, {
         announce: async (userId, sessionId) => {

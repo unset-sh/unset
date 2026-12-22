@@ -62,7 +62,7 @@ async function member(start: "private" | "public", level: Visibility = "only-me"
   let fault: Fault | undefined;
   const statuses: number[] = [];
   const agent = agentOf(did);
-  const fetchHandler = async (path: string, init: RequestInit) => {
+  const fetchHandler = async (path: `/${string}`, init: RequestInit) => {
     const here = fault;
     if (here === undefined || !path.startsWith(`/xrpc/${here.method}`)) return agent.fetchHandler(path, init);
     if (here.picks?.(JSON.parse(init.body as string) as SentBatch) === false) return agent.fetchHandler(path, init);
@@ -146,7 +146,7 @@ async function member(start: "private" | "public", level: Visibility = "only-me"
       ]),
     publish: () =>
       publishPage(did, {
-        pages: { get: () => Promise.resolve({ ok: true, visibility: "public" }) },
+        pages: { cardsLevel: () => Promise.resolve("public") },
         narrowings,
         private: stores.private,
         audiences,
