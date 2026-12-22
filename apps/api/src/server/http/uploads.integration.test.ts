@@ -24,6 +24,7 @@ const LISTED = "f".repeat(16) + "0".repeat(48);
 const UNLISTED = "0".repeat(64);
 /** The smallest WebP the metadata check reads: a RIFF header and one lossless chunk. */
 const WEBP = new Uint8Array(Buffer.from("RIFF\x12\0\0\0WEBPVP8L\x06\0\0\0pixels", "latin1"));
+const CID = "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku";
 const { publicKey, privateKey } = generateKeyPairSync("x25519");
 
 let postgres: TestPostgres;
@@ -35,6 +36,7 @@ let token: string;
 /** What the stand-ins do for one upload, and what reached them. */
 let hash: string;
 let check: Awaited<ReturnType<PictureCheck>>;
+let converting: () => Promise<void>;
 let evidenceDown: boolean;
 let drafts: number;
 let flagged: Did[];
@@ -42,11 +44,16 @@ let used: number;
 
 const count = async (table: string) => Number(await postgres.sql(database, `SELECT count(*) FROM ${table}`));
 
-async function upload(bearer: string | undefined = token): Promise<string> {
+function api() {
   const store = createEvidenceStore(backend);
-  const app = internalApi(
+  return internalApi(
     testDeps({
-      sessions: { current: (headers) => members.sessions.current(headers) },
+      sessions: {
+        current: (headers) => members.sessions.current(headers),
+        endOthers: (headers) => members.sessions.endOthers(headers),
+      },
+      accounts: members.accounts,
+      passkeys: { gate: async () => null, takeStepUp: async () => null },
       authorizer: { may: async () => "allow" },
       trust: createTrust({
         store: createTrustStore(backend),
@@ -64,13 +71,13 @@ async function upload(bearer: string | undefined = token): Promise<string> {
         },
         now: () => new Date(),
       }),
+      libraryImages: { read: async () => ({ ok: true, bytes: WEBP, pixels: { width: 10, height: 20 } }) },
       images: createImageUploads({
         check: async () => check,
-        convert: async () => ({
-          ok: true,
-          image: { webp: WEBP, width: 10, height: 20 },
-          pdq: { hash, quality: 100 },
-        }),
+        convert: async () => {
+          await converting();
+          return { ok: true, image: { webp: WEBP, width: 10, height: 20 }, pdq: { hash, quality: 100 } };
+        },
         screen: createPictureScreen({
           list: parseHeldList(`${LISTED} test-list`),
           keep: createEvidenceKeeper({
@@ -92,16 +99,24 @@ async function upload(bearer: string | undefined = token): Promise<string> {
       }),
     }),
   );
-  const response = await app.handle(
-    new Request("http://backend/me/images", {
-      method: "POST",
-      headers: { "content-type": "application/octet-stream", authorization: `Bearer ${bearer}` },
-      body: WEBP,
-    }),
-  );
+}
+
+async function send(
+  path: string,
+  type: string,
+  body: string | Uint8Array<ArrayBuffer>,
+  bearer: string,
+): Promise<string> {
+  const headers = { "content-type": type, authorization: `Bearer ${bearer}` };
+  const response = await api().handle(new Request(`http://backend${path}`, { method: "POST", headers, body }));
   const { code } = (await response.json()) as { code?: string };
   return code === undefined ? String(response.status) : `${response.status} ${code}`;
 }
+
+const upload = (bearer = token) => send("/me/images", "application/octet-stream", WEBP, bearer);
+/** A draft of a picture already in the member's library. */
+const reuse = () =>
+  send("/me/images/from-library", "application/json", JSON.stringify({ rkey: "3kaaaaaaaaaaa", cid: CID }), token);
 
 beforeAll(async () => {
   postgres = await startTestPostgres();
@@ -118,6 +133,7 @@ beforeEach(async () => {
   token = await members.signIn(ME);
   hash = UNLISTED;
   check = "clear";
+  converting = async () => {};
   evidenceDown = false;
   drafts = 0;
   flagged = [];
@@ -158,6 +174,61 @@ describe("a picture on the known-abuse list", () => {
     await upload();
     await createMemberRows(backend).forget({ did: ME, userId: crypto.randomUUID(), sessionIds: [] });
     expect([await count("evidence.package"), await count("app.member_trust")]).toEqual([1, 0]);
+  });
+});
+
+describe("an upload still running when its session ends", () => {
+  /** What the upload answers when `change` is made while the worker has the picture. */
+  async function during(change: () => Promise<unknown>, starting = upload): Promise<string> {
+    const [reached, release] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    converting = () => {
+      reached.resolve();
+      return release.promise;
+    };
+    const running = starting();
+    await reached.promise;
+    await change().finally(release.resolve);
+    return running;
+  }
+  const asMember = async (method: string, path: string, bearer: string) => {
+    const headers = { authorization: `Bearer ${bearer}` };
+    expect((await api().handle(new Request(`http://backend${path}`, { method, headers }))).status).toBe(204);
+  };
+
+  test("stores no draft once the member signed out everywhere else, and the browser that did it goes on", async () => {
+    const phone = await members.signIn(ME);
+    expect(await during(() => asMember("DELETE", "/me/sessions", phone))).toBe("401 no_session");
+    expect(drafts).toBe(0);
+    expect(await upload(phone)).toBe("201");
+  });
+
+  test("stores no draft once the account is deleted", async () => {
+    expect(await during(() => asMember("DELETE", "/me/account", token))).toBe("401 no_session");
+    expect(drafts).toBe(0);
+  });
+
+  test("stores no draft of a library picture either", async () => {
+    expect(await during(async () => {}, reuse)).toBe("201");
+    expect(await during(() => asMember("DELETE", "/me/account", token), reuse)).toBe("401 no_session");
+    expect(drafts).toBe(1);
+  });
+
+  test("is refused when the session can no longer be read, and the member may try again", async () => {
+    const renamed = (from: string, to: string) =>
+      postgres.sql(database, `ALTER TABLE auth."${from}" RENAME TO "${to}"`);
+    try {
+      expect(await during(() => renamed("session", "session_away"))).toBe("503 unavailable");
+    } finally {
+      await renamed("session_away", "session");
+    }
+    expect([used, drafts]).toEqual([0, 0]);
+    expect(await upload()).toBe("201");
+  });
+
+  test("is still flagged and kept as evidence when the picture is on the known-abuse list", async () => {
+    hash = LISTED;
+    expect(await during(() => asMember("DELETE", "/me/account", token))).toBe("422 refused");
+    expect([drafts, flagged, await count("evidence.package")]).toEqual([0, [ME], 1]);
   });
 });
 

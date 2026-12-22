@@ -115,6 +115,9 @@ and the draft keeps that file for a day, owned by the member, until a save publi
 (`sh.unset.embed.image`) or it expires. Nothing reaches the PDS at upload time: a blob no record uses is never removed
 by the PDS, so an abandoned upload stays on our side.
 
+Right before a draft is kept, the session that sent the picture is read again (`StillSignedIn`): a member who signed
+out everywhere or deleted their account while it was converted gets `no_session`, and no draft is left behind.
+
 The device strips a picture's metadata before sending it (`@unset-sh/picture-metadata`). The same strip runs again in
 memory, so neither the check nor the worker sees a file that still carries it, and only the converted WebP is kept. A
 file that cannot be stripped is refused with the code the device would have given.
