@@ -90,6 +90,30 @@ set when a `TypeError` reaches it, which is what Bun throws for a lost connectio
 before it hands over the answer, because the library does not wrap an error from reading one.
 `wiring/renewal-outage.integration.test.ts` holds both with the real library.
 
+## Public records and files (`libs/atproto/pds/repo-client.ts`)
+
+Everything in a public repo is read and written with the official client, `@atproto/lex-client`, typed by the
+`com.atproto` lexicons that `packages/lexicons` generates. `publicClient` asks with no session; `memberClient` runs on
+the session `pdsCall` gives an operation, so the token, the DPoP proof and the deadline are the same whichever client
+sends. No other file builds a client (`pds-call.guard.test.ts`). `@atproto/api` stays for spaces (until N22), service
+tokens and reports.
+
+The client reads an answer of any size, so it only ever gets a fetch that has already counted the bytes and the depth.
+Its own listing has no bound on pages, so listings stay in `listing.ts`. It never asks twice: `pdsCall` decides that.
+
+A public read (`public-record.ts`) has four outcomes, and one never stands for another:
+
+| Outcome       | When                                                                                        |
+| ------------- | ------------------------------------------------------------------------------------------- |
+| The record    | The PDS sent one, of whatever type; the owning domain validates it                          |
+| `not_found`   | The PDS said so by name (`RecordNotFound`, `BlobNotFound`)                                  |
+| `failed`      | The answer broke the contract, was refused by a bound or a redirect, or was another refusal |
+| `unavailable` | Nobody answered in time, or the PDS answered 5xx or 429                                     |
+
+A record is swapped on the CID it was read at, or on "there is none". One that comes without its CID is not written
+over. A write is sent once: a lost answer, a 5xx and a proxy's bare 4xx leave it unconfirmed, while a refusal that the
+PDS names is final.
+
 ## Answers from AT Protocol servers (`libs/atproto/bounded-fetch.ts`)
 
 Anyone can run a PDS, so every answer is bounded before it is parsed: 1 MiB, 10 seconds (the guard's), and 100 levels of

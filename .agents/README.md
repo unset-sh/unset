@@ -174,8 +174,8 @@ in the client. Installation alone does not prove either.
 - `shadcn-svelte` needs its CLI for registry and component commands. Its upstream
   files and tool declarations are preserved; the pinned CLI is installed under `tools/`.
 - AT Protocol skills include upstream monorepo paths and sibling references.
-  Follow `packages/lexicons/AGENTS.md` for current Bun commands, committed output
-  and package boundaries; installing client guidance does not migrate the API.
+  Follow `packages/lexicons/AGENTS.md` for current Bun commands, generated output
+  and package boundaries.
 - Microsoft TypeScript guidance preserves the existing TypeScript 6 compiler API
   and TypeScript 7 checker split. Setup, upgrades and project-reference migrations
   require a matching task; the skill installation does not change compiler versions.

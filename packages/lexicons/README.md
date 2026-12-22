@@ -30,7 +30,8 @@ type Profile = sh.unset.actor.profile.Main;
   types without the failing call.
 - `src/index.ts`: the entry point, plus `fromJson` for records that arrive as JSON and `toJson` for the way back.
 
-Only this package imports `@atproto/lex-*` (the root `.dependency-cruiser.cjs`).
+No other package imports `@atproto/lex-*` (the root `.dependency-cruiser.cjs`). The API alone adds the official client,
+`@atproto/lex-client`, in `apps/api/src/libs/atproto/`.
 
 `lexicons/com/atproto/` holds the published documents our schemas refer to and the methods the API calls with a generated
 type. Each is identified by the CID in `lexicons.json`; none is edited here, and each keeps its upstream licence. They sit
