@@ -35,6 +35,10 @@ render() {
     echo "      - OPENFGA_MODEL_ID=$(id OPENFGA_MODEL_ID)"
     echo "      - PLUGIN_PACKAGES=$(id PLUGIN_PACKAGES)"
     echo "      - PLUGIN_WORKER_PUBLIC_KEY=$(k get configmap public-keys -o jsonpath='{.data.plugin_worker_public_key}')"
+    # A cluster whose first database no longer fits the migrations names its next one here (README, Start a new database).
+    if [[ -n $(id PG_DATABASE) ]]; then
+      echo "  - { name: postgres-client, behavior: merge, literals: [PG_DATABASE=$(id PG_DATABASE)] }"
+    fi
     echo "images:"
     for name in api web image-worker plugin-runner plugin-hello plc; do
       echo "  - { name: unset/$name, newName: localhost:30500/unset/$name, digest: \"$(value "$name")\" }"
@@ -91,21 +95,24 @@ fi
 phase identity
 rolled_out deployment/plc statefulset/pds deployment/handle-dns
 kubectl -n unset-edge rollout status daemonset/traefik --timeout=600s
-if ! k get configmap pds-lexicon >/dev/null 2>&1; then
-  root=$(git rev-parse --show-toplevel)
-  lexicons=$(mktemp -d)
+# The PDS serves the lexicons itself, and sign-in reads its permissions there, so a commit that changes them publishes.
+root=$(git rev-parse --show-toplevel)
+lexicons=$(git -C "$root" rev-parse "$commit:packages/lexicons/lexicons/sh/unset")
+if [[ $(id LEXICONS) != "$lexicons" ]]; then
+  files=$(mktemp -d)
   # File names carry the path, because a ConfigMap has no folders.
-  git -C "$root" archive "$commit" packages/lexicons/lexicons/sh/unset | tar -x -C "$lexicons"
-  mkdir "$lexicons/flat"
-  (cd "$lexicons/packages/lexicons/lexicons/sh/unset" && find . -name '*.json' | while read -r file; do
-    cp "$file" "$lexicons/flat/$(printf %s "${file#./}" | tr / .)"
+  git -C "$root" archive "$commit" packages/lexicons/lexicons/sh/unset | tar -x -C "$files"
+  mkdir "$files/flat"
+  (cd "$files/packages/lexicons/lexicons/sh/unset" && find . -name '*.json' | while read -r file; do
+    cp "$file" "$files/flat/$(printf %s "${file#./}" | tr / .)"
   done)
-  k create configmap lexicons --from-file="$lexicons/flat" --dry-run=client -o yaml | kubectl apply --server-side --field-manager=deploy.sh -f -
+  k create configmap lexicons --from-file="$files/flat" --dry-run=client -o yaml | kubectl apply --server-side --field-manager=deploy.sh -f -
   did=$(job pds-setup | sed -n 's/^PDS_LEXICON_AUTHORITY_DID=//p')
   [[ -n $did ]] || { echo "No lexicon account" >&2; exit 1; }
-  k create configmap pds-lexicon --from-literal="PDS_LEXICON_AUTHORITY_DID=$did"
+  k create configmap pds-lexicon --from-literal="PDS_LEXICON_AUTHORITY_DID=$did" --dry-run=client -o yaml | k apply -f -
   k rollout restart statefulset/pds
   rolled_out statefulset/pds
+  keep LEXICONS "$lexicons"
 fi
 
 job plugin-store-account

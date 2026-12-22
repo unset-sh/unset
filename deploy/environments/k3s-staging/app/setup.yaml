@@ -78,6 +78,9 @@ spec:
           env:
             - { name: PDS_URL, value: "http://pds:2583" }
             - { name: LEXICON_HANDLE, value: lexicons.k3s.unset.name }
+            # From the second run on, the account the first one made.
+            - name: LEXICON_DID
+              valueFrom: { configMapKeyRef: { name: pds-lexicon, key: PDS_LEXICON_AUTHORITY_DID, optional: true } }
           resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 500m, memory: 256Mi } }
           volumeMounts:
             - { name: secrets, mountPath: /run/secrets, readOnly: true }
