@@ -97,6 +97,9 @@ test("a queue too old to count is not ready although it answers, and one put in 
   queueRelay.lacks = "INCREX";
   await replaced(queueRelay, valkeys.queue);
   expect(await valkeys.ready()).toBe(false);
+  // Going silent does not make the old one good enough.
+  queueRelay.mode = "mute";
+  expect(await valkeys.ready()).toBe(false);
   valkeys.queue?.close();
 });
 

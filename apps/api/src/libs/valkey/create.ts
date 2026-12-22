@@ -59,18 +59,26 @@ type QueueState = "up" | "away" | "too_old";
 /** A queue slower than this reads as away, so a silent one never makes a health answer late. */
 const STATE_WITHIN_MS = 500;
 
-/** PING each time; whether the server can count only once per connection, as only another server answers differently. */
+/**
+ * PING each time; whether the server can count only once per connection, as only another server answers differently. One
+ * found too old stays so, whatever fails after, until a server that can count answers.
+ */
 function stateOf(queue: ValkeyClient): () => Promise<QueueState> {
   let countsOn: number | undefined;
+  let tooOld = false;
   const ask = async (): Promise<QueueState> => {
     await queue.ping();
     const connection = queue.connections();
     if (countsOn === connection) return "up";
-    if (!(await canCount(queue))) return "too_old";
+    tooOld = !(await canCount(queue));
+    if (tooOld) return "too_old";
     countsOn = connection;
     return "up";
   };
-  return () => answerWithin<QueueState>(ask, STATE_WITHIN_MS, "away");
+  return async () => {
+    const state = await answerWithin<QueueState>(ask, STATE_WITHIN_MS, "away");
+    return state === "away" && tooOld ? "too_old" : state;
+  };
 }
 
 export type Valkeys = ReturnType<typeof createValkeys>;

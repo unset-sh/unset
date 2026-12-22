@@ -710,9 +710,10 @@ day while 21 days or fewer remain. Web has no loopback probe, and its public `/h
 covers web's certificate. A renewed certificate is read at the next restart.
 
 The API also puts `queueAway` there: 1 while the queue Valkey does not answer within half a second, or refuses the API's
-password. The check stays healthy, because pages are served without the queue. Meanwhile follows, friend requests and
-uploads are refused, and background jobs wait. The log has `jobs.queue_away` (warn) at the start of an outage and
-`jobs.queue_back` at its end.
+password. The check stays healthy, because pages are served without the queue. Meanwhile picture
+uploads are refused, and so are new members' follows and friend requests, whose daily limits are counted there;
+background jobs wait. The log has `jobs.queue_away` (warn) once the connection closes, which a silent queue causes after
+15 seconds, and `jobs.queue_back` when it returns.
 
 It puts `jobsExhausted` there too: background jobs that used up their attempts in the last 24 hours, at most 100 of
 each kind. It stays out while the queue Valkey does not answer, and never turns the check unhealthy. Each
