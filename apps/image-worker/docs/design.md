@@ -14,18 +14,27 @@ its `avis` brand (`src/header.ts`), both before any decoder sees them.
 
 ## Memory
 
-The service has 1 GiB, and going over it kills a process, possibly another member's. Peaks of the whole container,
-measured without swap on the built image (arm64, sharp 0.35.5, libvips 8.18.7):
+The service has 1 GiB and no swap, and going over it kills a process. So one conversion runs at a time, hash included,
+and one more may wait (`src/turn.ts`): two large pictures decoding together were killed for memory, and what a picture
+needs cannot be read reliably from its header. The CPU limit is half a core, so two at once would not finish more
+pictures anyway. A small picture behind a large one waits for it. Waiting counts against the job's 20 s: one that
+cannot start, or runs out of time after waiting, is answered `busy`.
 
-| AVIF, 4:4:4, alpha, 10 or 12 bit | 20 MP  | 25 MP  | 30 MP  | 32 MP  | 35 MP  | 40 MP  |
-| -------------------------------- | ------ | ------ | ------ | ------ | ------ | ------ |
-| Peak                             | 528 MB | 648 MB | 774 MB | 825 MB | 901 MB | killed |
+Peaks of the whole container on the built image, without swap (arm64, sharp 0.35.5, libvips 8.18.7):
 
-So an AVIF may have at most 30 megapixels, which leaves a quarter of the limit free; the other formats may have 70.
-`decodeBytes` (`src/convert.ts`) estimates from the header what decoding will take. A picture above 400 MB runs alone
-and two below it may run side by side, at a measured peak under 800 MB either way. The job asks the parent for its
-places over IPC once it has read the header (`src/places.ts`); the wait counts against its time limit, and a job that
-never got them is answered `busy`. Measure again when sharp or libvips changes.
+| Picture                                                     | Peak           |
+| ----------------------------------------------------------- | -------------- |
+| AVIF 4:4:4, alpha, 10 or 12 bit, 20 / 25 / 30 MP, one image | 528/648/774 MB |
+| The same as a grid of tiles, 25 MP (1 to 100 tiles)         | up to 800 MB   |
+| The same as a grid of two tiles, 30 MP                      | 930 MB         |
+| Interlaced 16-bit PNG with alpha, detailed, 70 MP           | 806 MB         |
+| Progressive CMYK JPEG, 70 MP                                | 660 MB         |
+| Lossless WebP with alpha, detailed, 70 MP                   | up to 615 MB   |
+| The worst of these with another upload of 30 MB waiting     | 822 MB         |
+
+So an AVIF may have at most 25 megapixels, which keeps about a fifth of the limit free for every kind measured; the
+other formats may have 70. Some of the largest AVIF grids do not finish within the time limit on half a core and are
+answered `failed`. Measure again when sharp or libvips changes.
 
 ## Perceptual hash (`src/pdq.ts`)
 
@@ -42,14 +51,16 @@ WebP's (`src/loaders.ts`), so the hasher never reads the member's original bytes
 
 ## One process per job (`src/job.ts`, `src/hash-job.ts`)
 
-Each conversion, and then its hash, runs in its own process, so a decoder that crashes, hangs or is exploited takes only that process and
-the bytes it was sent. The parent starts it with `Bun.spawn`: an empty environment, a time limit after which it is
+Each conversion, and then its hash, runs in its own process, so a decoder that crashes or hangs takes only that
+process. When the caller goes away (the request's signal), the process is ended and a waiting job leaves the queue. The parent starts it with `Bun.spawn`: an empty environment, a time limit after which it is
 killed (20 s for the conversion, 5 s for the hash, so both fit the API's 30 s), and Bun's IPC channel with structured clone (`advanced` serialization), which carries the bytes in and the
 result out with no format of our own.
 
-The server and both jobs mark themselves non-dumpable (`src/seal.ts`, `prctl`), so a job cannot open the memory or the
-environment of the server or of another job. A job still runs as the server's user, so one that is taken over can read
-the TLS key from its mounted file, and can reach a job in the moment between its start and its sealing.
+The processes are not separate containers. They share the container's memory limit, its user, its network and every
+mounted file, the TLS key among them, so a job taken over by a hostile picture can read that key, reach what the server
+reaches and end the other processes. What it cannot do is open the server's or another job's memory or environment:
+each marks itself non-dumpable when it starts (`src/seal.ts`, `prctl`). That holds from the call on, so a process is
+open for the moment between its start and its sealing.
 
 ## Listening (`src/listen.ts`)
 
