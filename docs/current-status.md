@@ -4,6 +4,9 @@ This inventory describes the source implementation, not a production availabilit
 
 unset is early, and the first layer is where the work is. What the code does now:
 
+- **A public homepage** for signed-out visitors: what unset is, with placeholder wording, and a link to sign in. It
+  has no form. Creating a new account works only where the API has a sign-up server (`SIGN_UP_SERVER`); without one,
+  sign-up is closed and people sign in with an account they already have.
 - **Sign-in with any AT Protocol account.** The member's own server asks for their password; unset never sees it.
   The server holds the OAuth grant and a Better Auth session. A first sign-in walks through setup: terms, profile,
   privacy, a way to confirm the account (a passkey, an authenticator app or a security email) and chat.
