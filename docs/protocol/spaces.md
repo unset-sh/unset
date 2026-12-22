@@ -40,6 +40,8 @@ The graph worker reads a member's inbox only when that inbox changed. It doesn't
 | `sh.unset.space.followers`, `.friends`, `.chosen` | `com.atproto.memberspace.policy` with a member list the owner keeps | Cards for that audience, the fence of the page's writes                                                                                    |
 | `sh.unset.space.inbox`                            | `memberspace.policy` with `publicWrite: true`                       | Requests and notices others leave, each in the writer's own repository                                                                     |
 
+A member has one space of each type, with the key `self`. A private space made before it was given that key has a key of its own and stays the one in use: the API finds a space by its type and makes one only when there is none.
+
 The protocol pages for [friendships](friendship.md), [profiles](profile.md), [bookmarks](bookmark.md) and [communities](community.md) explain how each feature uses these spaces.
 
 ## The behaviour Unset depends on
@@ -50,8 +52,9 @@ The protocol pages for [friendships](friendship.md), [profiles](profile.md), [bo
 4. A record deleted from a space is gone for every reader.
 5. A write to the owner's own space builds on the commit the owner read. `applyWrites` has no compare-and-swap, so on a community's tab two saves racing can both land (see [communities](community.md)). In the private space and the audiences' each batch that changes the page, its cards or their pictures also ends a fence record (`sh.unset.fence`), and the host refuses a batch whose fence is gone ([0024](../decisions/0024-a-fence-orders-writes-to-a-members-spaces.md)). That needs a batch to be refused whole when it deletes a record that is gone or creates one that is there.
 6. A grant without a space scope reaches no space. `listSpaces` needs the type and authority named.
+7. A space address is made once. A second `createSpace` for it answers `SpaceAlreadyExists`, so first writes at the same moment end up in one space. Without a key in the request, the PDS picks a new one each time.
 
-Behaviours 1 to 4, and the refusal the fence needs, are checked against a real PDS by [`spaces.check.ts`](../../apps/api/src/libs/atproto/spaces.check.ts). It goes through the API's own adapters (`space-repo.ts`, `space-reader.ts`), so it tests what the code relies on, not the PDS in isolation. Behaviours 5 and 6, and the adapters' error mapping, are covered by unit tests against a fake PDS (`space-repo.test.ts`, `space-reader.test.ts`, `scopes.test.ts`). The fake is modelled on `@atproto/pds` 0.6.0.
+Behaviours 1 to 4 and 7, and the refusal the fence needs, are checked against a real PDS by [`spaces.check.ts`](../../apps/api/src/libs/atproto/spaces.check.ts). It goes through the API's own adapters (`space-repo.ts`, `space-reader.ts`), so it tests what the code relies on, not the PDS in isolation. Behaviours 5 and 6, and the adapters' error mapping, are covered by unit tests against a fake PDS (`space-repo.test.ts`, `space-reader.test.ts`, `scopes.test.ts`). The fake is modelled on `@atproto/pds` 0.6.0.
 
 ## Running the check
 

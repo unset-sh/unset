@@ -4,7 +4,6 @@ import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../pro
 import type { Context } from "./context.ts";
 import type { Follows } from "./follows.ts";
 import {
-  ANNOUNCED,
   ANSWER,
   BLOCK,
   DECLINED,
@@ -32,7 +31,10 @@ const peerOf = (record: unknown) => {
   return typeof peerRequestId === "string" ? { peerRequestId } : {};
 };
 
-export function createFriendships({ ports, own, foreign, members, now, reader, tell }: Context, follows: Follows) {
+export function createFriendships(
+  { ports, own, foreign, members, now, reader, tell, untell }: Context,
+  follows: Follows,
+) {
   const { side } = follows;
 
   /** Whether `me`'s friendRequests preference (sh.unset.actor.preferences) lets `from` ask, read with `me`'s grant. */
@@ -192,7 +194,7 @@ export function createFriendships({ ports, own, foreign, members, now, reader, t
     }
     const removed = await own.remove(me, DELIVERY, key);
     if (!removed.ok) return { local: fail(removed.failure), delivered: false };
-    if (kind === "friend-accepted") await tell(did, ANNOUNCED[kind], me);
+    if (kind === "friend-accepted") await tell(did, "friend_accepted", me);
     return { local: OK, delivered: true };
   }
 
@@ -312,10 +314,7 @@ export function createFriendships({ ports, own, foreign, members, now, reader, t
   async function end(me: Did, other: Did): Promise<Outcome> {
     const was = await side(me, other, "friend");
     const ended = await endFriend(me, other);
-    if (ended.ok && was.ok && was.value === "pending")
-      // The port logs its own failure.
-      // ast-grep-ignore: no-silent-catch
-      await ports.untell?.(other, "friend_request", me).catch(() => undefined);
+    if (ended.ok && was.ok && was.value === "pending") await untell(other, me);
     return ended;
   }
 

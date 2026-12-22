@@ -10,6 +10,8 @@ const Did = t.String({
 });
 const State = t.UnionEnum(["none", "pending", "accepted"]);
 const Kind = t.UnionEnum(["follow", "friend"]);
+/** The only kind that waits for an answer: a follow is made at once. */
+const Asked = t.Literal("friend");
 
 export const ActorParams = t.Object({ actor: Did });
 /** A handle or a DID. */
@@ -47,7 +49,7 @@ export const InboxBody = closed({
   requests: t.Array(
     closed({
       ...Person,
-      kind: Kind,
+      kind: Asked,
       createdAt: t.String(),
       newMember: t.Optional(t.Literal(true)),
     }),
@@ -66,7 +68,7 @@ export const HiddenBody = closed({
 });
 export const AnswerBody = closed({
   did: Did,
-  kind: Kind,
+  kind: Asked,
   answer: t.UnionEnum(["approved", "denied"]),
 });
 export const ChosenBody = closed({ members: t.Array(Did, { maxItems: 1000 }) });

@@ -28,13 +28,14 @@ export const REASON_SCREENS = {
     href: "/(app)/settings/security",
   },
   // Follows and friendships: a pointer to the request or notice in the member's inbox, which Notifications reads.
+  // follow_request and follow_accepted are no longer sent; entries from before follows needed no answer still show.
   follow_request: {
     title: "New follow request",
-    topicTitle: "{topic} wants to follow you",
-    hint: "Accept or decline it under Requests.",
-    body: "Someone asked to follow you. Accept to let them see what you share with your followers, or decline.",
-    topicBody: "{topic} asked to follow you. Accept to let them see what you share with your followers, or decline.",
-    action: "Answer requests",
+    topicTitle: "{topic} wanted to follow you",
+    hint: "Follows no longer need an answer.",
+    body: "Someone asked to follow you. Follows no longer need an answer: anyone may follow you.",
+    topicBody: "{topic} asked to follow you. Follows no longer need an answer: anyone may follow you.",
+    action: "Open Notifications",
     icon: "tabler:user-plus",
     href: "/(app)/notifications",
   },

@@ -81,7 +81,7 @@ test("a friend-request notification leads to its pending request, so it can be a
 });
 
 test("without script, the reloaded page says how the answer went though the request has left the list", () => {
-  const form = { answered: { did: DID, kind: "friend", approved: true } };
+  const form = { answered: { did: DID, approved: true } };
   const { body } = render(Page, {
     props: { data: { ...data, requests: [], request: null }, form } as unknown as Props,
   });

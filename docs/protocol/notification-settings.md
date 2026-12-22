@@ -16,7 +16,7 @@ The list is built from what can send, not written by hand:
 
 - **Security**: new sign-ins and changes to the member's Messages key. Always shown and counted, and drawn locked
   (Alex, 2026-12-10). The record can't turn it off.
-- **People**: follows, follow requests and friend requests.
+- **People**: follows and friend requests.
 - **Communities**: requests to join a community the member admits people to, and being let into one. One
   "All communities" row, and one row for each community the member is in (`community:<group DID>`, from the group
   host's `getActorGroups`), which follows the All communities row until changed. The community page's bell opens its

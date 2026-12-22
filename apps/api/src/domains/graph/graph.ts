@@ -63,14 +63,11 @@ export function createGraph(ports: GraphPorts) {
     end: (me: Did, other: Did, kind: Kind): Promise<Outcome> =>
       kind === "friend" ? friendships.end(me, other) : follows.end(me, other),
 
-    /** Answers a request the member received: approving admits the asker to the matching space and tells them. */
-    answer: async (me: Did, other: Did, kind: Kind, approved: boolean): Promise<Outcome> => {
-      if (kind === "follow") return follows.answer(me, other, approved);
+    /** Answers a friend request the member received: approving makes them friends and tells the asker. */
+    answer: async (me: Did, other: Did, approved: boolean): Promise<Outcome> => {
       const answered = await friendships.answer(me, other, approved, inbox.sync);
       // The request is no longer waiting, so its pointer goes too; a new request from them is announced again.
-      // The port logs its own failure.
-      // ast-grep-ignore: no-silent-catch
-      if (answered.ok) await ports.untell?.(me, "friend_request", other).catch(() => undefined);
+      if (answered.ok) await ctx.untell(me, other);
       return answered;
     },
 

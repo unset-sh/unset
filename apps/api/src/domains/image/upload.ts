@@ -18,9 +18,16 @@ export type ConvertedImage = { readonly webp: Uint8Array; readonly width: number
 export type PictureCode = "unsupported" | "animated" | "too_large" | "unreadable" | "too_detailed";
 /**
  * Why an upload did not become a draft: the picture's refusal, `refused` (a check or the screen matched it, told apart
- * nowhere the member sees), `uploads_off` (no check or screen mounted), `too_many` (daily drafts used up), `busy` (worker full) or `unavailable`.
+ * nowhere the member sees), `uploads_off` (no check or screen mounted), `too_many` (daily drafts used up), `busy` (worker
+ * full), `no_session` (the member signed out or left meanwhile) or `unavailable`.
  */
-export type UploadCode = PictureCode | "refused" | "uploads_off" | "too_many" | "busy" | "unavailable";
+export type UploadCode = PictureCode | "refused" | "uploads_off" | "too_many" | "busy" | "no_session" | "unavailable";
+
+/**
+ * Whether the member is still signed in where they sent the picture, asked right before its draft is kept: a conversion
+ * takes long enough to sign out everywhere or delete the account. Throws when that cannot be read.
+ */
+export type StillSignedIn = () => Promise<boolean>;
 
 export type ImageConverter = (
   bytes: Uint8Array,
@@ -30,8 +37,17 @@ export type ImageConverter = (
 >;
 
 export type DraftStore = {
-  /** Keeps the file for a day under a new id; `too_many` past the member's daily count. Throws when unreachable. */
-  put(did: Did, image: ConvertedImage): Promise<{ readonly ok: true; readonly id: DraftId } | { readonly ok: false }>;
+  /**
+   * Keeps the file for a day under a new id; `too_many` past the member's daily count, `no_session` when
+   * `stillSignedIn`, asked right before the file is stored, says no. Throws when unreachable.
+   */
+  put(
+    did: Did,
+    image: ConvertedImage,
+    stillSignedIn: StillSignedIn,
+  ): Promise<
+    { readonly ok: true; readonly id: DraftId } | { readonly ok: false; readonly code: "too_many" | "no_session" }
+  >;
   /** The member's own draft, or undefined when it expired, never existed or is someone else's. */
   take(did: Did, id: DraftId): Promise<ConvertedImage | undefined>;
 };
@@ -78,21 +94,35 @@ export function createImageUploads(deps: {
   const { check, convert, screen, drafts } = deps;
   const open = check !== undefined && convert !== undefined && screen !== undefined && drafts !== undefined;
 
-  /** The screen's verdict on `image`, then the draft: nothing is kept before the screen clears it. */
-  async function keep(did: Did, image: ConvertedImage, pdq: Pdq, context: UploadContext): Promise<Uploaded> {
+  /**
+   * The screen's verdict on `image`, then the draft, if the member is still there: nothing is kept before the screen
+   * clears it, and a listed picture is reported whoever has left.
+   */
+  async function keep(
+    did: Did,
+    image: ConvertedImage,
+    pdq: Pdq,
+    context: UploadContext,
+    stillSignedIn: StillSignedIn,
+  ): Promise<Uploaded> {
     if (screen === undefined || drafts === undefined) return { ok: false, code: "uploads_off" };
     const screened = await screen({ did, image, pdq, context }).catch(() => "unavailable" as const);
     if (screened !== "clear") return { ok: false, code: screened };
     try {
-      const kept = await drafts.put(did, image);
-      if (!kept.ok) return { ok: false, code: "too_many" };
+      const kept = await drafts.put(did, image, stillSignedIn);
+      if (!kept.ok) return kept;
       return { ok: true, draft: { id: kept.id, width: image.width, height: image.height } };
     } catch {
       return { ok: false, code: "unavailable" };
     }
   }
 
-  async function upload(did: Did, bytes: Uint8Array, context: UploadContext): Promise<Uploaded> {
+  async function upload(
+    did: Did,
+    bytes: Uint8Array,
+    context: UploadContext,
+    stillSignedIn: StillSignedIn,
+  ): Promise<Uploaded> {
     if (!open || check === undefined || convert === undefined) return { ok: false, code: "uploads_off" };
     const stripped = stripMetadata(bytes);
     if (!stripped.ok) return { ok: false, code: stripped.reason };
@@ -100,7 +130,7 @@ export function createImageUploads(deps: {
     if (checked !== "clear") return { ok: false, code: checked };
     const converted = await convert(stripped.bytes).catch(() => ({ ok: false, code: "unavailable" }) as const);
     if (!converted.ok) return converted;
-    return keep(did, converted.image, converted.pdq, context);
+    return keep(did, converted.image, converted.pdq, context, stillSignedIn);
   }
 
   return {
@@ -123,14 +153,19 @@ export function createImageUploads(deps: {
      * when it has no metadata, so the PDS gets the same blob; the worker's conversion only gives its hash. Other files
      * are converted as an upload is.
      */
-    async reuse(did: Did, image: ConvertedImage, context: UploadContext): Promise<Uploaded> {
+    async reuse(
+      did: Did,
+      image: ConvertedImage,
+      context: UploadContext,
+      stillSignedIn: StillSignedIn,
+    ): Promise<Uploaded> {
       if (!open || check === undefined || convert === undefined) return { ok: false, code: "uploads_off" };
-      if (!bare(image.webp)) return upload(did, image.webp, context);
+      if (!bare(image.webp)) return upload(did, image.webp, context, stillSignedIn);
       const checked = await check(did, image.webp).catch(() => "unavailable" as const);
       if (checked !== "clear") return { ok: false, code: checked };
       const converted = await convert(image.webp).catch(() => ({ ok: false, code: "unavailable" }) as const);
       if (!converted.ok) return converted;
-      return keep(did, image, converted.pdq, context);
+      return keep(did, image, converted.pdq, context, stillSignedIn);
     },
     upload,
   };

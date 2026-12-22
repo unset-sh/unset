@@ -30,6 +30,18 @@ test("cards that failed to load show the problem with Try again, never an empty 
   expect(screen.queryByText(/couldn't be loaded/)).not.toBeInTheDocument();
 });
 
+test("a page whose audience could not be read says so, and is not taken for a public one", () => {
+  const unread = render(Page, {
+    props: { data: { ...data, cards: [], pageLevel: null }, form: null } as unknown as Props,
+  });
+  expect(screen.getByText(/Who sees your page could not be read right now/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Share/ })).not.toBeInTheDocument();
+  unread.unmount();
+  render(Page, { props: { data: { ...data, cards: [] }, form: null } as unknown as Props });
+  expect(screen.queryByText(/could not be read/)).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Share/ })).toBeInTheDocument();
+});
+
 test("a page that failed to load says so with Try again", () => {
   render(Page, {
     props: { data: { ...data, profile: null, name: "" }, form: null } as unknown as Props,
