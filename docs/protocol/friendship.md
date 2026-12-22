@@ -72,7 +72,7 @@ The delivery record is a write journal as well as an outbox. A failed response a
 
 ## Synchronization and operation
 
-Relationship reads already synchronize a peer; inbox reads synchronize its writers. The new standalone worker also reconciles authorized accounts without anyone opening either view:
+Relationship reads already synchronize a peer; inbox reads synchronize its writers. The standalone worker (until N14, [what changes](../current-status.md#rules-that-are-changing)) also reconciles authorized accounts without anyone opening either view:
 
 ```sh
 bun run --cwd apps/api graph:worker

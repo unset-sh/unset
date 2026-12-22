@@ -1,5 +1,8 @@
 # Run staging on the homelab VM
 
+This page describes what runs today; OpenFGA, the graph and plugin workers and the indexer stay until their rows land
+([what changes, and when](../../../docs/current-status.md#rules-that-are-changing)).
+
 This environment runs web/API, the API's graph worker, the chat door and policy Synapse, dedicated chat storage, and a fresh public PDS
 on VM646, an Ubuntu 24.04 LTS x86-64 VM, using Docker Engine
 and Compose 2.24.4 or newer. Pangolin's separately managed connector runs on the same VM. The public

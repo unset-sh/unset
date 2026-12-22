@@ -7,12 +7,12 @@ libs, contracts, AT Protocol integration, migrations and its image. Web owns scr
 Use `api-engineer` (including Better Auth, sessions, passkeys and OAuth); add `authorization-engineer` for permission
 semantics or tuple lifecycle, `data-engineer` for persistence or migrations, `atproto-engineer` for protocol changes
 ([specialist guide](../../.agents/specialists/README.md)). Load the skills in [skills and tools by task](docs/skills-and-tools.md) before the work: the vendored
-[Elysia v2 skill](../../.agents/skills/elysiajs/SKILL.md) for routes, and [openfga](../../.agents/skills/openfga/SKILL.md)
+[Elysia v2 skill](../../.agents/skills/elysiajs/SKILL.md) for routes, and (until N13) [openfga](../../.agents/skills/openfga/SKILL.md)
 with the [access instructions](../../packages/authz/AGENTS.md) for resource access.
 
 ## Contracts and layout
 
-- Module layout and the `src/wiring/` composition root: [README](README.md#responsibility); `bun run boundaries` enforces it.
+- Module layout and the `src/wiring/` composition root (until N17): [README](README.md#responsibility); `bun run boundaries` enforces it.
   main.ts builds the [shared clients](docs/libs.md#shared-clients-handed-to-features) and passes them; tests use `testApp()`.
 - Route schemas are the contract ([API conventions](docs/api-conventions.md)). Commit no OpenAPI snapshot or generated
   `internal/app.d.ts`. Web imports only `@unset-sh/api/app`, type-only. Internal member UUIDs never become external
@@ -38,7 +38,7 @@ with the [access instructions](../../packages/authz/AGENTS.md) for resource acce
   records apart from private app data. Projections are not authoritative backups. Lexicons live in `packages/lexicons`.
 - Chat: the API signs tickets and answers chat-door envelopes (domains/chat); keep device keys, origins, sessions apart.
 - The API stores no files ([media bucket](docs/libs.md#chat-media-bucket-libsmedia-bucket)). Its only
-  background work is [housekeeping](docs/libs.md#startup-and-hourly-housekeeping-serverjobscleanupts).
+  background work is [housekeeping](docs/libs.md#startup-and-hourly-housekeeping-serverjobscleanupts) (until N14, N29).
 
 ## PostgreSQL and Drizzle
 
@@ -53,7 +53,7 @@ with the [access instructions](../../packages/authz/AGENTS.md) for resource acce
 ## Verification
 
 From `apps/api`: `bun run check` (Eden types, types, boundaries, auth and schema drift, live contract tests) and
-`bun run app-types`. Use disposable Postgres and OpenFGA from the root test Compose with synthetic fixtures;
+`bun run app-types`. Use disposable Postgres and OpenFGA (until N13) from the root test Compose with synthetic fixtures;
 integration tests fail rather than skip without services. Image: `docker build -f apps/api/Dockerfile .`.
 A route change is complete when its access classification, object authorization, failure cases, live contract tests and
 generated Eden consumer agree. A data change is complete when the reviewed migration, drift checks and disposable

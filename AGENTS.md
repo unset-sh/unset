@@ -36,8 +36,7 @@ Hard rules have no local exceptions. Only an accepted ADR changes them:
 - Never skip or weaken an auth or permission check.
 - Never run a destructive data change without being asked.
 
-When rules conflict, the nearest AGENTS.md beats this one, an ADR beats conventions, the person's word beats all.
-
+When rules conflict, the nearest AGENTS.md beats this one, an accepted ADR beats conventions, the person's word beats all.
 Simplicity first: the smallest change that solves it; the PR says why any new dependency, package or abstraction is needed.
 
 ## How to work
@@ -62,23 +61,24 @@ a missing service, retry or accept a snapshot to turn red into green (T28).
 
 ## Architecture every change preserves
 
-- Shared code lives once in `packages/` ([how](docs/adding-a-feature.md#code-two-workspaces-need)). API domains own
-  product rules, modules validate and call ports, adapters alone import outside libraries, a composition root wires.
+- "Until N13" marks a rule that binds today and ends with that [refactor row](docs/current-status.md#rules-that-are-changing).
+- Shared code lives once in `packages/` ([how](docs/adding-a-feature.md#code-two-workspaces-need)). Until N17, API domains
+  own product rules, modules validate and call ports, adapters alone import outside libraries, a composition root wires.
 - Web routes decode and present; only the web backend adapter calls the API. Server-only code never reaches browsers.
-- Authentication establishes identity; OpenFGA through `may()` authorizes; fail closed on auth errors. A hidden
-  button is not permission.
+- Authentication establishes identity; OpenFGA through `may()` authorizes (until N13); fail closed on auth errors.
+  A hidden button is not permission.
 - Name each fact's source of truth, writers and privacy class. PDS records are authoritative; AppView and OpenFGA
-  hold projections. A database transaction does not make cross-system writes atomic.
+  (until N13) hold projections. A database transaction does not make cross-system writes atomic.
 - AT Protocol uses Lexicon and XRPC. Reuse an approved lexicon before defining one ([which](packages/lexicons/AGENTS.md)).
   Chat runs on Matrix behind the chat door on its own origin, with separate sessions and device-held keys;
   attachments live in RustFS ([open decision](deploy/services/rustfs/AGENTS.md)).
-- Background work belongs at the worker boundary with bounded retries, idempotency and timeouts. The API's hourly
-  housekeeping is the only exception ([libs](apps/api/docs/libs.md)); expiry holds while it is paused.
+- Background work belongs at the worker boundary (until N14, N15, N34) with bounded retries, idempotency and timeouts. The
+  only exception is hourly housekeeping (until N29, [libs](apps/api/docs/libs.md)); expiry holds while it is paused.
 
 ## Runtime, privacy and operations
 
 - Pinned Bun, exact versions, packages wait 72 hours ([docs/stack.md](docs/stack.md)). Keep the TypeScript 6 / 7 split.
-  Drizzle `1.0.0-rc.6` and Elysia `2.0.0-rc.6` are Alex's choice; any other release candidate needs his approval.
+  Drizzle `1.0.0-rc.6` and Elysia `2.0.0-rc.6` are Alex's choice; another needs his approval ([one is given](docs/stack.md)).
 - Keep private messages, personal data and needless identifiers out of logs, errors, screenshots, bundles, commits
   and prompts. Use synthetic fixtures. Source uploads need an explicit data-access decision.
 - Alex provisions production credentials, keys and write tokens. Until the first production deployment, agents

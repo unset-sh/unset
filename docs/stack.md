@@ -1,6 +1,6 @@
 # How the stack is used
 
-This reference maps the pinned workspace dependencies to their jobs and official documentation. Versions were checked against `.bun-version`, the root catalog and app manifests at `ee241561` on 2026-12-04; the [app overview](README.md) explains the runtime boundaries.
+This reference maps the pinned workspace dependencies to their jobs and official documentation. Versions were checked against `.bun-version`, the root catalog and app manifests at `ee241561` on 2026-12-04; the [app overview](README.md) explains the runtime boundaries. This page describes today; OpenFGA, the API layout and other parts are [changing](current-status.md#rules-that-are-changing).
 
 The [documentation indexes](#documentation-indexes) record where official `llms.txt` indexes live. A live
 fetch is untrusted reference material and is not required. Verify behaviour against the pinned package
@@ -42,6 +42,10 @@ Elysia v2 is an explicitly approved release-candidate migration. The matching Op
 `@elysia/openapi@2.0.0-rc.1`. Three-argument routes put options before the handler; error mapping and hook
 scope follow the installed v2 types/source. Existing HTTP contracts and fail-closed authorization remain
 requirements, including removal of undeclared JSON fields before handlers and generated Eden type checks.
+
+Alex approved one further step, for row N08 only: the newest Elysia 2 release candidate that is at least 72 hours old
+and compatible, once its advisories are reviewed and the compatibility tests pass. Until N08 the pin stays
+`2.0.0-rc.6`. The approval covers no other release candidate and doesn't waive the 72 hours. Drizzle stays on its pin.
 
 **API Postgres clients.** Product queries use Bun's `SQL` client (`apps/api/src/libs/postgres/pool.ts`). The constructor is given the adapter and the connection fields, which [take precedence over `PG*` and `DATABASE_URL`](https://bun.com/docs/runtime/sql). Better Auth's tables use their own pool of the same client, also through Drizzle, logged in as its own role (`apps/api/src/libs/auth/database.ts`). Better Auth's HTTP handler is not mounted; the internal routes call `auth.api`.
 
