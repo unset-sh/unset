@@ -9,9 +9,9 @@ root=$(git rev-parse --show-toplevel)
 commit=$(git rev-parse --verify "${1:-HEAD}^{commit}")
 k() { kubectl -n unset-build "$@"; }
 
-kubectl apply -k build >/dev/null
+kubectl apply -k builder >/dev/null
 k rollout status deployment/registry --timeout=300s >/dev/null
-kubectl apply -f build/builder.yaml >/dev/null
+kubectl apply -f builder/builder.yaml >/dev/null
 trap 'k delete pod builder --wait=false >/dev/null' EXIT
 k wait --for=condition=Ready pod/builder --timeout=300s >/dev/null
 git -C "$root" archive "$commit" | k exec -i builder -- sh -c 'rm -rf /var/lib/buildkit/src && mkdir /var/lib/buildkit/src && tar -x -C /var/lib/buildkit/src'

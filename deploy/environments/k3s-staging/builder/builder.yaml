@@ -1,0 +1,31 @@
+# BuildKit for one run of ../images.sh, which deletes it afterwards. It is privileged only inside its own user namespace
+# (hostUsers: false): root here is an unprivileged user on the node. The rootless image is no option on these nodes,
+# whose AppArmor settings refuse unprivileged user namespaces.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: builder
+  namespace: unset-build
+  labels: { app: builder }
+spec:
+  hostUsers: false
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  restartPolicy: Never
+  containers:
+    - name: buildkitd
+      # docker.io/moby/buildkit:v0.35.1
+      image: moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+      securityContext: { privileged: true }
+      readinessProbe: { exec: { command: [buildctl, debug, workers] }, periodSeconds: 3 }
+      resources:
+        requests: { cpu: "1", memory: 2Gi }
+        limits: { cpu: "5", memory: 8Gi }
+      volumeMounts: [{ name: state, mountPath: /var/lib/buildkit }]
+  volumes:
+    - name: state
+      ephemeral:
+        volumeClaimTemplate:
+          spec:
+            accessModes: [ReadWriteOnce]
+            resources: { requests: { storage: 40Gi } }

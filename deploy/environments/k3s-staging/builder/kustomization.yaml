@@ -1,0 +1,9 @@
+# The cluster's own image builder and registry (../images.sh). Nothing here is reachable from outside the cluster, and
+# no image leaves it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: unset-build
+resources:
+  - namespace.yaml
+  - registry.yaml
+  - network.yaml

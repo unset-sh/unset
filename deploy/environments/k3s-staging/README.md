@@ -4,16 +4,16 @@ Unset on a three-node K3s cluster, open to its LAN only, with synthetic members.
 search and mail to the outside are left out. It shares nothing with [staging](../staging/README.md): its own PDS, PLC
 directory, certificate authority and secrets.
 
-| File                  | What it is                                                                                     |
-| --------------------- | ---------------------------------------------------------------------------------------------- |
-| `app/`, `edge/`       | The two namespaces: settings, network rules and routes over `../../services/*/kubernetes.yaml` |
-| `hardening.yaml`      | What every pod runs under                                                                      |
-| `cluster-dns.yaml`    | The environment's names, for the cluster's own pods                                            |
-| `build/`, `images.sh` | Builds the images of a commit inside the cluster and serves them there                         |
-| `secrets.sh`          | Makes the missing secrets, straight into Kubernetes                                            |
-| `deploy.sh`           | Applies everything in dependency order; the migration finishes before the API starts           |
-| `network-test.sh`     | Shows from the running pods which paths are open and which are refused                         |
-| `local/`              | Not in Git: image digests and the rendered manifests                                           |
+| File                    | What it is                                                                                     |
+| ----------------------- | ---------------------------------------------------------------------------------------------- |
+| `app/`, `edge/`         | The two namespaces: settings, network rules and routes over `../../services/*/kubernetes.yaml` |
+| `hardening.yaml`        | What every pod runs under                                                                      |
+| `cluster-dns.yaml`      | The environment's names, for the cluster's own pods                                            |
+| `builder/`, `images.sh` | Builds the images of a commit inside the cluster and serves them there                         |
+| `secrets.sh`            | Makes the missing secrets, straight into Kubernetes                                            |
+| `deploy.sh`             | Applies everything in dependency order; the migration finishes before the API starts           |
+| `network-test.sh`       | Shows from the running pods which paths are open and which are refused                         |
+| `local/`                | Not in Git: image digests and the rendered manifests                                           |
 
 ## Deploy
 
