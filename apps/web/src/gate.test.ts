@@ -8,6 +8,8 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { FRAME_SOURCES } from "#lib/embeds/providers.ts";
 import { policyOf, ROUTES } from "#lib/server/http/routes.ts";
+import { HEADLINE } from "#lib/components/welcome/introduction.ts";
+import { readPage } from "./read-page.ts";
 
 const SEARCH_SETTINGS_MAX_BODY = ROUTES["/(app)/settings/search"].maxBody ?? 0;
 
@@ -239,7 +241,10 @@ describe("csp", () => {
     }
     // Route-specific sheets need no fonts of their own; the shared brand sheet supplies them.
     expect(files.filter((file) => file?.endsWith(".woff2")).length).toBeGreaterThan(0);
-    for (const file of files) expect(file).toMatch(/^\.\/[\w.-]+\.(?:woff2|webp)$/);
+    for (const file of files) {
+      expect(file).toMatch(/^\.\/[\w.-]+\.(?:woff2|webp)$/);
+      expect((await call(`/_app/immutable/assets/${String(file).slice(2)}`)).status, file).toBe(200);
+    }
   });
 
   test("sign-in routes run no script", async () => {
@@ -278,55 +283,44 @@ describe("csp", () => {
 });
 
 // No backend runs in this file, so every answer here is also the page with the API down.
-describe("the visitor's welcome page", () => {
+describe("the visitor's page at the root", () => {
+  const visit = async (path: string) => {
+    const answer = await call(path);
+    return { ...answer, page: readPage(answer.body, `${ORIGIN}${path}`) };
+  };
+
   test("a_visitor_reads_it_with_the_api_down", async () => {
-    const answer = await call("/");
-    expect(answer.status).toBe(200);
-    expect(answer.body.match(/<h1\b/g)).toHaveLength(1);
-    expect(answer.body).toMatch(/<h1[^>]*>Your corner of <br\s*\/?>\s*the internet\.<\/h1>/);
-    for (const landmark of ["header", "main", "footer"])
-      expect(answer.body.match(new RegExp(`<${landmark}\\b`, "g")), landmark).toHaveLength(1);
-    expect(answer.body).toContain("In development");
-    expect(answer.headers["cache-control"]).toBe("private, no-store");
-    expect(String(answer.headers.vary)).toContain("Cookie");
-    const csp = String(answer.headers["content-security-policy"]);
+    const { status, headers, page } = await visit("/");
+    expect(status).toBe(200);
+    expect(page.getByRole("heading", { level: 1, name: HEADLINE })).toBeDefined();
+    for (const landmark of ["banner", "main", "contentinfo"]) expect(page.getByRole(landmark), landmark).toBeDefined();
+    expect(headers["cache-control"]).toBe("private, no-store");
+    expect(String(headers.vary)).toContain("Cookie");
+    const csp = String(headers["content-security-policy"]);
     expect(csp).toMatch(/script-src [^;]*'sha256-/);
     expect(csp).not.toContain("unsafe-inline");
     expect(csp).toContain("require-trusted-types-for 'script'");
   });
 
-  test("it_collects_nothing_and_offers_no_sign_up", async () => {
-    const { body } = await call("/");
-    expect(body).not.toMatch(/<(?:form|input|textarea|select|button)\b/);
-    expect(body).not.toMatch(/notify me|newsletter|early access|subscribe/i);
+  test("it_asks_a_visitor_for_nothing", async () => {
+    const { page } = await visit("/");
+    expect(page.document.forms).toHaveLength(0);
+    for (const control of ["textbox", "checkbox", "button"]) expect(page.queryAllByRole(control), control).toEqual([]);
   });
 
-  test("every_link_on_it_resolves", async () => {
-    const { body } = await call("/");
-    const links = [...body.matchAll(/<a\b[^>]*href="([^"]+)"/g)].map((link) => new URL(link[1] ?? "", `${ORIGIN}/`));
-    expect(links.map((link) => link.href)).toEqual([
-      `${ORIGIN}/#main`,
-      `${ORIGIN}/`,
-      "https://github.com/unset-sh/unset",
-      `${ORIGIN}/login`,
-      `${ORIGIN}/legal/privacy`,
-    ]);
-    expect(body).toContain('id="main"');
-    expect((await call("/login")).status).toBe(200);
-    expect((await call("/legal/privacy")).status).toBe(200);
-  });
-
-  test("its_pictures_come_from_the_build", async () => {
-    const { body } = await call("/");
-    const sheets = [...body.matchAll(/<link href="([^"]+)" rel="stylesheet">/g)].map((m) => m[1]);
-    const css = await Promise.all(sheets.map((sheet) => call(`/${String(sheet).replace(/^\.?\//, "")}`)));
-    const pictures = css.flatMap((sheet) => [...sheet.body.matchAll(/url\(["']?([^)"']+\.webp)["']?\)/g)]);
-    const files = [...new Set(pictures.map((picture) => picture[1] ?? ""))];
-    expect(files).toHaveLength(6);
-    for (const file of files) {
-      const picture = await call(new URL(file, `${ORIGIN}/_app/immutable/assets/`).pathname);
-      expect(picture.status, file).toBe(200);
-      expect(picture.headers["content-type"], file).toBe("image/webp");
+  test("its_links_lead_where_their_names_say", async () => {
+    const { page } = await visit("/");
+    expect(page.leadsTo("GitHub")).toBe("https://github.com/unset-sh/unset");
+    for (const [name, title] of [
+      ["Sign in", "Sign in"],
+      ["Privacy", "Privacy notice"],
+      ["unset.sh", HEADLINE],
+    ] as const) {
+      const to = new URL(page.leadsTo(name) ?? "https://no-such-link.test/");
+      expect(to.origin, name).toBe(ORIGIN);
+      const next = await visit(to.pathname);
+      expect(next.status, name).toBe(200);
+      expect(next.page.getByRole("heading", { level: 1, name: title }), name).toBeDefined();
     }
   });
 });

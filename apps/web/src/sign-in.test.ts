@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { readPage } from "./read-page.ts";
 
 const WEB = join(import.meta.dirname, "..");
 /** The versions web serves now: the dates at the top of its legal files. */
@@ -1515,16 +1516,32 @@ describe("appearance POST responses", () => {
     expect((await browser.call("/?/theme", { form: { theme: "blue" } })).status).toBe(400);
   });
 
-  test("a_member_at_the_root_keeps_their_own_welcome_page", async () => {
+  test("a_member_at_the_root_can_go_home_and_change_the_theme", async () => {
     const browser = await signedIn();
-    const page = await browser.call("/");
-    expect(page.status).toBe(200);
-    expect(page.headers["cache-control"]).toBe("private, no-store");
-    expect(page.body).toMatch(/<a [^>]*href="\.\/home"[^>]*>[\s\S]*?Go to your home/);
-    expect(page.body).toMatch(/<form[^>]*action="\?\/theme"[^>]*aria-label="Appearance"/);
-    expect(page.body).toContain("A little more room");
-    expect(page.body).not.toContain("Sign in to unset");
-    expect((await new Browser().call("/")).body).not.toContain("Go to your home");
+    const answer = await browser.call("/");
+    expect(answer.status).toBe(200);
+    expect(answer.headers["cache-control"]).toBe("private, no-store");
+    const page = readPage(answer.body, `${ORIGIN}/`);
+    expect(page.leadsTo("Sign in")).toBeUndefined();
+    const home = await browser.call(new URL(page.leadsTo("Go to your home") ?? "https://no-such-link.test/").pathname);
+    expect(readPage(home.body, `${ORIGIN}/home`).getByRole("heading", { level: 1, name: /^Hi, / })).toBeDefined();
+    const light = page.getByRole<HTMLButtonElement>("button", { name: "Light" });
+    const { pathname, search } = new URL(light.form?.action ?? "https://no-such-form.test/");
+    await browser.call(pathname + search, { form: { [light.name]: light.value } });
+    const after = readPage((await browser.call("/")).body, `${ORIGIN}/`);
+    expect(after.getByRole("button", { name: "Light", pressed: true })).toBeDefined();
+    expect(after.document.documentElement.dataset.theme).toBe("light");
+  });
+
+  test("a_browser_whose_session_ended_gets_the_visitors_page_at_the_root", async () => {
+    const browser = await signedIn();
+    state.tokens.clear();
+    const answer = await browser.call("/");
+    expect(answer.status).toBe(200);
+    const page = readPage(answer.body, `${ORIGIN}/`);
+    expect(page.leadsTo("Sign in")).toBe(`${ORIGIN}/login`);
+    expect(page.leadsTo("Go to your home")).toBeUndefined();
+    expect(browser.jar.has("__Host-sid")).toBe(false);
   });
 
   test("a_signed_in_member's_404_offers_no_sign_in", async () => {

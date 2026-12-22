@@ -7,6 +7,8 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
   import Logo from "#lib/components/logo.svelte";
+  import { HEADLINE, SENTENCE } from "#lib/components/welcome/introduction.ts";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
 </script>
 
@@ -14,12 +16,14 @@
   <a class="skip" href="#main">Skip to content</a>
   <header>
     <a class="home" href={resolve("/")} aria-current="page" data-sveltekit-reload><Logo /></a>
-    <a class="quiet" href="https://github.com/unset-sh/unset">GitHub</a>
+    <a class="quiet" href="https://github.com/unset-sh/unset"
+      ><Icon class="mark" name="tabler:brand-github" size={24} label="GitHub" /></a
+    >
   </header>
 
   <main id="main" tabindex="-1">
-    <h1>Your corner of <br />the internet.</h1>
-    <p>A place for what you make, what you care about, and where to find you.</p>
+    <h1>{HEADLINE}</h1>
+    <p>{SENTENCE}</p>
     <Button class="min-w-32" href={resolve("/login")} data-sveltekit-reload variant="outline" size="lg">Sign in</Button>
     <div class="mountains" aria-hidden="true"></div>
   </main>
@@ -83,6 +87,11 @@
     text-underline-offset: 0.2em;
   }
 
+  /* The drawing ends 3px inside its box: out by that much, its edge lines up with the footer's link. */
+  .quiet :global(.mark) {
+    margin-right: -0.1875rem;
+  }
+
   .quiet:hover {
     color: var(--ink);
   }
@@ -128,6 +137,9 @@
 
   h1 {
     margin: 0;
+    /* Narrow enough to take two lines, of about the same length. */
+    max-width: 10em;
+    text-wrap: balance;
     font: var(--font-weight-medium) 2.5rem / 1.2 var(--font-heading);
     letter-spacing: -0.02em;
   }

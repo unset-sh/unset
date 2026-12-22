@@ -6,6 +6,8 @@ import { createServer as createHttpServer, request as httpRequest, type Server }
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { HEADLINE } from "#lib/components/welcome/introduction.ts";
+import { readPage } from "./read-page.ts";
 
 const WEB = join(import.meta.dirname, "..");
 const HOST = "unset.test";
@@ -203,11 +205,11 @@ describe.each(["off", "on"] as const)("search listing %s", (listing) => {
     expect(answer.status).toBe(200);
     expect(answer.headers["content-type"]).toContain("text/html");
     const html = answer.body.toString();
-    expect([...html.matchAll(/<main(?:\s|>)/g)]).toHaveLength(1);
-    expect([...html.matchAll(/<h1(?:\s|>)/g)]).toHaveLength(1);
-    expect(html).toContain("Your corner of");
-    expect(html).toContain("the internet.");
-    expect(html).toMatch(/href="[./]*login"/);
+    const page = readPage(html, `${ORIGIN}/`);
+    expect(page.getAllByRole("main")).toHaveLength(1);
+    expect(page.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(page.getByRole("heading", { level: 1, name: HEADLINE })).toBeDefined();
+    expect(page.leadsTo("Sign in")).toBe(`${ORIGIN}/login`);
     const titles = [...html.matchAll(/<title>([^<]*)<\/title>/g)];
     expect(titles).toHaveLength(1);
     const title = titles[0]?.[1];

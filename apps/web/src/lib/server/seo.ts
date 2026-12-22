@@ -4,7 +4,7 @@ export type SearchConfig = Readonly<{ ORIGIN: string; SEARCH_LISTING: "on" | "of
 export const DEFAULT_SHARE_IMAGE_PATH = "/sharing/unset.png";
 const DEFAULT_SHARE_IMAGE = Object.freeze({
   path: DEFAULT_SHARE_IMAGE_PATH,
-  alt: "The unset mark above the words unset.sh",
+  alt: "The unset.sh logo",
   width: 1200,
   height: 630,
 });
