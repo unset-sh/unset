@@ -114,27 +114,40 @@ packages resolve, check and cache; `identity.ts` adds what they leave open.
 
 **"Not there" and "could not be asked" stay apart.** An `IdentityError` is `not_found`, `invalid_doc` or `unverified`
 when somebody answered, and `unavailable` when nobody did. A refusal is remembered for `IDENTITY_ABSENT_TTL_S`, an
-outage never. While one lasts, `handleOf` keeps the handle that last verified, for at most an hour; nothing that decides
-anything uses that memory. An answer that the handle or account is gone ends it at once.
+outage never.
 
-| What changed               | When it counts                                                                                            |
-| -------------------------- | --------------------------------------------------------------------------------------------------------- |
-| The account's handle       | The new one works at once for whoever types it; the old one ends within `IDENTITY_CACHE_TTL_S`            |
-| Who has the handle         | Within `IDENTITY_CACHE_TTL_S`; the former owner is not shown under it again                               |
-| The PDS                    | Reads follow within `IDENTITY_CACHE_TTL_S`. A renewal looks afresh, and ends a session its old PDS issued |
-| The account is tombstoned  | Within `IDENTITY_CACHE_TTL_S`                                                                             |
-| The account is deactivated | Not in its DID document: the AppView index and the PDS's `getRepoStatus` say so                           |
+**A name from before an outage is not a verified one.** While a handle cannot be checked, `handleOf` answers
+`last_known` with the one that last verified, for at most an hour. An answer passes it on as `lastHandle`, never as
+`handle`, so a page can show it and nothing can link, match, credit or permit by it. An answer that the handle or
+account is gone ends it at once.
+
+| What changed               | When it counts                                                                                 |
+| -------------------------- | ---------------------------------------------------------------------------------------------- |
+| The account's handle       | The new one works at once for whoever types it; the old one ends within `IDENTITY_CACHE_TTL_S` |
+| Who has the handle         | Within `IDENTITY_CACHE_TTL_S`; the former owner is not shown under it again                    |
+| The PDS                    | Reads follow within `IDENTITY_CACHE_TTL_S`; writes as below                                    |
+| The account is tombstoned  | Within `IDENTITY_CACHE_TTL_S`                                                                  |
+| The account is deactivated | Not in its DID document: the AppView index and the PDS's `getRepoStatus` say so                |
 
 **Sign-in.** The OAuth specification
 [recommends identity caches under ten minutes](https://atproto.com/specs/oauth#identity-authentication), so the start
 of a sign-in may use an answer up to five minutes old. Before a token's `sub` is trusted, and before each renewal, the
 library passes `noCache` and the DID's document is fetched again.
 
+**Writes after a move.** The OAuth library sends a member's writes to the PDS their token was issued for until it renews
+the token, an hour on the PDS we pin. So `oauth-client.ts` (`followingMoves`) compares that PDS with the DID document
+this process holds, without asking for it, and when they differ the token counts as expired. The renewal goes on at the
+new PDS, or ends the session when that names another authorization server. What is left: a write goes to the old PDS for
+up to `IDENTITY_CACHE_TTL_S` after the move, or, in a process that holds no document of the account, until the token is
+renewed. An account deactivated there refuses it and the member sees an error; one still active takes it, and the member
+sees it saved.
+
 **A PDS address in a document is somebody else's text.** It must be a bare `https` origin on port 443, with a public
 name or one from `INTERNAL_HOSTS`, in the first matching service; anything else is no address. The egress guard then
 vets what the name resolves to.
 
-**Load.** Callers asking for one identity at once share one lookup, an outage included. Each cache has one half for
+**Load.** Callers asking for one identity at once share one lookup, an outage included, and one question asks for a
+document once, failed or not. Each cache has one half for
 members and one for everyone else, of `IDENTITY_CACHE_MAX` entries and 32 MiB each, so looking up many strangers never
 costs a member their place.
 

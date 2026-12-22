@@ -133,7 +133,7 @@ the page's own address. The founding form shows the whole handle as it is typed,
 
 When a request waits on an admin, unset tells each member who holds its grant on the group and whom the host still lets
 admit (`getGroup` as them), one inbox entry per community a day (`community_join_request`). Letting someone in tells
-them (`community_accepted`). Both name the community by its handle and open its page. Admins who never approved unset
+them (`community_accepted`). Both name the community by the handle it had then and open its page by its DID, as a handle can become another's. Admins who never approved unset
 for the group are not told yet.
 
 A community's Activity tab (`?tab=activity`, `GET /communities/:actor/activity`) shows members what happened, newest
