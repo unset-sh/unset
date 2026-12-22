@@ -32,7 +32,7 @@ export function wireAuthz(config: AuthzConfig, log: Logger, pool: Pool) {
     authorizer,
     publicPages: createPublicPages({ authorizer, standings: createStandings(pool), recorded: authz.authorizer }),
     facts: recordInBoth(levels, authz.facts, createPageChanges(pool)),
-    /** For the graph worker, inside a change it took from the queue, which stays there until the worker is done. */
+    /** For the page job, whose change stays in the queue until it is done. */
     queued: {
       facts: recordInBoth(levels, authz.facts),
       repair: repairLevel(levels, authz.facts, authz.authorizer),
@@ -73,7 +73,7 @@ async function settleLevel(
 }
 
 /**
- * For a queued change (server/jobs/page-sync.ts), before its page is read: settles a level narrower than the one
+ * For a queued change (server/jobs/page-job.ts), before its page is read: settles a level narrower than the one
  * OpenFGA holds. Never a wider one: a process of a version that knows only
  * OpenFGA narrows a page there and leaves Postgres as it was, so only reading the page can show that it is open.
  */
@@ -97,7 +97,7 @@ export const repairLevel = (levels: Levels, facts: OpenFgaFacts, openFga: Author
 /**
  * Who owns a profile or account needs no recording in Postgres. A level goes there first, where the later read wins, and
  * from there to OpenFGA. Before either, `changes` queues the page, and only a level that reached both takes it back: a
- * store that fails or a process that dies in between leaves the graph worker to finish it. Without `changes` the caller
+ * store that fails or a process that dies in between leaves the page job to finish it. Without `changes` the caller
  * holds a queued change already.
  */
 export const recordInBoth = (
@@ -112,7 +112,7 @@ export const recordInBoth = (
     const queued = await changes?.ahead(did);
     await levels.record(did, visibility, readAt);
     const held = await settleLevel(levels, facts, did);
-    // Left queued when this fails: the worker finds nothing to do.
+    // Left queued when this fails: the job finds nothing to do.
     if (queued !== undefined) await changes?.finished(queued).catch(() => undefined);
     if (held?.visibility !== visibility) throw new Error("profile level: a newer one is held");
   },

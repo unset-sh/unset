@@ -33,7 +33,11 @@ export async function wireStores({ config, log }: Base) {
     exitOnConfigError,
   );
   // Every decision on who may do what goes through `authorizer`; sign-in and each page change record what it reads.
-  const { authz, authorizer, publicPages, facts, pluginProjection, finishComparison } = wireAuthz(config, log, pool);
+  const { authz, authorizer, publicPages, facts, queued, pluginProjection, finishComparison } = wireAuthz(
+    config,
+    log,
+    pool,
+  );
   const valkeys = createValkeys(config);
   const { cache: valkey, queue: queueValkey } = valkeys;
   // config.ts holds all three or none, and none only in dev and test.
@@ -72,6 +76,7 @@ export async function wireStores({ config, log }: Base) {
     authorizer,
     publicPages,
     facts,
+    queued,
     pluginProjection,
     finishComparison,
     valkeys,

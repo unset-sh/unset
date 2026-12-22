@@ -25,6 +25,7 @@ import { wireImages } from "./wiring/images.ts";
 import { wireJobs } from "./wiring/jobs.ts";
 import { wireModeration } from "./wiring/moderation.ts";
 import { wirePageCards } from "./wiring/page-cards.ts";
+import { wirePageJob } from "./wiring/page-job.ts";
 import { wirePages } from "./wiring/pages.ts";
 import { wirePlugins } from "./wiring/plugins.ts";
 import { wireSearch } from "./wiring/search.ts";
@@ -58,12 +59,13 @@ const bookmarks = createBookmarks({
     withAdvisoryLock({ pool: stores.bookmarkLockPool, log }, LockNamespace.bookmarks, did, work, { keepAlive: true }),
 });
 const plugins = await wirePlugins(stores, graph, bookmarks, communities);
-const pages = wirePages(stores, images, uploads, wirePageCards(stores, images), plugins);
+const jobs = wireJobs(stores);
+const pageJob = wirePageJob(stores, images, jobs);
+const pages = wirePages(stores, images, uploads, wirePageCards(stores, images), plugins, pageJob);
 const moderation = await wireModeration(stores, graph, uploads);
 const auth = wireAuth(stores, chatAccounts, graph, pages, plugins);
 const chat = await wireChat(stores, chatAccounts, graph, auth);
 const search = wireSearch(stores);
-const jobs = wireJobs(stores);
 const housekeeping = wireHousekeeping(stores, uploads, chatAccounts, auth, jobs);
 
 const clients = {
@@ -105,7 +107,10 @@ serve(
   stores.finishComparison,
   STOP_WITHIN_MS,
   async () => {
-    const jobsExhausted = await jobs?.exhausted();
-    return jobsExhausted === undefined ? {} : { jobsExhausted };
+    const [jobsExhausted, pagesStuck] = await Promise.all([jobs?.exhausted(), pageJob.stuck()]);
+    return {
+      ...(jobsExhausted === undefined ? {} : { jobsExhausted }),
+      ...(pagesStuck === undefined ? {} : { pagesStuck }),
+    };
   },
 );

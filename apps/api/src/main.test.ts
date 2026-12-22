@@ -191,7 +191,7 @@ describe("boot with its services", () => {
       while ((await states()).includes("expired") && performance.now() < deadline) await Bun.sleep(100);
       expect(await states()).not.toContain("expired");
       const health = await fetch(`http://127.0.0.1:${probe}/health`);
-      expect(await health.json()).toEqual({ status: "ok", jobsExhausted: 0 });
+      expect(await health.json()).toEqual({ status: "ok", jobsExhausted: 0, pagesStuck: 0 });
       child.kill("SIGTERM");
       expect(await child.exited).toBe(0);
     }

@@ -19,6 +19,8 @@ export function createDatabase(config: PoolConfig) {
     // A page save calls the PDS, which may take the OAuth lock from lockPool, while holding the page's lock. As many as
     // lockPool's default, so as many members can save at once as before it had its own.
     pageLockPool: pool("page-lock", 4),
+    // The page job's, one for each page it has under way, so it never takes a save's.
+    pageJobLockPool: pool("page-job-lock", 2),
     // Graph and notification-settings writes may restore OAuth while holding their lock.
     graphLockPool: pool("graph-lock", 2),
     // Bookmark writes call the PDS, which may take the OAuth lock from lockPool, while holding their member lock.

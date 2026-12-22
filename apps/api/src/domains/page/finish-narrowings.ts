@@ -1,6 +1,7 @@
-// The graph worker's pass over one member's page, also run at sign-in: finishes the changes to fewer people a request
-// left part way (narrowing.ts), brings the authorizer and each card's place in line with the page, then ends
-// each change whose writes have all landed. Everything it does may be repeated, and none of it opens anything.
+// The page job's try at one member's page, also run at sign-in: finishes the changes to fewer people a request left part
+// way (narrowing.ts), brings the authorizer and each card's place in line with the page, publishes to the audiences what
+// a save still owes them, then ends each change whose writes have all landed. Everything it does may be repeated, and
+// none of it opens anything the page does not say.
 import type { Did } from "../identity/index.ts";
 import type { ProfileVisibilityOperations } from "../profile/operations.ts";
 import { type CardMoves, landed, rehomeCards, setCardVisibility } from "./card-visibility.ts";
@@ -12,6 +13,8 @@ export type PageFinish = {
   readonly pages: Pick<ProfileVisibilityOperations, "get" | "resume" | "sync">;
   /** Brings the audiences' spaces in line with the member's private page; false when some are not. */
   readonly publish: (did: Did) => Promise<boolean>;
+  /** Whether an earlier save or try still owes the audiences that (domains/profile/copies.ts). */
+  readonly owed: (did: Did) => Promise<boolean>;
 };
 
 /**
@@ -21,7 +24,7 @@ export type PageFinish = {
 export type PageFinished = "done" | "cards" | "unread";
 
 /** Caller holds the page's lock. */
-export async function finishPage({ moves, pages, publish }: PageFinish, did: Did): Promise<PageFinished> {
+export async function finishPage({ moves, pages, publish, owed }: PageFinish, did: Did): Promise<PageFinished> {
   const { narrowings } = moves;
   const moving = (await narrowings.of(did)).filter((each) => each.state === "moving");
   if (moving.length > 0 && !(await moves.withdraw(did))) return (await pages.sync(did)) ? "cards" : "unread";
@@ -42,7 +45,8 @@ export async function finishPage({ moves, pages, publish }: PageFinish, did: Did
     else if (result.reason !== "two_versions" && result.reason !== "page_invalid") left += 1;
   }
   const { unmoved, moved } = await rehomeCards(withdrawn, did, new Set(cards.map((each) => each.card)));
-  if (moving.length + moved.length > 0 && !(await publish(did))) return level ? "cards" : "unread";
+  if ((moving.length + moved.length > 0 || (await owed(did))) && !(await publish(did)))
+    return level ? "cards" : "unread";
   await landed(narrowings, did, [
     ...done,
     ...moved,
@@ -59,7 +63,7 @@ export async function finishPage({ moves, pages, publish }: PageFinish, did: Did
  * public again by now is the member's to answer. Gone is only what the repo says it does not have, asked for by its own
  * key; what cannot be told yet waits for its next turn.
  */
-async function settle({ moves, pages }: Omit<PageFinish, "publish">, did: Did): Promise<void> {
+async function settle({ moves, pages }: Pick<PageFinish, "moves" | "pages">, did: Did): Promise<void> {
   const { narrowings, stores } = moves;
   const waiting = (await narrowings.of(did)).filter((each) => each.state === "settling");
   if (waiting.length === 0) return;

@@ -1,7 +1,7 @@
 // What a member's page level and erasure leave in both stores a decision can be made from, so either can take over from
 // the other, whatever fails, stops or arrives late on the way. The stores, the page's lock and the queue are real; the
-// member's PDS is a map, and a failure is a store nothing answers for. The worker is the graph worker's own page sync
-// (page-sync.ts), whose waits are counted and not sat out. Fails, never skips, without Postgres and OpenFGA.
+// member's PDS is a map, and a failure is a store nothing answers for. The worker is the page job's own try
+// (page-job.ts), whose waits are counted and not sat out. Fails, never skips, without Postgres and OpenFGA.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { type AuthzFacts, type Authorizer, ownProfile, principalOf, type ReadAt } from "../domains/authz/index.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
@@ -17,16 +17,16 @@ import { createPostgresAuthorizer, createProfileLevels, createStandings } from "
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
-import { createPageChanges } from "../libs/postgres/page-changes.ts";
+import { createPageChanges, STUCK_TRIES } from "../libs/postgres/page-changes.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
+import { createPageUnpublished } from "../libs/postgres/page-unpublished.ts";
 import { createPool, type Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { testDeps } from "../server/http/test-deps/index.ts";
-import { PAGE_SYNC_ATTEMPTS, syncPageChanges } from "../server/jobs/page-sync.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { recordInBoth, repairLevel } from "./authz.ts";
 import { leasedFacts } from "./page-cards.ts";
-import { wirePageSync } from "./page-sync.ts";
+import { wirePageTry } from "./page-job.ts";
 
 type OpenFga = Awaited<ReturnType<typeof startTestOpenFga>>["access"]["facts"];
 type Levels = ReturnType<typeof createProfileLevels>;
@@ -179,6 +179,7 @@ function backend(over: { store?: Partial<PageStore>; facts?: AuthzFacts; locks?:
         },
         pages: operations,
         publish: async () => true,
+        owed: async () => false,
       },
       did,
     );
@@ -197,26 +198,17 @@ type Pass = {
   /** How many cards stayed where they were. */
   cards?: () => Promise<number>;
 };
-/** The graph worker's next pass, once every change is due. Answers how many it took. */
+/** The page job's next try at every page that is queued. Answers how many it took. */
 async function workerPass(over: Pass = {}): Promise<number> {
   // The minutes until a change left behind by a lost process is due, which nothing but the database's clock can pass.
   await sql("UPDATE appview.page_change SET due_at = now()");
   const openFga = over.openFga ?? fga.access.facts;
   const { lease, finish } = backend({ facts: recordInBoth(levels, openFga), ...over });
-  const pageSync = wirePageSync({
+  const page = wirePageTry({
     log,
     pool,
-    pageChanges: {
-      ...changes,
-      later: async (change, delayMs) => {
-        waited += delayMs;
-        await changes.later(change, delayMs);
-        // The wait itself: whatever was so before it, was so that much longer ago.
-        const wait = `interval '${delayMs} milliseconds'`;
-        await sql(`UPDATE appview.page_change SET unread_since = unread_since - ${wait} WHERE did = '${change.did}';
-          UPDATE app.profile_level SET read_at = read_at - ${wait} WHERE did = '${change.did}'`);
-      },
-    },
+    pageChanges: changes,
+    unpublished: createPageUnpublished(pool),
     pageLease: lease,
     finishPage: async (did) => {
       const finished = await finish(did);
@@ -228,7 +220,23 @@ async function workerPass(over: Pass = {}): Promise<number> {
       await over.repaired?.();
     },
   });
-  return syncPageChanges({ ...pageSync, report: () => undefined });
+  const due = await changes.due(100);
+  for (const did of due) {
+    await page(did, new AbortController().signal);
+    await wait(did);
+  }
+  return due.length;
+}
+/** Passes the time until the page's next try: whatever was so before it, was so that much longer ago. */
+async function wait(did: Did) {
+  const left = Number(
+    await sql(`SELECT coalesce(sum(extract(epoch FROM due_at - now()) * 1000), 0)::bigint FROM appview.page_change
+      WHERE did = '${did}' AND due_at > now()`),
+  );
+  waited += left;
+  const time = `interval '${left} milliseconds'`;
+  await sql(`UPDATE appview.page_change SET unread_since = unread_since - ${time} WHERE did = '${did}';
+    UPDATE app.profile_level SET read_at = read_at - ${time} WHERE did = '${did}'`);
 }
 
 /** Something to stop a call at: `reached` once it is there, going on at `release`. */
@@ -372,7 +380,7 @@ describe.each(OVERTAKING)("a public level overtaken on its way to OpenFGA by %s"
     void record(did, "public", facts({ openFga: overtaken(overtake, died.pass) }));
     await died.reached;
     const store: Partial<PageStore> = { loadPage: async () => ({ ok: false, failure: "session_ended" }) };
-    for (let pass = 0; pass < PAGE_SYNC_ATTEMPTS + 2; pass++)
+    for (let pass = 0; pass < STUCK_TRIES + 2; pass++)
       expect(await workerPass({ openFga: fga.down.facts, store })).toBe(1);
     expect(await workerPass({ store })).toBe(1);
     expect(await open(did)).toEqual(CLOSED);
@@ -750,13 +758,16 @@ describe("a page nobody can read", () => {
   });
 });
 
-test("a card that stays where it is has its page tried again eight times, and the page keeps its level", async () => {
+test("a card that stays where it is keeps its page queued until it has moved, and the page keeps its level", async () => {
   const did = await member();
   putPage(did, "public");
   await changes.enqueue(did);
-  for (let pass = 0; pass < PAGE_SYNC_ATTEMPTS; pass++) expect(await workerPass({ cards: async () => 1 })).toBe(1);
-  expect(await workerPass()).toBe(0);
+  for (let pass = 0; pass < STUCK_TRIES + 2; pass++) expect(await workerPass({ cards: async () => 1 })).toBe(1);
+  expect(await changes.stuck()).toBe(1);
   expect(await open(did)).toEqual(OPEN);
+  expect(await workerPass()).toBe(1);
+  expect(await workerPass()).toBe(0);
+  expect(await changes.stuck()).toBe(0);
 });
 
 test("a try that throws, or whose lock went with its connection, is made again", async () => {
@@ -774,7 +785,7 @@ test("a try that throws, or whose lock went with its connection, is made again",
   expect(await workerPass()).toBe(0);
 });
 
-test.each([0, PAGE_SYNC_ATTEMPTS - 1])(
+test.each([0, STUCK_TRIES - 1])(
   "a worker that dies late in try %i, its old level only then in OpenFGA, leaves the page to be put right",
   async (before) => {
     const did = await member();
