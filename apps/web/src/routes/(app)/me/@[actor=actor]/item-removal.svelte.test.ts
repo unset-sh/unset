@@ -38,17 +38,47 @@ async function removeShown(name: RegExp) {
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 }
 
-test("a picture's form takes that picture alone off the card, and Undo brings it back", async () => {
+/** The pictures the card's display shows now, by name, and whether focus is on one of them. */
+const shown = () =>
+  screen.queryAllByRole("button", { name: /^Edit picture/ }).map((each) => each.getAttribute("aria-label"));
+const undo = () => fireEvent.click(screen.getByRole("button", { name: /^Undo/ }));
+
+test("a picture's form takes that picture alone off the card, and Undo shows that very picture again", async () => {
   opened(picturesOf(["Mug", "Bowl", "Stall"]));
   await fireEvent.click(screen.getByRole("button", { name: "Next picture" }));
   await removeShown(/^Edit picture 2 of 3: Bowl$/);
   const next = await tile(/^Edit picture 2 of 2: Stall$/);
   await waitFor(() => expect(next).toHaveFocus());
   await screen.findByText("Picture removed. Not saved yet.");
+  // The display turned to another picture since.
   await fireEvent.click(screen.getByRole("button", { name: "Next picture" }));
   await tile(/^Edit picture 1 of 2: Mug$/);
-  await fireEvent.click(screen.getByRole("button", { name: /^Undo/ }));
-  await tile(/ of 3: /);
+  await undo();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Edit picture 2 of 3: Bowl" })).toHaveFocus());
+  expect(shown()).toEqual(["Edit picture 2 of 3: Bowl"]);
+  // It turned there once: the arrows still turn the display.
+  await fireEvent.click(screen.getByRole("button", { name: "Next picture" }));
+  await tile(/^Edit picture 3 of 3: Stall$/);
+});
+
+test("Undo of the last picture in the row shows it again, not the one that took its place", async () => {
+  opened(picturesOf(["Mug", "Bowl", "Stall"]));
+  await fireEvent.click(screen.getByRole("button", { name: "Previous picture" }));
+  await removeShown(/^Edit picture 3 of 3: Stall$/);
+  await tile(/^Edit picture 2 of 2: Bowl$/);
+  await undo();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Edit picture 3 of 3: Stall" })).toHaveFocus());
+  expect(shown()).toEqual(["Edit picture 3 of 3: Stall"]);
+});
+
+test("Undo of a picture in a mosaic's turning tile shows it again", async () => {
+  opened({ ...picturesOf(["Mug", "Bowl", "Stall", "Kiln"]), show: "mosaic", layout: { x: 0, y: 0, w: 3, h: 2 } });
+  await fireEvent.click(screen.getByRole("button", { name: /^Show the next picture/ }));
+  await removeShown(/^Edit picture 3 of 4: Stall$/);
+  await fireEvent.click(screen.getByRole("button", { name: /^Show the next picture/ }));
+  await undo();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Edit picture 3 of 4: Stall" })).toHaveFocus());
+  expect(shown()).toEqual(["Edit picture 1 of 4: Mug", "Edit picture 3 of 4: Stall"]);
 });
 
 test("removing the only picture keeps the card, empty, with focus on it", async () => {
@@ -56,6 +86,8 @@ test("removing the only picture keeps the card, empty, with focus on it", async 
   await removeShown(/^Edit picture 1 of 1: Mug$/);
   expect(screen.getByText("No pictures yet.")).toBeInTheDocument();
   await waitFor(() => expect(screen.getByRole("article")).toHaveFocus());
+  await undo();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Edit picture 1 of 1: Mug" })).toHaveFocus());
 });
 
 const uri = "https://example.com/";

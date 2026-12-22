@@ -9,6 +9,7 @@
 <script lang="ts">
   import IconButton from "../icon-button.svelte";
   import type { CardSize } from "@unset-sh/card-grid";
+  import { untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import type { CardOf, Crop } from "#lib/card-board/cards.ts";
   import {
@@ -69,6 +70,16 @@
   };
   /** Turns the display to the picture at `index`, so it shows: the one a change hands focus to. */
   const turnTo = (index: number) => (chosen = index);
+  // An Undo that brings a picture back focuses it, so the display turns to it first, once.
+  let landed = untrack(() => editor?.restored);
+  $effect.pre(() => {
+    const restored = editor?.restored;
+    if (editor === undefined || !restored || restored === landed) return;
+    landed = restored;
+    const edit = editor;
+    const index = card.images.findIndex((_, each) => itemId(edit, each) === restored.id);
+    if (index >= 0) turnTo(index);
+  });
   /** The picture the last save refused (a description, or a picture listed twice), and the part of it named. */
   const refused = $derived(itemField(editor?.problem?.field));
 

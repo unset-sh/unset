@@ -115,6 +115,7 @@ export class ItemForms {
       onchange: (next, change) => board.changeContent(draft, next, change),
       closeFocus: board.takeFocusAfterMenu,
       formFocus: this.takeFocusAfterForm,
+      restored: board.restored,
       problem:
         problem === undefined
           ? undefined

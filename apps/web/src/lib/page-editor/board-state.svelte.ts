@@ -69,6 +69,9 @@ export class BoardState {
   // Typing and item edits end Undo themselves, so this whole-board compare only runs for the rarer changes.
   canUndo = $derived(this.undoable !== null && JSON.stringify(this.documents) === this.undoable.after);
 
+  /** The element the last Undo hands focus to, a new object each time: a display that turns shows it first. */
+  restored = $state.raw<{ readonly id: string } | null>(null);
+
   /** The cards on the grid, in reading order. */
   placed = $derived(shown(this.documents));
   /** What the save bar says of each card the last save left unwritten; a deleted card is named by its kind. */
@@ -248,7 +251,10 @@ export class BoardState {
     if (!this.canUndo || this.undoable === null) return;
     const { before, focus } = this.undoable;
     this.undoable = null;
-    await this.relayout(() => (this.documents = before));
+    await this.relayout(() => {
+      this.documents = before;
+      this.restored = { id: focus };
+    });
     const target = document.getElementById(focus);
     target?.focus({ preventScroll: true });
     target?.scrollIntoView({ block: "nearest" });
