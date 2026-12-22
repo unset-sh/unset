@@ -146,7 +146,10 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
   evidence package of an upload that matches known abuse (`apps/api/docs/domains.md`); nothing else stores them.
 - Only `GET`, `HEAD` and `POST`. A `POST` must be a form, from the site's own origin, to a route that takes a body,
   with a declared length within that route's limit.
-- A deadline. Past it the visitor gets 503.
+- A deadline, `REQUEST_DEADLINE_MS` unless the route has its own, counted from the first rate limit. Past it the visitor
+  gets 503. The calls to the API made for the request stop then, and also when the browser goes away first, which is
+  logged with the status 499. A session read cut short this way never signs anyone out.
+- The renewed session cookie, once, on whatever the answer is: a page, a redirect, an error or a refusal.
 - One log line per response the hook handles, one per response `server.ts` answers itself (a host refusal as
   `/unrouted`, an agent's call by its path), and one for a refusal SvelteKit sends before the hook (its Origin check's
   403, as `/unrouted`). It names the route template, the method, the status, the time until the response's headers
@@ -174,8 +177,7 @@ change updates both, and the diff shows the change in access. Layout loads are n
 `+server.ts` endpoints never run them. `server.ts` sets the adapter's body cap to the largest route limit; there is no separate
 environment setting for a default body limit. A route without a policy is refused. A page whose route reads the session is sent `private, no-store`, because
 what it shows can differ for each browser. A public profile is no exception, so a page its member closes is gone for
-everyone at the next request. A route's `visitorCacheSeconds` would let a shared cache keep its HTML for a GET that sent
-no cookie at all; no route sets it.
+everyone at the next request.
 
 ## The app shell
 

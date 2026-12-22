@@ -35,8 +35,6 @@ export type RoutePolicy = Readonly<{
   framable?: true;
   /** A plugin's own UI page: served under PLUGIN_FRAME_CSP, a sandbox with no origin and no network, framed by this origin only. */
   pluginFrame?: true;
-  /** Seconds a shared cache may keep an HTML 200 for a GET that sent no cookie at all; every other answer stays private. */
-  visitorCacheSeconds?: number;
   /** /health only: no host check and no rate limit, so the container probe always reaches it. */
   probe?: true;
 }>;

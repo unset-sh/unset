@@ -8,7 +8,7 @@ import { createAgentLane } from "./agents/lane.ts";
 import { createBackendAccounts } from "./backend/accounts.ts";
 import { createAgentForwarder } from "./backend/agents.ts";
 import { createBackendClient } from "./backend/client.ts";
-import { createClientIpResolver, createHealth, createRateLimiter } from "./http/index.ts";
+import { type ClientIp, createClientIpResolver, createHealth, createRateLimiter } from "./http/index.ts";
 import { ceilingsOf, createLimiter, type Limiter, type SharedBuckets } from "./http/limits/shared-limit.ts";
 import { policiesFor } from "./http/limits/policies.ts";
 import { ROUTES } from "./http/routes.ts";
@@ -31,11 +31,8 @@ export type Services = {
   readonly health: ReturnType<typeof createHealth>;
   readonly accounts: Accounts;
   readonly sessions: SessionCache;
-  /**
-   * The address a sign-in from this request keeps, or null. Only in header mode: in socket mode the peer is the
-   * proxy, whose address names no one.
-   */
-  readonly signInAddress: (headers: Headers, peer: string | undefined) => string | null;
+  /** A request's client address, as the edge named it or, in socket mode, the peer's; null when it cannot be told. */
+  readonly clientIp: (headers: Headers, peer: string | undefined) => ClientIp | null;
 };
 
 const requestId = () => requestLocals()?.reqId;
@@ -86,23 +83,21 @@ function build(sharedBuckets: SharedBuckets | undefined): Services {
     shutdown.close.push(() => Promise.resolve(unwatch()));
   }
   const accounts = timedCalls(createBackendAccounts(backend));
+  const clientIp = createClientIpResolver(config, () => {
+    if (performance.now() - untrustedLoggedAt < REPEAT_LOG_MS) return;
+    untrustedLoggedAt = performance.now();
+    log.warn("proxy.untrusted_peer", {});
+  });
   publishAgentLane(
     createAgentLane({
       forward: createAgentForwarder(createBackendClient(backend)),
       limiter,
-      clientIp: createClientIpResolver(config, () => {
-        if (performance.now() - untrustedLoggedAt < REPEAT_LOG_MS) return;
-        untrustedLoggedAt = performance.now();
-        log.warn("proxy.untrusted_peer", {});
-      }),
+      clientIp,
       deadlineMs: config.REQUEST_DEADLINE_MS,
     }),
   );
   const sessions = createSessionCache({ freshMs: config.SESSION_FRESH_MS, maxEntries: SESSION_CACHE_ENTRIES });
-  const clientIp = createClientIpResolver(config, () => undefined);
-  const signInAddress = (headers: Headers, peer: string | undefined) =>
-    config.TRUSTED_PROXY_MODE === "header" ? (clientIp(headers, peer)?.signInAddress() ?? null) : null;
-  return { log, limiter, health, accounts, sessions, signInAddress };
+  return { log, limiter, health, accounts, sessions, clientIp };
 }
 
 /**
