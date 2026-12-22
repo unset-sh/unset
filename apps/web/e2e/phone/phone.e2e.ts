@@ -1,7 +1,8 @@
 // The main flows on a phone, once per profile (playwright.config.ts: iphone in WebKit, pixel in Chromium): sign-in
 // and setup, a text card, the card editor, moving a card, the page's look, a community and the Messages box. Runs against
 // deploy/environments/chatbrowser; failures leave screenshots in .agents/artifacts/phone/results.
-import { type Browser, type CDPSession, expect, type Page, test } from "@playwright/test";
+import { crc32, deflateSync } from "node:zlib";
+import { type Browser, type CDPSession, devices, expect, type Locator, type Page, test } from "@playwright/test";
 
 const WEB = "https://local.unset.sh";
 const IFRAME = 'iframe[title="Messages"]';
@@ -217,9 +218,173 @@ test("6. A colour for the page is chosen by touching its name or its radio", asy
   await expect(page.getByText("Saved. Your page shows it now.")).toHaveCount(0);
 });
 
+/** A PNG of one grey, `side` pixels square: the side tells one picture from another once it is drawn. */
+function png(side: number) {
+  const chunk = (type: string, body: Buffer) => {
+    const head = Buffer.alloc(4);
+    head.writeUInt32BE(body.length);
+    const named = Buffer.concat([Buffer.from(type, "latin1"), body]);
+    const sum = Buffer.alloc(4);
+    sum.writeUInt32BE(crc32(named));
+    return Buffer.concat([head, named, sum]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(side, 0);
+  header.writeUInt32BE(side, 4);
+  header.set([8, 0, 0, 0, 0], 8);
+  const rows = Buffer.alloc((side + 1) * side, side);
+  for (let row = 0; row < side; row += 1) rows[row * (side + 1)] = 0;
+  return Buffer.concat([
+    Buffer.from("\x89PNG\r\n\x1a\n", "latin1"),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(rows)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+/** Each card on the page's board, top to bottom: its words, or the picture it shows, by name, its file's width and its place. */
+const boardOf = (on: Page) =>
+  on.locator("[data-card-board]").evaluate(async (board) => {
+    const cards = [...board.querySelectorAll('[data-slot="card"]')].map(async (card) => {
+      const { top } = card.getBoundingClientRect();
+      const tile = card.querySelector("[data-picture]");
+      if (tile === null)
+        return {
+          top,
+          says: [...card.querySelectorAll("p, [data-slot=empty-description]")]
+            .map((line) => line.textContent.trim())
+            .join(" "),
+        };
+      const whole = tile.querySelector("img");
+      const cropped = tile.querySelector("svg[role=img]");
+      const file = new Image();
+      file.src = whole?.src ?? cropped?.querySelector("image")?.href.baseVal ?? "";
+      const width = await file.decode().then(
+        () => file.naturalWidth,
+        () => "not drawn",
+      );
+      const place = card.querySelector("[data-carousel-count]")?.textContent.trim() ?? "alone";
+      return { top, says: `${whole?.alt ?? cropped?.getAttribute("aria-label")} ${width}, ${place}` };
+    });
+    return (await Promise.all(cards)).sort((a, b) => a.top - b.top).map(({ says }) => says);
+  });
+
+test("7. Moved cards and removed pictures are the same once saved, for the member and a visitor, on phone and desktop", async ({
+  browser,
+}) => {
+  test.slow();
+  await page.goto(`${WEB}/settings/privacy`);
+  await page
+    .locator("#privacy-form")
+    .getByRole("radio", { name: /^Public/ })
+    .check();
+  await page.locator('button[form="privacy-form"]').click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+
+  const mine = `${WEB}/me/@${handle}`;
+  const save = async () => {
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  };
+  const cards = page.getByRole("article", { name: /^Pictures card/ });
+  const describe = async (words: string) => {
+    const form = page.getByRole("dialog", { name: "Edit picture" });
+    await form.getByLabel("Description").fill(words);
+    await form.getByRole("button", { name: "Done" }).click();
+    await expect(form).toBeHidden();
+  };
+  const addCard = async () => {
+    await page.getByRole("button", { name: "Add a card" }).click();
+    await page.getByText("One picture, a mosaic or a carousel").click();
+  };
+  const remove = async (card: Locator, name: string) => {
+    await card.getByRole("button", { name }).tap();
+    await page.getByRole("button", { name: "Remove picture" }).tap();
+  };
+
+  await page.goto(mine);
+  await addCard();
+  for (const [name, side] of [
+    ["mug", 40],
+    ["bowl", 60],
+    ["stall", 80],
+  ] as const) {
+    await cards
+      .last()
+      .locator("input[type=file]")
+      .setInputFiles({ name: `${name}.png`, mimeType: "image/png", buffer: png(side) });
+    const tile = cards.last().getByRole("button", { name: /^Edit picture \d of \d: no description/ });
+    await expect(tile).toBeVisible();
+    // The new picture's name and size stand clear of the controls under them.
+    const caption = await tile.locator("[data-caption]").boundingBox();
+    const controls = await cards.last().locator("[data-carousel-controls]").boundingBox();
+    expect((caption?.y ?? 0) + (caption?.height ?? 0)).toBeLessThanOrEqual(controls?.y ?? 0);
+    await describe(name);
+  }
+  await save();
+
+  // A second card uses a picture the first one holds, and moves in front of it.
+  await addCard();
+  await cards.last().getByRole("button", { name: "From your pictures" }).click();
+  await page
+    .getByRole("button", { name: /^Use this picture/ })
+    .nth(1)
+    .click();
+  await describe("bowl again");
+  await cards
+    .last()
+    .getByRole("button", { name: /actions$/ })
+    .tap();
+  await page.getByRole("menuitem", { name: "Move", exact: true }).tap();
+  await page.getByRole("menuitem", { name: /^Move earlier/ }).tap();
+  await save();
+
+  const desktop = { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 900 } };
+  const signedIn = { ...desktop, storageState: await page.context().storageState() };
+  const deskEditor = await (await browser.newContext(signedIn)).newPage();
+  const phoneVisitor = await (await browser.newContext()).newPage();
+  const deskVisitor = await (await browser.newContext(desktop)).newPage();
+  // By DID: the handle was another member's in the run before, and the server remembers whose for a while.
+  await phoneVisitor.goto(`https://pds.local.unset.sh/xrpc/com.atproto.identity.resolveHandle?handle=${handle}`);
+  const did = /did:plc:[a-z2-7]+/u.exec((await phoneVisitor.locator("body").textContent()) ?? "")?.[0];
+  const everyoneSees = async (mineToo: string[], expected: string[]) => {
+    for (const [who, on, address, board] of [
+      ["the member on the phone", page, mine, mineToo],
+      ["the member on a desktop", deskEditor, mine, mineToo],
+      ["a visitor on the phone", phoneVisitor, `${WEB}/@${did}`, expected],
+      ["a visitor on a desktop", deskVisitor, `${WEB}/@${did}`, expected],
+    ] as const) {
+      await on.goto(address);
+      await expect.poll(() => boardOf(on), who).toEqual(board);
+    }
+  };
+  const words = "First line Second line";
+  const moved = [words, "bowl again 60, alone", "mug 40, 1 / 3"];
+  await everyoneSees(moved, moved);
+
+  // The first card gives up the picture; the second still shows it.
+  await cards.last().getByRole("button", { name: "Next picture" }).tap();
+  await remove(cards.last(), "Edit picture 2 of 3: bowl");
+  await expect(cards.last().getByRole("button", { name: "Edit picture 2 of 2: stall" })).toBeFocused();
+  await save();
+  const removed = [words, "bowl again 60, alone", "mug 40, 1 / 2"];
+  await everyoneSees(removed, removed);
+  for (const visitor of [phoneVisitor, deskVisitor]) {
+    // By key: the card's own menu lies over the middle of this button.
+    await visitor.getByRole("button", { name: "Next picture" }).press("Enter");
+    await expect.poll(() => boardOf(visitor)).toEqual([words, "bowl again 60, alone", "stall 80, 2 / 2"]);
+  }
+
+  // A card's last picture goes: the member keeps the empty card, and no visitor sees one.
+  await remove(cards.first(), "Edit picture 1 of 1: bowl again");
+  await save();
+  await everyoneSees([words, "No pictures yet.", "mug 40, 1 / 2"], [words, "mug 40, 1 / 2"]);
+  for (const opened of [deskEditor, phoneVisitor, deskVisitor]) await opened.context().close();
+});
+
 // shortcut: the stack has no community host (the API's GROUP_HOST_URL), so this checks the form on a phone and the
 // answer when starting one is unavailable; check the community it starts once the stack runs a host.
-test("7. Starting a community from the phone says so when it cannot be started", async () => {
+test("8. Starting a community from the phone says so when it cannot be started", async () => {
   await page.goto(`${WEB}/communities/new`);
   await page.getByLabel("Name", { exact: true }).fill("Phone club");
   await page.getByLabel("Address").fill(`phone-${Date.now().toString(36)}`);
@@ -228,7 +393,7 @@ test("7. Starting a community from the phone says so when it cannot be started",
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Phone club");
 });
 
-test("8. The Messages box opens on the phone and fits its screen", async () => {
+test("9. The Messages box opens on the phone and fits its screen", async () => {
   await page.goto(`${WEB}/home`);
   await page
     .getByRole("link", { name: /^Messages/ })
