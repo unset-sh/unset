@@ -29,6 +29,7 @@ export const RANGES: readonly Range[] = [
   { cidr: "::1/128", class: "loopback" },
   { cidr: "64:ff9b:1::/48", class: "reserved" }, // NAT64 local use
   { cidr: "100::/64", class: "reserved" }, // discard-only
+  { cidr: "100:0:0:1::/64", class: "reserved" }, // dummy prefix (RFC 9780)
   { cidr: "::ffff:0:0:0/96", class: "reserved" }, // IPv4-translated (SIIT)
   { cidr: "2001::/23", class: "reserved" }, // IETF protocol assignments, whole block
   { cidr: "2001::/32", class: "reserved" }, // Teredo

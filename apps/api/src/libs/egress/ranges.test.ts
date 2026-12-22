@@ -32,6 +32,7 @@ describe("special_ranges_parametrised", () => {
     ["6to4 loopback", "2002:7f00:1::1"],
     ["Teredo", "2001:0:4136:e378:8000:63bf:3fff:fdd2"],
     ["zone id on link-local", "fe80::1%eth0"],
+    ["dummy prefix (RFC 9780)", "100:0:0:1::1"],
   ])("embedded_and_special_forms %s", (_kind, ip) => {
     expect(classifyAddress(ip)).not.toBe("public");
   });
