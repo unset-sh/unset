@@ -1,7 +1,13 @@
 // The narrow housekeeping the API runs at startup and hourly (apps/api/AGENTS.md): old notifications, expired sessions
-// with their grants and chat devices, evidence past retention, erasures that stopped part-way, and sign-ups abandoned
-// before the terms, each on a timer here; and expired OAuth state, a BullMQ job. Reads enforce each expiry without them.
-import { createErasureRetry, createSessionSweep, createSignUpSweep } from "../libs/auth/index.ts";
+// with their grants and chat devices, evidence past retention, erasures that stopped part-way, sign-ups abandoned before
+// the terms, and agents' expired tokens, each on a timer here; and expired OAuth state, a BullMQ job. Reads enforce each
+// expiry without them.
+import {
+  createAgentTokenSweep,
+  createErasureRetry,
+  createSessionSweep,
+  createSignUpSweep,
+} from "../libs/auth/index.ts";
 import { startCleanup } from "../server/jobs/cleanup.ts";
 import type { AuthWiring } from "./auth.ts";
 import type { ChatAccounts } from "./chat-accounts.ts";
@@ -58,6 +64,11 @@ export function wireHousekeeping(
       log,
       events: { done: "account.signup_abandoned", failed: "account.signup_sweep_failed" },
       timeoutMs: 60_000,
+    }),
+    startCleanup({
+      sweep: createAgentTokenSweep(authDatabase),
+      log,
+      events: { done: "agents.token_sweep_done", failed: "agents.token_sweep_failed" },
     }),
   ];
   // Each grant it ends is a revoke call to the member's PDS, so a run may take longer than a single statement.

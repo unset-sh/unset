@@ -28,7 +28,7 @@ const ROOT_FILES = new Set(["package.json", "bun.lock", "bunfig.toml", ".bun-ver
 /** Scripts every workspace job runs: a change to one reruns them all. */
 const SHARED_JOB_SCRIPTS = new Set(["scripts/coverage-floor.ts", "scripts/ci-workspaces.ts"]);
 const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"] as const;
-const ALWAYS_JOBS = ["changes", "root", "scan"] as const;
+const ALWAYS_JOBS = ["changes", "root", "scan", "traefik"] as const;
 /** The matrix job that runs every affected workspace's entry in .github/ci-workspaces.json. */
 const WORKSPACES_JOB = "workspaces";
 /** Paths that workspaces read by file path, which no package.json records: a change there also rechecks these. */
@@ -163,7 +163,7 @@ export function gateError(jobs: readonly JobReport[]): string | undefined {
   return problems.length === 0 ? undefined : problems.join("\n");
 }
 
-/** Job results the workflow passes in the environment: `CHANGES`, `ROOT`, `SCAN`, `WORKSPACES` and `WORKSPACES_AFFECTED`. */
+/** Job results the workflow passes in the environment: `CHANGES`, `ROOT`, `SCAN`, `TRAEFIK`, `WORKSPACES` and `WORKSPACES_AFFECTED`. */
 export function reportsFromEnv(env: Readonly<Record<string, string | undefined>>): JobReport[] {
   const reports: JobReport[] = ALWAYS_JOBS.map((name) => ({ name, result: env[name.toUpperCase()] ?? "" }));
   const key = WORKSPACES_JOB.toUpperCase();

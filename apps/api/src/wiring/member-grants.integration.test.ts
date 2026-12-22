@@ -616,10 +616,10 @@ describe("unset's grant on a community", () => {
     const [a, b] = [await replica(), await replica()];
     await found(a);
     server.refreshed = async () => {
-      const saved = await b.sessionStore.get(did);
+      const renewing = grantsOn(b).store;
+      const saved = await renewing.get(did);
       if (saved === undefined) throw new Error("no credentials are stored");
-      const newer = { ...saved, tokenSet: { ...saved.tokenSet, access_token: "newer" } };
-      await grantsOn(b).store.set(did, newer);
+      await renewing.set(did, { ...saved, tokenSet: { ...saved.tokenSet, access_token: "newer" } });
     };
     await grantsOn(a)
       .client.restore(did, true)

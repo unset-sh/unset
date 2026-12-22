@@ -5,7 +5,7 @@ import type { treaty } from "@elysia/eden";
 import { describe, expect, test } from "vitest";
 import { AppError } from "../../errors/index.ts";
 import { createBackendAccounts } from "./accounts.ts";
-import type { App } from "@unset-sh/api/app";
+import type { ServerApp } from "./client.ts";
 
 const NONCE = `${"A".repeat(42)}Q`;
 const TOKEN = "s".repeat(32);
@@ -13,7 +13,7 @@ const EXPIRES_AT = new Date(Date.now() + 3 * 86_400_000).toISOString();
 
 /** True only for `any`: the server's type must never degrade to it here, or Eden checks nothing. */
 type IsAny<T> = 0 extends 1 & T ? true : false;
-type Api = ReturnType<typeof treaty<App>>;
+type Api = ReturnType<typeof treaty<ServerApp>>;
 const typed: [
   IsAny<Api>,
   IsAny<Api["me"]["profile"]["get"]>,

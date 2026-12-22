@@ -38,7 +38,11 @@ const Person = {
   handle: t.Optional(t.String()),
   displayName: t.Optional(t.String()),
 };
+export const InboxQuery = t.Object({ cursor: t.Optional(t.String({ minLength: 1, maxLength: 512 })) });
+
+/** One part of the inbox. `cursor` is present when writers are left; send it back as `?cursor=` for the next part. */
 export const InboxBody = closed({
+  cursor: t.Optional(t.String()),
   /** `newMember`: the asker is a new member, still under the new-account limits. */
   requests: t.Array(
     closed({

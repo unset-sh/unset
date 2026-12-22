@@ -7,10 +7,12 @@
 // by the hooks in better-auth.ts, which also stop the plugin from signing in. Adding a passkey when the member has
 // one, and removing one, need such a confirmation from the last five minutes, and renaming one a passkey's; the first
 // needs a ten-minute sign-in.
-// No WebAuthn is verified here; no Better Auth type leaves this file.
+// No WebAuthn is verified here, only an attestation with certificates refused (attestation.ts); no Better Auth type
+// leaves this file.
 import { getAuthenticatorName } from "@better-auth/passkey";
 import { APIError } from "better-auth/api";
 import type { PasskeySummary, PasskeysPort } from "../../modules/passkey/contracts.ts";
+import { bearsNoCertificate } from "./attestation.ts";
 import { chatResetKey, SESSION_FRESH_AGE_S, type Auth } from "./better-auth.ts";
 import {
   changeGate,
@@ -201,7 +203,7 @@ export function createPasskeys(auth: Auth, alone: MethodChanges): PasskeysPort {
     },
 
     async finishRegistration(headers, { ceremony, response, name }) {
-      if (!COOKIE_OCTET.test(ceremony)) return { ok: false, reason: "refused" };
+      if (!COOKIE_OCTET.test(ceremony) || !bearsNoCertificate(response)) return { ok: false, reason: "refused" };
       try {
         // Checked again here, alone for the member: this is the write, and a passkey may have been added since the start.
         const added = await gatedChange(

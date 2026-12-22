@@ -74,8 +74,22 @@ function fits(deadlineAt: number, timeoutMs: number, waitMs: number): boolean {
 }
 
 /**
- * Rejects when `signal` aborts. The work may keep running; the caller has already stopped waiting. `work` is always
- * observed, so its late rejection is never an unhandled one, which would end the process.
+ * `agent` with every request it makes ended by `signal`, so work the caller stopped waiting for makes no further one.
+ * The rest of the session stays the library's: callers read its token's facts through `sessionManager`.
+ */
+function stoppable(agent: Agent, signal: AbortSignal): Agent {
+  const session = agent.sessionManager;
+  const fetchHandler: Agent["fetchHandler"] = (url, init) => {
+    signal.throwIfAborted();
+    const until = init.signal ? AbortSignal.any([init.signal, signal]) : signal;
+    return session.fetchHandler(url, { ...init, signal: until });
+  };
+  return new Agent(Object.create(session, { fetchHandler: { value: fetchHandler } }) as SessionFetch);
+}
+
+/**
+ * Rejects when `signal` aborts; `stoppable` ends the work itself. `work` is always observed, so its late rejection is
+ * never an unhandled one, which would end the process.
  */
 function untilAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -186,7 +200,7 @@ export function createPdsCall(deps: PdsCallDeps) {
       const timer = AbortSignal.timeout(timeoutMs);
       const signal = ctx === null ? timer : AbortSignal.any([timer, ctx.deadline]);
       try {
-        return { kind: "ok", value: await untilAbort(op(xrpc), signal) };
+        return { kind: "ok", value: await untilAbort(op(stoppable(xrpc, signal)), signal) };
       } catch (error: unknown) {
         if (spent(ctx)) return unavailable;
         const failure = opFailure(error);

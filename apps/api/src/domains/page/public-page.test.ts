@@ -1,5 +1,6 @@
 // Which cards on the main page an unsigned visitor sees, whatever the visibility setting: every kind this version
 // knows as `cards`.
+import { heapStats } from "bun:jsc";
 import { describe, expect, test } from "bun:test";
 import {
   CARD_COLLECTION,
@@ -528,4 +529,27 @@ test("internal card identities preserve distinct records with identical content"
     { kind: "text", text: "Same words" },
     { kind: "text", text: "Same words" },
   ]);
+});
+
+test("a page of cards that carry far more than a card holds only the cards in memory", async () => {
+  const uris = Array.from({ length: 100 }, (_, at) => `at://${DID}/${CARD_COLLECTION}/3jzfcijpj2z${at + 100}`);
+  const held = () => {
+    Bun.gc(true);
+    return heapStats().heapSize;
+  };
+  const before = held();
+  let reads = 0;
+  let grown = 0;
+  const result = await publicPage(DID, async (collection) => {
+    if (collection === PAGE_COLLECTION) return { ok: true, value: page(uris) };
+    reads += 1;
+    if (reads === uris.length) grown = held() - before;
+    return {
+      ok: true,
+      value: { ...note(`Card ${reads}`), extra: JSON.parse(`[${"[],".repeat(20_000)}[]]`) as unknown },
+    };
+  });
+  expect(result.ok && result.cards.length).toBe(100);
+  // Each record fills 1.4 MB, and eight are read at once.
+  expect(grown).toBeLessThan(40_000_000);
 });

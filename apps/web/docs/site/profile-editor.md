@@ -349,8 +349,8 @@ The route's work is in `receive.ts`, with its numbers in `limits.ts`:
 - **One at a time.** Web holds one upload per member and four in all, claimed before the body is read. The member's
   second is refused at once with `picture.busy`, and anyone's past the four with `picture.crowded` ("Pictures are busy
   right now"), so web holds at most four pictures (about 120 MB) at a time. A claim lasts as long as its body can be in
-  memory: until the API answers, or, for a body past its deadline, until reading it stops, which the answer's
-  `connection: close` brings about. The file is passed on as it came, not copied.
+  memory: until the API answers, or, for a body past its deadline, until it is cut off, a second after the answer. The
+  answer's `connection: close` alone does not end the read. The file is passed on as it came, not copied.
 - **Two deadlines.** Receiving the picture may take 66 seconds: a 30 MB picture and its envelope over an uplink of at
   least 4 Mbit/s, with 5 seconds to spare. A slower connection gets `http.deadline` for a full-size picture and can
   send a smaller one. The API then has 40 seconds from when the body has arrived, for its conversion (30 seconds by
@@ -402,7 +402,7 @@ card and adds cards no draft holds. Edited drafts, new cards and drafts whose ca
 reload never drops typed words; a page holding only empty new cards takes the reloaded cards instead.
 
 `saveBytes` measures the request body as SvelteKit's `enhance` sends it, `application/x-www-form-urlencoded`
-(`new URLSearchParams(form_data)`, SvelteKit 3.2.0 `src/runtime/app/forms/client.js`), which the gate checks against
+(`new URLSearchParams(form_data)`, SvelteKit 3.5.3 `src/runtime/app/forms/client.js`), which the gate checks against
 the route's `maxBody`.
 
 ### Tests

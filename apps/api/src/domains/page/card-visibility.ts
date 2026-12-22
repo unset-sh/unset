@@ -28,12 +28,13 @@ type ReadFile = (
   did: Did,
   rkey: string,
   cid: string,
+  viewer: Did,
 ) => Promise<{ readonly ok: true; readonly bytes: Uint8Array } | { readonly ok: false }>;
 
-/** PictureFiles over a reader for each store: the public library's and the member's personal space's. */
+/** PictureFiles over a reader for each store: the public library's and the member's personal space's, read as them. */
 export const pictureFiles = (read: { readonly public: ReadFile; readonly private: ReadFile }): PictureFiles => ({
   async read(store, did, rkey, cid) {
-    const file = await read[store](did, rkey, cid);
+    const file = await read[store](did, rkey, cid, did);
     return file.ok ? file.bytes : undefined;
   },
 });

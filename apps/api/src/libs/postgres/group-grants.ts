@@ -25,8 +25,8 @@ export type GroupGrantStore<V> = Omit<SealedStore<V>, "set"> & {
 export type GroupGrantStores<V> = {
   /**
    * The member's grants, keyed by group DID, for one piece of work. After a `get`, `set` is a renewal, and both it and
-   * `del` touch only the grant that was read. Without one, `set` saves a new community's grant, unless the member's
-   * account is being deleted. A `set` that may not store throws `store.superseded`.
+   * `del` touch only the grant that was read. Without one, `set` saves a new community's grant, unless another is stored
+   * or the member's account is being deleted. A `set` that may not store throws `store.superseded`.
    */
   forMember(member: string): GroupGrantStore<V>;
   /** The groups the member holds a grant on. */
@@ -96,8 +96,8 @@ export function createGroupGrantStores<V extends BoundToKey>(options: {
                   INSERT INTO app.group_grant (key, group_did, member_did, sealed, client_kid, updated_at)
                   SELECT ${key}, ${group}, ${member}, ${sealed}, ${clientKid}, now()
                    WHERE NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${member})
-                  ON CONFLICT (key) DO UPDATE SET sealed = excluded.sealed, client_kid = excluded.client_kid,
-                    updated_at = excluded.updated_at`
+                  ON CONFLICT (key) DO UPDATE SET updated_at = excluded.updated_at
+                   WHERE group_grant.sealed = excluded.sealed`
               : compile<{ count: number }>(
                   pool,
                   db

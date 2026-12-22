@@ -47,10 +47,12 @@
         "src/**/*.test.ts",
         // The process member-grants.integration.test.ts starts and stops.
         "src/wiring/test-stopping-process.ts",
-        // Emits internal/app.d.ts: tsconfig.app-types.json names it, bun scripts/app-types.ts compiles it.
+        // Compiled to dist/scripts/app-type.d.ts, web's `@unset-sh/api/app`: tsconfig.app-types.json names it.
         "scripts/app-type.ts",
         // Better Auth's CLI takes it as --config (package.json auth:generate and auth:check).
         "src/libs/auth/cli-config.ts",
+        // scripts/egress-socket-check.sh runs it on Linux in a container.
+        "src/libs/egress/test-socket.ts",
       ],
     },
     "apps/chat": {

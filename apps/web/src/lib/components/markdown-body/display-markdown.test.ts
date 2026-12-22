@@ -86,7 +86,7 @@ describe("display markdown", () => {
       "> quote[^n]\n>\n> [^n]: nested ![p](at://did:plc:abc/n)",
       "- item[^l]\n\n[^l]: a\n    ![p](at://did:plc:abc/l)",
     ]) {
-      const shown = displayMarkdown(markdown);
+      const shown = displayMarkdown(markdown) ?? expect.unreachable("an ordinary text is within the limit");
       expect(reads(shown, "footnoteRef"), markdown).toBe(false);
       expect(readsPicture(shown), markdown).toBe(false);
       expect(shown, markdown).not.toContain("at://");

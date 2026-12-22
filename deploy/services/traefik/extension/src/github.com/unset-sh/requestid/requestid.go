@@ -66,6 +66,11 @@ func (p *pageWriter) WriteHeader(code int) {
 	if p.decided {
 		return
 	}
+	// An early answer (100, 103): the real one follows. 101 is final, as the connection changes protocol.
+	if code >= 100 && code < 200 && code != http.StatusSwitchingProtocols {
+		p.ResponseWriter.WriteHeader(code)
+		return
+	}
 	p.decided = true
 	if code < 500 || p.Header().Get("Content-Security-Policy") != "" {
 		p.ResponseWriter.WriteHeader(code)

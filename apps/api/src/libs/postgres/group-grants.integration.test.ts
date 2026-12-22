@@ -37,7 +37,9 @@ describe("group grants", () => {
       tokenSet: { access },
     });
     await grants.forMember(ALICE).set(GROUP, grant("alice-secret-token"));
-    await grants.forMember(ALICE).set(GROUP, grant("alice-refreshed"));
+    const renewing = grants.forMember(ALICE);
+    await renewing.get(GROUP);
+    await renewing.set(GROUP, grant("alice-refreshed"));
 
     expect(await grants.forMember(ALICE).get(GROUP)).toEqual(grant("alice-refreshed"));
     expect(await grants.forMember(BOB).get(GROUP)).toBeUndefined();
@@ -75,6 +77,31 @@ describe("group grants", () => {
     await createGroupGrantStores<Saved>({ pool: flaky, sealer, log }).forMember(ALICE).set(GROUP, grant);
     const other = createGroupGrantStores<Saved>({ pool: backend, sealer, log });
     expect(await other.forMember(ALICE).get(GROUP)).toEqual(grant);
+  });
+
+  test("a founding tried again after its answer was lost leaves the grant renewed since", async () => {
+    const saved = (access: string): Saved => ({
+      authMethod: { method: "private_key_jwt", kid: "A" },
+      tokenSet: { access },
+    });
+    const others = createGroupGrantStores<Saved>({ pool: backend, sealer, log });
+    let tries = 0;
+    const answerLost = async (strings: TemplateStringsArray, ...values: unknown[]): Promise<unknown> => {
+      const stored: unknown = await backend(strings, ...values);
+      if (++tries > 1) return stored;
+      const renewing = others.forMember(ALICE);
+      await renewing.get(GROUP);
+      await renewing.set(GROUP, saved("renewed"));
+      throw new Error("connection closed");
+    };
+    const pool = Object.assign(answerLost, {
+      unsafe: (text: string, params: unknown[]) => backend.unsafe(text, params),
+      options: backend.options,
+    }) as unknown as Pool;
+    const founding = createGroupGrantStores<Saved>({ pool, sealer, log }).forMember(ALICE).set(GROUP, saved("first"));
+    await expect(founding).rejects.toMatchObject({ code: "store.superseded" });
+    expect(tries).toBe(2);
+    expect(await others.forMember(ALICE).get(GROUP)).toEqual(saved("renewed"));
   });
 
   test("a sealed grant moved to another member's row does not open", async () => {

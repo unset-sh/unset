@@ -7,9 +7,9 @@ import { isIP } from "node:net";
 import { pipeline, Readable, Transform } from "node:stream";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
-import { classifyAddress, isInternalName, normaliseHost } from "./classify.ts";
+import { classifyAddress, type Host, isInternalName, parseHost } from "./address-policy.ts";
 import { type Policy, requestCap } from "./policies.ts";
-import { type LookupAnswer, type NetGuardCode, NetGuardError, resolveVettedWith } from "./resolve.ts";
+import { type NetGuardCode, NetGuardError, type ResolveSeams, resolveVettedWith } from "./resolve.ts";
 
 /** What the composition root passes in (parsed by shared/config netGuardFields, plus wiring). */
 export type NetGuardSettings = {
@@ -39,7 +39,10 @@ export type GuardedRequest = {
   url: string;
   /** PUT only on an `internal` policy, DELETE only on one that `deletes`; GET and POST on any. */
   method?: "GET" | "POST" | "PUT" | "DELETE";
-  /** Sent with keys lowercased. A `host` header is refused; `user-agent` and `accept-encoding` are always ours. */
+  /**
+   * Sent with keys lowercased. A `host` header is refused; `user-agent` and `accept-encoding` are always ours. A
+   * redirect to another origin gets only `accept` and `accept-language` of these.
+   */
   headers?: Record<string, string>;
   /** At most the policy's `requestBytes` (1 MiB unless it names more); a stream is read into memory first. */
   body?: Uint8Array | AsyncIterable<Uint8Array>;
@@ -53,9 +56,8 @@ export type GuardedRequest = {
 
 export type GuardedResponse = { status: number; headers: Record<string, string | string[]>; body: Uint8Array };
 
-/** Test seams, not exported from the package: the resolver stub and where sockets land. Vetting still runs. */
-export type NetGuardHooks = {
-  lookup?: (host: string) => Promise<LookupAnswer>;
+/** Test seams, not exported from the package: who answers DNS and where sockets land. Vetting still runs. */
+export type NetGuardHooks = ResolveSeams & {
   /** Given each vetted address the guard is about to dial, the address to dial instead (a fake server on loopback). */
   dial?: (address: string) => string;
   port?: number;
@@ -107,7 +109,21 @@ function requestHeaders(headers: Record<string, string> = {}, commit: string): R
   return { ...Object.fromEntries(lowered), "accept-encoding": ACCEPT_ENCODING, "user-agent": `unset.sh/${commit}` };
 }
 
-const isLoopbackTarget = (host: string): boolean => host === "localhost" || classifyAddress(host) === "loopback";
+/** The caller's headers another origin may be given on a redirect; the rest may be a credential, under any name. */
+const CROSS_ORIGIN_HEADERS: ReadonlySet<string> = new Set([
+  "accept",
+  "accept-encoding",
+  "accept-language",
+  "user-agent",
+]);
+
+/** The headers for a redirect's next hop: all of them at the same origin, else only those that name no one. */
+function headersForHop(headers: Record<string, string>, from: string, to: string): Record<string, string> {
+  if (new URL(from).origin === new URL(to).origin) return headers;
+  return Object.fromEntries(Object.entries(headers).filter(([name]) => CROSS_ORIGIN_HEADERS.has(name)));
+}
+
+const isLoopbackTarget = (host: Host): boolean => host.name === "localhost" || host.address === "loopback";
 
 /** Step 1: an absolute http(s) URL without credentials. */
 function parseTarget(raw: string): URL {
@@ -118,23 +134,27 @@ function parseTarget(raw: string): URL {
   return url;
 }
 
-/** Steps 1 to 3: scheme, port and policy, before any DNS. The dev loopback flag never widens a fixed policy. */
+/**
+ * Steps 1 to 3: a well-formed host, then scheme, port and policy, before any DNS. The dev loopback flag never widens a
+ * fixed policy.
+ */
 function checkTarget(policy: Policy, raw: string, settings: NetGuardSettings): Target {
   const url = parseTarget(raw);
-  const host = normaliseHost(url.hostname);
+  const host = parseHost(url.hostname);
+  if (host === null) throw new NetGuardError("egress.host_not_allowed");
   if (policy.kind === "internal") {
     if (!policy.origins.includes(url.origin)) throw new NetGuardError("egress.host_not_allowed");
-    return { host, allow: "private", loopbackOnly: false };
+    return { host: host.name, allow: "private", loopbackOnly: false };
   }
   const devLoopback = settings.allowLoopback && isLoopbackTarget(host);
   if (url.protocol !== "https:" && !devLoopback) throw new NetGuardError("egress.scheme");
   if (url.port !== "" && url.port !== "443" && !devLoopback) throw new NetGuardError("egress.port");
-  if (policy.kind === "fixed" && !policy.hosts.includes(host)) throw new NetGuardError("egress.host_not_allowed");
-  if (devLoopback) return { host, allow: "private", loopbackOnly: true };
-  if (policy.kind === "fixed") return { host, allow: "public", loopbackOnly: false };
-  if (settings.internalHosts.includes(host)) return { host, allow: "private", loopbackOnly: false };
-  if (isInternalName(host)) throw new NetGuardError("egress.internal_name");
-  return { host, allow: "public", loopbackOnly: false };
+  if (policy.kind === "fixed" && !policy.hosts.includes(host.name)) throw new NetGuardError("egress.host_not_allowed");
+  if (devLoopback) return { host: host.name, allow: "private", loopbackOnly: true };
+  if (policy.kind === "fixed") return { host: host.name, allow: "public", loopbackOnly: false };
+  if (settings.internalHosts.includes(host.name)) return { host: host.name, allow: "private", loopbackOnly: false };
+  if (host.address === null && isInternalName(host.name)) throw new NetGuardError("egress.internal_name");
+  return { host: host.name, allow: "public", loopbackOnly: false };
 }
 
 /** The request body in memory, refused past `cap`; a stream stops being read once the deadline passes. */
@@ -348,6 +368,7 @@ async function exchange(
       timeoutMs: Math.min(DNS_TIMEOUT_MS, limits.timeoutMs),
       signal,
       ...(hooks.lookup ? { lookup: hooks.lookup } : {}),
+      ...(hooks.createResolver ? { createResolver: hooks.createResolver } : {}),
     },
   );
   if (target.loopbackOnly && !addresses.every((a) => classifyAddress(a) === "loopback")) {
@@ -396,7 +417,7 @@ async function guarded(
   seen: Seen,
 ): Promise<GuardedResponse> {
   const limits = checkRequest(policy, req);
-  const headers = requestHeaders(req.headers, settings.commit);
+  let headers = requestHeaders(req.headers, settings.commit);
   const deadline = AbortSignal.timeout(limits.timeoutMs);
   const signal = req.signal ? AbortSignal.any([deadline, req.signal]) : deadline;
   try {
@@ -411,7 +432,9 @@ async function guarded(
         if (!(error instanceof Redirected)) throw error;
         // The next hop is a new request: its scheme, port, policy and addresses are all checked again.
         if (!URL.canParse(error.location, hop.url)) throw new NetGuardError("egress.redirect");
-        hop = { ...hop, url: new URL(error.location, hop.url).href, redirects: (hop.redirects ?? 0) - 1 };
+        const url = new URL(error.location, hop.url).href;
+        headers = headersForHop(headers, hop.url, url);
+        hop = { ...hop, url, redirects: (hop.redirects ?? 0) - 1 };
       }
     }
   } catch (error) {

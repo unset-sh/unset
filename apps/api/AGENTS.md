@@ -14,8 +14,8 @@ with the [access instructions](../../packages/authz/AGENTS.md) for resource acce
 
 - Module layout and the `src/wiring/` composition root (until N17): [README](README.md#responsibility); `bun run boundaries` enforces it.
   main.ts builds the [shared clients](docs/libs.md#shared-clients-handed-to-features) and passes them; tests use `testApp()`.
-- Route schemas are the contract ([API conventions](docs/api-conventions.md)). Commit no OpenAPI snapshot or generated
-  `internal/app.d.ts`. Web imports only `@unset-sh/api/app`, type-only. Internal member UUIDs never become external
+- Route schemas are the contract ([API conventions](docs/api-conventions.md)). Commit no OpenAPI snapshot or compiled
+  `dist/`. Web imports only `@unset-sh/api/app`, type-only. Internal member UUIDs never become external
   identities.
 - Validate inputs and responses. Keep HTTP schemas, domain ports and UI models distinct. Map provider failures to the
   approved problem contract without sensitive detail. Every route declares an authz macro (`public`, `caller`, `authz`, `worker`). Keep OpenAPI on
@@ -53,7 +53,7 @@ with the [access instructions](../../packages/authz/AGENTS.md) for resource acce
 ## Verification
 
 From `apps/api`: `bun run check` (Eden types, types, boundaries, auth and schema drift, live contract tests) and
-`bun run app-types`. Use disposable Postgres and OpenFGA (until N13) from the root test Compose with synthetic fixtures;
+`bun run generate`. Use disposable Postgres and OpenFGA (until N13) from the root test Compose with synthetic fixtures;
 integration tests fail rather than skip without services. Image: `docker build -f apps/api/Dockerfile .`.
 A route change is complete when its access classification, object authorization, failure cases, live contract tests and
 generated Eden consumer agree. A data change is complete when the reviewed migration, drift checks and disposable

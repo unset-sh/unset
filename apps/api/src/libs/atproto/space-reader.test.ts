@@ -131,17 +131,21 @@ describe("an inbox writer's records", () => {
     });
   }
 
-  test("too large for one response reads as none, without failing the reader", async () => {
+  test("too large for any response: a single record of someone else reads as none, any other read is unavailable", async () => {
     const huge = () =>
       new Response(JSON.stringify({ records: [{ rkey: "a", value: { pad: "x".repeat(1_100_000) } }] }));
     const reader = await reading(huge);
     expect(await reader.list(DID as Did, space, WRITER as Did, "sh.unset.graph.notice")).toEqual({
       ok: false,
-      reason: "not_found",
+      reason: "unavailable",
     });
     expect(await reader.read(DID as Did, space, WRITER as Did, "sh.unset.graph.friendRequest", "self")).toEqual({
       ok: false,
       reason: "not_found",
+    });
+    expect(await reader.read(DID as Did, space, DID as Did, "sh.unset.graph.friend", "self")).toEqual({
+      ok: false,
+      reason: "unavailable",
     });
   });
 

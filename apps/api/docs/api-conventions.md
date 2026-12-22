@@ -234,8 +234,10 @@ Each wrapping route's OpenAPI description names the Better Auth call it makes an
 The internal contract has one caller, so it is not versioned. Change it in an order that keeps the running pair
 working: add the new field or route in backend, move web to it, then remove the old one in a later release
 (expand, then contract). Live OpenAPI documentation follows the running routes; no YAML snapshot is committed.
-`internal/app.d.ts` is generated from the route schemas (`bun run app-types`) before the type checks and tests that
-import it, and is not committed. CI tests the generated OpenAPI document's route coverage, schemas and response content types.
+`bun run generate` empties `dist/` and has `tsc` write the routes' type there, before the type checks and tests that
+import it; nothing in `dist/` is committed. tsc also writes a declaration for every file it read on the way. The package
+exports only `dist/scripts/app-type.d.ts`, which imports nothing: web puts the routes in its own `Elysia` type
+(`ServerApp` in `apps/web/src/lib/server/backend/client.ts`), so the two apps need not share one installed copy. CI tests the generated OpenAPI document's route coverage, schemas and response content types.
 
 Alex approved runtime OpenAPI documentation on 2026-11-27, superseding the YAML requirement in the pinned
 org-0015/org-0017 records
@@ -282,7 +284,9 @@ profile; the rest need only a session or are public by design.
 - **Confirmation:** an authenticator app or email code counts five minutes for the session, exactly as a passkey
   assertion does (`POST /me/passkey-assertions`), for every action that asks for one (`passkey_required`): chat
   tickets, passkey and method changes, deleting the account. Each route asks the authorizer first;
-  `src/libs/auth/confirmations.ts` does the rest through Better Auth.
+  `src/libs/auth/confirmations.ts` does the rest through Better Auth. Codes go only to one plain address
+  (`MAIL_ADDRESS`, `modules/confirmation/contracts.ts`; the mailer checks it again), and one inbox gets five a day for
+  each feature, however the address is spelled and whichever account asks (`codeMailKey`, `libs/auth/better-auth.ts`).
 - **Discoverability:** the choices are the caller's own settings, so both routes ask for `update` on the caller's
   profile; reading them is no wider than changing them. The listing names only pages that are public and whose members
   opted in, which robots.txt and the sitemap publish anyway, so it is public to call. A page is listed
