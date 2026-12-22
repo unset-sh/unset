@@ -32,7 +32,10 @@ const peerOf = (record: unknown) => {
   return typeof peerRequestId === "string" ? { peerRequestId } : {};
 };
 
-export function createFriendships({ ports, own, foreign, members, now, reader, tell }: Context, follows: Follows) {
+export function createFriendships(
+  { ports, own, foreign, members, now, reader, tell, untell }: Context,
+  follows: Follows,
+) {
   const { side } = follows;
 
   /** Whether `me`'s friendRequests preference (sh.unset.actor.preferences) lets `from` ask, read with `me`'s grant. */
@@ -312,10 +315,7 @@ export function createFriendships({ ports, own, foreign, members, now, reader, t
   async function end(me: Did, other: Did): Promise<Outcome> {
     const was = await side(me, other, "friend");
     const ended = await endFriend(me, other);
-    if (ended.ok && was.ok && was.value === "pending")
-      // The port logs its own failure.
-      // ast-grep-ignore: no-silent-catch
-      await ports.untell?.(other, "friend_request", me).catch(() => undefined);
+    if (ended.ok && was.ok && was.value === "pending") await untell(other, me);
     return ended;
   }
 

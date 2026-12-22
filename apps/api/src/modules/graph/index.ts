@@ -132,7 +132,8 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
           summary: "Block an account",
           description:
             "Kept private, in the caller's own space. Bars the account from the caller's inbox, takes it out of the " +
-            "caller's followers, friends and people chosen, and ends the caller's follow and friendship with it. " +
+            "caller's followers, friends and people chosen, takes its friend request out of the caller's " +
+            "notifications, and ends the caller's follow and friendship with it. " +
             "The caller's public page stays public. Safe to repeat.",
           tags: ["graph"],
         },

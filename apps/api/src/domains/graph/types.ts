@@ -132,7 +132,7 @@ export type GraphPorts = {
    * ending). Only a pointer: the inbox stays the record. Never fails the step that sent it.
    */
   readonly tell: (to: Did, reason: TellReason, about: Did) => Promise<void>;
-  /** Takes back the pointer `tell` left `to` for `about`'s friend request, once withdrawn or answered. Never fails that step. */
+  /** Takes back the pointer `tell` left `to` for `about`'s friend request, once withdrawn, answered or blocked. */
   readonly untell?: (to: Did, reason: "friend_request", about: Did) => Promise<void>;
   /** Keeps a block (`on`) or its end on the chat side (domains/chat createChatBlocks); absent, chat has none. */
   readonly chat?: (me: Did, other: Did, on: boolean) => Promise<boolean>;

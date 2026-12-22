@@ -338,6 +338,36 @@ describe("blocks and mutes", () => {
     expect(await graph.side(A, B, "follow")).toEqual({ ok: true, value: "none" });
   });
 
+  test("a block that could not take the request out of the notifications does the rest, and a retry finishes it", async () => {
+    const { graph, ports, told, list } = world();
+    await graph.ask(B, A, "follow");
+    await graph.ask(B, A, "friend");
+    const notices = ports as { untell: NonNullable<GraphPorts["untell"]> };
+    const { untell } = notices;
+    notices.untell = () => Promise.reject(new Error("down"));
+    expect(await graph.block(A, B)).toEqual({ ok: false, failure: "failed" });
+    expect(await graph.safety(A, B)).toEqual({ ok: true, value: { blocked: true, muted: false } });
+    expect([...list(A, "sh.unset.space.followers")]).toEqual([]);
+    notices.untell = untell;
+    expect(await graph.block(A, B)).toEqual({ ok: true, value: undefined });
+    expect(told).toEqual([`new_follower ${B} -> ${A}`]);
+  });
+
+  test("a request announced while a block can no longer be read is taken back", async () => {
+    const { graph, ports, told, gone } = world();
+    const notices = ports as { tell: GraphPorts["tell"] };
+    const { tell } = notices;
+    notices.tell = async (...args) => {
+      await tell(...args);
+      gone.add(A);
+    };
+    expect(await graph.ask(B, A, "friend")).toEqual({ ok: true, value: "pending" });
+    expect(told).toEqual([]);
+    gone.delete(A);
+    const inbox = await graph.inbox(A);
+    expect(inbox.ok && inbox.value.requests.map((request) => request.did)).toEqual([B]);
+  });
+
   test("blocking someone tells them nothing, whether or not they followed", async () => {
     const { graph, told } = world();
     await graph.block(A, B);
