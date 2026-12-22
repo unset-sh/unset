@@ -2,7 +2,9 @@
 // the account's stored token set before it stores the new one, and every session rides on its DID's token set
 // (migration 0006). So a sign-in (`during`) and a last-browser sign-out (`exclusive`) each hold the account's own OAuth
 // lock for their whole scope (docs/libs.md, "Sign-in lock"); inside a scope the library's lock calls reuse it. A
-// delete inside a sign-in waits for the end and is dropped when a store follows it.
+// delete inside a sign-in waits for the end and is dropped when a store follows it. Every other use of an account's
+// token set (`attempt`) holds no lock by the time it deletes one that failed, so it deletes only the set it used, never
+// one stored since.
 import { AsyncLocalStorage } from "node:async_hooks";
 
 /** `requestLock` as the OAuth library calls it: runs `fn` holding the named lock in every replica. */
@@ -13,12 +15,21 @@ export type TokenSetStore<V> = {
   set(did: string, value: V): Promise<void>;
   del(did: string): Promise<void>;
 };
+/** The store beneath, which can also delete a token set only while it is still the one stored. */
+type ComparingStore<V> = TokenSetStore<V> & {
+  /** Deletes `did`'s token set if it is still `used`, a value this store's `get` returned or its `set` was given. */
+  delIfStored(did: string, used: V): Promise<void>;
+};
 
 /** The lock name the library passes to `requestLock` for an account. */
 const lockName = (did: string): string => `@atproto-oauth-client-${did}`;
 
 type Held = { readonly name: string; readonly release: () => void; ended: Promise<unknown> };
-type Scope = {
+type Scope<V> = {
+  /** The token set the work is using: the last it read under the account's lock, or stored. */
+  used: V | undefined;
+  /** The library runs under the account's lock now, so what it reads is what it will use. */
+  locked: boolean;
   held: Promise<Held> | null;
   deleteAtEnd: string | null;
   open: boolean;
@@ -28,7 +39,7 @@ type Scope = {
 };
 
 export function createSignInLock<V>(options: {
-  readonly store: TokenSetStore<V>;
+  readonly store: ComparingStore<V>;
   readonly lock: NamedLock;
   /** The lock an `exclusive` scope holds: one that stays held however long its work runs. */
   readonly exclusiveLock?: NamedLock;
@@ -37,19 +48,20 @@ export function createSignInLock<V>(options: {
   requestLock: NamedLock;
   during: <T>(fn: () => Promise<T>) => Promise<T>;
   exclusive: <T>(did: string, fn: (lost: AbortSignal) => Promise<T>) => Promise<T>;
+  attempt: <T>(fn: () => Promise<T>) => Promise<T>;
 } {
   const { store, lock } = options;
   const exclusiveLock = options.exclusiveLock ?? lock;
-  const scopes = new AsyncLocalStorage<Scope>();
+  const scopes = new AsyncLocalStorage<Scope<V>>();
   // Work the scope started can outlive it (a revoke the logout deadline gave up on); once the
-  // scope has ended, that work reaches the store and the lock directly, as outside any scope.
-  const live = (): Scope | undefined => {
+  // scope has ended, that work takes the lock itself and deletes as an `attempt` does.
+  const live = (): Scope<V> | undefined => {
     const scope = scopes.getStore();
     return scope?.open === true ? scope : undefined;
   };
 
   /** Resolves once the lock is held; the lock is let go when `release` is called. A failed wait rejects. */
-  function take(scope: Scope, name: string): Promise<Held> {
+  function take(scope: Scope<V>, name: string): Promise<Held> {
     return new Promise((resolve, reject) => {
       let release = (): void => undefined;
       const released = new Promise<void>((done) => {
@@ -68,23 +80,35 @@ export function createSignInLock<V>(options: {
     });
   }
 
-  async function hold(scope: Scope, name: string): Promise<void> {
+  async function hold(scope: Scope<V>, name: string): Promise<void> {
     scope.held ??= take(scope, name);
     if ((await scope.held).name !== name) throw new Error("sign-in lock: one account per sign-in");
   }
 
   const tokenSets: TokenSetStore<V> = {
-    get: (did, read) => store.get(did, read),
+    async get(did, read) {
+      const value = await store.get(did, read);
+      // The library reads once more after its lock, to see whether there is a set to delete: that one it never used.
+      const scope = scopes.getStore();
+      if (scope?.locked === true) scope.used = value;
+      return value;
+    },
     async set(did, value) {
       const scope = live();
       if (scope !== undefined) await hold(scope, lockName(did));
       await store.set(did, value);
+      const user = scopes.getStore();
+      if (user !== undefined) user.used = value;
       // Only a stored replacement cancels the pending delete: a failed write leaves the old set to be deleted.
       if (scope !== undefined) scope.deleteAtEnd = null;
     },
     async del(did) {
       const scope = live();
-      if (scope === undefined) return store.del(did);
+      if (scope === undefined) {
+        const past = scopes.getStore();
+        if (past === undefined) return store.del(did);
+        return past.used === undefined ? undefined : store.delIfStored(did, past.used);
+      }
       await hold(scope, lockName(did));
       if (scope.open && scope.deferDelete) scope.deleteAtEnd = did;
       else await store.del(did);
@@ -92,21 +116,32 @@ export function createSignInLock<V>(options: {
   };
 
   async function requestLock<T>(name: string, fn: () => T | PromiseLike<T>): Promise<T> {
-    const scope = live();
+    const scope = scopes.getStore();
     if (scope === undefined) return lock(name, fn);
+    const underLock = async () => {
+      scope.locked = true;
+      try {
+        return await scopes.run(scope, async () => fn());
+      } finally {
+        scope.locked = false;
+      }
+    };
+    if (!scope.open) return lock(name, underLock);
     await hold(scope, name);
-    return await fn();
+    return underLock();
   }
 
+  const scopeOf = (options: Pick<Scope<V>, "open" | "deferDelete" | "lock">): Scope<V> => ({
+    ...options,
+    used: undefined,
+    locked: false,
+    held: null,
+    deleteAtEnd: null,
+    lost: new AbortController(),
+  });
+
   async function run<T>(fn: () => Promise<T>, deferDelete: boolean, scopeLock: NamedLock): Promise<T> {
-    const scope: Scope = {
-      held: null,
-      deleteAtEnd: null,
-      open: true,
-      deferDelete,
-      lock: scopeLock,
-      lost: new AbortController(),
-    };
+    const scope = scopeOf({ open: true, deferDelete, lock: scopeLock });
     try {
       return await scopes.run(scope, fn);
     } finally {
@@ -136,7 +171,7 @@ export function createSignInLock<V>(options: {
   const exclusive = <T>(did: string, fn: (lost: AbortSignal) => Promise<T>): Promise<T> =>
     run(
       async () => {
-        const scope = scopes.getStore() as Scope;
+        const scope = scopes.getStore() as Scope<V>;
         await hold(scope, lockName(did));
         return fn(scope.lost.signal);
       },
@@ -144,5 +179,13 @@ export function createSignInLock<V>(options: {
       exclusiveLock,
     );
 
-  return { tokenSets, requestLock, during, exclusive };
+  /**
+   * One use of an account's token set outside a sign-in or sign-out: a restore, or a call to its PDS. A delete in it,
+   * the library's or ours, takes only the set this use read or stored, so what another replica's sign-in stored since
+   * stays, and the sessions on it. Inside a live scope the scope's lock already keeps sign-ins out.
+   */
+  const attempt = <T>(fn: () => Promise<T>): Promise<T> =>
+    live() === undefined ? scopes.run(scopeOf({ open: false, deferDelete: false, lock }), fn) : fn();
+
+  return { tokenSets, requestLock, during, exclusive, attempt };
 }

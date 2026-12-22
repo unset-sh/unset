@@ -37,10 +37,11 @@ function harness(
             }
           : world.restore(),
     },
+    attempt: (use) => use(),
     endSessions: async (did) => {
       ended.push(did);
     },
-    tokenSetRemains: async () => world.token !== false,
+    tokenSetRemains: async () => world.token !== false && ended.length === 0,
     log,
   });
   const ctx = (deadlineAt: number, deadline: AbortSignal = new AbortController().signal): PdsContext => ({
@@ -164,7 +165,8 @@ describe("pdsCall", () => {
       { idempotent: true },
     );
     expect(result).toEqual({ kind: "auth_dead" });
-    expect(ended).toEqual([DID]);
+    // The set is gone already, and the sessions on it with it (migration 0006): nothing is left to end.
+    expect(ended).toEqual([]);
     expect(cleared.value).toBe(true);
   });
 

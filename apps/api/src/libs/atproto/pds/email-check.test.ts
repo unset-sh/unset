@@ -18,6 +18,7 @@ function check(respond: () => Promise<Response>, timeoutMs?: number) {
   const ended: Did[] = [];
   const { pdsCall } = createPdsCall({
     client: { restore: async () => ({ fetchHandler: () => respond() }) },
+    attempt: (use) => use(),
     endSessions: async (did) => {
       ended.push(did);
     },
@@ -45,11 +46,10 @@ describe("createEmailCheck", () => {
     expect(await check(other).ask(DID)).toBe("unavailable");
   });
 
-  test("a PDS error is unavailable; a dead grant is ended and ends its sessions", async () => {
+  test("a PDS error is unavailable; a grant that is gone reads as ended", async () => {
     expect(await check(async () => new Response("no", { status: 502 })).ask(DID)).toBe("unavailable");
     const dead = check(async () => Response.json({ error: "InvalidToken" }, { status: 401 }));
     expect(await dead.ask(DID)).toBe("ended");
-    expect(dead.ended).toEqual([DID]);
   });
 
   test("a PDS that does not answer in time is unavailable", async () => {

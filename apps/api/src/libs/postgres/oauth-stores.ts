@@ -115,12 +115,22 @@ function stateUpsert(db: Db, key: string, sealed: string) {
 /** What the session store reads of a token set: the client key id the library bound it to (`authMethod.kid`). */
 type BoundToKey = { readonly authMethod: { readonly method: string; readonly kid?: string } };
 
-export function createOAuthSessionStore<V extends BoundToKey>(options: Options): SealedStore<V> {
+export type OAuthSessionStore<V> = SealedStore<V> & {
+  /** Deletes the row only while it still holds `used`, a value `get` returned or `set` was given here. */
+  delIfStored(did: string, used: V): Promise<void>;
+};
+
+export function createOAuthSessionStore<V extends BoundToKey & object>(options: Options): OAuthSessionStore<V> {
   const { pool } = options;
   const db = createDb(pool);
+  /** The ciphertext each value was read from or stored as: no two are alike, so it names one stored version. */
+  const sealedAs = new WeakMap<V, string>();
   const context = (did: string) => sealedContext("app.oauth_session.sealed", did);
   const del = async (did: string, read?: { readonly signal?: AbortSignal }) => {
     await untilAbort(compile(pool, db.delete(oauthSession).where(eq(oauthSession.did, did))), read?.signal);
+  };
+  const delSealed = async (did: string, sealed: string) => {
+    await compile(pool, db.delete(oauthSession).where(and(eq(oauthSession.did, did), eq(oauthSession.sealed, sealed))));
   };
   return {
     async get(did, read) {
@@ -135,12 +145,8 @@ export function createOAuthSessionStore<V extends BoundToKey>(options: Options):
       if (sealed === undefined) return undefined;
       const value = opened<V>(options.log, "session", () => options.sealer.unsealJson(sealed, context(did)));
       // Only the value that did not open: a fresh token set another replica stored meanwhile stays.
-      if (value === undefined) {
-        await compile(
-          pool,
-          db.delete(oauthSession).where(and(eq(oauthSession.did, did), eq(oauthSession.sealed, sealed))),
-        );
-      }
+      if (value === undefined) await delSealed(did, sealed);
+      else sealedAs.set(value, sealed);
       return value;
     },
     async set(did, value) {
@@ -159,8 +165,14 @@ export function createOAuthSessionStore<V extends BoundToKey>(options: Options):
             },
           }),
       );
+      sealedAs.set(value, sealed);
     },
     del,
+    async delIfStored(did, used) {
+      const sealed = sealedAs.get(used);
+      if (sealed === undefined) throw new Error("oauth session store: a value this store never held");
+      await delSealed(did, sealed);
+    },
   };
 }
 

@@ -2,7 +2,7 @@
 // end, the library's lock calls inside reuse it, and the library's delete of the old set never leaves a gap.
 // The lock and the store are doubles of Postgres here; src/server/http/sign-in.integration.test.ts covers the real ones.
 import { describe, expect, test } from "bun:test";
-import { createSignInLock, type NamedLock, type TokenSetStore } from "./sign-in-lock.ts";
+import { createSignInLock, type NamedLock } from "./sign-in-lock.ts";
 
 const DID = `did:plc:${"a".repeat(24)}`;
 const NAME = `@atproto-oauth-client-${DID}`;
@@ -11,19 +11,23 @@ const NAME = `@atproto-oauth-client-${DID}`;
 function world(options: { failSet?: boolean; exclusiveLock?: NamedLock } = {}) {
   const rows = new Map<string, string>([[DID, "old"]]);
   const log: string[] = [];
-  const store: TokenSetStore<string> = {
-    get: async (did) => {
+  const store = {
+    get: async (did: string) => {
       log.push("get");
       return rows.get(did);
     },
-    set: async (did, value) => {
+    set: async (did: string, value: string) => {
       if (options.failSet === true) throw new Error("write timed out");
       log.push(`set ${value}`);
       rows.set(did, value);
     },
-    del: async (did) => {
+    del: async (did: string) => {
       log.push("del");
       rows.delete(did);
+    },
+    delIfStored: async (did: string, used: string) => {
+      log.push(`del ${used}`);
+      if (rows.get(did) === used) rows.delete(did);
     },
   };
   let queue = Promise.resolve();
@@ -173,7 +177,7 @@ describe("signInLock", () => {
     expect(seen).toBe(true);
   });
 
-  test("a_store_call_that_outlives_its_scope_goes_straight_to_the_store", async () => {
+  test("work_that_outlives_its_scope_takes_the_lock_again_and_deletes_only_what_it_read", async () => {
     // A revoke the logout deadline gave up on can still finish after the scope has ended.
     const { log, rows, tokenSets, requestLock, exclusive } = world();
     let late: Promise<void> = Promise.resolve();
@@ -186,7 +190,7 @@ describe("signInLock", () => {
     });
     await late;
     expect(rows.has(DID)).toBe(false);
-    expect(log).toEqual(["lock", "unlock", "lock", "get", "unlock", "del"]);
+    expect(log).toEqual(["lock", "unlock", "lock", "get", "unlock", "del old"]);
   });
 
   test("one_scope_holds_one_account", async () => {

@@ -71,6 +71,11 @@ library asks (a second client from the same bounded pool could wait on itself). 
 scope to end and is dropped when a store follows it, so the old set is replaced in place. An `exclusive` scope deletes at
 once, and its lock stays held until its work ends rather than lapsing with the lock's usual idle timeout.
 
+Every other use of a token set, a restore or one call to the member's PDS, is an `attempt`. The library lets go of its
+lock before it deletes a set that failed, and so do we, so by then another replica may have finished a sign-in. A delete
+in an attempt therefore names the set that attempt read or stored, by its ciphertext, and does nothing when another is
+stored. The same holds for a revoke that answers after its sign-out has ended.
+
 ## Founding a community (`libs/atproto/group-host/provision.ts`)
 
 The group host starts groups only for its founders and takes unset's word for who one is: an admission unset signs with

@@ -107,10 +107,11 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
     log,
   });
   // Every call to a member's PDS restores their OAuth session here (pds-call.ts). A grant found dead is deleted, and
-  // the sessions on it with it (migration 0006).
+  // the sessions on it with it (migration 0006), through the sign-in lock so a newer sign-in's stays.
   const { pdsCall: untimed, checkGrant } = createPdsCall({
     client,
-    endSessions: (did) => sessionStore.del(did),
+    attempt: signInLock.attempt,
+    endSessions: (did) => signInLock.tokenSets.del(did),
     tokenSetRemains: (did) => oauthSessionExists(pool, did),
     log,
   });
