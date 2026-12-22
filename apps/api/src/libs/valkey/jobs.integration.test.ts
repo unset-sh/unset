@@ -269,9 +269,12 @@ test("a failed job leaves its error's class in the queue, never its text, stack 
 
 test("a job that gave up stays reported after a later success, until its time is over", async () => {
   await setUp();
+  await want("bob");
   const app = here("a", { attempts: 1, reportMs: 5_000 });
+  // Nobody asks for bob, so the look for unfinished work at the start is over: it would ask for alice a second time.
+  await until(() => isDone("bob"));
   await want("alice", "fail");
-  await ask(app, "alice");
+  await app.enqueue("alice");
   await until(() => app.logged("jobs.exhausted").length === 1);
   await release("alice");
   await app.enqueue("alice");
