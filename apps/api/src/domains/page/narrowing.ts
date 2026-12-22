@@ -9,6 +9,11 @@ import { cardVisibility, MAIN_PAGE, narrows, PAGE_COLLECTION, readVisibility, ty
 
 /** The `card` of a change to the whole page. */
 export const WHOLE_PAGE = "";
+/**
+ * The `card` of the one row that stays when a change is forgotten, finished and with a new version each time. It holds
+ * nobody to anything ("/" is in no record key): a reader who began before then sees that something changed.
+ */
+export const REOPENED = "/";
 
 /**
  * `moving`: writes are left. `settling`: every write has landed, and the public repo is still to be seen without it. `conflict`:
@@ -50,7 +55,7 @@ export type Narrowings = {
     held: Narrowing,
     to: Partial<Pick<Narrowing, "state" | "sourceCid" | "rev">>,
   ) => Promise<Narrowing | null>;
-  /** Forgets `held`, unless a later ask replaced it. */
+  /** Forgets `held`, unless a later ask replaced it, and leaves the member's REOPENED row with a new version. */
   readonly clear: (did: Did, held: Narrowing) => Promise<void>;
 };
 

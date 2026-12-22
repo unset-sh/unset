@@ -55,7 +55,8 @@ for signed-in members. A picture is asked for again on every view, and each time
 a read of its owner's page.
 
 The finished row keeps a card's key and a revision after the content is gone. It keeps no CID and no content. The rows
-stay until the card is opened to everyone again or the account is erased.
+stay until the card is opened to everyone again or the account is erased. One row for each member then stays, which holds
+only a version, so an answer already on its way can tell that something was closed and opened again.
 
 A change that finds nothing public left still commits the page record unchanged, to move the head. Followers of the repo
 see that a commit happened, not what it was about.

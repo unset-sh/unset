@@ -306,8 +306,9 @@ async function moveHead(did: Did, side: Side, now: string) {
 const PUT_BACK_TRIES = 3;
 
 /**
- * The private copy must be there once the public one is gone. An older change's delete, sent before it lost the page's
- * lock, can take it away meanwhile, as a space refuses no late write; it is then written again from `value`.
+ * The private copy must be there, and on the page, once the public one is gone. One that is missing is written again from
+ * `value`. One that is there is never written over: it only gets its place back, and when it holds something else than
+ * this move wrote, another app changed it meanwhile and the member is asked (`two_versions`).
  */
 async function keepPrivate(stores: Stores, did: Did, rkey: string, value: unknown, entry: Entry, now: string) {
   let reason: StoreFailure | "conflict" | "unconfirmed" = "failed";
@@ -321,16 +322,18 @@ async function keepPrivate(stores: Stores, did: Did, rkey: string, value: unknow
     if (side.copy !== undefined && side.copy.at !== UNLISTED) return { ok: true as const };
     const record = withEntries(side.page, [...side.entries, entry], now, [entry]);
     if (record === null) return { ok: false as const, reason: "page_invalid" as const };
+    const missing: DocumentWrite[] =
+      side.copy === undefined
+        ? [{ op: "create", collection: CARD_COLLECTION, rkey, record: value as Readonly<Record<string, unknown>> }]
+        : [];
     const written = await commit(side.repo, did, side.head, [
-      {
-        op: side.copy === undefined ? "create" : "update",
-        collection: CARD_COLLECTION,
-        rkey,
-        record: value as Readonly<Record<string, unknown>>,
-      },
+      ...missing,
       { op: side.page === null ? "create" : "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record },
     ]);
-    if (written.ok) return { ok: true as const };
+    if (written.ok)
+      return side.copy === undefined || isDeepStrictEqual(side.copy.value, value)
+        ? { ok: true as const }
+        : { ok: false as const, reason: "two_versions" as const };
     reason = written.reason;
   }
   return { ok: false as const, reason };
@@ -439,7 +442,11 @@ export async function setCardVisibility(
     if (asked !== "public") {
       const value = "value" in placed ? placed.value : keep?.value;
       const kept = await keepPrivate(stores, did, rkey, value, leveled(shown.entry, level), now);
-      if (!kept.ok) return kept;
+      if (!kept.ok) {
+        if (kept.reason === "two_versions" && change !== undefined)
+          await narrowings.update(did, change, { state: "conflict" });
+        return kept;
+      }
     }
   } else if (narrowing) {
     const moved = await moveHead(did, open, now);

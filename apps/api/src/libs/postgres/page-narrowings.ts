@@ -2,7 +2,13 @@
 // change to a row names the version it read, so an answer that comes late never touches a newer ask. A row still to
 // finish has its own due time: `wake` queues its page for the graph worker, waiting longer after each try and never
 // giving up.
-import { levelOf, type Narrowing, type Narrowings, type NarrowingState } from "../../domains/page/narrowing.ts";
+import {
+  levelOf,
+  type Narrowing,
+  type Narrowings,
+  type NarrowingState,
+  REOPENED,
+} from "../../domains/page/narrowing.ts";
 import type { Pool } from "./pool.ts";
 
 type Row = {
@@ -68,7 +74,13 @@ export function createPageNarrowings(pool: Pool): Narrowings & {
     },
     async clear(did, held) {
       await pool`
-        DELETE FROM app.page_narrowing WHERE did = ${did} AND card = ${held.card} AND version = ${held.version}::uuid`;
+        WITH gone AS (
+          DELETE FROM app.page_narrowing
+           WHERE did = ${did} AND card = ${held.card} AND version = ${held.version}::uuid
+          RETURNING did)
+        INSERT INTO app.page_narrowing (did, card, level, state, due_at)
+        SELECT did, ${REOPENED}, 'public', 'finished', now() FROM gone
+        ON CONFLICT (did, card) DO UPDATE SET version = pg_catalog.gen_random_uuid()`;
     },
     async wake(limit = 100) {
       await pool`

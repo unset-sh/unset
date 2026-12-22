@@ -50,7 +50,7 @@ describe("a recorded change", () => {
     await narrowings.clear(DID, old);
     expect(await narrowings.of(DID)).toEqual([now]);
     await narrowings.clear(DID, now);
-    expect(await narrowings.of(DID)).toEqual([]);
+    expect(await narrowings.of(DID)).toMatchObject([{ card: "/", level: "public", state: "finished" }]);
   });
 
   test("with a level this version does not know lets nobody else in", async () => {

@@ -148,6 +148,7 @@ function memoryStore(gate: Faults, name: string) {
   let unanswered: string | undefined;
   let afterPage: (() => void) | undefined;
   let beforeRead: { readonly collection: string; readonly change: () => Promise<unknown> } | undefined;
+  let afterRead: typeof beforeRead;
   const cid = (path: string) => recordCid(records.get(path));
   const copy = (path: string) => structuredClone(records.get(path) ?? null);
   const repo: CardRepo = {
@@ -250,6 +251,10 @@ function memoryStore(gate: Faults, name: string) {
     beforeNextRead: (collection: string, change: () => Promise<unknown>) => {
       beforeRead = { collection, change };
     },
+    /** `change` happens once a reader has got its next record in `collection`, and before it goes on. */
+    afterNextRead: (collection: string, change: () => Promise<unknown>) => {
+      afterRead = { collection, change };
+    },
     read: async (collection: string, rkey: string): Promise<PublicRecordRead> => {
       if (beforeRead?.collection === collection) {
         const { change } = beforeRead;
@@ -257,7 +262,15 @@ function memoryStore(gate: Faults, name: string) {
         await change();
       }
       const path = `${collection}/${rkey}`;
-      return records.has(path) ? { ok: true, value: copy(path) } : { ok: false, reason: "not_found" };
+      const found: PublicRecordRead = records.has(path)
+        ? { ok: true, value: copy(path) }
+        : { ok: false, reason: "not_found" };
+      if (afterRead?.collection === collection) {
+        const { change } = afterRead;
+        afterRead = undefined;
+        await change();
+      }
+      return found;
     },
     image: async (_did: string, rkey: string, version: string) => {
       const path = `${IMAGE_COLLECTION}/${rkey}`;
@@ -1424,6 +1437,37 @@ describe("a reader whose request is already on its way", () => {
   );
 });
 
+describe("a reader who already has words the member wrote for themselves", () => {
+  test.each([
+    { what: "page", close: (w: World) => setPage(w, "only-me"), open: (w: World) => setPage(w, "public") },
+    { what: "card", close: (w: World) => setCard(w, "only-me"), open: (w: World) => setCard(w, null) },
+  ])("is not shown them once the $what is open again with other words", async ({ close, open }) => {
+    const w = await world([
+      { rkey: SECRET, text: SECRET },
+      { rkey: OTHER, text: OTHER },
+    ]);
+    await setCard(w, "signed-in");
+    await settle(w);
+    const write = async (text: string) => {
+      const documents = [{ rkey: SECRET, cid: (await secretOf(w))?.cid, text }];
+      const { body } = await w.ask("/me/page/documents", "PATCH", { documents });
+      expect(body.saved).toHaveLength(1);
+    };
+    w.closed.beforeNextRead(CARD_COLLECTION, async () => {
+      expect((await close(w)).status).toBe(200);
+      await write("for my eyes only");
+    });
+    w.closed.afterNextRead(CARD_COLLECTION, async () => {
+      await write("harmless");
+      expect((await open(w)).status).toBe(200);
+      expect(await unfinished(w)).toEqual([]);
+    });
+    expect(await w.seen("stranger")).not.toContain("for my eyes only");
+    await w.index();
+    expect(await w.seen("stranger")).toContain("harmless");
+  });
+});
+
 describe("a picture in the public repo", () => {
   const CARDS: readonly Card[] = [
     { rkey: SECRET, text: SECRET, picture: true },
@@ -1638,6 +1682,30 @@ describe("when a process loses the page's lock and another takes it", () => {
     expect(await unfinished(w)).toEqual([]);
     expect(await w.everyone()).toEqual(onlyOther);
     expect((await secretOf(w))?.visibility).toBe("only-me");
+  });
+
+  test("a private copy another app changed and took off the page during the close is kept, and the member asked", async () => {
+    const w = await world([
+      { rkey: SECRET, text: SECRET },
+      { rkey: OTHER, text: OTHER },
+    ]);
+    const publicDelete = w.gate.stopAt("a write to the repo", 1);
+    const closing = closeCard(w);
+    await publicDelete.reached;
+    const [page, card] = [`${PAGE_COLLECTION}/self`, `${CARD_COLLECTION}/${SECRET}`];
+    const NEWER = { $type: "sh.unset.md.defs#document", text: "newer words" };
+    w.closed.put(card, { ...w.closed.records.get(card), content: NEWER });
+    w.closed.put(page, { ...w.closed.records.get(page), cards: [] });
+    publicDelete.resume();
+    await closing;
+    await settle(w);
+    expect(w.closed.records.get(card)?.content).toEqual(NEWER);
+    expect(await secretOf(w)).toMatchObject({ text: "newer words", unfinished: "conflict" });
+    expect(await w.everyone()).toEqual(onlyOther);
+    expect((await closeCard(w)).status).toBe(200);
+    await settle(w);
+    expect(await unfinished(w)).toEqual([]);
+    expect((await texts(w)).toSorted()).toEqual(["newer words", OTHER]);
   });
 
   test("KNOWN LIMIT (decision 0023): one that lands after the close takes the last copy; nobody is shown more", async () => {
