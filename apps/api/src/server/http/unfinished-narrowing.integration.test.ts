@@ -2021,6 +2021,38 @@ describe("a page opened while one of its cards is still being changed", () => {
     },
     60_000,
   );
+
+  test.each(CASES)(
+    "keeps the card to fewer people when another app chose that before the worker goes on, its own level $level and $seen yet",
+    async ({ level, seen }) => {
+      for (let at = 0; at < 60; at += 1) {
+        const w = await changed(level, seen);
+        if (at > 0) w.gate.plan(at, "is refused");
+        await setPage(w, "public").catch(() => undefined);
+        w.gate.clear();
+        if (at > 0 && !w.gate.hit()) {
+          expect(at).toBeGreaterThan(1);
+          return;
+        }
+        for (const store of [w.open, w.closed]) {
+          const page = store.records.get(`${PAGE_COLLECTION}/self`);
+          const cards = ((page?.cards ?? []) as { uri: string }[]).map((entry) =>
+            entry.uri.endsWith(`/${SECRET}`) ? { ...entry, visibility: "friends" } : entry,
+          );
+          if (page !== undefined) store.put(`${PAGE_COLLECTION}/self`, { ...page, cards });
+        }
+        await w.index();
+        expect([at, await w.seen("visitor")]).not.toEqual([at, expect.arrayContaining([SECRET])]);
+        for (let pass = 0; pass < 6; pass += 1) {
+          await w.finish();
+          await w.index();
+          expect([at, pass, await w.seen("visitor")]).not.toEqual([at, pass, expect.arrayContaining([SECRET])]);
+        }
+      }
+      throw new Error("the page never opened undisturbed");
+    },
+    60_000,
+  );
 });
 
 describe("a change to more people whose copies for an audience are late", () => {

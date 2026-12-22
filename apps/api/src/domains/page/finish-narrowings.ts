@@ -1,7 +1,8 @@
 // The graph worker's pass over one member's page, also run at sign-in: finishes the changes to fewer people a request
 // left part way, and the deletions of cards and pictures (narrowing.ts), brings the authorizer and each card's place in
 // line with the page, then ends each change whose writes have all landed. It also publishes the copies a change to more people left late, for the
-// audiences the page already names. Everything it does may be repeated, and none of it opens anything to anyone else.
+// audiences the page already names. Everything it does may be repeated. It opens a card to more people only when the
+// member opened its page and nothing but the page kept the card in (card-visibility.ts `rehomeCards`).
 import type { Did } from "../identity/index.ts";
 import type { ProfileVisibilityOperations } from "../profile/operations.ts";
 import { type CardMoves, finishDelete, landed, rehomeCards, setCardVisibility } from "./card-visibility.ts";

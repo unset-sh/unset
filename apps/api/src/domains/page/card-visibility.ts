@@ -476,8 +476,19 @@ export async function setCardVisibility(
     return { ok: false, reason: "two_versions" };
   }
   // A card its page alone keeps from everyone goes where its page is by now.
-  if (by === "retry" && held !== undefined && !held.withPage && asOpenAsPage(held) && narrows(asked, held.level))
-    return setCardVisibility(moves, did, rkey, cid, level, "page");
+  if (held !== undefined && !held.withPage && asOpenAsPage(held) && narrows(asked, held.level)) {
+    // Unless a page names fewer people for it. That may be from before the member's change, or another app's choice
+    // since, so it is not opened without the member.
+    const named = [...open.entries, ...closed.entries].filter(
+      (entry) => typeof entry.uri === "string" && cardRef(did, entry.uri)?.rkey === rkey,
+    );
+    const fewer = named.some((entry) => narrows(asked, cardVisibility(pageLevel, entry.visibility)));
+    if (fewer && (by === "page" || by === "retry")) {
+      await narrowings.update(did, held, { state: "conflict" });
+      return { ok: false, reason: "two_versions" };
+    }
+    if (by === "retry") return setCardVisibility(moves, did, rkey, cid, level, "page");
+  }
   // Any other retry finishes what was asked and never opens a card.
   if (by === "retry" && held !== undefined && narrows(asked, held.level)) {
     await narrowings.update(did, held, { state: "conflict" });
