@@ -352,6 +352,9 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-picture] > [data-caption] {position:absolute;inset-inline:.375rem;inset-block-end:.375rem;display:grid;font-size:.6875rem;line-height:1rem;text-align:center;color:var(--muted-foreground)}
 [data-recipes="true"] [data-picture] > [data-caption] > * {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 [data-recipes="true"] [data-picture]:has(> [data-caption]) > svg {margin-block-end:1.5rem}
+/* Above the carousel's controls, where a card one row tall has no room for the icon too. */
+[data-recipes="true"] [data-pictures]:has(> [data-carousel-controls]) [data-picture] > [data-caption] {inset-block-end:3.6rem}
+[data-recipes="true"] [data-pictures]:has(> [data-carousel-controls]) [data-picture]:has(> [data-caption]) > svg {display:none}
 [data-recipes="true"] [data-pictures][data-layout="edit"] [data-role="missing-alt"] {inset-inline-start:.25rem;inset-block-start:.25rem;max-width:calc(100% - .5rem);padding:0 .3rem;font-size:.625rem;line-height:1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 [data-recipes="true"] [data-pictures][data-layout="edit"] > [data-role="add-item"] {flex-direction:column;gap:.25rem;min-height:0;padding:.5rem;font-size:.75rem;line-height:1rem;text-align:center;overflow:hidden;overflow-wrap:anywhere}
 /* A picture field in an item's form: its current picture is one row (data-picture-now) of tile, description and Remove. */
