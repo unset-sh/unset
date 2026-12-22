@@ -1,0 +1,10 @@
+# What every pod here runs under, in one place: no root, no writable root filesystem, no capabilities, no way to gain
+# privileges, the runtime's seccomp profile and no Kubernetes credentials. The app namespace also refuses a pod without
+# them (`restricted`, app/namespace.yaml). Each manifest gives its own user id.
+- { op: add, path: /spec/template/spec/automountServiceAccountToken, value: false }
+- { op: add, path: /spec/template/spec/enableServiceLinks, value: false }
+- { op: add, path: /spec/template/spec/securityContext/runAsNonRoot, value: true }
+- { op: add, path: /spec/template/spec/securityContext/seccompProfile, value: { type: RuntimeDefault } }
+- op: add
+  path: /spec/template/spec/containers/0/securityContext
+  value: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
