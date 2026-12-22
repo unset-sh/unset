@@ -39,6 +39,7 @@
   let {
     data,
     target,
+    member,
     board,
     drag,
     forms,
@@ -49,6 +50,8 @@
   }: {
     data: EditorView["data"];
     target: EditorTarget;
+    /** Whom the editor was opened by; all it sends names them. */
+    member: string | null;
     board: BoardState;
     drag: BoardDrag;
     forms: ItemForms;
@@ -99,7 +102,7 @@
               level: draft.visibility ?? null,
               page: data.pageLevel,
               disabled: flow.changed.some((entry) => entry.id === draft.id),
-              onprivacy: (level: CardPrivacy | null) => void setPrivacy(draft, level, name, board.announce),
+              onprivacy: (level: CardPrivacy | null) => void setPrivacy(member, draft, level, name, board.announce),
             },
           }),
       // Only a text card has words to open as Markdown.

@@ -1,5 +1,5 @@
 // Who sees one saved card: sent at once rather than with the next save.
-import { asOpened } from "#lib/shell/opened-for.ts";
+import { naming } from "#lib/shell/opened-for.ts";
 import { resolve } from "$app/paths";
 import { isErrorCode, messageOf } from "#lib/errors/index.ts";
 import { type CardPrivacy, PRIVACY_NAMES } from "#lib/page-editor/card-actions.ts";
@@ -7,9 +7,10 @@ import type { Draft } from "./drafts.ts";
 
 /**
  * Sets who sees one saved card at once. The card may move between the member's repo and personal space, changing its
- * CID. `keep`: of its two versions, the CID of the one to keep. Answers whether it was done.
+ * CID. `member`: whom the editor was opened by. `keep`: of its two versions, the CID of the one to keep. Answers whether it was done.
  */
 export async function setPrivacy(
+  member: string | null,
   draft: Draft,
   level: CardPrivacy | null,
   name: string,
@@ -20,7 +21,7 @@ export async function setPrivacy(
   body.append("cid", keep ?? draft.cid);
   if (keep !== undefined) body.append("keep", "yes");
   body.append("visibility", level ?? "");
-  const response = await fetch(asOpened(resolve("/(app)/me/cards/[rkey]/visibility", { rkey: draft.rkey })), {
+  const response = await fetch(naming(resolve("/(app)/me/cards/[rkey]/visibility", { rkey: draft.rkey }), member), {
     method: "POST",
     body,
     redirect: "manual",

@@ -1,11 +1,16 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { page as state } from "$app/state";
+import { openedForOf } from "#lib/server/http/policy.ts";
 import Page from "./+page.svelte";
 
-vi.mock("$app/state", () => ({
-  page: { url: new URL("https://unset.test/communities/riders.c.unset.test") },
-}));
+vi.mock("$app/state", () => {
+  const page = $state({ url: new URL("https://unset.test/communities/riders.c.unset.test"), data: {} });
+  return { page };
+});
+afterEach(() => {
+  Object.assign(state, { data: {}, url: new URL("https://unset.test/communities/riders.c.unset.test") });
+});
 
 type Props = Parameters<typeof Page>[1];
 const GROUP = {
@@ -255,6 +260,28 @@ test("cards not saved on one tab are not in the editor of another tab, or of ano
     await view.rerender({ data: { ...data, standing, shell: { signedIn: true }, ...elsewhere }, form: null } as never);
     expect(screen.getAllByRole("article")).toHaveLength(1);
     expect(screen.queryByText("Unsaved changes.")).toBeNull();
+    view.unmount();
+  }
+});
+
+test("a tab's editor still sends as the admin who opened it once another one has signed in", async () => {
+  const [ada, ben] = ["did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb"];
+  const standing = { status: "member", tabs: ["public", "members", "admins"], admits: true };
+  const card = { kind: "text", text: "Staff only.", rkey: "3jzfcijpj2z2a", cid: "cid-1" };
+  const named = (form: Element | null) => openedForOf(new URL(form?.getAttribute("action") ?? "", state.url.href));
+  const data = { community: GROUP, tab: "admins", standing, cards: [], tabProblem: null, editProblem: null };
+  const rest = { members: null, problem: null, shell: { signedIn: true } };
+  // Their own read of the tab may work, as here, or fail: the editor and its words stay either way.
+  for (const editing of [[card], null]) {
+    Object.assign(state, { data: { openedFor: ada }, url: new URL("?tab=admins&edit", state.url.href) });
+    const view = page(GROUP, { ...data, self: ada, editing: [card] });
+    await fireEvent.keyDown(document.body, { key: "n" });
+    await fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: /^Skills/ }));
+    await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(2));
+    Object.assign(state, { data: { openedFor: ben } });
+    await view.rerender({ data: { ...data, ...rest, self: ben, editing }, form: null } as never);
+    expect(screen.getAllByRole("article")).toHaveLength(2);
+    expect(named(view.container.querySelector('form[action*="/save"]'))).toBe(ada);
     view.unmount();
   }
 });

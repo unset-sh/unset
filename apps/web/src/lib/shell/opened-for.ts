@@ -5,7 +5,8 @@ import { page } from "$app/state";
 
 /**
  * `address`, a form action or an endpoint a script posts to, naming the member this window was opened for. It reads the
- * root layout's data, which is read again only with the whole page, never alone as the shell's is.
+ * root layout's data, which is read again only with the whole page, never alone as the shell's is. A page editor keeps
+ * its words through such a read, so it names the member it opened with instead (page-editor/target.ts `member`).
  */
 export const asOpened = (address: string): string => naming(address, page.data?.openedFor);
 

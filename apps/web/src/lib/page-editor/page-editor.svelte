@@ -4,8 +4,8 @@
 -->
 <script lang="ts">
   import { isVisibility } from "@unset-sh/authz/visibility";
-  import { asOpened } from "#lib/shell/opened-for.ts";
-  import { tick, type Snippet } from "svelte";
+  import { naming } from "#lib/shell/opened-for.ts";
+  import { tick, type Snippet, untrack } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
   import { enhance } from "$app/forms";
   import { resolve } from "$app/paths";
@@ -48,6 +48,8 @@
     publicLink: Snippet;
   } = $props();
   const view = () => ({ data, form });
+  // Once: the root layout, or the page, may be read again for another member while the words here stay.
+  const member = untrack(() => target.member);
   setLibraries(() => target.libraries);
 
   const board = new BoardState(
@@ -65,7 +67,7 @@
     () => confirmingDiscard || add.adding || dialogs.editingMarkdown || dialogs.editingCode,
     (from, to) => target.keepsEditor(from, to),
   );
-  const forms = new ItemForms(board, () => (flow.showNotice ? flow.barHeight + 20 : 0));
+  const forms = new ItemForms(board, () => (flow.showNotice ? flow.barHeight + 20 : 0), member);
   const add = new AddFlow(view, board, drag, forms, dialogs);
   const keys = new BoardKeys(view, board, drag, dialogs);
 
@@ -93,7 +95,7 @@
 
 <form
   method="POST"
-  action={asOpened(target.action)}
+  action={naming(target.action, member)}
   class="flex flex-col gap-4"
   bind:this={flow.saveForm}
   use:enhance={flow.save}
@@ -110,10 +112,11 @@
         drafts={board.documents}
         versions={data.versions ?? []}
         owner={target.owner}
+        {member}
         announce={board.announce}
       />
     {/if}
-    <EditorBoard {data} {target} {board} {drag} {forms} {dialogs} addFlow={add} {flow} {keys} />
+    <EditorBoard {data} {target} {member} {board} {drag} {forms} {dialogs} addFlow={add} {flow} {keys} />
   {/if}
   {#if flow.showNotice}
     <EditorSaveBar

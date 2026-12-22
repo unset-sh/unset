@@ -1,5 +1,5 @@
 // The forms inside cards: which item's form is open, picture uploads, and what a card body needs to edit its items.
-import { asOpened } from "#lib/shell/opened-for.ts";
+import { naming } from "#lib/shell/opened-for.ts";
 import { tick } from "svelte";
 import { SvelteSet } from "svelte/reactivity";
 import { resolve } from "$app/paths";
@@ -40,11 +40,13 @@ export class ItemForms {
   #focusAfterForm: string | null = null;
   #board: BoardState;
   #barRoom: () => number;
+  #member: string | null;
 
-  /** `barRoom` is the height the save bar takes at the window's bottom, 0 while it is not shown. */
-  constructor(board: BoardState, barRoom: () => number) {
+  /** `barRoom` is the height the save bar takes at the window's bottom, 0 while it is not shown; `member` is whom the editor was opened by. */
+  constructor(board: BoardState, barRoom: () => number, member: string | null) {
     this.#board = board;
     this.#barRoom = barRoom;
+    this.#member = member;
   }
 
   /** Opens the form of the card's item `which`, or closes the card's form (null); the card stays selected. */
@@ -90,8 +92,8 @@ export class ItemForms {
       // A library picture is drafted from its own record, not uploaded again.
       const answer =
         file instanceof LibraryFile
-          ? await reusePicture(file, asOpened(resolve("/(app)/me/pictures/library")))
-          : await uploadPicture(file, asOpened(resolve("/(app)/me/images")));
+          ? await reusePicture(file, naming(resolve("/(app)/me/pictures/library"), this.#member))
+          : await uploadPicture(file, naming(resolve("/(app)/me/images"), this.#member));
       if (answer.ok) {
         const { file, name, size, width, height } = answer;
         this.uploads[answer.draft] = { file, name, size, width, height };

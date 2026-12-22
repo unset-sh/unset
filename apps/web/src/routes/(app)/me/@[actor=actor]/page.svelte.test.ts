@@ -23,10 +23,10 @@ test("cards that failed to load show the problem with Try again, never an empty 
   const failed = render(Page, { props: { data, form: null } as unknown as Props });
   expect(screen.getByText("Your page's cards couldn't be loaded")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /Try again/ })).toHaveAttribute("href", "/me/@ada.unset.test");
-  expect(failed.container.querySelector('form[action="?/save"]')).not.toBeInTheDocument();
+  expect(failed.container.querySelector('form[action^="?/save"]')).not.toBeInTheDocument();
   failed.unmount();
   const loaded = render(Page, { props: { data: { ...data, cards: [] }, form: null } as unknown as Props });
-  expect(loaded.container.querySelector('form[action="?/save"]')).toBeInTheDocument();
+  expect(loaded.container.querySelector('form[action^="?/save"]')).toBeInTheDocument();
   expect(screen.queryByText(/couldn't be loaded/)).not.toBeInTheDocument();
 });
 

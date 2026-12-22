@@ -1,7 +1,7 @@
 // Two admins save one community tab at the same moment, or one loses the turn in the middle of a save. The tab's page
 // is one record and the group host takes no swap, so without a turn each the later page is written without the earlier
 // save's card, which is then stored but on no page. The group host stands in, with an index and commits that keep what
-// they are sent; the two processes are two connection pools of this one, and the turns are Postgres's.
+// they are sent. Two connection pools in this one process take the locks, as two processes would; the locks are Postgres's.
 // Fails, never skips, without Postgres.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { recordCid } from "@unset-sh/lexicons";
@@ -23,7 +23,7 @@ const BEA = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
 const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
 
 let postgres: TestPostgres;
-/** Two processes of the API, each with lock connections of its own. */
+/** Two owners of the locks, each with a connection pool of its own, as two processes of the API have. */
 let leases: ReturnType<typeof createPageLease>[];
 /** Cuts the connections the turns are held by; Postgres then gives a turn to whoever asks next. */
 let cutTurns: () => Promise<unknown>;
@@ -115,7 +115,7 @@ function groupHost(
       return (card as { content: { text: string } }).content.text;
     });
   };
-  /** `admin` saves `document` on `tab` through process `at`. */
+  /** `admin` saves `document` on `tab` with the locks of pool `at`. */
   const save = async (admin: Did, at: 0 | 1, tab: "public" | "members", document: object) => {
     const api = internalApi(
       testDeps({
@@ -145,7 +145,7 @@ function groupHost(
 
 const newCard = (key: string, text: string) => ({ rkey: "", cid: "", key, text });
 
-test("each admin's new card is on the tab's page, though both were saved at once in two processes", async () => {
+test("each admin's new card is on the tab's page, though both were saved at once over two connection pools", async () => {
   const { save, shown } = groupHost();
   const answers = await Promise.all([
     save(ADA, 0, "public", newCard("3jzfcijpj2z2a", "Ada's")),
