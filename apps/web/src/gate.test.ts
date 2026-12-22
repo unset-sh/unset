@@ -668,6 +668,21 @@ describe("limits", () => {
     expect(Number(refused?.headers["retry-after"])).toBeGreaterThan(0);
   });
 
+  test("addresses_a_client_writes_itself_do_not_get_it_past_its_limit", async () => {
+    // The edge appends the address it saw, so whatever the client wrote stands to its left.
+    let refused = false;
+    for (let i = 0; i < 100 && !refused; i += 1) {
+      const headers = {
+        "x-forwarded-for": `198.51.100.${i}, 203.0.113.12`,
+        "x-real-ip": `198.51.100.${i}`,
+        "client-address": `198.51.100.${i}`,
+      };
+      refused = (await call("/", { headers })).status === 429;
+    }
+    expect(refused).toBe(true);
+    expect((await call("/", { headers: { "x-forwarded-for": "203.0.113.13" } })).status).toBe(200);
+  });
+
   test("a_form_action_posted_by_script_over_its_limit_gets_sveltekits_failure", async () => {
     const post = () =>
       call("/settings/security?/end", {
