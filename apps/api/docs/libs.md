@@ -105,6 +105,9 @@ for each device. Each token lives only for the call that uses it.
 
 ## Work queues and events between services
 
+These queues and their rules hold until N14 (`page_change`, `graph_due`) and N15 (plugin events)
+([what changes, and when](../../../docs/current-status.md#rules-that-are-changing)).
+
 Work passes between services through three queues: `appview.page_change` (indexer and API to graph worker),
 `app.graph_due` (API to graph worker) and the `plugin-events` Valkey stream (API to plugin worker). There is no outbox
 or event bus. Each follows the same rule, and a new queue follows it too:
@@ -130,6 +133,8 @@ or event bus. Each follows the same rule, and a new queue follows it too:
   rules is repaired within a day.
 
 ## AppView indexer (`libs/tap`)
+
+This process stays until N34 ([what changes](../../../docs/current-status.md#rules-that-are-changing)).
 
 `src/indexer.ts` runs from the API image as its own service, with its own configuration (`indexerConfig`) and
 Postgres role `indexer`. It reads Tap's channel (Bluesky's `indigo/cmd/tap`: it follows members' repos, checks
@@ -158,6 +163,8 @@ The API stores no files. It deletes chat's attachments from Synapse's bucket wit
 adapter, with tests against RustFS (`deploy/services/rustfs`) or the provider chosen by then.
 
 ## Startup and hourly housekeeping (`server/jobs/cleanup.ts`)
+
+This stays until N29 ([what changes](../../../docs/current-status.md#rules-that-are-changing)).
 
 Expired OAuth state, the notification sweep, the expired-session sweep, evidence retention, the erasure retry and the
 abandoned sign-up sweep run at API startup and hourly. They are the accepted narrow housekeeping exceptions to the

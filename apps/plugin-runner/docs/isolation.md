@@ -4,6 +4,11 @@ A plugin's backend runs in the plugin runner, never in the API. This page says w
 yet, and how production will hold it in on k3s, as decided in the 2026-12-07 review (plugins in workerd isolates
 inside k3s, no Docker socket).
 
+One process per package and callbacks over HTTPS are today's design, until N06. After it each run has its own process and
+its callbacks use the run's WebSocket ([what changes, and when](../../../docs/current-status.md#rules-that-are-changing),
+[0014](../../../docs/decisions/0014-plugins-are-approved-packages-run-in-isolation.md)). The k3s section below predates that
+choice: production work revisits its pod per package, and the isolation it asks for stays the minimum.
+
 ## What runs a call
 
 The API reads a plugin's package from the package store (RustFS bucket `plugin-packages`), each file by the SHA-256 of

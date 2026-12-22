@@ -5,6 +5,9 @@ Settings > Plugins and agree to each operation it asks for; adding one, or grant
 it's them (passkey or code). The worked example below is a "daily quote" plugin; the sample that ships in the repo is
 `packages/plugins/hello`.
 
+This page describes Core 2, which stays until N47. Hourly and daily events end earlier, with N15, so don't build a new
+plugin on them ([what changes, and when](current-status.md#rules-that-are-changing)).
+
 Read the limits at the end first: plugins are early, and only the operator of an Unset instance can publish one today.
 
 ## The manifest

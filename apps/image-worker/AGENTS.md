@@ -4,7 +4,8 @@ Apply the [root instructions](../../AGENTS.md). This app turns one uploaded pict
 `sh.unset.embed.image` library record holds: a WebP of at most 1,500,000 bytes, longest side 2560 px, sRGB, upright,
 with no metadata. Alex chose a separate worker on 2026-12-01 (thread "Upload profile pictures to the PDS"), so a
 decoder exploit never runs beside the API's keys, database roles or sessions; old ADR 0070 (`Undefined6799/unset`,
-accepted 2026-11-20) set the limits.
+accepted 2026-11-20) set the limits. N42 repackages it; it stays an isolated process without secrets or network
+([0013](../../docs/decisions/0013-background-work-runs-inside-the-api.md)).
 
 Use `platform-engineer` for its image and Compose service, `code-security-reviewer` for the decoding boundary and
 `test-engineer` for its tests, through the [specialist guide](../../.agents/specialists/README.md).

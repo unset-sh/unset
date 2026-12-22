@@ -1,6 +1,8 @@
 # Authorization package
 
 Apply the [root instructions](../../AGENTS.md). This package owns the OpenFGA model and the `may()` capability.
+Everything here about OpenFGA, its model and tuples binds until N13; `may()`, its three answers and this package's name stay
+([what changes, and when](../../docs/current-status.md#rules-that-are-changing)).
 
 Use `authorization-engineer` for delegated permission/model/tuple changes, with API callers assigned
 to their owner. See the [specialist guide](../../.agents/specialists/README.md).

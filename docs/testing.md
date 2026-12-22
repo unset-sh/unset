@@ -1,6 +1,8 @@
 # Running the tests
 
 The rules every test follows, T1 to T35, are in [rules/testing.md](rules/testing.md). This page says how to run them.
+What it says of OpenFGA, the indexer and the plugin worker holds until their rows land
+([what changes, and when](current-status.md#rules-that-are-changing)).
 
 `bun run test` at the repository root runs every test suite. Plain `bun test` runs only the Bun suites and stops with
 an error for any test whose service is not running. `bun run check` calls `bun run test --strict`.

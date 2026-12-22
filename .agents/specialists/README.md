@@ -8,6 +8,8 @@ The main agent coordinates the task and integrates the results.
 
 1. Read the root and affected scoped `AGENTS.md` files, then the skills selected by the role's task conditions.
    Paths inside prompts are repository-relative. Existing user authorization and repository boundaries apply.
+   OpenFGA (until N13), and API domains, ports and workers in a role's prompt, are today's rules; the
+   [table of changing rules](../../docs/current-status.md#rules-that-are-changing) says when each ends.
 2. Establish the deliverable and assigned files before editing. Keep one writer per file or migration area;
    hand cross-owner changes back to the coordinator. Independent source investigations can run concurrently.
 3. Use the smallest relevant tool set from the [launcher catalog](../tools/launchers.json) and
@@ -58,7 +60,7 @@ Read the role body for conditional skill paths and completion checks.
 
 
 API owns the operation; authorization owns permission semantics; data owns persistence mechanics.
-Each changed API route still follows OpenFGA guidance. Design-system engineering owns shared contracts;
+Until N13, each changed API route follows OpenFGA guidance. Design-system engineering owns shared contracts;
 the web engineer owns SvelteKit server code; the Svelte editor handles assigned component implementation and
 framework validation. The implementer writes the tests for its own change; the test engineer fills gaps. The architect
 reviews consequential decisions; the main agent retains coordination. Documentation engineering owns

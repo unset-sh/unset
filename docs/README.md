@@ -4,7 +4,7 @@ Unset combines a personal site and profile with private, encrypted direct messag
 
 Source and deployment definitions establish what exists, not which revision a running environment currently uses. See the [deployment guide](../deploy/README.md) for environment setup and the [roadmap](roadmap.md) for planned work, including broader messaging and communities.
 
-For a feature-by-feature view of the current implementation and its limitations, see [what exists today](current-status.md).
+For a feature-by-feature view of the current implementation and its limitations, see [what exists today](current-status.md). This page describes today; the parts a refactor replaces, and when, are in [rules that are changing](current-status.md#rules-that-are-changing).
 
 ## Start with your task
 
@@ -70,7 +70,7 @@ The [workspace manifests](../package.json) and [stack guide](stack.md) record de
 | `packages/card-grid`, `packages/picture-metadata` | Card sizing and layout limits; device-side picture metadata removal                                      |
 | `packages/server-kit`                             | Shared server configuration and structured logging                                                       |
 
-`deploy/services/` owns reusable service definitions, and `deploy/environments/` selects and wires them. The root `compose.yaml` supplies disposable test dependencies. A general background worker and mobile apps remain planned; the existing image worker has the specific decoding responsibility described above.
+`deploy/services/` owns reusable service definitions, and `deploy/environments/` selects and wires them. The root `compose.yaml` supplies disposable test dependencies. Mobile apps remain planned, and background work moves into the API (until N14, N15 and N34 it keeps its own processes); the existing image worker has the specific decoding responsibility described above.
 
 ## Follow a profile edit
 
