@@ -252,8 +252,8 @@ describe("reading a page whose own record says public", () => {
 
   /** The rule, for a visitor and for a signed-in member who is not the owner. */
   const expected = (mode: (typeof MODES)[number], held: Held, asker: "visitor" | "member") => {
-    if (held.erased) return "deny";
-    if (!held.account) return !held.erasing && held.level === "none" && held.openFga === "nothing" ? "allow" : "deny";
+    if (held.erased || held.erasing) return "deny";
+    if (!held.account) return held.level === "none" && held.openFga === "nothing" ? "allow" : "deny";
     const level = mode === "postgres" ? held.level : held.openFga;
     return level === "public" || (asker === "member" && level === "signed-in") ? "allow" : "deny";
   };

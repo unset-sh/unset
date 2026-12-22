@@ -7,7 +7,7 @@ import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { createProfileVisibility } from "../../domains/profile/operations.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { startTestMembers } from "../auth/test-members.ts";
-import { countProfileLevels, createPostgresAuthorizer, createProfileLevels } from "./authorizer.ts";
+import { countProfileLevels, createPostgresAuthorizer, createProfileLevels, createStandings } from "./authorizer.ts";
 import { createErasedMembers } from "./erased-members.ts";
 import { createMemberRows } from "./member-rows.ts";
 import { createPageNarrowings } from "./page-narrowings.ts";
@@ -142,6 +142,43 @@ describe("a decision beside a change", () => {
 });
 
 describe("a member being erased", () => {
+  test("from the moment it is on record only they see anything of theirs, until it is off the record again", async () => {
+    const did = await member("public");
+    await createPluginInstallations(pool).save(did, "one", {
+      enabled: true,
+      operations: ["sh.unset.plugin.notify"],
+      author: "did:web:author.test",
+    });
+    const [owner, other] = [principalOf({ did }), principalOf({ did: newDid() })];
+    const [page, account] = [ownProfile(did), { kind: "account", id: did } as const];
+    const seen = async () => ({
+      visitor: await read(did),
+      member: await authorizer.may(other, "read", page),
+      card: await authorizer.may(other, "read_signed_in", page),
+      plugin: await authorizer.may(owner, "notify", { kind: "installation", id: `${did}/one` }),
+      standing: (await createStandings(pool)([did])).get(did),
+      theirs: [await authorizer.may(owner, "read", page), await authorizer.may(owner, "delete", account)],
+    });
+    const open = { visitor: "allow", member: "allow", card: "allow", plugin: "allow", standing: "member" } as const;
+    expect(await seen()).toEqual({ ...open, theirs: ["allow", "allow"] });
+    for (const kind of ["deletion", "abandoned"] as const) {
+      await createErasedMembers(pool, { pool: lockPool, log }, (_did, work) =>
+        work(new AbortController().signal),
+      ).begin(did, kind);
+      // A step of it failed, so all their rows are still here and it waits for its retry.
+      expect(await seen()).toEqual({
+        visitor: "deny",
+        member: "deny",
+        card: "deny",
+        plugin: "deny",
+        standing: "closed",
+        theirs: ["allow", "allow"],
+      });
+      await admin(`DELETE FROM app.erasure_pending WHERE did = '${did}'`);
+      expect(await seen()).toEqual({ ...open, theirs: ["allow", "allow"] });
+    }
+  });
+
   const erasures = () =>
     createErasedMembers(pool, { pool: lockPool, log }, (_did, work) => work(new AbortController().signal));
 

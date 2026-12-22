@@ -1,10 +1,12 @@
 // The AppView index as `backend` reads it (appview-index.ts, migration appview), against real Postgres: an indexed
 // record answers, a missing one is a miss for the PDS to fill, and an account its host no longer serves answers none.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import type { Did } from "../../domains/identity/index.ts";
 import { createAppviewIndex } from "./appview-index.ts";
+import { createMembers } from "./members.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
-const DID = "did:plc:6yr5pi7d3q3ttn36dyswl4zp";
+const DID = "did:plc:6yr5pi7d3q3ttn36dyswl4zp" as Did;
 let postgres: TestPostgres;
 let database: string;
 let index: ReturnType<typeof createAppviewIndex>;
@@ -201,6 +203,20 @@ describe("the AppView index", () => {
     expect(handles.slice(0, 3)).toEqual(["newer.test", "offset.test", "older.test"]);
     expect(new Set(handles.slice(3))).toEqual(new Set(["future.test", "odd.test", "impossible.test", "now.test"]));
   });
+
+  test.each(["app.erased_member (did) VALUES", "app.erasure_pending (next_at, did) VALUES (now(), "])(
+    "shows nobody someone recorded in %s, and lists them nowhere",
+    async (into) => {
+      await indexAda();
+      expect(await index.people("ada", 10, [])).toHaveLength(1);
+      expect(await createMembers(await postgres.connectAs(database, "backend", 1)).standing(DID)).toBe("known");
+      await postgres.sql(database, `INSERT INTO ${into}${into.endsWith("VALUES") ? "(" : ""}'${DID}')`);
+      expect(await index.people("ada", 10, [])).toEqual([]);
+      expect(await index.standing(DID)).toBe("erased");
+      expect(await index.read(DID, "sh.unset.actor.profile", "self")).toEqual({ state: "hidden" });
+      expect(await createMembers(await postgres.connectAs(database, "backend", 1)).standing(DID)).toBe("unknown");
+    },
+  );
 
   test("answers nothing for someone who deleted their unset.sh account", async () => {
     const did = "did:plc:dddddddddddddddddddddddd";

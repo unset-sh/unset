@@ -12,12 +12,13 @@ export type IndexRead =
   | { readonly state: "found"; readonly value: unknown; readonly cid: string; readonly rev: string }
   /** Not indexed, for an account nothing hides. */
   | { readonly state: "missing" }
-  /** The account was erased from unset.sh, or its host does not serve it. */
+  /** The account was erased from unset.sh or is being erased, or its host does not serve it. */
   | { readonly state: "hidden" }
   | { readonly state: "unavailable" };
 
 /**
- * `erased`: it deleted its unset.sh account and has not signed in since (app.erased_member). `inactive`: its host does
+ * `erased`: it deleted its unset.sh account and has not signed in since (app.erased_member), or that is under way
+ * (app.erasure_pending). `inactive`: its host does
  * not serve it. `unrecorded`: Tap never reported it.
  */
 export type Standing = "erased" | "inactive" | "active" | "unrecorded" | "unavailable";
@@ -28,6 +29,7 @@ export function createAppviewIndex(pool: Pool) {
     try {
       const rows = (await pool`
         SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
+            OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})
             OR EXISTS (SELECT 1 FROM appview.account WHERE did = ${did} AND NOT active) AS hidden,
           r.did IS NOT NULL AS found, r.value, r.cid, r.rev
         FROM unnest(${rkeys}::text[]) WITH ORDINALITY AS asked (rkey, place) LEFT JOIN appview.record r
@@ -55,7 +57,8 @@ export function createAppviewIndex(pool: Pool) {
     async standing(did: string): Promise<Standing> {
       try {
         const [row] = (await pool`
-          SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did}) AS erased,
+          SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
+              OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did}) AS erased,
             (SELECT active FROM appview.account WHERE did = ${did}) AS active`) as {
           erased: boolean;
           active: boolean | null;
@@ -70,7 +73,7 @@ export function createAppviewIndex(pool: Pool) {
     },
 
     /**
-     * Up to `limit` active accounts with a profile and an unset.sh account they have not deleted (app.erased_member), whose
+     * Up to `limit` active accounts with a profile and an unset.sh account they have not deleted, nor begun to, whose
      * indexed main page someone other than its owner may see (no page or no level reads as public, an unknown level as
      * owner-only), no unfinished change closes (narrowing.ts) and is not closed until its record is read again
      * (app.profile_level, authorizer.ts), whose handle, display name or description holds `words` (every one, when null),
@@ -98,6 +101,7 @@ export function createAppviewIndex(pool: Pool) {
         WHERE p.collection = 'sh.unset.actor.profile' AND p.rkey = 'self' AND a.active IS NOT FALSE
           AND (g.value->'visibility' IS NULL OR g.value->>'visibility' = ANY(${SHARED_VISIBILITIES}::text[]))
           AND NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = p.did)
+          AND NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = p.did)
           AND NOT EXISTS (SELECT 1 FROM app.page_narrowing n
             WHERE n.did = p.did AND n.card = '' AND n.level <> ALL(${SHARED_VISIBILITIES}::text[])
               AND (n.state <> 'finished' OR g.rev <= n.rev))
