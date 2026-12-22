@@ -1,7 +1,6 @@
 // The advisory lock against real Postgres, connected as `backend`, the role that refreshes OAuth
 // tokens, so its sessions run with that role's timeouts (migration 0002: statement_timeout 2 s,
-// idle_in_transaction_session_timeout 10 s). Two pools stand in for two backend replicas. There is
-// no pool_exhausted case: Bun.sql has no acquire timeout.
+// idle_in_transaction_session_timeout 10 s). Two pools stand in for two backend replicas.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type { LogEvent, LogFields, Logger } from "../../shared/log/index.ts";
 import { createRequestLock, LockError, LockNamespace, type LockPool, withAdvisoryLock } from "./lock.ts";
@@ -114,6 +113,40 @@ describe("advisory lock", () => {
     expect(await first.done).toBe("held");
     // The timed-out transaction rolled back cleanly: the same pool takes the lock at once.
     expect(await hold(b.lock, DID, 10, { waitMs: 200 }).done).toBe("held");
+  });
+
+  test("wait_for_a_connection_ends_on_time_and_its_work_never_runs", async () => {
+    const { lock } = await replica(1);
+    const first = hold(lock, DID, 1500);
+    await first.started;
+    const others = ["b", "c", "d"].map((name) => hold(lock, `did:plc:${name.repeat(24)}`, 10, { waitMs: 200 }));
+    const started = Date.now();
+    expect(await Promise.all(others.map(({ done }) => codeOf(done)))).toEqual(others.map(() => "lock.timeout"));
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(await first.done).toBe("held");
+    // The connection is free again and works, and nobody who gave up runs late.
+    expect(await hold(lock, DID, 100, { waitMs: 200 }).done).toBe("held");
+    expect(others.map(({ times }) => times.start)).toEqual([0, 0, 0]);
+  });
+
+  test("a_connection_passes_to_the_next_waiter_after_a_failure", async () => {
+    const { lock } = await replica(1);
+    const keys = ["b", "c", "d", "e"].map((name) => `did:plc:${name.repeat(24)}`);
+    const ran: string[] = [];
+    const works = keys.map((key, index) =>
+      withAdvisoryLock(lock, LockNamespace.oauth, key, async () => {
+        ran.push(key);
+        if (index % 2 === 0) throw new Error("work failed");
+        return "done";
+      }),
+    );
+    expect((await Promise.allSettled(works)).map(({ status }) => status)).toEqual([
+      "rejected",
+      "fulfilled",
+      "rejected",
+      "fulfilled",
+    ]);
+    expect(ran).toEqual(keys);
   });
 
   test("wait_longer_than_role_timeout", async () => {
