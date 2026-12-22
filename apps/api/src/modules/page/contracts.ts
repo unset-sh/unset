@@ -2,6 +2,7 @@
 // `createProfileVisibility`), for the caller's own DID only. No Elysia here: the controller (./index.ts) turns each
 // outcome into an HTTP answer.
 import type { Did } from "../../domains/identity/index.ts";
+import type { Narrowing } from "../../domains/page/narrowing.ts";
 
 export type { Visibility } from "../../domains/page/visibility.ts";
 import type { Visibility } from "../../domains/page/visibility.ts";
@@ -9,12 +10,24 @@ type ReadFailure = "session_ended" | "scope_missing" | "pds_unreachable" | "fail
 type WriteFailure = ReadFailure | "conflict" | "authorization_unavailable";
 
 export type PagesPort = {
-  /** `chosen`: the page names a level; without one it reads as public, though the member never picked it. */
-  get(did: Did): Promise<{ ok: true; visibility: Visibility; chosen?: boolean } | { ok: false; reason: ReadFailure }>;
+  /**
+   * `chosen`: the page names a level; without one it reads as public, though the member never picked it. `unfinished`: a
+   * change to fewer people already holds others to `visibility` but is still being written, or needs the member.
+   */
+  get(
+    did: Did,
+  ): Promise<
+    | { ok: true; visibility: Visibility; chosen?: boolean; unfinished?: "moving" | "conflict" }
+    | { ok: false; reason: ReadFailure }
+  >;
   set(
     did: Did,
     visibility: Visibility,
-  ): Promise<{ ok: true; visibility: Visibility } | { ok: false; reason: WriteFailure }>;
+    withdraw: (did: Did) => Promise<boolean>,
+  ): Promise<
+    | { ok: true; visibility: Visibility; narrowing?: Narrowing }
+    | { ok: false; reason: WriteFailure; narrowing?: Narrowing }
+  >;
   /** Records the page's current level with the authorizer; false when it could not. */
   sync(did: Did): Promise<boolean>;
 };

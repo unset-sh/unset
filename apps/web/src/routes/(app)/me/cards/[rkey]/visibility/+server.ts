@@ -1,5 +1,6 @@
 // POST /me/cards/<rkey>/visibility: `cid` (the version the editor shows) and `visibility` (public, followers, friends,
-// chosen, only-me, or empty to follow the page) for one of the member's cards. An endpoint, as POST /me/images is, since
+// chosen, only-me, or empty to follow the page) for one of the member's cards, and `keep` when `cid` is the one to keep of the card's
+// two versions. An endpoint, as POST /me/images is, since
 // the card menus sit inside the editor's save <form>. Answers the card's new CID and level as JSON, or a catalog code
 // as plain text.
 import { AppError } from "#lib/errors/index.ts";
@@ -30,6 +31,7 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
       cid,
       level === "" ? null : (level as CardLevel),
       locals.deadline,
+      form?.get("keep") === "yes",
     )
     .catch((cause: unknown) => {
       if (cause instanceof AppError) return { ok: false as const, code: cause.code };

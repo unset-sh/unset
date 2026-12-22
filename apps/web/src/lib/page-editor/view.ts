@@ -6,6 +6,8 @@ export type EditorView = {
   readonly data: {
     /** The cards as the last load read them, with their keys. */
     readonly cards: readonly OwnedCard[];
+    /** The public copy of each card whose private one in `cards` differs from it. */
+    readonly versions?: readonly OwnedCard[];
     /** The page shows an audience's read instead of the editor. */
     readonly asPublic: boolean;
     /** Whose page it is; null when it could not be read, and nothing is edited. */

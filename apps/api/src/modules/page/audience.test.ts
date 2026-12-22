@@ -55,32 +55,6 @@ function world() {
 }
 
 describe("audience publication around page mutations", () => {
-  test("withdraws old copies before changing the canonical page, all inside the owner lock", async () => {
-    const w = world();
-    expect((await w.privacy()).status).toBe(200);
-    expect(w.events).toEqual(["lock", "withdraw", "canonical", "publish", "unlock"]);
-  });
-
-  test("an incomplete withdrawal returns 503 without changing canonical data", async () => {
-    const w = world();
-    w.controls.withdrawal = false;
-    const response = await w.privacy();
-    expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({ code: "pds_unreachable" });
-    expect(w.events).toEqual(["lock", "withdraw", "unlock"]);
-  });
-
-  test("failed publication is reported and a later retry repopulates the audience copies", async () => {
-    const w = world();
-    w.controls.publication = false;
-    expect((await w.privacy()).status).toBe(503);
-    expect(w.events).toEqual(["lock", "withdraw", "canonical", "publish", "unlock"]);
-    w.controls.publication = true;
-    w.events.length = 0;
-    expect((await w.privacy()).status).toBe(200);
-    expect(w.events).toEqual(["lock", "withdraw", "canonical", "publish", "unlock"]);
-  });
-
   test("a denied mutation never enters the lock or touches audience data", async () => {
     const w = world();
     w.controls.allowed = false;
@@ -91,7 +65,6 @@ describe("audience publication around page mutations", () => {
   test.each([
     ["/me/page/documents", "PATCH", { documents: [{ rkey: RKEY, cid: CID, delete: true }] }],
     ["/me/page/documents", "PATCH", { documents: [{ rkey: RKEY, cid: CID, text: "Replacement" }] }],
-    [`/me/page/cards/${RKEY}/visibility`, "PUT", { cid: CID, visibility: "only-me" }],
     [`/me/pictures/${CID}`, "DELETE", undefined],
   ])("%s %s also refuses destructive edits until withdrawal succeeds", async (path, method, body) => {
     const w = world();

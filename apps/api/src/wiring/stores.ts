@@ -9,7 +9,9 @@ import { createNetGuard, libraryFetch } from "../libs/egress/index.ts";
 import { createAuthConnection } from "../libs/auth/create.ts";
 import { createDatabase } from "../libs/postgres/create.ts";
 import { createValkeys } from "../libs/valkey/create.ts";
+import { createAccountChecks } from "../libs/postgres/account-checks.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
+import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import { createGroupGrantStores } from "../libs/postgres/group-grants.ts";
 import { createMembers } from "../libs/postgres/members.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
@@ -47,13 +49,16 @@ export async function wireStores({ config, log }: Base) {
     onUnexpected: (error) => log.logError(error),
   });
   const appview = createAppviewIndex(pool);
+  const narrowings = createPageNarrowings(pool);
   const publicProfiles = createPublicProfiles({
     fetch: libraryFetch(runtime.guard, runtime.plcUrl),
     plcUrl: runtime.plcUrl,
     dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
     index: appview,
+    narrowings,
   });
   return {
+    narrowings,
     config,
     log,
     database,
@@ -76,6 +81,7 @@ export async function wireStores({ config, log }: Base) {
     tls,
     handles,
     appview,
+    accountChecks: createAccountChecks(pool),
     publicProfiles,
     members: createMembers(pool),
     memberUser: createMemberUser(authDatabase),

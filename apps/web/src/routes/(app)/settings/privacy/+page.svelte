@@ -90,6 +90,15 @@
       {#if current !== null}
         <form {@attach pending} method="POST" action="?/visibility#result" id="privacy-form" class="grid gap-4">
           <AudienceFields {current} lists={data.lists} listsError={data.listsError} />
+          {#if data.reopened && !(form && "saved" in form)}
+            <Alert.Root role="status">
+              <Alert.Title>Save who can see your page again</Alert.Title>
+              <Alert.Description>
+                It was opened to more people outside unset, or a change here didn't finish. Until you save your choice,
+                unset keeps to the one shown here.
+              </Alert.Description>
+            </Alert.Root>
+          {/if}
           {#if error !== null}<Alert.Root
               id={searchPosted ? undefined : "result"}
               variant="destructive"
@@ -99,7 +108,10 @@
               ><Alert.Description>{error}</Alert.Description></Alert.Root
             >{/if}
           {#if form && "saved" in form && form.saved}<p id="result" role="status" tabindex="-1" {@attach focus}>
-              Saved.{#if form.unmoved}
+              Saved.{#if form.finishing}
+                It is in effect now. Moving your cards takes a little longer. If a card needs a choice from you, the
+                editor asks you.
+              {:else if form.unmoved}
                 {form.unmoved === 1 ? "One card" : `${form.unmoved} cards`} could not be moved yet. Save again to retry.
               {/if}
             </p>{/if}

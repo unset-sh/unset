@@ -174,9 +174,9 @@ fails the type check. `routes.test.ts` compares the table with `route-access.jso
 change updates both, and the diff shows the change in access. Layout loads are not used for this: they run beside page loads rather than before them, and
 `+server.ts` endpoints never run them. `server.ts` sets the adapter's body cap to the largest route limit; there is no separate
 environment setting for a default body limit. A route without a policy is refused. A page whose route reads the session is sent `private, no-store`, because
-what it shows can differ for each browser. The one exception is a route with `visitorCacheSeconds`, today the public
-profile (60 seconds): its HTML for a GET that sent no cookie at all is `public, max-age=60`, so a visitor may see a
-page up to a minute behind a visibility or audience change.
+what it shows can differ for each browser. A public profile is no exception, so a page its member closes is gone for
+everyone at the next request. A route's `visitorCacheSeconds` would let a shared cache keep its HTML for a GET that sent
+no cookie at all; no route sets it.
 
 ## The app shell
 

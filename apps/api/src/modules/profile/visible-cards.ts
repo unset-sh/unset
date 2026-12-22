@@ -5,8 +5,8 @@ import type { PublicPages } from "../../domains/authz/public-page.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { isAudience } from "../../domains/profile/audience.ts";
 import { audienceIncludes } from "@unset-sh/authz/visibility";
-import { uniqueCards, type PublicCard } from "../../domains/page/public-page.ts";
-import { cardVisibility } from "../../domains/page/visibility.ts";
+import { type CardRef, uniqueCards, type PublicCard } from "../../domains/page/public-page.ts";
+import { levelHeld, type Narrowings } from "../../domains/page/narrowing.ts";
 import type { GraphPort } from "../graph/contracts.ts";
 import type { AudiencePagesPort, OwnerPage, PrivatePagesPort, SeenCards } from "./contracts.ts";
 
@@ -16,6 +16,7 @@ export type VisibleCardsDeps = {
   readonly publicPages: Pick<PublicPages, "mayOpen" | "mayRead">;
   readonly audiencePages: AudiencePagesPort;
   readonly graph: Pick<GraphPort, "safety" | "side" | "sync">;
+  readonly narrowings: Pick<Narrowings, "of">;
 };
 
 const restricted = { ok: true as const, cards: [], restricted: true as const };
@@ -26,13 +27,27 @@ const refusal = (decision: Decision): SeenCards | null => {
   return decision === "deny" ? restricted : { ok: false, reason: "authorization_unavailable" };
 };
 
-export function createVisibleCards({ privatePages, authorizer, publicPages, audiencePages, graph }: VisibleCardsDeps) {
+export function createVisibleCards({
+  privatePages,
+  authorizer,
+  publicPages,
+  audiencePages,
+  graph,
+  narrowings,
+}: VisibleCardsDeps) {
+  /** A card's level on `page`: a copy left from before a change to fewer people is held to that change. */
+  const levelOf = (page: OwnerPage, ref: CardRef) => levelHeld(page.visibility, ref, page.held);
   /**
    * An audience page as `viewer` reads it. The space host decides first; for followers and friends the viewer's own
    * record must also say accepted, so a request still waiting, or a friendship the viewer ended, shows nothing even
    * before the owner's side has caught up.
    */
-  const audienceRead = async (viewer: Did, owner: Did, audience: "followers" | "friends" | "chosen") => {
+  const audienceRead = async (
+    viewer: Did,
+    owner: Did,
+    audience: "followers" | "friends" | "chosen",
+    page: OwnerPage,
+  ) => {
     if (audience !== "chosen") {
       const kind = audience === "followers" ? "follow" : "friend";
       let side = await graph.side(viewer, owner, kind);
@@ -44,7 +59,7 @@ export function createVisibleCards({ privatePages, authorizer, publicPages, audi
       if (!side.ok) return { ok: false as const, reason: "unavailable" as const };
       if (side.value !== "accepted") return { ok: false as const, reason: "forbidden" as const };
     }
-    return audiencePages.read(viewer, owner, audience);
+    return audiencePages.read(viewer, owner, audience, (ref) => audienceIncludes(audience, levelOf(page, ref)));
   };
 
   /** A page whose record says public, as someone with no session reads it. */
@@ -76,7 +91,7 @@ export function createVisibleCards({ privatePages, authorizer, publicPages, audi
       const reads = await Promise.all(
         (["chosen", "friends", "followers"] as const)
           .filter((audience) => audienceIncludes(audience, visibility))
-          .map((audience) => audienceRead(viewer, owner, audience)),
+          .map((audience) => audienceRead(viewer, owner, audience, page)),
       );
       const admitted = reads.filter((read) => read.ok);
       if (admitted.length > 0) return { ok: true, cards: uniqueCards(admitted.flatMap((read) => read.cards)) };
@@ -100,19 +115,24 @@ export function createVisibleCards({ privatePages, authorizer, publicPages, audi
     const audienceCards: PublicCard[] = [];
     if ((visibility === "public" || visibility === "signed-in") && !isOwner) {
       const pages = await Promise.all(
-        (["chosen", "friends", "followers"] as const).map((audience) => audienceRead(viewer, owner, audience)),
+        (["chosen", "friends", "followers"] as const).map((audience) => audienceRead(viewer, owner, audience, page)),
       );
       for (const read of pages) if (read.ok) audienceCards.push(...read.cards);
     }
     if (!members) return { ok: true, cards: uniqueCards([...page.cards, ...audienceCards]) };
     // The owner sees every private card; a member, those marked for signed-in members within the page's level.
-    const extra = await privatePages.read(
-      owner,
-      (ref) => isOwner || cardVisibility(visibility, ref.visibility) === "signed-in",
-    );
+    const extra = await privatePages.read(owner, (ref) => isOwner || levelOf(page, ref) === "signed-in");
     if (!extra.ok && isOwner) return { ok: false, reason: "pds_unreachable" };
+    // Their words may be newer than `page`. A change to fewer people that began since then may be why they were
+    // written, so none is shown. It is recorded before the member can write anything under it.
+    if (!isOwner && extra.ok && extra.cards.length > 0) {
+      const now = await narrowings.of(owner).catch(() => null);
+      if (now === null) return { ok: false, reason: "pds_unreachable" };
+      if (now.some((each) => page.changes?.has(each.version) !== true))
+        return { ok: true, cards: uniqueCards([...page.cards, ...audienceCards]) };
+    }
     return { ok: true, cards: uniqueCards([...page.cards, ...audienceCards, ...(extra.ok ? extra.cards : [])]) };
   }
 
-  return { seen, audienceRead };
+  return { seen };
 }

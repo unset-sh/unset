@@ -16,7 +16,10 @@ import { createValkeys } from "./libs/valkey/create.ts";
 import { createAuthDatabase } from "./libs/auth/database.ts";
 import { createMemberUser } from "./libs/auth/member-user.ts";
 import { createNotificationStore } from "./libs/postgres/notification-store.ts";
+import { createAccountChecks } from "./libs/postgres/account-checks.ts";
+import { readHostStatus } from "./libs/atproto/pds/host-status.ts";
 import { createHandleVerifier, type Did } from "./domains/identity/index.ts";
+import { checkAccounts } from "./server/jobs/account-checks.ts";
 import { reportPageSync, runPageSync } from "./server/jobs/page-sync.ts";
 import { wireAuthz } from "./wiring/authz.ts";
 import { wireGraph } from "./wiring/graph.ts";
@@ -96,11 +99,32 @@ const publicRepos = {
 };
 // Moving a page's cards with the API's own pieces: the same guarded stores, page lock and checked picture reads, so a
 // picture Ozone refused stays where it is and the change is tried again.
-const { pages, pageLease, pageChanges, moveCards } = wirePageCards(
+const { pageLease, pageChanges, narrowings, finishPage } = wirePageCards(
   { log, pool, pageLockPool, pdsCall, facts: queued.facts, publicRepos },
   wireImages({ config, log, guard, plcUrl, pdsCall, valkey }),
 );
-const pageSync = wirePageSync({ log, pool, pageChanges, pages, pageLease, moveCards, repair: queued.repair });
+const pageSync = wirePageSync({ log, pool, pageChanges, pageLease, finishPage, repair: queued.repair });
+const accountChecks = createAccountChecks(pool);
+const checkInactive = async (): Promise<void> => {
+  try {
+    const { count, failed } = await checkAccounts({
+      ...accountChecks,
+      ask: async (did) => {
+        const pds = await publicRepos.pdsOf(did);
+        return pds === null ? undefined : readHostStatus(publicRepos.fetch, pds, did);
+      },
+    });
+    if (count > 0) log.info("account.checked", { count });
+    if (failed > 0) log.warn("account.check_failed", { count: failed });
+  } catch {
+    log.warn("account.check_failed");
+  }
+};
+/** Before each pass: inactive accounts are asked about again, and changes left unfinished get another try. */
+const beforePageSync = async (): Promise<void> => {
+  await checkInactive();
+  await narrowings.wake();
+};
 /** How far the levels Postgres decides from are from complete: read only, and never the reason a sweep fails. */
 const reportLevels = () =>
   countProfileLevels(pool).then(
@@ -145,6 +169,7 @@ const running = (async () => {
             await pageSync.sweep();
             await reportLevels();
           },
+          before: beforePageSync,
           report: reportPageSync(log),
           beat: pagePulse.beat,
         },
