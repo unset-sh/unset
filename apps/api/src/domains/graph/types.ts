@@ -13,7 +13,7 @@ export const ANSWER = lex.answer.$nsid;
 export const BLOCK = lex.block.$nsid;
 export const MUTE = lex.mute.$nsid;
 export const DELIVERY = lex.delivery.$nsid;
-/** The most people one member picks for "People I choose": as many as a read of the list returns. */
+/** The most people one member picks for "People I choose". */
 export const CHOSEN_LIMIT = 1000;
 
 export const INBOX = sh.unset.space.inbox.$nsid;
@@ -30,6 +30,15 @@ export type State = "none" | "pending" | "accepted";
 /** A notice that changes the recipient's side and is never shown to them. */
 export const DECLINED = "friend-declined";
 export type NoticeKind = "follow-accepted" | "follow-ended" | "friend-accepted" | "friend-ended" | "follower-removed";
+/** Every kind of notice this version acts on. */
+export const NOTICE_KINDS: readonly (NoticeKind | typeof DECLINED)[] = [
+  "follow-accepted",
+  "follow-ended",
+  "follower-removed",
+  "friend-accepted",
+  "friend-ended",
+  DECLINED,
+];
 /** The notices the recipient hears about. An unfollow, an unfriend or a removal changes their side quietly. */
 export const ANNOUNCED = { "follow-accepted": "follow_accepted", "friend-accepted": "friend_accepted" } as const;
 export type TellReason =
@@ -41,6 +50,9 @@ export type Done<T> = Promise<
 export type Read =
   | { readonly ok: true; readonly value: unknown }
   | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" };
+
+/** What a read may still take, in memory and in records (libs/atproto/listing.ts); reads that share one share the bound. */
+export type Allowance = { memory: number; records: number };
 
 export type GraphPorts = {
   /** The member's own records in their private space. */
@@ -81,21 +93,26 @@ export type GraphPorts = {
       | { readonly ok: true; readonly space: string }
       | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "unsupported" }
     >;
-    read(viewer: Did, space: string, repo: Did, collection: string, rkey: string): Promise<Read>;
+    /** `unavailable` for a record, or a listing, that does not fit in `left`; without one the reader's own bound holds. */
+    read(viewer: Did, space: string, repo: Did, collection: string, rkey: string, left?: Allowance): Promise<Read>;
     list(
       viewer: Did,
       space: string,
       repo: Did,
       collection: string,
+      left?: Allowance,
     ): Promise<
       | { readonly ok: true; readonly records: readonly { rkey: string; value: unknown }[] }
       | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
     >;
+    /** One page of the accounts that wrote in `space`, at most `limit` names; `cursor` asks for the ones after it. */
     writers(
       viewer: Did,
       space: string,
+      limit: number,
+      cursor?: string,
     ): Promise<
-      | { readonly ok: true; readonly repos: readonly Did[] }
+      | { readonly ok: true; readonly repos: readonly Did[]; readonly cursor?: string }
       | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
     >;
   };
@@ -140,6 +157,9 @@ export const grantGone = (failure: Failure) => failure === "session_ended" || fa
 export const theirs = (failure: Failure): Failure => (grantGone(failure) ? "inbox_missing" : failure);
 export const OK = { ok: true as const, value: undefined };
 
+/** `reconcile`'s answer when every writer was tried and some could not be read, so they are tried again later. */
+export const UNREAD = "unread";
+
 export type Request = { readonly did: Did; readonly kind: Kind; readonly createdAt: string };
 export type Notice = { readonly did: Did; readonly kind: NoticeKind; readonly createdAt: string };
 /** Whom the member blocked and muted, by DID. */
@@ -155,6 +175,13 @@ export const idOf = (value: unknown): string | undefined => {
 export const endingsFirst = <T extends { readonly value: unknown }>(records: readonly T[]): T[] =>
   [...records].sort(
     (a, b) => Number(field(b.value, "kind") === "friend-ended") - Number(field(a.value, "kind") === "friend-ended"),
+  );
+/** Whether one of the `notices` `me` was left ends the friend request `requestId`, which may still lie beside it. */
+export const withdrawn = (notices: readonly { readonly value: unknown }[], me: Did, requestId: string | undefined) =>
+  requestId !== undefined &&
+  notices.some(
+    ({ value }) =>
+      field(value, "subject") === me && field(value, "kind") === "friend-ended" && sameAttempt(value, requestId),
   );
 export const sameAttempt = (value: unknown, requestId: string | undefined) => idOf(value) === requestId;
 export const version = (requestId: string | undefined) => (requestId === undefined ? {} : { requestId });

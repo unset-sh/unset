@@ -331,6 +331,12 @@
       "reason": "The range has no upper end, but it was fixed in 7.2.9, 8.0.3 and 8.1.1 in April 2025, before the first 9.0 (October 2025). Both Valkeys are on internal networks that only our own services join."
     },
     {
+      "id": "GHSA-24vm-hv6g-2mj5",
+      "of": "valkey/valkey 9.2.2",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range has no upper end, but it was fixed in 7.2.9, 8.0.3 and 8.1.1 in April 2025, long before the first 9.2. The queue is on an internal network that only our own services join."
+    },
+    {
       "id": "GHSA-3885-pq5f-788j",
       "of": "valkey/valkey 9.0.9",
       "until": "2027-02-20T00:00:00Z",
@@ -365,6 +371,12 @@
       "of": "valkey/valkey 9.0.9",
       "until": "2027-02-20T00:00:00Z",
       "reason": "The range has one end for each release line; ours was fixed in 9.0.3, as the advisory says and its release notes list (CVE-2026-27623)."
+    },
+    {
+      "id": "GHSA-93p9-5vc7-8wgr",
+      "of": "valkey/valkey 9.2.2",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The check cannot read the range =>9.0.0, <= 9.0.2. It ends before 9.2, and the fix came in 9.0.3 in February 2026."
     },
     {
       "id": "GHSA-gw32-9rmw-qwww",

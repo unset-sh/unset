@@ -14,6 +14,7 @@ import {
   SIDE,
   fail,
   field,
+  grantGone,
   idOf,
   spaceOf,
   stateOf,
@@ -75,9 +76,12 @@ export function createBlocks(
       if (current.value === "none") continue;
       await foreign.remove(me, spaceOf(other, INBOX), REQUEST[kind], "self");
       // Off their followers list as `end` does; their grant may be gone, and the block bars the member anyway.
-      if (kind === "follow" && current.value === "accepted")
-        await members.remove(other, "sh.unset.space.followers", [me]);
-      if (current.value === "accepted") await notify(me, other, kind === "follow" ? "follow-ended" : "friend-ended");
+      if (current.value === "accepted") {
+        const dropped = await members.remove(other, "sh.unset.space.followers", [me]);
+        const told = await notify(me, other, "follow-ended");
+        // Their worker takes the member off once told. With neither done, the follow stays for a retry to find.
+        if (!dropped.ok && !grantGone(dropped.failure) && !told.ok) return fail(dropped.failure);
+      }
       const removed = await own.remove(me, SIDE[kind], other);
       if (!removed.ok) return fail(removed.failure);
     }

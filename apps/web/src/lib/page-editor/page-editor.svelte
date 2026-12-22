@@ -27,6 +27,7 @@
   import EditorSaveBar from "./editor-save-bar.svelte";
   import MarkdownDialog from "./markdown-dialog.svelte";
   import SaveFields from "./save-fields.svelte";
+  import UnfinishedNotice from "./unfinished-notice.svelte";
 
   let {
     data,
@@ -99,6 +100,14 @@
     <SaveFields changed={flow.changed} />
     <p class="sr-only" role="status">{board.announcement}</p>
     <p class="sr-only" role="status">{flow.noticeText}</p>
+    {#if target.cardPrivacy}
+      <UnfinishedNotice
+        drafts={board.documents}
+        versions={data.versions ?? []}
+        owner={target.owner}
+        announce={board.announce}
+      />
+    {/if}
     <EditorBoard {data} {target} {board} {drag} {forms} {dialogs} addFlow={add} {flow} {keys} />
   {/if}
   {#if flow.showNotice}

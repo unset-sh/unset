@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
 import { createMemberRows } from "./member-rows.ts";
+import { createNotificationStore } from "./notification-store.ts";
 import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
@@ -43,6 +44,8 @@ async function seed(letter: string) {
     INSERT INTO app.profile_level (did, visibility, verified) VALUES ('${member.did}', 'public', true);
     INSERT INTO app.group_grant (key, group_did, member_did, sealed, client_kid, updated_at)
       VALUES ('did:plc:${"g".repeat(24)} ${member.did}', 'did:plc:${"g".repeat(24)}', '${member.did}', 's1.k1.AAAA', 'A', now());
+    INSERT INTO app.page_narrowing (did, card, level, state, due_at) VALUES
+      ('${member.did}', '', 'only-me', 'moving', now()), ('${member.did}', 'card', 'only-me', 'finished', now());
     INSERT INTO appview.account (did, handle, active, status) VALUES ('${member.did}', '${letter}.test', true, 'active');
     INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
       VALUES ('${member.did}', 'sh.unset.actor.profile', 'self', 'bafy', '3n3pfgfshrz2d', '{}');
@@ -62,6 +65,7 @@ const countsOf = async (member: Awaited<ReturnType<typeof seed>>) =>
     (SELECT count(*) FROM app.plugin_installation WHERE did = '${member.did}'),
     (SELECT count(*) FROM app.profile_level WHERE did = '${member.did}'),
     (SELECT count(*) FROM app.group_grant WHERE member_did = '${member.did}'),
+    (SELECT count(*) FROM app.page_narrowing WHERE did = '${member.did}'),
     (SELECT count(*) FROM appview.account WHERE did = '${member.did}'),
     (SELECT count(*) FROM appview.record WHERE did = '${member.did}')`);
 
@@ -71,8 +75,8 @@ describe("member rows", () => {
     const rows = createMemberRows(backend);
     await rows.forget(gone);
     await rows.forget(gone);
-    expect(await countsOf(gone)).toBe("0|0|0|0|0|0|0|0|0|0|0");
-    expect(await countsOf(kept)).toBe("1|1|2|1|1|1|1|1|1|1|1");
+    expect(await countsOf(gone)).toBe("0|0|0|0|0|0|0|0|0|0|0|0");
+    expect(await countsOf(kept)).toBe("1|1|2|1|1|1|1|1|1|2|1|1");
     expect(await admin(`SELECT did FROM app.erased_member`)).toBe(gone.did);
   });
 
@@ -92,10 +96,24 @@ describe("member rows", () => {
     ).toBe(`chat_key_reset d.test\nfollow_request ${kept}\nsign_in -`);
   });
 
+  test("another member's entry about them goes too when they have changed their handle since", async () => {
+    const [gone, other] = [await seed("g"), await seed("h")];
+    const inbox = createNotificationStore(backend);
+    const about = { about: gone.did, topic: "earlier.test" };
+    await inbox.insert(other.userId, { reason: "new_follower", ...about }, new Date());
+    await inbox.insertUnder(other.userId, { reason: "friend_request", ...about }, 1, 24);
+    await inbox.insert(other.userId, { reason: "new_follower", topic: "g.test", about: other.did }, new Date());
+    await createMemberRows(backend).forget(gone);
+    expect(
+      await admin(`SELECT reason || ' ' || about FROM app.notification
+        WHERE user_id = '${other.userId}' AND topic IS NOT NULL`),
+    ).toBe(`new_follower ${other.did}`);
+  });
+
   test("a member with no session left still loses the rest", async () => {
     const member = await seed("c");
     await createMemberRows(backend).forget({ ...member, sessionIds: [] });
-    expect(await countsOf(member)).toBe("0|0|2|0|0|0|0|0|0|0|0");
+    expect(await countsOf(member)).toBe("0|0|2|0|0|0|0|0|0|0|0|0");
   });
 
   test("every column in any schema that names a member is one erasure covers, or a named exception", async () => {
@@ -111,9 +129,11 @@ describe("member rows", () => {
       "app.graph_due.did",
       "app.group_grant.member_did",
       "app.member_trust.did",
+      "app.notification.about",
       "app.notification.user_id",
       "app.notification_account_seen.user_id",
       "app.notification_session_seen.session_id",
+      "app.page_narrowing.did",
       "app.plugin_installation.did",
       "app.profile_level.did",
       "appview.account.did",

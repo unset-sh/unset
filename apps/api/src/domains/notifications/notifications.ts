@@ -58,6 +58,8 @@ export type Notification = {
   readonly reason: Reason;
   /** What the reason is about in its own terms, such as a sign-in's browser. 1 to 64 printable ASCII. */
   readonly topic?: string;
+  /** The other member a follow or friend entry is about: their erasure deletes it, whatever handle they had then. */
+  readonly about?: Did;
   /** Sending the same key again for the same member keeps one entry. 1 to 128 printable ASCII. */
   readonly dedupeKey?: string;
   /**

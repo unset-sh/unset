@@ -1,11 +1,11 @@
-# Valkey 9.0.9, two instances (Alex, 2026-12-08). Image by tag digest (docker.io/valkey/valkey:9.0.9, read
-# 2026-12-15), the one CI and the root compose.yaml pin.
+# Valkey, two instances (Alex, 2026-12-08), each image by tag digest: the cache on 9.0.9 (read 2026-12-15) and the queue
+# on 9.2.2 (read 2026-12-22), the one CI and the root compose.yaml pin.
 # - `valkey`, the cache: the API's picture drafts, check verdicts and notification-settings copies. Losing them is
 #   harmless (a draft is uploaded again), so it keeps nothing on disk and, when full, evicts the least recently used.
-# - `valkey-queue`: the plugin event stream, running places, notice limits, new members' daily counts and report-once
-#   claims, which eviction or a restart must not drop. An append-only file on a volume, fsync once a
-#   second (at most about a second of writes lost on a crash), and never evicts: when full, a write fails rather than
-#   a queued event or a limit silently going.
+# - `valkey-queue`: BullMQ's background jobs, the plugin event stream, running places, notice limits, new members' daily
+#   counts and report-once claims, which eviction or a restart must not drop. An append-only file on a volume, fsync
+#   before each answer (what BullMQ was told is stored survives a crash), and never evicts: when full, a write fails
+#   rather than a job, a queued event or a limit silently going. 9.0 cannot read the file 9.2 writes.
 #
 # Secrets: Valkey has no *_FILE setting for its password, but valkey-server takes a config file as its first
 # argument (https://valkey.io/topics/valkey.conf/). The environment mounts one per instance as a secret, so a password
@@ -44,7 +44,7 @@ services:
     networks: [data]
 
   valkey-queue:
-    image: valkey/valkey:9.0.9@sha256:576f01afef3e5fa0110d73dfc24b33369a16c74c16d5f31846c71fc345355d9d
+    image: valkey/valkey:9.2.2@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d
     command:
       - valkey-server
       - /run/secrets/valkey_queue_config
@@ -53,7 +53,7 @@ services:
       - --appendonly
       - "yes"
       - --appendfsync
-      - everysec
+      - always
       - --maxmemory-policy
       - noeviction
       - --dir

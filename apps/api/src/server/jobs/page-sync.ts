@@ -1,4 +1,5 @@
 import type { Did } from "../../domains/identity/index.ts";
+import type { PageFinished } from "../../domains/page/finish-narrowings.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { NOTIFIED_SWEEP_MS } from "./graph-worker.ts";
 
@@ -16,6 +17,8 @@ export type PageSyncPorts = {
   readonly done: (change: Change) => Promise<void>;
   readonly later: (change: Change, delayMs: number) => Promise<void>;
   readonly sweep: () => Promise<void>;
+  /** Work done before each pass; it reports its own failures. */
+  readonly before?: () => Promise<void>;
   /** Never throws. */
   readonly sync: (did: Did) => Promise<PageSync>;
   readonly report: (counts: PageSyncCounts) => void;
@@ -50,25 +53,22 @@ export const reportPageSync =
 
 /**
  * One page's sync for the graph worker, all of it under the page's own lock: OpenFGA is brought to the level Postgres
- * holds, which needs nothing from the member's PDS, then both to the level the page's record holds, then its cards are
- * moved to match. A page that stays unread for a day is closed: its level is a day old, and the index the page is shown
+ * holds, which needs nothing from the member's PDS, then the page's unfinished changes are carried on, both stores
+ * brought to the level its record holds, and its cards moved to match (domains/page/finish-narrowings.ts). A page that stays unread for a day is closed: its level is a day old, and the index the page is shown
  * from is no better, since both missed the same change. Postgres closes it whether OpenFGA answers or not.
  */
 export const syncPage =
   ({
     whose,
     repair,
-    sync,
-    rehome,
+    finish,
     close,
     locked,
     failed,
   }: {
     readonly whose: (did: Did) => Promise<"member" | "erased" | "outsider">;
     readonly repair: (did: Did) => Promise<void>;
-    /** False when the page could not be read, or its level not recorded. */
-    readonly sync: (did: Did) => Promise<boolean>;
-    readonly rehome: (did: Did) => Promise<number>;
+    readonly finish: (did: Did) => Promise<PageFinished>;
     /** Closes the page once it has gone unread for a day; whether it did. */
     readonly close: (did: Did) => Promise<boolean>;
     readonly locked: <T>(did: Did, work: () => Promise<T>) => Promise<T>;
@@ -89,13 +89,8 @@ export const syncPage =
         if (owner === "outsider") return "done";
         const settled = await repaired();
         if (owner === "erased") return settled ? "done" : "unsettled";
-        if (await sync(did)) {
-          const left = await rehome(did).catch(() => {
-            failed();
-            return 1;
-          });
-          return left === 0 ? "done" : "cards";
-        }
+        const finished = await finish(did);
+        if (finished !== "unread") return finished;
         if (!(await close(did))) return settled ? "unread" : "unsettled";
         await repaired();
         return "closed";
@@ -140,6 +135,7 @@ export async function runPageSync(
         await ports.sweep();
         nextSweep = now() + sweepMs;
       }
+      await ports.before?.();
       const count = await syncPageChanges(ports);
       failures = 0;
       if (count > 0) delay = 0;

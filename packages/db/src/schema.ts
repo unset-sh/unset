@@ -84,6 +84,8 @@ export const notification = app.table(
     userId: uuid("user_id").notNull(),
     reason: text("reason").notNull(),
     topic: text("topic"),
+    /** The member a follow or friend entry is about, whatever handle `topic` shows; null for the others. */
+    about: did("about"),
     text: text("text"),
     /** A plugin's notice only: the plugin's name, whose page it opens, and the place in that page. */
     plugin: text("plugin"),
@@ -232,6 +234,40 @@ export const erasurePending = app.table(
 );
 
 /**
+ * A change to fewer people that has not finished (apps/api domains/page/narrowing.ts), written before any other effect:
+ * outside reads take the stricter of `level` and the record. `card` is a card's record key, or empty for the whole
+ * page. `own_level` is what the card's page entry gets, null to follow the page; `with_page` when the card only moved
+ * because its page did. `version` changes with each ask. `source_cid` is the public version an unfinished change
+ * started from; a `finished` row hides what the index has up to the repo revision `rev`. No card content is kept.
+ */
+export const pageNarrowing = app.table(
+  "page_narrowing",
+  {
+    did: did().notNull(),
+    card: text().notNull(),
+    level: text().notNull(),
+    ownLevel: text("own_level"),
+    withPage: boolean("with_page").notNull().default(false),
+    version: uuid()
+      .notNull()
+      .default(sql`pg_catalog.gen_random_uuid()`),
+    state: text().notNull().default("moving"),
+    sourceCid: text("source_cid"),
+    rev: text(),
+    dueAt: timestamp("due_at", { withTimezone: true, mode: "date" }).notNull(),
+    attempts: integer().notNull().default(0),
+  },
+  (table) => [
+    primaryKey({ name: "page_narrowing_key", columns: [table.did, table.card] }),
+    index("page_narrowing_due")
+      .on(table.dueAt)
+      .where(sql`${table.state} IN ('moving', 'settling')`),
+    check("page_narrowing_state", sql`${table.state} IN ('moving', 'settling', 'conflict', 'finished')`),
+    check("page_narrowing_card", sql`length(${table.card}) <= 512`),
+  ],
+);
+
+/**
  * A member's standing as a new account (apps/api domains/trust): limited, held by a report, restricted by a moderator,
  * or lifted. Only the resulting state is kept, never the ways that lifted it. `lifts_at` is seven days after they
  * joined; `checked_at` is when the ways were last looked at.
@@ -242,6 +278,8 @@ export const graphDue = app.table("graph_due", {
     .notNull()
     .default(sql`now()`),
   attempts: integer().notNull().default(0),
+  // Where the last visit stopped in the member's inbox (apps/api domains/graph/inbox.ts). It names nobody who wrote there.
+  place: text(),
 });
 
 export const memberTrust = app.table(
@@ -603,16 +641,29 @@ export const appviewRecord = appview.table(
   ],
 );
 
-/** An account Tap reported: its handle and whether its host still serves it (deactivated, taken down, deleted). */
-export const appviewAccount = appview.table("account", {
-  did: did().primaryKey(),
-  handle: text(),
-  active: boolean().notNull(),
-  status: text().notNull(),
-  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
-    .notNull()
-    .default(sql`now()`),
-});
+/**
+ * An account Tap reported: its handle and whether its host still serves it (deactivated, taken down, deleted).
+ * `check_due_at` is set while an inactive account's PDS is still to be asked whether it is active again.
+ */
+export const appviewAccount = appview.table(
+  "account",
+  {
+    did: did().primaryKey(),
+    handle: text(),
+    active: boolean().notNull(),
+    status: text().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+    checkDueAt: timestamp("check_due_at", { withTimezone: true, mode: "date" }),
+    checkAttempts: integer("check_attempts").notNull().default(0),
+  },
+  (table) => [
+    index("account_check_due")
+      .on(table.checkDueAt)
+      .where(sql`${table.checkDueAt} IS NOT NULL`),
+  ],
+);
 
 export const appviewPageChange = appview.table("page_change", {
   did: did().primaryKey(),

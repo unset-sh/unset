@@ -7,13 +7,23 @@ const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 
 function lockThatDrops() {
   let drop = () => {};
+  let answer = true;
   const names: Did[] = [];
   const hold: HoldLock = (did, work, onLost) => {
     names.push(did);
     drop = onLost;
-    return work();
+    return work(async () => answer);
   };
-  return { hold, names, drop: () => drop() };
+  return {
+    hold,
+    names,
+    /** The lock goes, and the holder is told. */
+    drop: () => drop(),
+    /** The lock goes, and only asking tells. */
+    dropSilently: () => {
+      answer = false;
+    },
+  };
 }
 
 function recordingRepo(writes: string[]) {
@@ -45,6 +55,22 @@ describe("the page lease", () => {
     expect(seen.before).toEqual([true, true]);
     expect(seen.after).toEqual([false, { ok: false, failure: "pds_unreachable" }]);
     expect(writes).toEqual(["written"]);
+  });
+
+  test("a lock that went without a word stops a store's writes and any other guarded one", async () => {
+    const lock = lockThatDrops();
+    const lease = createPageLease(lock.hold);
+    const writes: string[] = [];
+    const repo = lease.guard(recordingRepo(writes));
+    const record = lease.only(async (what: string) => writes.push(what));
+    await lease.run(A, async () => {
+      await record("recorded");
+      lock.dropSilently();
+      expect(await repo.applyWrites(A, [], "head")).toEqual({ ok: false, failure: "pds_unreachable" });
+      expect(await repo.uploadPicture(A, new Uint8Array())).toEqual({ ok: false, failure: "pds_unreachable" });
+      await expect(record("recorded late")).rejects.toThrow("page lock lost");
+    });
+    expect(writes).toEqual(["recorded"]);
   });
 
   test("a lost lock stops picture uploads too", async () => {

@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import type { CardRepo, ListedRecord } from "../page/card-repo.ts";
 import type { DocumentWrite } from "../page/page-commit.ts";
-import { addPicture, deletePicture, imageUris, listPictures, type Stores, withoutImage } from "./pictures.ts";
+import { addPicture, deletePicture, imageUris, listPictures, type Stores, withoutImages } from "./pictures.ts";
 
 const DID = "did:plc:pictures" as Parameters<typeof listPictures>[1];
 const FILE_A = "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy";
@@ -41,16 +41,19 @@ function store(images: Record<string, unknown>, cards: Record<string, unknown>, 
   return { repo, written };
 }
 
-describe("imageUris and withoutImage", () => {
+describe("imageUris and withoutImages", () => {
   test("find and drop a picture wherever a card holds it", () => {
     const projects = { $type: "sh.unset.card.projects", items: [{ title: "A", image: use("a") }, { title: "B" }] };
     expect([...imageUris(projects)]).toEqual([uri("a")]);
-    expect(withoutImage(projects, uri("a"))).toEqual({
+    expect(withoutImages(projects, new Set([uri("a")]))).toEqual({
       $type: "sh.unset.card.projects",
       items: [{ title: "A" }, { title: "B" }],
     });
     const pictures = { $type: "sh.unset.card.pictures", images: [use("a"), use("b")] };
-    expect(withoutImage(pictures, uri("a"))).toEqual({ $type: "sh.unset.card.pictures", images: [use("b")] });
+    expect(withoutImages(pictures, new Set([uri("a")]))).toEqual({
+      $type: "sh.unset.card.pictures",
+      images: [use("b")],
+    });
   });
 
   test("a markdown card loses the picture from its text too", () => {
@@ -59,7 +62,7 @@ describe("imageUris and withoutImage", () => {
       text: `Before ![shore](${uri("a")}) after ![b](${uri("b")})`,
       images: [use("a"), use("b")],
     };
-    expect(withoutImage(doc, uri("a"))).toEqual({
+    expect(withoutImages(doc, new Set([uri("a")]))).toEqual({
       $type: "sh.unset.md.defs#document",
       text: `Before  after ![b](${uri("b")})`,
       images: [use("b")],
@@ -68,7 +71,7 @@ describe("imageUris and withoutImage", () => {
 
   test("a text that still names the picture another way is refused", () => {
     const doc = { $type: "sh.unset.md.defs#document", text: `![shore][a]\n\n[a]: ${uri("a")}`, images: [use("a")] };
-    expect(withoutImage(doc, uri("a"))).toBeUndefined();
+    expect(withoutImages(doc, new Set([uri("a")]))).toBeUndefined();
   });
 });
 
@@ -119,6 +122,34 @@ describe("listPictures", () => {
 });
 
 describe("deletePicture", () => {
+  const pictureText = (text: string) => ({
+    ...card({ $type: "sh.unset.md.defs#document", text, images: [use("a")] }),
+  });
+  const timed = async (texts: readonly string[]) => {
+    const cards = Object.fromEntries(texts.map((text, index) => [`t${index}`, pictureText(text)]));
+    const records = Object.fromEntries(
+      Array.from({ length: 50 }, (_, index) => [index === 0 ? "a" : `a${index}`, image("2026-12-01T00:00:00.000Z")]),
+    );
+    const stores: Stores = { public: store(records, cards).repo, private: store({}, {}).repo };
+    const began = performance.now();
+    const answer = await deletePicture(stores, DID, FILE_A);
+    return { answer, took: performance.now() - began };
+  };
+
+  test("takes no longer for a text of brackets than for any other text of its length", async () => {
+    for (const unit of ["![", "![a](", "](", `![a](${uri("a")} "`, `](${uri("a")})`]) {
+      const { answer, took } = await timed(Array.from({ length: 10 }, () => unit.repeat(60_000 / unit.length)));
+      expect(answer, unit).toEqual({ ok: true });
+      expect(took, unit).toBeLessThan(1000);
+    }
+  });
+
+  test("keeps a card whose text is longer than a card may hold, and says so at once", async () => {
+    const { answer, took } = await timed(["![".repeat(80_000)]);
+    expect(answer).toEqual({ ok: false, code: "card_kept", card: "t0" });
+    expect(took).toBeLessThan(500);
+  });
+
   test("takes the file out of every card in both stores and deletes each record of it", async () => {
     const open = store(
       { a: image("2026-12-01T00:00:00.000Z"), b: image("2026-12-01T00:00:00.000Z", FILE_B) },

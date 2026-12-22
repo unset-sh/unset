@@ -38,6 +38,7 @@ const READINGS: readonly Bun.markdown.Options[] = [
  */
 export function markdownImageDestinations(text: string): readonly string[] {
   const found: string[] = [];
+  const known = new Set<string>();
   for (const [i, options] of READINGS.entries()) {
     const reading: string[] = [];
     Bun.markdown.render(
@@ -50,7 +51,8 @@ export function markdownImageDestinations(text: string): readonly string[] {
       },
       options,
     );
-    found.push(...(i === 0 ? reading : reading.filter((src) => !found.includes(src))));
+    for (const src of reading) if (i === 0 || !known.has(src)) found.push(src);
+    for (const src of reading) known.add(src);
   }
   return found;
 }

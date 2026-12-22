@@ -12,9 +12,8 @@ type PageSyncDeps = {
   readonly log: Logger;
   readonly pool: Pool;
   readonly pageChanges: PageChanges;
-  readonly pages: Pick<PageCards["pages"], "sync">;
   readonly pageLease: Pick<PageCards["pageLease"], "held" | "run">;
-  readonly moveCards: PageCards["moveCards"];
+  readonly finishPage: PageCards["finishPage"];
   readonly repair: AuthzWiring["queued"]["repair"];
 };
 
@@ -22,9 +21,8 @@ export function wirePageSync({
   log,
   pool,
   pageChanges,
-  pages,
   pageLease,
-  moveCards,
+  finishPage,
   repair,
 }: PageSyncDeps): Pick<PageSyncPorts, "take" | "done" | "later" | "sweep" | "sync"> {
   const standings = createStandings(pool);
@@ -41,12 +39,11 @@ export function wirePageSync({
         return (await levels.held(did))?.from === ERASED ? "erased" : "member";
       },
       repair,
-      sync: async (did) => {
-        const synced = await pages.sync(did);
-        if (synced) await pageChanges.read(did);
-        return synced;
+      finish: async (did) => {
+        const finished = await finishPage(did);
+        if (finished !== "unread") await pageChanges.read(did);
+        return finished;
       },
-      rehome: moveCards,
       close: async (did) => (await pageChanges.unread(did)) && (await levels.closeUnread(did)),
       locked: (did, work) =>
         pageLease.run(did, async () => {

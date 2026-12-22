@@ -1,17 +1,14 @@
 // The prototype's 23 net-guard tests (0x40 net-guard/net-guard.test.ts:11-262), ported to Vitest with their names.
 // The prototype had one predicate for names and addresses (isPrivateOrMetadataIp), a loopback opt-in and message
-// labels; here an address goes to classifyAddress, a name to isInternalName, loopback is the `allow: "private"` mode
-// and a refusal is a NetGuardError code. Each case keeps its inputs and what it proves.
+// labels; here isPublicHost judges both, loopback is the `allow: "private"` mode and a refusal is a NetGuardError code.
+// Each case keeps its inputs and what it proves.
 
 import { describe, expect, test } from "bun:test";
-import { isIP } from "node:net";
-import { normaliseHost } from "./classify.ts";
-import { classifyAddress, isInternalName, NetGuardError } from "./index.ts";
+import { classifyAddress, isPublicHost, NetGuardError } from "./index.ts";
 // The seamed entry: these cases stub the resolver, which the package entry no longer accepts.
 import { resolveVettedWith as resolveVetted } from "./resolve.ts";
 
-const notPublic = (value: string): boolean =>
-  isIP(normaliseHost(value)) !== 0 ? classifyAddress(value) !== "public" : isInternalName(value);
+const notPublic = (value: string): boolean => !isPublicHost(value);
 const lookupOf =
   (...addresses: string[]) =>
   async () =>
@@ -89,7 +86,7 @@ describe("isPrivateOrMetadataIp", () => {
     expect(notPublic("223.255.255.255")).toBe(false);
   });
 
-  test("strips an IPv6 zone id so it cannot hide a link-local", () => {
+  test("an IPv6 zone id cannot hide a link-local", () => {
     expect(notPublic("fe80::1%eth0")).toBe(true);
   });
 
@@ -135,8 +132,8 @@ describe("mappedIpv4", () => {
 describe("isLoopbackHost", () => {
   test("matches loopback names and the whole 127/8 block", () => {
     for (const ip of ["127.0.0.1", "127.1.2.3", "::1"]) expect(classifyAddress(ip), ip).toBe("loopback");
-    expect(isInternalName("localhost")).toBe(true);
-    expect(isInternalName("example.com")).toBe(false);
+    expect(isPublicHost("localhost")).toBe(false);
+    expect(isPublicHost("example.com")).toBe(true);
     expect(classifyAddress("128.0.0.1")).toBe("public");
   });
 });
@@ -187,13 +184,13 @@ describe("isLoopbackHost only matches real loopback destinations", () => {
   test("does not treat a 127-prefixed HOSTNAME as loopback", () => {
     for (const host of ["127.attacker.example", "127.0.0.1.evil.test", "localhost.evil.test"]) {
       expect(classifyAddress(host), host).not.toBe("loopback");
-      expect(isInternalName(host), host).toBe(false);
+      expect(isPublicHost(host), host).toBe(true);
     }
   });
 
   test("still matches genuine loopback literals and names", () => {
     for (const ip of ["127.0.0.1", "127.1.2.3", "::1"]) expect(classifyAddress(ip), ip).toBe("loopback");
-    expect(isInternalName("localhost")).toBe(true);
+    expect(isPublicHost("localhost")).toBe(false);
   });
 
   test("a 127-prefixed hostname is DNS-resolved and vetted, not short-circuited", async () => {

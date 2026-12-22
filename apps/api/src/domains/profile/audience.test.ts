@@ -22,9 +22,12 @@ function store(initialPage: unknown, initialCards: Record<string, unknown> = {},
   let currentPage = initialPage;
   const cards = new Map(Object.entries(initialCards));
   const writes: DocumentWrite[][] = [];
-  const controls = { failWrites: false };
+  const controls = { failWrites: false, rev: "rev", onHead: () => {} };
   const repo: CardRepo = {
-    latestCommit: async () => ({ ok: true, cid: "rev" }),
+    latestCommit: async () => {
+      controls.onHead();
+      return { ok: true, cid: controls.rev };
+    },
     loadPage: async () => ({ ok: true, value: currentPage }),
     loadCard: async (_did, rkey) =>
       cards.has(rkey) ? { ok: true, value: cards.get(rkey), cid: "c" } : { ok: false, failure: "not_found" },
@@ -43,6 +46,10 @@ function store(initialPage: unknown, initialCards: Record<string, unknown> = {},
       events.push(`${name}:${batch.every((write) => write.op === "delete") ? "remove" : "publish"}`);
       writes.push([...batch]);
       if (controls.failWrites) return { ok: false, failure: "pds_unreachable" };
+      // A space refuses the whole batch when one write names a record that is gone, or creates one that is there.
+      const there = (write: DocumentWrite) =>
+        write.collection === PAGE ? currentPage !== null : cards.has(write.rkey);
+      if (batch.some((write) => there(write) === (write.op === "create"))) return { ok: false, failure: "conflict" };
       for (const write of batch) {
         if (write.collection === PAGE) currentPage = write.op === "delete" ? null : write.record;
         else if (write.op === "delete") cards.delete(write.rkey);
@@ -51,7 +58,7 @@ function store(initialPage: unknown, initialCards: Record<string, unknown> = {},
       return { ok: true, records: [] };
     },
   };
-  return { repo, writes, controls, keys: () => [...cards.keys()].sort(), page: () => currentPage };
+  return { repo, writes, controls, cards, keys: () => [...cards.keys()].sort(), page: () => currentPage };
 }
 
 function world(levels: Record<string, string>, old: Record<string, string> = {}) {
@@ -97,7 +104,17 @@ describe("cumulative audience publication", () => {
   ] as const)("with the page's record %s, its followers get only what it lets them", async (_how, stored, then) => {
     const w = world({ follower: "followers", inherits: "public" }, { follower: "followers", inherits: "public" });
     const pages = createProfileVisibility({
-      store: { load: async () => ({ ok: true, value: stored }), save: async () => ({ ok: true }) },
+      store: {
+        latestCommit: () => Promise.reject(new Error("not used")),
+        loadPage: async () => ({ ok: true, value: stored }),
+        applyWrites: () => Promise.reject(new Error("not used")),
+      },
+      narrowings: {
+        of: () => Promise.resolve([]),
+        begin: () => Promise.reject(new Error("not used")),
+        update: () => Promise.reject(new Error("not used")),
+        clear: () => Promise.reject(new Error("not used")),
+      },
       facts: {
         readingNow: () => Promise.reject(new Error("not used")),
         recordProfileVisibility: async () => undefined,
@@ -122,6 +139,37 @@ describe("cumulative audience publication", () => {
     expect(w.friends.keys()).toEqual(["fresh"]);
     expect(w.chosen.keys()).toEqual(["fresh"]);
   });
+});
+
+describe("a space another app changed", () => {
+  test("a copy its page names and that is gone stops neither a publish nor a withdrawal", async () => {
+    const w = world({ kept: "friends", gone: "friends" }, { kept: "friends", gone: "friends", stray: "friends" });
+    w.friends.cards.delete("gone");
+    w.chosen.cards.delete("stray");
+    expect(await publishAudience(DID, "public", { private: w.source.repo, audiences: w.audiences })).toBe(true);
+    expect(w.friends.keys()).toEqual(["gone", "kept"]);
+    w.friends.cards.delete("kept");
+    expect(await withdrawAudience(DID, w.audiences)).toBe(true);
+    expect(w.friends.page()).toBeNull();
+  });
+
+  test("a copy no page names is taken away too, as the space still gives it to its readers", async () => {
+    const w = world({});
+    w.friends.cards.set("stray", { $type: CARD });
+    expect(await withdrawAudience(DID, w.audiences)).toBe(true);
+    expect(w.friends.keys()).toEqual([]);
+  });
+});
+
+test("a source that changes while a space is read is published nowhere in its old form", async () => {
+  const w = world({ fresh: "friends" }, { old: "friends" });
+  const reads: string[] = [];
+  w.friends.controls.onHead = () => {
+    reads.push("head");
+    if (reads.length === 2) w.source.controls.rev = "later";
+  };
+  expect(await publishAudience(DID, "public", { private: w.source.repo, audiences: w.audiences })).toBe(false);
+  expect(w.friends.keys()).toEqual([]);
 });
 
 describe("withdrawing audience replicas before canonical edits", () => {

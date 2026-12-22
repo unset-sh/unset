@@ -1,0 +1,163 @@
+// A change to fewer people that has not finished: a card taken out of the public repo, or a page made less open, spans
+// several writes to different stores. It is recorded before the first of them, and until every one has landed each
+// outside read takes the stricter of the recorded level and what the records say. It only ever removes access: a
+// failure leaves it in place, and only the member asking again lifts it (docs/decisions/0023).
+import { isVisibility } from "@unset-sh/authz/visibility";
+import type { Did } from "../identity/index.ts";
+import { CARD_COLLECTION, cardRef, type PublicRecordRead } from "./public-page.ts";
+import { cardVisibility, MAIN_PAGE, narrows, PAGE_COLLECTION, readVisibility, type Visibility } from "./visibility.ts";
+
+/** The `card` of a change to the whole page. */
+export const WHOLE_PAGE = "";
+/**
+ * The `card` of the one row that stays when a change is forgotten, finished and with a new version each time. It holds
+ * nobody to anything ("/" is in no record key): a reader who began before then sees that something changed.
+ */
+export const REOPENED = "/";
+
+/**
+ * `moving`: writes are left. `settling`: every write has landed, and the public repo is still to be seen without it. `conflict`:
+ * only the member can end it, since both copies changed or they asked for more people and that did not finish.
+ * `finished`: only the versions up to `rev` stay hidden.
+ */
+export type NarrowingState = "moving" | "settling" | "conflict" | "finished";
+
+export type Narrowing = {
+  /** A card's record key, or WHOLE_PAGE. */
+  readonly card: string;
+  /** The most open level an outsider may read it at. */
+  readonly level: Visibility;
+  /** What the card's page entry gets; null follows the page. */
+  readonly ownLevel: Visibility | null;
+  /** The card moved only because its page's level changed. */
+  readonly withPage: boolean;
+  readonly version: string;
+  readonly state: NarrowingState;
+  /** The public version of the card the change started from, while it is unfinished and there was one. */
+  readonly sourceCid: string | null;
+  /**
+   * The public repo's revision when an earlier change, or this one, was seen finished. Every version the index has at
+   * or before it is an old one, whichever it is.
+   */
+  readonly rev: string | null;
+};
+
+/** `state`: `settling` for a deletion, which leaves no write for a retry to finish; `moving` when left out. */
+export type Ask = Pick<Narrowing, "card" | "level" | "ownLevel" | "withPage" | "sourceCid"> & {
+  readonly state?: "settling";
+};
+
+/** Every method throws when the store cannot answer. */
+export type Narrowings = {
+  readonly of: (did: Did) => Promise<readonly Narrowing[]>;
+  /** Records what the member asks for now, over any earlier change to the same card, whose `rev` it keeps. */
+  readonly begin: (did: Did, ask: Ask) => Promise<Narrowing>;
+  /** Moves `held` along; null when a later ask replaced it. */
+  readonly update: (
+    did: Did,
+    held: Narrowing,
+    to: Partial<Pick<Narrowing, "state" | "sourceCid" | "rev">>,
+  ) => Promise<Narrowing | null>;
+  /** Forgets `held`, unless a later ask replaced it, and leaves the member's REOPENED row with a new version. */
+  readonly clear: (did: Did, held: Narrowing) => Promise<void>;
+};
+
+/** Whether the change still holds outsiders to its level, whatever version they would read. */
+export const holds = (narrowing: Narrowing): boolean => narrowing.state !== "finished";
+
+export const heldFor = (narrowings: readonly Narrowing[], card: string): Narrowing | undefined =>
+  narrowings.find((each) => each.card === card && holds(each));
+
+/** The less open of two levels. */
+export const stricter = (left: Visibility, right: Visibility): Visibility => (narrows(left, right) ? right : left);
+
+/** The level each card is still held to, by record key. */
+export const heldLevels = (narrowings: readonly Narrowing[]): ReadonlyMap<string, Visibility> =>
+  new Map(narrowings.filter((each) => each.card !== WHOLE_PAGE && holds(each)).map((each) => [each.card, each.level]));
+
+const keyOf = (did: string, entry: unknown): string | undefined => {
+  const uri = typeof entry === "object" && entry !== null ? (entry as { uri?: unknown }).uri : undefined;
+  return typeof uri === "string" ? cardRef(did, uri)?.rkey : undefined;
+};
+const objectOf = (value: unknown): Readonly<Record<string, unknown>> =>
+  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+
+/** A card's level on its page, held to its own unfinished change (`held`, from `heldLevels`). */
+export function levelHeld(
+  page: Visibility,
+  ref: { readonly rkey: string; readonly visibility?: string },
+  held: ReadonlyMap<string, Visibility> | undefined,
+): Visibility {
+  const level = cardVisibility(page, ref.visibility);
+  const most = held?.get(ref.rkey);
+  return most === undefined ? level : stricter(level, most);
+}
+
+/** `page` with its level held to the page's own change, and each entry's to its card's. */
+export function heldPage(did: string, page: unknown, narrowings: readonly Narrowing[]): unknown {
+  if (!narrowings.some(holds) || page === null) return page;
+  const record = objectOf(page);
+  const whole = heldFor(narrowings, WHOLE_PAGE);
+  const levels = heldLevels(narrowings);
+  return {
+    ...record,
+    ...(whole === undefined ? {} : { visibility: stricter(readVisibility(record), whole.level) }),
+    ...(Array.isArray(record.cards)
+      ? {
+          cards: (record.cards as unknown[]).map((entry) => {
+            const level = levels.get(keyOf(did, entry) ?? "");
+            if (level === undefined) return entry;
+            const own = (entry as { visibility?: unknown }).visibility;
+            return {
+              ...(entry as object),
+              visibility: own === undefined ? level : stricter(readVisibility({ visibility: own }), level),
+            };
+          }),
+        }
+      : {}),
+  };
+}
+
+type Read = (collection: string, rkey: string) => Promise<PublicRecordRead>;
+
+/**
+ * `read` of a member's public records as an outsider may see them. A card with an unfinished change leaves the page
+ * before its content is read; a finished one hides only the versions from before it ended.
+ */
+export function outsideRead(did: string, narrowings: readonly Narrowing[], read: Read): Read {
+  if (narrowings.length === 0) return read;
+  const levels = heldLevels(narrowings);
+  const old = (card: string, rev: string | undefined) =>
+    rev !== undefined &&
+    narrowings.some((each) => each.card === card && !holds(each) && (each.rev === null || rev <= each.rev));
+  return async (collection, rkey) => {
+    if (collection === CARD_COLLECTION) {
+      if (levels.has(rkey)) return { ok: false, reason: "not_found" };
+      const card = await read(collection, rkey);
+      return card.ok && old(rkey, card.rev) ? { ok: false, reason: "not_found" } : card;
+    }
+    const found = await read(collection, rkey);
+    if (collection !== PAGE_COLLECTION || rkey !== MAIN_PAGE) return found;
+    const whole = narrowings.find((each) => each.card === WHOLE_PAGE);
+    if (!found.ok) {
+      return found.reason === "not_found" && whole !== undefined && holds(whole)
+        ? { ok: true, value: { visibility: "only-me", cards: [] } }
+        : found;
+    }
+    const page = objectOf(found.value);
+    const capped = whole !== undefined && (holds(whole) || old(WHOLE_PAGE, found.rev));
+    return {
+      ...found,
+      value: {
+        ...page,
+        ...(capped ? { visibility: stricter(readVisibility(page), whole.level) } : {}),
+        ...(Array.isArray(page.cards)
+          ? { cards: (page.cards as unknown[]).filter((entry) => !levels.has(keyOf(did, entry) ?? "")) }
+          : {}),
+      },
+    };
+  };
+}
+
+/** A stored level this version does not know lets nobody but the owner in. */
+export const levelOf = (stored: string): Visibility => (isVisibility(stored) ? stored : "owner-only");

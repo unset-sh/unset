@@ -13,6 +13,7 @@
   "scripts": {
     "start": "bun src/main.ts",
     "graph:worker": "bun src/graph-worker.ts",
+    "duplicates:count": "bun src/count-duplicates.ts",
     "plugin:worker": "bun src/plugin-worker.ts",
     "indexer": "bun src/indexer.ts",
     "typecheck": "bun run generate && tsc -p tsconfig.json",
@@ -60,8 +61,11 @@
     "@unset-sh/seal": "workspace:*",
     "@unset-sh/server-kit": "workspace:*",
     "better-auth": "1.7.30",
+    "bullmq": "6.9.0",
     "drizzle-orm": "catalog:",
     "elysia": "catalog:",
+    "ioredis": "6.2.0",
+    "ipaddr.js": "2.5.0",
     "nodemailer": "10.6.11"
   },
   "devDependencies": {

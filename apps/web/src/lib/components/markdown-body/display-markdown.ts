@@ -1,4 +1,5 @@
-import { lex } from "svelte-streamdown";
+import { linesWork, PageWork, TOKEN_WORK } from "./page-work.ts";
+import { countWork, readMarkdown, type Token, withinWork } from "./read-markdown.ts";
 
 /** An absolute http(s) URL. Anything else is not a link. */
 export function httpHref(href: string): string | undefined {
@@ -11,9 +12,6 @@ export function httpHref(href: string): string | undefined {
     return undefined;
   }
 }
-
-/** A token as svelte-streamdown's `lex` returns it, as far as this reads. */
-type Token = { readonly type?: unknown; readonly raw?: unknown; readonly text?: unknown };
 
 /** One stretch of the source and what replaces it. */
 type Cut = { at: number; end: number; text: string };
@@ -33,7 +31,7 @@ function childrenOf(token: Token): Token[] {
 /** A footnote's body, read as the popover reads it: Streamdown keeps it as source lines with empty `tokens`. */
 function footnoteBody(token: Token): Token[] {
   if (token.type !== "footnote" || !("lines" in token) || !Array.isArray(token.lines)) return [];
-  return token.lines.flatMap((line: unknown) => (typeof line === "string" ? lex(line) : []));
+  return token.lines.flatMap((line: unknown) => (typeof line === "string" ? readMarkdown(line) : []));
 }
 
 /** A picture's description as the words a reader sees: a picture inside it is its own description, a link its label. */
@@ -47,7 +45,7 @@ function wordsOf(token: Token): string {
 const plain = (token: Token): string =>
   wordsOf(token)
     .replaceAll(/[\\`*_[\]!~<>#|$&]/g, "\\$&")
-    .replaceAll(/\s*\n\s*/g, " ");
+    .replaceAll(/\s+/g, (space) => (space.includes("\n") ? " " : space));
 
 const escapeRegExp = (text: string): string => text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -55,8 +53,11 @@ const escapeRegExp = (text: string): string => text.replaceAll(/[.*+?^${}()|[\]\
 function locate(markdown: string, raw: string, from: number): { at: number; end: number } | undefined {
   const at = markdown.indexOf(raw, from);
   if (at >= 0) return { at, end: at + raw.length };
+  countWork(markdown.length - from);
   if (!raw.includes("\n")) return undefined;
-  const pattern = new RegExp(raw.split("\n").map(escapeRegExp).join("\\n[ \\t>]*"), "g");
+  const lines = raw.split("\n");
+  countWork(lines.length * (markdown.length - from));
+  const pattern = new RegExp(lines.map(escapeRegExp).join("\\n[ \\t>]*"), "g");
   pattern.lastIndex = from;
   const match = pattern.exec(markdown);
   return match === null ? undefined : { at: match.index, end: match.index + match[0].length };
@@ -76,7 +77,7 @@ function eachLeaf(markdown: string, take: (token: Token, place: { at: number; en
     take(token, place);
     if (place !== undefined) cursor = place.end;
   };
-  for (const token of lex(markdown)) visit(token);
+  for (const token of readMarkdown(markdown)) visit(token);
 }
 
 function applyCuts(markdown: string, cuts: readonly Cut[]): string {
@@ -94,6 +95,7 @@ const footnoteStart = /^\[(?=\^[\w:-]{1,200}\]:)/gm;
 
 /** Footnotes as plain text (`[^1]` and `[^1]: …` where written), since Streamdown shows them only in a script-opened popover and the public page runs no script. Code is left alone. */
 export function plainFootnotes(markdown: string): string {
+  if (!markdown.includes("[^")) return markdown;
   const cuts: Cut[] = [];
   eachLeaf(markdown, (token, place) => {
     if (place !== undefined && (token.type === "footnoteRef" || token.type === "footnote")) {
@@ -107,7 +109,7 @@ export function plainFootnotes(markdown: string): string {
       cuts.push({ at, end: at + 1, text: "\\[" });
     }
   };
-  const blocks: readonly Token[] = lex(markdown);
+  const blocks = readMarkdown(markdown);
   for (const token of blocks) {
     const place = typeof token.raw === "string" ? locate(markdown, token.raw, cursor) : undefined;
     if (place === undefined) continue;
@@ -121,9 +123,33 @@ export function plainFootnotes(markdown: string): string {
   );
 }
 
-/** Stored page text as the display shows it: kept empty lines, footnotes as plain text, then every picture as its description. */
-export function displayMarkdown(markdown: string): string {
-  return hidePictureAddresses(plainFootnotes(emptyLines(markdown)));
+/** What one text may cost to read, in the units of read-markdown.ts: about four times the costliest of 2,000 README files and change logs. */
+const WORK = { least: 5_000_000, perCharacter: 2500, countedCharacters: 20_000 };
+
+/** What drawing the tokens costs: each is an element or more, and a code block draws each line. */
+function drawingWork(tokens: readonly Token[]): number {
+  let work = 0;
+  for (const token of tokens) {
+    work += token.type === "code" ? linesWork(String(token.text)) : TOKEN_WORK;
+    work += drawingWork(childrenOf(token));
+  }
+  return work;
+}
+
+/**
+ * Stored page text as Streamdown is to show it: kept empty lines, footnotes as plain text, then every picture as its
+ * description. Undefined when that takes too much work for one text, or more than `page` has left: the text is then
+ * shown as it was written.
+ */
+export function displayMarkdown(markdown: string, page = new PageWork()): string | undefined {
+  const own = WORK.least + WORK.perCharacter * Math.min(markdown.length, WORK.countedCharacters);
+  const { result, work } = withinWork(Math.min(own, page.left), () => {
+    const shown = hidePictureAddresses(plainFootnotes(emptyLines(markdown)));
+    // Streamdown reads the text once more itself, so what it is given must be within the allowance too.
+    return { shown, drawing: drawingWork(readMarkdown(shown)) };
+  });
+  page.take(work);
+  return result !== undefined && page.take(result.drawing) ? result.shown : undefined;
 }
 
 /** What the editor writes for an empty line it keeps (Milkdown's `EMPTY_LINE_PLACEHOLDER`). */
@@ -134,6 +160,7 @@ const BLANK_REFERENCES = /^(?:&nbsp;|&#x0*(?:20|a0);|&#0*(?:32|160);)+$/i;
 
 /** The editor keeps an empty line as an HTML `<br />` block; the display shows raw HTML as text, so each becomes a non-breaking space and the line reads as empty. Code is left alone. */
 export function emptyLines(markdown: string): string {
+  if (!markdown.includes(EMPTY_LINE) && !markdown.includes("&")) return markdown;
   const cuts: Cut[] = [];
   eachLeaf(markdown, (token, place) => {
     if (place === undefined) return;
@@ -151,12 +178,13 @@ export function emptyLines(markdown: string): string {
 
 /** A picture is its description: Streamdown refuses at://did:… addresses, so none may reach it. Found with its own lexer, so code and an escaped `\![` are left alone. */
 export function hidePictureAddresses(markdown: string): string {
+  if (!markdown.includes("![")) return markdown;
   const cuts: Cut[] = [];
   eachLeaf(markdown, (token, place) => {
     if (token.type === "image" && place !== undefined) cuts.push({ ...place, text: plain(token) });
   });
   const once = applyCuts(markdown, cuts);
-  return hasPicture(lex(once)) ? escapePictures(once) : once;
+  return hasPicture(readMarkdown(once)) ? escapePictures(once) : once;
 }
 
 function hasPicture(tokens: readonly Token[]): boolean {
@@ -170,7 +198,7 @@ function escapePictures(markdown: string): string {
   const escape = (text: string): string => text.replaceAll("![", "\\![");
   let out = "";
   let cursor = 0;
-  const blocks: readonly Token[] = lex(markdown);
+  const blocks = readMarkdown(markdown);
   for (const token of blocks) {
     const place = typeof token.raw === "string" ? locate(markdown, token.raw, cursor) : undefined;
     if (place === undefined) continue;
