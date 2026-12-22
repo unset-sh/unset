@@ -1737,6 +1737,21 @@ describe("deleting the account", () => {
     expect([await userIdOf(DID_C), engineKnows.has(DID_C), await erasedRow()]).toEqual(["", false, "1"]);
   });
 
+  test("a deletion that loses its lock at its last step leaves no credentials of a sign-in since", async () => {
+    const token = await signIn(DID_C);
+    let since = "";
+    beforeForgetting = async () => {
+      await cutLocks();
+      since = await signIn(DID_C);
+    };
+    expect(await remove(token)).toEqual([503, "failed"]);
+    expect(await whoami(since)).toBe(DID_C);
+    beforeForgetting = async () => undefined;
+    expect(await retryErasures()).toBe(1);
+    expect([await userIdOf(DID_C), await whoami(since)]).toEqual(["", 401]);
+    expect(await oauthSessionExists(backend, DID_C)).toBe(false);
+  });
+
   test("deleting an account twice at once takes nothing of the account signed up for after it", async () => {
     const [phone, laptop] = [await signIn(DID_C), await signIn(DID_C)];
     const old = await userIdOf(DID_C);

@@ -330,7 +330,8 @@ later. A sign-up after the old user is gone forgets the erasure at once.
 Storing a grant does not touch either row. A retry holds the account's OAuth sign-in lock, then the per-DID erasure lock;
 a sign-in holds the same sign-in lock from its callback to its session, so the two never interleave. Both locks stay held
 until the retry's work ends, and each erasure step starts only within the erasure's deadline. A lock that goes with its
-connection ends that deadline, so the retry stops before its next step and leaves the user for the next try. The retry rechecks
+connection ends that deadline, so an erasure stops before its next step and leaves the user for the next try. It does so
+after its last step too: a sign-in may ride on the user by then, and its grant would stay behind without a session. The retry rechecks
 under the lock: a user created after the erasure began, or an abandoned sign-up that has since signed in or agreed, means
 the member is back and both rows go; no user at all means the erasure finished and the DID stays in
 `app.erased_member`. A failed try is logged with its step and attempt number.
