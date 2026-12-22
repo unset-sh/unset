@@ -2,7 +2,7 @@
 # directory, the PDS and the mail catcher are all in the cluster. Compose's networks, and what each became:
 #   data         one rule per client of postgres, valkey, valkey-queue and openfga
 #   app          web and plugin-worker to api:8080
-#   plugins      api to plugin-runner:8080, and the runner to api:8082 alone, without DNS
+#   plugins      api to plugin-runner:8080, which itself can open no connection
 #   images       api to image-worker:8090, which itself can open no connection
 #   plugin-store api and two Jobs to rustfs
 #   index, pds   indexer to tap; tap, handle-dns, a Job and the edge to pds
@@ -31,9 +31,6 @@ spec:
       from:
         - podSelector: { matchLabels: { app: web } }
         - podSelector: { matchLabels: { app: plugin-worker } }
-    - ports: [{ port: 8082 }]
-      from:
-        - podSelector: { matchLabels: { app: plugin-runner } }
   egress:
     - ports: [{ port: 5432 }]
       to: [{ podSelector: { matchLabels: { cnpg.io/cluster: postgres } } }]
@@ -425,9 +422,6 @@ spec:
     - ports: [{ port: 8080 }]
       from:
         - podSelector: { matchLabels: { app: api } }
-  egress:
-    - ports: [{ port: 8082 }]
-      to: [{ podSelector: { matchLabels: { app: api } } }]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

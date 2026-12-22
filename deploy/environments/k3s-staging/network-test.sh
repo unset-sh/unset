@@ -18,7 +18,6 @@ check() {
 }
 internet=1.1.1.1
 postgres=$(address postgres-rw)
-check plugin-runner open "api plugin calls" "$(address api)" 8082
 check plugin-runner refused "api" "$(address api)" 8080
 check plugin-runner refused postgres "$postgres" 5432
 check plugin-runner refused "cluster DNS" "$(address kube-dns kube-system)" 53
@@ -36,5 +35,6 @@ check api refused "pds, past the edge" "$(address pds)" 2583
 check api refused internet "$internet" 443
 check indexer open tap "$(address tap)" 2480
 check indexer refused openfga "$(address openfga)" 8080
+check api open "plugin runner" "$(address plugin-runner)" 8080
 check plugin-worker refused postgres "$postgres" 5432
 exit "$failed"

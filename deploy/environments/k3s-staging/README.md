@@ -12,7 +12,7 @@ private infrastructure repositories.
 - **Left out:** chat, Synapse, the group host, Ozone and reports, search, the simulated testers, and mail to the outside.
 - **No public address.** The names are in no public DNS, and the certificates come from the environment's own authority.
 - **No backup outside the cluster.** Losing the cluster loses its data.
-- **One copy of the API and of most other services**, so [some node failures interrupt it](#when-a-node-stops).
+- **One copy of most services**, so [some node failures interrupt it](#when-a-node-stops).
 
 ## What runs where
 
@@ -27,7 +27,7 @@ flowchart LR
   browser[Browser on the network] -->|HTTPS| edge[Traefik x3]
   edge -->|pages| web[Web x2]
   edge -->|sign-in, records| pds[PDS]
-  web -->|product requests| api[API]
+  web -->|product requests| api[API x2]
   web -->|rate limits| queue[(Valkey: queue)]
   api -->|application data| pg[(Postgres x3)]
   api -->|permissions| fga[OpenFGA x2]
@@ -37,7 +37,6 @@ flowchart LR
   api -->|pictures| image[Image worker]
   api -->|plugin packages and data| store[(RustFS)]
   api -->|plugin runs| runner[Plugin runner]
-  runner -->|plugin calls, port 8082| api
   api -->|records and blobs| edge
 ```
 
@@ -52,7 +51,7 @@ flowchart LR
   pds -->|registers accounts| edge[Traefik x3]
   edge -->|plc name, cluster only| plc
   plc --> plcdb[(PLC Postgres)]
-  api[API] -->|account documents| plc
+  api[API x2] -->|account documents| plc
   grapher[Graph worker] -->|account documents| plc
   grapher -->|application data| pg
   grapher -->|permissions| fga[OpenFGA x2]
@@ -67,9 +66,9 @@ The diagrams leave out DNS lookups, the set-up Jobs, the graph worker's Valkey c
 worker's calls through Traefik.
 
 What holds the arrows in place is `app/network.yaml` and `edge/network.yaml`: every pod starts with no connections
-allowed, in or out, and each rule opens one path. For example, a plugin's code can ask the API for data on port 8082. It
-cannot open the API's main port, Postgres, DNS or the internet, and `network-test.sh` checks each of those from the
-running pod. No pod of the app can reach the internet.
+allowed, in or out, and each rule opens one path. For example, the plugin runner accepts connections from the API and can open none: a plugin asks for data on
+the connection the API already opened. `network-test.sh` tries the API, Postgres, DNS and the internet from the running
+pod, and each must be refused. No pod of the app can reach the internet.
 
 Four namespaces separate the parts: `unset` holds the app, `unset-edge` Traefik, `unset-build` the image builder and
 registry, and `unset-keys` the generated key material, with no pods.
@@ -100,7 +99,7 @@ export KUBECONFIG=<the cluster's kubeconfig>
 
 The images are built in the cluster and stay in its own registry. `deploy.sh` waits for each step: data services,
 OpenFGA, the identity services and Traefik, the database migration, then the API and the rest. It ends with
-`Deployed <commit>`. The API is replaced, not overlapped, so it is away for some seconds on each deployment that changes it.
+`Deployed <commit>`.
 
 ## Check it
 
@@ -135,18 +134,16 @@ The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail stops
   egress guard refuses the private address an HTTPS check would reach. The guard itself is unchanged.
 - **`PICTURE_CHECK=skip`**: no Ozone runs, and every account is a test account.
 - **The visitor's address** is the connection's, as Traefik sees it; nothing sits in front.
-- **Two copies of web, one of the API.** Each edge pod keeps to one copy of web, whose session answers live ten seconds
-  in its own memory. The API's pools fill the 40 connections the `backend` role may hold (`app/api.env`), so a second
-  copy needs a higher limit first.
+- **Two copies of web and of the API.** Each edge pod keeps to one copy of web, whose session answers live ten seconds in
+  its own memory. The API's copies and the graph worker can open 77 of the 80 connections the `backend` role may hold.
 - **Between nodes** the pod network is not encrypted. Postgres, Valkey, OpenFGA, the API and the image worker use TLS
   themselves; the edge to web and the PDS, the API to the plugin runner and RustFS, and Tap's connections do not.
 
 ## When a node stops
 
-Web, OpenFGA, `handle-dns`, Postgres and Traefik have copies on other nodes. No address is shared between the nodes, so a
-client moves to another node itself. These have one copy and are away until Kubernetes starts them elsewhere: the API, the
-PDS, Tap, the indexer, the graph worker, the plugin worker and runner, the image worker, RustFS, both Valkeys, the PLC
-directory with its database, Mailpit and the image registry. While the API is away, web answers but cannot serve members.
+Web, the API, OpenFGA, `handle-dns`, Postgres and Traefik have copies on other nodes. No address is shared between the nodes, so a
+client moves to another node itself. These have one copy and are away until Kubernetes starts them elsewhere: the PDS, Tap, the indexer, the graph worker, the plugin worker and runner, the image worker, RustFS, both Valkeys, the PLC
+directory with its database, Mailpit and the image registry.
 
 A node that never ran a service pulls its image from the registry. When the registry is moving too, that takes minutes.
 A Postgres copy waits for its node to return, because no two share one.
@@ -158,7 +155,7 @@ A Postgres copy waits for its node to return, because no two share one.
 | `deploy.sh` stops at `Job migrate failed`   | The API and web still run the earlier version. Read `kubectl -n unset logs job/migrate`, correct the migration, and build and deploy again.                 |
 | The API stays unready after Valkey was away | Wait: its client does not reconnect after a long outage, so the liveness probe restarts it after about two minutes.                                         |
 | A pod stays at `ImagePullBackOff`           | Check `kubectl -n unset-build get pods`. The pull is tried again once the registry runs. If the registry lost its images, run `images.sh` and `deploy.sh`.  |
-| Saving fails with `too many connections`    | The pools ask for more than the 40 connections the `backend` role may hold. `bun test scripts/k3s-staging.test.ts`, from the repository root, adds them up. |
+| Saving fails with `too many connections`    | The pools ask for more than the 80 connections the `backend` role may hold. `bun test scripts/k3s-staging.test.ts`, from the repository root, adds them up. |
 | A secret is missing                         | Run `deploy.sh`. `secrets.sh` makes what is missing and never replaces what exists, so it does not rotate a secret.                                         |
 
 ## Roll back

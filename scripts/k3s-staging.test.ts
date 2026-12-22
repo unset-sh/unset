@@ -67,11 +67,11 @@ test("the network is closed unless a rule opens it, and no rule opens it to ever
   }
 });
 
-test("the plugin runner opens the API's plugin calls alone, and the image worker nothing", () => {
-  expect(named(policies, "plugin-runner").egress).toEqual([
-    { ports: [{ port: 8082 }], to: [{ podSelector: { matchLabels: { app: "api" } } }] },
-  ]);
-  expect(named(policies, "image-worker").egress).toBeUndefined();
+test("the plugin runner and the image worker open no connection", () => {
+  for (const name of ["plugin-runner", "image-worker"]) {
+    expect(named(policies, name).egress).toBeUndefined();
+    expect(named(policies, name)).toMatchObject({ policyTypes: ["Ingress", "Egress"] });
+  }
 });
 
 test("one indexer reads Tap", () => {
@@ -81,7 +81,7 @@ test("one indexer reads Tap", () => {
   ]);
 });
 
-test("the API's and graph worker's pools fit the 40 connections the backend role may hold", async () => {
+test("the API's and graph worker's pools fit the 80 connections the backend role may hold", async () => {
   const shared = await Bun.file(`${root}deploy/environments/k3s-staging/app/api.env`).text();
   const setting = (name: string, key: string) =>
     Number(
@@ -89,7 +89,7 @@ test("the API's and graph worker's pools fit the 40 connections the backend role
         new RegExp(`^${key}=(\\d+)$`, "m").exec(shared)?.[1],
     );
   const pools = (name: string) => setting(name, "PG_POOL_MAX") + setting(name, "LOCK_POOL_MAX");
-  // Beside those, six lock pools of two in the API and one in the graph worker (staging-connection-budget.test.ts).
-  const api = (named(workloads, "api").replicas ?? 1) * (pools("api") + 6 * 2);
-  expect(api + pools("graph-worker") + 2).toBeLessThanOrEqual(40);
+  // Beside those, the lock pools of a fixed size, as in staging-connection-budget.test.ts.
+  const api = (named(workloads, "api").replicas ?? 1) * (pools("api") + 4 + 6 * 2);
+  expect(api + pools("graph-worker") + 1 + 2).toBeLessThanOrEqual(80);
 });

@@ -171,7 +171,6 @@ give unset api data-ca.crt client-ca.crt outbound-cas.crt api.crt api.key pg_bac
   plugin_data_api_access_key plugin_data_api_secret_key
 give unset web web.crt web.key server-ca.crt data-ca.crt valkey_queue_web_password rate_limit_key
 give unset plugin-worker plugin-worker.crt plugin-worker.key server-ca.crt data-ca.crt plugin_worker_signing_key valkey_queue_worker_password
-give unset plugin-runner server-ca.crt
 give unset image-worker image-worker.crt image-worker.key server-ca.crt
 give unset indexer data-ca.crt pg_indexer_password tap_admin_password
 give unset tap tap_admin_password edge-ca.crt

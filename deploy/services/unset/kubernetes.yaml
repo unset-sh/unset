@@ -35,7 +35,16 @@ metadata:
   labels: { unset.sh/phase: app }
 spec:
   selector: { app: api }
-  ports: [{ name: https, port: 8080 }, { name: plugin-calls, port: 8082 }]
+  ports: [{ name: https, port: 8080 }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: api
+  labels: { unset.sh/phase: app }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: api } }
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -43,9 +52,9 @@ metadata:
   name: api
   labels: { unset.sh/phase: app }
 spec:
-  # One copy, replaced and not overlapped: its pools and the graph worker's fill the `backend` role's 40 connections.
-  replicas: 1
-  strategy: { type: Recreate }
+  replicas: 2
+  # No surge: the `backend` role may hold 80 connections, which a third copy would pass.
+  strategy: { rollingUpdate: { maxSurge: 0, maxUnavailable: 1 } }
   selector: { matchLabels: { app: api } }
   template:
     metadata:
@@ -53,6 +62,13 @@ spec:
     spec:
       terminationGracePeriodSeconds: 45
       securityContext: { runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532 }
+      topologySpreadConstraints:
+        - {
+            maxSkew: 1,
+            topologyKey: kubernetes.io/hostname,
+            whenUnsatisfiable: ScheduleAnyway,
+            labelSelector: { matchLabels: { app: api } },
+          }
       containers:
         - name: api
           image: unset/api
@@ -63,7 +79,7 @@ spec:
               { configMapRef: { name: api } },
             ]
           env: [{ name: UNSET_SERVICE, value: backend }]
-          ports: [{ containerPort: 8080 }, { containerPort: 8082 }]
+          ports: [{ containerPort: 8080 }]
           readinessProbe: &probe
             exec:
               {
@@ -116,10 +132,7 @@ spec:
               { configMapRef: { name: postgres-client } },
               { configMapRef: { name: api } },
             ]
-          env:
-            - { name: UNSET_SERVICE, value: backend }
-            - { name: PG_POOL_MAX, value: "2" }
-            - { name: LOCK_POOL_MAX, value: "4" }
+          env: [{ name: UNSET_SERVICE, value: backend }]
           readinessProbe: &probe
             exec:
               {
@@ -263,8 +276,7 @@ spec:
     metadata:
       labels: { app: plugin-runner }
     spec:
-      # It reaches the API's plugin-call listener and nothing else, so it gets no DNS: the environment gives the API's
-      # address in hostAliases.
+      # It opens no connection, so it gets no DNS.
       dnsPolicy: None
       dnsConfig: { nameservers: [127.0.0.1] }
       securityContext: { runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532 }
@@ -275,15 +287,12 @@ spec:
           env:
             - { name: UNSET_SERVICE, value: plugin-runner }
             - { name: LISTEN_PORT, value: "8080" }
-            - { name: CORE_URL, value: "https://api:8082" }
-            - { name: CORE_CA_FILE, value: /run/secrets/server-ca.crt }
           ports: [{ containerPort: 8080 }]
           readinessProbe: { httpGet: { path: /health, port: 8080 } }
           livenessProbe: { httpGet: { path: /health, port: 8080 }, periodSeconds: 20, failureThreshold: 6 }
           resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { cpu: 500m, memory: 512Mi } }
-          volumeMounts: [{ name: secrets, mountPath: /run/secrets, readOnly: true }, { name: tmp, mountPath: /tmp }]
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
       volumes:
-        - { name: secrets, secret: { secretName: plugin-runner, defaultMode: 0440 } }
         - { name: tmp, emptyDir: { sizeLimit: 128Mi } }
 ---
 # Publishes the Hello plugin's package into the store; the API still checks every file against PLUGIN_PACKAGES.
