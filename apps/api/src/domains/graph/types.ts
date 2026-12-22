@@ -176,5 +176,12 @@ export const endingsFirst = <T extends { readonly value: unknown }>(records: rea
   [...records].sort(
     (a, b) => Number(field(b.value, "kind") === "friend-ended") - Number(field(a.value, "kind") === "friend-ended"),
   );
+/** Whether one of the `notices` `me` was left ends the friend request `requestId`, which may still lie beside it. */
+export const withdrawn = (notices: readonly { readonly value: unknown }[], me: Did, requestId: string | undefined) =>
+  requestId !== undefined &&
+  notices.some(
+    ({ value }) =>
+      field(value, "subject") === me && field(value, "kind") === "friend-ended" && sameAttempt(value, requestId),
+  );
 export const sameAttempt = (value: unknown, requestId: string | undefined) => idOf(value) === requestId;
 export const version = (requestId: string | undefined) => (requestId === undefined ? {} : { requestId });

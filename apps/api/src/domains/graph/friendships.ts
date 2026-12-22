@@ -21,6 +21,7 @@ import {
   sameAttempt,
   spaceOf,
   version,
+  withdrawn,
   type Kind,
   type Outcome,
   type State,
@@ -318,7 +319,7 @@ export function createFriendships({ ports, own, foreign, members, now, reader, t
     me: Did,
     other: Did,
     approved: boolean,
-    sync: (me: Did, other: Did) => Promise<Outcome>,
+    sync: (me: Did, other: Did) => Promise<Outcome<readonly { readonly value: unknown }[]>>,
   ): Promise<Outcome> {
     if (me === other) return fail("self");
     const blocked = await own.get(me, BLOCK, other);
@@ -331,6 +332,7 @@ export function createFriendships({ ports, own, foreign, members, now, reader, t
     const at = field(incoming.value, "createdAt");
     if (field(incoming.value, "subject") !== me || typeof at !== "string") return fail("failed");
     const incomingId = idOf(incoming.value);
+    if (withdrawn(synced.value, me, incomingId)) return fail("failed");
     const held = await own.get(me, FRIEND, other);
     if (!held.ok) return fail(held.failure);
     const current = held.value?.value;
@@ -387,10 +389,23 @@ export function createFriendships({ ports, own, foreign, members, now, reader, t
   ): Promise<Outcome<boolean>> {
     const held = await own.get(me, FRIEND, from);
     if (!held.ok) return fail(held.failure);
-    if (held.value === null && kind !== "friend-ended") return { ok: true, value: false };
+    if (held.value === null) {
+      if (kind !== "friend-ended") return { ok: true, value: false };
+      // The notice may have been read before the member's records went, so it brings none back: a request it ends is
+      // passed over for the notice itself (`withdrawn`). Only an acceptance begun and not yet applied needs the record.
+      const jobs = await own.list(me, DELIVERY);
+      if (!jobs.ok) return fail(jobs.failure);
+      const accepting = jobs.value.some(
+        ({ value }) =>
+          field(value, "subject") === from &&
+          field(value, "kind") === "friend-accepted" &&
+          sameAttempt(value, requestId),
+      );
+      if (!accepting) return { ok: true, value: false };
+    }
     const current = held.value?.value;
     const created = field(current, "createdAt");
-    let matches = (held.value === null && kind === "friend-ended") || sameAttempt(current, requestId);
+    let matches = held.value === null || sameAttempt(current, requestId);
     if (
       !matches &&
       requestId !== undefined &&

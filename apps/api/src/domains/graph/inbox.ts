@@ -26,6 +26,7 @@ import {
   idOf,
   sameAttempt,
   spaceOf,
+  withdrawn,
   type Allowance,
   type Notice,
   type NoticeKind,
@@ -359,6 +360,7 @@ export function createInbox(
           await follows.answer(me, writer, true);
           continue;
         }
+        if (withdrawn(left, me, request.requestId)) continue;
         const held = await own.get(me, FRIEND, writer);
         if (!held.ok) return fail(held.failure);
         if (
@@ -529,11 +531,13 @@ export function createInbox(
 
   /**
    * Brings the member's side with `other` up to date from the notices `other` left in the member's inbox, without
-   * reading the rest of it, for a step that holds the lock already.
+   * reading the rest of it, for a step that holds the lock already. Answers those notices.
    */
-  async function sync(me: Did, other: Did): Promise<Outcome> {
+  async function sync(me: Did, other: Did): Promise<Outcome<readonly Stored[]>> {
     const left = await noticesFrom(me, other);
-    return left.ok ? applyNotices(me, other, left.value) : left;
+    if (!left.ok) return left;
+    const applied = await applyNotices(me, other, left.value);
+    return applied.ok ? left : applied;
   }
 
   return {

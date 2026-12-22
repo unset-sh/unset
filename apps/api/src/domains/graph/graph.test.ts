@@ -1161,6 +1161,8 @@ describe("bringing a relationship up to date from what the other account left", 
     const w = world();
     let release = () => {};
     const gate = new Promise<void>((resolve) => (release = resolve));
+    let reached = () => {};
+    const waiting = new Promise<void>((resolve) => (reached = resolve));
     let waited = false;
     let tail: Promise<unknown> = Promise.resolve();
     const graph = createGraph({
@@ -1176,13 +1178,14 @@ describe("bringing a relationship up to date from what the other account left", 
           const left = await w.ports.reader.list(...args);
           if (!waited) {
             waited = true;
+            reached();
             await gate;
           }
           return left;
         },
       },
     });
-    return { ...w, graph, release };
+    return { ...w, graph, release, waiting };
   }
   const notice = (kind: string, requestId?: unknown) => ({
     subject: B,
@@ -1222,6 +1225,90 @@ describe("bringing a relationship up to date from what the other account left", 
     expect((await synced).ok).toBe(true);
     expect(await w.graph.side(B, A, "friend")).toEqual({ ok: true, value: "none" });
     expect([...w.list(B, "sh.unset.space.friends")]).toEqual([]);
+  });
+
+  // A's friend request waits in B's inbox, withdrawn, as when A's host took the notice but not the removal.
+  async function withdrawn(w: ReturnType<typeof held>) {
+    await w.graph.ask(A, B, "friend");
+    const { requestId } = friendOf(w.own, A, B);
+    w.spaces.set(`${inboxOf(B)} ${A} sh.unset.graph.notice k1`, notice("friend-ended", requestId));
+    return requestId;
+  }
+  const naming = (w: ReturnType<typeof held>) =>
+    [...w.own].filter(([key, value]) => key.startsWith(`${B} `) && JSON.stringify([key, value]).includes(A));
+  const between = [
+    [
+      "blocked and unblocked",
+      async (w: ReturnType<typeof held>) => {
+        await w.graph.block(B, A);
+        await w.graph.unblock(B, A);
+      },
+    ],
+    [
+      "erased, and back,",
+      async (w: ReturnType<typeof held>) => {
+        for (const key of [...w.own.keys()]) if (key.startsWith(`${B} `)) w.own.delete(key);
+      },
+    ],
+  ] as const;
+  const reads = [
+    ["view", (w: ReturnType<typeof held>) => w.graph.sync(B, A)],
+    ["page load", (w: ReturnType<typeof held>) => w.graph.inbox(B)],
+    ["worker's visit", (w: ReturnType<typeof held>) => w.graph.reconcile(B)],
+  ] as const;
+
+  for (const [what, step] of between)
+    test.each(reads)(
+      `a member ${what} during a %s gets no record from the withdrawal it had read`,
+      async (_what, read) => {
+        const w = held();
+        await withdrawn(w);
+        const reading = read(w);
+        await w.waiting;
+        await step(w);
+        w.release();
+        expect((await reading).ok).toBe(true);
+        expect(naming(w)).toEqual([]);
+      },
+    );
+
+  test("a withdrawn request that still lies in the inbox is neither shown nor accepted", async () => {
+    const w = held();
+    w.release();
+    await withdrawn(w);
+    expect(await w.graph.inbox(B)).toMatchObject({ ok: true, value: { requests: [] } });
+    expect(await w.graph.answer(B, A, "friend", true)).toEqual({ ok: false, failure: "failed" });
+    expect([...w.list(B, "sh.unset.space.friends")]).toEqual([]);
+    expect(naming(w)).toEqual([]);
+    // A new request is another attempt, and stands.
+    await w.graph.end(A, B, "friend");
+    await w.graph.ask(A, B, "friend");
+    expect(await w.graph.inbox(B)).toMatchObject({ ok: true, value: { requests: [{ did: A, kind: "friend" }] } });
+    expect((await w.graph.answer(B, A, "friend", true)).ok).toBe(true);
+    expect([...w.list(B, "sh.unset.space.friends")]).toEqual([A]);
+  });
+
+  test("a withdrawal ends an acceptance the member had only begun, before it admits anyone", async () => {
+    const w = held();
+    w.release();
+    const requestId = await withdrawn(w);
+    w.own.set(`${B} sh.unset.graph.delivery j1`, {
+      subject: A,
+      kind: "friend-accepted",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      requestId,
+      responseTo: requestId,
+      peerRequestId: requestId,
+    });
+    await w.graph.inbox(B);
+    const members = w.ports.members as { add: GraphPorts["members"]["add"] };
+    const add = members.add;
+    const admitted: string[] = [];
+    members.add = (did, type, dids) => (admitted.push(...dids), add(did, type, dids));
+    await w.graph.reconcile(B);
+    expect(admitted).toEqual([]);
+    expect(await w.graph.side(B, A, "friend")).toEqual({ ok: true, value: "none" });
+    expect(w.own.has(`${B} sh.unset.graph.delivery j1`)).toBe(false);
   });
 
   test("a follow ended meanwhile is not made again by the acceptance that was read before", async () => {
