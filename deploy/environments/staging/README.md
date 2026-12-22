@@ -698,8 +698,8 @@ An image rollback cannot reverse PDS or Synapse schema changes; retain VM315 unc
 ## Health, metrics and alerts
 
 Every long-running app container has a Docker health check: the image's `HEALTHCHECK` asks
-`127.0.0.1:${PROBE_PORT:-8081}/health` inside the container. The API answers 503 when a Postgres pool, OpenFGA or the
-queue Valkey does not answer, or that Valkey is older than 9.2 and cannot count the limits. The graph worker, plugin worker and indexer answer 503 when their loop has not turned
+`127.0.0.1:${PROBE_PORT:-8081}/health` inside the container. The API answers 503 when a Postgres pool or OpenFGA does
+not answer, or when the queue Valkey is older than 9.2 and cannot count the limits. The graph worker, plugin worker and indexer answer 503 when their loop has not turned
 for 3 minutes (6 for the graph loop, above its 5-minute backoff); the indexer also needs Postgres and stops beating
 while Tap's channel is closed. Tap's own check asks its `/health` with the admin password. `docker inspect --format '{{.State.Health.Status}}' <container>` shows the state.
 Compose does not restart an unhealthy container; it only marks it.
@@ -709,8 +709,13 @@ internal TLS certificate expires. They and web log `tls.cert_expiring` (warn, `c
 day while 21 days or fewer remain. Web has no loopback probe, and its public `/health` stays `ok`, so only the log line
 covers web's certificate. A renewed certificate is read at the next restart.
 
-The API also puts `jobsExhausted` there: background jobs that used up their attempts in the last 24 hours, at most 100 of
-each kind. It stays out while the queue Valkey does not answer within a second, and never turns the check unhealthy. Each
+The API also puts `queueAway` there: 1 while the queue Valkey does not answer within half a second, or refuses the API's
+password. The check stays healthy, because pages are served without the queue. Meanwhile follows, friend requests and
+uploads are refused, and background jobs wait. The log has `jobs.queue_away` (warn) at the start of an outage and
+`jobs.queue_back` at its end.
+
+It puts `jobsExhausted` there too: background jobs that used up their attempts in the last 24 hours, at most 100 of
+each kind. It stays out while the queue Valkey does not answer, and never turns the check unhealthy. Each
 such job is logged once as `jobs.exhausted` (error) with its name. A number above 0 needs someone: read that job's earlier
 `jobs.failed` lines, and look for a later success, which does not lower the number.
 

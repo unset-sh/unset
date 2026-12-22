@@ -115,7 +115,7 @@ test("no limit counts for free while Valkey is away or silent, a report still go
 /** The API's cache and queue as two servers, each behind a relay of its own, with the stores that use them. */
 async function twoServers() {
   const [cacheRelay, queueRelay] = [await startRelay(), await startRelay()];
-  const { cache, queue, ready } = createValkeys({
+  const { cache, queue, ready, queueAway } = createValkeys({
     VALKEY_URL: cacheRelay.url,
     VALKEY_PASSWORD: new Secret(password as string),
     VALKEY_QUEUE_URL: queueRelay.url,
@@ -132,6 +132,7 @@ async function twoServers() {
     cache,
     queue,
     ready,
+    queueAway,
     sent,
     drafts: createDraftStore({ cache, queue }),
     verdicts: createCheckVerdicts(cache),
@@ -175,14 +176,14 @@ test.each(OUTAGES)(
 );
 
 test.each(OUTAGES)(
-  "with only the queue %s, no limit counts for free and the API is not ready; what the cache keeps still reads",
+  "with only the queue %s, no limit counts for free and the API stays ready, showing it; what the cache keeps still reads",
   async (_, takeAway, bringBack) => {
     const api = await twoServers();
     const [alice, hash] = [member(), crypto.randomUUID()];
     const kept = await api.drafts.put(alice, IMAGE, signedIn);
     if (!kept.ok) throw new Error("the first draft is kept");
     await api.verdicts.set(hash, "clear");
-    expect(await api.ready()).toBe(true);
+    expect([await api.ready(), await api.queueAway()]).toEqual([true, false]);
     await takeAway(api.queueRelay);
     const written = api.cacheRelay.sent.length;
     expect(await failsAfter(api.drafts.put(alice, IMAGE, signedIn))).toBeLessThan(SOON_MS);
@@ -193,12 +194,12 @@ test.each(OUTAGES)(
     expect(await failsAfter(api.notices(alice, "Notes"))).toBeLessThan(SOON_MS);
     expect(await api.report(alice, { kind: "account", did: alice }, "spam", "")).toEqual({ ok: true });
     expect(api.sent).toEqual([alice]);
-    expect(await api.ready()).toBe(false);
+    expect([await api.ready(), await api.queueAway()]).toEqual([true, true]);
     expect((await api.drafts.take(alice, kept.id))?.webp).toEqual(IMAGE.webp);
     expect(await api.verdicts.get(hash)).toBe("clear");
     await bringBack(api.queueRelay);
     await worksAgain(() => api.queue.ping());
-    expect(await api.ready()).toBe(true);
+    expect([await api.ready(), await api.queueAway()]).toEqual([true, false]);
     // Nothing from the outage was counted late: each still has its whole limit.
     expect(await api.counts.spend(alice, "friend", 1, now)).toBe(true);
     expect(await api.budget(alice, "agent")).toEqual({ ok: true });

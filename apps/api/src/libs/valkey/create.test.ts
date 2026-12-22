@@ -63,7 +63,7 @@ test("the cache and the queue each get one connection, with their own passwords,
   expect([cacheRelay.connections, queueRelay.connections]).toEqual([0, 1]);
   await expect(valkeys.cache?.ping()).rejects.toThrow();
   await queueRelay.down();
-  expect(await valkeys.ready()).toBe(false);
+  expect(await valkeys.ready()).toBe(true);
   valkeys.queue?.close();
 });
 
