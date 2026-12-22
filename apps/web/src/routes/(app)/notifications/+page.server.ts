@@ -15,7 +15,7 @@ const PAGE_LIMIT = 50;
 export const load: PageServerLoad = async ({ url, locals, cookies }) => {
   const member = memberOf(locals);
   const chosen = url.searchParams.get("n");
-  // Follow and friend requests left in the member's inbox space, read now (flows 5 and 13); null when unreadable.
+  // Friend requests left in the member's inbox space, read now (flows 5 and 13); null when unreadable.
   // Any failure (a refusal, or no answer at all) shows the page without them and says so, never an error page.
   // A long inbox is read a part at a time; `more` asks for the part after the one the member saw.
   const part = url.searchParams.get("more");
@@ -47,24 +47,23 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
 };
 
 export const actions = {
-  /** Approves or denies one follow or friend request; the row then shows the outcome. */
+  /** Approves or denies one friend request; the row then shows the outcome. */
   answer: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);
     const form = await request.formData();
     const did = single(form, "did");
-    const kind = single(form, "kind");
     const answer = single(form, "answer");
     if (
       did === null ||
       !did.startsWith("did:") ||
-      (kind !== "follow" && kind !== "friend") ||
+      single(form, "kind") !== "friend" ||
       (answer !== "approve" && answer !== "deny")
     ) {
       return fail(400, { error: messageOf("http.bad_request") });
     }
-    const answered = await services().accounts.answer(member.token, did, kind, answer === "approve", locals.deadline);
-    if (!answered.ok) return fail(ERROR_CODES[answered.code].status, { error: shown(answered, cookies), did, kind });
-    return { answered: { did, kind, approved: answer === "approve" } };
+    const answered = await services().accounts.answer(member.token, did, answer === "approve", locals.deadline);
+    if (!answered.ok) return fail(ERROR_CODES[answered.code].status, { error: shown(answered, cookies), did });
+    return { answered: { did, approved: answer === "approve" } };
   },
   /** The bell opened: mark what it showed seen, and stay on the page the member is on. */
   seen: async ({ request, locals, cookies }) => {

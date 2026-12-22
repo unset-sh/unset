@@ -4,7 +4,6 @@ import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../pro
 import type { Context } from "./context.ts";
 import type { Follows } from "./follows.ts";
 import {
-  ANNOUNCED,
   ANSWER,
   BLOCK,
   DECLINED,
@@ -195,7 +194,7 @@ export function createFriendships(
     }
     const removed = await own.remove(me, DELIVERY, key);
     if (!removed.ok) return { local: fail(removed.failure), delivered: false };
-    if (kind === "friend-accepted") await tell(did, ANNOUNCED[kind], me);
+    if (kind === "friend-accepted") await tell(did, "friend_accepted", me);
     return { local: OK, delivered: true };
   }
 

@@ -271,15 +271,15 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
         body: AnswerBody,
         response: { 200: AnswerBody, ...refusals },
         detail: {
-          summary: "Approve or deny a request",
+          summary: "Approve or deny a friend request",
           description:
             "Keeps the answer in the caller's private space. Approving lets the asker read the caller's pages for " +
-            "followers (or friends) and leaves them a notice; a friendship is then mutual.",
+            "friends and leaves them a notice; the friendship is then mutual. Follows need no answer.",
           tags: ["graph"],
         },
       },
       async ({ session, body, status }) => {
-        const answered = await graph.answer(session.did, body.did as Did, body.kind, body.answer === "approved");
+        const answered = await graph.answer(session.did, body.did as Did, body.answer === "approved");
         return answered.ok ? body : refusal(status, answered.failure);
       },
     )

@@ -76,7 +76,7 @@ describe("graph routes", () => {
                   kind: "friend",
                   createdAt: "2026-12-02T00:00:00Z",
                 },
-                { did: ME, kind: "follow", createdAt: "2026-12-01T00:00:00Z" },
+                { did: ME, kind: "friend", createdAt: "2026-12-01T00:00:00Z" },
               ],
               notices: [],
             },
@@ -91,6 +91,35 @@ describe("graph routes", () => {
       requests: { did: string; newMember?: true }[];
     };
     expect(body.requests.map((request) => request.newMember)).toEqual([true, undefined]);
+  });
+
+  test("only a friend request is answered: a follow needs no answer, so one is refused with nothing done", async () => {
+    const answered: unknown[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        graph: {
+          answer: async (...args: unknown[]) => {
+            answered.push(args);
+            return { ok: true, value: undefined };
+          },
+        } as never,
+      }),
+    );
+    const answer = (kind: string) =>
+      app.handle(
+        new Request("http://backend/me/inbox/answers", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ did: OTHER, kind, answer: "approved" }),
+        }),
+      );
+    const refused = await answer("follow");
+    expect([refused.status, ((await refused.json()) as { code: string }).code]).toEqual([422, "invalid_request"]);
+    expect(answered).toEqual([]);
+    expect((await answer("friend")).status).toBe(200);
+    expect(answered).toHaveLength(1);
   });
 
   test("the inbox answers one part, and the next for the cursor it gave", async () => {
@@ -145,7 +174,7 @@ describe("graph routes", () => {
               requests: [
                 {
                   did: OTHER,
-                  kind: "follow",
+                  kind: "friend",
                   createdAt: "2026-12-02T00:00:00Z",
                 },
               ],
@@ -171,7 +200,7 @@ describe("graph routes", () => {
           did: OTHER,
           handle: "b.test",
           displayName: "Bea",
-          kind: "follow",
+          kind: "friend",
           createdAt: "2026-12-02T00:00:00Z",
         },
       ],

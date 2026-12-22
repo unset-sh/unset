@@ -29,6 +29,7 @@ export type Kind = "follow" | "friend";
 export type State = "none" | "pending" | "accepted";
 /** A notice that changes the recipient's side and is never shown to them. */
 export const DECLINED = "friend-declined";
+/** `follow-accepted` is only read, for one an earlier version left: follows need no answer. */
 export type NoticeKind = "follow-accepted" | "follow-ended" | "friend-accepted" | "friend-ended" | "follower-removed";
 /** Every kind of notice this version acts on. */
 export const NOTICE_KINDS: readonly (NoticeKind | typeof DECLINED)[] = [
@@ -39,10 +40,8 @@ export const NOTICE_KINDS: readonly (NoticeKind | typeof DECLINED)[] = [
   "friend-ended",
   DECLINED,
 ];
-/** The notices the recipient hears about. An unfollow, an unfriend or a removal changes their side quietly. */
-export const ANNOUNCED = { "follow-accepted": "follow_accepted", "friend-accepted": "friend_accepted" } as const;
-export type TellReason =
-  "new_follower" | "follow_request" | "friend_request" | (typeof ANNOUNCED)[keyof typeof ANNOUNCED];
+/** What the other account hears about. An unfollow, an unfriend or a removal changes their side quietly. */
+export type TellReason = "new_follower" | "friend_request" | "friend_accepted";
 
 export type Done<T> = Promise<
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: StoreFailure }
@@ -160,7 +159,8 @@ export const OK = { ok: true as const, value: undefined };
 /** `reconcile`'s answer when every writer was tried and some could not be read, so they are tried again later. */
 export const UNREAD = "unread";
 
-export type Request = { readonly did: Did; readonly kind: Kind; readonly createdAt: string };
+/** A request waiting for the member's answer. Only a friendship is asked for: a follow is made at once. */
+export type Request = { readonly did: Did; readonly kind: "friend"; readonly createdAt: string };
 export type Notice = { readonly did: Did; readonly kind: NoticeKind; readonly createdAt: string };
 /** Whom the member blocked and muted, by DID. */
 export type Hidden = { readonly blocked: ReadonlySet<string>; readonly muted: ReadonlySet<string> };

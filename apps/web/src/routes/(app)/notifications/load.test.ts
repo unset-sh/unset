@@ -1,15 +1,16 @@
 // The page reads its own list beside the requests, marks it seen and hands the shell the marked bell.
 import { beforeEach, expect, test, vi } from "vitest";
-import { load } from "./+page.server.ts";
+import { actions, load } from "./+page.server.ts";
 
-const { inbox, notifications, markNotificationsSeen } = vi.hoisted(() => ({
+const { answer, inbox, notifications, markNotificationsSeen } = vi.hoisted(() => ({
+  answer: vi.fn(),
   inbox: vi.fn(),
   notifications: vi.fn(),
   markNotificationsSeen: vi.fn(),
 }));
 vi.mock("#lib/server/runtime.ts", () => ({ config: {} }));
 vi.mock("#lib/server/compose.ts", () => ({
-  services: () => ({ accounts: { inbox, notifications, markNotificationsSeen } }),
+  services: () => ({ accounts: { answer, inbox, notifications, markNotificationsSeen } }),
 }));
 
 const ENTRY = {
@@ -70,6 +71,18 @@ test("an inbox that cannot answer shows the page without a list and leaves the s
   expect(data.inbox).toBeNull();
   expect(data).not.toHaveProperty("bell");
   expect(markNotificationsSeen).not.toHaveBeenCalled();
+});
+
+test("a friend request is answered; one of any other kind, such as an old follow request, is refused", async () => {
+  answer.mockResolvedValue({ ok: true });
+  const posted = (kind: string) => {
+    const body = new URLSearchParams({ did: "did:plc:bea", kind, answer: "approve" });
+    const request = new Request("https://unset.test/notifications?/answer", { method: "POST", body });
+    return actions.answer({ ...event(), request });
+  };
+  expect(await posted("follow")).toMatchObject({ status: 400 });
+  expect(answer).not.toHaveBeenCalled();
+  expect(await posted("friend")).toEqual({ answered: { did: "did:plc:bea", approved: true } });
 });
 
 test("a session that ended sends the member to sign in", async () => {

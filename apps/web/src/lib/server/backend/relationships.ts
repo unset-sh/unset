@@ -162,10 +162,10 @@ export function createRelationships(client: BackendClient): Pick<Accounts, Relat
         return { ok: true };
       }),
 
-    answer: (token, did, kind, approved, deadline) =>
+    answer: (token, did, approved, deadline) =>
       call(async () => {
         const result = await api.me.inbox.answers.post(
-          { did, kind, answer: approved ? "approved" : "denied" },
+          { did, kind: "friend", answer: approved ? "approved" : "denied" },
           as(token, deadline),
         );
         if (result.error) return mapped(result.error, GRAPH);
