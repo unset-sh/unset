@@ -86,7 +86,7 @@ Anyone can write to an inbox, from as many accounts as they like, so no number o
 - **The worker** goes on where its last run stopped, 30 seconds later, until every writer is read. It keeps the place in `app.graph_due`, so a restart goes on from there too. The place names no writer.
 - **A writer who cannot be read**, who left more than their share, or whose notices cannot be applied, is never taken for one who left nothing. The worker reads the inbox again within the hour, and nobody else's requests wait for it.
 
-The member's lock is free while other people's hosts are read.
+The member's lock is free while other people's hosts are read. Opening someone's profile reads what they left the same way, waits 3 seconds for their host at most, and takes the lock only to apply it to the member's records as they are by then. The steps a member takes themselves (follow, ask, answer, end, block, unblock) still call the other account's host under the lock, as does applying an ended follow.
 
 **Known limit: 10,000 followers.** A member's follower list is read whole, and one of more than 10,000 is unavailable rather than cut short. For that member, "someone stopped following" notices then fail the inbox read they are in, a friend request when only followers may ask fails, and so does the repair of a block that stopped half-way. Following, removing a follower and blocking go on working. From 5,000 on, each read logs `graph.list_long` with the size in whole thousands and no account. When that line appears, plan reading these lists in parts.
 

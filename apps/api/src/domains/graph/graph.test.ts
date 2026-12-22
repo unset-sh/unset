@@ -1152,6 +1152,131 @@ describe("portable friendship lifecycle", () => {
   });
 });
 
+describe("bringing a relationship up to date from what the other account left", () => {
+  /**
+   * B's side with A, whose host answers the next list of its notices as it was asked, but only at `release`: a
+   * member's own step comes in between.
+   */
+  function held() {
+    const w = world();
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let waited = false;
+    let tail: Promise<unknown> = Promise.resolve();
+    const graph = createGraph({
+      ...w.ports,
+      serialize: (_did, work) => {
+        const run = tail.then(work);
+        tail = run.catch(() => undefined);
+        return run;
+      },
+      reader: {
+        ...w.ports.reader,
+        list: async (...args) => {
+          const left = await w.ports.reader.list(...args);
+          if (!waited) {
+            waited = true;
+            await gate;
+          }
+          return left;
+        },
+      },
+    });
+    return { ...w, graph, release };
+  }
+  const notice = (kind: string, requestId?: unknown) => ({
+    subject: B,
+    kind,
+    createdAt: "2026-12-02T00:00:00.000Z",
+    ...(requestId === undefined ? {} : { requestId }),
+  });
+
+  test("a request accepted meanwhile stays accepted, whatever an earlier attempt's ending says", async () => {
+    const w = held();
+    await w.graph.ask(A, B, "friend");
+    const first = friendOf(w.own, A, B).requestId;
+    await w.graph.end(A, B, "friend");
+    await w.graph.ask(A, B, "friend");
+    w.spaces.set(`${inboxOf(B)} ${A} sh.unset.graph.notice k1`, notice("friend-ended", first));
+    const synced = w.graph.sync(B, A);
+    await Bun.sleep(5);
+    expect(await w.graph.answer(B, A, "friend", true)).toEqual({ ok: true, value: undefined });
+    w.release();
+    expect((await synced).ok).toBe(true);
+    expect(await w.graph.side(B, A, "friend")).toEqual({ ok: true, value: "accepted" });
+    expect([...w.list(B, "sh.unset.space.friends")]).toEqual([A]);
+  });
+
+  test.each([
+    ["ended", (w: ReturnType<typeof held>) => w.graph.end(B, A, "friend")],
+    ["blocked", (w: ReturnType<typeof held>) => w.graph.block(B, A)],
+  ])("a friendship %s meanwhile is not made again by the acceptance that was read before", async (_what, step) => {
+    const w = held();
+    await w.graph.ask(B, A, "friend");
+    const { requestId } = friendOf(w.own, B, A);
+    w.spaces.set(`${inboxOf(B)} ${A} sh.unset.graph.notice k1`, notice("friend-accepted", requestId));
+    const synced = w.graph.sync(B, A);
+    await Bun.sleep(5);
+    expect(await step(w)).toEqual({ ok: true, value: undefined });
+    w.release();
+    expect((await synced).ok).toBe(true);
+    expect(await w.graph.side(B, A, "friend")).toEqual({ ok: true, value: "none" });
+    expect([...w.list(B, "sh.unset.space.friends")]).toEqual([]);
+  });
+
+  test("a follow ended meanwhile is not made again by the acceptance that was read before", async () => {
+    const w = held();
+    w.own.set(`${B} sh.unset.graph.follow ${A}`, { state: "pending", createdAt: "2026-12-01T00:00:00Z" });
+    w.spaces.set(`${inboxOf(B)} ${A} sh.unset.graph.notice k1`, notice("follow-accepted"));
+    const synced = w.graph.sync(B, A);
+    await Bun.sleep(5);
+    await w.graph.end(B, A, "follow");
+    w.release();
+    expect((await synced).ok).toBe(true);
+    expect(await w.graph.side(B, A, "follow")).toEqual({ ok: true, value: "none" });
+  });
+
+  test("ending a friendship waits for an acceptance that is being written, and ends it", async () => {
+    const w = held();
+    w.release();
+    await w.graph.ask(B, A, "friend");
+    const { requestId } = friendOf(w.own, B, A);
+    w.spaces.set(`${inboxOf(B)} ${A} sh.unset.graph.notice k1`, notice("friend-accepted", requestId));
+    let write = () => {};
+    const writing = new Promise<void>((resolve) => (write = resolve));
+    const own = w.ports.own as { put: GraphPorts["own"]["put"] };
+    const put = own.put;
+    own.put = async (...args) => {
+      if (object(args[3]).state === "accepted") await writing;
+      return put(...args);
+    };
+    const synced = w.graph.sync(B, A);
+    await Bun.sleep(5);
+    const ended = w.graph.end(B, A, "friend");
+    await Bun.sleep(5);
+    write();
+    await Promise.all([synced, ended]);
+    expect(await w.graph.side(B, A, "friend")).toEqual({ ok: true, value: "none" });
+    expect([...w.list(B, "sh.unset.space.friends")]).toEqual([]);
+  });
+
+  test("a host that does not answer is given up on after three seconds", async () => {
+    const w = held();
+    jest.useFakeTimers();
+    try {
+      let answered: unknown = "waiting";
+      void w.graph.sync(B, A).then((result) => (answered = result));
+      for (let turn = 0; turn < 50; turn++) await Promise.resolve();
+      jest.advanceTimersByTime(3_000);
+      for (let turn = 0; turn < 50; turn++) await Promise.resolve();
+      expect(answered).toEqual({ ok: false, failure: "pds_unreachable" });
+    } finally {
+      jest.useRealTimers();
+      w.release();
+    }
+  });
+});
+
 /** `count` accounts, and their names a page at a time as a space host lists them. */
 const crowd = (count: number) =>
   Array.from({ length: count }, (_, i) => {

@@ -46,6 +46,9 @@ const READ_BUDGET_MS = 8_000;
 /** How long a page load waits for one batch of writers; a host slower than that is left to `reconcile`. */
 export const PAGE_PATIENCE_MS = 5_000;
 
+/** How long a view of one relationship waits for the other account's host; a slower one is left to `reconcile`. */
+export const SYNC_PATIENCE_MS = 3_000;
+
 /** The most writers one read takes, so what they left fits in memory (150 MB at `writerShare` each). */
 const MOST_WRITERS = 1_000;
 
@@ -62,11 +65,13 @@ const NOTICES_OF_A_KIND = 5;
  */
 const writerShare = (): Allowance => ({ memory: 256 * 1024, records: 200 });
 
+type Stored = { readonly value: unknown };
+
 /** What one writer left: their requests and notices. `unread` when some of it could not be read. */
 type Left = {
   readonly writer: Did;
   readonly requests: Readonly<Record<"follow" | "friend", Read>>;
-  readonly notices: readonly { readonly value: unknown }[];
+  readonly notices: readonly Stored[];
   readonly unread: boolean;
 };
 /** Writers named together after the cursor `from`, all of them in `names`; the blocked ones were not read. */
@@ -116,7 +121,7 @@ function readPlace(text: string | undefined): Place {
 }
 
 /** The notices of one writer worth applying, in the order they were left but endings first. */
-function newest<T extends { readonly value: unknown }>(records: readonly T[]): T[] {
+function newest<T extends Stored>(records: readonly T[]): T[] {
   const at = ({ value }: T) => String(field(value, "createdAt"));
   const latestFirst = [...records].sort((a, b) => (at(a) < at(b) ? 1 : -1));
   const kept = new Set(
@@ -481,16 +486,30 @@ export function createInbox(
   }
 
   /**
-   * Brings the member's side with `other` up to date from the notices `other` left in the member's inbox, without
-   * reading the rest of it: a profile shows the follow accepted, or ended, as soon as it is.
+   * The notices `other` left in the member's inbox, none when the member blocked them: the remote half of `sync`. It
+   * writes nothing, so the member's lock need not be held while `other`'s host takes up to `patience`.
    */
-  async function sync(me: Did, other: Did): Promise<Outcome> {
+  async function noticesFrom(me: Did, other: Did, patience?: number): Promise<Outcome<readonly Stored[]>> {
+    const blocked = await own.get(me, BLOCK, other);
+    if (!blocked.ok) return fail(blocked.failure);
+    if (blocked.value !== null) return { ok: true, value: [] };
+    const asked = reader.list(me, spaceOf(me, INBOX), other, NOTICE, writerShare());
+    const left = await within(asked, patience, { ok: false, reason: "unavailable" });
+    if (left.ok) return { ok: true, value: left.records };
+    return left.reason === "unavailable" ? fail("pds_unreachable") : { ok: true, value: [] };
+  }
+
+  /**
+   * Brings the member's side with `other` in line with `notices`, under the member's lock. They may be old by now, so
+   * the block is read again here, and `apply` compares each with the member's record as it is.
+   */
+  async function applyNotices(me: Did, other: Did, notices: readonly Stored[]): Promise<Outcome> {
     const blocked = await own.get(me, BLOCK, other);
     if (!blocked.ok) return fail(blocked.failure);
     if (blocked.value !== null) return OK;
-    const left = await reader.list(me, spaceOf(me, INBOX), other, NOTICE, writerShare());
-    if (!left.ok) return left.reason === "unavailable" ? fail("pds_unreachable") : OK;
-    for (const record of newest(left.records)) {
+    // An ended follow changes the member's followers, not this side, and takes a read of `other`'s own records to apply.
+    const mine = notices.filter(({ value }) => field(value, "kind") !== "follow-ended");
+    for (const record of newest(mine)) {
       const createdAt = field(record.value, "createdAt");
       if (field(record.value, "subject") === me && typeof createdAt === "string") {
         const applied = await apply(
@@ -509,5 +528,24 @@ export function createInbox(
     return OK;
   }
 
-  return { ensureInbox, fetchInbox, settleInbox, sendPending, fetchNext, settleNext, sync };
+  /**
+   * Brings the member's side with `other` up to date from the notices `other` left in the member's inbox, without
+   * reading the rest of it, for a step that holds the lock already.
+   */
+  async function sync(me: Did, other: Did): Promise<Outcome> {
+    const left = await noticesFrom(me, other);
+    return left.ok ? applyNotices(me, other, left.value) : left;
+  }
+
+  return {
+    ensureInbox,
+    fetchInbox,
+    settleInbox,
+    sendPending,
+    fetchNext,
+    settleNext,
+    noticesFrom,
+    applyNotices,
+    sync,
+  };
 }

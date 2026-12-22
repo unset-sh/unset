@@ -16,9 +16,9 @@ import { createChosen } from "./chosen.ts";
 import { createContext } from "./context.ts";
 import { createFollows } from "./follows.ts";
 import { createFriendships } from "./friendships.ts";
-import { createInbox, PAGE_PATIENCE_MS, type Visit } from "./inbox.ts";
+import { createInbox, PAGE_PATIENCE_MS, SYNC_PATIENCE_MS, type Visit } from "./inbox.ts";
 import { createPublisher } from "./publish.ts";
-import { fail, type GraphPorts, type Kind, type Notice, type Outcome, type Request, type State } from "./types.ts";
+import { fail, OK, type GraphPorts, type Kind, type Notice, type Outcome, type Request, type State } from "./types.ts";
 
 export {
   ANSWER,
@@ -78,7 +78,7 @@ export function createGraph(ports: GraphPorts) {
     ensureInbox: inbox.ensureInbox,
     settleInbox: inbox.settleInbox,
     sendPending: inbox.sendPending,
-    sync: inbox.sync,
+    applyNotices: inbox.applyNotices,
     ...blocks,
     ...chosen,
   };
@@ -93,8 +93,16 @@ export function createGraph(ports: GraphPorts) {
         return fail("failed");
       }
     };
+  /**
+   * A read of what one member's own records say now, which no lock makes truer. Others ask it about a member too, and
+   * that member's server may be slow, so it holds none.
+   */
+  const reading =
+    <Args extends readonly unknown[], T>(read: (me: Did, ...args: Args) => Promise<Outcome<T>>) =>
+    (me: Did, ...args: Args): Promise<Outcome<T>> =>
+      read(me, ...args).catch(() => fail("failed"));
   return {
-    side: locked(graph.side),
+    side: reading(graph.side),
     ask: locked(publishing(graph.ask)),
     end: locked(publishing(graph.end)),
     answer: locked(publishing(graph.answer)),
@@ -121,9 +129,17 @@ export function createGraph(ports: GraphPorts) {
       }
     },
     hidden: locked(graph.hidden),
-    safety: locked(graph.safety),
+    safety: reading(graph.safety),
     block: locked(publishing(graph.block)),
-    sync: locked(graph.sync),
+    /**
+     * Brings the member's side with `other` up to date from the notices `other` left them: a profile shows a follow or
+     * friendship accepted, or ended, as soon as it is. As in `inbox`, the lock is free while `other`'s host is read.
+     */
+    sync: reading(async (me: Did, other: Did): Promise<Outcome> => {
+      const left = await inbox.noticesFrom(me, other, SYNC_PATIENCE_MS);
+      if (!left.ok) return left;
+      return left.value.length === 0 ? OK : locked(graph.applyNotices)(me, other, left.value);
+    }),
     unblock: locked(graph.unblock),
     mute: locked(graph.mute),
     chosen: locked(graph.chosen),
