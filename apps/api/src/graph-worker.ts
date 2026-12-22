@@ -35,6 +35,14 @@ const lockPool = createPool({
   max: config.LOCK_POOL_MAX,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
 });
+// Moving a page's cards calls the PDS, which may take the OAuth lock from lockPool, while holding the page's lock. The
+// worker moves one page at a time.
+const pageLockPool = createPool({
+  connection,
+  service: "page-lock",
+  max: 1,
+  connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
+});
 // Graph and notification-settings writes may restore OAuth while holding their lock; use a separate bounded pool.
 const graphLockPool = createPool({
   connection,
@@ -92,7 +100,7 @@ const { facts } = createOpenFgaAuthz({
 // Moving a page's cards with the API's own pieces: the same guarded stores, page lock and checked picture reads, so a
 // picture Ozone refused stays where it is and the change is tried again.
 const { pages, pageLease, pageChanges, moveCards } = wirePageCards(
-  { log, pool, lockPool, pdsCall, facts },
+  { log, pool, pageLockPool, pdsCall, facts },
   wireImages({ config, log, guard, plcUrl, pdsCall, valkey }),
 );
 const syncPageChange = syncPage({
@@ -153,6 +161,7 @@ const running = (async () => {
       authDatabase.close(),
       pool.close(),
       lockPool.close(),
+      pageLockPool.close(),
       graphLockPool.close(),
     ]);
   }
