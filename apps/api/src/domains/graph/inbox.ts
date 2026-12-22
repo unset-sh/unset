@@ -15,6 +15,7 @@ import {
   FRIEND,
   INBOX,
   NOTICE,
+  NOTICE_KINDS,
   OK,
   REQUEST,
   UNREAD,
@@ -49,6 +50,12 @@ export const PAGE_PATIENCE_MS = 5_000;
 const MOST_WRITERS = 1_000;
 
 /**
+ * How many of a writer's notices of each kind one read applies, newest first. Each costs calls to the member's PDS, and
+ * the newest ones hold where two people stand: the older ones are history.
+ */
+const NOTICES_OF_A_KIND = 5;
+
+/**
  * What one writer may leave in one inbox read: far more than two people's requests and notices to each other come to
  * (a notice is about 300 bytes). Anyone may write there, so each has their own share and none can use up another's; a
  * writer past it is one whose host does not answer.
@@ -62,9 +69,12 @@ type Left = {
   readonly notices: readonly { readonly value: unknown }[];
   readonly unread: boolean;
 };
-/** What one read of the inbox took, batch by batch, each with the cursor that asks for it; `cursor` asks for the rest. */
+/** Writers named together after the cursor `from`, all of them in `names`; the blocked ones were not read. */
+type Batch = { readonly from: string | undefined; readonly names: readonly Did[]; readonly writers: readonly Left[] };
+/** What one read of the inbox in `space` took; `cursor` asks for the rest. */
 type Fetched = {
-  readonly batches: readonly { readonly from: string | undefined; readonly writers: readonly Left[] }[];
+  readonly space: string;
+  readonly batches: readonly Batch[];
   readonly cursor: string | undefined;
 };
 
@@ -87,6 +97,39 @@ type Settled = {
   readonly cursor?: string;
 };
 
+/**
+ * Where a member's `reconcile` goes on, and what its runs so far could not finish: text the caller keeps for the next
+ * run (libs/postgres/graph-due.ts). It names no writer.
+ */
+type Place = { readonly cursor?: string; readonly later: boolean; readonly unread: boolean };
+function readPlace(text: string | undefined): Place {
+  const start = { later: false, unread: false };
+  if (text === undefined) return start;
+  try {
+    const place: unknown = JSON.parse(text);
+    const cursor = field(place, "cursor");
+    if (typeof cursor !== "string") return start;
+    return { cursor, later: field(place, "later") === true, unread: field(place, "unread") === true };
+  } catch {
+    return start;
+  }
+}
+
+/** The notices of one writer worth applying, in the order they were left but endings first. */
+function newest<T extends { readonly value: unknown }>(records: readonly T[]): T[] {
+  const at = ({ value }: T) => String(field(value, "createdAt"));
+  const latestFirst = [...records].sort((a, b) => (at(a) < at(b) ? 1 : -1));
+  const kept = new Set(
+    NOTICE_KINDS.flatMap((kind) =>
+      latestFirst.filter(({ value }) => field(value, "kind") === kind).slice(0, NOTICES_OF_A_KIND),
+    ),
+  );
+  return endingsFirst(records.filter((record) => kept.has(record)));
+}
+
+/** What `reconcile` answers; `place` is where the next one goes on, when writers are left. */
+export type Visit = Outcome<string | null> & { readonly place?: string };
+
 /** What `reconcile` sent before it reads the inbox. */
 type Sent = {
   readonly space: string;
@@ -103,12 +146,6 @@ export function createInbox(
 ) {
   const { hidden } = blocks;
   const { applyFriend, deliver, sendRequest } = friendships;
-  /**
-   * Where each member's `reconcile` goes on, and what its runs so far could not finish. Kept in memory only: a restart
-   * starts that member's inbox over.
-   */
-  const places = new Map<Did, { readonly cursor: string; readonly later: boolean; readonly unread: boolean }>();
-
   /**
    * Brings the member's records in line with one notice from `from`, sent at `at`. Answers whether the notice is one
    * this version knows and that matches something the member did; any other is ignored, as the lexicon says. A
@@ -217,7 +254,7 @@ export function createInbox(
     const shut = await hidden(me);
     if (!shut.ok) return shut;
     const until = Date.now() + READ_BUDGET_MS;
-    const batches: { from: string | undefined; writers: readonly Left[] }[] = [];
+    const batches: Batch[] = [];
     let cursor = from;
     let read = 0;
     do {
@@ -227,18 +264,32 @@ export function createInbox(
       // A blocked account's records stay unread, written before the block or past a host that does not bar them.
       const open = page.repos.filter((writer) => writer !== me && !shut.value.blocked.has(writer));
       const writers = await Promise.all(open.map((writer) => readWriter(me, space, writer, patience)));
-      batches.push({ from: cursor, writers });
+      batches.push({ from: cursor, names: page.repos, writers });
       cursor = page.cursor;
       read += open.length;
     } while (cursor !== undefined && read < MOST_WRITERS && Date.now() < until);
-    return { ok: true, value: { batches, cursor } };
+    return { ok: true, value: { space, batches, cursor } };
+  }
+
+  /**
+   * The cursor that asks for `writer` and those after them in `batch`: the host's own after the names before. If one
+   * of those wrote again meanwhile, the order moved and the whole batch is read again.
+   */
+  async function cursorBefore(me: Did, space: string, batch: Batch, writer: Did): Promise<string | undefined> {
+    const done = batch.names.slice(0, batch.names.indexOf(writer));
+    if (done.length === 0) return batch.from;
+    const page = await reader.writers(me, space, done.length, batch.from);
+    return page.ok && page.cursor !== undefined && page.repos.every((name) => done.includes(name))
+      ? page.cursor
+      : batch.from;
   }
 
   /**
    * The member's inbox, from what `fetchInbox` read: friend requests not yet answered (follow requests left by an
    * older version are approved on the way), and the notices others left, which bring the member's own records up to
    * date. Everything here is the member's own records, so it runs under their lock; past its time it leaves the
-   * batches it has not begun for the next visit.
+   * writers it has not begun for the next visit. A writer whose requests or notices fail to settle is tried again
+   * later, and holds up nobody else.
    */
   async function settleInbox(me: Did, fetched: Fetched): Promise<Outcome<Settled>> {
     const shut = await hidden(me);
@@ -279,7 +330,7 @@ export function createInbox(
           return handled ? null : { kind, createdAt, requestId };
         }),
       );
-      for (const record of endingsFirst(left)) {
+      for (const record of newest(left)) {
         const kind = field(record.value, "kind");
         const createdAt = field(record.value, "createdAt");
         if (field(record.value, "subject") !== me || typeof createdAt !== "string") continue;
@@ -317,15 +368,22 @@ export function createInbox(
       }
       return OK;
     };
-    for (const [at, batch] of fetched.batches.entries()) {
-      if (at > 0 && Date.now() >= until) {
-        cursor = batch.from;
-        break;
-      }
+    let begun = false;
+    settling: for (const batch of fetched.batches) {
       for (const left of batch.writers) {
+        if (begun && Date.now() >= until) {
+          cursor = await cursorBefore(me, fetched.space, batch, left.writer);
+          // No cursor names the start, so the next visit has to begin again.
+          if (cursor === undefined) later = true;
+          break settling;
+        }
+        begun = true;
         if (left.unread) unread = true;
-        const settled = await settle(left);
-        if (!settled.ok) return settled;
+        const settled = await settle(left).catch(() => fail("failed"));
+        if (settled.ok) continue;
+        if (grantGone(settled.failure)) return settled;
+        if (settled.failure === "pds_unreachable") later = true;
+        else unread = true;
       }
     }
     const asked = [...requests.values()].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
@@ -392,34 +450,27 @@ export function createInbox(
     return { ok: true, value: { space: space.value, waiting, delivered: deliveries.value.length > 0, pending } };
   }
 
-  /** What the next writers left for `reconcile`, from where its last run stopped. */
-  async function fetchNext(me: Did, space: string): Promise<Outcome<Fetched>> {
-    const place = places.get(me);
-    const fetched = await fetchInbox(me, space, place?.cursor);
-    // The host may no longer know the cursor, so a failed run starts over.
-    if (!fetched.ok) places.delete(me);
-    return fetched;
-  }
+  /** What the next writers left for `reconcile`, from `place`, where its last run stopped. */
+  const fetchNext = (me: Did, space: string, place: string | undefined): Promise<Outcome<Fetched>> =>
+    fetchInbox(me, space, readPlace(place).cursor);
 
   /**
    * The last part of `reconcile`, under the member's lock: applies what `fetchNext` read and takes blocked accounts off
    * the member's lists. Its value says what the visit saw when nothing moved: unanswered requests, notices and requests
    * still waiting on the other side. Null when a delivery went out, a list was repaired or writers are left, so the
-   * next visit should come soon; UNREAD when a writer could not be read.
+   * next visit should come soon, and then `place` is where; UNREAD when a writer could not be read or settled.
    */
-  async function settleNext(me: Did, sent: Sent, fetched: Fetched): Promise<Outcome<string | null>> {
-    const place = places.get(me);
-    places.delete(me);
+  async function settleNext(me: Did, sent: Sent, fetched: Fetched, from: string | undefined): Promise<Visit> {
     const settled = await settleInbox(me, fetched);
-    if (!settled.ok) return settled;
+    if (!settled.ok) return { ...settled, ...(from === undefined ? {} : { place: from }) };
+    const before = readPlace(from);
+    const later = settled.value.later || before.later;
+    const unread = settled.value.unread || before.unread;
+    const { cursor } = settled.value;
+    const rest = cursor === undefined ? {} : { place: JSON.stringify({ cursor, later, unread } satisfies Place) };
     const repaired = await repairLists(me);
-    if (!repaired.ok) return repaired;
-    const later = settled.value.later || place?.later === true;
-    const unread = settled.value.unread || place?.unread === true;
-    if (settled.value.cursor !== undefined) {
-      places.set(me, { cursor: settled.value.cursor, later, unread });
-      return { ok: true, value: null };
-    }
+    if (!repaired.ok) return { ...repaired, ...rest };
+    if (cursor !== undefined) return { ok: true, value: null, ...rest };
     if (sent.pending || later) return fail("pds_unreachable");
     if (sent.delivered || repaired.value) return { ok: true, value: null };
     if (unread) return { ok: true, value: UNREAD };
@@ -439,7 +490,7 @@ export function createInbox(
     if (blocked.value !== null) return OK;
     const left = await reader.list(me, spaceOf(me, INBOX), other, NOTICE, writerShare());
     if (!left.ok) return left.reason === "unavailable" ? fail("pds_unreachable") : OK;
-    for (const record of endingsFirst(left.records)) {
+    for (const record of newest(left.records)) {
       const createdAt = field(record.value, "createdAt");
       if (field(record.value, "subject") === me && typeof createdAt === "string") {
         const applied = await apply(

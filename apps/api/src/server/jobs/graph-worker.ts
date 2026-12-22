@@ -1,14 +1,19 @@
 import { UNREAD } from "../../domains/graph/graph.ts";
 import type { Did } from "../../domains/identity/index.ts";
 
-type Due = { readonly did: Did; readonly attempts: number };
+/** A member to visit; `place` is where the last visit stopped in their inbox. */
+type Due = { readonly did: Did; readonly attempts: number; readonly place: string | undefined; readonly lease: string };
+
+type Visit = { readonly ok: boolean; readonly value?: string | null; readonly place?: string };
 
 export type GraphWorkerPorts = {
   readonly take: (limit: number) => Promise<readonly Due[]>;
-  readonly later: (did: Did, attempts: number, delayMs: number) => Promise<void>;
+  /** Every member taken ends in `later` or `done`. */
+  readonly later: (due: Due, attempts: number, delayMs: number, place?: string) => Promise<void>;
+  readonly done: (due: Due) => Promise<void>;
   readonly sweep: () => Promise<void>;
   readonly authorized: (did: Did) => Promise<boolean>;
-  readonly reconcile: (did: Did) => Promise<{ readonly ok: boolean; readonly value?: string | null }>;
+  readonly reconcile: (did: Did, place?: string) => Promise<Visit>;
   readonly report: (counts: { count: number; failed: number }) => void;
   /** Called at the start of each pass and after each account, so a stuck loop stops beating. */
   readonly beat?: () => void;
@@ -29,24 +34,26 @@ export function createGraphWorker(
 ) {
   let nextSweep = 0;
   let failures = 0;
-  const visit = async ({ did, attempts }: Due): Promise<boolean> => {
-    const result = await ports
-      .authorized(did)
-      .then((allowed) => (allowed ? ports.reconcile(did) : { ok: true, value: "" }))
-      .catch(() => ({ ok: false, value: undefined }));
-    if (result.ok) {
-      // `later` logs its own failure; the daily sweep finds the member again.
-      // ast-grep-ignore: no-silent-catch
-      if (result.value === null) await ports.later(did, attempts, DELIVERED_MS).catch(() => undefined);
-      // Not a failure: anyone can leave something unreadable in an inbox, and backing off would delay everyone else's.
-      // ast-grep-ignore: no-silent-catch
-      if (result.value === UNREAD) await ports.later(did, 0, Math.min(sweepMs, RETRY_MAX_MS)).catch(() => undefined);
-      return true;
-    }
+  const end = (due: Due, { ok, value, place }: Visit): Promise<void> => {
+    const { attempts } = due;
     const wait = Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** Math.min(attempts, 20));
+    if (!ok) return ports.later(due, attempts + 1, wait, place);
+    if (value === null) return ports.later(due, attempts, DELIVERED_MS, place);
+    // Not a failure: anyone can leave something unreadable in an inbox, and backing off would delay everyone else's.
+    if (value === UNREAD) return ports.later(due, 0, Math.min(sweepMs, RETRY_MAX_MS));
+    return ports.done(due);
+  };
+  const visit = async (due: Due): Promise<boolean> => {
+    const result = await ports
+      .authorized(due.did)
+      .then((allowed): Visit | Promise<Visit> =>
+        allowed ? ports.reconcile(due.did, due.place) : { ok: true, value: "" },
+      )
+      .catch((): Visit => ({ ok: false, ...(due.place === undefined ? {} : { place: due.place }) }));
+    // The port logs its own failure; the claim runs out, and the member comes back.
     // ast-grep-ignore: no-silent-catch
-    await ports.later(did, attempts + 1, wait).catch(() => undefined);
-    return false;
+    await end(due, result).catch(() => undefined);
+    return result.ok;
   };
   return {
     async step(): Promise<number> {
@@ -68,7 +75,7 @@ export function createGraphWorker(
             for (let next = due[index++]; next !== undefined; next = due[index++]) {
               if (signal.aborted) {
                 // ast-grep-ignore: no-silent-catch
-                await ports.later(next.did, next.attempts, 0).catch(() => undefined);
+                await ports.later(next, next.attempts, 0, next.place).catch(() => undefined);
                 continue;
               }
               count++;

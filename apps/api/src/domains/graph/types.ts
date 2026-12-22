@@ -30,6 +30,15 @@ export type State = "none" | "pending" | "accepted";
 /** A notice that changes the recipient's side and is never shown to them. */
 export const DECLINED = "friend-declined";
 export type NoticeKind = "follow-accepted" | "follow-ended" | "friend-accepted" | "friend-ended" | "follower-removed";
+/** Every kind of notice this version acts on. */
+export const NOTICE_KINDS: readonly (NoticeKind | typeof DECLINED)[] = [
+  "follow-accepted",
+  "follow-ended",
+  "follower-removed",
+  "friend-accepted",
+  "friend-ended",
+  DECLINED,
+];
 /** The notices the recipient hears about. An unfollow, an unfriend or a removal changes their side quietly. */
 export const ANNOUNCED = { "follow-accepted": "follow_accepted", "friend-accepted": "friend_accepted" } as const;
 export type TellReason =

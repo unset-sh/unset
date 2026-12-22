@@ -1290,13 +1290,15 @@ describe("reading the inbox from other people's hosts", () => {
     expect(seen.size).toBe(40);
   });
 
-  /** Runs `reconcile` as the worker does while it answers "come soon", at most `most` times. */
-  async function runs(graph: ReturnType<typeof createGraph>, most: number) {
+  /** Runs `reconcile` as the worker does while it answers "come soon", at most `most` times, from the place `from` on. */
+  async function runs(graph: ReturnType<typeof createGraph>, most: number, from?: string) {
     let value: string | null = null;
+    let place = from;
     for (let run = 0; run < most && value === null; run++) {
-      const visit = await graph.reconcile(B);
+      const visit = await graph.reconcile(B, place);
       if (!visit.ok) throw new Error(visit.failure);
       value = visit.value;
+      place = visit.place;
     }
     return value;
   }
@@ -1318,9 +1320,10 @@ describe("reading the inbox from other people's hosts", () => {
       },
     });
     try {
-      expect(await graph.reconcile(B)).toEqual({ ok: true, value: null });
+      const first = await graph.reconcile(B);
+      expect(first).toMatchObject({ ok: true, value: null });
       expect(seen).toEqual(writers.slice(0, 8));
-      expect(await runs(graph, 10)).not.toBeNull();
+      expect(await runs(graph, 10, first.place)).not.toBeNull();
     } finally {
       setSystemTime();
     }
@@ -1349,6 +1352,55 @@ describe("reading the inbox from other people's hosts", () => {
     expect(load.ok && load.value.requests.map(({ did }) => did)).toEqual([A]);
     broken = false;
     expect(await runs(graph, 1)).toContain(A);
+  });
+
+  test("expensive writers, one of whom fails every time, and a restart after each run do not keep an answer out", async () => {
+    const w = world();
+    const strangers = crowd(20);
+    const failing = strangers[0] as Did;
+    const notice = (at: number) => ({
+      subject: B,
+      kind: "follow-accepted",
+      createdAt: `2026-12-02T00:00:00.${String(at).padStart(3, "0")}Z`,
+    });
+    for (const did of strangers)
+      for (let at = 0; at < 200; at++)
+        w.spaces.set(`${inboxOf(B)} ${did} sh.unset.graph.notice k${at}`, { ...notice(at), kind: "follower-removed" });
+    w.spaces.set(`${inboxOf(B)} ${failing} sh.unset.graph.notice k0`, notice(0));
+    w.own.set(`${B} sh.unset.graph.follow ${failing}`, { state: "pending", createdAt: "2026-12-01T00:00:00Z" });
+    w.spaces.set(`${inboxOf(B)} ${A} sh.unset.graph.notice k1`, notice(1));
+    w.own.set(`${B} sh.unset.graph.follow ${A}`, { state: "pending", createdAt: "2026-12-01T00:00:00Z" });
+    const own = w.ports.own;
+    const ports: GraphPorts = {
+      ...w.ports,
+      own: {
+        ...own,
+        get: (...args) => (setSystemTime(Date.now() + 1_800), own.get(...args)),
+        put: (...args) => (args[2] === failing ? Promise.resolve({ ok: false, failure: "failed" }) : own.put(...args)),
+        remove: (...args) =>
+          args[2] === failing ? Promise.resolve({ ok: false, failure: "failed" }) : own.remove(...args),
+      },
+    };
+    let value: string | null | undefined;
+    let place: string | undefined;
+    let visits = 0;
+    try {
+      for (let run = 0; run < 30 && value !== UNREAD; run++) {
+        const started = Date.now();
+        // Each run is a new process: only the place it was given is left of the one before.
+        const visit = await createGraph(ports).reconcile(B, place);
+        // One writer can take more than a run's 8 seconds, but no run takes on a second one after them.
+        expect(Date.now() - started).toBeLessThan(25_000);
+        value = visit.ok ? visit.value : undefined;
+        place = visit.place;
+        visits++;
+      }
+    } finally {
+      setSystemTime();
+    }
+    expect(w.own.get(`${B} sh.unset.graph.follow ${A}`)).toMatchObject({ state: "accepted" });
+    expect(visits).toBeGreaterThan(1);
+    expect(value).toBe(UNREAD);
   });
 
   describe("with 3,000 writers, the wanted one last", () => {
@@ -1403,9 +1455,10 @@ describe("reading the inbox from other people's hosts", () => {
       const notice = { subject: B, kind: "follow-accepted", createdAt: "2026-12-02T00:00:00.000Z" };
       spaces.set(`${inboxOf(B)} ${A} sh.unset.graph.notice k1`, notice);
       try {
-        expect(await graph.reconcile(B)).toEqual({ ok: true, value: null });
+        const first = await graph.reconcile(B);
+        expect(first).toMatchObject({ ok: true, value: null });
         expect(asked.has(A)).toBe(false);
-        expect(await runs(graph, 15)).toContain(A);
+        expect(await runs(graph, 15, first.place)).toContain(A);
       } finally {
         setSystemTime();
       }

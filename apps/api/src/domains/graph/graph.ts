@@ -16,7 +16,7 @@ import { createChosen } from "./chosen.ts";
 import { createContext } from "./context.ts";
 import { createFollows } from "./follows.ts";
 import { createFriendships } from "./friendships.ts";
-import { createInbox, PAGE_PATIENCE_MS } from "./inbox.ts";
+import { createInbox, PAGE_PATIENCE_MS, type Visit } from "./inbox.ts";
 import { createPublisher } from "./publish.ts";
 import { fail, type GraphPorts, type Kind, type Notice, type Outcome, type Request, type State } from "./types.ts";
 
@@ -130,17 +130,30 @@ export function createGraph(ports: GraphPorts) {
     choose: locked(graph.choose),
     /**
      * Retries portable deliveries, consumes inbox updates and takes blocked accounts off the member's lists; used by
-     * the standalone worker too. One run takes the inbox writers it has time for and the next goes on after them. As in
-     * `inbox`, the lock is free while other people's hosts are read.
+     * the standalone worker too. One run takes the inbox writers it has time for and answers the `place` the next one
+     * goes on from; the caller keeps it. As in `inbox`, the lock is free while other people's hosts are read.
      */
-    async reconcile(me: Did): Promise<Outcome<string | null>> {
+    async reconcile(me: Did, place?: string): Promise<Visit> {
       const sent = await locked(graph.sendPending)(me);
-      const fetched = sent.ok ? await inbox.fetchNext(me, sent.value.space).catch(() => fail("failed")) : sent;
-      return locked(async (): Promise<Outcome<string | null>> => {
-        const result = !sent.ok ? sent : !fetched.ok ? fetched : await inbox.settleNext(me, sent.value, fetched.value);
+      const fetched = sent.ok ? await inbox.fetchNext(me, sent.value.space, place).catch(() => fail("failed")) : sent;
+      let next = place;
+      const settle = async (): Promise<Outcome<string | null>> => {
+        if (!sent.ok) return sent;
+        if (!fetched.ok) {
+          // The host may no longer know the cursor, so a failed read starts over.
+          next = undefined;
+          return fetched;
+        }
+        const visit = await inbox.settleNext(me, sent.value, fetched.value, place);
+        next = visit.place;
+        return visit;
+      };
+      const result = await locked(async (): Promise<Outcome<string | null>> => {
+        const settled = await settle();
         const published = await publish(me, true);
-        return result.ok && !published.ok ? published : result;
+        return settled.ok && !published.ok ? published : settled;
       })(me);
+      return next === undefined ? result : { ...result, place: next };
     },
     /** After the member changes publicFollows or publicFriends: publishes, or clears, both lists. */
     publish: locked((me: Did) => publish(me, true)),

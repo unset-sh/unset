@@ -55,7 +55,7 @@ export function wireGraph(deps: GraphDeps) {
           notify: spaceNotify.registration,
           unconfirmed: (did, space) => {
             if (watchedSpace(space)?.kind === "inbox")
-              void graphDue.later(did, 0, UNNOTIFIED_SWEEP_MS).catch(warnOf(log, "graph.requeue_failed"));
+              void graphDue.within(did, UNNOTIFIED_SWEEP_MS).catch(warnOf(log, "graph.requeue_failed"));
           },
         }),
   });

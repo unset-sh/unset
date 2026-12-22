@@ -131,7 +131,8 @@ or event bus. Each follows the same rule, and a new queue follows it too:
 - A consumer claims work with a lease and deletes it only once the work is done. `page_change` pushes `due_at` out by
   the lease and deletes only while that lease still holds, so a crash leaves the row to come back, and a change queued
   again during the run is not lost. The plugin stream's pending entries play the same part: an unfinished delivery is
-  claimed again once idle.
+  claimed again once idle. `graph_due` claims for 15 minutes, and its row keeps the place where a visit stopped in a
+  member's inbox (`place`), so the next one goes on there.
 - A `page_change` run holds the page's own lease throughout (`domains/page/page-lease.ts`, wired in
   `wiring/page-sync.ts`). It first copies the level Postgres holds to OpenFGA when that narrows the page, which needs nothing from the member's PDS.
   Then it syncs the level with the page record, read from the public repo when the member's grant does not read it, and moves each card
