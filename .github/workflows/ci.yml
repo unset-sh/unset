@@ -108,6 +108,25 @@ jobs:
       - name: Gitleaks, OSV-Scanner, Trivy, Semgrep and ast-grep
         run: SCAN_TOOLS="$RUNNER_TEMP/scan" sh scripts/scan/scan.sh
 
+  # Traefik's own plugin (deploy/services/traefik), the repository's only Go: format, vet and tests. It has no dependency
+  # beyond Go's standard library, so the container needs no network.
+  traefik:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the plugin
+        env:
+          GO_IMAGE: golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
+          PLUGIN: deploy/services/traefik/extension/src/github.com/unset-sh/requestid
+        run: |
+          docker run --rm --network none -v "$PWD/$PLUGIN:/plugin:ro" -w /plugin -e GOTOOLCHAIN=local -e GOFLAGS=-buildvcs=false \
+            "$GO_IMAGE" sh -ec 'test -z "$(gofmt -l .)"; go vet ./...; go test ./...'
+
   # One job per affected workspace, from its entry in .github/ci-workspaces.json: the services it starts (an empty image
   # starts none), the packages it builds first, its command and its coverage floor.
   workspaces:
@@ -146,7 +165,7 @@ jobs:
 
   ci:
     name: ci
-    needs: [changes, root, scan, workspaces]
+    needs: [changes, root, scan, traefik, workspaces]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -170,6 +189,7 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           ROOT: ${{ needs.root.result }}
           SCAN: ${{ needs.scan.result }}
+          TRAEFIK: ${{ needs.traefik.result }}
           WORKSPACES: ${{ needs.workspaces.result }}
           WORKSPACES_AFFECTED: ${{ needs.changes.outputs.any }}
         run: bun scripts/affected-workspaces.ts --gate

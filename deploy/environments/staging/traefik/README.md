@@ -133,4 +133,5 @@ nothing else: no stack trace, service name or error code.
 On web's routers (`request-id-page`), a 5xx that web did not send itself, such as a 502 while web is down, becomes a
 small page with the reference, and the plugin logs `http.unanswered` with the status and the id on Traefik's
 standard output. Web's own responses always carry a `Content-Security-Policy` header, which is how the plugin tells
-them apart. Run the plugin's tests with `go test ./...` in its folder.
+them apart. Run the plugin's tests with `go test ./...` in its folder; CI's `traefik`
+job runs them on every change.
