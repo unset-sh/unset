@@ -399,8 +399,10 @@ Only the resulting standing is stored (`app.member_trust`): `limited`, `held`, `
 seven days end and when the ways were last looked at. The ways themselves are never stored. Today's use of each
 allowance is a counter in Valkey that expires after two days (`libs/valkey/daily-counts.ts`); with no queue Valkey, which
 only dev and test may leave out, one API process counts alone. When Valkey does not answer, the action is refused
-([Valkey](libs.md#valkey-libsvalkey)). A spend that then fails for the server's reasons (a PDS or the image worker down) is given
-back, to the day it was made on; a picture the check refused is not.
+([Valkey](libs.md#valkey-libsvalkey)). An action that was charged and then fails is given its
+charge back, to the day it was made on: a follow or friend request that failed, and an upload when the image
+worker is busy or down or the day's 50 drafts are used. A picture the check refused stays charged. An action that was not
+charged, because the limits had lifted by then, gives nothing back.
 
 A report sent through unset (`POST /reports`, a chat report) holds a limited member: the seven days no longer lift the
 limits and the page way stops counting, but the other three ways still do, so one report alone cannot keep someone

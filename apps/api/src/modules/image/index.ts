@@ -276,7 +276,9 @@ export function plugin({
           const result = await images.upload(session.did, new Uint8Array(body), uploadContext(request.headers));
           if (result.ok) return status(201, { ...result.draft });
           const { code } = result;
-          if (code === "busy" || code === "unavailable") await trust.refund(session.did, "upload", at);
+          // The picture was not at fault: a check's refusal stays charged.
+          const blameless = code === "busy" || code === "unavailable" || code === "too_many";
+          if (allowed === "charged" && blameless) await trust.refund(session.did, "upload", at);
           switch (code) {
             case "uploads_off":
               return status(403, problem(403, code));

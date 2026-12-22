@@ -46,10 +46,13 @@ describe("a picture upload", () => {
     expect(seen).toEqual([{ did: ME, bytes: [...PICTURE] }]);
   });
 
-  test("a_new_member_past_today_s_uploads_is_refused_before_reading_and_a_busy_worker_gives_the_upload_back", async () => {
+  test("a_new_member_past_today_s_uploads_is_refused_before_reading_and_an_upload_that_made_no_draft_gives_back_what_it_was_charged", async () => {
     const refunded: string[] = [];
     let spentFor: Date | undefined;
-    const app = (answer: "ok" | "limited" | "unavailable", code?: "busy" | "refused") =>
+    const app = (
+      answer: "charged" | "ok" | "limited" | "unavailable",
+      code?: "busy" | "refused" | "too_many" | "unavailable",
+    ) =>
       internalApi(
         testDeps({
           sessions: signedIn,
@@ -69,10 +72,19 @@ describe("a picture upload", () => {
     expect([limited.status, await codeOf(limited)]).toEqual([429, "new_member_limit"]);
     const unknown = await upload(app("unavailable"));
     expect([unknown.status, await codeOf(unknown)]).toEqual([503, "trust_unavailable"]);
-    expect((await upload(app("ok", "refused"))).status).toBe(422);
-    expect(refunded).toEqual([]);
+    expect((await upload(app("charged", "refused"))).status).toBe(422);
+    // Not limited, so not charged: giving one back would undo an earlier upload's.
     expect((await upload(app("ok", "busy"))).status).toBe(503);
-    expect(refunded).toEqual(["upload"]);
+    expect(refunded).toEqual([]);
+    for (const [code, status] of [
+      ["busy", 503],
+      ["unavailable", 503],
+      ["too_many", 429],
+    ] as const) {
+      refunded.length = 0;
+      expect((await upload(app("charged", code))).status).toBe(status);
+      expect([code, ...refunded]).toEqual([code, "upload"]);
+    }
   });
 
   test("a_deployment_that_takes_no_uploads_refuses_before_reading_the_picture", async () => {

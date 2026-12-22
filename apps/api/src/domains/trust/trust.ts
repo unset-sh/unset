@@ -58,6 +58,8 @@ export type Ways = {
 export type Review = { readonly standing: Standing; readonly ways: Ways };
 
 export type Allowed = "ok" | "limited" | "unavailable";
+/** `charged`: allowed, and one of today's allowance is spent. `ok`: allowed without a charge, so nothing to refund. */
+export type Charged = Allowed | "charged";
 
 export type TrustPorts = {
   readonly store: {
@@ -205,17 +207,17 @@ export function createTrust(ports: TrustPorts) {
     },
 
     /** Whether the member may do `action` now, spending one of today's allowance when they are limited. */
-    async allow(did: Did, action: Action, at: Date = now()): Promise<Allowed> {
+    async allow(did: Did, action: Action, at: Date = now()): Promise<Charged> {
       try {
         if (!(await current(did)).limited) return "ok";
         if (action === "found") return "limited";
-        return (await ports.counter.spend(did, action, DAILY_LIMITS[action], at)) ? "ok" : "limited";
+        return (await ports.counter.spend(did, action, DAILY_LIMITS[action], at)) ? "charged" : "limited";
       } catch {
         return "unavailable";
       }
     },
 
-    /** Gives back an allowance spent on an action that then failed; `at` is the moment `allow` spent it for. */
+    /** Gives back what `allow` charged for an action that then failed; `at` is the moment it was charged for. */
     async refund(did: Did, action: Action, at: Date): Promise<void> {
       if (action === "found") return;
       // The port logs its own failure; an allowance not given back only renews the next day.
