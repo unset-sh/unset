@@ -1756,7 +1756,7 @@ describe("deleting the account", () => {
   /** Ends the locks held now; only an account's is held by an open transaction here. */
   const cutLocks = async () => {
     await admin(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-      WHERE usename = 'backend' AND state = 'idle in transaction'`);
+      WHERE usename = 'backend' AND state = 'idle in transaction' AND datname = current_database()`);
     await Bun.sleep(100);
   };
 
