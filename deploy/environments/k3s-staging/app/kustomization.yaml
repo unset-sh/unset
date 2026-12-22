@@ -58,6 +58,14 @@ patches:
   - { path: ../hardening.yaml, target: { kind: Deployment } }
   - { path: ../hardening.yaml, target: { kind: StatefulSet } }
   - { path: ../hardening.yaml, target: { kind: Job } }
+  # The callers of public names ask for them as written. By default a name with fewer than five dots is first tried
+  # under every search domain, the node's own included, and the LAN's resolver was slow enough to fail a sign-in.
+  - target: { kind: Deployment, name: api|graph-worker }
+    patch: |-
+      - { op: add, path: /spec/template/spec/dnsConfig, value: { options: [{ name: ndots, value: "1" }] } }
+  - target: { kind: StatefulSet, name: pds|tap }
+    patch: |-
+      - { op: add, path: /spec/template/spec/dnsConfig, value: { options: [{ name: ndots, value: "1" }] } }
   # Fixed addresses, from the part of the service range Kubernetes leaves for them: cluster-dns.yaml names handle-dns,
   # and the plugin runner has no DNS to find the API with.
   - target: { kind: Service, name: handle-dns }
