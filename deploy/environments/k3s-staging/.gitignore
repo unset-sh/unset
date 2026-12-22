@@ -1,2 +1,2 @@
-# What deploy.sh and images.sh generate for one cluster: image digests, ids, and the LAN addresses it answers on.
+# What these scripts keep for one cluster: its identity, the image digests of its releases, and the rendered manifests.
 local/

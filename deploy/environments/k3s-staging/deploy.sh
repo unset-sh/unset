@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# Deploys the images named in local/images.env (images.sh) to the cluster, in dependency order: data services, OpenFGA's
-# schema, store and model, the identity services and the edge, the lexicons, the database migration, and only then the
-# API and what calls it. Safe to run again: the store and the lexicon account are made once, and nothing restarts
-# whose manifest did not change. Ids made on the way are kept in the cluster's `ids` ConfigMap.
+# Deploys one commit to the cluster: the images of its release (images.sh), and the manifests, settings and set-up
+# scripts of that same commit, never those of the working tree.
+#   ./deploy.sh [commit]   (default HEAD)
+# In dependency order: data services, OpenFGA's schema, store and model, the identity services and the edge, the
+# lexicons, the database migration, and only then the API and what calls it. Safe to run again: the store and the
+# lexicon account are made once, and nothing restarts whose manifest did not change. Ids made on the way are kept in the
+# cluster's `ids` ConfigMap, and one deployment runs at a time, by its `deploy-lock`.
 set -euo pipefail
+. "$(dirname "$0")/cluster.sh"
 cd "$(dirname "$0")"
-export KUBECONFIG="${KUBECONFIG:?Set KUBECONFIG to the file for this cluster}"
+# shellcheck source=release.sh
+. ./release.sh
 k() { kubectl -n unset "$@"; }
-value() { sed -n "s/^$1=//p" local/images.env; }
 id() { k get configmap ids -o json 2>/dev/null | jq -r --arg key "$1" '.data[$key] // empty'; }
 keep() {
   [[ -n $2 ]] || { echo "No $1 in the job's output" >&2; exit 1; }
@@ -15,12 +19,20 @@ keep() {
   k patch configmap ids --type=merge -p "$(jq -n --arg key "$1" --arg value "$2" '{data: {($key): $value}}')" >/dev/null
 }
 
-commit=$(value UNSET_COMMIT)
-[[ $commit =~ ^[0-9a-f]{40}$ ]] || { echo "Run ./images.sh first" >&2; exit 1; }
+root=$(git rev-parse --show-toplevel)
+commit=$(git rev-parse --verify "${1:-HEAD}^{commit}")
+release_complete "$(release_file "$commit")" "$commit" ||
+  { echo "Nothing was changed: $commit has no complete release. Run ./images.sh $commit first" >&2; exit 1; }
+tree=$(mktemp -d)
+locked=""
+trap 'if [[ -n $locked ]]; then k delete configmap deploy-lock >/dev/null; fi; rm -rf "$tree"' EXIT
+git -C "$root" archive "$commit" deploy packages/lexicons/lexicons | tar -x -C "$tree"
+source=$tree/deploy/environments/k3s-staging
+[[ -d $source ]] || { echo "Nothing was changed: $commit has no K3s environment" >&2; exit 1; }
 
-# The rendered environment: ./app with this deployment's image digests and ids, and ./edge.
+# The rendered environment: the commit's app/ with this deployment's image digests and ids, and its edge/.
 render() {
-  mkdir -p local/app
+  mkdir -p "$source/local/app"
   {
     echo "apiVersion: kustomize.config.k8s.io/v1beta1"
     echo "kind: Kustomization"
@@ -40,16 +52,17 @@ render() {
       echo "  - { name: postgres-client, behavior: merge, literals: [PG_DATABASE=$(id PG_DATABASE)] }"
     fi
     echo "images:"
-    for name in api web image-worker plugin-runner plugin-hello plc; do
-      echo "  - { name: unset/$name, newName: localhost:30500/unset/$name, digest: \"$(value "$name")\" }"
+    for name in $release_images; do
+      echo "  - { name: unset/$name, newName: localhost:30500/unset/$name, digest: \"$(release_digest "$commit" "$name")\" }"
     done
-  } > local/app/kustomization.yaml
-  kubectl kustomize --load-restrictor LoadRestrictionsNone local/app > local/app.yaml
-  kubectl kustomize --load-restrictor LoadRestrictionsNone edge > local/edge.yaml
+  } > "$source/local/app/kustomization.yaml"
+  kubectl kustomize --load-restrictor LoadRestrictionsNone "$source/local/app" > local/app.yaml
+  kubectl kustomize --load-restrictor LoadRestrictionsNone "$source/edge" > local/edge.yaml
+  release_rendered "$commit" local/app.yaml local/edge.yaml
 }
 phase() {
   local file
-  for file in cluster-dns.yaml local/app.yaml local/edge.yaml; do
+  for file in "$source/cluster-dns.yaml" local/app.yaml local/edge.yaml; do
     if grep -qE "unset\.sh/phase: $1( |\}|$)" "$file"; then
       kubectl apply --server-side --field-manager=deploy.sh -l "unset.sh/phase=$1" -f "$file"
     fi
@@ -73,7 +86,14 @@ rolled_out() {
   for each in "$@"; do k rollout status "$each" --timeout=600s; done
 }
 
-kubectl apply --server-side --field-manager=deploy.sh -f app/namespace.yaml
+# Once before anything is applied: a release that does not render, or names another image, changes nothing.
+render
+kubectl apply --server-side --field-manager=deploy.sh -f "$source/app/namespace.yaml"
+k create configmap deploy-lock --from-literal=deploying="$commit" --from-literal=since="$(date -u +%FT%TZ)" >/dev/null || {
+  echo "Another deployment runs, or one was cut off: kubectl -n unset get configmap deploy-lock -o yaml. If none runs, delete it" >&2
+  exit 1
+}
+locked=yes
 kubectl create namespace unset-edge --dry-run=client -o yaml | kubectl apply --server-side --field-manager=deploy.sh -f -
 ./secrets.sh
 render
@@ -96,14 +116,12 @@ phase identity
 rolled_out deployment/plc statefulset/pds deployment/handle-dns
 kubectl -n unset-edge rollout status daemonset/traefik --timeout=600s
 # The PDS serves the lexicons itself, and sign-in reads its permissions there, so a commit that changes them publishes.
-root=$(git rev-parse --show-toplevel)
 lexicons=$(git -C "$root" rev-parse "$commit:packages/lexicons/lexicons/sh/unset")
 if [[ $(id LEXICONS) != "$lexicons" ]]; then
-  files=$(mktemp -d)
+  files=$tree/lexicons
   # File names carry the path, because a ConfigMap has no folders.
-  git -C "$root" archive "$commit" packages/lexicons/lexicons/sh/unset | tar -x -C "$files"
-  mkdir "$files/flat"
-  (cd "$files/packages/lexicons/lexicons/sh/unset" && find . -name '*.json' | while read -r file; do
+  mkdir -p "$files/flat"
+  (cd "$tree/packages/lexicons/lexicons/sh/unset" && find . -name '*.json' | while read -r file; do
     cp "$file" "$files/flat/$(printf %s "${file#./}" | tr / .)"
   done)
   k create configmap lexicons --from-file="$files/flat" --dry-run=client -o yaml | kubectl apply --server-side --field-manager=deploy.sh -f -

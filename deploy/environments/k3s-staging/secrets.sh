@@ -5,7 +5,7 @@
 # pass through a private temporary folder on this machine, removed at the end.
 # To replace a certificate: delete its two files from `material` and run this again.
 set -euo pipefail
-export KUBECONFIG="${KUBECONFIG:?Set KUBECONFIG to the file for this cluster}"
+. "$(dirname "$0")/cluster.sh"
 umask 077
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT

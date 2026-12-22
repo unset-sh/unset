@@ -13,7 +13,15 @@ const PDS = "https://k3s.unset.ac";
 const MAIL_PORT = Number(process.env["MAIL_PORT"] ?? 18025);
 const NODE = process.env["NODE_IP"] ?? "";
 if (NODE === "") throw new Error("NODE_IP is not set");
-const kubectl = (...args: string[]) => execFileSync("kubectl", ["-n", "unset", ...args], { encoding: "utf8" }).trim();
+// Stops the run unless KUBECONFIG leads to the recorded cluster, before the first call to it.
+const [kubeconfig = "", context = ""] = execFileSync(
+  new URL("../../../../deploy/environments/k3s-staging/cluster.sh", import.meta.url).pathname,
+  { encoding: "utf8" },
+).split("\n");
+const inCluster = (...args: string[]) => ["--kubeconfig", kubeconfig, "--context", context, "-n", "unset", ...args];
+const kubectl = (...args: string[]) => execFileSync("kubectl", inCluster(...args), { encoding: "utf8" }).trim();
+if (!kubectl("get", "nodes", "-o", "jsonpath={.items[*].status.addresses[*].address}").split(" ").includes(NODE))
+  throw new Error("NODE_IP is no node of this cluster");
 
 /** The served certificate's key, once its chain and name have checked out against the cluster's own CA. */
 function trustedKey(host: string, ca: string): Promise<string> {
@@ -70,7 +78,7 @@ const xrpc = (page: Page, method: string, body: unknown, token?: string): Promis
   );
 
 async function mailedCode(to: string): Promise<string> {
-  const forward = spawn("kubectl", ["-n", "unset", "port-forward", "deploy/mailpit", `${MAIL_PORT}:8025`]);
+  const forward = spawn("kubectl", inCluster("port-forward", "deploy/mailpit", `${MAIL_PORT}:8025`));
   try {
     let code = "";
     await expect(async () => {
