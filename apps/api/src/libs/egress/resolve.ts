@@ -14,6 +14,7 @@ import {
   SERVFAIL,
   TIMEOUT,
 } from "node:dns/promises";
+import { untilAbort } from "@unset-sh/server-kit";
 import { classifyAddress, mayDial, parseHost } from "./address-policy.ts";
 
 export type NetGuardCode =
@@ -41,6 +42,34 @@ export class NetGuardError extends Error {
     this.name = "NetGuardError";
     this.code = code;
   }
+}
+
+const UNREACHABLE: ReadonlySet<NetGuardCode> = new Set([
+  "egress.dns_failed",
+  "egress.dns_timeout",
+  "egress.connect",
+  "egress.tls",
+  "egress.timeout",
+]);
+
+/**
+ * The other server could not be reached or did not answer in time, as opposed to a request or an answer that was
+ * refused. Looks through causes: the atproto libraries wrap what their fetch throws.
+ */
+export function isUnreachable(error: unknown): boolean {
+  let current = error;
+  for (let depth = 0; depth < 8 && current instanceof Error; depth += 1) {
+    if (current instanceof NetGuardError) return UNREACHABLE.has(current.code);
+    current = current.cause;
+  }
+  return false;
+}
+
+/** A signal that aborts after `ms`, unless its timer is cleared first. */
+export function abortAfter(ms: number) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  return { signal: controller.signal, clear: () => clearTimeout(timer) };
 }
 
 export type LookupAnswer = readonly { address: string }[];
@@ -133,35 +162,31 @@ function lookupFor(policy: { allow: "public" | "private" }, options: ResolveOpti
 }
 
 /**
- * The lookup, or `egress.dns_timeout` when the timer or the caller's signal wins; the query is then cancelled and a
- * late answer ignored. A lookup that throws, synchronously or not, is `egress.dns_failed` unless it threw a
- * NetGuardError (c-ares's `egress.dns_no_record`), and no timer outlives the call.
+ * What `lookup` finds, or `egress.dns_timeout` once the time is up or the caller's signal aborts. `lookup` is then told
+ * to stop its query, and an answer it already has is not used. Any other failure is `errorOf`'s.
  */
-async function lookupWithin(host: string, lookup: Lookup, options: ResolveOptions): Promise<LookupAnswer> {
-  const cancel = new AbortController();
-  const answer = Promise.resolve()
-    .then(() => lookup(host, cancel.signal))
-    .catch((error: unknown) => {
-      throw error instanceof NetGuardError ? error : new NetGuardError("egress.dns_failed");
-    });
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let onAbort = (): void => undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    const fail = (): void => {
-      reject(new NetGuardError("egress.dns_timeout")); // first, so an answer that one family already gave is not used
-      cancel.abort();
-    };
-    timer = setTimeout(fail, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-    onAbort = fail;
-    options.signal?.addEventListener("abort", fail, { once: true });
-  });
+export async function lookupWithin<T>(
+  lookup: (cancelled: AbortSignal) => Promise<T>,
+  timeoutMs: number,
+  caller: AbortSignal | undefined,
+  errorOf: (error: unknown) => NetGuardError,
+): Promise<T> {
+  const expired = abortAfter(timeoutMs);
+  const signal = caller ? AbortSignal.any([expired.signal, caller]) : expired.signal;
   try {
-    return await Promise.race([answer, deadline]);
+    // Started at once, so that it is there to be told when the caller leaves.
+    const found = Promise.try(() => lookup(signal));
+    return await untilAbort(found, signal);
+  } catch (error) {
+    throw signal.aborted ? new NetGuardError("egress.dns_timeout") : errorOf(error);
   } finally {
-    clearTimeout(timer);
-    options.signal?.removeEventListener("abort", onAbort);
+    expired.clear();
   }
 }
+
+/** c-ares's own answers are NetGuardErrors already (`egress.dns_no_record`). */
+const lookupError = (error: unknown) =>
+  error instanceof NetGuardError ? error : new NetGuardError("egress.dns_failed");
 
 /**
  * The addresses `host` may be connected to, in resolver order. `allow: "public"`: every answer must be public (one
@@ -191,10 +216,14 @@ export async function resolveVettedWith(
   if (options.signal?.aborted) throw new NetGuardError("egress.dns_timeout");
   const target = parseHost(host);
   if (target === null) throw new NetGuardError("egress.dns_failed"); // before any lookup
+  const lookup = lookupFor(policy, options);
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const addresses =
     target.address !== null
       ? [target.name]
-      : (await lookupWithin(target.name, lookupFor(policy, options), options)).map((a) => a.address);
+      : (await lookupWithin((stop) => lookup(target.name, stop), timeoutMs, options.signal, lookupError)).map(
+          (answer) => answer.address,
+        );
   const classes = addresses.map(classifyAddress);
   if (classes.length === 0 || classes.includes(null)) throw new NetGuardError("egress.dns_failed");
   if (!classes.every((cls) => cls !== null && mayDial(cls, policy.allow))) {

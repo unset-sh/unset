@@ -1,7 +1,7 @@
 // DNS TXT lookups through net-guard, for `_atproto.<handle>`: c-ares via a `node:dns` Resolver, off the libuv
 // threadpool, bounded by our own timer, since c-ares's per-try timeout grows between tries.
 import { CANCELLED, NODATA, NOTFOUND, Resolver, TIMEOUT } from "node:dns/promises";
-import { NetGuardError } from "./resolve.ts";
+import { lookupWithin, NetGuardError } from "./resolve.ts";
 
 /** The part of a `node:dns/promises` Resolver this file uses; tests pass a stub (DNS is an unmanaged dependency). */
 export type TxtResolver = { resolveTxt(name: string): Promise<string[][]>; cancel(): void };
@@ -39,27 +39,11 @@ export async function resolveTxt(name: string, options: TxtOptions): Promise<str
   const perTry = Math.ceil(options.timeoutMs / TRIES);
   const create = options.createResolver ?? ((o: ResolverOptions) => new Resolver(o));
   const resolver = create({ timeout: perTry, tries: TRIES, maxTimeout: perTry });
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let onAbort = (): void => undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    onAbort = () => {
-      resolver.cancel();
-      reject(new NetGuardError("egress.dns_timeout"));
-    };
-    timer = setTimeout(onAbort, options.timeoutMs);
-    options.signal?.addEventListener("abort", onAbort, { once: true });
-  });
-  const answer = Promise.resolve()
-    .then(() => resolver.resolveTxt(name))
-    .catch((error: unknown) => {
-      throw codeFor(error);
-    });
-  try {
-    const records = await Promise.race([answer, deadline]);
-    if (records.length === 0) throw new NetGuardError("egress.dns_no_record");
-    return records;
-  } finally {
-    clearTimeout(timer);
-    options.signal?.removeEventListener("abort", onAbort);
-  }
+  const ask = (cancelled: AbortSignal) => {
+    cancelled.addEventListener("abort", () => resolver.cancel(), { once: true });
+    return resolver.resolveTxt(name);
+  };
+  const records = await lookupWithin(ask, options.timeoutMs, options.signal, codeFor);
+  if (records.length === 0) throw new NetGuardError("egress.dns_no_record");
+  return records;
 }
