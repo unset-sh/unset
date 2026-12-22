@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { affectedIds, gateError, loadWorkspaces } from "./affected-workspaces.ts";
 import type { MatrixRow } from "./ci-workspaces.ts";
 
@@ -411,6 +411,7 @@ describe("the ci gate", () => {
       CHANGES: "success",
       ROOT: "success",
       SCAN: "success",
+      TRAEFIK: "success",
       WORKSPACES: "success",
       WORKSPACES_AFFECTED: "true",
     };
@@ -430,6 +431,9 @@ describe("the ci gate", () => {
     const unscanned = await run(["--gate"], "", inheritedEnv({ ...values, SCAN: "failure" }));
     expect(unscanned.code).toBe(1);
     expect(unscanned.stderr).toContain("scan failure");
+    const plugin = await run(["--gate"], "", inheritedEnv({ ...values, TRAEFIK: "failure" }));
+    expect(plugin.code).toBe(1);
+    expect(plugin.stderr).toContain("traefik failure");
   });
 });
 
@@ -481,9 +485,20 @@ describe("ci.yml", () => {
     for (const input of ["command", "timeout-minutes", "postgres-image", "openfga-image", "valkey-image"]) {
       expect(workspaces).toContain(`${input}: \${{ matrix['${input}'] }}`);
     }
-    for (const key of ["CHANGES", "ROOT", "SCAN", "WORKSPACES", "WORKSPACES_AFFECTED"]) {
+    for (const key of ["CHANGES", "ROOT", "SCAN", "TRAEFIK", "WORKSPACES", "WORKSPACES_AFFECTED"]) {
       expect(jobBlock(yml, "ci")).toContain(`${key}:`);
     }
     for (const workspace of loadWorkspaces(repo)) expect(yml).not.toContain(`\n  ${workspace.id}:\n`);
+  });
+
+  test("runs every Go module's tests, offline, in a Go image pinned by digest", () => {
+    const job = jobBlock(yml, "traefik");
+    const modules = [...new Bun.Glob("{apps,deploy,packages}/**/go.mod").scanSync({ cwd: repo })];
+    expect(modules.length).toBeGreaterThan(0);
+    for (const file of modules) expect(job).toContain(dirname(file));
+    expect(job).toMatch(/golang:\d+\.\d+\.\d+-bookworm@sha256:[0-9a-f]{64}/);
+    expect(job).toContain("--network none");
+    expect(job).toContain("go test ./...");
+    expect(jobBlock(yml, "ci")).toMatch(/needs: \[.*\btraefik\b.*\]/);
   });
 });

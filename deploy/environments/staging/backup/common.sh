@@ -1,7 +1,7 @@
 # Settings and the restic runner that backup.sh and restore-drill.sh share. Sourced, never run.
 RESTIC_IMAGE=restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
 POSTGRES_IMAGE=postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
-BUN_IMAGE=oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643
+BUN_IMAGE=oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 env_file=${BACKUP_ENV:-/etc/unset-backup/env}

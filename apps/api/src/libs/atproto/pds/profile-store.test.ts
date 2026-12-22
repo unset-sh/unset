@@ -101,10 +101,11 @@ function world(options: { restore?: () => never; answer?: (path: string) => Resp
         };
       },
     },
+    attempt: (use) => use(),
     endSessions: async (did) => {
       ended.push(did);
     },
-    tokenSetRemains: async () => true,
+    tokenSetRemains: async () => ended.length === 0,
     log,
   });
   const profiles = createProfiles({

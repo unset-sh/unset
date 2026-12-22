@@ -141,6 +141,10 @@ export async function eraseMember(ports: ErasurePorts, member: ErasedMember, dea
   // A request from another browser could have made a row again while sessions were live; with the grant gone, one more
   // pass is final.
   await chatAndRows();
-  await step("facts", () => ports.facts.forgetMember(member.did));
+  await step("facts", async () => {
+    await ports.facts.forgetMember(member.did);
+    // The caller deletes the user next. With the lock gone, a sign-in may ride on it since: its grant would stay behind.
+    deadline.throwIfAborted();
+  });
   ports.forgetCaches?.(member.did);
 }

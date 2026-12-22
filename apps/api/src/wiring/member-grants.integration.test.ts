@@ -1,0 +1,708 @@
+// Two API replicas over one real Postgres, each with the wiring that ships, when one fails to use a member's old
+// credentials while the member signs in again on the other. The failed replica is stopped right before a delete it is
+// about to send, the new sign-in finishes, and the delete goes on. Only the authorization server, the PDS and the PLC
+// directory are stand-ins; the OAuth library, the stores, the locks and the cascade to browser sessions are real.
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { createGrant } from "../libs/atproto/oauth/grant.ts";
+import type { SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
+import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
+import { did, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
+import { createGroupGrantStores } from "../libs/postgres/group-grants.ts";
+import type { Pool } from "../libs/postgres/pool.ts";
+import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { memberGrants, sealer, silent } from "./test-member-grants.ts";
+
+const PAST = "2026-01-01T00:00:00.000Z";
+const FOUNDER = "did:plc:ffffffffffffffffffffffff";
+
+let postgres: TestPostgres;
+let database: string;
+let server: ReturnType<typeof standInServer>;
+const open: Pool[] = [];
+
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+});
+afterAll(() => postgres.stop());
+beforeEach(async () => {
+  await postgres.empty(database);
+  await sql(
+    `INSERT INTO auth."user" (name, email, "emailVerified") VALUES ('', '${"0".repeat(64)}@did.invalid', false)`,
+  );
+  server = standInServer();
+});
+afterEach(async () => {
+  for (const pool of open.splice(0)) await pool.close();
+});
+
+const sql = (text: string) => postgres.sql(database, text);
+/** The browsers signed in as the member, oldest first. */
+const browsers = async () =>
+  (await sql(`SELECT token FROM auth."session" WHERE did = '${did}' ORDER BY "createdAt"`)).split("\n").filter(Boolean);
+
+/** Stops a replica right before the `nth` DELETE, or other `statement`, it sends: `reached`, then `resume`, then `sent`. */
+function pauseAt(nth: number, statement = /^\s*delete/i) {
+  const [reached, resumed, sent] = [
+    Promise.withResolvers<void>(),
+    Promise.withResolvers<void>(),
+    Promise.withResolvers<void>(),
+  ];
+  let seen = 0;
+  const wrap = (pool: Pool): Pool => {
+    // The stores send Drizzle's compiled text through `unsafe` (packages/db `compile`).
+    const unsafe = (text: string, params: unknown[]) => {
+      if (!statement.test(text) || (seen += 1) !== nth) return pool.unsafe(text, params);
+      reached.resolve();
+      return resumed.promise.then(() => pool.unsafe(text, params)).finally(sent.resolve);
+    };
+    return Object.assign((strings: TemplateStringsArray, ...values: unknown[]) => pool(strings, ...values), {
+      unsafe,
+      options: pool.options,
+    }) as unknown as Pool;
+  };
+  return { wrap, reached: reached.promise, resume: resumed.resolve, sent: sent.promise };
+}
+
+/** What the next query or lock of a replica fails with, once, as a driver's own bug would. */
+type Broken = {
+  store?: Error;
+  lock?: Error;
+  /** While set, each write of credentials fails: before it reaches Postgres, or after, with its answer lost. */
+  writes?: "before" | "after" | undefined;
+};
+
+function breakable(pool: Pool, broken: Broken, part: "store" | "lock"): Pool {
+  const unlessBroken = <T>(send: () => T): T | Promise<never> => {
+    const error = broken[part];
+    delete broken[part];
+    return error === undefined ? send() : Promise.reject(error);
+  };
+  return Object.assign((strings: TemplateStringsArray, ...values: unknown[]) => pool(strings, ...values), {
+    unsafe: (text: string, params: unknown[]) => {
+      if (broken.writes === undefined || !/^\s*(insert|update)/i.test(text))
+        return unlessBroken(() => pool.unsafe(text, params));
+      const lost = () => Promise.reject(new Error("connection closed"));
+      return broken.writes === "before" ? lost() : Promise.resolve(pool.unsafe(text, params)).then(lost);
+    },
+    begin: (work: Parameters<Pool["begin"]>[1]) => unlessBroken(() => pool.begin(work as never)),
+    options: pool.options,
+  }) as unknown as Pool;
+}
+
+async function replica(pause?: ReturnType<typeof pauseAt>, broken: Broken = {}) {
+  const [pool, lockPool] = [
+    await postgres.connectAs(database, "backend", 2),
+    await postgres.connectAs(database, "backend", 2),
+  ];
+  open.push(pool, lockPool);
+  const grants = await memberGrants(
+    {
+      pool: breakable(pause === undefined ? pool : pause.wrap(pool), broken, "store"),
+      lockPool: breakable(lockPool, broken, "lock"),
+    },
+    server,
+  );
+  return {
+    ...grants,
+    groupGrants: createGroupGrantStores<SavedSession>({ pool: breakable(pool, broken, "store"), sealer, log: silent }),
+    /** A whole sign-in, from the PDS's page to the browser's session row, as the sign-in route runs one. */
+    async signIn(browser: string) {
+      await grants.client.authorize(PDS, { scope: SCOPE });
+      const callback = new URLSearchParams({ code: "code", iss: PDS, state: server.lastState });
+      await grants.signInLock.during(async () => {
+        await grants.client.callback(callback);
+        await sql(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
+          SELECT now() + interval '7 days', '${browser}', now(), id, '${did}' FROM auth."user"`);
+      });
+    },
+    callPds: () => grants.pdsCall(null, did, (xrpc) => xrpc.com.atproto.server.getSession(), { idempotent: true }),
+  };
+}
+type Replica = Awaited<ReturnType<typeof replica>>;
+
+/** Rewrites what is stored for the member, as an older version or a changed key ring would have left it. */
+async function restored(on: Replica, change: (saved: SavedSession) => unknown) {
+  const saved = await on.sessionStore.get(did);
+  if (saved === undefined) throw new Error("no credentials are stored");
+  await on.sessionStore.set(did, change(saved) as SavedSession);
+}
+const expire = (on: Replica) =>
+  restored(on, (saved) => ({ ...saved, tokenSet: { ...saved.tokenSet, expires_at: PAST } }));
+
+/** How the first sign-in's credentials fail, and which of the failing replica's deletes come after its lock is gone. */
+const failures: { name: string; deletes: number[]; spoil: (on: Replica) => Promise<void> }[] = [
+  {
+    name: "cannot be read by the library",
+    deletes: [1, 2],
+    spoil: (on) =>
+      restored(on, ({ tokenSet: _gone, ...saved }) => ({ ...saved, authMethod: { method: "private_key_jwt" } })),
+  },
+  {
+    name: "are bound to a client key we no longer hold",
+    deletes: [1, 2],
+    spoil: (on) => restored(on, (saved) => ({ ...saved, authMethod: { method: "private_key_jwt", kid: "retired" } })),
+  },
+  {
+    name: "cannot be refreshed",
+    deletes: [2],
+    spoil: async (on) => {
+      server.refuseRefresh = true;
+      await expire(on);
+    },
+  },
+  {
+    name: "are refused by the PDS even after a refresh",
+    deletes: [1, 2],
+    spoil: async () => void server.refused.add("1"),
+  },
+];
+
+for (const { name, deletes, spoil } of failures) {
+  describe(`credentials that ${name}`, () => {
+    test("are deleted with their browser sessions when nobody signs in again", async () => {
+      const a = await replica();
+      await a.signIn("old");
+      await spoil(a);
+      expect(await a.callPds()).toEqual({ kind: "auth_dead" });
+      expect(await a.sessionStore.get(did)).toBeUndefined();
+      expect(await browsers()).toEqual([]);
+    });
+
+    for (const nth of deletes) {
+      test(`leave a sign-in on another replica alone, before delete ${nth}`, async () => {
+        const pause = pauseAt(nth);
+        const [a, b] = [await replica(pause), await replica()];
+        await b.signIn("old");
+        await spoil(b);
+        const failing = a.callPds();
+        await Promise.race([pause.reached, failing]);
+        server.refuseRefresh = false;
+        await b.signIn("new");
+        pause.resume();
+        await failing;
+        expect((await b.sessionStore.get(did))?.tokenSet.access_token).toBe("at-2-0");
+        expect(await browsers()).toContain("new");
+        expect((await b.callPds()).kind).toBe("ok");
+        expect((await a.callPds()).kind).toBe("ok");
+      });
+    }
+  });
+}
+
+test("a member who signed in again meanwhile is not told their session ended", async () => {
+  const pause = pauseAt(1);
+  const [a, b] = [await replica(pause), await replica()];
+  await b.signIn("old");
+  await failures[0]?.spoil(b);
+  const failing = a.callPds();
+  await pause.reached;
+  await b.signIn("new");
+  pause.resume();
+  expect(await failing).toEqual({ kind: "transient", code: "pds_unavailable" });
+  expect(await browsers()).toEqual(["old", "new"]);
+});
+
+test("the chat key copy can still read which permissions the member's token holds", async () => {
+  const a = await replica();
+  await a.signIn("only");
+  const read = await a.pdsCall(
+    null,
+    did,
+    (agent) => (agent.sessionManager as unknown as Awaited<ReturnType<typeof a.client.restore>>).getTokenInfo(false),
+    { idempotent: true },
+  );
+  expect(read).toMatchObject({ kind: "ok", value: { scope: SCOPE } });
+});
+
+test("the daily check of an old grant leaves a sign-in on another replica alone", async () => {
+  const pause = pauseAt(2);
+  const [a, b] = [await replica(pause), await replica()];
+  await b.signIn("old");
+  server.refuseRefresh = true;
+  await expire(b);
+  const checking = a.liveGrants.check(did, AbortSignal.timeout(5_000));
+  await Promise.race([pause.reached, checking]);
+  server.refuseRefresh = false;
+  await b.signIn("new");
+  pause.resume();
+  await checking;
+  expect(await browsers()).toContain("new");
+  expect((await b.callPds()).kind).toBe("ok");
+});
+
+// The library takes any TypeError met while restoring for credentials it cannot read, and deletes them.
+for (const part of ["store", "lock"] as const) {
+  test(`a TypeError from the driver under the ${part} is an outage, not the end of the member's sessions`, async () => {
+    const broken: Broken = {};
+    const a = await replica(undefined, broken);
+    await a.signIn("only");
+    broken[part] = new TypeError("undefined is not an object");
+    expect(await a.callPds()).toEqual({ kind: "transient", code: "pds_unavailable" });
+    expect(await browsers()).toEqual(["only"]);
+    expect((await a.callPds()).kind).toBe("ok");
+  });
+}
+
+test("a sign-out's revoke that answers too late leaves the next sign-in alone", async () => {
+  const pause = pauseAt(2);
+  const [a, b] = [await replica(pause), await replica()];
+  await b.signIn("old");
+  const revoked = Promise.withResolvers<void>();
+  server.revoking = revoked.promise;
+  await grantOf(a).endIfLast(did, async () => 0, AbortSignal.timeout(300));
+  expect(await browsers()).toEqual([]);
+  server.revoking = Promise.resolve();
+  await b.signIn("new");
+  revoked.resolve();
+  await pause.reached;
+  pause.resume();
+  await pause.sent;
+  expect(await browsers()).toEqual(["new"]);
+  expect((await b.callPds()).kind).toBe("ok");
+});
+
+/** The database refuses every connection, as while Postgres restarts, until `end`. Other databases stay up. */
+async function outage() {
+  const server = (text: string) => postgres.sql(process.env.PGDATABASE ?? "postgres", text);
+  await server(`ALTER DATABASE ${database} WITH ALLOW_CONNECTIONS false`);
+  await server(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${database}'`);
+  return { end: () => server(`ALTER DATABASE ${database} WITH ALLOW_CONNECTIONS true`) };
+}
+
+// A refresh token works once. When the new set cannot be stored, the library revokes it and deletes the old one, so a
+// failure to write must be waited out while there is still a set to keep.
+describe("a renewed token set that cannot be stored at once", () => {
+  const access = async (on: Replica) => (await on.sessionStore.get(did))?.tokenSet.access_token;
+
+  test("is stored when Postgres is back after some seconds, and the member stays signed in", async () => {
+    const a = await replica();
+    await a.signIn("only");
+    await expire(a);
+    let over: Promise<unknown> = Promise.resolve();
+    server.refreshed = async () => {
+      const { end } = await outage();
+      over = Bun.sleep(3_000).then(end);
+    };
+    const answer = await a.callPds();
+    await over;
+    expect(answer.kind).toBe("ok");
+    expect(await access(a)).toBe("at-1-1");
+    expect(await browsers()).toEqual(["only"]);
+    expect(server.revoked).toEqual([]);
+  }, 20_000);
+
+  test("is given up while other requests still wait for the lock, not later", async () => {
+    const broken: Broken = {};
+    const a = await replica(undefined, broken);
+    await a.signIn("only");
+    await expire(a);
+    broken.writes = "before";
+    const from = performance.now();
+    expect(await a.callPds()).toEqual({ kind: "transient", code: "pds_unavailable" });
+    expect(performance.now() - from).toBeLessThan(10_000);
+  }, 20_000);
+
+  test("is kept when it was stored but the answer was lost", async () => {
+    const broken: Broken = {};
+    const a = await replica(undefined, broken);
+    await a.signIn("only");
+    await expire(a);
+    broken.writes = "after";
+    setTimeout(() => delete broken.writes, 1_000);
+    expect((await a.callPds()).kind).toBe("ok");
+    expect(await access(a)).toBe("at-1-1");
+    expect(server.revoked).toEqual([]);
+  });
+
+  /** Replica `a` has renewed, cannot write, and has lost its lock; `meanwhile` happens on `b`; then `a` can write. */
+  async function whileWaiting(meanwhile: (b: Replica) => Promise<void>) {
+    const broken: Broken = {};
+    const [a, b] = [await replica(undefined, broken), await replica()];
+    await b.signIn("old");
+    await expire(b);
+    const renewed = Promise.withResolvers<void>();
+    server.refreshed = async () => {
+      broken.writes = "before";
+      await sql(`SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted
+        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`);
+      renewed.resolve();
+    };
+    const waiting = a.callPds();
+    await renewed.promise;
+    await meanwhile(b);
+    delete broken.writes;
+    await waiting;
+    return b;
+  }
+
+  test("never replaces the credentials of a sign-in that finished meanwhile", async () => {
+    const b = await whileWaiting((other) => other.signIn("new"));
+    expect(await access(b)).toBe("at-2-0");
+    expect(await browsers()).toContain("new");
+    expect((await b.callPds()).kind).toBe("ok");
+  });
+
+  test("never brings back credentials a sign-out deleted meanwhile, and ends at the server", async () => {
+    const b = await whileWaiting((other) => other.signInLock.exclusive(did, () => other.signInLock.tokenSets.del(did)));
+    expect(await access(b)).toBeUndefined();
+    expect(await browsers()).toEqual([]);
+    expect(server.revoked).toContain("rt-1-1");
+  });
+});
+
+test("a stored key the library cannot load is an outage, not the end of the member's sessions", async () => {
+  const a = await replica();
+  await a.signIn("only");
+  let key: SavedSession["dpopJwk"] | undefined;
+  await restored(a, (saved) => {
+    key = saved.dpopJwk;
+    return { ...saved, dpopJwk: null };
+  });
+  expect(await a.callPds()).toEqual({ kind: "transient", code: "pds_unavailable" });
+  expect(await browsers()).toEqual(["only"]);
+  await restored(a, (saved) => ({ ...saved, dpopJwk: key }));
+  expect((await a.callPds()).kind).toBe("ok");
+});
+
+/** Every replica loses the connections its sign-in locks are held on, as when a proxy or Postgres drops them. */
+const loseLocks = () =>
+  sql(`SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted
+    AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`);
+
+/** Waits until `ready`, for at most a few seconds. */
+async function until(ready: () => boolean) {
+  for (let i = 0; i < 300 && !ready(); i += 1) await Bun.sleep(10);
+  if (!ready()) throw new Error("it never happened");
+}
+
+const grantOf = (on: Replica) =>
+  createGrant({
+    client: on.client,
+    dropTokenSet: (account) => on.signInLock.tokenSets.del(account),
+    scopes: on.signInLock,
+    resolveHandle: async () => ({ status: "not_found" }),
+    log: silent,
+  });
+
+// The lock of a sign-in or a sign-out goes with its connection, and the work goes on. What it still writes or deletes
+// must then leave alone what the other replica stored since. Each case runs with either replica as the one that fails.
+for (const failing of ["first", "second"] as const) {
+  describe(`when the ${failing} replica loses the account's lock`, () => {
+    const access = async (on: Replica) => (await on.sessionStore.get(did))?.tokenSet.access_token;
+    const pair = async (broken: Broken = {}, pause?: ReturnType<typeof pauseAt>) => {
+      const one = failing === "first" ? await replica(pause, broken) : await replica();
+      const two = failing === "first" ? await replica() : await replica(pause, broken);
+      return failing === "first" ? { a: one, b: two } : { a: two, b: one };
+    };
+    /** `a` stops while it asks the server to revoke the old credentials; its lock goes; `meanwhile`; then it goes on. */
+    async function revokingAt(work: () => Promise<unknown>, meanwhile: () => Promise<void>) {
+      const revoked = Promise.withResolvers<void>();
+      server.revoking = revoked.promise;
+      const asked = server.revoked.length;
+      const working = work().then(
+        () => "done",
+        () => "failed",
+      );
+      await until(() => server.revoked.length > asked);
+      await loseLocks();
+      server.revoking = Promise.resolve();
+      await meanwhile();
+      revoked.resolve();
+      return working;
+    }
+
+    test("in a sign-in, it does not write over a newer sign-in", async () => {
+      const { a, b } = await pair();
+      await b.signIn("old");
+      expect(
+        await revokingAt(
+          () => a.signIn("stale"),
+          () => b.signIn("new"),
+        ),
+      ).toBe("failed");
+      expect(await access(b)).toBe("at-3-0");
+      expect(await browsers()).toEqual(["old", "new"]);
+      expect((await b.callPds()).kind).toBe("ok");
+    });
+
+    test("in a sign-in that cannot store its credentials, it deletes nothing newer", async () => {
+      const broken: Broken = {};
+      const { a, b } = await pair(broken);
+      await b.signIn("old");
+      expect(
+        await revokingAt(
+          () => a.signIn("stale"),
+          async () => {
+            broken.writes = "before";
+            await b.signIn("new");
+          },
+        ),
+      ).toBe("failed");
+      expect(await access(b)).toBe("at-3-0");
+      expect(await browsers()).toEqual(["old", "new"]);
+    });
+
+    test("in a sign-in, it brings nothing back after a sign-out", async () => {
+      const { a, b } = await pair();
+      await b.signIn("old");
+      await revokingAt(
+        () => a.signIn("stale"),
+        () => grantOf(b).endIfLast(did, async () => 0, AbortSignal.timeout(5_000)),
+      );
+      expect(await access(b)).toBeUndefined();
+      expect(await browsers()).toEqual([]);
+    });
+
+    test("right before a sign-in stores its credentials, it brings nothing back after a sign-out", async () => {
+      const pause = pauseAt(1, /^\s*(insert into|update) "app"\."oauth_session"/i);
+      const { a, b } = await pair({}, pause);
+      await b.signIn("old");
+      const late = a.signIn("late").then(
+        () => "done",
+        () => "failed",
+      );
+      await pause.reached;
+      await loseLocks();
+      await grantOf(b).endIfLast(did, async () => 0, AbortSignal.timeout(5_000));
+      pause.resume();
+      expect(await late).toBe("failed");
+      expect(await access(b)).toBeUndefined();
+      expect(await browsers()).toEqual([]);
+    });
+
+    test("in a sign-out, it does not end a newer sign-in", async () => {
+      const { a, b } = await pair();
+      await b.signIn("old");
+      await revokingAt(
+        () => grantOf(a).endIfLast(did, async () => 0, AbortSignal.timeout(5_000)),
+        () => b.signIn("new"),
+      );
+      expect(await access(b)).toBe("at-2-0");
+      expect(await browsers()).toContain("new");
+      expect((await b.callPds()).kind).toBe("ok");
+    });
+
+    test("in a sign-out whose revoke fails, its own cleanup does not end a newer sign-in", async () => {
+      const { a, b } = await pair();
+      await b.signIn("old");
+      const ending = grantOf(a).endIfLast(did, async () => 0, AbortSignal.timeout(300));
+      const revoked = Promise.withResolvers<void>();
+      server.revoking = revoked.promise;
+      await until(() => server.revoked.length > 0);
+      await loseLocks();
+      // The stand-in holds back only the first revoke, so the new sign-in is stored before the sign-out gives up.
+      server.revoking = Promise.resolve();
+      await b.signIn("new");
+      await ending.catch(() => undefined);
+      expect(await access(b)).toBe("at-2-0");
+      revoked.resolve();
+      await Bun.sleep(100);
+      expect(await access(b)).toBe("at-2-0");
+      expect(await browsers()).toContain("new");
+    });
+  });
+}
+
+test("a deleted account's revoke, which holds no sign-in lock, leaves a newer sign-in alone when it answers late", async () => {
+  const [a, b] = [await replica(), await replica()];
+  await b.signIn("old");
+  const revoked = Promise.withResolvers<void>();
+  server.revoking = revoked.promise;
+  await grantOf(a).end(did, AbortSignal.timeout(300));
+  expect(await a.sessionStore.get(did)).toBeUndefined();
+  server.revoking = Promise.resolve();
+  await b.signIn("new");
+  revoked.resolve();
+  await Bun.sleep(200);
+  expect(await browsers()).toEqual(["new"]);
+  expect((await b.callPds()).kind).toBe("ok");
+});
+
+test("a deleted account's revoke that reads only after it gave up does not end the sign-in since", async () => {
+  const pause = pauseAt(2, /^\s*select .*"oauth_session"/i);
+  const [a, b] = [await replica(pause), await replica()];
+  await b.signIn("old");
+  await grantOf(a).end(did, AbortSignal.timeout(300));
+  await loseLocks();
+  await b.signIn("new");
+  const revoked = [...server.revoked];
+  pause.resume();
+  await pause.sent;
+  await Bun.sleep(200);
+  expect(server.revoked).toEqual(revoked);
+  expect(await browsers()).toEqual(["new"]);
+  expect((await b.callPds()).kind).toBe("ok");
+});
+
+test("a sign-in under way while the account's credentials are ended fails, and leaves none", async () => {
+  const [a, b] = [await replica(), await replica()];
+  await b.signIn("old");
+  const revoked = Promise.withResolvers<void>();
+  server.revoking = revoked.promise;
+  const signingIn = b.signIn("late").then(
+    () => "done",
+    () => "failed",
+  );
+  await until(() => server.revoked.length > 0);
+  await grantOf(a).end(did, AbortSignal.timeout(300));
+  server.revoking = Promise.resolve();
+  revoked.resolve();
+  expect(await signingIn).toBe("failed");
+  expect(await a.sessionStore.get(did)).toBeUndefined();
+  expect(await browsers()).toEqual([]);
+});
+
+test("a deleted account's revoke does not take a sign-in that finished before it could read", async () => {
+  const pause = pauseAt(2, /^\s*select .*"oauth_session"/i);
+  const [a, b] = [await replica(pause), await replica()];
+  await b.signIn("old");
+  // The first read tells which credentials are to end, the second is the library's, for the ones to revoke.
+  const ending = grantOf(a)
+    .end(did, AbortSignal.timeout(5_000))
+    .then(
+      () => "ended",
+      () => "failed",
+    );
+  await pause.reached;
+  await loseLocks();
+  await b.signIn("new");
+  const revoked = [...server.revoked];
+  pause.resume();
+  // The erasure hears that credentials are left, so it counts as unfinished and is tried again.
+  expect(await ending).toBe("failed");
+  expect(server.revoked).toEqual(revoked);
+  expect(await browsers()).toContain("new");
+  expect((await b.callPds()).kind).toBe("ok");
+});
+
+describe("unset's grant on a community", () => {
+  // The stand-in server's one account plays the community here.
+  const grantsOn = (on: Replica) => {
+    const store = on.groupGrants.forMember(FOUNDER);
+    return { store, client: on.clientFor(store) };
+  };
+  const stored = async (on: Replica) => (await on.groupGrants.forMember(FOUNDER).get(did))?.tokenSet.access_token;
+  const found = async (on: Replica) => {
+    await on.signIn("founder");
+    const saved = await on.sessionStore.get(did);
+    if (saved === undefined) throw new Error("no credentials are stored");
+    await on.groupGrants.forMember(FOUNDER).set(did, saved);
+  };
+
+  test("keeps a renewal through a storage outage", async () => {
+    const broken: Broken = {};
+    const [a, b] = [await replica(undefined, broken), await replica()];
+    await found(a);
+    server.refreshed = async () => {
+      broken.writes = "before";
+      setTimeout(() => delete broken.writes, 3_000);
+    };
+    await grantsOn(a).client.restore(did, true);
+    expect(await stored(b)).toBe("at-1-1");
+  }, 20_000);
+
+  test("does not come back when it is deleted during a renewal", async () => {
+    const [a, b] = [await replica(), await replica()];
+    await found(a);
+    server.refreshed = async () => grantsOn(b).store.del(did);
+    await grantsOn(a)
+      .client.restore(did, true)
+      .catch(() => undefined);
+    expect(await stored(b)).toBeUndefined();
+  });
+
+  test("keeps what another replica stored during a renewal", async () => {
+    const [a, b] = [await replica(), await replica()];
+    await found(a);
+    server.refreshed = async () => {
+      const renewing = grantsOn(b).store;
+      const saved = await renewing.get(did);
+      if (saved === undefined) throw new Error("no credentials are stored");
+      await renewing.set(did, { ...saved, tokenSet: { ...saved.tokenSet, access_token: "newer" } });
+    };
+    await grantsOn(a)
+      .client.restore(did, true)
+      .catch(() => undefined);
+    expect(await stored(b)).toBe("newer");
+  });
+});
+
+describe("the time a renewal takes", () => {
+  test("fits the wait of another replica: a slow server, then no storage, and both callers are answered", async () => {
+    const broken: Broken = {};
+    const [a, b] = [await replica(undefined, broken), await replica()];
+    await a.signIn("only");
+    await expire(a);
+    const spent = Promise.withResolvers<void>();
+    server.refreshed = async () => {
+      spent.resolve();
+      broken.writes = "before";
+      await Bun.sleep(4_000);
+      setTimeout(() => delete broken.writes, 4_000);
+    };
+    const renewing = a.callPds();
+    await spent.promise;
+    expect([(await b.callPds()).kind, (await renewing).kind]).toEqual(["ok", "ok"]);
+    expect(await browsers()).toEqual(["only"]);
+  }, 20_000);
+
+  test("ends before another replica gives up waiting, also when storage never comes back", async () => {
+    const broken: Broken = {};
+    const [a, b] = [await replica(undefined, broken), await replica()];
+    await a.signIn("only");
+    await expire(a);
+    const spent = Promise.withResolvers<void>();
+    server.refreshed = async () => {
+      spent.resolve();
+      broken.writes = "before";
+      await Bun.sleep(4_000);
+    };
+    const renewing = a.callPds();
+    await spent.promise;
+    expect(await b.callPds()).not.toEqual({ kind: "transient", code: "lock_timeout" });
+    expect((await renewing).kind).toBe("transient");
+  }, 30_000);
+});
+
+describe("a process told to stop", () => {
+  test("finishes a slow renewal through a storage outage before it exits", async () => {
+    const a = await replica();
+    await a.signIn("only");
+    await expire(a);
+    const child = Bun.spawn([process.execPath, `${import.meta.dir}/test-stopping-process.ts`], {
+      env: {
+        ...process.env,
+        GRANTS_POSTGRES: JSON.stringify(await postgres.connectionAs(database, "backend")),
+        GRANTS_SLOW_MS: "6000",
+      },
+      stdout: "pipe",
+      stderr: "inherit",
+    });
+    try {
+      const reader = child.stdout.getReader();
+      expect(new TextDecoder().decode((await reader.read()).value)).toContain("spent");
+      child.kill("SIGTERM");
+      await Bun.sleep(5_500);
+      const { end } = await outage();
+      await Bun.sleep(4_000);
+      await end();
+      expect(await child.exited).toBe(0);
+    } finally {
+      child.kill("SIGKILL");
+    }
+    expect((await a.sessionStore.get(did))?.tokenSet.access_token).toBe("at-1-1");
+    expect(await browsers()).toEqual(["only"]);
+  }, 40_000);
+
+  test("spends no refresh token any more, and still uses credentials that are fresh", async () => {
+    const [a, b] = [await replica(), await replica()];
+    await a.signIn("only");
+    await a.finishRenewals();
+    expect((await a.callPds()).kind).toBe("ok");
+    await expire(b);
+    expect(await a.callPds()).toEqual({ kind: "transient", code: "pds_unavailable" });
+    expect((await b.callPds()).kind).toBe("ok");
+    expect((await b.sessionStore.get(did))?.tokenSet.access_token).toBe("at-1-1");
+  });
+});

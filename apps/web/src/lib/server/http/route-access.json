@@ -276,7 +276,7 @@
   },
   "/api/auth/oauth2/authorize": {
     "group": "static",
-    "limit": "default",
+    "limit": "agentClients",
     "session": "optional"
   },
   "/auth/callback": {

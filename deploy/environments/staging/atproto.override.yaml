@@ -142,7 +142,7 @@ services:
   # Bun image of .bun-version): GETs ask plc-directory, then plc.directory on a 404; POSTs go to plc-directory only.
   # Nothing else on its networks is called `plc`.
   plc:
-    image: oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643
+    image: oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
     command: ["bun", "/overlay.ts"]
     user: "65532:65532"
     read_only: true
@@ -192,11 +192,20 @@ services:
       TAP_COLLECTION_FILTERS: sh.unset.*
       # The relay is the one PDS, which has no listReposByCollection, so enumerate every repo it hosts.
       TAP_FULL_NETWORK: "true"
+      # A member's DID document names the server Tap fetches their repo from, and this image does not check the address.
+      # So everything but the PDS beside it goes through Smokescreen, which refuses private addresses. Go reads these
+      # (golang.org/x/net/http/httpproxy); it never sends loopback addresses to a proxy, where Tap's own API asks for
+      # its password.
+      HTTP_PROXY: http://smokescreen-tap:4750
+      HTTPS_PROXY: http://smokescreen-tap:4750
+      NO_PROXY: pds:2583
     networks: [index, pds-tap, tap-egress]
     depends_on:
       tap-data-owner:
         condition: service_completed_successfully
       pds:
         condition: service_healthy
+      smokescreen-tap:
+        condition: service_started
     cpus: 0.5
     logging: *logging

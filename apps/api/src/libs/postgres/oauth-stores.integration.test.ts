@@ -178,6 +178,37 @@ describe("oauth stores", () => {
     expect((await session.get(DID_A))?.tokenSet).toEqual({ a: "2" });
   });
 
+  test("a write or delete that names the versions it knows leaves alone a grant stored since", async () => {
+    const [mine, other] = [setup().session, setup().session];
+    const did = "did:plc:ffffffffffffffffffffffff";
+    const grant = (a: string): Saved => ({ authMethod: { method: "private_key_jwt", kid: "A" }, tokenSet: { a } });
+    const stored = async () => (await other.get(did))?.tokenSet.a;
+
+    // Nothing was stored when this sign-in looked, and another one came first.
+    await other.set(did, grant("first"));
+    await expect(mine.setOver(did, [], grant("late"))).rejects.toMatchObject({ code: "store.superseded" });
+    expect(await stored()).toBe("first");
+
+    const read = await mine.current(did);
+    if (read === undefined) throw new Error("no grant stored");
+    await mine.setOver(did, [read], grant("second"));
+    expect(await stored()).toBe("second");
+
+    // What it read is gone by now: neither a sign-in, a renewal nor a delete may touch the grant that replaced it.
+    await expect(mine.setOver(did, [read], grant("late"))).rejects.toMatchObject({ code: "store.superseded" });
+    await expect(mine.renew(did, [read], grant("late"))).rejects.toMatchObject({ code: "store.superseded" });
+    await mine.delKnown(did, [read]);
+    expect(await stored()).toBe("second");
+
+    const latest = await mine.current(did);
+    if (latest === undefined) throw new Error("no grant stored");
+    await mine.delKnown(did, [latest]);
+    expect(await stored()).toBeUndefined();
+    // A renewal brings nothing back after a sign-out.
+    await expect(mine.renew(did, [latest], grant("late"))).rejects.toMatchObject({ code: "store.superseded" });
+    expect(await stored()).toBeUndefined();
+  });
+
   test("stores_del", async () => {
     const { state, session } = setup();
     await state.set("state-del", { verifier: "v" });

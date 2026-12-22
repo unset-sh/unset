@@ -1,10 +1,10 @@
 # Mailpit, a mail catcher for local development only: the API's confirmation codes (apps/api/src/libs/mail) land
 # here instead of anyone's inbox. It accepts SMTP with no login or TLS, which the API allows only when UNSET_ENV is dev
 # or test (MAIL_SMTP_URL=smtp://mailpit:1025). Staging and production use a real provider, Alex's choice.
-# Image by tag digest (docker.io/axllent/mailpit:v1.34.0, read 2026-12-03; v1.34.1 is younger than the 72-hour wait).
+# Image by tag digest (docker.io/axllent/mailpit:v1.35.1, read 2026-12-22).
 services:
   mailpit:
-    image: axllent/mailpit:v1.34.0@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
     environment:
       # Keep at most 500 messages, in memory: nothing outlives the container.
       MP_MAX_MESSAGES: "500"

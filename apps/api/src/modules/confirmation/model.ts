@@ -3,6 +3,7 @@ import { t } from "elysia";
 import { DOOR_STATE } from "../../domains/chat/ticket.ts";
 import { Problem } from "../../server/http/problem.ts";
 import { closed } from "../../server/http/schema.ts";
+import { MAIL_ADDRESS } from "./contracts.ts";
 
 export const MethodsBody = closed({
   passkeys: t.Integer({ minimum: 0 }),
@@ -22,9 +23,7 @@ export const AuthenticatorStarted = closed({
 });
 export const BackupCodes = closed({ backupCodes: t.Array(t.String()) });
 export const CodeAnswer = closed({ code: SixDigits });
-/** A plausible address: no spaces or control characters, one `@` with something either side. Its code proves it. */
-const EMAIL = "^[^\\s@\\u0000-\\u001f\\u007f]{1,64}@[^\\s@\\u0000-\\u001f\\u007f]+\\.[^\\s@\\u0000-\\u001f\\u007f]+$";
-export const EmailBody = closed({ email: t.String({ minLength: 3, maxLength: 254, pattern: EMAIL }) });
+export const EmailBody = closed({ email: t.String({ minLength: 3, maxLength: 254, pattern: MAIL_ADDRESS }) });
 export const ConfirmAnswer = closed({
   method: t.Union([t.Literal("authenticator"), t.Literal("email"), t.Literal("backup")]),
   code: Code,

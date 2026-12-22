@@ -105,7 +105,7 @@ mapper in `src/server/http/`:
 "description"`), so web can show the message beside that field. It is the field's name from the schema, never
   what was in it, and each route's schema lists the fields it can name. Alex agreed to it on 2026-11-25.
 - A body that does not parse (`400` `invalid_request`), request schema failures (`422` `invalid_request`) and
-  unexpected errors (`500` `failed`) go through the same mapper. Elysia 2.0.0-rc.6 does not read a body on GET
+  unexpected errors (`500` `failed`) go through the same mapper. Elysia 2.0.0-rc.10 does not read a body on GET
   or HEAD. Other methods in this API do, including a route that declares no body schema. A response that fails
   its own schema is a server failure: `500` `failed`. The log line names the route template and the word
   `response`, and does not include the invalid value or the validator's message.
@@ -282,7 +282,9 @@ profile; the rest need only a session or are public by design.
 - **Confirmation:** an authenticator app or email code counts five minutes for the session, exactly as a passkey
   assertion does (`POST /me/passkey-assertions`), for every action that asks for one (`passkey_required`): chat
   tickets, passkey and method changes, deleting the account. Each route asks the authorizer first;
-  `src/libs/auth/confirmations.ts` does the rest through Better Auth.
+  `src/libs/auth/confirmations.ts` does the rest through Better Auth. Codes go only to one plain address
+  (`MAIL_ADDRESS`, `modules/confirmation/contracts.ts`; the mailer checks it again), and one inbox gets five a day for
+  each feature, however the address is spelled and whichever account asks (`codeMailKey`, `libs/auth/better-auth.ts`).
 - **Discoverability:** the choices are the caller's own settings, so both routes ask for `update` on the caller's
   profile; reading them is no wider than changing them. The listing names only pages that are public and whose members
   opted in, which robots.txt and the sitemap publish anyway, so it is public to call. A page is listed

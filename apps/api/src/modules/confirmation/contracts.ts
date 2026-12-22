@@ -4,7 +4,18 @@
 // method change, deleting the account) takes any of them through `PasskeysPort.stepUp`. Codes go out by `SendMail`,
 // implemented by src/libs/mail/.
 
-/** One plain-text message to an address its caller has checked; no line breaks in any header value. */
+/**
+ * One plain address, `local@domain.example`: no white space, control character or sign that a mail reader takes for a
+ * name, a comment, a quote, a group or a second address (RFC 5322 section 3.2.3), and no empty part in the domain,
+ * whose other full stops (UTS 46) are refused too. Its code proves the rest.
+ */
+export const MAIL_ADDRESS = (() => {
+  const refused = String.raw`\s@<>()\[\],;:"\\\u0000-\u001f\u007f`;
+  const label = String.raw`[^${refused}.\u3002\uff0e\uff61]+`;
+  return String.raw`^[^${refused}]{1,64}@${label}(?:\.${label})+$`;
+})();
+
+/** One plain-text message to one address, sent only when it is a `MAIL_ADDRESS`; no line breaks in any header value. */
 export type Mail = { readonly to: string; readonly subject: string; readonly text: string };
 /** `sent` once the server accepted it; `failed` on any refusal, error or the deadline. Never throws. */
 export type SendMail = (mail: Mail, deadline: AbortSignal) => Promise<"sent" | "failed">;

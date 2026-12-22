@@ -5,7 +5,7 @@ import type { Did } from "../../domains/identity/index.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { createPdsCall } from "../atproto/pds/pds-call.ts";
 import { NetGuardError } from "../egress/index.ts";
-import { grantsNotRefreshedSince, grantsOlderThan } from "../postgres/oauth-stores.ts";
+import { grantsNotRefreshedSince, grantsOlderThan, oauthSessionExists } from "../postgres/oauth-stores.ts";
 import type { Pool } from "../postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { createAuthDatabase } from "./database.ts";
@@ -185,10 +185,11 @@ describe("a live session's grant is checked with its PDS once a day", () => {
           return { fetchHandler: async () => new Response() };
         },
       },
+      attempt: (use) => use(),
       endSessions: async (member) => {
         await backend`DELETE FROM app.oauth_session WHERE did = ${member}`;
       },
-      tokenSetRemains: async () => true,
+      tokenSetRemains: (member) => oauthSessionExists(backend, member),
       log,
     });
     return createSessionSweep(

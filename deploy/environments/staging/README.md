@@ -104,7 +104,7 @@ docker network create --subnet 172.21.0.0/16 unset-staging-connector
 dc config --quiet
 ```
 
-Create the connector network only if absent, with the subnet that `forwardedheaders.trustedips` in `compose.yaml` trusts (see [Traefik](traefik/README.md)); if it exists with another subnet, change the flag instead. Attach the owner-managed Newt or supported Pangolin site
+Create the connector network only if absent, with the subnet that `forwardedheaders.trustedips` in `compose.yaml` and `ClientIP` in `traefik/pds.yaml` name (see [Traefik](traefik/README.md)); if it exists with another subnet, change those two instead. Attach the owner-managed Newt or supported Pangolin site
 connector to that network persistently in its own configuration; never attach it to `app`, `data` or `edge`.
 The connector and Traefik need outbound connectivity. No router port-forward to the VM is needed for
 Traefik's DNS-01 challenge.
@@ -210,7 +210,7 @@ but that is not a substitute for the external DNS/DID checks.
 Before public cutover, verify DNS for `staging.unset.cc`, `staging.unset.ac`, `*.staging.unset.name` and the
 retained `*.staging.unset.ac` alias. Verify DNS-01 permission and compatible CAA records for each zone,
 including `unset.name`, and Pangolin's verified upstream TLS. The PDS certificate covers the issuer and both
-handle wildcards and is requested explicitly. The PDS router listens only on `pdssecure` (`:8444` inside the connector network).
+handle wildcards and is requested explicitly. The PDS is reached only on `pdssecure` (`:8444` inside the connector network); the issuer's own name goes on from there to a loopback listener, and handle names answer only `/.well-known/atproto-did` (see [the Traefik guide](traefik/README.md#limit-requests-per-client-address)).
 Its apex Pangolin HTTPS resource verifies the upstream certificate chain and `staging.unset.ac` name;
 the gate Traefik TCP passthrough route passes the original TLS bytes through the raw tunnel to that same listener, so the
 browser verifies Traefik's wildcard certificate for the requested handle domain. No host port is published. Web and chat remain on
@@ -389,6 +389,26 @@ Provision `tap-admin-password` before the first deploy that mounts it. Without t
 starts. The same deploy adds the `pds-tap` network on 10.250.38.144/28: check first that no other Docker network on the
 VM uses that range.
 
+The first deploy with `smokescreen-tap` makes `tap-egress` internal, so Docker must remove and recreate that network:
+stop `tap` first. Tap then fetches repos from `https://staging.unset.ac` through Smokescreen, so the VM's resolver must
+answer that name with its public address; a private one is refused. Afterwards write a record from a staging account and
+see it reach the index, and look in `smokescreen-tap`'s log for refused hosts.
+
+Start `smokescreen-tap` before `tap` every time. `deploy/test/atproto` shows what Tap does without it, or without
+plc.directory, which it reaches through it:
+
+- While Tap keeps running, accounts it already read still arrive. A new account arrives after its next retry, which
+  Tap makes after one minute, then two, and up to an hour apart.
+- After a restart, or a day after it last looked an account up, Tap has no key to check that account's changes with. It
+  logs `failed to parse operations`, drops them and moves on, and both containers stay healthy. The records arrive with
+  the account's next change, once Tap can look it up again (it keeps a failure for two minutes).
+- A deletion dropped that way never arrives: the record stays in our index
+  ([indigo#1561](https://github.com/bluesky-social/indigo/issues/1561)).
+
+Nothing of ours notices this yet. The check that N34 brings must compare two things for each account: Tap's revision
+(`/info/<did>`) with the PDS's (`com.atproto.sync.getLatestCommit`), which shows changes that have not arrived, and the
+list of records with ours, since after the next change the revisions agree and a dropped deletion still remains.
+
 Complete these prerequisites:
 
 - **Variables in Coolify:** `UNSET_COMMIT`, all seven image digests, `CHAT_TICKET_PUBLIC_KEY`,
@@ -523,8 +543,9 @@ COMMIT;
 ```
 
 Never roll Tap back with the app. A Compose file from before `tap-admin-password` starts Tap without a password and
-puts it back on `pds`. Deploy the older app from a commit that keeps today's `tap`, `pds`, `pds-tap` and
-`tap_admin_password` definitions, and add `TAP_ADMIN_PASSWORD_FILE` and the secret to the older `indexer`. The separate
+puts it back on `pds`; one from before `smokescreen-tap` lets it call any address again. Deploy the older app from a
+commit that keeps today's `tap`, `smokescreen-tap`, `pds`, `tap-egress`, `pds-tap`, `tap-data` and `tap_admin_password`
+definitions, and add `TAP_ADMIN_PASSWORD_FILE` and the secret to the older `indexer`. The separate
 indexer image of `af8d07d0` already reads that variable. Without it that indexer starts and at first reports healthy
 although Tap refuses it, so check that its log says `channel_open`.
 
@@ -543,6 +564,26 @@ journal (`x-logging` in `compose.yaml`). The ceilings are starting points that w
 real traffic, and raise one if a container is restarted for running out of memory.
 Every service also has a `cpus` cap, sized for an assumed 4 vCPUs on VM646 (not stated elsewhere; adjust if the VM differs), so no one service can starve PostgreSQL; PostgreSQL has the largest share.
 These limits and the `journald` log driver are verified for Docker only. Podman needs separate verification: it has its own journald log driver, and rootless cgroup v1 does not apply memory limits.
+
+### Check the PDS from outside
+
+After a deploy that changes Traefik, `traefik/pds.yaml` or the PDS, from outside the VM and before testers use it.
+`deploy/test/edge` covers the routes, but Pangolin is not in it. Stop at the first that fails and put back Traefik's
+flags and `traefik/pds.yaml` together, since each names the other's listeners.
+
+1. **The limit counts each visitor.** From one network, send 40 wrong sign-ins:
+   `for i in $(seq 40); do curl -s -o /dev/null -w '%{http_code} ' --json '{"identifier":"nobody.staging.unset.name","password":"wrong"}' https://staging.unset.ac/xrpc/com.atproto.server.createSession; done`.
+   It answers 401, then 429. Within a minute, send one from another network, such as a phone's: 401. A 429 there means
+   every visitor shares one address: Pangolin does not set `X-Forwarded-For` for this name.
+2. **OAuth to the end.** In a private window, sign in at `https://staging.unset.sh` with a tester's handle: the PDS's
+   page takes the password, and the browser returns signed in. Reload the page: still signed in.
+3. **A repo and a blob.** `curl -sD - -o /dev/null 'https://staging.unset.ac/xrpc/com.atproto.sync.getRepo?did=<did>'`
+   answers 200 with `application/vnd.ipld.car`; `com.atproto.sync.getBlob?did=<did>&cid=<cid>` answers 200 with the
+   picture's type.
+4. **The firehose.** `bun -e 'const s = new WebSocket("wss://staging.unset.ac/xrpc/com.atproto.sync.subscribeRepos"); s.onopen = () => console.log("open"); s.onmessage = () => console.log("event"); s.onclose = (e) => console.log("closed", e.code)'`
+   prints `open`, then `event` when a tester saves a card, and stays open for two minutes.
+5. **A handle's identity.** `curl https://<name>.staging.unset.name/.well-known/atproto-did` answers the member's DID, and
+   the DID's document names that handle. Any other path at that name answers 404.
 
 ### Log retention
 
@@ -726,8 +767,8 @@ its certificate at start only, so a renewed certificate takes effect when the se
 3. Retire: nothing to remove for a leaf under the same CA.
 
 A new CA is a longer change: first add the new CA to every trust file beside the old one, recreate every service that
-trusts it, then move leaves to the new CA one by one, and remove the old CA last. Whether Bun 1.4.5 accepts two CA
-certificates in one file is unverified here; check a handshake from each client before retiring the old CA.
+trusts it, then move leaves to the new CA one by one, and remove the old CA last. Bun 1.5.0's `fetch`
+accepts leaves of either CA when one file holds both; check a handshake from each client before retiring the old CA.
 
 ## Group host
 

@@ -54,6 +54,7 @@ function memberPds(pages: Pages, { callTimeoutMs, most = 300 }: { callTimeoutMs?
   const fetchHandler = (path: string, init?: RequestInit) => bounded(new URL(path, "https://pds.test"), init);
   const { pdsCall } = createPdsCall({
     client: { restore: async () => ({ fetchHandler }) },
+    attempt: (use) => use(),
     endSessions: async () => undefined,
     tokenSetRemains: async () => true,
     log: silent,
@@ -482,7 +483,8 @@ describe("erasing what a member wrote", () => {
             boundAtprotoFetch((_url, sent) => fetchHandler(path, sent ?? {}))(`https://pds.test${path}`, init),
         }),
       },
-      endSessions: async () => undefined,
+      attempt: (use) => use(),
+    endSessions: async () => undefined,
       tokenSetRemains: async () => true,
       log: silent,
     });

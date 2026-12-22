@@ -21,6 +21,7 @@ const scopes: SignInScopes = {
     held.push(did);
     return fn(new AbortController().signal);
   },
+  ending: (_did, fn) => fn(),
 };
 
 /** The appState a sign-in for `did` from the browser holding `nonce` seals (grant.ts `sealState`). */
@@ -118,7 +119,7 @@ describe("grant", () => {
     const grant = createGrant({ client: fake, ...deps });
     expect((await grant.start("alice.example.com", NONCE, AbortSignal.timeout(1000))).ok).toBe(true);
     expect(seen).toBe(sealed(NONCE));
-    expect(grant.start("alice.example.com", "web", AbortSignal.timeout(1000))).rejects.toThrow(RangeError);
+    await expect(grant.start("alice.example.com", "web", AbortSignal.timeout(1000))).rejects.toThrow(RangeError);
   });
 
   test("start_for_a_did_asks_for_that_account_without_resolving_a_handle", async () => {
@@ -154,7 +155,7 @@ describe("grant", () => {
     const open = createGrant({ client: fake, ...deps, signUpServer: "https://pds.example" });
     expect((await open.create(NONCE, AbortSignal.timeout(1000))).ok).toBe(true);
     expect(seen).toEqual(["https://pds.example", "create", JSON.stringify({ v: 1, nonce: NONCE, did: null })]);
-    expect(open.create("web", AbortSignal.timeout(1000))).rejects.toThrow(RangeError);
+    await expect(open.create("web", AbortSignal.timeout(1000))).rejects.toThrow(RangeError);
   });
 
   test("create_is_closed_without_a_sign_up_server_and_asks_nobody", async () => {
@@ -222,7 +223,11 @@ describe("grant", () => {
   test("end_if_last_keeps_the_grant_and_reports_the_failure_when_the_lock_or_count_fails", async () => {
     const revoked: string[] = [];
     const fake = { revoke: async (did: string) => void revoked.push(did) } as unknown as GrantOptions["client"];
-    const broken: SignInScopes = { during: (fn) => fn(), exclusive: async () => Promise.reject(new Error("timeout")) };
+    const broken: SignInScopes = {
+      during: (fn) => fn(),
+      exclusive: async () => Promise.reject(new Error("timeout")),
+      ending: scopes.ending,
+    };
     let signedOut = false;
     const afterwards = async () => void (signedOut = true);
     const lockless = createGrant({ client: fake, ...deps, scopes: broken });
@@ -240,7 +245,7 @@ describe("grant", () => {
     const steps: string[] = [];
     const fake = { revoke: async () => void steps.push("revoke") } as unknown as GrantOptions["client"];
     const tracing: SignInScopes = {
-      during: (fn) => fn(),
+      ...scopes,
       exclusive: async (_did, fn) => {
         steps.push("lock");
         const result = await fn(new AbortController().signal);

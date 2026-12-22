@@ -1,6 +1,7 @@
 // The backend process's composition root: load the configuration (refusing to start on a missing or invalid key),
 // build each area once in dependency order (src/wiring/), and hand what they built to the server.
 import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
+import { STOP_WITHIN_MS } from "./libs/atproto/oauth/renewals.ts";
 import { createPrivateRecords } from "./libs/atproto/pds/space-repo.ts";
 import { connectionOf } from "./libs/postgres/config.ts";
 import { LockNamespace, withAdvisoryLock } from "./libs/postgres/lock.ts";
@@ -97,7 +98,8 @@ serve(
   { api: config.LISTEN_PORT, probe: config.PROBE_PORT },
   stores.tls,
   async () => {
-    await housekeeping.stop();
+    await Promise.all([housekeeping.stop(), stores.finishRenewals()]);
   },
   stores.finishComparison,
+  STOP_WITHIN_MS,
 );

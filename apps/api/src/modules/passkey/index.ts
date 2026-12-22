@@ -127,8 +127,8 @@ export function plugin({ sessions, passkeys, profiles, authorizer }: PasskeyDeps
           description:
             "Wraps the passkey plugin's `auth.api.verifyPasskeyRegistration`, which checks the authenticator's answer " +
             "against the started registration, web's origin and its host, and that it verified its user. " +
-            "`passkey_refused`: it did not. `sign_in_again` and `passkey_required` are checked again here, as on the " +
-            "start.",
+            "`passkey_refused`: it did not, or its attestation carries certificates, which registration does not ask " +
+            "for. `sign_in_again` and `passkey_required` are checked again here, as on the start.",
           tags: ["passkey"],
         },
       },

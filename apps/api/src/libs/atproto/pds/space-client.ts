@@ -25,7 +25,7 @@ function parsed(text: string): Json {
 
 /** `xrpc` with the answer unparsed, for a caller that bounds what it parses (../listing.ts). */
 export async function xrpcText(agent: Pick<Agent, "fetchHandler">, nsid: string, input: Call): Promise<string> {
-  const path =
+  const path: `/${string}` =
     "query" in input
       ? `/xrpc/${nsid}?${new URLSearchParams(Object.entries(input.query).map(([k, v]): [string, string] => [k, String(v)])).toString()}`
       : `/xrpc/${nsid}`;

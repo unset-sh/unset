@@ -1,4 +1,4 @@
-# One install for the whole workspace (https://bun.com/docs/pm/workspaces, bun-v1.4.5). Isolated is Bun's default
+# One install for the whole workspace (https://bun.com/docs/pm/workspaces, bun-v1.5.0). Isolated is Bun's default
 # linker for a new workspace (docs/pm/isolated-installs.mdx); written down so it never changes silently.
 [install]
 exact = true
@@ -42,7 +42,7 @@ coverageReporter = ["text", "lcov"]
 coverageSkipTestFiles = true
 coveragePathIgnorePatterns = ["packages/lexicons/src/gen/**"]
 
-# bun fmt: Prettier's output and options (docs/format/index.mdx, bun-v1.4.5). One width for the whole repository.
+# bun fmt: Prettier's output and options (docs/format/index.mdx, bun-v1.5.0). One width for the whole repository.
 [fmt]
 printWidth = 120
 # Skipped: the agent-kit copy (checked byte for byte by sync.mjs); brand, which keeps its own checks and generated
