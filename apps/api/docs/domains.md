@@ -47,8 +47,14 @@ The editor chooses it once per card, so a create sent again after its answer was
 that already holds a card, on the page or not, in the repo or in the personal space, is a conflict: the API cannot tell
 whether that card is this editor's, or was changed since, so it never writes over it. So a create reads its key in the
 store the card would not go to, and the commit's own read covers the other one. When that store gives no answer, the
-card is left unsaved. Only a sign-in without the permission for the personal space goes on without the look: it can have
-made no card there. The editor reads the page, finds
+card is left unsaved.
+
+There is one exception. A sign-in without the permission for the personal space gets `scope_missing` there, and a create
+for the repo goes on without that look, since otherwise such a member could save nothing. This sign-in can have made no
+card in the space. An earlier one of theirs may have, under the same key: the card is then in both stores, and nothing
+in this save can see it.
+
+The editor reads the page, finds
 its card by the key and saves what is left as an edit on that card's CID. A create without a key gets one from the API.
 
 The PDS answers a create at a taken key with a 500, as it answers its own faults. So when a commit gets no clear answer
@@ -61,6 +67,11 @@ is uploaded or written. When more people would read it, that entry is refused (`
 The CID cannot do this: it is a hash of the record, so a card moved between the personal space and the repo keeps it. An
 entry that names no audience counts as shown to the member alone. A move, a surface or a delete carries no new words and
 needs none.
+
+Each store's commit is built on the page that comparison read, so a level another app gives a card in between is a
+conflict. When the save itself moves a card into the space first, it reads both pages again and compares every entry
+again. The page's own level is in the repo's page record, which a commit to the space cannot name: another app may change
+it in the moment before a private card's commit. Those words then stay in the space, for the people that change lets in.
 
 ### Page entry order
 

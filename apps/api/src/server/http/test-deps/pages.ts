@@ -76,7 +76,7 @@ export function pageDeps(overrides: PageOverrides) {
   };
   // No personal space unless a test gives one: no private cards.
   const privateCards: CardRepo = {
-    latestCommit: unused("privateCards.latestCommit"),
+    latestCommit: () => Promise.resolve({ ok: true, cid: "none" }),
     loadPage: () => Promise.resolve({ ok: true, value: null }),
     loadCard: unused("privateCards.loadCard"),
     listRecords: (did, collection) => listedCards(privateCards, did, collection),

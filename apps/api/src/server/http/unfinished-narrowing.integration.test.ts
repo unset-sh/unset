@@ -186,6 +186,7 @@ function memoryStore(gate: Faults, name: string) {
   let keys = 0;
   let down = false;
   let missedPages = 0;
+  let uploads = 0;
   let closedTo = false;
   const ungranted = new Set<string>();
   let unanswered: string | undefined;
@@ -235,7 +236,10 @@ function memoryStore(gate: Faults, name: string) {
       };
     },
     allocateRkey: () => `${name}${String((keys += 1))}`,
-    uploadPicture: async (_did, bytes) => ({ ok: true, file: bytes[0] === OTHER_BYTES[0] ? OTHER_BLOB : BLOB }),
+    uploadPicture: async (_did, bytes) => {
+      uploads += 1;
+      return { ok: true, file: bytes[0] === OTHER_BYTES[0] ? OTHER_BLOB : BLOB };
+    },
     recordCid,
     applyWrites: async (_did, writes, swap) => {
       const refused = { ok: false, failure: "pds_unreachable" } as const;
@@ -343,6 +347,8 @@ function memoryStore(gate: Faults, name: string) {
   return {
     repo: name === "closed" ? inSpace : repo,
     records,
+    /** How many picture files were sent here, whether a record uses them or not. */
+    uploads: () => uploads,
     cid,
     put(path: string, value: Record<string, unknown>) {
       head += 1;
@@ -699,6 +705,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
       pageChanges: { enqueue: async () => undefined },
       libraryImages: { read: meanwhile.at("the picture's file", open.image) },
       privateImages: { read: meanwhile.at("the picture's file", closed.image) },
+      images: { ...testDeps().images, draft: async () => ({ webp: BYTES, width: 4, height: 3 }) },
       members: { has: async () => true, standing: async () => "known" },
       discoverability: {
         get: async () => ({ searchEngines: true, aiSearch: false, title: "Found by this", description: "" }),
@@ -1656,6 +1663,7 @@ describe("words an editor showed as being for fewer people than would read them 
     await widened.page(w);
     await settle(w);
     const pictures = [...w.open.records.keys(), ...w.closed.records.keys()].toSorted();
+    const [inRepo, inSpace] = [w.open.uploads(), w.closed.uploads()];
     const content = { kind: "pictures", images: [{ draft: "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f", alt: WORDS }] };
     for (const card of [
       { rkey: "", cid: "", key: "3jzfcijpj2z2k" },
@@ -1665,6 +1673,51 @@ describe("words an editor showed as being for fewer people than would read them 
       expect(body).toMatchObject({ saved: [], refused: [{ rkey: card.rkey, index: 0, code: "audience_widened" }] });
     }
     expect([...w.open.records.keys(), ...w.closed.records.keys()].toSorted()).toEqual(pictures);
+    expect([w.open.uploads(), w.closed.uploads()]).toEqual([inRepo, inSpace]);
+    // Sent for everyone, as the page is now, the same picture is uploaded and published.
+    const known = { rkey: "", cid: "", key: "3jzfcijpj2z2k", content, audience: "public" };
+    expect((await save(w, known)).body.saved).toHaveLength(1);
+    expect([w.open.uploads(), w.closed.uploads()]).toEqual([inRepo + 1, inSpace]);
+  });
+
+  test("are not written when another app opens the card up between the save's look at it and its commit", async () => {
+    const w = await world([
+      { rkey: SECRET, text: SECRET, level: "only-me" },
+      { rkey: OTHER, text: OTHER },
+    ]);
+    const page = `${PAGE_COLLECTION}/self`;
+    const sent = { ...(await edit(w)), audience: "only-me" };
+    w.closed.afterNextPage(() => {
+      const record = w.closed.records.get(page) as { cards: { uri: string }[] };
+      w.closed.put(page, { ...record, cards: record.cards.map((entry) => ({ ...entry, visibility: "followers" })) });
+    });
+    expect((await save(w, sent)).body).toMatchObject({ saved: [], conflicts: [{ rkey: SECRET, index: 0 }] });
+    expect(everywhere(w)).toBe(false);
+    expect(await w.seen("follower")).toEqual([OTHER, SECRET]);
+    // Asked again, the save sees whom the card is for now.
+    expect((await save(w, sent)).body).toMatchObject({ saved: [], refused: [{ code: "audience_widened" }] });
+    expect(everywhere(w)).toBe(false);
+  });
+
+  test("are not written when the card is opened up while the same save moves another one into the space", async () => {
+    const MINE = "mine";
+    const w = await world([
+      { rkey: SECRET, text: SECRET },
+      { rkey: MINE, text: MINE, level: "only-me" },
+    ]);
+    const page = `${PAGE_COLLECTION}/self`;
+    const level = (store: Store, visibility: string) => {
+      const record = store.records.get(page) as { cards: { uri: string }[] };
+      store.put(page, { ...record, cards: record.cards.map((entry) => ({ ...entry, visibility })) });
+    };
+    const mine = (await w.own()).cards.find((card) => card.rkey === MINE);
+    const moved = { rkey: SECRET, cid: (await secretOf(w))?.cid, audience: "only-me", text: "moved words" };
+    level(w.open, "only-me");
+    w.closed.afterNextPage(() => level(w.closed, "followers"));
+    const documents = [moved, { rkey: MINE, cid: mine?.cid, audience: "only-me", text: WORDS }];
+    const { body } = await w.ask("/me/page/documents", "PATCH", { documents });
+    expect(body).toMatchObject({ saved: [{ rkey: SECRET, index: 0 }], conflicts: [{ rkey: MINE, index: 1 }] });
+    expect(everywhere(w)).toBe(false);
   });
 
   test("are not written on a public page when the editor does not say who it showed them to", async () => {

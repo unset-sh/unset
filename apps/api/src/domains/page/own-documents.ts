@@ -786,11 +786,16 @@ export async function saveOwnedPages(
       ...(stopped === undefined ? {} : { stopped }),
     };
   };
-  const space = await stores.private.loadPage(did);
-  // A grant without the space permission has no space, so nothing of it to save.
-  if (!space.ok && space.failure !== "scope_missing") return nothingSaved(space.failure);
-  const spaceRefs = space.ok ? cardRefs(did, space.value) : [];
-  const inSpace = new Set(spaceRefs.map((ref) => ref.rkey));
+  /** The space's page now and its cards; a grant without the space permission has no space, so nothing of it to save. */
+  const readSpace = async () => {
+    const read = await pageAt(stores.private, did);
+    if (read.ok) return { ok: true as const, at: read.at, refs: cardRefs(did, read.at.page) };
+    return read.failure === "scope_missing" ? { ok: true as const, at: undefined, refs: [] } : read;
+  };
+  const first = await readSpace();
+  if (!first.ok) return nothingSaved(first.failure);
+  let space = first;
+  let inSpace = new Set(space.refs.map((ref) => ref.rkey));
   /** The repo's page now, the level it gives a new card, and the listed cards that are not public. */
   const readRepo = async () => {
     const read = await pageAt(stores.public, did);
@@ -799,7 +804,7 @@ export async function saveOwnedPages(
     const level = readVisibility(heldPage(did, read.at.page, recorded));
     const held = heldLevels(recorded);
     const refs = cardRefs(did, read.at.page);
-    const levels = new Map([...refs, ...spaceRefs].map((ref) => [ref.rkey, levelHeld(level, ref, held)]));
+    const levels = new Map([...refs, ...space.refs].map((ref) => [ref.rkey, levelHeld(level, ref, held)]));
     const closed = refs.filter((ref) => levelHeld(level, ref, held) !== "public");
     return { ok: true as const, at: read.at, level, levels, closed: new Set(closed.map((ref) => ref.rkey)) };
   };
@@ -830,7 +835,7 @@ export async function saveOwnedPages(
   const inOtherStore = async (key: string): Promise<CardLoad> => {
     if (repo?.ok === true && repo.level !== "public") return stores.public.loadCard(did, key);
     // This sign-in cannot reach the space, so no save of it made a card there.
-    return space.ok ? stores.private.loadCard(did, key) : { ok: false, failure: "not_found" };
+    return space.at === undefined ? { ok: false, failure: "not_found" } : stores.private.loadCard(did, key);
   };
   const onPage = new Set(repo?.ok === true ? cardRefs(did, repo.at.page).map((ref) => ref.rkey) : []);
   let moves = 0;
@@ -871,18 +876,22 @@ export async function saveOwnedPages(
       halted = moved.stopped;
     }
   }
-  // A move commits to the repo, so what is left for it is judged again, by the page as it is after the move.
-  if (moves > 0 && ready.some(({ draft }) => !inSpace.has(draft.rkey))) {
+  // A move commits to both stores, so every draft is judged again, by the two pages as they are after it.
+  if (moves > 0 && ready.length > 0) {
+    const moved = await readSpace();
+    if (moved.ok) {
+      space = moved;
+      inSpace = new Set(space.refs.map((ref) => ref.rkey));
+    }
     repo = await readRepo();
-    for (let at = ready.length - 1; at >= 0; at -= 1) {
-      const { draft, index } = ready[at] as (typeof ready)[number];
-      if (repo.ok ? !misplaced(draft) && !widened(draft) : inSpace.has(draft.rkey)) continue;
-      ready.splice(at, 1);
-      if (repo.ok) conflicts.push({ rkey: draft.rkey, index });
-      else {
-        unsaved.push({ rkey: draft.rkey, index });
-        halted = stoppedOf(repo.failure) ?? "pds_unreachable";
-      }
+    const unread = moved.ok ? (repo.ok ? undefined : repo.failure) : moved.failure;
+    for (const { draft, index } of ready.splice(0)) {
+      const ref = { rkey: draft.rkey, index };
+      if (unread !== undefined) {
+        unsaved.push(ref);
+        halted = stoppedOf(unread) ?? "pds_unreachable";
+      } else if (misplaced(draft) || widened(draft)) conflicts.push(ref);
+      else ready.push({ draft, index });
     }
   }
   const isPrivate = (draft: DocumentDraft) =>
@@ -907,7 +916,7 @@ export async function saveOwnedPages(
         ),
     closed.drafts.length === 0
       ? none
-      : await saveOwnedDocuments(stores.private, did, closed.drafts, now, pictures, screens.private),
+      : await saveOwnedDocuments(stores.private, did, closed.drafts, now, pictures, screens.private, space.at),
   ];
   const back = <T extends { readonly index: number }>(part: 0 | 1, items: readonly T[]) =>
     items.map((item) => ({ ...item, index: (part === 0 ? open : closed).at[item.index] as number }));
