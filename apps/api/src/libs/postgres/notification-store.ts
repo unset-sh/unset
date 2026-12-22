@@ -93,6 +93,21 @@ async function insertIn(tx: TransactionSQL, userId: string, notification: Notifi
       `;
 }
 
+/**
+ * Whether one of `members` was erased or that has begun. Their locks are held until the caller's transaction ends, so an
+ * erasure (member-rows.ts) either finds the entry it writes or is seen here. In one order everywhere, so two notices
+ * between the same members never wait for each other.
+ */
+async function isLeaving(tx: TransactionSQL, members: readonly Did[]): Promise<boolean> {
+  for (const did of members.toSorted())
+    await tx`SELECT pg_advisory_xact_lock_shared(${LockNamespace.memberRows}::int4, hashtext(${did}))`;
+  const [leaving] = await tx<{ any: boolean }[]>`
+    SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ANY(${members}::text[]))
+        OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ANY(${members}::text[])) AS any
+  `;
+  return leaving?.any !== false;
+}
+
 /** NotificationStore.insertUnder, inside the caller's transaction. */
 async function insertUnderIn(
   tx: TransactionSQL,
@@ -102,15 +117,7 @@ async function insertUnderIn(
   hours: number,
   members: readonly Did[] = [],
 ): Promise<boolean> {
-  // Held until the entry is in, so an erasure (member-rows.ts) either finds it or is seen here. In one order
-  // everywhere, so two notices between the same members never wait for each other.
-  for (const did of members.toSorted())
-    await tx`SELECT pg_advisory_xact_lock_shared(${LockNamespace.memberRows}::int4, hashtext(${did}))`;
-  const [leaving] = await tx<{ any: boolean }[]>`
-    SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ANY(${members}::text[]))
-        OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ANY(${members}::text[])) AS any
-  `;
-  if (leaving?.any !== false) return false;
+  if (await isLeaving(tx, members)) return false;
   // A plugin's notices are counted by the plugin; one about a member or a community by its reason and them, any
   // other source's by its reason and topic. A transaction-scoped advisory lock on that makes concurrent sends count one after another.
   const source = notification.plugin ?? aboutOf(notification) ?? notification.topic ?? null;
@@ -155,7 +162,6 @@ async function isPermitted(
      WHERE did = ${did} AND plugin = ${plugin} AND enabled
        AND operations @> ${JSON.stringify([operation])}::text::jsonb
        AND extract(epoch FROM updated_at)::text = ${version}
-       AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})
        FOR SHARE`) as unknown[];
   return rows.length > 0;
 }
@@ -169,6 +175,7 @@ export function createNotificationStore(pool: Pool) {
 
     async insertPermitted(userId, notification, permission, under) {
       return await pool.begin(async (tx) => {
+        if (await isLeaving(tx, [permission.did])) return "denied";
         if (!(await isPermitted(tx, permission))) return "denied";
         if (under !== undefined)
           return (await insertUnderIn(tx, userId, notification, under.limit, under.hours)) ? "inserted" : "over_limit";
