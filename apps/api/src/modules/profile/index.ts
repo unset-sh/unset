@@ -9,6 +9,7 @@ import type { Did } from "../../domains/identity/index.ts";
 import { cardVisibility } from "../../domains/page/visibility.ts";
 import { DISCOVERABILITY_OFF, searchPresence } from "../../domains/profile/discoverability.ts";
 import type { DiscoverabilityPort } from "../discoverability/contracts.ts";
+import type { PublicPages } from "../../domains/authz/public-page.ts";
 import { createVisibleCards } from "./visible-cards.ts";
 import { ALWAYS, fieldProblem, problem, UNTRUSTED_ORIGIN } from "../../server/http/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
@@ -46,6 +47,7 @@ export type ProfileDeps = {
   /** The member's Search and AI choices, for whether the public page may be indexed. */
   readonly discoverability: Pick<DiscoverabilityPort, "get">;
   readonly authorizer: Authorizer;
+  readonly publicPages: Pick<PublicPages, "mayRead">;
   readonly members: MembersPort;
   readonly audiencePages: AudiencePagesPort;
   /**
@@ -63,6 +65,7 @@ export function plugin({
   privatePages,
   discoverability,
   authorizer,
+  publicPages,
   members,
   audiencePages,
   graph,
@@ -71,6 +74,7 @@ export function plugin({
   const visible = createVisibleCards({
     privatePages,
     authorizer,
+    publicPages,
     audiencePages,
     graph,
   });

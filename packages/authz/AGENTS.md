@@ -29,6 +29,10 @@ Load the matching guidance before the relevant work.
   (`domains/profile/operations.ts`), retrying with backoff. A daily sweep queues every signed-in member again.
 - Until OpenFGA goes, the API writes each page level to `app.profile_level` as well, for the Postgres decision (apps/api
   `libs/postgres/authorizer.ts`, `wiring/authz.ts`). Both answer the same cases; a rule changed here changes there.
+  A level counts there only once it was read from the page record (`verified`), and one read before a member's erasure is
+  refused after they return (`not_before`). Ask `readingNow` before reading the page, and record under the page's lock.
+- Who may read a page whose record says public is decided in apps/api `domains/authz/public-page.ts` alone, also for
+  someone with no account here and for the listings search engines get.
 - The application database remains authoritative. Relationship projections need explicit permitted writers, reconciliation and partial-failure handling; cross-system writes are not atomic.
 - Model and tuple writes target an explicitly authorized environment with scoped store/model identifiers. Use disposable data for experiments.
 - Production authorization changes require reviewed rollout, compatibility and recovery. Preserve the model's security boundaries when tests fail.

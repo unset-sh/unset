@@ -1,6 +1,7 @@
 // Which of a member's cards one viewer sees: the rule GET /users/:actor/profile answers with, and the one a picture
 // that is not public follows (GET /users/:actor/images), so a picture is shown exactly where a card that shows it is.
 import { type Authorizer, type Decision, ownProfile, principalOf } from "../../domains/authz/index.ts";
+import type { PublicPages } from "../../domains/authz/public-page.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { isAudience } from "../../domains/profile/audience.ts";
 import { audienceIncludes } from "@unset-sh/authz/visibility";
@@ -11,7 +12,8 @@ import type { AudiencePagesPort, OwnerPage, PrivatePagesPort, SeenCards } from "
 
 export type VisibleCardsDeps = {
   readonly privatePages: PrivatePagesPort;
-  readonly authorizer: Authorizer;
+  readonly authorizer: Pick<Authorizer, "may">;
+  readonly publicPages: Pick<PublicPages, "mayRead">;
   readonly audiencePages: AudiencePagesPort;
   readonly graph: Pick<GraphPort, "safety" | "side" | "sync">;
 };
@@ -24,7 +26,7 @@ const refusal = (decision: Decision): SeenCards | null => {
   return decision === "deny" ? restricted : { ok: false, reason: "authorization_unavailable" };
 };
 
-export function createVisibleCards({ privatePages, authorizer, audiencePages, graph }: VisibleCardsDeps) {
+export function createVisibleCards({ privatePages, authorizer, publicPages, audiencePages, graph }: VisibleCardsDeps) {
   /**
    * An audience page as `viewer` reads it. The space host decides first; for followers and friends the viewer's own
    * record must also say accepted, so a request still waiting, or a friendship the viewer ended, shows nothing even
@@ -47,7 +49,7 @@ export function createVisibleCards({ privatePages, authorizer, audiencePages, gr
 
   /** A page whose record says public, as someone with no session reads it. */
   const publicCards = async (owner: Did, page: OwnerPage): Promise<SeenCards> =>
-    refusal(await authorizer.may(principalOf(null), "read", ownProfile(owner))) ?? { ok: true, cards: page.cards };
+    refusal(await publicPages.mayRead(principalOf(null), owner)) ?? { ok: true, cards: page.cards };
 
   /** The cards `viewer` (null for a visitor) sees on `owner`'s main page. */
   async function seen(viewer: Did | null, owner: Did, page: OwnerPage): Promise<SeenCards> {
@@ -81,7 +83,11 @@ export function createVisibleCards({ privatePages, authorizer, audiencePages, gr
     // the other while a level changes never opens it; an unavailable decision shows nothing.
     if (!isOwner) {
       if (visibility !== "public" && visibility !== "signed-in") return restricted;
-      const refused = refusal(await authorizer.may(principal, "read", ownProfile(owner)));
+      const refused = refusal(
+        await (visibility === "public"
+          ? publicPages.mayRead(principal, owner)
+          : authorizer.may(principal, "read", ownProfile(owner))),
+      );
       if (refused !== null) return refused;
     }
     const members = isOwner || (await authorizer.may(principal, "read_signed_in", ownProfile(owner))) === "allow";

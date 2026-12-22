@@ -4,7 +4,8 @@
 // A test named KNOWN DEFECT records an answer that is wrong today beside the one the rules require: never take the first
 // for the rule, in a reader's head or in another implementation. Fails, never skips, without Postgres and OpenFGA.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { AuthzFacts, Authorizer } from "../../domains/authz/index.ts";
+import type { AuthzFacts, Authorizer, ProfileVisibility } from "../../domains/authz/index.ts";
+import { createPublicPages, type PublicPages } from "../../domains/authz/public-page.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import type { CardRepo } from "../../domains/page/card-repo.ts";
 import { setCardVisibility } from "../../domains/page/card-visibility.ts";
@@ -17,6 +18,7 @@ import {
   VISIBILITIES,
   type Visibility,
 } from "../../domains/page/visibility.ts";
+import { createDiscoverability } from "../../domains/profile/discoverability.ts";
 import { personOf } from "../../domains/profile/people.ts";
 import { type Audience, publishAudience } from "../../domains/profile/audience.ts";
 import { createAudiencePages } from "../../libs/atproto/audience-pages.ts";
@@ -24,9 +26,10 @@ import { createPublicProfiles } from "../../libs/atproto/public-profile.ts";
 import { startTestMembers } from "../../libs/auth/test-members.ts";
 import { startTestOpenFga } from "../../libs/openfga/test-store.ts";
 import { createAppviewIndex } from "../../libs/postgres/appview-index.ts";
+import { createDiscoverabilityStore } from "../../libs/postgres/discoverability-store.ts";
 import { createMembers } from "../../libs/postgres/members.ts";
 import { createNotificationStore } from "../../libs/postgres/notification-store.ts";
-import { createPostgresAuthorizer, createProfileLevels } from "../../libs/postgres/authorizer.ts";
+import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../../libs/postgres/authorizer.ts";
 import { createPool, type Pool } from "../../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
 import { createNotifications } from "../../modules/notifications/service.ts";
@@ -162,6 +165,8 @@ const NO_PAGE = did("nopage");
 const NO_LEVEL = did("nolevel");
 /** Has a session and a page for signed-in members, but nothing says who owns either. */
 const UNOWNED = did("unowned");
+/** Never signed in to unset.sh; another app wrote their public page. */
+const OUTSIDER = did("outsider");
 /** Had a public page, then deleted their account. Their records are still on their PDS and in the index. */
 const ERASED = did("erased");
 /** Erased as well, and then a level was recorded by work that began before the erasure. */
@@ -216,6 +221,8 @@ function memoryRepo(owner: Did, records = new Map<string, unknown>()) {
   return { read, repo, records, fill };
 }
 
+/** The level each owner's own page record says. */
+const LEVEL_ON_RECORD = new Map<Did, Visibility>();
 const personal = new Map<Did, ReturnType<typeof memoryRepo>>();
 const audiences = new Map<Did, Record<Audience, ReturnType<typeof memoryRepo>>>();
 
@@ -230,7 +237,8 @@ let index: ReturnType<typeof createAppviewIndex>;
 /** Who decides. Every answer is asked of both. */
 const DECIDERS = ["OpenFGA", "Postgres"] as const;
 type Decider = (typeof DECIDERS)[number];
-let deciders: Record<Decider, { readonly up: Authorizer; readonly down: Authorizer }>;
+type Deciding = { readonly authorizer: Authorizer; readonly publicPages: PublicPages };
+let deciders: Record<Decider, { readonly up: Deciding; readonly down: Deciding }>;
 const tokens = new Map<Did, string>();
 /** The records a member's PDS serves, by path; it answers for no other member. */
 const served = new Map<Did, ReadonlyMap<string, unknown>>();
@@ -245,6 +253,7 @@ const PROFILE = { $type: "sh.unset.actor.profile", displayName: "Owner" };
 /** Saves `owner`'s page at `level`, or naming none, with every card, where the real publishing puts each. */
 async function savePage(owner: Did, level: string | undefined): Promise<void> {
   const visibility = readVisibility({ visibility: level });
+  LEVEL_ON_RECORD.set(owner, visibility);
   // Only a public card on a public page is in the public repo; the rest are in the personal space.
   const open: readonly Card[] = visibility === "public" ? ["public"] : [];
   const repo = memoryRepo(owner);
@@ -275,12 +284,13 @@ async function indexRepo(owner: Did, records: ReadonlyMap<string, unknown>): Pro
 type Outage = { by?: Decider; authorizer?: boolean; viewerGrant?: boolean; blocks?: boolean };
 
 function api(outage: Outage = {}, ports: Parameters<typeof testDeps>[0] = {}) {
-  const authorizer = deciders[outage.by ?? "OpenFGA"][outage.authorizer ? "down" : "up"];
+  const { authorizer, publicPages } = deciders[outage.by ?? "OpenFGA"][outage.authorizer ? "down" : "up"];
   const { sessions } = members;
   return internalApi(
     testDeps({
       sessions: { current: (headers) => sessions.current(headers) },
       authorizer,
+      publicPages,
       publicProfiles: createPublicProfiles({
         plcUrl: new URL("https://plc.test"),
         dnsTimeoutMs: 100,
@@ -397,19 +407,31 @@ beforeAll(async () => {
     max: 1,
     connectTimeoutS: 1,
   });
+  /** As wiring/authz.ts puts them together. */
+  const deciding = (authorizer: Authorizer, database: Pool, recorded: Authorizer): Deciding => ({
+    authorizer,
+    publicPages: createPublicPages({ authorizer, standings: createStandings(database, 2_000), recorded }),
+  });
+  const { access, down } = fga;
   deciders = {
-    OpenFGA: { up: fga.access.authorizer, down: fga.down.authorizer },
+    OpenFGA: {
+      up: deciding(access.authorizer, pool, access.authorizer),
+      down: deciding(down.authorizer, pool, down.authorizer),
+    },
     Postgres: {
-      up: createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 }),
-      down: createPostgresAuthorizer({ pool: unreachable, log }),
+      up: deciding(createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 }), pool, access.authorizer),
+      down: deciding(createPostgresAuthorizer({ pool: unreachable, log }), unreachable, access.authorizer),
     },
   };
   const levels = createProfileLevels(pool);
+  const recordLevel = async (owner: Did, level: ProfileVisibility) =>
+    facts.recordProfileVisibility(owner, level, await facts.readingNow());
   // Each decider's facts, as wiring/authz.ts records them.
   const facts: AuthzFacts = {
     ...fga.access.facts,
-    async recordProfileVisibility(owner, level) {
-      await levels.recordProfileVisibility(owner, level);
+    readingNow: () => levels.readingNow(),
+    async recordProfileVisibility(owner, level, readAt) {
+      await levels.recordProfileVisibility(owner, level, readAt);
       await fga.access.facts.recordProfileVisibility(owner, level);
     },
     async forgetMember(owner) {
@@ -430,30 +452,30 @@ beforeAll(async () => {
   for (const level of LEVELS) {
     const stored = level === "a level unset does not know" ? "everyone" : level;
     await savePage(OWNERS[level], stored);
-    await facts.recordProfileVisibility(OWNERS[level], authzLevel(readVisibility({ visibility: stored })));
+    await recordLevel(OWNERS[level], authzLevel(readVisibility({ visibility: stored })));
   }
   await indexed(NO_PAGE, "sh.unset.actor.profile", { $type: "sh.unset.actor.profile", displayName: "New" });
   tokens.set(UNOWNED, await members.signIn(UNOWNED));
   await sql.run(`DELETE FROM auth.account WHERE "accountId" = '${UNOWNED}'`);
   await savePage(UNOWNED, "signed-in");
+  await savePage(OUTSIDER, "public");
   await savePage(NO_LEVEL, undefined);
-  await facts.recordProfileVisibility(NO_LEVEL, authzLevel(readVisibility({})));
+  await recordLevel(NO_LEVEL, authzLevel(readVisibility({})));
   for (const erased of [ERASED, ERASED_LATE]) {
     await savePage(erased, "public");
-    await facts.recordProfileVisibility(erased, "public");
-    await facts.forgetMember(erased);
+    await recordLevel(erased, "public");
     await sql.run(`INSERT INTO app.erased_member (did) VALUES ('${erased}');
       DELETE FROM app.oauth_session WHERE did = '${erased}'`);
+    await facts.forgetMember(erased);
   }
-  await facts.recordProfileVisibility(ERASED_LATE, "public");
+  await recordLevel(ERASED_LATE, "public");
   // Their PDS ended unset's grant with the account, so only their records can still show them.
   for (const owner of Object.values(INACTIVE)) await sql.run(`DELETE FROM app.oauth_session WHERE did = '${owner}'`);
   for (const [level, owner] of Object.entries(STRICTER)) {
     await savePage(owner, "public");
-    if (level !== "none") await facts.recordProfileVisibility(owner, authzLevel(readVisibility({ visibility: level })));
+    if (level !== "none") await recordLevel(owner, authzLevel(readVisibility({ visibility: level })));
   }
-  for (const owner of [MISPLACED, HALF_MOVED, ...Object.values(INACTIVE)])
-    await facts.recordProfileVisibility(owner, "public");
+  for (const owner of [MISPLACED, HALF_MOVED, ...Object.values(INACTIVE)]) await recordLevel(owner, "public");
 }, 60_000);
 
 afterAll(async () => {
@@ -503,6 +525,13 @@ describe("a page with something missing", () => {
   test("a page for signed-in members whose level was never recorded is kept from them", async () => {
     expect(await seen(UNOWNED, VIEWERS.stranger)).toBe(NOTHING);
     expect(await seen(UNOWNED, null)).toBe(NOTHING);
+  });
+
+  test("someone who never signed in here has the public page their records say, and no more", async () => {
+    for (const viewer of [null, VIEWERS.stranger, VIEWERS.blocked]) {
+      expect(await seen(OUTSIDER, viewer)).toEqual(["public"]);
+      expect(await seen(OUTSIDER, viewer, { authorizer: true })).toBe("503 authorization_unavailable");
+    }
   });
 
   test("an erased member has no page for anyone, though their records are still indexed", async () => {
@@ -651,6 +680,40 @@ describe("known defects", () => {
       served.delete(owner);
       expect(await seen(owner, null)).toBe("404 not_found");
       if (records !== undefined) served.set(owner, records);
+    }
+  });
+});
+
+describe("the pages search engines are told of", () => {
+  test("only public pages a visitor may read are listed, whoever decides, and none while it cannot be decided", async () => {
+    const optedIn = [
+      ...Object.values(OWNERS),
+      ...Object.values(STRICTER),
+      ...[NO_LEVEL, UNOWNED, OUTSIDER, ERASED, ERASED_LATE],
+    ];
+    const store = createDiscoverabilityStore(pool);
+    for (const owner of optedIn)
+      await store.save(owner, { searchEngines: true, aiSearch: false, title: "", description: "" });
+    const listed = async (by: Decider, authorizer?: true) => {
+      const { publicPages } = deciders[by][authorizer ? "down" : "up"];
+      const discoverability = createDiscoverability({
+        store,
+        // The records themselves, which an erased member's PDS still serves.
+        pageVisibility: async (owner) => LEVEL_ON_RECORD.get(owner),
+        openToVisitors: (owners) => publicPages.openToVisitors(owners),
+        handleOf: async () => ({ status: "invalid", checkedAt: 0 }),
+      });
+      const path = "/discoverable-profiles?for=search-engines";
+      const { status, body } = await ask(path, null, { by }, {}, { discoverability });
+      expect(status).toBe(200);
+      return (body.data as { did: Did }[]).map((each) => each.did);
+    };
+    for (const by of DECIDERS) {
+      expect({ by, listed: await listed(by) }).toEqual({
+        by,
+        listed: [OWNERS.public, NO_LEVEL, OUTSIDER].toSorted(),
+      });
+      expect(await listed(by, true)).toEqual([]);
     }
   });
 });

@@ -18,7 +18,7 @@ import type { Stores } from "./stores.ts";
 import type { Uploads } from "./uploads.ts";
 
 export function wirePages(
-  { config, log, pool, pdsCall, handles, publicProfiles }: Stores,
+  { config, log, pool, pdsCall, handles, publicProfiles, publicPages }: Stores,
   { libraryImages, privateImages }: Images,
   { images }: Uploads,
   { pages, pageLease, pageCards, pageChanges, moveCards }: PageCards,
@@ -45,10 +45,11 @@ export function wirePages(
     },
   });
   // Search and AI: the member's choices in Postgres; a page counts as public for the listing when the member's own
-  // repo says so, read as a signed-out visitor reads it (the repo, not the authorizer, decides who may read a page).
+  // repo says so, read as a signed-out visitor reads it, and a visitor may read it.
   const discoverability = createDiscoverability({
     store: createDiscoverabilityStore(pool),
     pageVisibility: (did) => publicProfiles.pageVisibility(did),
+    openToVisitors: (dids) => publicPages.openToVisitors(dids),
     handleOf: (did) => handles.verifyHandle(did),
   });
   const audienceStores = {

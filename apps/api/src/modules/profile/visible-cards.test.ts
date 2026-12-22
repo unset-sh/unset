@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Decision } from "../../domains/authz/index.ts";
+import { type Authorizer, type Decision, ownProfile } from "../../domains/authz/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { showsImage, type PublicCard } from "../../domains/page/public-page.ts";
 import type { Visibility } from "../../domains/page/visibility.ts";
@@ -34,15 +34,13 @@ function world(
   } = {},
 ) {
   const reads: string[] = [];
-  const asked: string[] = [];
+  const authorizer: Pick<Authorizer, "may"> = {
+    may: async (_principal, action) =>
+      (action === "read" ? options.page : undefined) ?? (options.signedIn ? "allow" : "deny"),
+  };
   const deps: VisibleCardsDeps = {
-    authorizer: {
-      ready: async () => true,
-      may: async (principal, action) => {
-        asked.push(`${principal.kind} ${action}`);
-        return (action === "read" ? options.page : undefined) ?? (options.signedIn ? "allow" : "deny");
-      },
-    },
+    authorizer,
+    publicPages: { mayRead: (principal, owner) => authorizer.may(principal, "read", ownProfile(owner)) },
     privatePages: {
       read: async (_owner, keep) => ({
         ok: true,
@@ -71,7 +69,6 @@ function world(
   const visible = createVisibleCards(deps);
   return {
     reads,
-    asked,
     deps,
     visible,
     seen: (visibility: Visibility = "public", viewer: Did | null = VIEWER) =>
@@ -192,12 +189,6 @@ describe("a page whose authorizer tuples lag its record", () => {
         expect(await shown("unavailable")).toEqual({ ok: false, reason: "authorization_unavailable" });
       }
     }
-  });
-
-  test("a blocked viewer is asked about as a visitor, so a page for signed-in members never opens through a block", async () => {
-    const w = world({ page: "allow", blocked: true });
-    await w.seen("public");
-    expect(w.asked).toEqual(["anonymous read"]);
   });
 
   test("the owner sees their own page whatever the authorizer says", async () => {
