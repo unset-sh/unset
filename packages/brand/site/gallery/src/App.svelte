@@ -2,7 +2,8 @@
  import { onMount } from 'svelte';
  import { catalog } from './catalog.js';
  import brandMeta from '$brand-dist/meta.json';
- import mark from '$brand-logo/unset-mark-white.svg';
+ import markDark from '$brand-logo/unset-07-on-dark.svg';
+ import markLight from '$brand-logo/unset-07-on-light.svg';
  const guideHref = import.meta.env.BASE_URL.replace(/components\/$/, '');
  import * as Tooltip from '$lib/registry/ui/tooltip/index.js';
  import { Icon } from '$lib/components/icon';
@@ -29,7 +30,7 @@
 
 <Tooltip.Provider>
 <div class="library">
- <header class="library-header"><div class="brand"><img src={mark} alt=""/><strong>unset.sh</strong><span></span><p>Design system</p></div><a class="guide-backlink" href={guideHref}><Icon name="back" size={16}/>Brand guide</a></header>
+ <header class="library-header"><div class="brand"><img class="mark-dark" src={markDark} alt=""/><img class="mark-light" src={markLight} alt=""/><strong>unset.sh</strong><span></span><p>Design system</p></div><a class="guide-backlink" href={guideHref}><Icon name="back" size={16}/>Brand guide</a></header>
  <div class="library-intro"><div><p class="eyebrow">BUILT TO GROW WITH UNSET</p><h1>One language.<br><span>Every component.</span></h1></div><p class="intro-note">All <strong>66</strong> entries from the shadcn-svelte component catalogue, using a shared theme and real component examples.</p></div>
  <div class="library-controls">
   <label>Appearance<select aria-label="Appearance" bind:value={theme}><option value="dark">Dark</option><option value="light">Light</option></select></label>

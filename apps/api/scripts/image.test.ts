@@ -134,7 +134,7 @@ describe("the build context", () => {
     }
     expect(ignore).not.toContain("!packages/brand/dist/");
     expect(included("packages/brand/fonts/JetBrainsMono-Variable.woff2")).toBe(true);
-    expect(included("packages/brand/logo/unset-mark-onyx.svg")).toBe(true);
+    expect(included("packages/brand/logo/unset-f2-on-light.svg")).toBe(true);
   });
 
   const sources = (readdirSync(join(ROOT, "src"), { recursive: true }) as string[])

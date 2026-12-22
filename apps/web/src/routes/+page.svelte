@@ -1,12 +1,11 @@
 <script lang="ts">
-  import markLight from "@unset-sh/brand/logo/unset-mark-onyx.svg";
-  import markDark from "@unset-sh/brand/logo/unset-mark-platinum.svg";
   import { onMount } from "svelte";
   import { resolve } from "$app/paths";
   import { enhance, type SubmitFunction } from "$app/forms";
   import { isTheme, THEMES, type Theme } from "#lib/theme.ts";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import IconButton from "#lib/components/icon-button.svelte";
+  import Logo from "#lib/components/logo.svelte";
   import AsciiScene from "#lib/components/welcome/ascii-scene.svelte";
   import "./homepage.css";
   import type { PageProps } from "./$types";
@@ -55,19 +54,11 @@
   });
 </script>
 
-{#snippet mark()}
-  <img class="mark-dark" src={markDark} width="828" height="220" alt="" />
-  <img class="mark-light" src={markLight} width="828" height="220" alt="" />
-{/snippet}
-
 <a class="skip-link" href="#main">Skip to content</a>
 <div class="homepage" id="top">
   <header class="site-header">
     <div class="header-inner wrap">
-      <a class="brand" href="#top" aria-label="unset">
-        <span class="brand-mark">{@render mark()}</span>
-        <span>unset<span class="brand-suffix">.sh</span></span>
-      </a>
+      <a class="brand" href="#top"><Logo /></a>
       <span class="header-note">A space to be yourself</span>
       <nav aria-label="Main navigation">
         <a class="about-link" href="#about">About unset</a>

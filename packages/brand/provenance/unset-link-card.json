@@ -3,24 +3,18 @@
   "width": 1200,
   "height": 630,
   "theme": "dark",
-  "text": "unset.sh",
   "renderer": "@takumi-rs/core@2.22.1",
   "inputs": [
     {
       "path": "scripts/build-link-card.mjs",
-      "sha256": "30ecbf165daa1b95e93d86d6e7eab862719663e4e72552f8b5971591e8983f86"
+      "sha256": "2eb68d3d8829004981b03049e5f67512faed48503b633045976aa1876e2e27d7"
     },
     {
-      "path": "logo/unset-mark-platinum.svg",
-      "sha256": "36714aa7fcaf3bba6df88da8e65dac6e5144107ba7649ea2aa14bc672f8e70e5"
-    },
-    {
-      "path": "fonts/SpaceGrotesk-Variable.woff2",
-      "sha256": "0640890476fc1198ab4de571fb658de443c4d85b66466ec09534a8737ab1ce9d"
+      "path": "logo/unset-f2-on-dark.svg",
+      "sha256": "9d4ec7cc400e7c0a090aa576d94099bd3cba9e934a72c9a7f37d6803122ac28d"
     }
   ],
   "tokens": {
-    "color.ground": "#161d20",
-    "color.ink": "#e8eeef"
+    "color.ground": "#191919"
   }
 }
