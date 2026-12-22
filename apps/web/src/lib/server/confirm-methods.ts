@@ -25,8 +25,10 @@ const tokenOf = (locals: App.Locals): string => {
   return locals.member.token;
 };
 const SIX_DIGITS = /^[0-9]{6}$/;
-// eslint-disable-next-line no-control-regex
-const EMAIL = /^[^\s@\u0000-\u001f\u007f]{1,64}@[^\s@\u0000-\u001f\u007f]+\.[^\s@\u0000-\u001f\u007f]+$/;
+// The API's MAIL_ADDRESS (modules/confirmation/contracts.ts).
+const EMAIL =
+  // eslint-disable-next-line no-control-regex
+  /^[^\s@<>()[\],;:"\\\u0000-\u001f\u007f]{1,64}@[^\s@<>()[\],;:"\\\u0000-\u001f\u007f.\u3002\uff0e\uff61]+(?:\.[^\s@<>()[\],;:"\\\u0000-\u001f\u007f.\u3002\uff0e\uff61]+)+$/;
 const codeOf = (form: FormData) => (single(form, "code") ?? "").replace(/\s+/g, "");
 const badCode = () => fail(400, { methodError: messageOf("security.code_refused"), stepUp: false, signInAgain: false });
 
@@ -61,7 +63,7 @@ export const backupNew = async ({ locals, cookies }: Parameters<Action>[0]) => {
 
 export const emailStart = async ({ request, locals, cookies }: Parameters<Action>[0]) => {
   const email = (single(await request.formData(), "email") ?? "").trim();
-  // The API's own shape (confirmation/model.ts), so an address it would refuse says so rather than "that code didn't work".
+  // The API's own shape, so an address it would refuse says so rather than "that code didn't work".
   if (email.length > 254 || !EMAIL.test(email)) {
     return fail(400, {
       methodError: "Enter an email address, like you@example.com.",

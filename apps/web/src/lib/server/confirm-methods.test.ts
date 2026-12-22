@@ -92,10 +92,27 @@ describe("confirm methods", () => {
       status: 400,
       stepUp: false,
     });
-    for (const email of ["a@b", "a@b.", "a b@c.d", "@x.y"]) {
+    for (const email of [
+      "a@b",
+      "a@b.",
+      "a b@c.d",
+      "@x.y",
+      "a<b@c.d>",
+      "(a)b@c.d",
+      "g:b@c.d;",
+      "b@c.d,e.f",
+      '"b"@c.d',
+      "b@c.d.",
+    ]) {
       expect(failed(await actions.emailStart(event({ email }).event)), email).toMatchObject({ status: 400 });
     }
     expect(asked).toEqual([]);
+  });
+
+  test("a plus sign, capitals and a domain in another script are taken as typed", async () => {
+    for (const email of ["Me+unset@Example.com", "me@b\u00fccher.example", `me@${"a".repeat(60)}.example`]) {
+      expect(await actions.emailStart(event({ email }).event)).toEqual({ emailSent: email });
+    }
   });
 
   test("a refusal says whether to confirm first or sign in again", async () => {
