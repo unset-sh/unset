@@ -48,7 +48,15 @@ export type PdsCallDeps = {
   readonly callTimeoutMs?: number;
 };
 
-type CallOpts = { readonly idempotent: boolean; readonly timeoutMs?: number };
+export type CallOpts = {
+  readonly idempotent: boolean;
+  readonly timeoutMs?: number;
+  /**
+   * Once this aborts, no further request of `op` is sent, reads included: a call without it only stops waiting for an `op`
+   * that goes on. A request already sent cannot be called back, so the PDS may still carry that one out.
+   */
+  readonly stop?: AbortSignal;
+};
 
 const unavailable = { kind: "transient", code: "pds_unavailable" } as const;
 
@@ -101,6 +109,14 @@ function xrpcFromSession(session: SessionFetch): Agent {
   return new Agent(session);
 }
 
+/** The session, sending nothing once `stop` has aborted. */
+const until = (session: SessionFetch, stop: AbortSignal): SessionFetch => ({
+  async fetchHandler(url, init) {
+    stop.throwIfAborted();
+    return session.fetchHandler(url, init);
+  },
+});
+
 export function createPdsCall(deps: PdsCallDeps) {
   const timeoutDefault = deps.callTimeoutMs ?? PDS_CALL_TIMEOUT_MS;
 
@@ -122,7 +138,9 @@ export function createPdsCall(deps: PdsCallDeps) {
     // refresh tokens and wait on the lock, and again before each attempt).
     if (spent(ctx)) return unavailable;
     const key = `pds:${did}`;
-    let xrpc = ctx?.memo.get(key) as Agent | undefined;
+    const { stop } = opts;
+    // A client that stops is this call's own, never the request's shared one.
+    let xrpc = stop === undefined ? (ctx?.memo.get(key) as Agent | undefined) : undefined;
     if (xrpc === undefined) {
       let session: SessionFetch;
       try {
@@ -134,8 +152,8 @@ export function createPdsCall(deps: PdsCallDeps) {
         if (outcome === "unexpected") deps.log.warn("pds.unexpected", { kind: className(error) });
         return unavailable;
       }
-      xrpc = xrpcFromSession(session);
-      ctx?.memo.set(key, xrpc);
+      xrpc = xrpcFromSession(stop === undefined ? session : until(session, stop));
+      if (stop === undefined) ctx?.memo.set(key, xrpc);
     }
     const timeoutMs = opts.timeoutMs ?? timeoutDefault;
     let attempt = 0;

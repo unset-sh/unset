@@ -83,6 +83,49 @@ describe("page changes", () => {
     expect(await queued()).toBe(`${DID}:1`);
   });
 
+  test("a page queued ahead of the work is not due while that runs, is due after, and goes once it has finished", async () => {
+    const mine = await leased.ahead(DID);
+    expect(await leased.take(10)).toEqual([]);
+    expect(await postgres.sql(database, "SELECT due_at < now() + interval '2 minutes' FROM appview.page_change")).toBe(
+      "t",
+    );
+    await leased.finished(mine);
+    expect(await queued()).toBe("");
+  });
+
+  const nothing = (): Promise<unknown> => Promise.resolve();
+  const enqueued = (): Promise<unknown> => leased.enqueue(DID);
+  const otherWork = (): Promise<unknown> => leased.ahead(DID);
+  test.each([
+    ["before it", enqueued, nothing],
+    ["during it", nothing, enqueued],
+    ["by other work before it", otherWork, nothing],
+    ["by other work during it", nothing, otherWork],
+  ] as const)("finishing leaves the page queued when it was queued %s", async (_when, before, during) => {
+    await before();
+    const mine = await leased.ahead(DID);
+    await during();
+    await leased.finished(mine);
+    expect(await queued()).toBe(`${DID}:0`);
+  });
+
+  test("work that queued the page first does not finish it for work that came after", async () => {
+    const first = await leased.ahead(DID);
+    const second = await leased.ahead(DID);
+    await leased.finished(second);
+    await leased.finished(first);
+    expect(await queued()).toBe(`${DID}:0`);
+  });
+
+  test("a worker's change queued again ahead of other work outlives the worker's run", async () => {
+    await leased.enqueue(DID);
+    const change = await takeOne(leased);
+    await leased.ahead(DID);
+    await leased.done(change);
+    await leased.later(change, 60_000);
+    expect(await queued()).toBe(`${DID}:0`);
+  });
+
   test("sweep queues every signed-in member once", async () => {
     for (const did of [DID, OTHER])
       await postgres.sql(

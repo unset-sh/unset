@@ -88,6 +88,7 @@ const replica = (index: 0 | 1, plugin: (call: RunCall) => Promise<unknown> = asy
       clearBookmarkPlaces: async () => {},
     },
     blockedBy: async () => false,
+    mayOpen: async () => "allow",
     data,
     serialize: (key, work) => withAdvisoryLock({ pool: locks, log }, LockNamespace.pluginData, key, work),
     serializeInstall: (key, work) => withAdvisoryLock({ pool: installs, log }, LockNamespace.pluginInstall, key, work),
