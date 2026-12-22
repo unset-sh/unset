@@ -89,13 +89,6 @@
       "timeoutMinutes": 10,
       "coverageFloor": 95
     },
-    "indexer": {
-      "services": ["postgres"],
-      "command": "bun run --filter @unset-sh/indexer check",
-      "timeoutMinutes": 10,
-      "coverageFloor": 80,
-      "build": ["@unset-sh/lexicons"]
-    },
     "lexicons": {
       "command": "bun run --filter @unset-sh/lexicons check && bun run --filter @unset-sh/lexicons pack:check && bun test --coverage --coverage-dir packages/lexicons/coverage packages/lexicons",
       "timeoutMinutes": 10,

@@ -1,4 +1,4 @@
-// The AppView's index (schema appview, written by apps/indexer from Tap), as `backend`, which may only read it. A copy
+// The AppView's index (schema appview, written by the indexer process from Tap), as `backend`, which may only read it. A copy
 // of members' public records, never authoritative: a record it lacks may simply not be indexed yet, so a miss is not
 // a "not found" and the caller asks the member's PDS.
 import { SHARED_VISIBILITIES } from "@unset-sh/authz/visibility";
