@@ -72,7 +72,7 @@ a missing service, retry or accept a snapshot to turn red into green (T28).
 - AT Protocol uses Lexicon and XRPC. Reuse an approved lexicon before defining one ([which](packages/lexicons/AGENTS.md)).
   Chat runs on Matrix behind the chat door on its own origin, with separate sessions and device-held keys;
   attachments live in RustFS ([open decision](deploy/services/rustfs/AGENTS.md)).
-- Background work belongs at the worker boundary (until N14, N15, N34) with bounded retries, idempotency and timeouts. The
+- Background work belongs at the worker boundary (graph until N14, plugin events N15, Tap N34) with bounded retries, idempotency and timeouts. The
   only exception is hourly housekeeping (until N29, [libs](apps/api/docs/libs.md)); expiry holds while it is paused.
 
 ## Runtime, privacy and operations

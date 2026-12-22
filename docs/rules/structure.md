@@ -26,9 +26,10 @@ S4. Every package is named `@unset-sh/<name>` in kebab-case, its folder matches 
 and no barrel files that re-export everything.
 
 S5. Dependencies point one way. Inside an app: modules may use `src/libs` (clients for outside systems) and
-`src/utils` (plain helpers used only in that app). Apps may use `packages/` (code shared between apps). Packages never
-import an app, nothing imports an app, and one feature does not import another: the shared part moves to libs, utils
-or a package.
+`src/utils` (plain helpers used only in that app); in the API also `src/shared` (the few concerns several features
+share, such as HTTP guards or ingestion). Apps may use `packages/` (code shared between apps). Packages never
+import an app, nothing imports an app, and one feature does not import another: the shared part moves to
+`src/shared`, or to a package when another app needs it.
 
 S6. No circular dependencies, between packages or between files. Fix a cycle by moving the shared part down, or, only
 if that fails, by passing a function in.
@@ -37,7 +38,7 @@ S7. Every import is declared in that package's `package.json`: workspace package
 as `catalog:`, so each outside library has one version in the repo.
 
 S8. One layer between a route and an outside system: the service, which calls a client from `src/libs`. Add an
-interface only when two real implementations exist, such as a test fake and the real client.
+interface only at a genuine boundary: an outside system, or a second real implementation.
 
 S9. CI runs the boundary and cycle checks (dependency-cruiser) on every pull request. A rule that is not checked will
 drift.

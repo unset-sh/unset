@@ -29,8 +29,9 @@ Drizzle can't do the job: cancelling a running query, advisory locks, and roles 
 
 ## Consequences
 
-One place to look for any table or role. Code written against other database clients has to move. Better Auth's login
-must be allowed to create the auth schema, or the schema is created and granted to it first, as Better Auth's docs say.
+One place to look for any table or role. Code written against other database clients has to move. The migration
+role creates and changes the auth schema and grants Better Auth's login only what it needs at run time; that login never
+creates or alters a schema.
 Better Auth's adapter tests must pass on this driver before it switches, because an earlier test of Bun's driver with
 another adapter failed on uuid values. The chat door's role is chat's own and doesn't count toward the two logins. Until
 each step lands, today's roles, pools and migration runner stay

@@ -62,11 +62,11 @@ corrected on 2026-12-22 and describe where the refactor goes. What binds until e
   values in the member's Space; one switch disables a plugin everywhere; plugins never ship extensions.
 - 0015: our code inside outside software lives in `deploy/services/<software>/extension/`.
 - 0016: each outside service has its own folder in `deploy/services/`, named after the software, with its own compose
-  file and a pinned version; its code is never copied here. Compose now, K3s later as its own programme.
+  file and a pinned version; its code is never copied here. Compose now, production on K3s later.
 - 0017: `packages/db` is the one home for the database: Drizzle on Bun's SQL driver, native SQL only where Drizzle
   can't; two application logins (unset's, and Better Auth's in schema `auth`), four pools at first, a migration role.
-- 0018: every PDS is treated the same, ours included: write through the member's OAuth grant, read through the
-  indexer; the PDS admin secret never appears in product code.
+- 0018: every PDS is treated the same, ours included: write through the member's OAuth grant; read public
+  records through the indexer's projection, and protected ones straight from the member's PDS; the PDS admin secret never appears in product code.
 - 0019: SvelteKit starts each trace; Traefik removes outside trace headers, and they are never trusted.
 - 0020: core uses `com.atproto.*` and community lexicons; one app's lexicons (such as `app.bsky.*`) only through
   add-ons; `sh.unset.*` only when nothing fits.

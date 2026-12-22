@@ -1202,9 +1202,9 @@
       "upstream_body_sha256": "d83530b238f7b784651287bd45ab5ffe0bde69799efc6f2cbed0d23049140cd6",
       "skills": ["sca-audit"],
       "claude_path": ".claude/agents/dependency-auditor.md",
-      "claude_sha256": "86b45d255c262fc03ee9e669cb0438a1483567ed1935958ac6390f621befd1e5",
+      "claude_sha256": "cc7f1ca37aaa056b97acc184513d8ab455d95aa6d555e0c840a3558414907854",
       "codex_path": ".codex/agents/dependency-auditor.toml",
-      "codex_sha256": "68c84c10e99fd00e5b9a5b75056534768964566d746e7fcd65a7c7d99a7e670f",
+      "codex_sha256": "c31fc8743d2eb297b8ded2d6ead26e185022c1abb67dde88af88d32043fd0b79",
       "adaptation": "Native metadata format, repository resource paths, and a narrowed Claude tool allowlist; upstream body kept, with the repository additions below. Central specialist definitions have byte-identical real-file client exports. Claude shell access is limited to trivy fs, and run.py for the trivy launcher. Codex shell execution is disabled; model and MCPs are inherited. Repository additions to the body: a fit check with its handback line and, for the security roles, a repository-context paragraph.",
       "claude_source_path": ".agents/specialists/claude/dependency-auditor.md",
       "codex_source_path": ".agents/specialists/codex/dependency-auditor.toml"
