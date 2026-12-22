@@ -35,7 +35,7 @@ export function wireGraph(deps: GraphDeps) {
   const { config, log, pool, graphLockPool, pdsCall, guard, plcUrl, valkey, notificationStore, memberUser, handles } =
     deps;
   const { chatBlocks } = deps;
-  const memberLists = createMemberLists(pdsCall);
+  const memberLists = createMemberLists(pdsCall, log);
   const spaceFetch = libraryFetch(guard, plcUrl);
   const spaceNotify =
     config.SPACE_NOTIFY_KEY === undefined

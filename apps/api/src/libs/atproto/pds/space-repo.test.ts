@@ -486,7 +486,13 @@ describe("friendship protocol provisioning", () => {
         return { kind: "rejected" };
       }
     }) as never;
-    return { members: createMemberLists(pdsCall), own: createPrivateRecords(pdsCall), publications, queries, inbox };
+    return {
+      members: createMemberLists(pdsCall, { warn: () => undefined }),
+      own: createPrivateRecords(pdsCall),
+      publications,
+      queries,
+      inbox,
+    };
   }
   test("publishes an author-owned versioned declaration when ensuring an inbox", async () => {
     const { members, publications, inbox } = adapter();
@@ -548,7 +554,7 @@ test("the inbox's barred accounts are those listed with neither read nor write, 
     kind: "ok",
     value: await op(agent),
   })) as never;
-  const members = createMemberLists(pdsCall);
+  const members = createMemberLists(pdsCall, { warn: () => undefined });
   expect(await members.barred(DID)).toEqual({ ok: true, value: [BOB] });
   expect(await members.list(DID, "sh.unset.space.followers")).toEqual({ ok: true, value: [CAT] });
 });

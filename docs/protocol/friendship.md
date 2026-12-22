@@ -88,6 +88,8 @@ Anyone can write to an inbox, from as many accounts as they like, so no number o
 
 The member's lock is free while other people's hosts are read.
 
+**Known limit: 10,000 followers.** A member's follower list is read whole, and one of more than 10,000 is unavailable rather than cut short. For that member, "someone stopped following" notices then fail the inbox read they are in, a friend request when only followers may ask fails, and so does the repair of a block that stopped half-way. Following, removing a follower and blocking go on working. From 5,000 on, each read logs `graph.list_long` with the size in whole thousands and no account. When that line appears, plan reading these lists in parts.
+
 API and worker operations share a per-account PostgreSQL advisory lock, with a separate pool to avoid starving OAuth refresh locks. This serializes Unset replicas; it is not a transaction across PDS hosts, does not fence external applications, and does not guarantee exclusivity after a database lock connection is lost. Compatible apps must preserve idempotency and identity checks. Shutdown stops scheduling accounts and waits for active reconciliation to settle.
 
 New private delivery and public declaration permissions require renewed OAuth consent. Missing declaration-publication scope is tolerated for existing grants; such an account is not newly advertised until consent permits publication. Missing required delivery permissions produce an error rather than silently dropping withdrawal. Do not enable the worker rollout without testing consent upgrade on the target host.

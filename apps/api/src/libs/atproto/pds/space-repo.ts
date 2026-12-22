@@ -1,6 +1,7 @@
 // The member's private cards: the same CardRepo used for their public repo, over their personal space
 // (`sh.unset.space.private`, personal policy; created on the first write). The SDK has no space methods, so calls go
 // through the agent's own fetch handler (OAuth session and DPoP) and failures are thrown in the shape pds-errors.ts reads.
+import type { Logger } from "../../../shared/log/index.ts";
 import { TID } from "@atproto/common-web";
 import type { Agent } from "@atproto/api";
 import { blobCid, fromJson, recordCid, sh } from "@unset-sh/lexicons";
@@ -352,7 +353,10 @@ async function listMembers(
   return found;
 }
 
-export function createMemberLists(pdsCall: PdsCall) {
+/** Half of what one listing may hold. */
+const LONG_LIST_THOUSANDS = 5;
+
+export function createMemberLists(pdsCall: PdsCall, log: Pick<Logger, "warn">) {
   const call = <T>(did: Did, op: (agent: Agent) => Promise<T>, idempotent: boolean) =>
     pdsCall(context(), did, op, { idempotent }).then((result) =>
       result.kind === "ok"
@@ -420,8 +424,13 @@ export function createMemberLists(pdsCall: PdsCall) {
         },
         true,
       ),
-    list: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE | typeof INBOX>) =>
-      call(did, (agent) => listMembers(agent, did, type, (member) => member.read === true), true),
+    /** Those `add` listed; unavailable past 10,000 (../listing.ts), and logged from half of that on. */
+    list: async (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE | typeof INBOX>) => {
+      const list = await call(did, (agent) => listMembers(agent, did, type, (member) => member.read === true), true);
+      const thousands = list.ok ? Math.floor(list.value.length / 1_000) : 0;
+      if (thousands >= LONG_LIST_THOUSANDS) log.warn("graph.list_long", { count: thousands * 1_000 });
+      return list;
+    },
     /** The accounts `bar` listed in the inbox. */
     barred: (did: Did) =>
       call(

@@ -171,7 +171,7 @@ const listings: [string, (pdsCall: PdsCall) => Promise<{ ok: boolean; failure?: 
   ["the private cards", async (call) => sized(await createSpaceCardRepo(call).listRecords(ME, "sh.unset.card"))],
   ["the public cards", async (call) => sized(await createCardRepo(call).listRecords(ME, "sh.unset.card"))],
   ["the public copies", async (call) => sized(await createPublicRecords(call).list(ME, "sh.unset.graph.follow"))],
-  ["a member list", async (call) => sized(await createMemberLists(call).list(ME, "sh.unset.space.friends"))],
+  ["a member list", async (call) => sized(await createMemberLists(call, silent).list(ME, "sh.unset.space.friends"))],
 ];
 function sized(
   result: { ok: true; value?: readonly unknown[]; records?: readonly unknown[] } | { ok: false; failure: unknown },
@@ -263,7 +263,7 @@ describe("records others wrote in a space", () => {
     const graph = createGraph({
       own: createPrivateRecords(pdsCall),
       foreign: createForeignSpaceWrites(pdsCall),
-      members: createMemberLists(pdsCall),
+      members: createMemberLists(pdsCall, silent),
       reader,
       isMember: async () => true,
       tell: async () => undefined,
@@ -309,6 +309,41 @@ describe("records others wrote in a space", () => {
     const refused = await spacesOf(createSpaceFinder(pdsCall), large.reader.list, ME);
     expect(refused.some((each) => each.available)).toBe(false);
     expect(large.asked.length).toBeLessThanOrEqual(54);
+  });
+});
+
+describe("a list of followers near its limit", () => {
+  const FOLLOWERS = `at:space/${ME}/sh.unset.space.followers/self`;
+  const read = async (count: number) => {
+    const page = (from: number) =>
+      Array.from({ length: Math.min(100, count - from) }, (_, at) => ({
+        did: `did:web:${from + at}.test`,
+        read: true,
+      }));
+    const fetchHandler = async (path: string) => {
+      const url = new URL(path, "https://pds.test");
+      if (url.pathname.endsWith("listSpaces")) return Response.json({ spaces: [{ space: FOLLOWERS }] });
+      const from = Number(url.searchParams.get("cursor") ?? "0");
+      const members = page(from);
+      return Response.json({ members, ...(from + 100 < count ? { cursor: String(from + 100) } : {}) });
+    };
+    const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: unknown) => Promise<unknown>) => {
+      try {
+        return { kind: "ok", value: await op({ fetchHandler }) };
+      } catch {
+        return { kind: "pds_unreachable" };
+      }
+    }) as never;
+    const warned: unknown[] = [];
+    const lists = createMemberLists(pdsCall, { warn: (event, fields) => void warned.push([event, fields]) });
+    const list = await lists.list(ME, "sh.unset.space.followers");
+    return { ok: list.ok, warned };
+  };
+
+  test("is read, and logged from half the limit on with its size in whole thousands", async () => {
+    expect(await read(4_999)).toEqual({ ok: true, warned: [] });
+    expect(await read(5_000)).toEqual({ ok: true, warned: [["graph.list_long", { count: 5_000 }]] });
+    expect(await read(9_876)).toEqual({ ok: true, warned: [["graph.list_long", { count: 9_000 }]] });
   });
 });
 
