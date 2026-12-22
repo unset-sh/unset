@@ -484,7 +484,7 @@ describe("erasing what a member wrote", () => {
         }),
       },
       attempt: (use) => use(),
-    endSessions: async () => undefined,
+      endSessions: async () => undefined,
       tokenSetRemains: async () => true,
       log: silent,
     });
