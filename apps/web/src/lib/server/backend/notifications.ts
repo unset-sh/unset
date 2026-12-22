@@ -50,20 +50,10 @@ export function createNotifications(client: BackendClient): Pick<Accounts, Notif
           ...as(token, deadline),
         });
         if (result.error) return mapped(result.error, NOTIFICATIONS);
-        const entries = result.data.data.map((entry) => ({
-          id: entry.id,
-          reason: entry.reason,
-          topic: entry.topic,
-          text: entry.text,
-          plugin: entry.plugin,
-          place: entry.place,
-          sentAt: entry.sentAt,
-          seen: entry.seen,
-        }));
         return {
           ok: true,
           list: {
-            entries,
+            entries: result.data.data,
             count: result.data.count,
             more: result.data.cursor !== undefined,
           } satisfies NotificationPage,
