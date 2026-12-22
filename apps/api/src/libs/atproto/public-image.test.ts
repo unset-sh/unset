@@ -54,6 +54,27 @@ function network(answers: Network = {}) {
   return { images, asked };
 }
 
+describe("a PDS's error in place of a file", () => {
+  const missing = (more: string) => () =>
+    new Response(`{"error":"BlobNotFound","message":"none"${more}}`, {
+      status: 400,
+      headers: { "content-type": "application/json" },
+    });
+
+  test("is read when it is as small and flat as any answer", async () => {
+    const { images } = network({ file: missing("") });
+    expect(await images.read(DID, RKEY, VERSION)).toEqual({ ok: false, reason: "not_found" });
+  });
+
+  test.each([
+    ["is nested too deep to walk", `,"more":${'{"a":'.repeat(150)}1${"}".repeat(150)}`],
+    ["is over 1 MiB, though a file may be", `,"more":"${"a".repeat(1024 * 1024)}"`],
+  ])("is refused when it %s", async (_what, more) => {
+    const { images } = network({ file: missing(more) });
+    expect(await images.read(DID, RKEY, VERSION)).toEqual({ ok: false, reason: "failed" });
+  });
+});
+
 describe("a library image read", () => {
   test("answers_the_file_the_record_version_names", async () => {
     const { images, asked } = network();

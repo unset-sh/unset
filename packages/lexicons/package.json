@@ -7,6 +7,10 @@
       "types": "./types/index.d.ts",
       "default": "./src/index.ts"
     },
+    "./atproto": {
+      "types": "./types/atproto.d.ts",
+      "default": "./src/atproto.ts"
+    },
     "./crop": {
       "types": "./src/crop.ts",
       "default": "./src/crop.ts"
@@ -17,7 +21,7 @@
     "compile": "bun run generate && rm -rf dist && tsc -p tsconfig.build.json && bun ../../scripts/stage-package.ts",
     "pack:check": "bun run build && cd dist && bun pm pack --dry-run",
     "check": "bun run generate && tsc -p .",
-    "generate": "lex build --lexicons lexicons --out src/gen --clear --pretty --lib @atproto/lex-schema --import-ext .ts --file-ext .ts --no-default-export && bun scripts/sort-exports.ts && rm -rf types && tsc -p tsconfig.types.json",
+    "generate": "lex build --lexicons lexicons --out src/gen --clear --pretty --lib @atproto/lex-schema --import-ext .ts --file-ext .ts --no-default-export && bun scripts/sort-generated.ts && rm -rf types && tsc -p tsconfig.types.json",
     "publish-network": "bun scripts/publish-network.ts"
   },
   "dependencies": {
@@ -44,6 +48,10 @@
       ".": {
         "types": "./index.d.ts",
         "default": "./index.js"
+      },
+      "./atproto": {
+        "types": "./atproto.d.ts",
+        "default": "./atproto.js"
       },
       "./crop": {
         "types": "./crop.d.ts",

@@ -27,6 +27,7 @@ import { createCardRepo } from "./pds/card-repo.ts";
 import type { PdsCall } from "./pds/repo-record.ts";
 import { context, findSpace, xrpc } from "./pds/space-client.ts";
 import { createMemberRecordsCleanup, createSpaceCardRepo, spaceWrite } from "./pds/space-repo.ts";
+import { memberClient } from "./pds/repo-client.ts";
 
 const ROUNDS = Number(process.env.ROUNDS ?? 3);
 const KEY = "3jzfcijpj2z2a";
@@ -84,7 +85,7 @@ async function member(start: "private" | "public", level: Visibility = "only-me"
   const faulty = new Agent({ did, fetchHandler });
   const pdsCall = (async (_context, _did, op) => {
     try {
-      return { kind: "ok", value: await op(faulty) };
+      return { kind: "ok", value: await op(faulty, memberClient(faulty, did)) };
     } catch (error) {
       const { status = 0, error: xrpcError = "" } = error as { status?: number; error?: string };
       return status >= 400 && status < 500

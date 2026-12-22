@@ -14,7 +14,7 @@ const SPACE = tabSpace(GROUP, "public");
 
 const pdsCall = (async (_ctx, _did, op) => {
   const agent = { com: { atproto: { server: { getServiceAuth: async () => ({ data: { token: "member-jwt" } }) } } } };
-  return { kind: "ok", value: await op(agent as never) };
+  return { kind: "ok", value: await op(agent as never, undefined as never) };
 }) as PdsCall;
 
 /** The host's index: `space` lists `cards`, or is not there. */
@@ -72,7 +72,7 @@ describe("a community tab as its admins edit it", () => {
         lxm = params.lxm;
         return { data: { token: "member-jwt" } };
       };
-      const value = await op({ com: { atproto: { server: { getServiceAuth } } } } as never);
+      const value = await op({ com: { atproto: { server: { getServiceAuth } } } } as never, undefined as never);
       return lxm === GET_SPACE_BLOB ? { kind: "scope_missing" } : { kind: "ok", value };
     }) as PdsCall;
     const store = createTabStore({

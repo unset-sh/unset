@@ -1,6 +1,7 @@
 // One uploaded picture to the file a library image holds: one WebP of at most 1,500,000 bytes, upright, sRGB, no
 // metadata. Only JPEG, PNG, WebP and AVIF are read. See docs/design.md.
 import sharp, { type Metadata, type OutputInfo } from "sharp";
+import { isAnimated } from "./header.ts";
 import { allowOnly } from "./loaders.ts";
 
 /** The most bytes an upload may have: a 30 MB camera photo. */
@@ -8,6 +9,8 @@ export const MAX_UPLOAD_BYTES = 30_000_000;
 /** The most pixels a picture may have, and the longest side. */
 const MAX_PIXELS = 70_000_000;
 const MAX_SIDE = 12_000;
+/** AVIF needs far more memory per pixel than the other formats, so it has its own cap (docs/design.md#memory). */
+const MAX_AVIF_PIXELS = 25_000_000;
 /** The longest side of the stored file. */
 export const LONGEST_SIDE = 2560;
 /** sh.unset.embed.image `image.maxSize`. */
@@ -40,10 +43,12 @@ const refused = (code: ConvertCode): Converted => ({ ok: false, code });
 export async function convert(bytes: Uint8Array): Promise<Converted> {
   allowOnly([...READERS, HEIF_READER]);
   if (bytes.byteLength > MAX_UPLOAD_BYTES) return refused("too_large");
+  if (isAnimated(bytes)) return refused("animated");
   const options = { limitInputPixels: MAX_PIXELS, failOn: "error", autoOrient: true } as const;
   let metadata: Metadata;
   try {
-    metadata = await sharp(bytes, options).metadata();
+    // Only the header is read here, with no limit, so that too many pixels is answered as such below.
+    metadata = await sharp(bytes, { ...options, limitInputPixels: false }).metadata();
   } catch {
     // A blocked loader and bytes no loader recognises both fail here, before any pixel is decoded.
     return refused("unsupported");
@@ -52,22 +57,24 @@ export async function convert(bytes: Uint8Array): Promise<Converted> {
   if (metadata.format === "heif" && metadata.compression !== "av1") return refused("unsupported");
   if ((metadata.pages ?? 1) > 1) return refused("animated");
   const { width, height } = metadata;
-  if (width > MAX_SIDE || height > MAX_SIDE || width * height > MAX_PIXELS) return refused("too_large");
-  for (const quality of QUALITIES) {
-    let output: { data: Buffer; info: OutputInfo };
-    try {
-      output = await sharp(bytes, options)
-        .resize(LONGEST_SIDE, LONGEST_SIDE, { fit: "inside", withoutEnlargement: true })
-        .toColourspace("srgb")
-        .webp({ quality })
-        .toBuffer({ resolveWithObject: true });
-    } catch {
-      return refused("unreadable");
+  const maxPixels = metadata.format === "heif" ? MAX_AVIF_PIXELS : MAX_PIXELS;
+  if (width > MAX_SIDE || height > MAX_SIDE || width * height > maxPixels) return refused("too_large");
+  try {
+    // Decoded and resized once; each quality below only encodes these pixels.
+    const { data, info }: { data: Buffer; info: OutputInfo } = await sharp(bytes, options)
+      .resize(LONGEST_SIDE, LONGEST_SIDE, { fit: "inside", withoutEnlargement: true })
+      .toColourspace("srgb")
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const raw = { width: info.width, height: info.height, channels: info.channels };
+    for (const quality of QUALITIES) {
+      const webp = await sharp(data, { raw }).webp({ quality }).toBuffer();
+      if (webp.byteLength <= MAX_WEBP_BYTES) {
+        return { ok: true, webp: new Uint8Array(webp), width: info.width, height: info.height };
+      }
     }
-    if (output.data.byteLength <= MAX_WEBP_BYTES) {
-      const { info, data } = output;
-      return { ok: true, webp: new Uint8Array(data), width: info.width, height: info.height };
-    }
+  } catch {
+    return refused("unreadable");
   }
   return refused("too_detailed");
 }

@@ -122,7 +122,7 @@ would (`!override` and `!reset` work). Rules:
 - An `internal` network has no way out, but its containers still reach whatever the Docker host listens on, at the host's
   address on that network. `driver_opts: { com.docker.network.bridge.gateway_mode_ipv4: isolated }` takes that address
   away ([gateway modes](https://docs.docker.com/engine/network/port-publishing/#gateway-modes), Docker Engine 28 or newer;
-  an older one refuses to create the network). `chatbrowser` sets it on `images`; staging sets it nowhere. Remove the
+  an older one refuses to create the network). `chatbrowser` and staging set it on `images`. Remove the
   containers on a network before changing this: `docker compose up` (v5.8.1) replaces the network under a running stack,
   and a container it did not recreate is then no longer found by its service name.
 - Images of our own are named in the override (staging pins digests, `chatbrowser` builds locally), because a variable

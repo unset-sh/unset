@@ -58,16 +58,16 @@ The main app’s operations use the web-to-API boundary. Chat has its own origin
 
 The [workspace manifests](../package.json) and [stack guide](stack.md) record dependency ownership and exact versions. Shared code lives in `packages/` and consumers depend on it with `workspace:*`.
 
-| Package path                                      | Responsibility                                                                                           |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `packages/authz`                                  | OpenFGA model and the `may()` authorization boundary                                                     |
-| `packages/db`                                     | Shared Drizzle schemas and database helpers, the migrations and the command that applies them            |
-| `packages/lexicons`                               | `sh.unset.*` lexicons and generated validation/types, published to the workspace as `@unset-sh/lexicons` |
-| `packages/chat-envelope`, `packages/seal`         | Signed service envelopes; stored secrets bound to their row and column                                   |
-| `packages/brand`, `packages/ui`                   | Visual assets and tokens; shared shadcn-svelte components                                                |
-| `packages/avatar`, `packages/rendering`           | Deterministic avatars; images and embeds rendered from supplied data                                     |
-| `packages/card-grid`, `packages/picture-metadata` | Card sizing and layout limits; device-side picture metadata removal                                      |
-| `packages/server-kit`                             | Shared server configuration and structured logging                                                       |
+| Package path                                      | Responsibility                                                                                                                                                         |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/authz`                                  | OpenFGA model and the `may()` authorization boundary                                                                                                                   |
+| `packages/db`                                     | Shared Drizzle schemas and database helpers, the migrations and the command that applies them                                                                          |
+| `packages/lexicons`                               | `sh.unset.*` lexicons and generated validation/types, published to the workspace as `@unset-sh/lexicons`; the `com.atproto.*` calls the API makes are under `/atproto` |
+| `packages/chat-envelope`, `packages/seal`         | Signed service envelopes; stored secrets bound to their row and column                                                                                                 |
+| `packages/brand`, `packages/ui`                   | Visual assets and tokens; shared shadcn-svelte components                                                                                                              |
+| `packages/avatar`, `packages/rendering`           | Deterministic avatars; images and embeds rendered from supplied data                                                                                                   |
+| `packages/card-grid`, `packages/picture-metadata` | Card sizing and layout limits; device-side picture metadata removal                                                                                                    |
+| `packages/server-kit`                             | Shared server configuration and structured logging                                                                                                                     |
 
 `deploy/services/` owns reusable service definitions, and `deploy/environments/` selects and wires them. The root `compose.yaml` supplies disposable test dependencies. Mobile apps remain planned, and background work moves into the API (until N14, N15 and N34 it keeps its own processes); the existing image worker has the specific decoding responsibility described above.
 
