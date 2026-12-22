@@ -96,6 +96,6 @@ serve(
   { api: config.LISTEN_PORT, probe: config.PROBE_PORT },
   stores.tls,
   async () => {
-    await Promise.all([housekeeping.stop(), plugins.pluginCalls?.stop()]);
+    await housekeeping.stop();
   },
 );
