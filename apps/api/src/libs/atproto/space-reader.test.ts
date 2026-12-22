@@ -170,7 +170,8 @@ describe("a scan of many pages", () => {
         await Bun.sleep(5);
         return { kind: "ok", value: "delegation" };
       }) as never,
-      fetch: async (input) => {
+      fetch: async (input, init) => {
+        init?.signal?.throwIfAborted(); // as the guard does
         const url = new URL(input instanceof Request ? input.url : String(input));
         if (url.host === "plc.test")
           return Response.json({

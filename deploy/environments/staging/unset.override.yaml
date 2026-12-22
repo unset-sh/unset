@@ -234,7 +234,7 @@ services:
         condition: service_healthy
 
   plugin-runner:
-    # image-staging-plugin-runner.yml at 1bc43de3 (attested digest from its run log, 2026-12-07).
+    # Built by image-staging-plugin-runner.yml; pinned-images.json records from which commit.
     platform: linux/amd64
     restart: unless-stopped
     image: ghcr.io/unset-sh/staging/plugin-runner@sha256:55accf981cbddc20809a6dec54d2f73f62152eb9f91087180a4a051f5bc488d9
@@ -252,8 +252,8 @@ services:
     cpus: 0.5
     logging: *logging
 
-  # The Hello plugin's package (packages/plugins/hello, image-staging-plugin-hello.yml at 6f97a86), published from its image
-  # into the package store by deploy/services/unset/plugin-store/publish.ts, run with the image's Bun: the publisher key is
+  # The Hello plugin's package (packages/plugins/hello, built by image-staging-plugin-hello.yml; pinned-images.json
+  # records from which commit), published from its image into the package store by deploy/services/unset/plugin-store/publish.ts, run with the image's Bun: the publisher key is
   # only as safe as a first-party image, which is why marketplace packages will arrive another way. The API still
   # checks every file against PLUGIN_PACKAGES. A new version is a new digest here and a new id there, with no Core
   # release.

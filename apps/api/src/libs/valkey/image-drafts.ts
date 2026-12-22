@@ -6,7 +6,7 @@
 // only ever found by its owner. A daily counter per member bounds what one account can store.
 import { clientOf, type ValkeyOptions } from "./client.ts";
 import type { CheckVerdicts } from "../../domains/image/served.ts";
-import type { ConvertedImage, DraftStore } from "../../domains/image/upload.ts";
+import type { ConvertedImage, DraftStore, StillSignedIn } from "../../domains/image/upload.ts";
 
 /** How long a draft lasts, and the window the daily count covers. */
 const DAY_S = 24 * 60 * 60;
@@ -18,13 +18,15 @@ export function createDraftStore(options: ValkeyOptions): DraftStore {
   const file = (did: string, id: string) => `image-draft:${did}:${id}`;
   const pixels = (did: string, id: string) => `image-draft-size:${did}:${id}`;
   return {
-    async put(did, image: ConvertedImage) {
+    async put(did, image: ConvertedImage, stillSignedIn: StillSignedIn) {
       const count = `image-drafts-today:${did}`;
       const made = await client.incr(count);
       // Every time, not only on the first: a counter whose first EXPIRE was lost would otherwise never reset.
       await client.send("EXPIRE", [count, String(DAY_S), "NX"]);
-      if (made > DRAFTS_A_DAY) return { ok: false };
+      if (made > DRAFTS_A_DAY) return { ok: false, code: "too_many" };
       const id = crypto.randomUUID();
+      // Last before the file is stored, as each command above may have waited.
+      if (!(await stillSignedIn())) return { ok: false, code: "no_session" };
       await client.set(file(did, id), image.webp, "EX", DAY_S);
       await client.set(pixels(did, id), `${image.width}x${image.height}`, "EX", DAY_S);
       return { ok: true, id };

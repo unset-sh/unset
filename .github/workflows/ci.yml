@@ -149,19 +149,44 @@ jobs:
       openfga-image: ${{ matrix['openfga-image'] }}
       valkey-image: ${{ matrix['valkey-image'] }}
 
-  # A staging push only: builds the API image and runs the indexer and plugin worker from it under Docker until their health checks
-  # turn unhealthy (deploy/test/health), then runs staging's PDS and Tap closed off (deploy/test/atproto) and Traefik in
-  # front of the PDS (deploy/test/edge); about 20 minutes with the build. Not in `ci`'s needs, so it never gates a merge.
+  # A staging push only: runs the indexer and plugin worker from the API image image-staging-api.yml pushed for this
+  # commit until their health checks turn unhealthy (deploy/test/health), then staging's PDS and Tap closed off
+  # (deploy/test/atproto) and Traefik in front of the PDS (deploy/test/edge); about 20 minutes. Not in `ci`'s needs, so it
+  # never gates a merge. Deploy to Staging needs this whole run to pass.
   health-stack:
     if: github.event_name == 'push' && github.ref == 'refs/heads/staging'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     permissions:
       contents: read
-      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
-    with:
-      install: true
-      timeout-minutes: 40
-      command: HEALTH_STACK=1 bun test ./deploy/test --timeout 900000
+      actions: read # find the image run of this commit
+      packages: read # pull its image
+      attestations: read # and check where it was built
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true # never restore a runner from a cache another run wrote
+          token: "" # an exact version needs no API call, so the action gets no token
+      - name: Bun is the exact version .bun-version names
+        env:
+          BUN_VERSION_FILE: .bun-version
+        run: test "$(bun --version)" = "$(cat "$BUN_VERSION_FILE")"
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Fetch the API image published for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ACTOR: ${{ github.actor }}
+        run: bash .github/scripts/staging-published-images.sh "$GITHUB_SHA" api=unset-health-api:published
+      - name: Health checks
+        env:
+          HEALTH_STACK: "1"
+          HEALTH_API_IMAGE: unset-health-api:published
+        run: bun test ./deploy/test --timeout 900000
 
   ci:
     name: ci

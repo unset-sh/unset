@@ -12,8 +12,8 @@ export type EditorView = {
     readonly asPublic: boolean;
     /** Whose page it is; null when it could not be read, and nothing is edited. */
     readonly profile: unknown;
-    /** Who the page as a whole is for, which a card's own audience is compared with. */
-    readonly pageLevel: string;
+    /** Who the page as a whole is for, which a card's own audience is compared with; null when it could not be read. */
+    readonly pageLevel: string | null;
   };
   readonly form?: { readonly error?: string | null; readonly save?: DocumentSave | null } | null | undefined;
 };

@@ -13,15 +13,27 @@ export type Fetch = (input: string | URL | Request, init?: RequestInit) => Promi
 const toRequest = (input: string | URL | Request, init?: RequestInit): Request =>
   input instanceof Request ? new Request(input, init) : new Request(String(input), init);
 
-function toResponse(result: GuardedResponse): Response {
-  const headers = new Headers();
-  for (const [name, value] of Object.entries(result.headers)) {
-    // The body is already decoded and measured, so its encoding and length headers no longer describe it.
-    if (name === "content-encoding" || name === "content-length") continue;
-    for (const item of Array.isArray(value) ? value : [value]) headers.append(name, item);
-  }
-  const body = NULL_BODY_STATUSES.has(result.status) ? null : result.body;
-  return new Response(body as ConstructorParameters<typeof Response>[0], { status: result.status, headers });
+function toResponse({ status, headers: received, body }: GuardedResponse): Response {
+  // A 304 has no body here, and its encoding and length describe the file the caller already has.
+  if (NULL_BODY_STATUSES.has(status)) return new Response(null, { status, headers: received });
+  const headers = new Headers(received);
+  // The body is already decoded and measured, so its encoding and length headers no longer describe it.
+  headers.delete("content-encoding");
+  headers.delete("content-length");
+  return new Response(body, { status, headers });
+}
+
+async function send(guard: NetGuard, policy: Policy, defaults: FetchDefaults, req: Request): Promise<Response> {
+  return toResponse(
+    await guard.request(policy, {
+      url: req.url,
+      method: req.method as NonNullable<GuardedRequest["method"]>, // checked by the guard
+      headers: req.headers,
+      signal: req.signal,
+      body: req.body ?? undefined,
+      ...defaults,
+    }),
+  );
 }
 
 /**
@@ -29,21 +41,7 @@ function toResponse(result: GuardedResponse): Response {
  * headers (a `host` header included) and the policy's body cap are checked by the guard, so each refusal is reported.
  */
 export function guardedFetch(guard: NetGuard, policy: Policy, defaults: FetchDefaults = {}): Fetch {
-  return async (input, init) => {
-    const req = toRequest(input, init);
-    const headers: Record<string, string> = Object.fromEntries(req.headers);
-    const options: GuardedRequest = {
-      url: req.url,
-      method: req.method as "GET" | "POST" | "PUT" | "DELETE", // checked by the guard
-      headers,
-      signal: req.signal,
-      ...(req.body ? { body: req.body } : {}),
-      ...(defaults.timeoutMs ? { timeoutMs: defaults.timeoutMs } : {}),
-      ...(defaults.maxBytes ? { maxBytes: defaults.maxBytes } : {}),
-      ...(defaults.accept ? { accept: defaults.accept } : {}),
-    };
-    return toResponse(await guard.request(policy, options));
-  };
+  return async (input, init) => send(guard, policy, defaults, toRequest(input, init));
 }
 
 /** The one call that sends a member's picture or key copy to their PDS. */
@@ -61,18 +59,14 @@ export const KEY_COPY_READ = "x-unset-key-copy";
  */
 export function libraryFetch(guard: NetGuard, plcUrl: URL): Fetch {
   const defaults = { timeoutMs: 10_000, maxBytes: 1024 * 1024 };
-  const plain = guardedFetch(guard, atproto, defaults);
-  const upload = guardedFetch(guard, atprotoBlobUpload, defaults);
-  const keyCopy = guardedFetch(guard, atproto, { ...defaults, maxBytes: PICTURE_HOP_BYTES });
-  const inStackPlc = plcUrl.origin === LOCAL_PLC_ORIGIN ? guardedFetch(guard, localPlc, defaults) : undefined;
-  return (input, init) => {
+  const inStackPlc = plcUrl.origin === LOCAL_PLC_ORIGIN;
+  return async (input, init) => {
     const req = toRequest(input, init);
-    const url = URL.canParse(req.url) ? new URL(req.url) : undefined;
-    const path = url?.pathname ?? "";
-    if (req.method === "POST" && path === BLOB_UPLOAD_PATH) return upload(req);
-    const marked = req.headers.has(KEY_COPY_READ);
+    const { origin, pathname } = new URL(req.url);
+    if (req.method === "POST" && pathname === BLOB_UPLOAD_PATH) return send(guard, atprotoBlobUpload, defaults, req);
+    const keyCopy = req.headers.has(KEY_COPY_READ) && req.method === "GET" && pathname === SPACE_BLOB_PATH;
     req.headers.delete(KEY_COPY_READ);
-    if (inStackPlc && req.method === "GET" && url?.origin === LOCAL_PLC_ORIGIN) return inStackPlc(req);
-    return marked && req.method === "GET" && path === SPACE_BLOB_PATH ? keyCopy(req) : plain(req);
+    if (inStackPlc && req.method === "GET" && origin === LOCAL_PLC_ORIGIN) return send(guard, localPlc, defaults, req);
+    return send(guard, atproto, keyCopy ? { ...defaults, maxBytes: PICTURE_HOP_BYTES } : defaults, req);
   };
 }

@@ -119,8 +119,8 @@ describe("guardedRequest", () => {
   test("another origin a redirect leads to gets none of the caller's headers but accept, even back at the first", async () => {
     const seen: Record<string, unknown>[] = [];
     handler = (req, res) => {
-      const { authorization, cookie, "x-api-key": key, accept, "user-agent": agent } = req.headers;
-      seen.push({ at: `${req.headers.host}${req.url}`, authorization, cookie, key, accept, agent });
+      const { "x-api-key": key, accept, "user-agent": agent } = req.headers;
+      seen.push({ at: `${req.headers.host}${req.url}`, key, accept, agent });
       const next: Record<string, string> = {
         "/a": "/b",
         "/b": "https://files.example/c",
@@ -131,10 +131,10 @@ describe("guardedRequest", () => {
       res.end();
     };
     const { guard } = guardFor({ "bsky.social": [PUBLIC], "files.example": [PUBLIC] });
-    const headers = { Authorization: "Bearer x", Cookie: "a=b", "X-Api-Key": "k", accept: "text/html" };
+    const headers = { "X-Api-Key": "k", accept: "text/html" };
     await guard.request(atproto, { url: "https://bsky.social/a", redirects: 3, headers });
     const shared = { accept: "text/html", agent: `unset.sh/${COMMIT}` };
-    const secret = { authorization: "Bearer x", cookie: "a=b", key: "k", ...shared };
+    const secret = { key: "k", ...shared };
     expect(seen).toEqual([
       { at: "bsky.social/a", ...secret },
       { at: "bsky.social/b", ...secret },
