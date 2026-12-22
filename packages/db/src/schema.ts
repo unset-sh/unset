@@ -268,6 +268,20 @@ export const pageNarrowing = app.table(
 );
 
 /**
+ * A page whose audiences may hold other copies than it says (apps/api domains/profile/copies.ts), written before the
+ * copies or their source change. `version` changes with each write, and only the publication that wrote it last ends it.
+ */
+export const pageUnpublished = app.table("page_unpublished", {
+  did: did().primaryKey(),
+  version: uuid()
+    .notNull()
+    .default(sql`pg_catalog.gen_random_uuid()`),
+  since: timestamp({ withTimezone: true, mode: "date" })
+    .notNull()
+    .default(sql`now()`),
+});
+
+/**
  * A member's standing as a new account (apps/api domains/trust): limited, held by a report, restricted by a moderator,
  * or lifted. Only the resulting state is kept, never the ways that lifted it. `lifts_at` is seven days after they
  * joined; `checked_at` is when the ways were last looked at.
@@ -673,6 +687,10 @@ export const appviewPageChange = appview.table("page_change", {
   attempts: integer().notNull().default(0),
   /** The first of the tries in a row that could not read the page; null once one could. A new change leaves it. */
   unreadSince: timestamp("unread_since", { withTimezone: true, mode: "date" }),
+  /** Changes with each ask and each try, so a try ends only the change it began on. */
+  version: uuid()
+    .notNull()
+    .default(sql`pg_catalog.gen_random_uuid()`),
 });
 
 /**
