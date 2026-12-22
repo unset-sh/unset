@@ -5,6 +5,7 @@ import {
   type SavedSession,
   type SavedState,
 } from "../libs/atproto/oauth/oauth-client.ts";
+import { createRenewals } from "../libs/atproto/oauth/renewals.ts";
 import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
 import { createPdsCall } from "../libs/atproto/pds/pds-call.ts";
 import { createNetGuard, libraryFetch } from "../libs/egress/index.ts";
@@ -78,9 +79,6 @@ type MemberGrantsOptions = Pick<
 };
 
 /** The members' OAuth grants over Postgres: their stores and locks, the client on them, and the calls that use them. */
-/** How long a renewed token set is offered to a failing Postgres: less than another replica waits for the lock (10 s). */
-const RENEWAL_WRITE_MS = 7_000;
-
 export async function createMemberGrants(options: MemberGrantsOptions) {
   const { pool, lockPool, groupLockPool, sealer, log } = options;
   const sessionStore = createOAuthSessionStore<SavedSession>({ pool, sealer, log });
@@ -89,11 +87,13 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
   // set in place and a last sign-out cannot race it (sign-in-lock.ts).
   const requestLock = createRequestLock({ pool: lockPool, log });
   const exclusiveLock = createRequestLock({ pool: lockPool, log }, { keepAlive: true });
+  const groupLock = createRequestLock({ pool: groupLockPool, log });
+  const renewals = createRenewals();
   const signInLock = createSignInLock({
     store: {
       ...sessionStore,
       get: (did, read) => timedStep("token-read", () => sessionStore.get(did, read)),
-      renew: (did, known, value) => sessionStore.renew(did, known, value, performance.now() + RENEWAL_WRITE_MS),
+      renew: (did, known, value) => sessionStore.renew(did, known, value, renewals.storeUntil()),
     },
     lock: (name, fn, onLost) => timedStep("oauth-lock", () => requestLock(name, fn, onLost)),
     exclusiveLock: (name, fn, onLost) => timedStep("oauth-lock", () => exclusiveLock(name, fn, onLost)),
@@ -107,9 +107,9 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
     ...(options.signingKeyset ? { signingKeyset: options.signingKeyset } : {}),
     stateStore,
     sessionStore: signInLock.tokenSets,
-    requestLock: signInLock.requestLock,
-    groupLock: createRequestLock({ pool: groupLockPool, log }),
-    fetch: options.fetch,
+    requestLock: (name, fn) => signInLock.requestLock(name, renewals.under(fn)),
+    groupLock: (name, fn) => groupLock(name, renewals.under(fn)),
+    fetch: renewals.fetch(options.fetch),
     network: options.network,
     resolveDid: options.resolveDid,
     log,
@@ -128,6 +128,8 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
     sessionStore,
     stateStore,
     signInLock,
+    /** For the process's stop, before its pools close: no refresh token is spent from here on, and those spent land. */
+    finishRenewals: () => renewals.finish(),
     client,
     clientFor,
     oauthClientMetadata,

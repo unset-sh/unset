@@ -516,3 +516,82 @@ test("a deleted account's revoke that waited for a newer sign-in to finish does 
   expect(await browsers()).toContain("new");
   expect((await b.callPds()).kind).toBe("ok");
 });
+
+describe("the time a renewal takes", () => {
+  test("fits the wait of another replica: a slow server, then no storage, and both callers are answered", async () => {
+    const broken: Broken = {};
+    const [a, b] = [await replica(undefined, broken), await replica()];
+    await a.signIn("only");
+    await expire(a);
+    const spent = Promise.withResolvers<void>();
+    server.refreshed = async () => {
+      spent.resolve();
+      broken.writes = "before";
+      await Bun.sleep(4_000);
+      setTimeout(() => delete broken.writes, 4_000);
+    };
+    const renewing = a.callPds();
+    await spent.promise;
+    expect([(await b.callPds()).kind, (await renewing).kind]).toEqual(["ok", "ok"]);
+    expect(await browsers()).toEqual(["only"]);
+  }, 20_000);
+
+  test("ends before another replica gives up waiting, also when storage never comes back", async () => {
+    const broken: Broken = {};
+    const [a, b] = [await replica(undefined, broken), await replica()];
+    await a.signIn("only");
+    await expire(a);
+    const spent = Promise.withResolvers<void>();
+    server.refreshed = async () => {
+      spent.resolve();
+      broken.writes = "before";
+      await Bun.sleep(4_000);
+    };
+    const renewing = a.callPds();
+    await spent.promise;
+    expect(await b.callPds()).not.toEqual({ kind: "transient", code: "lock_timeout" });
+    expect((await renewing).kind).toBe("transient");
+  }, 30_000);
+});
+
+describe("a process told to stop", () => {
+  test("finishes a slow renewal through a storage outage before it exits", async () => {
+    const a = await replica();
+    await a.signIn("only");
+    await expire(a);
+    const child = Bun.spawn([process.execPath, `${import.meta.dir}/member-grants.process.ts`], {
+      env: {
+        ...process.env,
+        GRANTS_POSTGRES: JSON.stringify(await postgres.connectionAs(database, "backend")),
+        GRANTS_SLOW_MS: "6000",
+      },
+      stdout: "pipe",
+      stderr: "inherit",
+    });
+    try {
+      const reader = child.stdout.getReader();
+      expect(new TextDecoder().decode((await reader.read()).value)).toContain("spent");
+      child.kill("SIGTERM");
+      await Bun.sleep(5_500);
+      const { end } = await outage();
+      await Bun.sleep(4_000);
+      await end();
+      expect(await child.exited).toBe(0);
+    } finally {
+      child.kill("SIGKILL");
+    }
+    expect((await a.sessionStore.get(did))?.tokenSet.access_token).toBe("at-1-1");
+    expect(await browsers()).toEqual(["only"]);
+  }, 40_000);
+
+  test("spends no refresh token any more, and still uses credentials that are fresh", async () => {
+    const [a, b] = [await replica(), await replica()];
+    await a.signIn("only");
+    await a.finishRenewals();
+    expect((await a.callPds()).kind).toBe("ok");
+    await expire(b);
+    expect(await a.callPds()).toEqual({ kind: "transient", code: "pds_unavailable" });
+    expect((await b.callPds()).kind).toBe("ok");
+    expect((await b.sessionStore.get(did))?.tokenSet.access_token).toBe("at-1-1");
+  });
+});
