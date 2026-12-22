@@ -326,6 +326,11 @@ queue user already covers BullMQ's keys (`bull:*`). Going back does: 9.0.9 canno
 the `valkey-queue-data` volume, then deploy. Queued plugin events are lost, daily counts start over, and the jobs come
 back from Postgres.
 
+The first deploy with the cache Valkey on 9.2.2 needs nothing on the VM either. The cache keeps nothing on disk, so
+restarting it only loses picture drafts, which members upload again. The day's draft count moves to the queue Valkey and
+starts over once. From this version on the API needs 9.2 or later on the queue: on 9.0.9 every limit it counts there
+fails, and what they limit is refused.
+
 Use the native Coolify **Deploy** action for the complete stack. Before deploying, set its source commit
 (`git_commit_sha`) and `UNSET_COMMIT` to the reviewed full SHA, and set all seven image digests built and
 attested for that same SHA. Configure these values together; do not mix old chat images with a new API.
