@@ -316,8 +316,9 @@ erasure lock, so it never races a retry that rechecks and erases an abandoned si
 A sign-in deletes the DID's `app.erased_member` and `app.erasure_pending` rows (`atproto-plugin.ts` `atprotoCallback`)
 only after it has recorded the member's facts, so people search lists them again; a failure there fails the sign-in and
 leaves both rows. A member's own deletion holds the account's OAuth sign-in lock until the user is gone
-(`libs/auth/accounts.ts`), so a sign-in beside it waits and then makes a new account, and a second deletion of the same
-account finds no session. A deletion whose process died or lost the lock may have begun under a minute ago, so a
+(`libs/auth/accounts.ts`), clearing the records on their PDS included, so a sign-in beside it waits and then makes a new
+account, and a second deletion of the same account finds no session and clears nothing. A sign-in that waits longer than
+its lock allows fails and can be tried again. A deletion whose process died or lost the lock may have begun under a minute ago, so a
 sign-in on the old user within that minute leaves both rows, and the retry still erases the member about 15 minutes
 later. A sign-up after the old user is gone forgets the erasure at once.
 Storing a grant does not touch either row. A retry holds the account's OAuth sign-in lock, then the per-DID erasure lock;

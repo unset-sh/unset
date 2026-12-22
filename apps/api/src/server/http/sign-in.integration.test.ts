@@ -1,6 +1,6 @@
 // Sign-in and session end to end through the internal API, against real Postgres, with a software authenticator for
 // passkeys. Only the authorization server is a stand-in: `grant` plays the OAuth client's part.
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
 import { createGrant, type FinishResult, type Grant } from "../../libs/atproto/oauth/grant.ts";
 import { grantCovers } from "../../libs/atproto/oauth/scopes.ts";
@@ -124,6 +124,8 @@ const engineKnows = new Set<Did>();
 const forgotten: Did[] = [];
 /** Whose PDS records `DELETE /me/account?records=delete` cleared: a stand-in, as no PDS runs here. */
 const recordsCleared: Did[] = [];
+/** How their PDS clears them. */
+let clearing = async (): Promise<"ok" | "session_ended" | "failed"> => "ok";
 const announced: string[] = [];
 const deactivated: Localpart[] = [];
 let chatDown = false;
@@ -290,7 +292,7 @@ beforeAll(async () => {
       }),
       sessions: { ...sessions, ...endingChatDevices(sessions, sessionEnds) },
       passkeys,
-      accounts: createAccounts(auth, log, (did, work) => signInLock.exclusive(did, work)),
+      accounts: createAccounts(auth, log, signInLock.exclusive),
       deletionRequests: createDeletionRequests(auth, {
         announce: async (userId) => void announced.push(userId),
         sendMail: undefined,
@@ -298,7 +300,7 @@ beforeAll(async () => {
       }),
       clearRecords: async (did) => {
         recordsCleared.push(did);
-        return "ok";
+        return clearing();
       },
       exportOf: (did, headers) =>
         exportMember(
@@ -1654,15 +1656,83 @@ describe("deleting the account", () => {
     await signOutEverywhere(DID_C);
   });
 
+  describe("while the member's records are cleared from their PDS", () => {
+    afterEach(() => {
+      clearing = async () => "ok";
+      recordsCleared.length = 0;
+    });
+
+    test.each([
+      ["failed", 503, "records_failed"],
+      ["session_ended", 401, "no_session"],
+    ] as const)("a clean-up that ends as %s deletes nothing on unset.sh", async (outcome, status, code) => {
+      const token = await signIn(DID_C);
+      const userId = await userIdOf(DID_C);
+      clearing = async () => outcome;
+      expect(await remove(token, "?records=delete")).toEqual([status, code]);
+      expect([await userIdOf(DID_C), engineKnows.has(DID_C), await pendingRow(DID_C)]).toEqual([userId, true, "0"]);
+      await signOutEverywhere(DID_C);
+    });
+
+    test("only the member's own records are cleared, whatever the request names, and none unless asked", async () => {
+      const other = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+      expect(await remove(await signIn(DID_C), `?records=delete&did=${other}&actor=${other}`)).toEqual([204]);
+      expect(recordsCleared).toEqual([DID_C]);
+      expect(await remove(await signIn(DID_C))).toEqual([204]);
+      expect(recordsCleared).toEqual([DID_C]);
+    });
+
+    test("a sign-in and a second deletion wait, and only the account there was is cleared and deleted", async () => {
+      const [reached, released] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      const [phone, laptop] = [await signIn(DID_C), await signIn(DID_C)];
+      const old = await userIdOf(DID_C);
+      clearing = async () => {
+        reached.resolve();
+        await released.promise;
+        return "ok";
+      };
+      const removing = remove(phone, "?records=delete");
+      await reached.promise;
+      // Each gets long enough to finish, were nothing to hold it back.
+      const second = remove(laptop, "?records=delete");
+      await Promise.race([second, Bun.sleep(300)]);
+      const again = signIn(DID_C);
+      await Promise.race([again, Bun.sleep(300)]);
+      released.resolve();
+      expect(await removing).toEqual([204]);
+      expect(await second).toEqual([401, "no_session"]);
+      expect(recordsCleared).toEqual([DID_C]);
+      expect(await whoami(await again)).toBe(DID_C);
+      expect(await userIdOf(DID_C)).not.toBe(old);
+      await signOutEverywhere(DID_C);
+    });
+
+    test("a deletion that loses its lock goes no further, and can be asked for again", async () => {
+      const token = await signIn(DID_C);
+      const userId = await userIdOf(DID_C);
+      clearing = async () => {
+        await cutLocks();
+        return "ok";
+      };
+      expect(await remove(token, "?records=delete")).toEqual([503, "failed"]);
+      expect([await userIdOf(DID_C), engineKnows.has(DID_C), await pendingRow(DID_C)]).toEqual([userId, true, "0"]);
+      clearing = async () => "ok";
+      expect(await remove(token, "?records=delete")).toEqual([204]);
+      expect(await userIdOf(DID_C)).toBe("");
+    });
+  });
+
+  /** Ends the locks held now; only an account's is held by an open transaction here. */
+  const cutLocks = async () => {
+    await admin(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+      WHERE usename = 'backend' AND state = 'idle in transaction'`);
+    await Bun.sleep(100);
+  };
+
   test("a deletion whose lock went with its connection stops there, and the retry finishes it", async () => {
     const token = await signIn(DID_C);
     const userId = await userIdOf(DID_C);
-    endingGroups = async () => {
-      // Only the account's lock is held by an open transaction here.
-      await admin(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-        WHERE usename = 'backend' AND state = 'idle in transaction'`);
-      await Bun.sleep(100);
-    };
+    endingGroups = cutLocks;
     expect(await remove(token)).toEqual([503, "failed"]);
     expect([await userIdOf(DID_C), engineKnows.has(DID_C), await pendingRow(DID_C)]).toEqual([userId, true, "1"]);
     endingGroups = async () => undefined;

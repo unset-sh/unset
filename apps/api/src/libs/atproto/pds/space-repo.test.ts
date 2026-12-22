@@ -434,6 +434,38 @@ describe("erasing a member's records", () => {
   });
 });
 
+test("clearing a member's records stops at the next call once it is told to", async () => {
+  const CARD = "sh.unset.card";
+  const stop = new AbortController();
+  let left = Array.from({ length: 500 }, (_, at) => `card${at}`);
+  const agent = {
+    fetchHandler: async () => Response.json({ spaces: [] }),
+    com: {
+      atproto: {
+        repo: {
+          describeRepo: async () => ({ data: { collections: [CARD] } }),
+          listRecords: async () => ({
+            data: { records: left.map((rkey) => ({ uri: `at://${DID}/${CARD}/${rkey}` })) },
+          }),
+          applyWrites: async ({ writes }: { writes: { rkey: string }[] }) => {
+            left = left.filter((rkey) => !writes.some((write) => write.rkey === rkey));
+            stop.abort();
+          },
+        },
+      },
+    },
+  } as unknown as Agent;
+  const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: Agent) => Promise<unknown>) =>
+    op(agent).then(
+      (value) => ({ kind: "ok", value }),
+      () => ({ kind: "transient", code: "pds_unavailable" }),
+    )) as never;
+  expect(await createMemberRecordsCleanup(pdsCall)(DID, stop.signal)).toBe("failed");
+  expect(left).toHaveLength(300);
+  expect(await createMemberRecordsCleanup(pdsCall)(DID)).toBe("ok");
+  expect(left).toEqual([]);
+});
+
 test("the erasure reaches every sh.unset record type the lexicons define", async () => {
   const lexicons = new URL("../../../../../../packages/lexicons/lexicons/", import.meta.url).pathname;
   const records: string[] = [];

@@ -752,15 +752,21 @@ async function clearInboxWrites(agent: Agent, did: Did, other: string) {
  * with `repo` the member) has not been tried against a running PDS; space-repo.test.ts covers the calls made.
  */
 export function createMemberRecordsCleanup(pdsCall: PdsCall) {
-  return async (did: Did): Promise<"ok" | "session_ended" | "failed"> => {
+  return async (did: Did, stop?: AbortSignal): Promise<"ok" | "session_ended" | "failed"> => {
+    const ctx = context(CLEANUP_MS);
+    const deadline = stop === undefined ? ctx.deadline : AbortSignal.any([ctx.deadline, stop]);
     const result = await pdsCall(
-      context(CLEANUP_MS),
+      { ...ctx, deadline },
       did,
       async (agent) => {
-        for (const other of await correspondents(agent, did)) await clearInboxWrites(agent, did, other);
+        for (const other of await correspondents(agent, did)) {
+          deadline.throwIfAborted();
+          await clearInboxWrites(agent, did, other);
+        }
         const { data } = await agent.com.atproto.repo.describeRepo({ repo: did });
         for (const collection of data.collections.filter((name) => name.startsWith("sh.unset."))) {
           for (const keys of chunks(await repoKeys(agent, did, collection))) {
+            deadline.throwIfAborted();
             await agent.com.atproto.repo.applyWrites({
               repo: did,
               writes: keys.map((rkey) => ({ $type: "com.atproto.repo.applyWrites#delete", collection, rkey })),
@@ -772,6 +778,7 @@ export function createMemberRecordsCleanup(pdsCall: PdsCall) {
           if (space === undefined) continue;
           for (const collection of UNSET_RECORD_COLLECTIONS) {
             for (const keys of chunks(await spaceKeys(agent, did, space, collection))) {
+              deadline.throwIfAborted();
               await xrpc(agent, "com.atproto.space.applyWrites", {
                 body: {
                   space,

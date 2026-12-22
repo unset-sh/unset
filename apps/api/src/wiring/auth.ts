@@ -181,7 +181,7 @@ export function wireAuth(
       },
       passkeys,
       confirmations: createConfirmations(auth, sendMail, createCodeAttempts(authDatabase), methodChanges),
-      accounts: createAccounts(auth, log, (did, work) => signInLock.exclusive(did, work)),
+      accounts: createAccounts(auth, log, signInLock.exclusive),
       clearRecords: createMemberRecordsCleanup(pdsCall),
       deletionRequests: createDeletionRequests(auth, {
         announce: async (userId, sessionId) => {
