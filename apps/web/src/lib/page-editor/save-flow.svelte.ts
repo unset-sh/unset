@@ -38,8 +38,6 @@ export class SaveFlow {
   #dialogOpen: () => boolean;
   /** Called once the save out answers, for Sign out's save. */
   #afterSave: (() => void) | null = null;
-  /** The save about to start finishes the one before it, so it is the last the member's press makes. */
-  #finishing = false;
 
   /** The rkeys this editor's saves deleted: a read kept from before a delete still holds them. */
   #gone = new SvelteSet<string>();
@@ -250,8 +248,6 @@ export class SaveFlow {
       cancel();
       return;
     }
-    const finishing = this.#finishing;
-    this.#finishing = false;
     // The drafts can change while the save is out.
     const sent = new SvelteMap(this.changed.map((entry) => [entry.id, entry]));
     this.saving = sent;
@@ -289,17 +285,15 @@ export class SaveFlow {
           this.retryPending = form?.save?.stopped === "pds_unreachable";
           this.justSaved = board.problems.size === 0 && form?.save?.stopped === undefined;
           // The page now shows what an unanswered save wrote, so what this one could not send yet can go. Not what the
-          // member changed since pressing Save, and once: a card that keeps changing elsewhere waits for them.
-          finish = recovering && untouched && !finishing && this.justSaved;
+          // member changed since pressing Save. It is one more save at most: nothing is unanswered by then.
+          finish = recovering && untouched && this.justSaved;
         }
       } finally {
         this.saving = null;
         if (finish && this.unsaved) {
           // The save form's fields follow the drafts.
           await tick();
-          this.#finishing = true;
           this.saveForm?.requestSubmit();
-          this.#finishing = false;
         }
         if (this.saving === null) this.#afterSave?.();
         // The Save button's focus goes with its notice, so the answering notice takes it; typing keeps the caret.

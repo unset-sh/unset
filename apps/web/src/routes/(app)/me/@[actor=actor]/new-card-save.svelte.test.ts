@@ -230,6 +230,21 @@ test("one of two new cards alike removed after a lost answer takes only itself o
   expect(screen.getAllByRole("article")).toHaveLength(1);
 });
 
+test("two saves lost in a row, and the later one's new card removed: only the first card is left", async () => {
+  fates = ["lose", "lose"];
+  await addSkills("Clay");
+  await pressSave();
+  await lost();
+  await addSkills("Glaze");
+  await pressSave();
+  await waitFor(() => expect(cards()).toEqual(["Clay", "Glaze"]));
+  await removeCard(-1);
+  await pressSave();
+  await waitFor(() => expect(cards()).toEqual(["Clay"]));
+  await screen.findByText("Saved");
+  expect(screen.getAllByRole("article")).toHaveLength(1);
+});
+
 test("a save the store may have taken says nothing went wrong once the page shows it did", async () => {
   await addSkills("Clay");
   fates = ["unconfirmed"];

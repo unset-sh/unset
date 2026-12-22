@@ -478,9 +478,10 @@ function adopted(
 
 /**
  * The drafts once a save has answered and the cards reloaded. `local` is the drafts when the answer came, `sent` what
- * the save sent per draft id in request order, `deleted` the rkeys this or an earlier save deleted, `saved` the cards it wrote by
- * index, `pending` the keys of new cards another save not answered yet may have made. Drafts keep their edits, those made since the submit too. A new card is found by its key, so it never becomes a
- * second one. The rules are under "Drafts and saves" in docs/site/profile-editor.md.
+ * the save sent per draft id in request order, `deleted` the rkeys this or an earlier save deleted, `saved` the cards it
+ * wrote by index, `pending` the keys of new cards another save not answered yet may have made. Drafts keep their edits,
+ * those made since the submit too. A new card is found by its key, so it never becomes a second one. The rules are
+ * under "Drafts and saves" in docs/site/profile-editor.md.
  */
 export function draftsAfterSave(
   cards: readonly OwnedCard[],
