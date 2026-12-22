@@ -14,7 +14,7 @@ const did = (n: number) => `did:plc:${"a".repeat(22)}${LETTERS[Math.floor(n / 26
 
 function world(answers: (did: Did, signal: AbortSignal) => Promise<GrantCheck>) {
   const asked: Did[] = [];
-  const grants: LiveGrants = {
+  const grants: Pick<LiveGrants, "notRefreshedSince" | "check"> = {
     notRefreshedSince: async (dids, _olderThanS, limit) => dids.slice(0, limit),
     check: async (one, signal) => {
       asked.push(one);
