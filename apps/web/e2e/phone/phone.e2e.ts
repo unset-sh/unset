@@ -445,9 +445,60 @@ test("7. Moved cards and removed pictures are the same once saved, for the membe
   for (const opened of [deskEditor, phoneVisitor, deskVisitor]) await opened.context().close();
 });
 
+test("8. A new card is one card, and a removed one stays away, when the answer to its save is lost", async () => {
+  const cards = page.getByRole("article", { name: /^Text card/ });
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  const said = page.getByText("That didn't go through.", { exact: false });
+  const words = async () => {
+    await page.goto(`${WEB}/me/@${handle}`);
+    await expect(cards.first()).toContainText("First line");
+    return (await cards.getByRole("textbox").allInnerTexts()).slice(1).map((text) => text.trim());
+  };
+  /** The next save reaches the server and is written; its answer never reaches the page. */
+  const loseAnswer = () =>
+    page.evaluate(() => {
+      const send = window.fetch.bind(window);
+      window.fetch = async (...request) => {
+        window.fetch = send;
+        await send(...request);
+        throw new TypeError("Failed to fetch");
+      };
+    });
+  const addCard = async (text: string) => {
+    await page.getByRole("button", { name: "Add a card" }).click();
+    await page.getByText("Writing, headings and lists").click();
+    await cards.last().getByRole("textbox").tap();
+    await page.keyboard.type(text);
+  };
+
+  expect(await words()).toEqual([]);
+  await addCard("Kiln");
+  await loseAnswer();
+  await save.click();
+  await expect(said).toBeVisible();
+  await cards.last().getByRole("textbox").tap();
+  await page.keyboard.type("Open ");
+  await save.click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  const once = await words();
+  expect(once).toHaveLength(1);
+  expect(once[0]).toContain("Open");
+
+  await addCard("Glaze");
+  await loseAnswer();
+  await save.click();
+  await cards.last().focus();
+  await cards.last().press("Delete");
+  await expect(cards).toHaveCount(2);
+  await expect(said).toBeVisible();
+  await save.click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  expect(await words()).toEqual(once);
+});
+
 // shortcut: the stack has no community host (the API's GROUP_HOST_URL), so this checks the form on a phone and the
 // answer when starting one is unavailable; check the community it starts once the stack runs a host.
-test("8. Starting a community from the phone says so when it cannot be started", async () => {
+test("9. Starting a community from the phone says so when it cannot be started", async () => {
   await page.goto(`${WEB}/communities/new`);
   await page.getByLabel("Name", { exact: true }).fill("Phone club");
   await page.getByLabel("Address").fill(`phone-${Date.now().toString(36)}`);
@@ -456,7 +507,7 @@ test("8. Starting a community from the phone says so when it cannot be started",
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Phone club");
 });
 
-test("9. The Messages box opens on the phone and fits its screen", async () => {
+test("10. The Messages box opens on the phone and fits its screen", async () => {
   await page.goto(`${WEB}/home`);
   await page
     .getByRole("link", { name: /^Messages/ })
