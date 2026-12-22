@@ -9,8 +9,9 @@ import type { Logger } from "../../shared/log/index.ts";
  * How one try at a page ended. `cards`: its level is right in both stores, and a card or a copy is not where it belongs.
  * `unread`: the page could not be read, so its level may be out of date; `closed`: nor for a day, and it is its owner's
  * alone from now on. `unsettled`: a store or the page's lock failed, so OpenFGA may hold another level than Postgres.
+ * `waits`: its level is right, and the rest needs the member to sign in again.
  */
-export type PageSync = "done" | "cards" | "unread" | "closed" | "unsettled";
+export type PageSync = "done" | "cards" | "unread" | "closed" | "unsettled" | "waits";
 
 export type PageTryPorts<Change> = {
   /** Counts the try and sets the time of the next one; null when the page is not due. */
@@ -33,11 +34,12 @@ export const tryPage =
     report(ended, change.tries);
   };
 
-/** By count of tries only, never whose page. From `stuckTries` on, someone has to look at it. */
+/** By count of tries only, never whose page. From `stuckTries` on, someone has to look at it, unless it waits. */
 export const reportPageTry =
   (log: Logger, stuckTries: number) =>
   (ended: PageSync, tries: number): void => {
     if (ended === "done") return log.info("page.sync_done", { attempt: tries });
+    if (ended === "waits") return log.info("page.sync_waits", { attempt: tries });
     log.warn("page.sync_failed", { reason: ended, attempt: tries });
     if (ended === "closed") log.error("page.closed_unread", { attempt: tries });
     if (tries >= stuckTries) log.error("page.stuck", { reason: ended, attempt: tries });
@@ -62,12 +64,12 @@ export const syncPage =
   }: {
     readonly whose: (did: Did) => Promise<"member" | "erased" | "outsider">;
     readonly repair: (did: Did) => Promise<void>;
-    readonly finish: (did: Did) => Promise<PageFinished>;
+    readonly finish: (did: Did) => Promise<PageFinished | "waits">;
     /** Closes the page once it has gone unread for a day; whether it did. */
     readonly close: (did: Did) => Promise<boolean>;
     /** Drops what is still owed to the audiences of someone who has no page here. */
     readonly forget: (did: Did) => Promise<void>;
-    readonly locked: <T>(did: Did, work: () => Promise<T>) => Promise<T>;
+    readonly locked: <T>(did: Did, work: () => Promise<T>, signal: AbortSignal) => Promise<T>;
     readonly failed: () => void;
   }) =>
   async (did: Did, signal: AbortSignal): Promise<PageSync> => {
@@ -80,7 +82,7 @@ export const syncPage =
         },
       );
     try {
-      return await locked(did, async () => {
+      const work = async (): Promise<PageSync> => {
         // The lock can take longer to get than the process has left.
         signal.throwIfAborted();
         const owner = await whose(did);
@@ -93,7 +95,8 @@ export const syncPage =
         if (!(await close(did))) return settled ? "unread" : "unsettled";
         await repaired();
         return "closed";
-      });
+      };
+      return await locked(did, work, signal);
     } catch {
       failed();
       return "unsettled";

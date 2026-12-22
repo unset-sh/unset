@@ -21,7 +21,8 @@ export type GraphVisitPorts<Visit> = {
   readonly failed: (visit: Visit, place?: string) => Promise<void>;
   /** Whether the member still has a grant to act with. */
   readonly authorized: (did: Did) => Promise<boolean>;
-  readonly reconcile: (did: Did, place?: string) => Promise<Found>;
+  /** Writes nothing more once `signal` aborts. */
+  readonly reconcile: (did: Did, place: string | undefined, signal: AbortSignal) => Promise<Found>;
   readonly report: (ok: boolean, tries: number) => void;
 };
 
@@ -40,9 +41,13 @@ export const visitMember =
     const { tries } = visit;
     const kept = visit.place === undefined ? {} : { place: visit.place };
     const look = async (): Promise<Found> =>
-      (await ports.authorized(did)) ? ports.reconcile(did, visit.place) : { ok: true, value: "" };
+      (await ports.authorized(did)) ? ports.reconcile(did, visit.place, signal) : { ok: true, value: "" };
     const { ok, value, place } = await look().catch((): Found => ({ ok: false, ...kept }));
+    // The process stops, or another worker has the job: nothing failed, so the member waits nothing out. A visit whose
+    // time was up did fail, as it would again.
+    const cut = !ok && signal.aborted && !(signal.reason instanceof Error && signal.reason.name === "TimeoutError");
     const end = () => {
+      if (cut) return ports.again(visit, { tries: tries - 1, delayMs: 0, ...kept });
       if (!ok) return ports.failed(visit, place);
       // More to do soon. This one did not fail, and says nothing yet of those that did.
       if (value === null)
@@ -58,5 +63,5 @@ export const visitMember =
     // The port logs its own failure, and the member comes back as if the process had died.
     // ast-grep-ignore: no-silent-catch
     await end().catch(() => undefined);
-    ports.report(ok, tries);
+    if (!cut) ports.report(ok, tries);
   };

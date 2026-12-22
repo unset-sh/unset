@@ -107,10 +107,15 @@ serve(
   stores.finishComparison,
   STOP_WITHIN_MS,
   async () => {
-    const [jobsExhausted, pagesStuck] = await Promise.all([jobs?.exhausted(), pageJob.stuck()]);
+    const [jobsExhausted, pages, graphOldestS] = await Promise.all([
+      jobs?.exhausted(),
+      pageJob.waiting(),
+      graph.graphOldestS(),
+    ]);
     return {
       ...(jobsExhausted === undefined ? {} : { jobsExhausted }),
-      ...(pagesStuck === undefined ? {} : { pagesStuck }),
+      ...(pages === undefined ? {} : { pagesStuck: pages.stuck, pagesOldestS: pages.oldestS }),
+      ...(graphOldestS === undefined ? {} : { graphOldestS }),
     };
   },
 );

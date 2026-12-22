@@ -13,7 +13,6 @@ import { createSpaceReader } from "../libs/atproto/space-reader.ts";
 import { libraryFetch } from "../libs/egress/index.ts";
 import { createGraphDue } from "../libs/postgres/graph-due.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
-import type { Pool } from "../libs/postgres/pool.ts";
 import { createMembers } from "../libs/postgres/members.ts";
 import type { Did } from "../domains/identity/index.ts";
 import { createGraph } from "../domains/graph/graph.ts";
@@ -26,7 +25,7 @@ import {
   PREFERENCES_KEY,
 } from "../domains/profile/preferences.ts";
 import { UNNOTIFIED_SWEEP_MS } from "../server/jobs/graph-visit.ts";
-import { type GraphPrompt, wireGraphJob } from "./graph-job.ts";
+import { type GraphJob, type GraphJobPorts, wireGraphJob } from "./graph-job.ts";
 import type { JobsWiring } from "./jobs.ts";
 import { memberNotificationSettings } from "./notification-settings.ts";
 import { warnOf, warnOnFailure } from "../shared/log/index.ts";
@@ -58,7 +57,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
           new URL(config.WEB_ORIGIN).origin,
         );
   const graphDue = createGraphDue(pool);
-  let prompt: GraphPrompt = () => Promise.resolve();
+  let prompt: GraphJob["prompt"] = () => Promise.resolve();
   /** Has the member visited now: remembered first, then the job is told. */
   const changed = async (did: Did): Promise<void> => {
     await graphDue.changed(did);
@@ -88,8 +87,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
   // Which senders' notifications the member wants shown and counted, from their private space; delivery reads the
   // copy, which every copy of the API shares.
   const notificationSettings = memberNotificationSettings(pdsCall, valkey, { pool: graphLockPool, log }, spaceReader);
-  const ports = (locks: Pool): Parameters<typeof createGraph>[0] => ({
-    serialize: (did, fn) => withAdvisoryLock({ pool: locks, log }, LockNamespace.graph, did, fn, { keepAlive: true }),
+  const ports: GraphJobPorts = {
     own: createPrivateRecords(pdsCall),
     published: createPublicRecords(pdsCall),
     foreign: createForeignSpaceWrites(pdsCall),
@@ -101,20 +99,27 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     ahead,
     newKey: newRecordKey,
     now: () => new Date().toISOString(),
+  };
+  const graph = createGraph({
+    ...ports,
+    serialize: (did, fn) =>
+      withAdvisoryLock({ pool: graphLockPool, log }, LockNamespace.graph, did, fn, { keepAlive: true }),
+    chat: (me, other, on) => chatBlocks.keep(me, other, on),
   });
-  const graph = createGraph({ ...ports(graphLockPool), chat: (me, other, on) => chatBlocks.keep(me, other, on) });
-  const jobGraph = createGraph(ports(graphJobLockPool));
-  prompt = wireGraphJob(
+  const job = wireGraphJob(
     {
       log,
       pool,
       graphDue,
       notified: spaceNotify !== undefined,
-      reconcile: (did, place) => jobGraph.reconcile(did, place),
+      ports,
+      hold: (did, work, onLost) =>
+        withAdvisoryLock({ pool: graphJobLockPool, log }, LockNamespace.graph, did, work, { keepAlive: true, onLost }),
       pdsOf: (did) => identity.pdsOf(did),
     },
     jobs,
   );
+  ({ prompt } = job);
   const memberPreferences = createPreferences(
     createPrivateRecord(pdsCall, PREFERENCES_COLLECTION, PREFERENCES_KEY),
     () => new Date().toISOString(),
@@ -125,6 +130,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     spaceReader,
     notificationSettings,
     graph,
+    graphOldestS: job.oldestS,
     routes: {
       ...(spaceNotify === undefined ? {} : { spaceNotify }),
       graphChanged: changed,

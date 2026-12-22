@@ -7,7 +7,7 @@ import { type AuthzFacts, type Authorizer, ownProfile, principalOf, type ReadAt 
 import { createPublicPages } from "../domains/authz/public-page.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
 import type { CardRepo } from "../domains/page/card-repo.ts";
-import { finishPage } from "../domains/page/finish-narrowings.ts";
+import { confirmPage, finishPage } from "../domains/page/finish-narrowings.ts";
 import { createPageLease } from "../domains/page/page-lease.ts";
 import { PAGE_COLLECTION, readVisibility, type Visibility } from "../domains/page/visibility.ts";
 import { createProfileVisibility, type PageStore } from "../domains/profile/operations.ts";
@@ -168,23 +168,24 @@ function backend(over: { store?: Partial<PageStore>; facts?: AuthzFacts; locks?:
     now: () => new Date().toISOString(),
     pause: async () => undefined,
   });
-  const finish = (did: Did) =>
-    finishPage(
-      {
-        moves: {
-          stores: { public: { ...NO_CARDS, ...store }, private: NO_CARDS },
-          files: { read: async () => undefined },
-          narrowings,
-          withdraw: async () => true,
-          now: () => new Date().toISOString(),
-        },
-        pages: operations,
-        publish: async () => true,
-        owed: async () => false,
-      },
-      did,
-    );
-  return { lease, operations, finish };
+  const work = {
+    moves: {
+      stores: { public: { ...NO_CARDS, ...store }, private: NO_CARDS },
+      files: { read: async () => undefined },
+      narrowings,
+      withdraw: async () => true,
+      now: () => new Date().toISOString(),
+    },
+    pages: operations,
+    publish: async () => true,
+    owed: async () => false,
+  };
+  return {
+    lease,
+    operations,
+    finish: (did: Did) => finishPage(work, did),
+    confirm: (did: Did) => confirmPage(work, did),
+  };
 }
 
 /** How long the worker would have waited between its tries, in milliseconds. */
@@ -204,13 +205,14 @@ async function workerPass(over: Pass = {}): Promise<number> {
   // The minutes until a change left behind by a lost process is due, which nothing but the database's clock can pass.
   await sql("UPDATE appview.page_change SET due_at = now()");
   const openFga = over.openFga ?? fga.access.facts;
-  const { lease, finish } = backend({ facts: recordInBoth(levels, openFga), ...over });
+  const { lease, finish, confirm } = backend({ facts: recordInBoth(levels, openFga), ...over });
   const page = wirePageTry({
     log,
     pool,
     pageChanges: changes,
     unpublished: createPageUnpublished(pool),
     pageLease: lease,
+    confirmPage: confirm,
     finishPage: async (did) => {
       const finished = await finish(did);
       if (finished === "unread" || over.cards === undefined) return finished;
@@ -765,11 +767,11 @@ test("a card that stays where it is keeps its page queued until it has moved, an
   putPage(did, "public");
   await changes.enqueue(did);
   for (let pass = 0; pass < STUCK_TRIES + 2; pass++) expect(await workerPass({ cards: async () => 1 })).toBe(1);
-  expect(await changes.stuck()).toBe(1);
+  expect((await changes.waiting()).stuck).toBe(1);
   expect(await open(did)).toEqual(OPEN);
   expect(await workerPass()).toBe(1);
   expect(await workerPass()).toBe(0);
-  expect(await changes.stuck()).toBe(0);
+  expect((await changes.waiting()).stuck).toBe(0);
 });
 
 test("a try that throws, or whose lock went with its connection, is made again", async () => {

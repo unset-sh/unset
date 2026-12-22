@@ -217,6 +217,26 @@ describe("the graph job's queue", () => {
     });
   });
 
+  test("the wait of the member owed a visit the longest counts through failures, and not to a visit that is planned", async () => {
+    const late = (time: string) => sql(`UPDATE app.graph_due SET owed_since = owed_since - interval '${time}'`);
+    expect(await due.oldestS()).toBe(0);
+    await due.within(A, 600_000);
+    expect(await due.oldestS()).toBe(0);
+    await due.changed(A);
+    await late("2 hours");
+    await due.failed(await begin());
+    await due.changed(A);
+    expect(await due.oldestS()).toBe(7_200);
+    await pass("1 day");
+    await due.again(await begin(), soon);
+    expect(await due.oldestS()).toBe(0);
+    await late("2 hours");
+    const last = await begin();
+    await due.changed(A);
+    await due.done(last);
+    expect([await rows(), await due.oldestS()]).toEqual([1, 0]);
+  });
+
   test("a visit that ends after the member's erasure does not queue them again", async () => {
     await due.changed(A);
     const visit = await begin();

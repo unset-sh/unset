@@ -58,6 +58,20 @@ export async function finishPage({ moves, pages, publish, owed }: PageFinish, di
 }
 
 /**
+ * What can be done for the page of a member who is signed in nowhere, which is to record the level its public record
+ * says. `waits`: something only their grant can finish is still owed, and their next sign-in finishes it. A card out of
+ * place is not looked for: no reader is given one the page closes, and the sign-in moves it. Caller holds the page's lock.
+ */
+export async function confirmPage(
+  { moves, pages, owed }: Pick<PageFinish, "moves" | "pages" | "owed">,
+  did: Did,
+): Promise<"done" | "waits" | "unread"> {
+  if (!(await pages.sync(did))) return "unread";
+  const open = (await moves.narrowings.of(did)).some(({ state }) => state === "moving" || state === "settling");
+  return open || (await owed(did)) ? "waits" : "done";
+}
+
+/**
  * Ends each change whose writes have landed, once the public repo is seen without it. What the index has from before the
  * revision read here stays hidden from then on, whatever version it is; a later one is new. A card or page that is
  * public again by now is the member's to answer. Gone is only what the repo says it does not have, asked for by its own

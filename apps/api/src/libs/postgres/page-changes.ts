@@ -40,10 +40,15 @@ export type PageChanges = ReturnType<typeof createPageChanges>;
 
 export function createPageChanges(pool: Pool) {
   return {
-    /** The pages whose time has come, the longest waiting first. */
+    /**
+     * The pages whose time has come, the longest waiting first. One whose member's erasure has begun and not ended waits:
+     * they may still sign in and stay.
+     */
     due: async (limit: number): Promise<readonly Did[]> => {
       const rows = (await pool`
-        SELECT did FROM appview.page_change WHERE due_at <= now() ORDER BY due_at LIMIT ${limit}`) as { did: string }[];
+        SELECT did FROM appview.page_change c
+         WHERE due_at <= now() AND NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = c.did)
+         ORDER BY due_at LIMIT ${limit}`) as { did: string }[];
       return rows.flatMap(({ did }) => parseDid(did) ?? []);
     },
     /** Counts a try at `did` and says when the next one is, unless it is not due. */
@@ -54,14 +59,18 @@ export function createPageChanges(pool: Pool) {
           due_at = now() + CASE WHEN attempts + 1 >= ${DAY_TRIES}::int THEN interval '6 hours'
             ELSE interval '30 seconds' * power(2, least(attempts, ${DOUBLINGS}::int)) END
         WHERE did = ${did} AND due_at <= now()
+          AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})
         RETURNING attempts AS tries, version, due_at::text AS "dueAt"`) as Omit<PageChange, "did">[];
       return row === undefined ? null : { did, ...row };
     },
-    /** Ends the change `begin` gave, unless the page was queued or tried again since. */
+    /** Ends the change `begin` gave. A page queued or tried again since stays, owed something only from now on. */
     done: async ({ did, version, dueAt }: PageChange): Promise<void> => {
       await pool`
-        DELETE FROM appview.page_change
-        WHERE did = ${did} AND version = ${version}::uuid AND due_at = ${dueAt}::timestamptz`;
+        WITH finished AS (
+          DELETE FROM appview.page_change
+          WHERE did = ${did} AND version = ${version}::uuid AND due_at = ${dueAt}::timestamptz)
+        UPDATE appview.page_change SET owed_since = clock_timestamp()
+        WHERE did = ${did} AND (version <> ${version}::uuid OR due_at <> ${dueAt}::timestamptz)`;
     },
     /** Notes that the queued page could not be read. Answers whether it has not been for a day, whatever changed since. */
     unread: async (did: Did): Promise<boolean> => {
@@ -109,19 +118,30 @@ export function createPageChanges(pool: Pool) {
     sweep: async (): Promise<void> => {
       await pool`
         INSERT INTO appview.page_change (did)
-        SELECT did FROM app.oauth_session
+        SELECT did FROM app.oauth_session o
+         WHERE NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = o.did)
         UNION
         SELECT m.did FROM app.member m LEFT JOIN app.profile_level l ON l.did = m.did
          WHERE l.verified IS NOT TRUE AND NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = m.did)
         ON CONFLICT (did) DO NOTHING`;
     },
-    /** How many pages are still queued after `STUCK_TRIES`. */
-    stuck: async (): Promise<number> => {
+    /**
+     * What an operator looks at: how many pages are still queued after `STUCK_TRIES`, and for how many seconds the one
+     * owed the longest has been, tried or not. Neither has a page that was read and waits only for its member to sign
+     * in again, nor one whose member is being erased.
+     */
+    waiting: async (): Promise<{ readonly stuck: number; readonly oldestS: number }> => {
       const [row] = (await pool`
-        SELECT count(*)::int AS count FROM appview.page_change WHERE attempts >= ${STUCK_TRIES}`) as {
-        count: number;
+        SELECT count(*) FILTER (WHERE attempts >= ${STUCK_TRIES})::int AS stuck,
+               coalesce(greatest(extract(epoch FROM now() - min(owed_since)), 0), 0)::int AS "oldestS"
+          FROM appview.page_change c
+         WHERE NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = c.did)
+           AND (attempts = 0 OR unread_since IS NOT NULL
+             OR EXISTS (SELECT 1 FROM app.oauth_session o WHERE o.did = c.did))`) as {
+        stuck: number;
+        oldestS: number;
       }[];
-      return row?.count ?? 0;
+      return row ?? { stuck: 0, oldestS: 0 };
     },
   };
 }

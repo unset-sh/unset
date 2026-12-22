@@ -12,7 +12,7 @@ import { createPageUnpublished } from "../libs/postgres/page-unpublished.ts";
 import type { AuthzFacts } from "../domains/authz/index.ts";
 import type { Did } from "../domains/identity/index.ts";
 import { type CardMoves, pictureFiles } from "../domains/page/card-visibility.ts";
-import { finishPage, type PageFinished } from "../domains/page/finish-narrowings.ts";
+import { confirmPage, finishPage, type PageFinished } from "../domains/page/finish-narrowings.ts";
 import { AUDIENCE_SPACES, publishPage, withdrawAudience } from "../domains/profile/audience.ts";
 import { recordedCopies } from "../domains/profile/copies.ts";
 import { createProfileVisibility } from "../domains/profile/operations.ts";
@@ -88,6 +88,8 @@ export function wirePageCards(
     pageChanges: createPageChanges(pool),
     /** Finishes the page's unfinished changes and moves each card whose place no longer matches. */
     finishPage: (did: Did): Promise<PageFinished> => finishPage({ moves, pages, ...copies }, did),
+    /** Its part that needs no grant, for a member who is signed in nowhere. */
+    confirmPage: (did: Did) => confirmPage({ moves, pages, ...copies }, did),
   };
 }
 

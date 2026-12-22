@@ -4,6 +4,7 @@
 // which runs what it is asked to at once.
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { PAGE_COLLECTION } from "../domains/page/visibility.ts";
+import { world } from "../domains/graph/test-world.ts";
 import { WHOLE_PAGE } from "../domains/page/narrowing.ts";
 import { didDocument, identityOver, plcAnswering, TEST_PLC } from "../libs/atproto/identity.fake.ts";
 import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
@@ -11,7 +12,8 @@ import { did, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import { callsTo, startTestPds, type TestPds } from "../libs/atproto/test-pds.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
-import { createNetGuard } from "../libs/egress/index.ts";
+import { type FakeServer, httpsServer, testCertificate } from "../libs/egress/remote.fake.ts";
+import { createNetGuardWith } from "../libs/egress/request.ts";
 import { loopbackFetch } from "../libs/egress/test-loopback.ts";
 import { createAccountChecks } from "../libs/postgres/account-checks.ts";
 import { createProfileLevels } from "../libs/postgres/authorizer.ts";
@@ -27,11 +29,21 @@ import { wirePageJob } from "./page-job.ts";
 import { memberGrants, silent } from "./test-member-grants.ts";
 
 const NEW_PDS = "https://new-pds.dev";
+const tls = testCertificate([new URL(NEW_PDS).hostname]);
+const page = (visibility: string) => ({
+  $type: PAGE_COLLECTION,
+  createdAt: "2026-12-22T12:00:00.000Z",
+  visibility,
+});
 
 let postgres: TestPostgres;
 let database: string;
 let signedIn: Awaited<ReturnType<typeof startTestMembers>>;
 let old: TestPds;
+/** The network, on which only the new PDS answers, and to anyone. */
+let network: FakeServer;
+/** The level of the page at the new PDS; undefined while it does not answer. */
+let atNewPds: string | undefined;
 /** Where the PLC directory says the member is; undefined while it does not answer. */
 let home: string | undefined;
 /** Each write a PDS was sent, by its origin. */
@@ -43,15 +55,24 @@ beforeAll(async () => {
   postgres = await startTestPostgres();
   database = await postgres.migratedDatabase();
   signedIn = await startTestMembers(postgres, database, "http://127.0.0.1:8080");
+  network = await httpsServer(tls, (req, res) => {
+    const asked = `https://${req.headers.host}${req.url}`;
+    const found = atNewPds !== undefined && asked.startsWith(`${NEW_PDS}/xrpc/com.atproto.repo.getRecord?`);
+    res.writeHead(found ? 200 : 503, { "content-type": "application/json" });
+    const uri = `at://${did}/${PAGE_COLLECTION}/self`;
+    res.end(JSON.stringify(found ? { uri, value: page(atNewPds ?? "") } : { error: "InternalServerError" }));
+  });
 }, 60_000);
 afterAll(async () => {
   await signedIn?.close();
+  await network?.close();
   await postgres?.stop();
 });
 beforeEach(async () => {
   await postgres.empty(database);
   old = await startTestPds();
   home = PDS;
+  atNewPds = undefined;
   written = [];
 });
 afterEach(async () => {
@@ -119,7 +140,7 @@ async function signedInMember() {
         op: "create",
         collection: PAGE_COLLECTION,
         rkey: "self",
-        record: { $type: PAGE_COLLECTION, createdAt: "2026-12-22T12:00:00.000Z", visibility: "public" },
+        record: page("public"),
       },
     ],
     head.cid,
@@ -159,8 +180,15 @@ async function runPageJob({ pool, lockPool, identity, pdsCall }: SignedIn) {
       pool,
       pageJobLockPool: lockPool,
       pdsCall,
-      // Neither PDS is on the network, so nothing is read there without the grant.
-      guard: createNetGuard({ internalHosts: [], allowLoopback: false, commit: "a".repeat(40) }),
+      // The old PDS is not on the network: it is read with the grant alone.
+      guard: createNetGuardWith(
+        { internalHosts: [], allowLoopback: false, commit: "a".repeat(40), ca: tls.cert },
+        {
+          lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
+          dial: () => "127.0.0.1",
+          port: network.port,
+        },
+      ),
       identity,
       queued: {
         facts: recordInBoth(levels, taken),
@@ -207,21 +235,76 @@ test("while nobody can say where the member is, nothing is written, and the sess
   expect([await grant(), await queued("appview.page_change")]).toEqual(["1", "1"]);
 });
 
-/** The graph job with one delivery to make: a write with the member's grant. */
+const level = () => sql(`SELECT visibility || ' ' || verified FROM app.profile_level WHERE did = '${did}'`);
+/** Every page is queued once a day, and at each start. */
+const look = async ({ pool }: SignedIn) => {
+  await createPageChanges(pool).enqueue(did);
+  await sql("UPDATE appview.page_change SET due_at = now()");
+};
+
+test("the page of a member who moved is as open as their new PDS says, though the old one still shows a wider one", async () => {
+  const member = await signedInMember();
+  await look(member);
+  await runPageJob(member);
+  expect(await level()).toBe("public true");
+  home = NEW_PDS;
+  atNewPds = "owner-only";
+  await look(member);
+  await runPageJob(member);
+  expect(await level()).toBe("owner-only true");
+  expect(await grant()).toBe("0");
+  // That try had begun with the grant it ended; the next one knows that there is none.
+  await look(member);
+  await runPageJob(member);
+  expect([await level(), await queued("appview.page_change")]).toEqual(["owner-only true", "0"]);
+  expect(written).toEqual([]);
+});
+
+test("the old PDS's page opens nothing while the new one does not answer", async () => {
+  const member = await signedInMember();
+  await look(member);
+  home = NEW_PDS;
+  await runPageJob(member);
+  expect(await level()).not.toBe("public true");
+  expect(await queued("appview.page_change")).toBe("1");
+});
+
+test("a page for fewer people asked for before the move is held to, whatever either PDS says", async () => {
+  const member = await signedInMember();
+  await narrowing(member);
+  home = NEW_PDS;
+  atNewPds = "public";
+  await runPageJob(member);
+  expect(written).toEqual([]);
+  expect(await level()).toBe("signed-in true");
+  expect(await hold()).toBe("moving");
+});
+
+/** The graph job over spaces in memory, but for its first write, which takes the member's grant. */
 async function runGraphJob({ pool, identity, pdsCall }: SignedIn) {
   const graphDue = createGraphDue(pool);
   await graphDue.changed(did);
-  const prompt = wireGraphJob(
+  const { ports } = world();
+  const { prompt } = wireGraphJob(
     {
       log: silent,
       pool,
       graphDue,
       notified: true,
-      reconcile: async (who) => {
-        const follow = { repo: who, collection: "sh.unset.graph.follow", rkey: "a", record: {} };
-        const sent = await pdsCall(null, who, (xrpc) => xrpc.com.atproto.repo.putRecord(follow), { idempotent: true });
-        return sent.kind === "ok" ? { ok: true, value: "" } : { ok: false, failure: "session_ended" };
+      ports: {
+        ...ports,
+        members: {
+          ...ports.members,
+          ensure: async (who) => {
+            const follow = { repo: who, collection: "sh.unset.graph.follow", rkey: "a", record: {} };
+            const sent = await pdsCall(null, who, (xrpc) => xrpc.com.atproto.repo.putRecord(follow), {
+              idempotent: true,
+            });
+            return sent.kind === "ok" ? { ok: true, value: "" } : { ok: false, failure: "session_ended" };
+          },
+        },
       },
+      hold: (_who, work) => work(() => Promise.resolve(true)),
       pdsOf: (who) => identity.pdsOf(who),
     },
     atOnce,

@@ -23,6 +23,7 @@ const EVENTS = [
   "page.look_failed",
   "page.sync_done",
   "page.sync_failed",
+  "page.sync_waits",
   "page.stuck",
   // Pages nobody could read for a day, closed until they can be.
   "page.closed_unread",

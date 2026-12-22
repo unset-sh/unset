@@ -1,6 +1,7 @@
 // Test support: members' PDS over HTTP, for processes that share one. In memory, it answers what the page's adapters ask
 // and takes or refuses a batch as a whole, as the PDS does; with SPACES_PDS set, the same tests run against a real one
 // (accounts.check.ts). A gate in front of either cuts, delays or loses answers.
+import { TokenRefreshError } from "@atproto/oauth-client";
 import { recordCid } from "@unset-sh/lexicons";
 import type { Did } from "../../domains/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
@@ -79,9 +80,9 @@ function memoryPds() {
     port: 0,
     hostname: "127.0.0.1",
     fetch: async (request) => {
-      const did = request.headers.get("authorization")?.slice("Bearer ".length) ?? "";
       const url = new URL(request.url);
       const query = url.searchParams;
+      const did = request.headers.get("authorization")?.slice("Bearer ".length) || (query.get("repo") ?? "");
       const body = request.method === "POST" ? ((await request.json()) as Json) : {};
       const space = query.get("space") ?? (body.space as string | undefined) ?? "";
       const repo = `at://${did}`;
@@ -90,6 +91,8 @@ function memoryPds() {
           const { head, rev } = shelf(repo);
           return Response.json({ cid: await recordCid({ head }), rev });
         }
+        case "com.atproto.sync.getRepoStatus":
+          return Response.json({ did: query.get("did"), active: true });
         case "com.atproto.repo.getRecord":
           return get(shelf(repo), repo, query);
         case "com.atproto.repo.listRecords":
@@ -206,12 +209,13 @@ export async function startTestPds() {
 }
 export type TestPds = Awaited<ReturnType<typeof startTestPds>>;
 
-/** The API's own PDS call (pds-call.ts) with members' tokens in place of their OAuth sessions. */
+/** The API's own PDS call (pds-call.ts) with members' tokens in place of their OAuth sessions; nobody else has a grant. */
 export const callsTo = (pds: string, members: readonly PdsMember[], log: Logger): PdsCall =>
   createPdsCall({
     client: {
       restore: (did) => {
-        const bearer = members.find((member) => member.did === did)?.bearer ?? "";
+        const bearer = members.find((member) => member.did === did)?.bearer;
+        if (bearer === undefined) return Promise.reject(new TokenRefreshError(did, "no session"));
         const fetchHandler = (path: string, init: RequestInit) =>
           loopbackFetch(`${pds}${path}`, {
             ...init,
@@ -222,7 +226,7 @@ export const callsTo = (pds: string, members: readonly PdsMember[], log: Logger)
     },
     attempt: (use) => use(),
     endSessions: () => Promise.resolve(),
-    tokenSetRemains: () => Promise.resolve(true),
+    tokenSetRemains: (did) => Promise.resolve(members.some((member) => member.did === did)),
     log,
     callTimeoutMs: 60_000,
   }).pdsCall;

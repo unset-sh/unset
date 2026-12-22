@@ -68,6 +68,22 @@ describe("one visit of the graph job", () => {
     });
   });
 
+  test("told to stop part way it leaves the member due at once, but one that ran out of time failed", async () => {
+    const cutBy = (reason: unknown) => {
+      const stop = new AbortController();
+      const reconcile = async () => {
+        stop.abort(reason);
+        return { ok: false };
+      };
+      return visited({ tries: 4, place: "a1" }, { reconcile }, { signal: stop.signal });
+    };
+    expect(await cutBy(undefined)).toEqual({ ended: [{ tries: 3, delayMs: 0, place: "a1" }], reports: [] });
+    expect(await cutBy(new DOMException("late", "TimeoutError"))).toEqual({
+      ended: ["failed"],
+      reports: [{ ok: false, tries: 4 }],
+    });
+  });
+
   test("a failed read of the inbox starts over", async () => {
     const reconcile = async () => ({ ok: false });
     expect((await visited({ tries: 1, place: "b1" }, { reconcile })).ended).toEqual(["failed"]);

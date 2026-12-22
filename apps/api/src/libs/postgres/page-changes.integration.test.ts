@@ -32,7 +32,7 @@ beforeAll(async () => {
 afterAll(() => postgres.stop());
 beforeEach(() =>
   sql(`DELETE FROM appview.page_change; DELETE FROM app.oauth_session; DELETE FROM app.profile_level;
-    DELETE FROM app.erased_member; DELETE FROM auth.account; DELETE FROM auth."user"`),
+    DELETE FROM app.erased_member; DELETE FROM app.erasure_pending; DELETE FROM auth.account; DELETE FROM auth."user"`),
 );
 
 /** What the release before this one writes: its indexer and API queue a page, its worker leases one, by time alone. */
@@ -143,15 +143,55 @@ test("the longest waiting pages come first, no more than asked for", async () =>
   expect(await queue.due(2)).toEqual([OTHER, DID]);
 });
 
+const signIn = (did: Did) =>
+  sql(`INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now())`);
+
 test("a page counts as stuck after so many tries, and stays queued", async () => {
+  await signIn(DID);
   await queue.enqueue(DID);
   for (let tries = 1; tries <= STUCK_TRIES; tries += 1) {
-    expect(await queue.stuck()).toBe(0);
+    expect((await queue.waiting()).stuck).toBe(0);
     await makeDue();
     await begin();
   }
-  expect(await queue.stuck()).toBe(1);
+  expect((await queue.waiting()).stuck).toBe(1);
   expect(await queued()).toBe(`${DID}:${STUCK_TRIES}`);
+});
+
+describe("how long the oldest page has waited", () => {
+  /** As if `time` had gone by. */
+  const pass = (time: string) => sql(`UPDATE appview.page_change SET owed_since = owed_since - interval '${time}'`);
+  const oldestS = async () => (await queue.waiting()).oldestS;
+
+  test("counts from when it was queued, whether nobody looks or every try fails, and starts again once one is done", async () => {
+    expect(await oldestS()).toBe(0);
+    await signIn(DID);
+    await queue.enqueue(DID);
+    await pass("2 hours");
+    expect(await oldestS()).toBe(7_200);
+    await begin();
+    await makeDue();
+    const last = await begin();
+    await queue.enqueue(DID);
+    expect(await oldestS()).toBe(7_200);
+    // Asked for again meanwhile, so it stays, and what it is owed is new.
+    await queue.done(last);
+    expect(await queued()).toBe(`${DID}:2`);
+    expect(await oldestS()).toBe(0);
+  });
+
+  test("leaves out a page that was read and waits for its member's sign-in, and one being erased, but no other", async () => {
+    await queue.enqueue(DID);
+    await pass("2 hours");
+    // Nobody has looked at it yet.
+    expect(await oldestS()).toBe(7_200);
+    await begin();
+    expect(await oldestS()).toBe(0);
+    await queue.unread(DID);
+    expect(await oldestS()).toBe(7_200);
+    await sql(`INSERT INTO app.erasure_pending (did, next_at) VALUES ('${DID}', now())`);
+    expect(await oldestS()).toBe(0);
+  });
 });
 
 test("sweep queues every signed-in member once, and leaves what is queued as it is", async () => {

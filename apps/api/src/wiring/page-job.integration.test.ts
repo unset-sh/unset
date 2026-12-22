@@ -13,6 +13,9 @@ import { createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
 import { callsTo, type PdsMember, startTestPds, type TestPds } from "../libs/atproto/test-pds.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createProfileLevels } from "../libs/postgres/authorizer.ts";
+import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
+import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
+import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
 import { createPageChanges } from "../libs/postgres/page-changes.ts";
 import { createPageUnpublished } from "../libs/postgres/page-unpublished.ts";
@@ -32,6 +35,7 @@ const valkey = clientOf(VALKEY);
 
 const log = createLogger({ service: "backend", commit: "a".repeat(40), env: "test", write: () => undefined });
 const KEY = "3jzfcijpj2z2a";
+const OPEN_KEY = "3jzfcijpj2z2b";
 const NOW = "2026-12-22T12:00:00.000Z";
 const FRIENDS = AUDIENCE_SPACES.friends;
 
@@ -62,7 +66,9 @@ beforeEach(async () => {
   prefix = `page-test-${crypto.randomUUID()}`;
   members = [];
   pds = await startTestPds();
-  await sql("DELETE FROM appview.page_change; DELETE FROM app.page_unpublished; DELETE FROM app.oauth_session");
+  await sql(
+    "DELETE FROM appview.page_change; DELETE FROM app.page_unpublished; DELETE FROM app.oauth_session; DELETE FROM app.erasure_pending",
+  );
 });
 afterEach(async () => {
   for (const end of ends.splice(0).toReversed()) await end();
@@ -131,6 +137,17 @@ async function member() {
     did,
     /** What a request leaves in Postgres when it goes no further than its first half. */
     owe,
+    /** Has the page say `visibility`, with the member's card in the public repo, as another app may leave both. */
+    saysInPublic: (visibility: string) =>
+      batch(stores.open, [
+        { op: "create", collection: CARD_COLLECTION, rkey: OPEN_KEY, record: card("open") },
+        {
+          op: "update",
+          collection: PAGE_COLLECTION,
+          rkey: "self",
+          record: page({ visibility, cards: [{ uri: `at://${did}/${CARD_COLLECTION}/${OPEN_KEY}` }] }),
+        },
+      ]),
     /** The member's new words, saved as far as that. */
     save: async (text: string) => {
       await batch(stores.closed, [{ op: "update", collection: CARD_COLLECTION, rkey: KEY, record: card(text) }]);
@@ -333,12 +350,13 @@ test("a PDS that stays away wears nothing out: the page is counted, reported, an
   }
   await until(() => app.logged("page.stuck").length > 0);
   expect(app.logged("page.stuck")[0]).toMatchObject({ level: "error", attempt: 8 });
-  expect(await createPageChanges(pool).stuck()).toBe(1);
+  await sql("UPDATE appview.page_change SET owed_since = now() - interval '3 hours'");
+  expect(await createPageChanges(pool).waiting()).toEqual({ stuck: 1, oldestS: 3 * 60 * 60 });
   expect(await queued(alice)).toBe(true);
   pds.setDown(false);
   await makeDue();
   await settles(alice, "first");
-  expect(await createPageChanges(pool).stuck()).toBe(0);
+  expect(await createPageChanges(pool).waiting()).toEqual({ stuck: 0, oldestS: 0 });
 }, 120_000);
 
 test.each([-3, 3])(
@@ -376,6 +394,23 @@ test("an outage of Postgres is over once it is over: the job goes on, and nothin
   expect(app.logged("jobs.exhausted")).toEqual([]);
 }, 90_000);
 
+test("an account that was hidden and is reported active again is shown once its own PDS says so", async () => {
+  const alice = await member();
+  const indexer = createIndexWriter(await postgres.connectAs(database, "indexer", 2));
+  const says = (active: boolean, status: string) =>
+    indexer.apply({ id: 1, type: "identity", did: alice.did, handle: "alice.test", active, status });
+  const standing = () => createAppviewIndex(pool).standing(alice.did);
+  await says(false, "deactivated");
+  await says(true, "active");
+  pds.setDown(true);
+  const app = start("only");
+  await until(() => app.logged("account.check_failed").length > 0, 30_000);
+  expect(await standing()).toBe("inactive");
+  pds.setDown(false);
+  await sql("UPDATE appview.account SET check_due_at = now()");
+  await until(async () => (await standing()) === "active", 30_000);
+}, 90_000);
+
 test("a member erased while a try reads their page is not opened, published or remembered by it", async () => {
   const alice = await member();
   await alice.owe();
@@ -391,6 +426,106 @@ test("a member erased while a try reads their page is not opened, published or r
   expect(await owed(alice)).toBe(false);
   expect(await alice.friendsHave()).toEqual([]);
   expect(await sql(`SELECT count(*) FROM app.profile_level WHERE did = '${alice.did}'`)).toBe("0");
+}, 90_000);
+
+/** Their erasure is on record and waits for its retry: every row of theirs is still here. */
+const beginErasure = ({ did }: Member) =>
+  createErasedMembers(pool, { pool, log }, (_did, work) => work(new AbortController().signal)).begin(did);
+
+test.each([
+  ["publication", FRIENDS],
+  ["a card's move", "sh.unset.space.private"],
+])(
+  "nothing more reaches the PDS of a member whose erasure begins during %s",
+  async (_what, space) => {
+    const alice = await member();
+    if (space === FRIENDS) await alice.owe();
+    else await alice.saysInPublic("owner-only");
+    await createPageChanges(pool).enqueue(alice.did);
+    const before = pds.batches.length;
+    const held = pds.holdNext("before", space);
+    const app = start("only");
+    await held.reached;
+    await beginErasure(alice);
+    held.release();
+    await until(() => app.logged("page.sync_failed").length > 0);
+    // The one already on its way, and none after it, at a later try either.
+    await makeDue();
+    await app.prompt(alice.did);
+    await Bun.sleep(6_000);
+    expect(pds.batches.slice(before).map(({ type }) => type)).toEqual([space]);
+    expect(await alice.friendsHave()).toEqual([]);
+  },
+  60_000,
+);
+
+test("a member whose erasure waits for its retry is owed nothing new, and is seen to once they stay", async () => {
+  const alice = await member();
+  await alice.owe();
+  await beginErasure(alice);
+  const app = start("only");
+  await until(() => app.logged("authz.levels").length > 0);
+  await app.prompt(alice.did);
+  await Bun.sleep(6_000);
+  expect(await sql(`SELECT attempts FROM appview.page_change WHERE did = '${alice.did}'`)).toBe("0");
+  const bob = await member();
+  await beginErasure(bob);
+  expect(
+    await createPageUnpublished(pool)
+      .expect(bob.did)
+      .then(
+        () => "owed",
+        () => "refused",
+      ),
+  ).toBe("refused");
+  await sql(`DELETE FROM app.erasure_pending WHERE did = '${alice.did}'`);
+  await settles(alice, "first");
+}, 60_000);
+
+/** Signed in nowhere: the grant is gone from Postgres, and the job has none to use. */
+async function signedOut(who: Member) {
+  members = members.filter(({ did }) => did !== who.did);
+  await sql(`DELETE FROM app.oauth_session WHERE did = '${who.did}'`);
+}
+const level = ({ did }: Member) =>
+  sql(`SELECT visibility || ' ' || verified::text FROM app.profile_level WHERE did = '${did}'`);
+
+test.each(["public", "owner-only"])(
+  "the %s page of a member who is signed in nowhere is confirmed and finished without them",
+  async (visibility) => {
+    const alice = await member();
+    await alice.saysInPublic(visibility);
+    await signedOut(alice);
+    await createPageChanges(pool).enqueue(alice.did);
+    const app = start("only");
+    await until(async () => !(await queued(alice)));
+    expect(await level(alice)).toBe(`${visibility} true`);
+    expect(app.logged("page.sync_failed")).toEqual([]);
+  },
+  60_000,
+);
+
+test("what only a member's grant can finish waits for their sign-in, and calls for nobody meanwhile", async () => {
+  const alice = await member();
+  await alice.owe();
+  const grant = [...members];
+  await signedOut(alice);
+  const away = start("away");
+  const tries = async () => Number(await sql(`SELECT attempts FROM appview.page_change WHERE did = '${alice.did}'`));
+  for (let done = 1; done <= 9; done += 1) {
+    await until(async () => (await tries()) >= done);
+    await makeDue();
+    await away.prompt(alice.did);
+  }
+  expect(await level(alice)).toBe("public true");
+  expect(away.logged("page.stuck")).toEqual([]);
+  expect(await createPageChanges(pool).waiting()).toEqual({ stuck: 0, oldestS: 0 });
+  await away.kill();
+  members = grant;
+  await signedIn.signIn(alice.did);
+  start("back");
+  await makeDue();
+  await settles(alice, "first");
 }, 90_000);
 
 /** The page queue of the release before this one: its worker leases a page by the due time and knows no version. */

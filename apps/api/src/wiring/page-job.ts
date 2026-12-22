@@ -4,6 +4,7 @@
 import { readHostStatus } from "../libs/atproto/pds/host-status.ts";
 import { libraryFetch } from "../libs/egress/index.ts";
 import { countProfileLevels, createProfileLevels, createStandings, ERASED } from "../libs/postgres/authorizer.ts";
+import { createEligibility } from "../libs/postgres/eligibility.ts";
 import { type PageChanges, STUCK_TRIES } from "../libs/postgres/page-changes.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
@@ -29,6 +30,7 @@ type PageWorkDeps = {
   readonly pageChanges: PageChanges;
   readonly pageLease: Pick<PageCards["pageLease"], "held" | "run">;
   readonly finishPage: PageCards["finishPage"];
+  readonly confirmPage: PageCards["confirmPage"];
   readonly unpublished: Pick<PageCards["unpublished"], "forget">;
   readonly repair: AuthzWiring["queued"]["repair"];
   /** Asks afresh where a member's repo is; throws when nobody can say. */
@@ -42,10 +44,12 @@ export function wirePageTry({
   pageChanges,
   pageLease,
   finishPage,
+  confirmPage,
   unpublished,
   repair,
   pdsOf,
 }: PageWorkDeps) {
+  const eligibility = createEligibility(pool);
   const standings = createStandings(pool);
   const levels = createProfileLevels(pool);
   return tryPage({
@@ -67,18 +71,22 @@ export function wirePageTry({
           () => false,
         );
         if (!found) return "unread";
-        const finished = await finishPage(did);
+        const finished = (await eligibility(did)) === "signed_out" ? await confirmPage(did) : await finishPage(did);
         if (finished !== "unread") await pageChanges.read(did);
         return finished;
       },
       close: async (did) => (await pageChanges.unread(did)) && (await levels.closeUnread(did)),
       forget: unpublished.forget,
-      locked: (did, work) =>
-        pageLease.run(did, async () => {
-          const value = await work();
-          if (!pageLease.held()) throw new Error("page lock lost");
-          return value;
-        }),
+      locked: (did, work, signal) =>
+        pageLease.run(
+          did,
+          async () => {
+            const value = await work();
+            if (!pageLease.held()) throw new Error("page lock lost");
+            return value;
+          },
+          async () => !signal.aborted && (await eligibility(did)) !== "gone",
+        ),
       failed: () => log.warn("page.rehome_failed"),
     }),
   });
@@ -95,7 +103,7 @@ export function wirePageJob(
     fetch: libraryFetch(guard),
     pdsOf: (did: Did) => identity.pdsOf(did, { noCache: true }),
   };
-  const { pageLease, pageChanges, narrowings, unpublished, finishPage } = wirePageCards(
+  const { pageLease, pageChanges, narrowings, unpublished, finishPage, confirmPage } = wirePageCards(
     { log, pool, pageLockPool: pageJobLockPool, pdsCall, facts: queued.facts, publicRepos },
     images,
   );
@@ -105,6 +113,7 @@ export function wirePageJob(
     pageChanges,
     pageLease,
     finishPage,
+    confirmPage,
     unpublished,
     repair: queued.repair,
     pdsOf: publicRepos.pdsOf,
@@ -112,10 +121,13 @@ export function wirePageJob(
 
   // Neither of the next two fails its run: the next one is seconds away, and an outage of Postgres would otherwise be
   // counted as jobs that gave up long after it.
-  const look = async () => {
+  const look = async (signal: AbortSignal) => {
     await narrowings.wake();
     await unpublished.wake();
-    for (const did of await pageChanges.due(LOOK)) await started?.enqueue(did);
+    for (const did of await pageChanges.due(LOOK)) {
+      if (signal.aborted) return;
+      await started?.enqueue(did);
+    }
   };
   /** Accounts reported active again are asked about at their own PDS. */
   const askAccounts = async () => {
@@ -146,9 +158,10 @@ export function wirePageJob(
       { id: MEMBERS, cron: "30 3 * * *" },
     ],
     run: async (id, signal) => {
+      signal.throwIfAborted();
       switch (id) {
         case DUE:
-          return look().catch(warnOf(log, "page.look_failed"));
+          return look(signal).catch(warnOf(log, "page.look_failed"));
         case ACCOUNTS:
           return askAccounts().catch(warnOf(log, "account.check_failed"));
         case MEMBERS:
@@ -167,8 +180,9 @@ export function wirePageJob(
       // ast-grep-ignore: no-silent-catch
       await started?.enqueue(did).catch(() => undefined);
     },
-    /** Pages still queued after so many tries that someone has to look; undefined when Postgres does not say. */
-    stuck: () => pageChanges.stuck().catch(() => undefined),
+    /** The pages someone may have to look at (libs/postgres/page-changes.ts); undefined when Postgres does not say. */
+    // ast-grep-ignore: no-silent-catch
+    waiting: () => pageChanges.waiting().catch(() => undefined),
   };
 }
 

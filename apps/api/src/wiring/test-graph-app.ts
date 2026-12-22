@@ -2,7 +2,7 @@
 // Postgres are the real ones. The members' spaces, inboxes and lists are the test's (domains/graph/test-world.ts), asked
 // over HTTP, so processes share them and the test can hold a call or take their hosts away.
 import type { Connection } from "@unset-sh/server-kit";
-import { createGraph, type GraphPorts } from "../domains/graph/graph.ts";
+import type { GraphPorts } from "../domains/graph/graph.ts";
 import type { Did } from "../domains/identity/index.ts";
 import { loopbackFetch } from "../libs/egress/test-loopback.ts";
 import { createGraphDue } from "../libs/postgres/graph-due.ts";
@@ -73,18 +73,15 @@ if (import.meta.main) {
     connectTimeoutS: 5,
   });
   const jobs = createJobs({ valkey: options.valkey, log, prefix: options.prefix, lockMs: 1_000, restoreEveryMs: 500 });
-  const graph = createGraph({
-    ...portsAt(options.hosts),
-    serialize: (did, work) =>
-      withAdvisoryLock({ pool: locks, log }, LockNamespace.graph, did, work, { keepAlive: true }),
-  });
-  const prompt = wireGraphJob(
+  const { prompt } = wireGraphJob(
     {
       log,
       pool,
       graphDue: createGraphDue(pool),
       notified: options.notified,
-      reconcile: (did, place) => graph.reconcile(did, place),
+      ports: portsAt(options.hosts),
+      hold: (did, work, onLost) =>
+        withAdvisoryLock({ pool: locks, log }, LockNamespace.graph, did, work, { keepAlive: true, onLost }),
       pdsOf: () => Promise.resolve(new URL(options.hosts)),
     },
     jobs,
