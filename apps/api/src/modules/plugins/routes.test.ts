@@ -65,7 +65,6 @@ function app(
       get: async (_did, plugin) => heldAs(records.get(plugin)),
       save: async (_did, plugin, state) => void records.set(plugin, state),
       remove: async (_did, plugin) => void records.delete(plugin),
-      granting: async () => [],
     },
     projection: {
       project: async () => {

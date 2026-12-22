@@ -2,17 +2,17 @@
 # pin. The API counts its limits with INCREX, which came with 9.2 (apps/api/src/libs/valkey/counter.ts).
 # - `valkey`, the cache: the API's picture drafts, check verdicts and notification-settings copies. Losing them is
 #   harmless (a draft is uploaded again), so it keeps nothing on disk and, when full, evicts the least recently used.
-# - `valkey-queue`: BullMQ's background jobs, the plugin event stream, running places, and what limits count (notices,
+# - `valkey-queue`: BullMQ's background jobs, running places, and what limits count (notices,
 #   plugin bookmarks, agent calls, picture drafts, new members' daily counts) and report-once claims, which eviction or a restart must not drop. An append-only file on a volume, fsync
 #   before each answer (what BullMQ was told is stored survives a crash), and never evicts: when full, a write fails
-#   rather than a job, a queued event or a limit silently going. 9.0 cannot read the file 9.2 writes.
+#   rather than a job or a limit silently going. 9.0 cannot read the file 9.2 writes.
 #
 # Secrets: Valkey has no *_FILE setting for its password, but valkey-server takes a config file as its first
 # argument (https://valkey.io/topics/valkey.conf/). The environment mounts one per instance as a secret, so a password
 # is never in a command line or an environment variable; the arguments after it override its persistence and eviction
 # lines. The cache's holds `requirepass` and the memory cap. The queue's holds the memory cap and ACL users
 # (https://valkey.io/topics/acl/): the default user off, and one user per service with its own password, so the
-# cache password opens nothing here and the plugin worker's opens only `plugin-*` keys.
+# cache password opens nothing here.
 services:
   valkey:
     image: valkey/valkey:9.2.2@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d

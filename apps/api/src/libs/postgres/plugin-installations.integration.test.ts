@@ -2,7 +2,10 @@
 // replaces the grants, removal deletes the row, one member's installation is not another's, and an operation this
 // build does not offer grants nothing.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { MIGRATIONS } from "@unset-sh/db/migrate";
 import type { Did } from "../../domains/identity/index.ts";
+import type { InstallationState } from "../../domains/plugins/index.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
@@ -78,28 +81,27 @@ describe("plugin installations", () => {
     });
   });
 
-  test("granting pages through enabled installations that hold an event, by member then plugin", async () => {
-    const store = createPluginInstallations(backend);
-    const HOURLY = "sh.unset.plugin.event.hourly" as const;
-    const CAROL = `did:plc:${"c".repeat(24)}` as Did;
-    const DAN = `did:plc:${"d".repeat(24)}` as Did;
-    await store.save(CAROL, "feed", { enabled: true, operations: [HOURLY] });
-    await store.save(CAROL, "notes", { enabled: true, operations: ["sh.unset.plugin.notify", HOURLY] });
-    await store.save(CAROL, "off", { enabled: false, operations: [HOURLY] });
-    await store.save(DAN, "feed", { enabled: true, operations: [HOURLY] });
-    await store.save(DAN, "quiet", { enabled: true, operations: ["sh.unset.plugin.notify"] });
-    const first = await store.granting(HOURLY, undefined, 2);
-    expect(first).toEqual([
-      { did: CAROL, plugin: "feed" },
-      { did: CAROL, plugin: "notes" },
+  test("the grants of the withdrawn events go, and what the member allowed besides them stays as it was", async () => {
+    await postgres.sql(
+      database,
+      `INSERT INTO app.plugin_installation (did, plugin, enabled, operations, updated_at) VALUES
+         ('${ALICE}', 'both', true, '["sh.unset.plugin.event.hourly","sh.unset.plugin.notify","sh.unset.plugin.event.daily"]', '2026-01-01Z'),
+         ('${ALICE}', 'none', false, '["sh.unset.plugin.notify"]', '2026-01-01Z')`,
+    );
+    const migration = "20261222220313_withdrawn_plugin_events/migration.sql";
+    await postgres.sql(database, await Bun.file(join(MIGRATIONS.dir, migration)).text());
+    expect(
+      await backend`SELECT plugin, enabled, operations, updated_at = '2026-01-01Z' AS untouched
+                      FROM app.plugin_installation WHERE did = ${ALICE} ORDER BY plugin`,
+    ).toEqual([
+      { plugin: "both", enabled: true, operations: ["sh.unset.plugin.notify"], untouched: true },
+      { plugin: "none", enabled: false, operations: ["sh.unset.plugin.notify"], untouched: true },
     ]);
-    expect(await store.granting(HOURLY, first[1], 2)).toEqual([{ did: DAN, plugin: "feed" }]);
   });
 
   test("a member being erased has no installation to run, while the erasure still finds what to delete", async () => {
     const store = createPluginInstallations(backend);
-    const HOURLY = "sh.unset.plugin.event.hourly" as const;
-    const state = { enabled: true, operations: [HOURLY] };
+    const state: InstallationState = { enabled: true, operations: ["sh.unset.plugin.notify"] };
     await store.save(ALICE, "hello", state);
     await store.save(BOB, "hello", state);
     await postgres.sql(
@@ -108,7 +110,6 @@ describe("plugin installations", () => {
     );
     expect(await store.get(ALICE, "hello")).toBeNull();
     expect(await store.get(BOB, "hello")).toMatchObject(state);
-    expect(await store.granting(HOURLY, undefined, 5)).toEqual([{ did: BOB, plugin: "hello" }]);
     expect(await store.list(ALICE)).toEqual(new Map([["hello", state]]));
   });
 });

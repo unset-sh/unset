@@ -50,12 +50,6 @@ export type InstallationStore = {
   get(did: Did, plugin: string): Promise<HeldInstallation | null>;
   save(did: Did, plugin: string, state: InstallationState): Promise<void>;
   remove(did: Did, plugin: string): Promise<void>;
-  /** Enabled installations that hold `operation`, ordered by member then plugin, `limit` after `after`. */
-  granting(
-    operation: OperationName,
-    after: { readonly did: Did; readonly plugin: string } | undefined,
-    limit: number,
-  ): Promise<readonly { readonly did: Did; readonly plugin: string }[]>;
 };
 
 /** OpenFGA's copy of an installation; `null` deletes it. Throws when it could not write. */
@@ -379,8 +373,6 @@ export const broker =
       return decision === "allow";
     };
     switch (operation) {
-      case "sh.unset.plugin.event.hourly":
-      case "sh.unset.plugin.event.daily":
       case "sh.unset.plugin.event.profileChanged":
         return { ok: false, error: "undeclared" };
       case "sh.unset.plugin.profile.read": {

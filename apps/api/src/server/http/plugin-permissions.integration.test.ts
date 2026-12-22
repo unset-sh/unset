@@ -1,5 +1,5 @@
-// What an installed plugin may do for its member, over HTTP: the member runs it (POST /me/plugins/:name/invoke) or the
-// worker does for an event, and the plugin calls Core back through its run. Sessions and installations are
+// What an installed plugin may do for its member, over HTTP: the member runs it (POST /me/plugins/:name/invoke) or Core
+// does for an event, and the plugin calls Core back through its run. Sessions and installations are
 // in Postgres and OpenFGA decides; the runner stands in, and does what `plugin` tells it with the run's calls
 // (libs/plugin-sandbox tests the socket they arrive on). Fails, never skips, without Postgres and OpenFGA.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
@@ -35,7 +35,6 @@ import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const OTHER = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
 const AUTHOR = "did:web:unset.sh";
-const WORKER = "W".repeat(43);
 
 /** A valid input for each operation a plugin calls. Every operation has one here, or is an event. */
 const INPUTS: Record<Exclude<OperationName, EventName>, unknown> = {
@@ -252,19 +251,6 @@ beforeAll(async () => {
         (headers) => members.sessions.viewer(headers),
         async () => ({ status: "invalid" }),
       ),
-      pluginWorker: {
-        open: async () => "refused",
-        check: async (token) => (token === WORKER ? "ok" : "refused"),
-        schedule: async () => 0,
-        // The queue's id names the event here, so each case raises its own.
-        held: async (id) => ({
-          did: ME,
-          plugin: "one",
-          event: EVENTS[Number(id.split("-")[1])] as EventName,
-          input: {},
-        }),
-        runEvent: ({ did, plugin: name, event, input }) => plugins.runEvent(did, name, event, input),
-      },
     }),
   );
   for (const did of [ME, OTHER]) {
@@ -297,9 +283,9 @@ beforeEach(async () => {
   }
 });
 
-test("the calls and the events are the eleven operations a member can grant", () => {
+test("the calls and the events are the nine operations a member can grant", () => {
   expect(new Set([...CALLS, ...EVENTS].map((operation) => grantOf(operation)))).toEqual(new Set(GRANTS));
-  expect(GRANTS).toHaveLength(11);
+  expect(GRANTS).toHaveLength(9);
 });
 
 /** Who decides. The installation's row and OpenFGA's copy both have to grant it, whoever does. */
@@ -431,14 +417,7 @@ describe.each(DECIDERS)("decided by %s", (by) => {
   });
 
   describe.each(EVENTS)("a run for %s", (event) => {
-    const raise = async (bearer = WORKER) => {
-      const answer = await post(
-        "/internal/plugin-worker/run",
-        { id: `1765281600000-${EVENTS.indexOf(event)}` },
-        bearer,
-      );
-      return answer.status === 200 ? answer.body : `${answer.status} ${answer.body.code}`;
-    };
+    const raise = () => plugins.runEvent(ME, "one", event, {});
     const others = OPERATION_NAMES.filter((name) => name !== event);
     let ran = 0;
     beforeEach(() => {
@@ -449,20 +428,18 @@ describe.each(DECIDERS)("decided by %s", (by) => {
       };
     });
 
-    test("starts only with the grant, switched on, for the worker's own token", async () => {
-      const notRun = { outcome: null };
+    test("starts only with the grant, switched on", async () => {
       await install(ME, [event]);
-      expect([await raise(), ran]).toEqual([{ outcome: { ok: true } }, 1]);
-      expect([await raise(tokens.get(ME)), ran]).toEqual(["401 worker_refused", 1]);
+      expect([await raise(), ran]).toEqual([{ ok: true, value: "undeclared" }, 1]);
       await install(ME, others);
-      expect([await raise(), ran]).toEqual([notRun, 1]);
+      expect([await raise(), ran]).toEqual([null, 1]);
       await install(ME, [event], { enabled: false });
-      expect([await raise(), ran]).toEqual([notRun, 1]);
+      expect([await raise(), ran]).toEqual([null, 1]);
       await install(ME, [event]);
       decides = { may: async () => "deny" };
-      expect([await raise(), ran]).toEqual([notRun, 1]);
+      expect([await raise(), ran]).toEqual([null, 1]);
       decides = deciders[by].down;
-      expect([await raise(), ran]).toEqual([{ outcome: { ok: false, error: "unavailable" } }, 1]);
+      expect([await raise(), ran]).toEqual([{ ok: false, error: "unavailable" }, 1]);
     });
 
     test("is Core's to raise: a plugin holding the grant cannot call it", async () => {

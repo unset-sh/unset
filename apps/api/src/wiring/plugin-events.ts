@@ -1,6 +1,7 @@
 // The events about a member that Core raises for their plugins, one background job each (server/jobs/plugin-events.ts).
+import type { EventName } from "@unset-sh/plugin-contract";
 import type { Did } from "../domains/identity/index.ts";
-import { type MemberEvent, raiseFor } from "../domains/plugins/events.ts";
+import { raiseFor } from "../domains/plugins/events.ts";
 import type { InstallationStore, Plugins } from "../domains/plugins/index.ts";
 import { pluginEventRun } from "../server/jobs/plugin-events.ts";
 import type { Logger } from "../shared/log/index.ts";
@@ -24,7 +25,7 @@ export function wirePluginEvents({ log, installations, plugins }: PluginEventsDe
   });
   // One that could not be queued is logged and dropped: the member's own action has already succeeded, and no row says
   // the event is owed.
-  return (did: Did, event: MemberEvent, at: Date): void => {
+  return (did: Did, event: EventName, at: Date): void => {
     raiseFor({ installations, enqueue }, did, event, at.toISOString()).catch(() =>
       log.warn("plugin.event_raise_failed"),
     );

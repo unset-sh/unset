@@ -64,7 +64,6 @@ const store: InstallationStore = {
   get: async (did, plugin) => heldAs(records.get(`${did}/${plugin}`)),
   save: async (did, plugin, state) => void records.set(`${did}/${plugin}`, state),
   remove: async (did, plugin) => void records.delete(`${did}/${plugin}`),
-  granting: async () => [],
 };
 const plainCore: CoreOperations = {
   readProfile: async (_member, profile) => ({ did: profile }),

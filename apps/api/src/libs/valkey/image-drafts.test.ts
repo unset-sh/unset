@@ -46,7 +46,7 @@ describe("draft store", () => {
     // Both real, the same server: only which of the two each command is sent to is noted.
     const noting = (keys: string[]): ValkeyClient => ({
       ...client,
-      send: (command, args, wait) => (keys.push(args[0] ?? ""), client.send(command, args, wait)),
+      send: (command, args) => (keys.push(args[0] ?? ""), client.send(command, args)),
       set: (key, value, expiry, seconds) => (keys.push(key), client.set(key, value, expiry, seconds)),
     });
     let clock = new Date("2026-12-10T23:59:00Z");

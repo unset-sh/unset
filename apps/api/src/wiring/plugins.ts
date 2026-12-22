@@ -1,23 +1,18 @@
 // Plugins run in the plugin runner, from packages in RustFS read with the API's read-only key; all of it or none. Their
-// stored values sit in the same RustFS behind the API's own key to bucket plugin-data, and their events on the queue
-// Valkey.
+// stored values sit in the same RustFS behind the API's own key to bucket plugin-data.
 import { type Did, parseDid } from "../domains/identity/index.ts";
 import { guardedFetch, internalPolicy } from "../libs/egress/index.ts";
 import { createPluginData, pluginDataPolicy } from "../libs/plugin-data/index.ts";
 import { createPluginRunner } from "../libs/plugin-sandbox/index.ts";
-import { createWorkerEnvelopeReader, workerKeys } from "../libs/plugin-worker/envelope.ts";
 import { createPluginCatalog } from "../libs/plugin-store/catalog.ts";
 import { createPackageStore, MAX_FILE as MAX_PACKAGE_FILE } from "../libs/plugin-store/index.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
-import { createPluginEvents } from "../libs/valkey/plugin-events.ts";
 import { createNoticeLimit } from "../libs/valkey/plugin-notices.ts";
 import { createRunSlots } from "../libs/valkey/plugin-run-slots.ts";
-import { createWorkerTokenStore } from "../libs/valkey/worker-tokens.ts";
 import { pluginSource } from "../domains/notifications/settings.ts";
-import { type MemberEvent, type PluginEvent, schedule } from "../domains/plugins/events.ts";
+import type { EventName } from "@unset-sh/plugin-contract";
 import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS } from "../domains/plugins/index.ts";
-import { createWorkerSessions } from "../domains/plugins/worker-session.ts";
 import { createNotificationSettingsService } from "../modules/notification-settings/service.ts";
 import { pluginNotices } from "../server/jobs/plugin-notices.ts";
 import type { Bookmarks } from "../modules/bookmarks/service.ts";
@@ -27,7 +22,7 @@ import type { JobsWiring } from "./jobs.ts";
 import { wirePluginEvents } from "./plugin-events.ts";
 import type { Stores } from "./stores.ts";
 
-export async function wirePlugins(
+export function wirePlugins(
   stores: Stores,
   { graph, notificationSettings }: GraphWiring,
   bookmarks: Bookmarks,
@@ -42,7 +37,6 @@ export async function wirePlugins(
     pluginDataLockPool,
     pluginInstallLockPool,
     queueValkey,
-    queueOptions,
     authorizer,
     publicPages,
     pluginProjection,
@@ -163,24 +157,7 @@ export async function wirePlugins(
     plugins === undefined || jobs === undefined
       ? undefined
       : wirePluginEvents({ log, installations: pluginInstallations, plugins }, jobs);
-  const raisePluginEvent = (did: Did, event: MemberEvent, at: Date): void => raise?.(did, event, at);
-  const pluginEvents =
-    plugins === undefined || queueOptions === undefined ? undefined : createPluginEvents(queueOptions, { log });
-  // The plugin worker's routes (modules/plugin-worker): its sessions and the events and runs it asks for.
-  const workerKeyMap =
-    config.PLUGIN_WORKER_PUBLIC_KEY === undefined ? undefined : await workerKeys(config.PLUGIN_WORKER_PUBLIC_KEY);
-  const pluginWorker =
-    plugins === undefined || queueValkey === undefined || pluginEvents === undefined || workerKeyMap === undefined
-      ? undefined
-      : {
-          ...createWorkerSessions({
-            read: createWorkerEnvelopeReader({ keys: workerKeyMap }),
-            store: createWorkerTokenStore(queueValkey),
-          }),
-          schedule: () => schedule({ installations: pluginInstallations, queue: pluginEvents }),
-          held: (id: string) => pluginEvents.held(id),
-          runEvent: ({ did, plugin, event, input }: PluginEvent) => plugins.runEvent(did, plugin, event, input),
-        };
+  const raisePluginEvent = (did: Did, event: EventName, at: Date): void => raise?.(did, event, at);
   return {
     plugins,
     raisePluginEvent,
@@ -200,7 +177,6 @@ export async function wirePlugins(
                 return removed;
               },
             },
-      pluginWorker,
       // The senders a member can choose for: their enabled plugins that notify, and the communities they are in.
       notificationSettings: createNotificationSettingsService(
         notificationSettings,
@@ -224,4 +200,4 @@ export async function wirePlugins(
   };
 }
 
-export type PluginWiring = Awaited<ReturnType<typeof wirePlugins>>;
+export type PluginWiring = ReturnType<typeof wirePlugins>;

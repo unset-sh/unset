@@ -14,8 +14,7 @@ export type ValkeyOptions = {
 
 /** Bun's Redis client with every wait bounded; only what this folder's stores use. */
 export type ValkeyClient = {
-  /** `blockMs` is how long the command itself may wait in Valkey (`BLOCK`), on top of the timeout. */
-  send(command: string, args: string[], wait?: { readonly blockMs: number }): Promise<unknown>;
+  send(command: string, args: string[]): Promise<unknown>;
   get(key: string): Promise<string | null>;
   getBuffer(key: string): Promise<Uint8Array | null>;
   set(key: string, value: string | Uint8Array, expiry: "EX", seconds: number): Promise<unknown>;
@@ -66,7 +65,7 @@ export function clientOf(options: ValkeyOptions): ValkeyClient {
     }
   };
 
-  async function run<T>(command: () => Promise<T>, blockMs = 0): Promise<T> {
+  async function run<T>(command: () => Promise<T>): Promise<T> {
     let late = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_, reject) => {
@@ -75,7 +74,7 @@ export function clientOf(options: ValkeyOptions): ValkeyClient {
         reject(new Error("valkey: no answer in time"));
         // The next command connects anew, so nothing more is written to a connection that stopped answering.
         client.close();
-      }, options.timeoutMs + blockMs);
+      }, options.timeoutMs);
     });
     const answer = async () => {
       if (!client.connected) await connect();
@@ -90,7 +89,7 @@ export function clientOf(options: ValkeyOptions): ValkeyClient {
   }
 
   return {
-    send: (command, args, wait) => run<unknown>(() => client.send(command, args), wait?.blockMs),
+    send: (command, args) => run<unknown>(() => client.send(command, args)),
     get: (key) => run(() => client.get(key)),
     getBuffer: (key) => run(() => client.getBuffer(key)),
     set: (key, value, expiry, seconds) => run(() => client.set(key, value, expiry, seconds)),

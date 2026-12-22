@@ -20,7 +20,7 @@ describe("an XRPC answer held to its output lexicon", () => {
 
   test("fails a body from a method with no output, and a name that is no method", () => {
     expect(() => xrpcOutput("sh.unset.plugin.notify", { sent: true })).toThrow(/has no output/u);
-    expect(() => xrpcOutput("sh.unset.plugin.event.hourly", {})).toThrow(/not an XRPC method/u);
+    expect(() => xrpcOutput("sh.unset.plugin.event.profileChanged", {})).toThrow(/not an XRPC method/u);
     expect(() => xrpcOutput("app.bsky.actor.getProfile", {})).toThrow(/not an XRPC method/u);
   });
 
