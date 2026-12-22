@@ -207,6 +207,21 @@ function restyled(stored: unknown, surface: Surface): Readonly<Record<string, un
   return parsedCard(record) === undefined ? undefined : record;
 }
 
+/** A store's page, and the head read before it: a commit swapped on that head fails if the page changed since. */
+export type PageAt = { readonly head: string; readonly page: unknown };
+
+async function pageAt(
+  repo: CardRepo,
+  did: Did,
+): Promise<{ readonly ok: true; readonly at: PageAt } | { readonly ok: false; readonly failure: StoreFailure }> {
+  // The head first: every later read is at or after it, so swapping on it covers them all.
+  const head = await repo.latestCommit(did);
+  if (!head.ok) return head;
+  const page = await repo.loadPage(did);
+  return page.ok ? { ok: true, at: { head: head.cid, page: page.value } } : page;
+}
+
+/** `known`: the page as the caller read it to decide that these drafts belong in `repo`; absent, it is read here. */
 export async function saveOwnedDocuments(
   repo: CardRepo,
   did: Did,
@@ -214,6 +229,7 @@ export async function saveOwnedDocuments(
   now: string,
   pictures: DraftPictures = NO_DRAFTS,
   screen: TextScreen = OPEN_SCREEN,
+  known?: PageAt,
 ): Promise<OwnedSave> {
   const saved: { rkey: string; cid: string; index: number }[] = [];
   const deleted: DraftRef[] = [];
@@ -229,18 +245,13 @@ export async function saveOwnedDocuments(
     ...(stopped === undefined ? {} : { stopped }),
   });
   const all = drafts.map((draft, index) => ({ rkey: draft.rkey, index }));
-  // The head first: every read below is at or after it, so swapping on it covers them all.
-  const head = await repo.latestCommit(did);
-  if (!head.ok) {
+  const read = known === undefined ? await pageAt(repo, did) : { ok: true as const, at: known };
+  if (!read.ok) {
     unsaved.push(...all);
-    return answer(stoppedOf(head.failure) ?? "pds_unreachable");
+    return answer(stoppedOf(read.failure) ?? "pds_unreachable");
   }
-  const page = await repo.loadPage(did);
-  if (!page.ok) {
-    unsaved.push(...all);
-    return answer(stoppedOf(page.failure) ?? "pds_unreachable");
-  }
-  const refs = cardRefs(did, page.value);
+  const { head, page } = read.at;
+  const refs = cardRefs(did, page);
   const listed = new Set(refs.map((ref) => ref.rkey));
   const stored = new Map(refs.map((ref) => [ref.rkey, ref.layout]));
   let steps: Step[] = [];
@@ -471,7 +482,7 @@ export async function saveOwnedDocuments(
   const commitOf = (list: readonly Step[]) =>
     documentCommit({
       did,
-      existingPage: page.value,
+      existingPage: page,
       cards: list.flatMap((step) => (step.write === undefined ? [] : [step.write])),
       places: list
         .filter((step) => step.kind !== "delete")
@@ -498,7 +509,7 @@ export async function saveOwnedDocuments(
   // New library images go after the cards and the page, so the cards' answers keep their places in `records`.
   const images = steps.flatMap((step) => step.images ?? []);
   const writes = [...commit.writes, ...images.map((image) => image.write)];
-  const written = await repo.applyWrites(did, writes, head.cid);
+  const written = await repo.applyWrites(did, writes, head);
   if (!written.ok) {
     const { failure } = written;
     // A refused swap wrote nothing, and an unconfirmed commit may have landed: either way the editor reloads rather
@@ -698,29 +709,33 @@ export async function saveOwnedPages(
   // A grant without the space permission has no space, so nothing of it to save.
   if (!space.ok && space.failure !== "scope_missing") return nothingSaved(space.failure);
   const inSpace = new Set(space.ok ? cardRefs(did, space.value).map((ref) => ref.rkey) : []);
-  // Read only when the save writes a card the space does not hold. Without the level nothing says who may see that
-  // card, so nothing is saved.
-  const page = drafts.some((draft) => writesCard(draft) && !inSpace.has(draft.rkey))
-    ? await stores.public.loadPage(did)
-    : undefined;
-  if (page?.ok === false) return nothingSaved(page.failure);
-  const recorded = page === undefined ? [] : await stores.narrowings(did);
-  const level = readVisibility(heldPage(did, page?.value, recorded));
-  const held = heldLevels(recorded);
-  const misplaced = new Set(
-    cardRefs(did, page?.value)
-      .filter((ref) => !inSpace.has(ref.rkey) && levelHeld(level, ref, held) !== "public")
-      .map((ref) => ref.rkey),
-  );
+  /** The repo's page now, the level it gives a new card, and the listed cards that are not public. */
+  const readRepo = async () => {
+    const read = await pageAt(stores.public, did);
+    if (!read.ok) return read;
+    const recorded = await stores.narrowings(did);
+    const level = readVisibility(heldPage(did, read.at.page, recorded));
+    const held = heldLevels(recorded);
+    const closed = cardRefs(did, read.at.page).filter((ref) => levelHeld(level, ref, held) !== "public");
+    return { ok: true as const, at: read.at, level, closed: new Set(closed.map((ref) => ref.rkey)) };
+  };
+  // Read only when a draft may be for the repo. Without the level nothing says who may see the card, so nothing is
+  // saved.
+  let repo = drafts.some((draft) => !inSpace.has(draft.rkey)) ? await readRepo() : undefined;
+  if (repo?.ok === false) return nothingSaved(repo.failure);
   const conflicts: DraftRef[] = [];
   const unsaved: DraftRef[] = [];
   let notMoved: Stopped | undefined;
   const ready: { readonly draft: DocumentDraft; readonly index: number }[] = [];
+  const misplaced = (draft: DocumentDraft) =>
+    writesCard(draft) && !inSpace.has(draft.rkey) && repo?.ok === true && repo.closed.has(draft.rkey);
+  let moves = 0;
   for (const [index, draft] of drafts.entries()) {
-    if (!misplaced.has(draft.rkey) || !writesCard(draft)) {
+    if (!misplaced(draft)) {
       ready.push({ draft, index });
       continue;
     }
+    moves += 1;
     const moved = await stores.moveInside(did, draft.rkey, draft.cid);
     if (moved.ok) {
       inSpace.add(draft.rkey);
@@ -731,7 +746,22 @@ export async function saveOwnedPages(
       notMoved = moved.stopped;
     }
   }
-  const isPrivate = (draft: DocumentDraft) => (draft.rkey === "" ? level !== "public" : inSpace.has(draft.rkey));
+  // A move commits to the repo, so what is left for it is judged again, by the page as it is after the move.
+  if (moves > 0 && ready.some(({ draft }) => !inSpace.has(draft.rkey))) {
+    repo = await readRepo();
+    for (let at = ready.length - 1; at >= 0; at -= 1) {
+      const { draft, index } = ready[at] as (typeof ready)[number];
+      if (repo.ok ? !misplaced(draft) : inSpace.has(draft.rkey)) continue;
+      ready.splice(at, 1);
+      if (repo.ok) conflicts.push({ rkey: draft.rkey, index });
+      else {
+        unsaved.push({ rkey: draft.rkey, index });
+        notMoved = stoppedOf(repo.failure) ?? "pds_unreachable";
+      }
+    }
+  }
+  const isPrivate = (draft: DocumentDraft) =>
+    draft.rkey === "" ? repo?.ok === true && repo.level !== "public" : inSpace.has(draft.rkey);
   const parts = [false, true].map((own) => {
     const mine = ready.filter(({ draft }) => isPrivate(draft) === own);
     return { at: mine.map(({ index }) => index), drafts: mine.map(({ draft }) => draft) };
@@ -741,7 +771,15 @@ export async function saveOwnedPages(
   const answers = [
     open.drafts.length === 0
       ? none
-      : await saveOwnedDocuments(stores.public, did, open.drafts, now, pictures, screens.public),
+      : await saveOwnedDocuments(
+          stores.public,
+          did,
+          open.drafts,
+          now,
+          pictures,
+          screens.public,
+          repo?.ok === true ? repo.at : undefined,
+        ),
     closed.drafts.length === 0
       ? none
       : await saveOwnedDocuments(stores.private, did, closed.drafts, now, pictures, screens.private),

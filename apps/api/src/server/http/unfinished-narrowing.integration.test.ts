@@ -71,6 +71,8 @@ class Gone extends Error {}
 let postgres: TestPostgres;
 let pool: Pool;
 let lockPool: Pool;
+/** The graph worker is another process, with connections of its own. */
+let workerLockPool: Pool;
 let indexer: Pool;
 let sql: (text: string) => Promise<unknown>;
 let members = 0;
@@ -80,6 +82,7 @@ beforeAll(async () => {
   const database = await postgres.migratedDatabase();
   pool = await postgres.connectAs(database, "backend");
   lockPool = await postgres.connectAs(database, "backend");
+  workerLockPool = await postgres.connectAs(database, "backend");
   indexer = await postgres.connectAs(database, "indexer");
   sql = (text) => postgres.sql(database, text);
 }, 60_000);
@@ -142,6 +145,8 @@ function memoryStore(gate: Faults, name: string) {
   let keys = 0;
   let down = false;
   let missedPages = 0;
+  let closedTo = false;
+  let afterPage: (() => void) | undefined;
   const cid = (path: string) => recordCid(records.get(path));
   const copy = (path: string) => structuredClone(records.get(path) ?? null);
   const repo: CardRepo = {
@@ -151,7 +156,11 @@ function memoryStore(gate: Faults, name: string) {
         missedPages -= 1;
         return { ok: false, failure: "pds_unreachable" };
       }
-      return { ok: true, value: copy(`${PAGE_COLLECTION}/self`) };
+      if (closedTo) return { ok: false, failure: "scope_missing" };
+      const value = copy(`${PAGE_COLLECTION}/self`);
+      afterPage?.();
+      afterPage = undefined;
+      return { ok: true, value };
     },
     loadCard: async (_did, rkey) => {
       const path = `${CARD_COLLECTION}/${rkey}`;
@@ -177,6 +186,7 @@ function memoryStore(gate: Faults, name: string) {
     applyWrites: async (_did, writes, swap) => {
       const refused = { ok: false, failure: "pds_unreachable" } as const;
       await gate.come(place);
+      if (closedTo) return { ok: false, failure: "scope_missing" };
       if (down) return refused;
       return gate.write<Awaited<ReturnType<CardRepo["applyWrites"]>>>(
         async () => {
@@ -221,6 +231,14 @@ function memoryStore(gate: Faults, name: string) {
     /** The next `times` reads of the page get no answer. */
     missPages: (times: number) => {
       missedPages = times;
+    },
+    /** The member's sign-in lacks the permission this store needs. */
+    withoutPermission: () => {
+      closedTo = true;
+    },
+    /** `change` happens at the PDS right after the page is read next, by another app. */
+    afterNextPage: (change: () => void) => {
+      afterPage = change;
     },
     read: async (collection: string, rkey: string): Promise<PublicRecordRead> => {
       const path = `${collection}/${rkey}`;
@@ -327,8 +345,9 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     friends: memoryStore(gate, "friends"),
     chosen: memoryStore(gate, "chosen"),
   };
+  let locks = lockPool;
   const lease = createPageLease((member, work, onLost) =>
-    withAdvisoryLock({ pool: lockPool, log: silent }, LockNamespace.pageAudience, member, work, {
+    withAdvisoryLock({ pool: locks, log: silent }, LockNamespace.pageAudience, member, work, {
       keepAlive: true,
       onLost,
     }),
@@ -547,8 +566,9 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
       };
     },
     /** One pass of the graph worker. */
-    finish: () =>
-      lease.run(owner, () =>
+    finish: () => {
+      locks = workerLockPool;
+      const pass = lease.run(owner, () =>
         finishPage(
           {
             moves: {
@@ -564,7 +584,10 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
           },
           owner,
         ),
-      ),
+      );
+      locks = lockPool;
+      return pass;
+    },
     /** Tap's events for `records`, taken by the indexer; `resynced`: each at the repo's revision now, as a resync sends them. */
     deliver: async (records: Events, resynced?: "resynced") => {
       const head = await open.repo.latestCommit(owner);
@@ -1198,6 +1221,78 @@ describe("new words for a card that is still in the public repo", () => {
     expect((await setCard(w, "only-me")).status).toBe(200);
     expect((await edit(w, (await secretOf(w))?.cid)).body.saved).toHaveLength(1);
     expect(inRepo(w)).toBe(false);
+  });
+});
+
+describe("what a save sends to the public repo", () => {
+  const CARDS: readonly Card[] = [
+    { rkey: SECRET, text: SECRET },
+    { rkey: OTHER, text: OTHER },
+  ];
+  const page = `${PAGE_COLLECTION}/self`;
+  const NEW = { rkey: "", cid: "", text: "my secret note" };
+  const save = (w: World, draft: object) => w.ask("/me/page/documents", "PATCH", { documents: [draft] });
+  const inRepo = (w: World) => JSON.stringify([...w.open.records]).includes("my secret note");
+  /** Another app gives the page, or the card on it, to the member only. */
+  const closePage = (w: World) => w.open.put(page, { ...w.open.records.get(page), visibility: "only-me" });
+  const closeCard = (w: World) => {
+    const record = w.open.records.get(page) as { cards: { uri: string }[] };
+    const cards = record.cards.map((entry) =>
+      entry.uri.endsWith(SECRET) ? { ...entry, visibility: "only-me" } : entry,
+    );
+    w.open.put(page, { ...record, cards });
+  };
+
+  test.each([
+    { name: "a new card, when the page", close: closePage, draft: async () => NEW },
+    {
+      name: "new words, when the page",
+      close: closePage,
+      draft: async (w: World) => ({ ...NEW, rkey: SECRET, cid: (await secretOf(w))?.cid }),
+    },
+    {
+      name: "new words, when the card",
+      close: closeCard,
+      draft: async (w: World) => ({ ...NEW, rkey: SECRET, cid: (await secretOf(w))?.cid }),
+    },
+  ])("is not $name is closed by another app while it saves", async ({ close, draft }) => {
+    const w = await world(CARDS);
+    const sent = await draft(w);
+    w.open.afterNextPage(() => close(w));
+    const { body } = await save(w, sent);
+    expect(inRepo(w)).toBe(false);
+    expect(body).toMatchObject({ saved: [], conflicts: [{ index: 0 }] });
+  });
+
+  test("is only what is public, when one save holds cards of both kinds", async () => {
+    const w = await world(CARDS);
+    closeCard(w);
+    const [secret, other] = [await secretOf(w), (await w.own()).cards.find((card) => card.rkey === OTHER)];
+    const documents = [
+      { ...NEW, rkey: SECRET, cid: secret?.cid },
+      { rkey: OTHER, cid: other?.cid, text: "for everyone" },
+    ];
+    const { body } = await w.ask("/me/page/documents", "PATCH", { documents });
+    expect((body.saved as { index: number }[]).map((each) => each.index).toSorted()).toEqual([0, 1]);
+    expect(inRepo(w)).toBe(false);
+    await settle(w);
+    expect((await w.everyone()).visitor).toEqual(["for everyone"]);
+    expect((await texts(w)).toSorted()).toEqual(["for everyone", "my secret note"]);
+  });
+
+  test("is nothing that is not public, when the sign-in cannot reach the member's space", async () => {
+    for (const close of [closePage, closeCard]) {
+      const w = await world(CARDS);
+      const cid = (await secretOf(w))?.cid;
+      close(w);
+      w.closed.withoutPermission();
+      const drafts = [{ ...NEW, rkey: SECRET, cid }, ...(close === closePage ? [NEW] : [])];
+      for (const draft of drafts) {
+        const { body } = await save(w, draft);
+        expect(body).toMatchObject({ saved: [], unsaved: [{ index: 0 }], stopped: "scope_missing" });
+        expect(inRepo(w)).toBe(false);
+      }
+    }
   });
 });
 
