@@ -1,7 +1,7 @@
 -- phase: expand
 -- Who may work on one thing now, for work that calls other servers and so must not hold a database connection
--- (apps/api work-lease.ts). Personal data: `key` is usually a member's DID; the row goes an hour or more after its last
--- use, when other work ends. Nothing else about the work is kept.
+-- (apps/api work-lease.ts). Personal data: `key` is usually a member's DID; an hourly job deletes rows unused for
+-- an hour. Nothing else about the work is kept.
 CREATE TABLE "app"."work_lease" (
 	"namespace" integer,
 	"key" text,
@@ -11,7 +11,7 @@ CREATE TABLE "app"."work_lease" (
 	CONSTRAINT "work_lease_key" PRIMARY KEY("namespace","key")
 );
 --> statement-breakpoint
--- query: src/libs/postgres/work-lease.ts:finish
+-- query: src/libs/postgres/work-lease.ts:sweepLeases
 -- why: speed
 CREATE INDEX "work_lease_expires" ON "app"."work_lease" ("expires_at");
 --> statement-breakpoint
