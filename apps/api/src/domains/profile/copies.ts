@@ -6,7 +6,8 @@ import type { Did } from "../identity/index.ts";
 export type Unpublished = {
   /** Records that `did`'s copies may differ from their page from now on. Answers the record's version. */
   expect(did: Did): Promise<string>;
-  owed(did: Did): Promise<boolean>;
+  /** The version of the record that stands, null when nothing is owed. */
+  owed(did: Did): Promise<string | null>;
   /** Ends the record, unless a later change wrote it again. */
   clear(did: Did, version: string): Promise<void>;
   /** Ends the record of someone who has no page here any more. */
@@ -30,13 +31,14 @@ export function recordedCopies({
     expect: async (did: Did): Promise<boolean> => (await expected(did)) !== undefined,
     withdraw: async (did: Did): Promise<boolean> => (await expected(did)) !== undefined && withdraw(did),
     publish: async (did: Did): Promise<boolean> => {
-      const version = await expected(did);
+      // What an earlier step or save recorded is what this carries out. A later change writes a version of its own.
+      const version = (await unpublished.owed(did).catch(() => null)) ?? (await expected(did));
       if (version === undefined || !(await publish(did))) return false;
       // Left behind, it costs one more publication.
       // ast-grep-ignore: no-silent-catch
       await unpublished.clear(did, version).catch(() => undefined);
       return true;
     },
-    owed: (did: Did): Promise<boolean> => unpublished.owed(did),
+    owed: async (did: Did): Promise<boolean> => (await unpublished.owed(did)) !== null,
   };
 }

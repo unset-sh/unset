@@ -10,17 +10,21 @@ export function createPageUnpublished(pool: Pool): Unpublished & {
   wake(): Promise<void>;
 } {
   return {
+    // Refused, and so is the change it is for, once the member's erasure has begun.
     async expect(did) {
       const [row] = (await pool`
-        INSERT INTO app.page_unpublished (did) VALUES (${did})
+        INSERT INTO app.page_unpublished (did)
+        SELECT ${did}::text
+         WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
+           AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})
         ON CONFLICT (did) DO UPDATE SET version = pg_catalog.gen_random_uuid(), since = now()
         RETURNING version`) as { version: string }[];
       if (row === undefined) throw new Error("page publication not recorded");
       return row.version;
     },
     async owed(did) {
-      const [row] = (await pool`SELECT 1 AS owed FROM app.page_unpublished WHERE did = ${did}`) as unknown[];
-      return row !== undefined;
+      const [row] = (await pool`SELECT version FROM app.page_unpublished WHERE did = ${did}`) as { version: string }[];
+      return row?.version ?? null;
     },
     async clear(did, version) {
       await pool`DELETE FROM app.page_unpublished WHERE did = ${did} AND version = ${version}::uuid`;
