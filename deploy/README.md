@@ -119,6 +119,12 @@ would (`!override` and `!reset` work). Rules:
   them without declaring them (checked with Compose v5.7.1).
 - A service the environment does not run is removed with `name: !reset null` in the override. Staging runs every group
   but `mailpit`; `chatbrowser` resets Tap, the group host and the other services it has no use for.
+- An `internal` network has no way out, but its containers still reach whatever the Docker host listens on, at the host's
+  address on that network. `driver_opts: { com.docker.network.bridge.gateway_mode_ipv4: isolated }` takes that address
+  away ([gateway modes](https://docs.docker.com/engine/network/port-publishing/#gateway-modes), Docker Engine 28 or newer;
+  an older one refuses to create the network). `chatbrowser` sets it on `images`; staging sets it nowhere. Remove the
+  containers on a network before changing this: `docker compose up` (v5.8.1) replaces the network under a running stack,
+  and a container it did not recreate is then no longer found by its service name.
 - Images of our own are named in the override (staging pins digests, `chatbrowser` builds locally), because a variable
   with `:?` in an included file would fail where it is unset. A digest written into staging's files, rather than set in
   Coolify, also needs its source commit in
