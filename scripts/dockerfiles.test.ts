@@ -113,19 +113,35 @@ test("finds the app images", () => {
 });
 
 describe("the Bun version", () => {
-  /** Every digest-pinned Bun image in a tracked file, as `tag digest`; one without a digest is no pin of ours. */
-  const pins = Bun.spawnSync(
-    ["git", "grep", "-hoE", "oven/bun:[0-9A-Za-z.-]+@sha256:[0-9a-f]{64}", "--", ".", ":!.agents/vendor"],
-    { cwd: ROOT },
-  )
+  /** Every Bun image `text` names, pinned or not; the image's Docker Hub page is a link, not an image. */
+  const bunImages = (text: string) => text.match(/(?<!hub\.docker\.com\/r\/)\boven\/bun\b[\w.:@-]*/g) ?? [];
+  // Prose, Renovate's package list, the runner's test of a refused image, and this file's own patterns run nothing.
+  const elsewhere = [
+    ".agents/vendor",
+    "*.md",
+    ".github/renovate.json",
+    "apps/plugin-runner/src/sandbox.test.ts",
+    "scripts/dockerfiles.test.ts",
+  ];
+  const files = Bun.spawnSync(["git", "grep", "-lF", "oven/bun", "--", ".", ...elsewhere.map((path) => `:!${path}`)], {
+    cwd: ROOT,
+  })
     .stdout.toString()
     .split("\n")
     .filter((line) => line !== "");
 
   test("is .bun-version's in every image the repository names, with one digest per variant", () => {
+    const images = files.flatMap((file) => bunImages(readFileSync(join(ROOT, file), "utf8")));
+    const pin = new RegExp(`^oven/bun:${RegExp.escape(bunVersion)}-(distroless|slim)@sha256:[0-9a-f]{64}$`);
+    expect(images.filter((image) => !pin.test(image))).toEqual([]);
     const variants = ["distroless", "slim"].map((variant) => `oven/bun:${bunVersion}-${variant}`);
-    expect([...new Set(pins.map((pin) => pin.split("@")[0]))].sort()).toEqual(variants);
-    expect(new Set(pins).size).toBe(variants.length);
+    expect([...new Set(images)].map((image) => image.split("@")[0]).sort()).toEqual(variants);
+  });
+
+  test("is looked for in images without a digest or tag too", () => {
+    const pinned = `oven/bun:1.5.0-slim@sha256:${"0".repeat(64)}`;
+    const text = `# https://hub.docker.com/r/oven/bun\nFROM ${pinned} AS deps\nimage: "oven/bun:1.5.0-slim"\nFROM oven/bun\n`;
+    expect(bunImages(text)).toEqual([pinned, "oven/bun:1.5.0-slim", "oven/bun"]);
   });
 
   test("is the one @types/bun describes", () => {
