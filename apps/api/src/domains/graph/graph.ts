@@ -142,9 +142,9 @@ export function createGraph(ports: GraphPorts) {
     chosen: locked(graph.chosen),
     choose: locked(graph.choose),
     /**
-     * Retries portable deliveries, consumes inbox updates and takes blocked accounts off the member's lists; used by
-     * the standalone worker too. One run takes the inbox writers it has time for and answers the `place` the next one
-     * goes on from; the caller keeps it. As in `inbox`, the lock is free while other people's hosts are read.
+     * Retries portable deliveries, consumes inbox updates and takes blocked accounts off the member's lists: one visit
+     * of the graph job. It takes the inbox writers it has time for and answers the `place` the next one goes on from;
+     * the caller keeps it. As in `inbox`, the lock is free while other people's hosts are read.
      */
     async reconcile(me: Did, place?: string): Promise<Visit> {
       const sent = await locked(graph.sendPending)(me);

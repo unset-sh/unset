@@ -474,8 +474,8 @@ flowchart TD
   private is left to do the row goes. A change to fewer people or a publication that is owed waits for their next sign-in,
   logged as `page.sync_waits`, and is not counted as stuck.
 - **A member being erased** gets no new row, and a row they have waits. Whether they still may be worked for
-  (`libs/postgres/eligibility.ts`) is asked again, with the lock, before each write to their PDS. Once shutdown begins, no
-  further write starts either.
+  (`libs/postgres/eligibility.ts`) is asked again, with the lock, just before each request that writes to their PDS, one sent
+  again included (`pds-call.ts` `underLease`). Once shutdown begins, no further write starts either.
 - **The page's lock is held throughout** (`domains/page/page-lease.ts`), with two connections of its own per API copy,
   so page jobs never take a request's. A process that lost the lock is refused by the
   [spaces' fence](../../../docs/decisions/0024-a-fence-orders-writes-to-a-members-spaces.md).
@@ -531,7 +531,7 @@ flowchart TD
   without the member.
 - **Everyone is looked at** at each start and once a day (04:00 UTC), or every ten minutes when space hosts cannot tell
   of changes (`SPACE_NOTIFY_KEY` is not set). This finds what no callback told of.
-- **The member's lock** is the requests' own, on two connections kept for the job. Before each write and each notice the
+- **The member's lock** is the requests' own, on two connections kept for the job. Before each request that writes and each notice the
   visit asks whether it still holds it, whether the process is stopping, and whether either member is being erased. If one
   says so it writes nothing more, and the next visit starts from the records as they are then.
 

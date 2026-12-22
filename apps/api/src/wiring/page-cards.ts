@@ -3,6 +3,7 @@
 // (page-job.ts) move cards with these same pieces.
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import { PRIVATE_SPACE } from "../libs/atproto/oauth/scopes.ts";
+import { underLease } from "../libs/atproto/pds/pds-call.ts";
 import { type PublicRepos, readWithoutGrant } from "../libs/atproto/pds/page-store.ts";
 import { createSpaceCardRepo, type SpaceType } from "../libs/atproto/pds/space-repo.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
@@ -36,12 +37,14 @@ export const leasedFacts = <F extends Pick<AuthzFacts, "readingNow" | "recordPro
 });
 
 export function wirePageCards(
-  { log, pool, pageLockPool, pdsCall, facts, publicRepos }: PageCardDeps,
+  { log, pool, pageLockPool, pdsCall: unleased, facts, publicRepos }: PageCardDeps,
   { libraryImages, privateImages }: Pick<Images, "libraryImages" | "privateImages">,
 ) {
   const pageLease = createPageLease((did, work, onLost) =>
     withAdvisoryLock({ pool: pageLockPool, log }, LockNamespace.pageAudience, did, work, { keepAlive: true, onLost }),
   );
+  // The guard stops a store before it starts; this, each request that writes, after what the store reads first.
+  const pdsCall = underLease(unleased, pageLease);
   const guardedSpace = (type: SpaceType) =>
     pageLease.guard(createSpaceCardRepo(pdsCall, type, () => log.warn("pds.space_unfenced")));
   const pageCards = { public: pageLease.guard(createCardRepo(pdsCall)), private: guardedSpace(PRIVATE_SPACE) };

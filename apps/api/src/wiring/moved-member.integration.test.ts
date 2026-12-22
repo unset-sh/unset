@@ -291,7 +291,7 @@ async function runGraphJob({ pool, identity, pdsCall }: SignedIn) {
       pool,
       graphDue,
       notified: true,
-      ports: {
+      ports: () => ({
         ...ports,
         members: {
           ...ports.members,
@@ -303,7 +303,7 @@ async function runGraphJob({ pool, identity, pdsCall }: SignedIn) {
             return sent.kind === "ok" ? { ok: true, value: "" } : { ok: false, failure: "session_ended" };
           },
         },
-      },
+      }),
       hold: (_who, work) => work(() => Promise.resolve(true)),
       pdsOf: (who) => identity.pdsOf(who),
     },

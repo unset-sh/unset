@@ -79,7 +79,7 @@ if (import.meta.main) {
       pool,
       graphDue: createGraphDue(pool),
       notified: options.notified,
-      ports: portsAt(options.hosts),
+      ports: () => portsAt(options.hosts),
       hold: (did, work, onLost) =>
         withAdvisoryLock({ pool: locks, log }, LockNamespace.graph, did, work, { keepAlive: true, onLost }),
       pdsOf: () => Promise.resolve(new URL(options.hosts)),

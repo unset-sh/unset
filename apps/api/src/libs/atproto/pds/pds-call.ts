@@ -12,7 +12,7 @@ import type { Did } from "../../../domains/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { className, opFailure, restoreOutcome, statusOf, wroteNothing } from "./pds-errors.ts";
 import { memberClient } from "./repo-client.ts";
-import type { PdsOperation } from "./repo-record.ts";
+import type { PdsCall, PdsOperation } from "./repo-record.ts";
 
 /** A route passes `timeoutMs` for an upload. */
 export const PDS_CALL_TIMEOUT_MS = 10_000;
@@ -77,10 +77,26 @@ export type CallOpts = {
    * that goes on. A request already sent cannot be called back, so the PDS may still carry that one out.
    */
   readonly stop?: AbortSignal;
+  /** What the call's writes are made under; a call without it asks nobody. */
+  readonly lease?: WriteLease;
 };
+
+/** What a writer holds while it may write for a member, such as the lock on their page. */
+export type WriteLease = {
+  /** Asked just before each request that writes to `did`'s PDS, a retry's too: no more is sent once it says no. */
+  readonly stillHeld: (did: Did) => Promise<boolean>;
+};
+
+/** `pdsCall` for work done under `lease`. */
+export const underLease =
+  (pdsCall: PdsCall, lease: WriteLease): PdsCall =>
+  (ctx, did, op, opts) =>
+    pdsCall(ctx, did, op, { ...opts, lease });
 
 const unavailable = { kind: "transient", code: "pds_unavailable" } as const;
 const notSent = { ...unavailable, wroteNothing: "not_sent" } as const;
+
+const isRead = ({ method = "GET" }: RequestInit): boolean => ["GET", "HEAD"].includes(method.toUpperCase());
 
 function backoffMs(): number {
   return 200 + Math.floor(Math.random() * 401);
@@ -134,12 +150,13 @@ export function createPdsCall(deps: PdsCallDeps) {
    * The XRPC client over one restored session. Only this file constructs it (pds-call.guard). Each request is its own
    * use of the token set: the library refreshes it, and deletes one the PDS still refuses. The session stays the
    * library's own object, since callers read its token's facts through `agent.sessionManager`. It sends nothing once
-   * `stop` has aborted.
+   * `stop` has aborted, and nothing that writes once `mayWrite` says no.
    */
-  function xrpcFromSession(session: SessionFetch, stop?: AbortSignal): Agent {
+  function xrpcFromSession(session: SessionFetch, stop?: AbortSignal, mayWrite?: () => Promise<void>): Agent {
     const send = session.fetchHandler.bind(session);
     session.fetchHandler = (url, init) =>
       deps.attempt(async () => {
+        if (!isRead(init)) await mayWrite?.();
         stop?.throwIfAborted();
         return send(url, init);
       });
@@ -187,14 +204,21 @@ export function createPdsCall(deps: PdsCallDeps) {
     // refresh tokens and wait on the lock, and again before each attempt).
     if (spent(ctx)) return notSent;
     const key = `pds:${did}`;
-    const { stop } = opts;
-    // A client that stops is this call's own, never the request's shared one.
-    let xrpc = stop === undefined ? (ctx?.memo.get(key) as Agent | undefined) : undefined;
+    const { stop, lease } = opts;
+    let leaseLost = false;
+    const mayWrite = async () => {
+      if (lease === undefined || (await lease.stillHeld(did).catch(() => false))) return;
+      leaseLost = true;
+      throw new Error("write lease lost");
+    };
+    // A client that stops or asks is this call's own, never the request's shared one.
+    const shared = stop === undefined && lease === undefined;
+    let xrpc = shared ? (ctx?.memo.get(key) as Agent | undefined) : undefined;
     if (xrpc === undefined) {
       const session = await restore(ctx, did);
       if ("kind" in session) return session;
-      xrpc = xrpcFromSession(session, stop);
-      if (stop === undefined) ctx?.memo.set(key, xrpc);
+      xrpc = xrpcFromSession(session, stop, mayWrite);
+      if (shared) ctx?.memo.set(key, xrpc);
     }
     const timeoutMs = opts.timeoutMs ?? timeoutDefault;
     let attempt = 0;
@@ -208,7 +232,8 @@ export function createPdsCall(deps: PdsCallDeps) {
         const client = memberClient(agent.sessionManager, did);
         return { kind: "ok", value: await untilAbort(op(agent, client), signal) };
       } catch (error: unknown) {
-        if (spent(ctx)) return unavailable;
+        // Not `notSent`: an earlier write of `op`, such as the space it made first, may have landed.
+        if (spent(ctx) || leaseLost) return unavailable;
         const failure = opFailure(error);
         if (failure.kind === "unauthorized") {
           const live = await deps.tokenSetRemains(did).catch(() => true);

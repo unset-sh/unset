@@ -171,7 +171,8 @@ give up.
   reload.
 
 One process at a time changes a member's page, under a Postgres lock (`page-lease.ts`). Each write asks first whether
-the lock is still held. A public write also names the repo head it was built from, and every move changes that head, so
+the lock is still held, and so does each request it sends that writes, one sent again included (`pds-call.ts`
+`underLease`). A public write also names the repo head it was built from, and every move changes that head, so
 the public repo refuses a write from a process that lost the lock. A space has no such check. So each batch to the
 personal space or an audience's that changes the page there, its cards or their pictures also ends a fence record and
 makes the next (`libs/atproto/pds/space-fence.ts`,
