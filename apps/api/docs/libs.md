@@ -472,7 +472,8 @@ flowchart TD
   since when it is owed something, and `pagesOldestS` is the age of the oldest, so looks that fail show too.
 - **A member with no session** has nothing done with their grant. Their page's level is read in public, and when nothing
   private is left to do the row goes. A change to fewer people or a publication that is owed waits for their next sign-in,
-  logged as `page.sync_waits`, and is not counted as stuck.
+  logged as `page.sync_waits`. The try notes that in `sign_in_awaited`, and only then are `pagesStuck` and `pagesOldestS`
+  without the page, until something asks for it, it is tried again or the member signs in.
 - **A member being erased** gets no new row, and a row they have waits. Whether they still may be worked for
   (`libs/postgres/eligibility.ts`) is asked again, with the lock, just before each request that writes to their PDS, one sent
   again included (`pds-call.ts` `underLease`). Once shutdown begins, no further write starts either.

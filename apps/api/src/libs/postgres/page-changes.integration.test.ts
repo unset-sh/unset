@@ -180,17 +180,51 @@ describe("how long the oldest page has waited", () => {
     expect(await oldestS()).toBe(0);
   });
 
-  test("leaves out a page that was read and waits for its member's sign-in, and one being erased, but no other", async () => {
+  test("leaves out a page confirmed to wait for its member's sign-in, and one being erased, but no other", async () => {
     await queue.enqueue(DID);
     await pass("2 hours");
     // Nobody has looked at it yet.
     expect(await oldestS()).toBe(7_200);
-    await begin();
+    const change = await begin();
+    // The try goes on, or its process died: nobody has said what the page still needs.
+    expect(await oldestS()).toBe(7_200);
+    await queue.waits(change);
+    expect(await oldestS()).toBe(0);
+    await signIn(DID);
+    expect(await oldestS()).toBe(7_200);
+    await sql(`DELETE FROM app.oauth_session`);
     expect(await oldestS()).toBe(0);
     await queue.unread(DID);
     expect(await oldestS()).toBe(7_200);
     await sql(`INSERT INTO app.erasure_pending (did, next_at) VALUES ('${DID}', now())`);
     expect(await oldestS()).toBe(0);
+  });
+
+  test.each([
+    ["the API", () => queue.enqueue(DID)],
+    ["a level on its way", () => queue.ahead(DID)],
+    ["the indexer of this or the release before", byOlderRelease.queue],
+  ])("counts a page that waited for a sign-in again once %s asks for it", async (_who, ask) => {
+    await queue.enqueue(DID);
+    await queue.waits(await begin());
+    await pass("2 hours");
+    expect(await oldestS()).toBe(0);
+    await ask();
+    expect(await oldestS()).toBeGreaterThan(0);
+  });
+
+  test("counts from the next try on when a page that waited is tried again, and a try overtaken confirms nothing", async () => {
+    await queue.enqueue(DID);
+    const first = await begin();
+    await queue.waits(first);
+    await sql(`UPDATE appview.page_change SET owed_since = owed_since - interval '2 days',
+      due_at = due_at - interval '1 day', sign_in_awaited = sign_in_awaited - interval '1 day'`);
+    expect(await oldestS()).toBe(0);
+    await begin();
+    expect(await oldestS()).toBe(0);
+    await pass("2 hours");
+    await queue.waits(first);
+    expect(await oldestS()).toBe(7_200);
   });
 });
 
