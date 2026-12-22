@@ -197,6 +197,28 @@ describe("follows", () => {
     expect(await graph.answer(B, A, "friend", true)).toEqual({ ok: true, value: undefined });
   });
 
+  test("a follow request of an older version is not approved, nor is anything kept about its sender", async () => {
+    const { graph, own, spaces, list, told, ports } = world();
+    const request = { $type: "sh.unset.graph.followRequest", subject: B, createdAt: "2026-12-01T00:00:00.000Z" };
+    spaces.set(`${inboxOf(B)} ${A} sh.unset.graph.followRequest self`, request);
+    expect(await graph.inbox(B)).toEqual({ ok: true, value: { requests: [], notices: [] } });
+    const visit = await graph.reconcile(B);
+    expect(visit).toEqual({ ok: true, value: "[[],[]]" });
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+    expect([...own.keys()]).toEqual([]);
+    expect([...spaces.keys()]).toEqual([`${inboxOf(B)} ${A} sh.unset.graph.followRequest self`]);
+    expect(told).toEqual([]);
+    // One that cannot be read holds nothing up either.
+    const reader = ports.reader as { read: GraphPorts["reader"]["read"] };
+    const read = reader.read;
+    reader.read = async (...args) =>
+      args[3] === "sh.unset.graph.followRequest" ? { ok: false, reason: "unavailable" } : read(...args);
+    expect(await graph.reconcile(B)).toEqual(visit);
+    // Following again needs no answer.
+    expect(await graph.ask(A, B, "follow")).toEqual({ ok: true, value: "accepted" });
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
+  });
+
   test("an unblock with nothing asked while blocked adds no one", async () => {
     const { graph, list, told } = world();
     await graph.block(B, A);
@@ -1470,7 +1492,7 @@ describe("reading the inbox from other people's hosts", () => {
     } finally {
       setSystemTime();
     }
-    expect(reads).toBe(16);
+    expect(reads).toBe(8);
   });
 
   test("slow writers listed first do not keep the others unread across loads that go on from each other", async () => {

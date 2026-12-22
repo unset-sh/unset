@@ -4,7 +4,6 @@ import type { Did } from "../identity/index.ts";
 import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../profile/preferences.ts";
 import type { Blocks } from "./blocks.ts";
 import type { Context } from "./context.ts";
-import type { Follows } from "./follows.ts";
 import type { Friendships } from "./friendships.ts";
 import {
   ANSWER,
@@ -13,11 +12,11 @@ import {
   DELIVERY,
   FOLLOW,
   FRIEND,
+  FRIEND_REQUEST,
   INBOX,
   NOTICE,
   NOTICE_KINDS,
   OK,
-  REQUEST,
   UNREAD,
   endingsFirst,
   fail,
@@ -68,10 +67,10 @@ const writerShare = (): Allowance => ({ memory: 256 * 1024, records: 200 });
 
 type Stored = { readonly value: unknown };
 
-/** What one writer left: their requests and notices. `unread` when some of it could not be read. */
+/** What one writer left: their friend request and notices. `unread` when some of it could not be read. */
 type Left = {
   readonly writer: Did;
-  readonly requests: Readonly<Record<"follow" | "friend", Read>>;
+  readonly request: Read;
   readonly notices: readonly Stored[];
   readonly unread: boolean;
 };
@@ -144,12 +143,7 @@ type Sent = {
   readonly pending: boolean;
 };
 
-export function createInbox(
-  { own, members, now, reader }: Context,
-  follows: Follows,
-  friendships: Friendships,
-  blocks: Blocks,
-) {
+export function createInbox({ own, members, now, reader }: Context, friendships: Friendships, blocks: Blocks) {
   const { hidden } = blocks;
   const { applyFriend, deliver, sendRequest } = friendships;
   /**
@@ -235,20 +229,16 @@ export function createInbox(
     const share = writerShare();
     const unreadable = { ok: false as const, reason: "unavailable" as const };
     const ask = async () => {
-      const [follow, friend] = await Promise.all([
-        reader.read(me, space, writer, REQUEST.follow, "self", share).catch(() => unreadable),
-        reader.read(me, space, writer, REQUEST.friend, "self", share).catch(() => unreadable),
-      ]);
+      const request = await reader.read(me, space, writer, FRIEND_REQUEST, "self", share).catch(() => unreadable);
       const left = await reader.list(me, space, writer, NOTICE, share).catch(() => unreadable);
       return {
         writer,
-        requests: { follow: usedOf(follow), friend: usedOf(friend) },
+        request: usedOf(request),
         notices: left.ok ? left.records.map(({ value }) => ({ value: used(value) })) : [],
-        unread: [follow, friend, left].some((read) => !read.ok && read.reason !== "not_found"),
+        unread: [request, left].some((read) => !read.ok && read.reason !== "not_found"),
       };
     };
-    const requests = { follow: unreadable, friend: unreadable };
-    return within(ask(), patience, { writer, requests, notices: [], unread: true });
+    return within(ask(), patience, { writer, request: unreadable, notices: [], unread: true });
   }
 
   /**
@@ -291,11 +281,10 @@ export function createInbox(
   }
 
   /**
-   * The member's inbox, from what `fetchInbox` read: friend requests not yet answered (follow requests left by an
-   * older version are approved on the way), and the notices others left, which bring the member's own records up to
-   * date. Everything here is the member's own records, so it runs under their lock; past its time it leaves the
-   * writers it has not begun for the next visit. A writer whose requests or notices fail to settle is tried again
-   * later, and holds up nobody else.
+   * The member's inbox, from what `fetchInbox` read: friend requests not yet answered, and the notices others left,
+   * which bring the member's own records up to date. Everything here is the member's own records, so it runs under
+   * their lock; past its time it leaves the writers it has not begun for the next visit. A writer whose request or
+   * notices fail to settle is tried again later, and holds up nobody else.
    */
   async function settleInbox(me: Did, fetched: Fetched): Promise<Outcome<Settled>> {
     const shut = await hidden(me);
@@ -309,32 +298,29 @@ export function createInbox(
     // Requests the member's friendRequests preference shuts out stay unread, wherever they were written from.
     const admitted = (writer: Did) =>
       friendRequests === "anyone" || (followers?.ok === true && followers.value.includes(writer));
-    // By writer and kind: a writer who wrote again during the read is listed twice.
+    // By writer: one who wrote again during the read is listed twice.
     const requests = new Map<string, Request>();
     const notices: Notice[] = [];
     let later = false;
     let unread = false;
     let cursor = fetched.cursor;
     const until = Date.now() + READ_BUDGET_MS;
-    // What they lead to (an approval, a notice applied) is written one after another, since each write is a commit
-    // to the member's own repo.
-    const settle = async ({ writer, requests: sent, notices: left }: Left): Promise<Outcome> => {
+    // What the notices lead to is written one after another, since each write is a commit to the member's own repo.
+    const settle = async ({ writer, request, notices: left }: Left): Promise<Outcome> => {
       if (blocked.has(writer)) return OK;
-      const asked: { kind: "follow" | "friend"; createdAt: string; requestId: string | undefined }[] = [];
-      for (const kind of ["follow", "friend"] as const) {
-        const request = sent[kind];
-        const createdAt = request.ok ? field(request.value, "createdAt") : undefined;
-        if (!request.ok || typeof createdAt !== "string" || field(request.value, "subject") !== me) continue;
-        const answered = await own.get(me, ANSWER, `${kind}:${writer}`);
+      let asked: { createdAt: string; requestId: string | undefined } | undefined;
+      const sentAt = request.ok ? field(request.value, "createdAt") : undefined;
+      if (request.ok && typeof sentAt === "string" && field(request.value, "subject") === me) {
+        const answered = await own.get(me, ANSWER, `friend:${writer}`);
         if (!answered.ok) return fail(answered.failure);
         const at = field(answered.value?.value, "createdAt");
         const requestId = idOf(request.value);
         const answeredId = idOf(answered.value?.value);
         const handled =
           requestId === undefined
-            ? answeredId === undefined && typeof at === "string" && at >= createdAt
+            ? answeredId === undefined && typeof at === "string" && at >= sentAt
             : requestId === answeredId;
-        if (!handled) asked.push({ kind, createdAt, requestId });
+        if (!handled) asked = { createdAt: sentAt, requestId };
       }
       for (const record of newest(left)) {
         const kind = field(record.value, "kind");
@@ -355,23 +341,13 @@ export function createInbox(
         if (applied.value !== true || muted.has(writer) || kind === DECLINED) continue;
         notices.push({ did: writer, kind: kind as NoticeKind, createdAt });
       }
-      for (const request of asked) {
-        if (request.kind === "follow") {
-          await follows.answer(me, writer, true);
-          continue;
-        }
-        if (withdrawn(left, me, request.requestId)) continue;
-        const held = await own.get(me, FRIEND, writer);
-        if (!held.ok) return fail(held.failure);
-        if (
-          held.value !== null &&
-          field(held.value.value, "state") === "ended" &&
-          sameAttempt(held.value.value, request.requestId)
-        )
-          continue;
-        if (!muted.has(writer) && admitted(writer))
-          requests.set(`${request.kind}:${writer}`, { did: writer, kind: request.kind, createdAt: request.createdAt });
-      }
+      if (asked === undefined || withdrawn(left, me, asked.requestId)) return OK;
+      const held = await own.get(me, FRIEND, writer);
+      if (!held.ok) return fail(held.failure);
+      const ended = held.value !== null && field(held.value.value, "state") === "ended";
+      if (ended && sameAttempt(held.value?.value, asked.requestId)) return OK;
+      if (!muted.has(writer) && admitted(writer))
+        requests.set(writer, { did: writer, kind: "friend", createdAt: asked.createdAt });
       return OK;
     };
     let begun = false;

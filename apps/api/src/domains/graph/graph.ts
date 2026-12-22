@@ -42,7 +42,7 @@ export function createGraph(ports: GraphPorts) {
   const follows = createFollows(ctx);
   const friendships = createFriendships(ctx, follows);
   const blocks = createBlocks(ctx, follows, friendships);
-  const inbox = createInbox(ctx, follows, friendships, blocks);
+  const inbox = createInbox(ctx, friendships, blocks);
   const chosen = createChosen(ctx);
   const { publish, publishing } = createPublisher(ctx);
 

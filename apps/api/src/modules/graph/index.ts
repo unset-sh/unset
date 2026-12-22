@@ -242,12 +242,11 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
         detail: {
           summary: "Requests and notices others left for the caller",
           description:
-            "Reads the caller's inbox space now (made on the first read): follow and friend requests not yet " +
-            "answered, newest first, and the notices others left. Reading applies those notices to the caller's own " +
-            "records (a follow accepted, a friendship ended). When the caller takes followers at once, their follow " +
-            "requests are approved on the way and not listed. `newMember` marks an asker still under the " +
-            "new-account limits. Anyone may write an inbox, so one answer takes the writers it has time for; `cursor` " +
-            "says there are more and asks for them.",
+            "Reads the caller's inbox space now (made on the first read): friend requests not yet answered, newest " +
+            "first, and the notices others left. Reading applies those notices to the caller's own records (a " +
+            "friendship accepted or ended). `newMember` marks an asker still under the new-account limits. Anyone may " +
+            "write an inbox, so one answer takes the writers it has time for; `cursor` says there are more and asks " +
+            "for them.",
           tags: ["graph"],
         },
       },

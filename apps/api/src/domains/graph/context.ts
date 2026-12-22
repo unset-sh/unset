@@ -1,12 +1,11 @@
 // The ports every graph step shares, with the inbox reader that drops records off their lexicon, and `tell`.
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../identity/index.ts";
-import { BLOCK, FOLLOW_REQUEST, FRIEND_REQUEST, MUTE, NOTICE, type GraphPorts, type TellReason } from "./types.ts";
+import { BLOCK, FRIEND_REQUEST, MUTE, NOTICE, type GraphPorts, type TellReason } from "./types.ts";
 
 const lex = sh.unset.graph;
 
 const INBOX_LEXICONS: Readonly<Record<string, { $safeParse(value: unknown): { success: boolean } }>> = {
-  [FOLLOW_REQUEST]: lex.followRequest,
   [FRIEND_REQUEST]: lex.friendRequest,
   [NOTICE]: lex.notice,
 };
