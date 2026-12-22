@@ -616,7 +616,8 @@ Compose file. Plugins run for events as jobs inside the API now. By hand on the 
    docker ps -a --filter label=com.docker.compose.service=plugin-worker
    ```
 
-3. The permission model has two events fewer, and the API is not ready with another model than its own. Write it from the
+3. The permission model has two events fewer, and the API is not ready with another model than its own, also while
+   Postgres decides (`AUTHZ_MODE` left out). Write it from the
    new API image, keep the previous ID, and save the printed one as `OPENFGA_MODEL_ID`:
    `dc run --rm --no-deps openfga-model`.
 4. Deploy the commit with the new pin. The migration takes the hourly and daily grants out of the installations, then

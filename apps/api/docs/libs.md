@@ -561,8 +561,9 @@ flowchart LR
 - **The job's id is the event:** its name, its time, the plugin, the installation's version and the member. No permission,
   value or profile text travels in it. `once: true` makes the id one delivery: asking for it again while it waits, runs
   or is kept as finished adds none.
-- **Delivery is at least once.** A process that stops after the plugin finished, but before the queue noted it, leaves
-  the job to run again, so a plugin can see a finished event twice. `docs/plugins.md` tells authors.
+- **A queued event is tried several times and may arrive more than once.** After the fifth start that could not finish it
+  is given up, which `jobs.exhausted` logs. A process that stops after the plugin finished, but before the queue noted it,
+  leaves the job to run again, so a plugin can see a finished event twice. `docs/plugins.md` tells authors.
 - **An event is for one installation.** The job runs only while the installation still has the version the event was
   raised for. A plugin removed and installed again, or saved with other permissions, never gets an older event.
 - **Permission is read when the job runs,** and every call the plugin makes is checked against the installation the run
