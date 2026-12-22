@@ -585,3 +585,140 @@ reason = "Prerelease watch: elysia: affects 1.4.0 to 1.4.16, fixed in 1.4.17. Th
 id = "GHSA-gpj5-g38j-94v9"
 effectiveUntil = 2027-03-14T00:00:00Z
 reason = "Prerelease watch: drizzle-orm: affects below 0.45.2 and 1.0.0-beta.2 to beta.19; the pin is 1.0.0-rc.6. Control: the weekly prerelease watch lists every new advisory against the name. Owner: Alex."
+
+# Found by scripts/repository-advisories.ts and read on 2026-12-22. Each lapses within 60 days and is then read again.
+
+[[IgnoredVulns]]
+id = "GHSA-3cf8-frp8-89wv"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "valkey 9.0.9, the image of both Valkeys. The advisory names no fixed version, but 9.0.9 has the fix (release notes, CVE-2026-125947: CLUSTER REPLICATE carries NOSCRIPT). It also needs a cluster replica, and ours are standalone. Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-5743-mfmx-4p8g"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "valkey 9.0.9, the image of both Valkeys. The advisory names no fixed version, but 9.0.9 has the fix (release notes, CVE-2026-125946). No code of ours sends HSETEX. Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-3w5p-w7w2-4553"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "valkey 9.0.9, the image of both Valkeys. The advisory names no fixed version, but 9.0.9 has the fix (release notes, CVE-2026-125945). It is a fault of Sentinel, which we do not run. Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-qmf5-f772-56r5"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "valkey 9.0.9, the image of both Valkeys. The advisory names no fixed version, but 9.0.9 has the fix (release notes, CVE-2026-125944). It is a fault of Sentinel, which we do not run. Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-7vjv-4h8c-pg64"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "valkey 9.0.9, the image of both Valkeys. The advisory names no fixed version, but 9.0.9 has the fix (release notes, CVE-2026-125941). No code of ours sends FUNCTION. Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-v7j2-rvg8-x4j5"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "valkey 9.0.9, the image of both Valkeys. The advisory names no fixed version, but 9.0.9 has the fix (release notes, CVE-2026-125940). No code of ours sends RESTORE, and the queue's plugin-worker user has -@dangerous (deploy/environments/staging/README.md). Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-p238-8569-w725"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "valkey 9.0.9, the image of both Valkeys. The advisory names no fixed version; its text limits it to 9.1 and 9.2, and 9.0.9 lists CVE-2026-125939 in its release notes. No code of ours sends SCRIPT DEBUG. Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-fq2f-crmw-q97r"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "valkey 9.0.9, the image of both Valkeys. The range <=9.1.1 is too wide: the fault is the command cache in src/modules/lua/debug_lua.c, which came with 9.1. In 9.0.9 the debugger is src/lua/debug_lua.c and has no such cache (read 2026-12-22). No code of ours sends SCRIPT DEBUG. Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-24vm-hv6g-2mj5"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "valkey 9.0.9, the image of both Valkeys. The range has no upper end, but it was fixed in 7.2.9, 8.0.3 and 8.1.1 in April 2025, before the first 9.0 (October 2025). Both Valkeys are on internal networks that only our own services join. Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-gw32-9rmw-qwww"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "svelte 5.59.2 in bun.lock. The range has no upper end, but it was fixed in 3.59.2. Rendered on the server with 5.59.2, a bound textarea value comes out escaped (2026-12-22). Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-r553-m4fv-5v97"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "mailpit 1.35.1. The range has no upper end, but it was fixed in 1.30.5. Mailpit runs only in local development. Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-j3fj-qppj-fmmc"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "mailpit 1.35.1. The range has no upper end, but it was fixed in 1.30.0. Mailpit runs only in local development. Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-qppr-rxr4-jjq2"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "vite 8.3.8 in bun.lock. The advisory covers only the beta 8.4.0-beta.1, and only its development server. Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-5w3q-7xwp-p66h"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "rustfs 1.0.7. It needs a bucket policy that grants what an identity policy denies. We set no bucket policy, public access is blocked (bootstrap/public-access-block.json), and our key policies hold only Allow. Fixed in 1.1.0 (2026-12-18), a new minor version; take it once a 1.1 patch release has settled. Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-j5h3-x9gm-6wg3"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "rustfs 1.0.7. It needs the Swift API, which works only with Keystone: RUSTFS_KEYSTONE_ENABLE is false. Fixed in 1.1.0 (2026-12-18), a new minor version; take it once a 1.1 patch release has settled. Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-f2x7-m8gh-p9q7"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "rustfs 1.0.7. It is about passing a bucket's quota, and we set none. The only writers are our own services with their own keys. Fixed in 1.1.0 (2026-12-18), a new minor version; take it once a 1.1 patch release has settled. Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-552w-rwrw-7vcg"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "rustfs 1.0.7. It needs a principal who may configure remote storage tiers. We have no tier, and only the root key, which no service that serves visitors holds, may add one. Fixed in 1.1.0 (2026-12-18), a new minor version; take it once a 1.1 patch release has settled. Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-273p-cwvc-x8f8"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "rustfs 1.0.7. It needs legal holds on objects. No bucket of ours has object lock, and no key policy allows changing a hold. Fixed in 1.1.0 (2026-12-18), a new minor version; take it once a 1.1 patch release has settled. Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-8j3r-vh3g-cf53"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "rustfs 1.0.7. It needs policy variables such as ${aws:username}. Our key policies name fixed buckets and paths. Fixed in 1.1.0 (2026-12-18), a new minor version; take it once a 1.1 patch release has settled. Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-6q2w-qq72-9qxc"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "rustfs 1.0.7. It needs the table catalog and its temporary credentials, which we do not use. Fixed in 1.1.0 (2026-12-18), a new minor version; take it once a 1.1 patch release has settled. Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-q3g5-fj37-x2h4"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "rustfs 1.0.7. It can delay work on a key that has other objects below it, after an interrupted delete. No key we write is also the folder of another. Fixed in 1.1.0 (2026-12-18), a new minor version; take it once a 1.1 patch release has settled. Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-qfcc-546r-4946"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "rustfs 1.0.7. It needs the web console: RUSTFS_CONSOLE_ENABLE is false. Fixed in 1.1.0 (2026-12-18), a new minor version; take it once a 1.1 patch release has settled. Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-r54g-49rx-98cr"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "rustfs 1.0.7. The range alpha.13 to alpha.81 has no number the check can compare; fixed in 1.0.0-alpha.82, before 1.0.0. Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-h956-rh7x-ppgj"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "rustfs 1.0.7. The range alpha.13 to alpha.77 has no number the check can compare; fixed in 1.0.0-alpha.78, before 1.0.0. Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-pq29-69jg-9mxc"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "rustfs 1.0.7. The range alpha.13 to alpha.78 has no number the check can compare; fixed in 1.0.0-alpha.79, before 1.0.0. Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-xgr5-qc6w-vcg9"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "rustfs 1.0.7. The range alpha.13 to alpha.78 has no number the check can compare; fixed in 1.0.0-alpha.79, before 1.0.0. Owner: Alex."
+
+[[IgnoredVulns]]
+id = "GHSA-vcwh-pff9-64cc"
+effectiveUntil = 2027-02-20T00:00:00Z
+reason = "rustfs 1.0.7. The range says all versions, but it was fixed in 1.0.0-alpha.79: in 1.0.7 the import asks for ImportIAMAction (rustfs/src/admin/handlers/user.rs:927, read 2026-12-22). Owner: Alex."
