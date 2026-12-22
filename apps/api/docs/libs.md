@@ -109,7 +109,30 @@ once, and its lock stays held until its work ends rather than lapsing with the l
 Every other use of a token set, a restore or one call to the member's PDS, is an `attempt`. The library lets go of its
 lock before it deletes a set that failed, and so do we, so by then another replica may have finished a sign-in. A delete
 in an attempt therefore names the set that attempt read or stored, by its ciphertext, and does nothing when another is
-stored. The same holds for a revoke that answers after its sign-out has ended.
+stored. The same holds for a revoke that answers after its sign-out has ended. For example:
+
+```mermaid
+sequenceDiagram
+  participant A as API process 1
+  participant DB as Postgres
+  participant B as API process 2
+  A->>DB: Read token set 1, under the account's lock
+  A->>A: The refresh is refused; the lock is let go
+  B->>DB: The member signs in again: token set 2 replaces 1
+  A->>DB: Delete token set 1, if it is still the one stored
+  DB-->>A: Nothing deleted
+  Note over A: The request answers "try again", and the new session stays
+```
+
+When nobody signed in meanwhile, the same delete removes the set and every session on it, and the member signs in again.
+A failure of the database is never a reason to delete: the stores and the lock turn an error they do not know into
+`store.unavailable` or `lock.unavailable`, because the library reads a bare `TypeError` as credentials it cannot use. One
+case still ends the grant without the comparison: a sign-out that cannot take the lock or count the sessions, so that no
+grant outlives its last session.
+
+Tests: [`member-grants.integration.test.ts`](../src/wiring/member-grants.integration.test.ts) with two processes' wiring on
+one database, and [`outage.integration.test.ts`](../src/libs/postgres/outage.integration.test.ts) for the errors.
+Specification: [OAuth for AT Protocol](https://atproto.com/specs/oauth).
 
 ## Founding a community (`libs/atproto/group-host/provision.ts`)
 
