@@ -813,11 +813,10 @@ describe("public OAuth metadata", () => {
 });
 
 describe("public profiles", () => {
-  test("a_cookieless_visitor_may_be_served_from_a_shared_cache_for_a_minute_and_nobody_else", async () => {
+  test("no_copy_of_a_page_is_kept_for_anyone_so_a_closed_page_is_gone_at_once", async () => {
     const visitor = await new Browser().call(`/@${OTHER}`);
     expect(visitor.status).toBe(200);
-    expect(visitor.headers["cache-control"]).toBe("public, max-age=60");
-    expect(String(visitor.headers.vary)).toContain("Cookie");
+    expect(visitor.headers["cache-control"]).toBe("private, no-store");
     const themed = new Browser();
     themed.jar.set("__Host-theme", "light");
     expect((await themed.call(`/@${OTHER}`)).headers["cache-control"]).toBe("private, no-store");
@@ -1246,11 +1245,12 @@ describe("a change to fewer people that is not over", () => {
     state.sessionDid = "did:plc:dddddddddddddddddddddddd";
   });
 
-  test("saving says it is in effect, and does not ask for another save", async () => {
+  test("saving says it is in effect, asks for no other save, and says the member may have to choose", async () => {
     state.saveUnfinished = "moving";
     const saved = await (await signedIn()).call("/settings/privacy?/visibility", { form: { visibility: "only-me" } });
     expect(saved.body).toContain("It is in effect now.");
     expect(saved.body).not.toContain("Save again");
+    expect(saved.body.replace(/\s+/g, " ")).toContain("If a card needs a choice from you, the editor asks you.");
   });
 
   test("a page opened again outside unset asks who sees it, until they save", async () => {

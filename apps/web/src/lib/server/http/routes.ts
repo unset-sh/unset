@@ -27,8 +27,6 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     // Follow and friend forms, and a report whose 2000 characters of details take up to 9 bytes each URL-encoded.
     writeLimit: "profile",
     maxBody: 20_480,
-    // A visitor's copy may be a minute behind a visibility or audience change.
-    visitorCacheSeconds: 60,
   },
   // Communities: a member's own, as the group host lists them for them; a visitor reads what communities are.
   "/(app)/communities": {

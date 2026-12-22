@@ -109,7 +109,8 @@
             >{/if}
           {#if form && "saved" in form && form.saved}<p id="result" role="status" tabindex="-1" {@attach focus}>
               Saved.{#if form.finishing}
-                It is in effect now. Moving your cards takes a little longer and finishes by itself.
+                It is in effect now. Moving your cards takes a little longer. If a card needs a choice from you, the
+                editor asks you.
               {:else if form.unmoved}
                 {form.unmoved === 1 ? "One card" : `${form.unmoved} cards`} could not be moved yet. Save again to retry.
               {/if}
