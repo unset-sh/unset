@@ -543,8 +543,9 @@ COMMIT;
 ```
 
 Never roll Tap back with the app. A Compose file from before `tap-admin-password` starts Tap without a password and
-puts it back on `pds`. Deploy the older app from a commit that keeps today's `tap`, `pds`, `pds-tap` and
-`tap_admin_password` definitions, and add `TAP_ADMIN_PASSWORD_FILE` and the secret to the older `indexer`. The separate
+puts it back on `pds`; one from before `smokescreen-tap` lets it call any address again. Deploy the older app from a
+commit that keeps today's `tap`, `smokescreen-tap`, `pds`, `tap-egress`, `pds-tap`, `tap-data` and `tap_admin_password`
+definitions, and add `TAP_ADMIN_PASSWORD_FILE` and the secret to the older `indexer`. The separate
 indexer image of `af8d07d0` already reads that variable. Without it that indexer starts and at first reports healthy
 although Tap refuses it, so check that its log says `channel_open`.
 
