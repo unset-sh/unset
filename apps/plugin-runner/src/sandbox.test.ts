@@ -1,7 +1,7 @@
 // The runner's own server, as the API reaches it: a package's module runs in workerd, each call the plugin makes goes to
 // the API on its run's socket with only its operation and input, and a message that is not a run of a named package is
 // refused. workerd.test.ts covers what each run is held to.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { runnerServer } from "./server.ts";
 import { createWorkerdRunner, type WorkerdRunner } from "./workerd.ts";
@@ -23,6 +23,22 @@ afterAll(async () => {
   await isolates?.close();
 });
 
+let own: ReturnType<typeof Bun.serve> | undefined;
+afterEach(async () => {
+  await own?.stop(true);
+  own = undefined;
+});
+
+/** A runner server of the test's own, stopped after it, and how each run on it ended. */
+const reportingServer = () => {
+  const reported: { reason: string; reqId?: string }[] = [];
+  own = Bun.serve({
+    port: 0,
+    ...runnerServer(isolates, ({ reason, reqId }) => reported.push({ reason, ...(reqId && { reqId }) })),
+  });
+  return { reported, port: own.port };
+};
+
 /** Sends one message to `/run`; resolves with the outcome or the close code. */
 const send = (message: unknown, port = server.port) =>
   new Promise<{ outcome?: unknown; code?: number }>((resolve) => {
@@ -39,14 +55,10 @@ const QUICK = "export default () => 1;";
 
 describe("the runner server", () => {
   test("reports how each run ended under the request id the API gave it", async () => {
-    const reported: { reason: string; reqId?: string }[] = [];
-    await using reporting = Bun.serve({
-      port: 0,
-      ...runnerServer(isolates, ({ reason, reqId }) => reported.push({ reason, ...(reqId && { reqId }) })),
-    });
+    const { reported, port } = reportingServer();
     const reqId = "0f8e2b9c-4d1a-4e6f-9a3b-7c5d1e2f3a4b";
-    await send({ type: "run", plugin: "c".repeat(64), module: QUICK, input: {}, reqId }, reporting.port);
-    await send({ type: "run", plugin: "c".repeat(64), module: QUICK, input: {}, reqId: "web-1" }, reporting.port);
+    await send({ type: "run", plugin: "c".repeat(64), module: QUICK, input: {}, reqId }, port);
+    await send({ type: "run", plugin: "c".repeat(64), module: QUICK, input: {}, reqId: "web-1" }, port);
     expect(reported).toEqual([{ reason: "ok", reqId }, { reason: "ok" }]);
   });
 
@@ -150,14 +162,10 @@ describe("a plugin's calls to Core", () => {
   });
 
   test("end with the run when the API disconnects, spinning or waiting, and its slot frees", async () => {
-    const reported: { reason: string; reqId?: string }[] = [];
-    await using reporting = Bun.serve({
-      port: 0,
-      ...runnerServer(isolates, ({ reason, reqId }) => reported.push({ reason, ...(reqId && { reqId }) })),
-    });
+    const { reported, port } = reportingServer();
     for (let round = 0; round < 3; round += 1) {
-      const waiting = runOver(TWO_CALLS, () => void waiting.ws.close(), {}, reporting.port);
-      const spinning = runOver(SPIN, () => undefined, {}, reporting.port);
+      const waiting = runOver(TWO_CALLS, () => void waiting.ws.close(), {}, port);
+      const spinning = runOver(SPIN, () => undefined, {}, port);
       await waiting.ended;
       spinning.ws.close();
       while (reported.length < 2 * (round + 1)) await Bun.sleep(5);
