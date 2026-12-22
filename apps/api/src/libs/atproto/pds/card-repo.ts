@@ -6,26 +6,13 @@ import { createWebpUpload } from "./blob-upload.ts";
 import { type CardLoad, type CardRepo, type ListedRecord } from "../../../domains/page/card-repo.ts";
 import { CARD_COLLECTION } from "../../../domains/page/public-page.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "../../../domains/page/visibility.ts";
-import type { StoreFailure } from "../../../domains/profile/store.ts";
-import type { PdsContext, PdsResult } from "./pds-call.ts";
+import type { PdsContext } from "./pds-call.ts";
+import { failureOf } from "./record-store.ts";
 import { applyRecordWrites, latestCommit, loadRecord, type PdsCall } from "./repo-record.ts";
 import { publicRecords } from "./space-client.ts";
 
 function context(): PdsContext {
   return { memo: new Map(), deadline: AbortSignal.timeout(15_000), deadlineAt: performance.now() + 15_000 };
-}
-
-function failureOf(result: Exclude<PdsResult<unknown>, { kind: "ok" }>): StoreFailure {
-  switch (result.kind) {
-    case "transient":
-      return "pds_unreachable";
-    case "auth_dead":
-      return "session_ended";
-    case "scope_missing":
-      return "scope_missing";
-    case "rejected":
-      return "failed";
-  }
 }
 
 export function createCardRepo(pdsCall: PdsCall): CardRepo {
@@ -71,9 +58,9 @@ export function createCardRepo(pdsCall: PdsCall): CardRepo {
     recordCid,
     async applyWrites(did, writes, swapCommit) {
       const result = await applyRecordWrites(pdsCall, context(), did, writes, swapCommit);
-      // A timeout or a server error may come after the commit landed. A 429 or the session lock timing out does not.
-      if (result.kind === "transient" && result.code === "pds_unavailable")
+      if (result.kind === "transient" && result.wroteNothing === undefined)
         return { ok: false, failure: "unconfirmed" };
+      if (result.kind === "transient" && result.wroteNothing === "refused") return { ok: false, failure: "failed" };
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
       if (result.value.kind !== "saved") return { ok: false, failure: result.value.kind };
       return { ok: true, records: result.value.records };

@@ -3,7 +3,7 @@
 #   docker build -f apps/image-worker/Dockerfile .
 # The context is limited by Dockerfile.dockerignore beside this file. Both stages use the official Bun 1.5.0 images
 # (.bun-version), pinned by the same multi-arch index digests as apps/api/Dockerfile. sharp's prebuilt libvips for
-# this platform (@img/sharp-linux-x64, @img/sharp-libvips-linux-x64) comes with the install; no lifecycle script runs.
+# this platform (@img/sharp-*, linux-x64 where we deploy) comes with the install; no lifecycle script runs.
 FROM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS deps
 WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
@@ -31,6 +31,8 @@ COPY packages/seal/package.json packages/seal/
 COPY packages/server-kit/package.json packages/server-kit/
 COPY packages/ui/package.json packages/ui/
 RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/image-worker
+# The C++ runtime libvips needs, taken from whichever Debian architecture directory this build has.
+RUN mkdir /cxx && cp /usr/lib/*-linux-gnu/libstdc++.so.6 /usr/lib/*-linux-gnu/libgcc_s.so.1 /cxx/
 
 FROM oven/bun:1.5.0-distroless@sha256:68cb4fac8a13b70a8f4921ef471fef7978959debf5b7381210665a873b354df2 AS runtime
 LABEL org.opencontainers.image.source="https://github.com/unset-sh/unset"
@@ -39,7 +41,7 @@ ENV NODE_ENV=production
 COPY --from=deps /app /app
 # libvips is C++: the distroless base has glibc but not the C++ runtime, so its two libraries come from the install
 # stage, the same Debian 13 release with the same glibc (2.41).
-COPY --from=deps /usr/lib/x86_64-linux-gnu/libstdc++.so.6 /usr/lib/x86_64-linux-gnu/libgcc_s.so.1 /usr/lib/x86_64-linux-gnu/
+COPY --from=deps /cxx/ /usr/lib/
 COPY packages/server-kit/src /app/packages/server-kit/src
 WORKDIR /app/apps/image-worker
 # The sources; Dockerfile.dockerignore keeps the tests out.

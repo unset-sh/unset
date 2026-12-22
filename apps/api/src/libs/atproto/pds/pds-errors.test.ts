@@ -8,22 +8,7 @@ import {
   TokenRefreshError,
 } from "@atproto/oauth-client";
 import { NetGuardError } from "../../egress/index.ts";
-import { isDpopNonceHandshake, restoreOutcome } from "./pds-errors.ts";
-
-const http = (status: number, error?: string, headers?: Headers | Record<string, string>) =>
-  Object.assign(new Error("http"), { status, ...(error === undefined ? {} : { error }), headers });
-
-describe("isDpopNonceHandshake", () => {
-  test("isDpopNonceHandshake.cases", () => {
-    expect(isDpopNonceHandshake({ error: "use_dpop_nonce" })).toBe(true);
-    expect(isDpopNonceHandshake(http(401, "use_dpop_nonce"))).toBe(true);
-    const headers = new Headers();
-    headers.set("www-authenticate", 'DPoP error="use_dpop_nonce"');
-    expect(isDpopNonceHandshake(http(401, undefined, headers))).toBe(true);
-    expect(isDpopNonceHandshake(http(401, undefined, { "WWW-Authenticate": 'error="use_dpop_nonce"' }))).toBe(true);
-    expect(isDpopNonceHandshake(http(401, "InvalidToken"))).toBe(false);
-  });
-});
+import { restoreOutcome } from "./pds-errors.ts";
 
 describe("restoreOutcome", () => {
   test("restore_classes", () => {

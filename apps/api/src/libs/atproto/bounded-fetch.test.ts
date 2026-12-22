@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { BodyTooLargeError } from "@unset-sh/server-kit";
 import { NetGuardError } from "../egress/index.ts";
-import { ATPROTO_RESPONSE_MAX_BYTES, boundAtprotoFetch } from "./bounded-fetch.ts";
+import { ATPROTO_RESPONSE_MAX_BYTES, boundAtprotoFetch, boundFileFetch } from "./bounded-fetch.ts";
 
 const URL_PDS = "https://pds.example.com/.well-known/oauth-protected-resource";
 
@@ -86,5 +86,14 @@ describe("boundAtprotoFetch", () => {
     const file = new Uint8Array(1_000).fill(0x5b);
     file.set([0xff, 0xd8, 0xff]);
     expect(await read(file)).toHaveLength(1_000);
+  });
+});
+
+describe("boundFileFetch", () => {
+  test("a file is over the cap of other answers and is never looked into; an error in its place is", async () => {
+    const large = new Uint8Array(ATPROTO_RESPONSE_MAX_BYTES + 1).fill(0x5b);
+    const read = (status: number) => boundFileFetch(async () => new Response(large, { status }))(URL_PDS);
+    expect(await (await read(200)).arrayBuffer()).toHaveProperty("byteLength", large.length);
+    await expect(read(400)).rejects.toBeInstanceOf(BodyTooLargeError);
   });
 });

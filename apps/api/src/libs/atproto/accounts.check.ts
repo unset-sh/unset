@@ -5,6 +5,7 @@ import { Agent } from "@atproto/api";
 import type { PdsCall } from "./pds/repo-record.ts";
 import { createIdentity } from "./identity.ts";
 import type { Did } from "../../domains/identity/index.ts";
+import { memberClient } from "./pds/repo-client.ts";
 
 export const PDS = process.env.SPACES_PDS ?? "https://pds.local.unset.sh";
 export const PLC = new URL(process.env.SPACES_PLC ?? "https://plc.local.unset.sh");
@@ -92,7 +93,7 @@ export function agentOf(did: string): Agent {
 export const pdsCall = (async (_ctx, did, op) => {
   const agent = agentOf(did);
   try {
-    return { kind: "ok", value: await op(agent) };
+    return { kind: "ok", value: await op(agent, memberClient(agent, did)) };
   } catch (error) {
     const status = (error as { status?: number }).status ?? 400;
     const name = (error as { error?: string }).error ?? "rejected";

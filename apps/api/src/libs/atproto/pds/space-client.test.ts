@@ -52,7 +52,7 @@ function pds(spaces: string[] = [], listing?: (usual: () => Response) => Promise
   };
   const pdsCall = (async (_ctx, _did, op) => {
     try {
-      return { kind: "ok", value: await op({ fetchHandler } as unknown as Agent) };
+      return { kind: "ok", value: await op({ fetchHandler } as unknown as Agent, undefined as never) };
     } catch (error) {
       return { kind: "rejected", xrpcError: (error as { error?: string }).error ?? "rejected", status: 400 };
     }

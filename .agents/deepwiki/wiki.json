@@ -595,7 +595,7 @@
       "files": [
         "packages/lexicons/README.md",
         "packages/lexicons/package.json",
-        "packages/lexicons/scripts/generate.ts",
+        "packages/lexicons/scripts/sort-generated.ts",
         "packages/lexicons/src/index.ts",
         "packages/lexicons/src/index.test.ts",
         "packages/lexicons/types/index.d.ts",

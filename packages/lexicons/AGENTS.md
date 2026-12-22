@@ -7,20 +7,20 @@ See the [specialist guide](../../.agents/specialists/README.md) for ownership an
 
 ## Task routing
 
-| When                                                            | Read                                                   | Tools when needed                                                                                  |
-| --------------------------------------------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| Changing generation, manifests or resolvers                     | [lex-setup](../../.agents/skills/lex-setup/SKILL.md)   | Installed package generator through `bun run generate`; `bun run check` generates and type-checks. |
-| Defining schemas or validating/consuming generated schema types | [lex-schema](../../.agents/skills/lex-schema/SKILL.md) | Package schema/type checks and API consumer tests; Serena research for uses.                       |
-| Encoding CIDs, blobs, bytes, CBOR, DIDs, AT URIs or dates       | [lex-data](../../.agents/skills/lex-data/SKILL.md)     | Package validation tests and official protocol references; no AT Protocol MCP is configured.       |
-| Implementing or reviewing an XRPC client                        | [lex-client](../../.agents/skills/lex-client/SKILL.md) | Existing API adapter tests and official XRPC references. No client migration is automatic.         |
+| When                                                            | Read                                                   | Tools when needed                                                                                        |
+| --------------------------------------------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| Changing generation, manifests or resolvers                     | [lex-setup](../../.agents/skills/lex-setup/SKILL.md)   | Installed package generator through `bun run generate`; `bun run check` generates and type-checks.       |
+| Defining schemas or validating/consuming generated schema types | [lex-schema](../../.agents/skills/lex-schema/SKILL.md) | Package schema/type checks and API consumer tests; Serena research for uses.                             |
+| Encoding CIDs, blobs, bytes, CBOR, DIDs, AT URIs or dates       | [lex-data](../../.agents/skills/lex-data/SKILL.md)     | Package validation tests and official protocol references; no AT Protocol MCP is configured.             |
+| Implementing or reviewing an XRPC client                        | [lex-client](../../.agents/skills/lex-client/SKILL.md) | The API's [client files](../../apps/api/docs/libs.md) and official XRPC references; spaces wait for N22. |
 
 Map upstream repository paths/scripts to this package's installed versions and Bun commands.
 Resolve missing upstream style-guide/sibling references in the pinned upstream repository.
-The API currently uses `@atproto/api`; installing client guidance does not authorize a client migration.
+The API uses `@atproto/lex-client` for public records and files, and `@atproto/api` for the rest until N22.
 
 ## Local rules
 
-- AT Protocol contracts use Lexicon and XRPC. Apps consume `@unset-sh/lexicons`; the dependency boundary keeps `@atproto/lex-*` imports here.
+- AT Protocol contracts use Lexicon and XRPC. Apps consume `@unset-sh/lexicons`, and `/atproto` for `com.atproto.*` calls; no other package imports `@atproto/lex-*`, and in the API only `libs/atproto` imports the client.
 - Change source schemas and regenerate `src/gen/` and `types/` through the existing generator. Generated output is git-ignored, written by `bun run generate` (root, `check`, `build` and the app images) and never hand-edited.
 - Reuse before you define ([0020](../../docs/decisions/0020-core-uses-community-lexicons.md)). Core always uses the
   protocol's own lexicons (`com.atproto.*`) and never defines a lexicon or field that does what one of them does.

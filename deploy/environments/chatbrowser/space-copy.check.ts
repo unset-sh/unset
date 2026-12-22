@@ -57,7 +57,7 @@ test("a key copy goes into the member's private space, comes back whole, is repl
   const { did, agent } = await newAccount();
   const pdsCall = (async (_ctx, _did, op) => {
     try {
-      return { kind: "ok", value: await op(agent as never) };
+      return { kind: "ok", value: await op(agent as never, undefined as never) };
     } catch {
       return { kind: "rejected", xrpcError: "rejected", status: 400 };
     }

@@ -77,7 +77,7 @@ export const identityFailure = (error: unknown): "not_found" | "unavailable" =>
   (identityErrorIn(error)?.kind ?? "unavailable") === "unavailable" ? "unavailable" : "not_found";
 
 export function createPublicProfiles(options: PublicProfileOptions) {
-  // The Agent parses the response, so it is capped first (bounded-fetch.ts).
+  // The client parses the response, so it is capped first (bounded-fetch.ts).
   const fetch = boundAtprotoFetch(options.fetch);
 
   /**

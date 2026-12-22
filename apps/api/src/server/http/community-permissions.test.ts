@@ -104,7 +104,10 @@ function app({ signedIn, viewer, admits }: Case) {
   const pdsCall = (async (_ctx, did, op) => {
     expect(did).toBe(ME);
     const getServiceAuth = async () => ({ data: { token: "as-the-caller" } });
-    return { kind: "ok", value: await op({ com: { atproto: { server: { getServiceAuth } } } } as never) };
+    return {
+      kind: "ok",
+      value: await op({ com: { atproto: { server: { getServiceAuth } } } } as never, undefined as never),
+    };
   }) as PdsCall;
   const host = async (input: string | URL | Request, init?: RequestInit) => {
     if (viewer === "down") return new Response(null, { status: 502 });
