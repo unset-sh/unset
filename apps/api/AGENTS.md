@@ -1,7 +1,8 @@
 # API instructions
 
 Apply the root [AGENTS.md](../../AGENTS.md). This app owns authoritative product operations, domains, server
-libs, contracts, AT Protocol integration, migrations and its image. Web owns screens/device integrations;
+libs, contracts, AT Protocol integration and its image, which carries the migration command of
+[packages/db](../../packages/db/AGENTS.md), the owner of the schema and migrations. Web owns screens/device integrations;
 `deploy/` owns topology/rollout. PDS image customization is outside this repository.
 
 Use `api-engineer` (including Better Auth, sessions, passkeys and OAuth); add `authorization-engineer` for permission
