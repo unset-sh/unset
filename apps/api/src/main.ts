@@ -105,7 +105,10 @@ serve(
   stores.finishComparison,
   STOP_WITHIN_MS,
   async () => {
-    const jobsExhausted = await jobs?.exhausted();
-    return jobsExhausted === undefined ? {} : { jobsExhausted };
+    const away = await stores.valkeys.queueAway();
+    if (away === undefined) return {};
+    // Not asked during an outage: a silent queue would make every number late.
+    const jobsExhausted = away ? undefined : await jobs?.exhausted();
+    return { queueAway: Number(away), ...(jobsExhausted === undefined ? {} : { jobsExhausted }) };
   },
 );
