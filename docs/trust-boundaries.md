@@ -34,7 +34,10 @@ credentials are separate: losing the grant asks the member to reconnect, and era
 
 **Web to API.** Mutual TLS from one internal CA (`apps/api/src/config.ts`), then the member's session token as a
 bearer credential. Every product route names its resource and action, and `may()` in `packages/authz` decides,
-refusing when OpenFGA cannot answer.
+refusing when OpenFGA cannot answer. Postgres can give the same decision from the `backend` role's own reads
+(`AUTHZ_MODE` in [the API's settings](env/api.md)); it is off, or only compared, until N13 ends. A page shows to
+someone other than its owner only when its record and the decision both allow it, a public page included, so while the
+decision cannot be had a visitor gets an error instead of the page.
 
 **Chat door to API.** Mutual TLS, then a signed envelope per request: the door's key (kid `door`, audience `api`),
 at most 60 seconds old, accepted once, with an exact field set (`apps/api/src/modules/chat/index.ts`, the

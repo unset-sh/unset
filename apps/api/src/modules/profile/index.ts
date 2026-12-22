@@ -260,6 +260,8 @@ export function plugin({
             ...shown,
             cards: presentCards(seen.cards, result.cards),
             ...(seen.restricted || (result.noPage === true && !isOwner) ? { restricted: true as const } : {}),
+            // A page kept from this reader is never offered to search, whatever its record says.
+            ...(seen.restricted ? { search: { ...searchPresence("only-me", DISCOVERABILITY_OFF) } } : {}),
             ...(unpublished ? { unpublished: true as const } : {}),
           };
         }

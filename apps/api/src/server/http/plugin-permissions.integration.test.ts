@@ -19,6 +19,8 @@ import { createPlugins, type InstallationStore } from "../../domains/plugins/ind
 import { startTestMembers } from "../../libs/auth/test-members.ts";
 import { startTestOpenFga } from "../../libs/openfga/test-store.ts";
 import { createPluginInstallations } from "../../libs/postgres/plugin-installations.ts";
+import { createPostgresAuthorizer } from "../../libs/postgres/authorizer.ts";
+import { createPool, type Pool } from "../../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { internalApi } from "./internal-api.ts";
@@ -72,7 +74,10 @@ const values = new Map<string, Readonly<Record<string, object>>>();
 /** What the plugin does with the run token it gets, and the clock its deadline is read from. */
 let plugin: (token: string) => Promise<unknown>;
 let now: () => number;
-/** Whom the running system asks: OpenFGA, unless a test takes it away. */
+let deciders: Record<(typeof DECIDERS)[number], Record<"up" | "down", Pick<Authorizer, "may">>>;
+/** A database nothing answers for. */
+let unreachable: Pool;
+/** Whom the running system asks: OpenFGA, unless a test says otherwise. */
 let decides: Pick<Authorizer, "may">;
 
 /** One call from a running plugin, as the runner sends it. */
@@ -125,7 +130,21 @@ beforeAll(async () => {
   database = await postgres.migratedDatabase();
   members = await startTestMembers(postgres, database, WEB_ORIGIN);
   fga = await startTestOpenFga(fetch);
-  store = createPluginInstallations(await postgres.connectAs(database, "backend"));
+  const pool = await postgres.connectAs(database, "backend");
+  unreachable = createPool({
+    connection: { ...(await postgres.connectionAs(database, "backend")), port: 9 },
+    service: "test",
+    max: 1,
+    connectTimeoutS: 1,
+  });
+  deciders = {
+    OpenFGA: { up: fga.access.authorizer, down: fga.down.authorizer },
+    Postgres: {
+      up: createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 }),
+      down: createPostgresAuthorizer({ pool: unreachable, log }),
+    },
+  };
+  store = createPluginInstallations(pool);
   const plugins = createPlugins({
     catalog: {
       list: async () =>
@@ -189,6 +208,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await listener?.stop();
+  await unreachable?.close();
   await members?.close();
   await postgres?.stop();
 });
@@ -211,87 +231,102 @@ test("the calls and the events are the eleven operations a member can grant", ()
   expect(GRANTS).toHaveLength(11);
 });
 
-describe.each(CALLS)("a plugin's call to %s", (operation) => {
-  const others = OPERATION_NAMES.filter((name) => name !== operation);
-  const call = (token: string) => callCore(token, operation, INPUTS[operation]);
+/** Who decides. The installation's row and OpenFGA's copy both have to grant it, whoever does. */
+const DECIDERS = ["OpenFGA", "Postgres"] as const;
 
-  test("is answered with the grant, and denied without it", async () => {
-    plugin = call;
-    await install(ME, [operation]);
-    expect(await run(ME)).toBe("ok");
-    await install(ME, others);
-    expect(await run(ME)).toBe("denied");
-  });
-
-  test("is denied once the grant is narrowed, switched off or removed while it runs", async () => {
-    for (const change of [
-      () => install(ME, others),
-      () => install(ME, [operation], { enabled: false }),
-      () => store.remove(ME, "one"),
-      () => install(ME, [operation], { author: "did:web:someone.else" }),
-    ]) {
-      await install(ME, [operation]);
-      plugin = async (token) => [await call(token), await change(), await call(token)];
-      expect(await run(ME)).toEqual(["ok", null, "denied"]);
-    }
-  });
-
-  test("needs the record and OpenFGA to agree, and is refused when OpenFGA cannot answer", async () => {
-    plugin = call;
-    await store.save(ME, "one", { enabled: true, operations: [operation], author: AUTHOR });
-    expect(await run(ME)).toBe("denied");
-    await install(ME, [operation]);
-    decides = fga.down.authorizer;
-    expect(await run(ME)).toBe("unavailable");
-  });
-
-  test("is denied under another plugin that was not granted it, and after the run's deadline", async () => {
-    await install(ME, [operation]);
-    await install(ME, others, { name: "two" });
-    plugin = call;
-    expect(await run(ME, "two")).toBe("denied");
-    plugin = (token) => {
-      now = () => Date.now() + LIMITS.runMs + 60_000;
-      return call(token);
-    };
-    expect(await run(ME)).toBe("denied");
-  });
-});
-
-describe.each(EVENTS)("a run for %s", (event) => {
-  const raise = async (bearer = WORKER) => {
-    const answer = await post("/internal/plugin-worker/run", { id: `1765281600000-${EVENTS.indexOf(event)}` }, bearer);
-    return answer.status === 200 ? answer.body : `${answer.status} ${answer.body.code}`;
-  };
-  const others = OPERATION_NAMES.filter((name) => name !== event);
-  let ran = 0;
+describe.each(DECIDERS)("decided by %s", (by) => {
   beforeEach(() => {
-    ran = 0;
-    plugin = async (token) => {
-      ran += 1;
-      return callCore(token, event, {});
+    decides = deciders[by].up;
+  });
+  describe.each(CALLS)("a plugin's call to %s", (operation) => {
+    const others = OPERATION_NAMES.filter((name) => name !== operation);
+    const call = (token: string) => callCore(token, operation, INPUTS[operation]);
+
+    test("is answered with the grant, and denied without it", async () => {
+      plugin = call;
+      await install(ME, [operation]);
+      expect(await run(ME)).toBe("ok");
+      await install(ME, others);
+      expect(await run(ME)).toBe("denied");
+    });
+
+    test("is denied once the grant is narrowed, switched off or removed while it runs", async () => {
+      for (const change of [
+        () => install(ME, others),
+        () => install(ME, [operation], { enabled: false }),
+        () => store.remove(ME, "one"),
+        () => install(ME, [operation], { author: "did:web:someone.else" }),
+      ]) {
+        await install(ME, [operation]);
+        plugin = async (token) => [await call(token), await change(), await call(token)];
+        expect(await run(ME)).toEqual(["ok", null, "denied"]);
+      }
+    });
+
+    test("needs the record and the authorizer to agree, and is refused when the authorizer cannot answer", async () => {
+      plugin = call;
+      // OpenFGA's copy is written after the row; Postgres decides from the row itself.
+      await store.save(ME, "one", { enabled: true, operations: [operation], author: AUTHOR });
+      expect(await run(ME)).toBe(by === "OpenFGA" ? "denied" : "ok");
+      await install(ME, [operation]);
+      decides = { may: async () => "deny" };
+      expect(await run(ME)).toBe("denied");
+      decides = deciders[by].down;
+      expect(await run(ME)).toBe("unavailable");
+    });
+
+    test("is denied under another plugin that was not granted it, and after the run's deadline", async () => {
+      await install(ME, [operation]);
+      await install(ME, others, { name: "two" });
+      plugin = call;
+      expect(await run(ME, "two")).toBe("denied");
+      plugin = (token) => {
+        now = () => Date.now() + LIMITS.runMs + 60_000;
+        return call(token);
+      };
+      expect(await run(ME)).toBe("denied");
+    });
+  });
+
+  describe.each(EVENTS)("a run for %s", (event) => {
+    const raise = async (bearer = WORKER) => {
+      const answer = await post(
+        "/internal/plugin-worker/run",
+        { id: `1765281600000-${EVENTS.indexOf(event)}` },
+        bearer,
+      );
+      return answer.status === 200 ? answer.body : `${answer.status} ${answer.body.code}`;
     };
-  });
+    const others = OPERATION_NAMES.filter((name) => name !== event);
+    let ran = 0;
+    beforeEach(() => {
+      ran = 0;
+      plugin = async (token) => {
+        ran += 1;
+        return callCore(token, event, {});
+      };
+    });
 
-  test("starts only with the grant, switched on, for the worker's own token", async () => {
-    const notRun = { outcome: null };
-    await install(ME, [event]);
-    expect([await raise(), ran]).toEqual([{ outcome: { ok: true } }, 1]);
-    expect([await raise(tokens.get(ME)), ran]).toEqual(["401 worker_refused", 1]);
-    await install(ME, others);
-    expect([await raise(), ran]).toEqual([notRun, 1]);
-    await install(ME, [event], { enabled: false });
-    expect([await raise(), ran]).toEqual([notRun, 1]);
-    await store.save(ME, "one", { enabled: true, operations: [event], author: AUTHOR });
-    await fga.access.plugins.project(ME, "one", null);
-    expect([await raise(), ran]).toEqual([notRun, 1]);
-    decides = fga.down.authorizer;
-    expect([await raise(), ran]).toEqual([{ outcome: { ok: false, error: "unavailable" } }, 1]);
-  });
+    test("starts only with the grant, switched on, for the worker's own token", async () => {
+      const notRun = { outcome: null };
+      await install(ME, [event]);
+      expect([await raise(), ran]).toEqual([{ outcome: { ok: true } }, 1]);
+      expect([await raise(tokens.get(ME)), ran]).toEqual(["401 worker_refused", 1]);
+      await install(ME, others);
+      expect([await raise(), ran]).toEqual([notRun, 1]);
+      await install(ME, [event], { enabled: false });
+      expect([await raise(), ran]).toEqual([notRun, 1]);
+      await install(ME, [event]);
+      decides = { may: async () => "deny" };
+      expect([await raise(), ran]).toEqual([notRun, 1]);
+      decides = deciders[by].down;
+      expect([await raise(), ran]).toEqual([{ outcome: { ok: false, error: "unavailable" } }, 1]);
+    });
 
-  test("is Core's to raise: a plugin holding the grant cannot call it", async () => {
-    await install(ME, [event]);
-    expect(await run(ME)).toBe("undeclared");
+    test("is Core's to raise: a plugin holding the grant cannot call it", async () => {
+      await install(ME, [event]);
+      expect(await run(ME)).toBe("undeclared");
+    });
   });
 });
 
