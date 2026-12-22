@@ -33,7 +33,7 @@ the `Secret` type, the JSON logger and the health probe.
 - Every `catch` does one of three things: handles the error with a comment saying why that is safe, rethrows it with
   context, or logs it at ERROR.
 - The API has one global Elysia error handler that turns errors into problem responses. An unhandled error logs at
-  FATAL and stops the process.
+  ERROR and stops the process.
 
 ## Traces
 
