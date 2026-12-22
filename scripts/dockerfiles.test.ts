@@ -115,11 +115,13 @@ test("finds the app images", () => {
 describe("the Bun version", () => {
   /** Every Bun image `text` names, pinned or not; the image's Docker Hub page is a link, not an image. */
   const bunImages = (text: string) => text.match(/(?<!hub\.docker\.com\/r\/)\boven\/bun\b[\w.:@-]*/g) ?? [];
-  // Prose, Renovate's package list, the runner's test of a refused image, and this file's own patterns run nothing.
+  // Prose, the package lists of Renovate and the advisory check, the runner's test of a refused image, and this file's
+  // own patterns run nothing.
   const elsewhere = [
     ".agents/vendor",
     "*.md",
     ".github/renovate.json",
+    "scripts/repository-advisories.json",
     "apps/plugin-runner/src/sandbox.test.ts",
     "scripts/dockerfiles.test.ts",
   ];
