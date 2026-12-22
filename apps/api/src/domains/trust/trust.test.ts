@@ -299,6 +299,22 @@ describe("new accounts earn trust", () => {
     expect(await trust.allow(NEW, "upload")).toBe("charged");
   });
 
+  test("today's use that cannot be read is unknown, not zero", async () => {
+    const trust = createTrust({
+      ...({} as TrustPorts),
+      counter: {
+        spend: async () => true,
+        refund: async () => undefined,
+        used: async (_did, action) => {
+          if (action === "friend") throw new Error("down");
+          return action === "follow" ? 3 : 0;
+        },
+      },
+      now: () => NOW,
+    });
+    expect(await trust.used(NEW)).toEqual({ follow: 3, friend: null, upload: 0 });
+  });
+
   test("a signal that fails to answer counts as not met", async () => {
     const { trust } = setup({ joined: joinedToday, signals: { strong: true } });
     const flaky = createTrust({

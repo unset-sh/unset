@@ -123,15 +123,15 @@ most three seconds later, and no one restarts the API. The same holds when Valke
 
 What a failure means is the caller's choice. A limit never counts an action for free:
 
-| When its Valkey does not answer                 | The caller                                                    |
-| ----------------------------------------------- | ------------------------------------------------------------- |
-| New members' daily counts                       | Refuses with 503 `trust_unavailable`; `GET /me/trust` shows 0 |
-| Agent calls                                     | Refuses with 503                                              |
-| Picture drafts, and their daily count           | The upload answers 503 `unavailable`                          |
-| Plugin notices and plugin bookmarks             | The plugin's call fails; nothing is sent or saved             |
-| Plugin runs' places, the plugin worker's tokens | The run or the session is refused                             |
-| Reports once                                    | The report is sent, possibly twice                            |
-| Notification settings, picture check verdicts   | Reads the member's PDS, or checks the picture again           |
+| When its Valkey does not answer                 | The caller                                                                               |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| New members' daily counts                       | Refuses with 503 `trust_unavailable`; `GET /me/trust` answers null, and web says unknown |
+| Agent calls                                     | Refuses with 503                                                                         |
+| Picture drafts, and their daily count           | The upload answers 503 `unavailable`                                                     |
+| Plugin notices and plugin bookmarks             | The plugin's call fails; nothing is sent or saved                                        |
+| Plugin runs' places, the plugin worker's tokens | The run or the session is refused                                                        |
+| Reports once                                    | The report is sent, possibly twice                                                       |
+| Notification settings, picture check verdicts   | Reads the member's PDS, or checks the picture again                                      |
 
 Web has its own client for rate limits (`apps/web/src/lib/server/valkey/buckets.ts`), which never waits for a connection
 and limits from process memory meanwhile.

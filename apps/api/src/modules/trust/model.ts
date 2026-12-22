@@ -3,7 +3,7 @@ import { t } from "elysia";
 import { closed } from "../../server/http/schema.ts";
 
 const Allowance = closed({
-  used: t.Integer({ minimum: 0 }),
+  used: t.Nullable(t.Integer({ minimum: 0 })),
   limit: t.Integer({ minimum: 0 }),
 });
 

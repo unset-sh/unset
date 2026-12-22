@@ -235,12 +235,15 @@ export function createTrust(ports: TrustPorts) {
       }
     },
 
-    /** Today's use of each allowance by a limited member. */
-    async used(did: Did): Promise<Record<Counted, number>> {
+    /** Today's use of each allowance by a limited member; null when its count could not be read, which is not zero. */
+    async used(did: Did): Promise<Record<Counted, number | null>> {
       const actions = Object.keys(DAILY_LIMITS) as Counted[];
       const at = now();
-      const counts = await Promise.all(actions.map((action) => ports.counter.used(did, action, at).catch(() => 0)));
-      return Object.fromEntries(actions.map((action, at) => [action, counts[at] ?? 0])) as Record<Counted, number>;
+      const counts = await Promise.all(actions.map((action) => ports.counter.used(did, action, at).catch(() => null)));
+      return Object.fromEntries(actions.map((action, i) => [action, counts[i] ?? null])) as Record<
+        Counted,
+        number | null
+      >;
     },
 
     /** A report about the member: a limited account is held, an established one is left as it is. */
