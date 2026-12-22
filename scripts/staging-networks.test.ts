@@ -22,6 +22,17 @@ describe.each(["compose.coolify.yaml"])("%s", (file) => {
   test("only_the_api_and_the_plugin_runner_join_the_internal_plugins_network", () => {
     expect(membersOf("plugins")).toEqual(["api", "plugin-runner"]);
     expect(compose.networks.plugins?.internal).toBe(true);
+    expect(Object.keys(compose.networks).filter((network) => membersOf(network).includes("plugin-runner"))).toEqual([
+      "plugins",
+    ]);
+  });
+
+  test("only_the_api_and_the_image_worker_join_the_internal_images_network_and_the_worker_joins_no_other", () => {
+    expect(membersOf("images")).toEqual(["api", "image-worker"]);
+    expect(compose.networks.images?.internal).toBe(true);
+    expect(Object.keys(compose.networks).filter((network) => membersOf(network).includes("image-worker"))).toEqual([
+      "images",
+    ]);
   });
 
   test("tap_shares_a_network_with_the_pds_the_indexer_and_its_proxy_only", () => {
