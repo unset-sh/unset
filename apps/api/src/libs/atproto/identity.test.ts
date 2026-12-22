@@ -29,6 +29,8 @@ let wellKnown: Map<string, Answer>;
 let txt: Map<string, Reply>;
 /** Hosts with no address. */
 let gone: Set<string>;
+/** Hosts whose public name leads into a private network. */
+let inside: Set<string>;
 /** Each request that reached a server, as `host path`, and each name DNS was asked for, in order. */
 let asked: string[];
 let clock: number;
@@ -50,7 +52,7 @@ beforeAll(async () => {
     void held.then(() => res.writeHead(answer?.status ?? 404, { "content-type": type }).end(answer?.body ?? ""));
   });
   dns = await dnsServer(({ name, family }) => {
-    if (family !== "TXT") return gone.has(name) ? "NXDOMAIN" : ["93.184.215.14"];
+    if (family !== "TXT") return gone.has(name) ? "NXDOMAIN" : [inside.has(name) ? "10.0.0.5" : "93.184.215.14"];
     asked.push(name);
     return txt.get(name.replace("_atproto.", "")) ?? "NXDOMAIN";
   });
@@ -64,6 +66,7 @@ beforeEach(() => {
   wellKnown = new Map();
   txt = new Map([[ALICE_HANDLE, { texts: [`did=${ALICE}`] }]]);
   gone = new Set();
+  inside = new Set();
   asked = [];
   clock = 0;
   held = Promise.resolve();
@@ -248,6 +251,19 @@ describe("not there and could not be asked", () => {
     expect(await outcome(resolver.resolve(ALICE_HANDLE))).toBe("unavailable");
     txt.set(ALICE_HANDLE, { texts: [`did=${ALICE}`] });
     expect(await outcome(resolver.resolve(ALICE_HANDLE))).toBe("found");
+  });
+});
+
+describe("a name that leads into a private network", () => {
+  test("is never asked, for a handle or a did:web", async () => {
+    const web = parseDid("did:web:web.unset.ac") as Did;
+    txt.clear();
+    wellKnown.set(ALICE_HANDLE, { status: 200, body: ALICE });
+    plc.set(web, json(didDocument(web, PDS)));
+    inside.add(ALICE_HANDLE).add("web.unset.ac");
+    expect(await outcome(identity().resolve(ALICE_HANDLE))).toBe("not_found");
+    expect(await outcome(identity().pdsOf(web))).toBe("invalid_doc");
+    expect(asked).toEqual([`_atproto.${ALICE_HANDLE}`]);
   });
 });
 
