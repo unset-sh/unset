@@ -274,8 +274,9 @@ restores. Client options: [Bun's Redis guide](https://bun.com/docs/runtime/redis
 ## Background jobs (`libs/valkey/jobs.ts`)
 
 Jobs run inside the API on [BullMQ](https://docs.bullmq.io/), in the queue Valkey. `jobs.ts` owns the connections,
-retries and shutdown; what a job does stays with its feature. The first job deletes expired sign-in state
-(`wiring/housekeeping.ts`).
+retries and shutdown; what a job does stays with its feature. Two jobs delete old rows at start and
+hourly (`wiring/housekeeping.ts`): expired sign-in state, and rows of `app.work_lease` unused for an hour, at most
+20,000 in a run.
 
 Postgres holds what must happen. The queue only says "look now", so losing it costs time, never work.
 
@@ -520,5 +521,5 @@ This stays until N29 ([what changes](../../../docs/current-status.md#rules-that-
 
 The notification sweep, the expired-session sweep, evidence retention, the erasure retry, the abandoned sign-up sweep and
 the sweep of agents' expired tokens run at API startup and hourly on a timer in each API process. Reads enforce each expiry
-without them. Expired OAuth state is a [background job](#background-jobs-libsvalkeyjobsts), and so is any new background
-work.
+without them. Expired OAuth state and old lease rows are [background jobs](#background-jobs-libsvalkeyjobsts), and so is any
+new background work.

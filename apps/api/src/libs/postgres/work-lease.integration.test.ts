@@ -9,7 +9,7 @@ import { LockNamespace, type LockPool } from "./lock.ts";
 import { createPool, type Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 import { type Said, startReplica } from "./test-lease-process.ts";
-import { type Lease, LeaseError, withLease } from "./work-lease.ts";
+import { type Lease, LeaseError, sweepLeases, withLease } from "./work-lease.ts";
 
 const PAGE = LockNamespace.pageAudience;
 /** The API's pool on staging (deploy/environments/staging, PG_POOL_MAX). */
@@ -101,7 +101,7 @@ async function breakingWire(from: "client" | "server", text: string, how: "close
 
 const ACQUIRE = "INSERT INTO app.work_lease";
 const RENEW = "UPDATE app.work_lease SET expires_at = clock_timestamp() +";
-const FINISH = "WITH ended AS";
+const FINISH = "UPDATE app.work_lease SET expires_at = clock_timestamp()\n";
 
 /** Each `start` with the `end` its process said next, or `last` for one that never did, in order of start. */
 function turnsOf(replicas: readonly (readonly Said[])[], last = Number.POSITIVE_INFINITY) {
@@ -320,6 +320,30 @@ describe("one replica", () => {
     expect(lock.logged).toEqual([{ event: "lease.lost", fields: { kind: "pageAudience", reason: "over" } }]);
   });
 
+  test("work that never ends holds up this replica's next only until its lease has ended", async () => {
+    const lock = replica();
+    const key = newKey();
+    const started = Promise.withResolvers<number>();
+    void withLease(lock, PAGE, key, () => (started.resolve(performance.now()), new Promise(() => undefined)), {
+      leaseMs: 600,
+      totalMs: 300,
+    });
+    const from = await started.promise;
+    const next = await withLease(lock, PAGE, key, async () => performance.now(), { waitMs: 3_000 });
+    // Its last renewal was at 200 ms: being next in line is not yet holding the lease.
+    expect(next - from).toBeGreaterThan(750);
+  });
+
+  test("work that never ends after its lease was lost holds up nobody here", async () => {
+    const lock = replica();
+    const key = newKey();
+    const started = Promise.withResolvers<void>();
+    void withLease(lock, PAGE, key, () => (started.resolve(), new Promise(() => undefined)), { leaseMs: 600 });
+    await started.promise;
+    await admin(`UPDATE app.work_lease SET expires_at = now() WHERE key = '${key}'`);
+    expect(await codeOf(withLease(lock, PAGE, key, async () => 1, { waitMs: 3_000 }))).toBe("ran");
+  });
+
   test("a wait that is over never starts its work, however busy the process was", async () => {
     let ran = false;
     const late = codeOf(withLease(replica(), PAGE, newKey(), async () => (ran = true), { waitMs: 100 }));
@@ -416,6 +440,32 @@ describe("without a clear answer from Postgres", () => {
     expect(await codeOf(withLease(other, PAGE, key, async () => 1, { waitMs: 1_000 }))).toBe("ran");
   });
 
+  test("a wait that ends behind this replica's other questions never becomes one", async () => {
+    const lock = replica({ max: 1 });
+    const slow = newKey();
+    await withLease(other, PAGE, slow, async () => undefined);
+    const gave = Array.from({ length: 10 }, newKey);
+    const release = Promise.withResolvers<void>();
+    const locked = Promise.withResolvers<void>();
+    const holder = replica({ max: 1 }).pool.begin(async (tx) => {
+      await tx`SELECT 1 FROM app.work_lease WHERE key = ${slow} FOR UPDATE`;
+      locked.resolve();
+      await release.promise;
+    });
+    await locked.promise;
+    // This one's question has the only connection and waits for the row, also after its caller gave up.
+    const first = refused(lock, slow, { waitMs: 100 });
+    await Bun.sleep(50);
+    const codes = await Promise.all(gave.map((key) => refused(lock, key, { waitMs: 300, leaseMs: 60_000 })));
+    expect(new Set(codes)).toEqual(new Set(["lease.busy"]));
+    release.resolve();
+    await holder;
+    expect(await first).toBe("lease.busy");
+    // One more round trip on that connection, behind whatever was left in its queue.
+    await lock.pool`SELECT 1`;
+    expect(await admin(`SELECT count(*) FROM app.work_lease WHERE key IN ('${gave.join("', '")}')`)).toBe("0");
+  });
+
   test.each([
     ["is cut before it arrives", "client", RENEW, "close"],
     ["is answered on a cut connection", "server", "UPDATE 1", "close"],
@@ -487,13 +537,13 @@ describe("rows of finished work", () => {
     );
   const use = (key: string) => withLease(other, PAGE, key, async () => generationOf(key));
 
-  test("go an hour after their last use, as other work ends; newer rows and held leases stay", async () => {
+  test("go an hour after their last use, with no other work needed; newer rows and held leases stay", async () => {
     const old = Array.from({ length: 25 }, newKey);
     const [recent, held] = [newKey(), newKey()];
     for (const key of [...old, recent]) await use(key);
     await age(old);
     await withLease(other, PAGE, held, async ({ stillHeld }) => {
-      for (let i = 0; i < 3; i++) await use(newKey());
+      expect(await sweepLeases(other.pool)).toBeGreaterThanOrEqual(25);
       expect(await rowsOf(old)).toBe(0);
       expect(await rowsOf([recent, held])).toBe(2);
       expect(await stillHeld()).toBe(true);
@@ -509,7 +559,7 @@ describe("rows of finished work", () => {
     const lease = await stale.promise;
     const before = await generationOf(key);
     await age([key]);
-    await use(newKey());
+    await sweepLeases(other.pool);
     expect(await rowsOf([key])).toBe(0);
     await withLease(other, PAGE, key, async ({ stillHeld }) => {
       expect(await generationOf(key)).toBeGreaterThan(before);
@@ -520,6 +570,24 @@ describe("rows of finished work", () => {
     });
   });
 
+  test("go a bounded number at a time, and the next run goes on", async () => {
+    await admin(`INSERT INTO app.work_lease (namespace, key, holder, expires_at)
+                 SELECT 99, 'old-' || n, gen_random_uuid(), now() - interval '2 hours' FROM generate_series(1, 20500) AS n`);
+    const left = async () => Number(await admin("SELECT count(*) FROM app.work_lease WHERE namespace = 99"));
+    expect(await sweepLeases(other.pool)).toBe(20_000);
+    expect(await left()).toBeGreaterThan(0);
+    await sweepLeases(other.pool);
+    expect(await left()).toBe(0);
+  });
+
+  test("stay when the run is told to stop", async () => {
+    const key = newKey();
+    await use(key);
+    await age([key]);
+    await expect(sweepLeases(other.pool, AbortSignal.abort())).rejects.toThrow("store.deadline");
+    expect(await rowsOf([key])).toBe(1);
+  });
+
   test("one that is being taken again is left alone, without waiting for it", async () => {
     const key = newKey();
     await use(key);
@@ -528,7 +596,7 @@ describe("rows of finished work", () => {
     await taker.pool.begin(async (tx) => {
       await tx`UPDATE app.work_lease SET expires_at = clock_timestamp() + interval '1 minute' WHERE key = ${key}`;
       const asked = performance.now();
-      await use(newKey());
+      await sweepLeases(other.pool);
       expect(performance.now() - asked).toBeLessThan(1_000);
     });
     expect(await rowsOf([key])).toBe(1);

@@ -166,16 +166,23 @@ describe("boot with its services", () => {
     expect({ health, code, logs }).toEqual({ health: 200, code: 0, logs: "" });
   }, 60_000);
 
-  test("deletes expired sign-in state at each start, by a job whose failures its health answer counts", async () => {
+  test("deletes expired sign-in state and leases unused for an hour at each start, by jobs whose failures its health answer counts", async () => {
     const database = await postgres.migratedDatabase();
     // A Valkey database of its own: another boot on the same queue would do this one's job in its own Postgres.
     const own = { ...env, PG_DATABASE: database, VALKEY_QUEUE_URL: `${valkeyUrl}/7` };
     const states = () => postgres.sql(database, "SELECT string_agg(key, ',' ORDER BY key) FROM app.oauth_state");
+    const leases = () => postgres.sql(database, "SELECT string_agg(key, ',' ORDER BY key) FROM app.work_lease");
     for (const start of ["first", "second"]) {
       await postgres.sql(
         database,
         `INSERT INTO app.oauth_state (key, sealed, expires_at) VALUES
           ('${start}-expired', 's1.k1.AAAA', now() - interval '1 second'), ('${start}-live', 's1.k1.AAAA', now() + interval '1 hour')`,
+      );
+      await postgres.sql(
+        database,
+        `INSERT INTO app.work_lease (namespace, key, holder, expires_at) VALUES
+          (1, '${start}-old', gen_random_uuid(), now() - interval '61 minutes'),
+          (1, '${start}-recent', gen_random_uuid(), now() - interval '10 minutes')`,
       );
       const [listen, probe, calls] = [freePort(), freePort(), freePort()];
       const child = Bun.spawn(["bun", "src/main.ts"], {
@@ -190,12 +197,15 @@ describe("boot with its services", () => {
       const deadline = performance.now() + 15_000;
       while ((await states()).includes("expired") && performance.now() < deadline) await Bun.sleep(100);
       expect(await states()).not.toContain("expired");
+      while ((await leases()).includes("old") && performance.now() < deadline) await Bun.sleep(100);
+      expect(await leases()).not.toContain("old");
       const health = await fetch(`http://127.0.0.1:${probe}/health`);
       expect(await health.json()).toEqual({ status: "ok", jobsExhausted: 0 });
       child.kill("SIGTERM");
       expect(await child.exited).toBe(0);
     }
     expect(await states()).toBe("first-live,second-live");
+    expect(await leases()).toBe("first-recent,second-recent");
   }, 90_000);
 
   test("comparing the two that can decide, reports what it counted as it stops, naming nobody", async () => {

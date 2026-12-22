@@ -1,13 +1,14 @@
 // The narrow housekeeping the API runs at startup and hourly (apps/api/AGENTS.md): old notifications, expired sessions
 // with their grants and chat devices, evidence past retention, erasures that stopped part-way, sign-ups abandoned before
-// the terms, and agents' expired tokens, each on a timer here; and expired OAuth state, a BullMQ job. Reads enforce each
-// expiry without them.
+// the terms, and agents' expired tokens, each on a timer here; and expired OAuth state and old leases, BullMQ jobs. Reads
+// enforce each expiry without them.
 import {
   createAgentTokenSweep,
   createErasureRetry,
   createSessionSweep,
   createSignUpSweep,
 } from "../libs/auth/index.ts";
+import { sweepLeases } from "../libs/postgres/work-lease.ts";
 import { startCleanup } from "../server/jobs/cleanup.ts";
 import type { AuthWiring } from "./auth.ts";
 import type { ChatAccounts } from "./chat-accounts.ts";
@@ -19,7 +20,7 @@ import type { Uploads } from "./uploads.ts";
 const SESSION_END_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 
 export function wireHousekeeping(
-  { log, authDatabase, stateStore, notificationStore, liveGrants }: Stores,
+  { log, pool, authDatabase, stateStore, notificationStore, liveGrants }: Stores,
   { evidenceStore }: Uploads,
   { sessionEnds, sessionEndStore, chatAccountMaker }: ChatAccounts,
   { grant, eraseUser, erasedMembers }: AuthWiring,
@@ -33,6 +34,16 @@ export function wireHousekeeping(
       const from = performance.now();
       const count = await stateStore.sweep({ signal });
       log.info("oauth.state_sweep_done", { count, ms: Math.round(performance.now() - from) });
+    },
+  });
+  jobs?.start({
+    name: "work-lease",
+    sweep: { id: "unused", cron: "0 * * * *" },
+    timeoutMs: 10_000,
+    run: async (_id, signal) => {
+      const from = performance.now();
+      const count = await sweepLeases(pool, signal);
+      log.info("lease.sweep_done", { count, ms: Math.round(performance.now() - from) });
     },
   });
   const cleanups = [

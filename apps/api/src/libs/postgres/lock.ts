@@ -48,8 +48,18 @@ type Places = { free: number; readonly waiting: Set<() => void> };
 type Queues = { readonly connections: Places; readonly locks: Map<string, Places> };
 const queuesOf = new WeakMap<Pool, Queues>();
 
+/** The queues of `pool`, one set for everything that waits for one of its connections here. */
+export function queuesFor(pool: Pool): Queues {
+  const queues = queuesOf.get(pool) ?? {
+    connections: { free: pool.options.max ?? 1, waiting: new Set() },
+    locks: new Map(),
+  };
+  queuesOf.set(pool, queues);
+  return queues;
+}
+
 /** Waits at most `left` ms for one of `places`, and returns what gives it back. */
-function takePlace(places: Places, left: number): Promise<() => void> {
+export function takePlace(places: Places, left: number): Promise<() => void> {
   const leave = () => {
     const [next] = places.waiting;
     if (next === undefined) places.free += 1;
@@ -80,11 +90,7 @@ function takePlace(places: Places, left: number): Promise<() => void> {
  * member's requests never hold more than one of them, however slow their server answers.
  */
 async function takeConnection(pool: Pool, name: string, left: () => number): Promise<() => void> {
-  const queues: Queues = queuesOf.get(pool) ?? {
-    connections: { free: pool.options.max ?? 1, waiting: new Set() },
-    locks: new Map(),
-  };
-  queuesOf.set(pool, queues);
+  const queues = queuesFor(pool);
   const turns = queues.locks.get(name) ?? { free: 1, waiting: new Set() };
   const leftMs = left();
   queues.locks.set(name, turns);
