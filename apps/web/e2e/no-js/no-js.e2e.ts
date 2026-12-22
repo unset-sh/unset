@@ -186,6 +186,8 @@ test("5. A colour and a theme are chosen from their words or their radio, and an
   const page = await signedIn(browser, dana);
   await page.goto(`${WEB}/settings/appearance`);
   await checkPage(page, "appearance");
+  // By element, as in test 3: text queries skip <noscript>.
+  await expect(page.getByRole("region", { name: "Your page's look" }).locator("noscript > p")).toBeVisible();
   const save = page.getByRole("button", { name: "Save your page's look" });
   await page.getByText("Orange", { exact: true }).click();
   await expect(page.getByRole("radio", { name: "Orange" })).toBeChecked();
