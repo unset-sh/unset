@@ -23,7 +23,8 @@ Load the matching guidance before the relevant work.
 - Edit `model/*.fga` together with their `model/fga.mod` membership and `tests.fga.yaml` cases. Generated model JSON stays uncommitted.
 - Profile visibility (`profile-visibility` facts, `signed_in_viewer`, `public_viewer`) mirrors the page record, which
   the member's PDS holds and decides; the tuples never grant more than it. The API holds a page to the stricter of the
-  record and these tuples (apps/api `modules/profile/visible-cards.ts`) and retries a failed write. The tuples follow
+  record and these tuples (apps/api `modules/profile/visible-cards.ts`) and retries a failed write. A change to fewer people that has not reached the record and
+  these tuples yet is in `app.page_narrowing`, which only removes access (decision 0023). The tuples follow
   the record at each sign-in and whenever the indexer sees the page's visibility change on the network, whichever app
   changed it: the indexer queues the member in `appview.page_change` and the graph worker runs `sync`
   (`domains/profile/operations.ts`), retrying with backoff. A daily sweep queues every signed-in member again.

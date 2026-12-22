@@ -124,6 +124,9 @@ or event bus. Each follows the same rule, and a new queue follows it too:
   the API (`wiring/picture-check.ts`) (`server/jobs/page-sync.ts` `syncPage`); a card that stays where it was keeps the change
   queued and backing off. `PATCH /me/page` and sign-in queue the page themselves when a card stayed, so a move the PDS
   refused is tried again even when the indexer saw no change.
+- `app.page_narrowing` is not a queue of its own: before each pass the graph worker queues `page_change` for every
+  unfinished change that is due (`libs/postgres/page-narrowings.ts` `wake`), backing off from 30 seconds to about an
+  hour and never giving up, so a `page_change` dropped after its last try does not end one.
 - Every drop is logged with an event code and counts, never a member id: `page.sync_dropped`, `plugin.event_dropped`,
   `plugin.event_unreadable` and `plugin.event_gone`. A raise that fails is logged as `plugin.event_raise_failed`; the
   member's own action has already succeeded.

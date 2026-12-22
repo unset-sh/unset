@@ -28,6 +28,7 @@ line names it. New records for this repository go only in this folder.
 | [0020](0020-core-uses-community-lexicons.md)                    | Core uses community lexicons; app ones only through add-ons       |
 | [0021](0021-bun-runs-and-each-app-tests-with-its-own-runner.md) | Bun runs and installs; each app tests with its framework's runner |
 | [0022](0022-built-ins-and-proven-packages-first.md)             | Built-ins and proven packages come before our own code            |
+| [0023](0023-a-pending-change-only-removes-access.md)            | A pending change may remove access, never grant it                |
 
 ## Rules at a glance
 
@@ -75,6 +76,8 @@ corrected on 2026-12-22 and describe where the refactor goes. What binds until e
 - 0022: built-ins, then proven packages ([toolbox](../toolbox.md)), then our own code; never our own cryptography (Web
   Crypto, then jose, @atproto/crypto or Noble; chat encryption stays inside matrix-js-sdk). Outside calls use our
   guarded fetch; Ky and Hatchet are options only.
+- 0023: a change to fewer people is recorded in Postgres before any other write and holds every other reader to the
+  stricter level until it is done; a failure or a retry never opens anything.
 
 ## Organisation records
 

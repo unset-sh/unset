@@ -69,6 +69,12 @@ exception, so they never reach unset's own PDS.
 **Account status.** An inactive event hides an account at once. Only its PDS's own answer shows it again, because a
 replayed or late event could otherwise lift a restriction (`apps/api/docs/libs.md`, AppView indexer).
 
+**Changes to fewer people.** A card or page made less open is recorded in Postgres before any other write, and every
+read by someone else is held to that level until every write has landed. After that, versions the index has from before
+stay hidden. A failure or a retry never opens anything, and only the member asking again lifts it
+([decision 0023](decisions/0023-a-pending-change-only-removes-access.md)). This covers what unset shows: the member's
+PDS answers anyone directly until the public copy is deleted.
+
 **PDS to indexer.** Tap delivers public record events; the indexer writes only the AppView projection, and the PDS
 stays authoritative. Tap answers only requests that carry its admin password, and shares a network with the PDS and
 the indexer alone.
