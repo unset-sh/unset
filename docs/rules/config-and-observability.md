@@ -37,10 +37,11 @@ the `Secret` type, the JSON logger and the health probe.
 
 ## Traces
 
-- Traces start at Traefik ([0019](../decisions/0019-tracing-comes-from-traefik-and-opentelemetry.md)) and follow
-  OpenTelemetry over OTLP. Each process passes the trace context on to the next call.
-- Trace headers from outside (`traceparent`, `tracestate`, `baggage`) are removed at the Pangolin gate, so outsiders
-  can't join our traces.
+- No process exports traces yet (until L3, [what changes](../current-status.md#rules-that-are-changing)). Until then
+  the request ID Traefik makes ties log lines together.
+- The target is [0019](../decisions/0019-sveltekit-starts-trusted-traces.md): SvelteKit starts the trace, each of our
+  processes passes the context on to the next, and trace headers from outside (`traceparent`, `tracestate`, `baggage`)
+  are removed at Traefik and never trusted.
 - Route handlers are named functions, so spans have readable names.
 
 ## Health checks
@@ -48,7 +49,7 @@ the `Secret` type, the JSON logger and the health probe.
 - Every long-running process answers health checks, on a listener the platform can reach.
 - Today every process answers `GET /health` through server-kit's probe, as a readiness check: it answers 503 until
   its dependencies are up.
-- The target splits it in two: liveness (`/health/live`, the process is running, no dependency checks) and readiness
+- The target (C6) splits it in two: liveness (`/health/live`, the process is running, no dependency checks) and readiness
   (`/health/ready`, the process can serve now).
 - A worker loop keeps a heartbeat, so a stuck loop reads as down.
 

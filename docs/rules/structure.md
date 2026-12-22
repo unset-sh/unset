@@ -3,8 +3,9 @@
 These are strong defaults. Break one only when following it makes the code harder to understand, and write the reason
 down where it happens (rule S10). S1, S3, S5 and S8 describe the layout of decisions
 [0011](../decisions/0011-apps-and-packages-at-the-top-level.md) and
-[0012](../decisions/0012-api-code-follows-elysia-feature-folders.md), both proposed; until the folder move lands, code
-that still uses the old layout follows its own folder's `AGENTS.md`.
+[0012](../decisions/0012-api-code-follows-elysia-feature-folders.md), both proposed; until N17 lands
+([what changes, and when](../current-status.md#rules-that-are-changing)), code that still uses the old layout follows
+its own folder's `AGENTS.md`.
 
 ## The rules
 
@@ -13,7 +14,7 @@ S1. Deployables live in `apps/`. Everything else that is code lives in `packages
 `packages/`. `deploy/`, `docs/` and `scripts/` hold no app code.
 
 S2. Code starts inside the app that uses it. It moves to `packages/` only when a second real consumer imports it
-today, when it is a contract between parts (lexicon code, shared schemas, the OpenFGA model), or when it is shared tool
+today, when it is a contract between parts (lexicon code, shared schemas, the OpenFGA model until N13), or when it is shared tool
 config.
 
 S3. A feature lives in one folder. In the API that is `src/modules/<feature>/` with `index.ts` (routes and
