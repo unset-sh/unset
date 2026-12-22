@@ -2,11 +2,12 @@
 // role. The rules themselves are in domains/authz/test-permission-cases.ts, which
 // libs/openfga/permissions.integration.test.ts runs on it.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { type Authorizer, ownProfile, principalOf } from "../../domains/authz/index.ts";
+import { ownProfile, principalOf, type ProfileVisibility } from "../../domains/authz/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { createProfileVisibility } from "../../domains/profile/operations.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { startTestMembers } from "../auth/test-members.ts";
-import { createPostgresAuthorizer, createProfileLevels } from "./authorizer.ts";
+import { countProfileLevels, createPostgresAuthorizer, createProfileLevels } from "./authorizer.ts";
 import { createErasedMembers } from "./erased-members.ts";
 import { createMemberRows } from "./member-rows.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
@@ -17,7 +18,8 @@ let postgres: TestPostgres;
 let database: string;
 let members: Awaited<ReturnType<typeof startTestMembers>>;
 let pool: Pool;
-let authorizer: Authorizer;
+let lockPool: Pool;
+let authorizer: ReturnType<typeof createPostgresAuthorizer>;
 let levels: ReturnType<typeof createProfileLevels>;
 const lines: string[] = [];
 const log = createLogger({
@@ -31,11 +33,14 @@ const admin = (text: string) => postgres.sql(database, text);
 const VISITOR = principalOf(null);
 let made = 0;
 const newDid = () => parseDid(`did:plc:${"abcdefghijklmnopqrstuvwxyz"[made++] ?? ""}${"a".repeat(23)}`) as Did;
+const record = async (did: Did, level: ProfileVisibility, on = levels) =>
+  on.recordProfileVisibility(did, level, await on.readingNow());
+const forget = (did: Did) => createMemberRows(pool).forget({ did, userId: crypto.randomUUID(), sessionIds: [] });
 /** A member who signed in and whose page is recorded at `level`. */
 async function member(level?: "public" | "signed-in" | "owner-only"): Promise<Did> {
   const did = newDid();
   await members.signIn(did);
-  if (level !== undefined) await levels.recordProfileVisibility(did, level);
+  if (level !== undefined) await record(did, level);
   return did;
 }
 const read = (did: Did) => authorizer.may(VISITOR, "read", ownProfile(did));
@@ -45,6 +50,7 @@ beforeAll(async () => {
   database = await postgres.migratedDatabase();
   members = await startTestMembers(postgres, database, "http://127.0.0.1:8080");
   pool = await postgres.connectAs(database, "backend", 8);
+  lockPool = await postgres.connectAs(database, "backend");
   authorizer = createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 });
   levels = createProfileLevels(pool);
 });
@@ -75,7 +81,7 @@ describe("a decision beside a change", () => {
     const did = await member("public");
     expect(
       await around(
-        (tx) => createProfileLevels(tx).recordProfileVisibility(did, "owner-only"),
+        (tx) => record(did, "owner-only", createProfileLevels(tx)),
         () => read(did),
       ),
     ).toEqual(["allow", "deny"]);
@@ -124,7 +130,7 @@ describe("a decision beside a change", () => {
       ...Array.from({ length: 5 }, reader),
       (async () => {
         await Bun.sleep(10);
-        await levels.recordProfileVisibility(did, "owner-only");
+        await record(did, "owner-only");
         narrowed = true;
       })(),
     ]);
@@ -136,7 +142,8 @@ describe("a decision beside a change", () => {
 });
 
 describe("a member being erased", () => {
-  const forget = (did: Did) => createMemberRows(pool).forget({ did, userId: crypto.randomUUID(), sessionIds: [] });
+  const erasures = () =>
+    createErasedMembers(pool, { pool: lockPool, log }, (_did, work) => work(new AbortController().signal));
 
   test("their page and account are closed as soon as their rows go, while the account itself is still there", async () => {
     const did = await member("public");
@@ -149,18 +156,62 @@ describe("a member being erased", () => {
   test("a level recorded after it is not kept; one that slipped in beside it never opens the page, even once they return", async () => {
     const did = await member("public");
     await forget(did);
-    await levels.recordProfileVisibility(did, "public");
+    await record(did, "public");
     expect(await admin(`SELECT count(*) FROM app.profile_level WHERE did = '${did}'`)).toBe("0");
-    await admin(`INSERT INTO app.profile_level (did, visibility) VALUES ('${did}', 'public')`);
+    await admin(`INSERT INTO app.profile_level (did, visibility, verified) VALUES ('${did}', 'public', true)`);
     expect(await read(did)).toBe("deny");
-    const lock = { pool: await postgres.connectAs(database, "backend"), log };
-    const erased = createErasedMembers(pool, lock, (_did, work) => work(new AbortController().signal));
+    const erased = erasures();
     await erased.returned(did, true);
     expect(await read(did)).toBe("deny");
     expect(await authorizer.may(principalOf({ did }), "update", ownProfile(did))).toBe("allow");
     // An ordinary sign-in, with no erasure behind it, keeps the level.
-    await levels.recordProfileVisibility(did, "public");
+    await record(did, "public");
     await erased.returned(did, false);
+    expect(await read(did)).toBe("allow");
+  });
+
+  test.each([
+    ["signed up again", true],
+    ["came back before their old account went", false],
+  ] as const)("a level read before it is not recorded once they %s", async (_how, signedUp) => {
+    const did = await member("public");
+    const [reading, resume] = [Promise.withResolvers<undefined>(), Promise.withResolvers<undefined>()];
+    const pages = createProfileVisibility({
+      store: {
+        load: async () => {
+          reading.resolve(undefined);
+          await resume.promise;
+          return { ok: true, value: { visibility: "public" } };
+        },
+        save: async () => ({ ok: false, failure: "pds_unreachable" }),
+      },
+      facts: levels,
+      now: () => "2026-12-22T12:00:00.000Z",
+      pause: async () => undefined,
+    });
+    const syncing = pages.sync(did);
+    await reading.promise;
+    await forget(did);
+    if (signedUp) {
+      await admin(`DELETE FROM app.oauth_session WHERE did = '${did}';
+        DELETE FROM auth."user" WHERE id IN (SELECT "userId" FROM auth.account WHERE "accountId" = '${did}')`);
+      await members.signIn(did);
+    }
+    await erasures().returned(did, signedUp);
+    resume.resolve(undefined);
+    expect(await syncing).toBe(false);
+    expect(await read(did)).toBe("deny");
+    // Read again since they came back, the same level is theirs to have.
+    expect(await pages.sync(did)).toBe(true);
+    expect(await read(did)).toBe("allow");
+  });
+
+  test("work of the erasure that ends after they came back leaves the level of the page they have now", async () => {
+    const did = await member("public");
+    await forget(did);
+    await erasures().returned(did, true);
+    await record(did, "public");
+    await levels.forgetMember(did);
     expect(await read(did)).toBe("allow");
   });
 
@@ -168,6 +219,54 @@ describe("a member being erased", () => {
     const did = await member("public");
     await admin(`DELETE FROM auth."user" WHERE id IN (SELECT "userId" FROM auth.account WHERE "accountId" = '${did}')`);
     expect(await read(did)).toBe("deny");
+  });
+});
+
+describe("a level copied from the index", () => {
+  const copied = async (level: ProfileVisibility) => {
+    const did = await member();
+    await admin(`INSERT INTO app.profile_level (did, visibility, verified) VALUES ('${did}', '${level}', false)`);
+    return did;
+  };
+  const stranger = principalOf({ did: parseDid(`did:plc:${"z".repeat(24)}`) as Did });
+
+  test("opens the page to nobody but its owner until the record confirms it, and says that is why", async () => {
+    const did = await copied("public");
+    const asked = [
+      [VISITOR, "read"],
+      [stranger, "read"],
+      [stranger, "read_signed_in"],
+    ] as const;
+    for (const [who, action] of asked)
+      expect(await authorizer.answer(who, action, ownProfile(did))).toEqual({ decision: "deny", unverified: true });
+    expect(await authorizer.may(principalOf({ did }), "read", ownProfile(did))).toBe("allow");
+    // Denied whatever the level, so the level is not why.
+    expect(await authorizer.answer(stranger, "update", ownProfile(did))).toEqual({
+      decision: "deny",
+      unverified: false,
+    });
+    expect(await authorizer.answer(VISITOR, "read", ownProfile(await copied("signed-in")))).toEqual({
+      decision: "deny",
+      unverified: false,
+    });
+    await record(did, "public");
+    for (const [who, action] of asked)
+      expect(await authorizer.answer(who, action, ownProfile(did))).toEqual({ decision: "allow", unverified: false });
+  });
+
+  test("is counted apart from those confirmed and those missing, erased members and outsiders in none", async () => {
+    const before = await countProfileLevels(pool);
+    await copied("public");
+    await member("public");
+    await member();
+    await forget(await member("public"));
+    await admin(`INSERT INTO app.profile_level (did, visibility, verified) VALUES ('${newDid()}', 'public', true)`);
+    const after = await countProfileLevels(pool);
+    expect({
+      verified: after.verified - before.verified,
+      unverified: after.unverified - before.unverified,
+      missing: after.missing - before.missing,
+    }).toEqual({ verified: 1, unverified: 1, missing: 1 });
   });
 });
 
@@ -205,7 +304,8 @@ describe("who may read and write what the decision is made from", () => {
   const STATEMENTS: Record<string, Partial<Record<(typeof VERBS)[number], string>>> = {
     "app.profile_level": {
       SELECT: "SELECT did, visibility FROM app.profile_level WHERE false",
-      INSERT: "INSERT INTO app.profile_level (did, visibility) SELECT 'did:plc:x', 'public' WHERE false",
+      INSERT:
+        "INSERT INTO app.profile_level (did, visibility, verified) SELECT 'did:plc:x', 'public', true WHERE false",
       UPDATE: "UPDATE app.profile_level SET visibility = 'public' WHERE false",
       DELETE: "DELETE FROM app.profile_level WHERE false",
       TRUNCATE: "TRUNCATE app.profile_level",

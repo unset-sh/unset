@@ -48,6 +48,9 @@ export type Authorizer = {
 /** Who sees a member's profile, as their main page chooses it (sh.unset.actor.page `visibility`). */
 export type ProfileVisibility = "public" | "signed-in" | "owner-only";
 
+/** A moment on the database's own clock. */
+export type ReadAt = string & { readonly __brand: "ReadAt" };
+
 /**
  * What the backend tells the engine as its data changes; the engine decides only from what was recorded. Recording
  * again is harmless; it throws when it could not record.
@@ -55,8 +58,13 @@ export type ProfileVisibility = "public" | "signed-in" | "owner-only";
 export type AuthzFacts = {
   recordProfileOwner(did: Did): Promise<void>;
   recordAccountOwner(did: Did): Promise<void>;
-  /** Who sees the profile from now on; replaces the level recorded before, in one write. */
-  recordProfileVisibility(did: Did, visibility: ProfileVisibility): Promise<void>;
+  /** The moment to give with a level: asked before the page it comes from is read. */
+  readingNow(): Promise<ReadAt>;
+  /**
+   * Who sees the profile from now on, as the member's page said at `readAt`; replaces the level recorded before, in one
+   * write. Throws, recording nothing, when the member's account was erased and came back since: read the page again.
+   */
+  recordProfileVisibility(did: Did, visibility: ProfileVisibility, readAt: ReadAt): Promise<void>;
   /**
    * Retracts everything recorded about the member (ownership and profile level), for an account being erased; repeating
    * is harmless.

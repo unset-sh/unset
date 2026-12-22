@@ -27,7 +27,7 @@ afterAll(async () => {
   await postgres?.stop();
 });
 
-test("members from before keep the level their indexed page says, an unknown one is closed, and the rest get none", async () => {
+test("members from before keep the level their indexed page says, an unknown one is closed, none is taken as confirmed, and the rest get none", async () => {
   const database = await postgres.createDatabase();
   const log = createMigrateLogger({ service: "migrate", commit: "0".repeat(40), env: "test", write: () => undefined });
   const connection = {
@@ -76,17 +76,22 @@ test("members from before keep the level their indexed page says, an unknown one
 
   expect(await run(MIGRATIONS.dir)).toMatchObject({ ok: true });
   expect(
-    (await postgres.sql(database, `SELECT rtrim(replace(did, 'did:plc:', ''), '2'), visibility FROM app.profile_level`))
+    (
+      await postgres.sql(
+        database,
+        `SELECT rtrim(replace(did, 'did:plc:', ''), '2'), visibility, verified FROM app.profile_level`,
+      )
+    )
       .split("\n")
       .toSorted(),
   ).toEqual([
-    "followers|owner-only",
-    "nothing|owner-only",
-    "odd|owner-only",
-    "onlyme|owner-only",
-    "public|public",
-    "signedin|signed-in",
-    "unknown|owner-only",
-    "unnamed|public",
+    "followers|owner-only|f",
+    "nothing|owner-only|f",
+    "odd|owner-only|f",
+    "onlyme|owner-only|f",
+    "public|public|f",
+    "signedin|signed-in|f",
+    "unknown|owner-only|f",
+    "unnamed|public|f",
   ]);
 });

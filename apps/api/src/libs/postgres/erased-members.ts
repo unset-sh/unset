@@ -15,15 +15,18 @@ const RUNNING = "1 minute";
 const backoff = (attempts: number) => Math.min(2 ** attempts, 24);
 
 /**
- * Forgets the erasure, unless one is still on record, and with it any page level written late by work that began
- * before it: a member who returns has a page of their own until its level is recorded again.
+ * Forgets the erasure, unless one is still on record, and closes the page of the member who is back until its level is
+ * read again: whatever was recorded for it, and any level read from it before now, is from before the erasure.
  */
-const comeBack = (tx: Pick<Pool, "unsafe"> & Pool, did: Did) => tx`
+const comeBack = (tx: Pool, did: Did) => tx`
   WITH back AS (
     DELETE FROM app.erased_member
      WHERE did = ${did} AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})
     RETURNING did)
-  DELETE FROM app.profile_level WHERE did IN (SELECT did FROM back)`;
+  INSERT INTO app.profile_level (did, visibility, verified, not_before)
+  SELECT did, 'owner-only', false, clock_timestamp() FROM back
+  ON CONFLICT (did) DO UPDATE
+    SET visibility = excluded.visibility, verified = excluded.verified, not_before = excluded.not_before`;
 
 /** Runs `work` holding the account's sign-in lock (the OAuth sign-in lock's `exclusive`). */
 export type SignInExclusive = <T>(did: Did, work: (lost: AbortSignal) => Promise<T>) => Promise<T>;

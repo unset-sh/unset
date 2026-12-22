@@ -110,6 +110,13 @@ const EVENTS = [
   "authz.compared",
   "authz.compare_skipped",
   "authz.differs",
+  // Decisions that differ only because the page's level was copied and its record has not confirmed it yet.
+  "authz.compare_unverified",
+  // Postgres would allow what OpenFGA just denied: the action as kind, at most once a minute each.
+  "authz.wider",
+  // Members' page levels in Postgres at each page sweep (graph-worker.ts), by kind: verified, unverified or missing.
+  "authz.levels",
+  "authz.levels_uncounted",
   // One call from the plugin runner (server/http/serve.ts servePluginCalls): status and ms only. No token, operation or DID.
   "plugin.call",
   // A plugin package's manifest that Core refused (domains/plugins parseManifest): which field, as reason. No name.

@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "10",
   "dialect": "postgres",
-  "id": "70793e06-17f4-4852-a217-c3101f19903e",
+  "id": "f46dcd24-24eb-49db-b15a-c7a9e12e1f77",
   "prevIds": [
     "639441e9-6b8c-47d0-aaed-66bdda7ca4da"
   ],
@@ -92,12 +92,28 @@
       "row": {
         "schema": "app",
         "table": "profile_level",
-        "name": "updated_at",
+        "name": "verified",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "profile_level",
+        "name": "not_before",
         "type": "timestamp with time zone",
         "typeSchema": null,
         "notNull": true,
         "dimensions": 0,
-        "default": "now()",
+        "default": "'-infinity'",
         "generated": null,
         "identity": null,
         "entityType": "columns"

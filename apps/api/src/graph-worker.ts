@@ -6,6 +6,7 @@ import { createAtprotoRuntime } from "./wiring/atproto-runtime.ts";
 import { NOTIFIED_SWEEP_MS, runGraphWorker, UNNOTIFIED_SWEEP_MS } from "./server/jobs/graph-worker.ts";
 import { createLogger, warnOnFailure } from "./shared/log/index.ts";
 import { connectionOf } from "./libs/postgres/config.ts";
+import { countProfileLevels } from "./libs/postgres/authorizer.ts";
 import { createPool } from "./libs/postgres/pool.ts";
 import { requireSchema } from "./libs/postgres/require-schema.ts";
 import { oauthSessionExists } from "./libs/postgres/oauth-stores.ts";
@@ -99,6 +100,14 @@ const syncPageChange = syncPage({
     }),
   failed: () => log.warn("page.rehome_failed"),
 });
+/** How far the levels Postgres decides from are from complete: read only, and never the reason a sweep fails. */
+const reportLevels = () =>
+  countProfileLevels(pool).then(
+    (counts) => {
+      for (const [kind, count] of Object.entries(counts)) log.info("authz.levels", { kind, count });
+    },
+    () => log.warn("authz.levels_uncounted"),
+  );
 // Above the graph loop's longest backoff (300 s) and page sync's (160 s), so only a loop that stopped turning reads as down.
 const graphPulse = heartbeat(6 * 60_000);
 const pagePulse = heartbeat(3 * 60_000);
@@ -132,7 +141,10 @@ const running = (async () => {
           take: pageChanges.take,
           done: pageChanges.done,
           later: pageChanges.later,
-          sweep: pageChanges.sweep,
+          sweep: async () => {
+            await pageChanges.sweep();
+            await reportLevels();
+          },
           sync: syncPageChange,
           report: reportPageSync(log),
           beat: pagePulse.beat,

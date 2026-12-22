@@ -1,6 +1,6 @@
 // The profile operations for the signed-in member: read their profile, edit its name and description, and choose who
 // sees it. The record lives in their repo behind the ProfileStore port (./store.ts).
-import type { AuthzFacts } from "../authz/index.ts";
+import type { AuthzFacts, ReadAt } from "../authz/index.ts";
 import type { Did } from "../identity/index.ts";
 import type { DraftPictures } from "../page/own-documents.ts";
 import { type AvatarPorts, type StoredBlob, uploadGeneratedAvatar } from "./generated-avatar.ts";
@@ -145,7 +145,7 @@ export type VisibilityFailure = StoreFailure | "conflict" | "authorization_unava
 
 export type VisibilityOptions = {
   readonly store: PageStore;
-  readonly facts: Pick<AuthzFacts, "recordProfileVisibility">;
+  readonly facts: Pick<AuthzFacts, "readingNow" | "recordProfileVisibility">;
   /** An ISO 8601 time, for a first page's createdAt. */
   readonly now: () => string;
   /** Waits between tries of a level the authorizer refused; a timer unless a test stands in. */
@@ -171,10 +171,10 @@ export function createProfileVisibility(options: VisibilityOptions) {
   const { store, facts } = options;
   const pause = options.pause ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   /** Records the level, trying three times; false when the authorizer took none of them. */
-  async function recorded(did: Did, visibility: Visibility): Promise<boolean> {
+  async function recorded(did: Did, visibility: Visibility, readAt: ReadAt): Promise<boolean> {
     for (const wait of [0, ...RETRY_MS]) {
       if (wait > 0) await pause(wait);
-      const landed = await facts.recordProfileVisibility(did, authzLevel(visibility)).then(
+      const landed = await facts.recordProfileVisibility(did, authzLevel(visibility), readAt).then(
         () => true,
         () => false,
       );
@@ -182,6 +182,9 @@ export function createProfileVisibility(options: VisibilityOptions) {
     }
     return false;
   }
+
+  /** Asked before each read of a page whose level is recorded; null when the database cannot say. */
+  const readingNow = (): Promise<ReadAt | null> => facts.readingNow().catch(() => null);
 
   return {
     async get(
@@ -198,20 +201,24 @@ export function createProfileVisibility(options: VisibilityOptions) {
       did: Did,
       visibility: Visibility,
     ): Promise<{ ok: true; visibility: Visibility } | { ok: false; reason: VisibilityFailure }> {
+      const readAt = await readingNow();
+      if (readAt === null) return { ok: false, reason: "authorization_unavailable" };
       const loaded = await store.load(did);
       if (!loaded.ok) return { ok: false, reason: loaded.failure };
       const before = readVisibility(loaded.value);
       const narrowing = narrows(before, visibility);
-      if (narrowing && !(await recorded(did, visibility))) return { ok: false, reason: "authorization_unavailable" };
+      if (narrowing && !(await recorded(did, visibility, readAt)))
+        return { ok: false, reason: "authorization_unavailable" };
       const saved = await store.save(did, (existing) => withVisibility(visibility, existing, options.now()));
       if (!saved.ok) {
         if (narrowing) {
           const again = await store.load(did);
-          await recorded(did, again.ok ? readVisibility(again.value) : narrower(before, visibility));
+          await recorded(did, again.ok ? readVisibility(again.value) : narrower(before, visibility), readAt);
         }
         return { ok: false, reason: "code" in saved ? saved.code : saved.failure };
       }
-      if (!narrowing && !(await recorded(did, visibility))) return { ok: false, reason: "authorization_unavailable" };
+      if (!narrowing && !(await recorded(did, visibility, readAt)))
+        return { ok: false, reason: "authorization_unavailable" };
       return { ok: true, visibility };
     },
 
@@ -220,8 +227,10 @@ export function createProfileVisibility(options: VisibilityOptions) {
      * change another app made reaches the tuples. False when the page or the authorizer could not answer.
      */
     async sync(did: Did): Promise<boolean> {
+      const readAt = await readingNow();
+      if (readAt === null) return false;
       const loaded = await store.load(did);
-      return loaded.ok && (await recorded(did, readVisibility(loaded.value)));
+      return loaded.ok && (await recorded(did, readVisibility(loaded.value), readAt));
     },
   };
 }

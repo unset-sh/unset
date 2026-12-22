@@ -40,7 +40,7 @@ async function seed(letter: string) {
     INSERT INTO app.member_trust (did, state, lifts_at) VALUES ('${member.did}', 'held', now());
     INSERT INTO app.plugin_installation (did, plugin, enabled, operations, updated_at)
       VALUES ('${member.did}', 'hello', true, '["sh.unset.plugin.profile.read"]', now());
-    INSERT INTO app.profile_level (did, visibility) VALUES ('${member.did}', 'public');
+    INSERT INTO app.profile_level (did, visibility, verified) VALUES ('${member.did}', 'public', true);
     INSERT INTO app.group_grant (key, group_did, member_did, sealed, client_kid, updated_at)
       VALUES ('did:plc:${"g".repeat(24)} ${member.did}', 'did:plc:${"g".repeat(24)}', '${member.did}', 's1.k1.AAAA', 'A', now());
     INSERT INTO appview.account (did, handle, active, status) VALUES ('${member.did}', '${letter}.test', true, 'active');

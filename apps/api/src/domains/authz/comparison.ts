@@ -4,6 +4,10 @@
 // asked about whom.
 import type { Authorizer, Decision } from "./index.ts";
 
+/** The second one's answer. `unverified`: it denied only for want of a level its records have not confirmed yet. */
+export type SecondAnswer = { readonly decision: Decision; readonly unverified: boolean };
+type Second = (...asked: Parameters<Authorizer["may"]>) => Promise<SecondAnswer>;
+
 /** One line of counts. `action` is `<kind>_<action>`, such as `profile_read`. */
 export type Difference = {
   readonly action: string;
@@ -11,33 +15,43 @@ export type Difference = {
   readonly other: Decision;
   readonly count: number;
 };
-export type ComparisonReport = {
+export type ComparisonCounts = {
   /** Decisions both answered, the same or not. */
   readonly compared: number;
   /** Decisions the second was not asked about, being busy. */
   readonly skipped: number;
+  /** Those of `compared` that differ for an unverified level; not among `differences`. */
+  readonly unverified: number;
   readonly differences: readonly Difference[];
+};
+export type ComparisonReport = {
+  readonly counts: (counts: ComparisonCounts) => void;
+  /** Told at once that the second would allow what was denied; once for each action between two reports of counts. */
+  readonly wider: (action: string) => void;
 };
 
 export function compareAuthorizers(
   decides: Authorizer,
-  other: Authorizer,
-  report: (counts: ComparisonReport) => void,
+  second: Second,
+  report: ComparisonReport,
   { atOnce = 2, everyMs = 60_000 }: { readonly atOnce?: number; readonly everyMs?: number } = {},
-): Authorizer {
-  let asking = 0;
-  let compared = 0;
-  let skipped = 0;
-  let differences = new Map<string, Difference>();
+): Authorizer & {
+  /** Reports what was counted since the last report, with the comparisons still running, as the process stops. */
+  readonly finish: () => Promise<void>;
+} {
+  const running = new Set<Promise<void>>();
+  const nothing = () => ({ compared: 0, skipped: 0, unverified: 0, differences: new Map<string, Difference>() });
+  let since = nothing();
+  let told = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const flush = () => {
+    clearTimeout(timer);
     timer = undefined;
-    const counts = { compared, skipped, differences: [...differences.values()] };
-    compared = 0;
-    skipped = 0;
-    differences = new Map();
-    report(counts);
+    const { differences, ...counts } = since;
+    since = nothing();
+    told = new Set();
+    if (counts.compared + counts.skipped > 0) report.counts({ ...counts, differences: [...differences.values()] });
   };
   const counted = () => {
     if (timer !== undefined) return;
@@ -45,35 +59,43 @@ export function compareAuthorizers(
     // Never the reason a process stays up.
     timer.unref();
   };
+  const differ = (action: string, decided: Decision, other: Decision) => {
+    const key = `${action} ${decided} ${other}`;
+    since.differences.set(key, { action, decided, other, count: (since.differences.get(key)?.count ?? 0) + 1 });
+    if (decided !== "deny" || other !== "allow" || told.has(action)) return;
+    told.add(action);
+    report.wider(action);
+  };
 
   return {
     async may(principal, action, resource) {
       const answer = decides.may(principal, action, resource);
-      if (asking >= atOnce) {
-        skipped += 1;
+      if (running.size >= atOnce) {
+        since.skipped += 1;
         counted();
         return answer;
       }
-      asking += 1;
-      const second = (async () => other.may(principal, action, resource))().catch(() => "unavailable" as const);
-      void Promise.all([answer, second])
-        .then(([decided, found]) => {
-          compared += 1;
-          if (decided !== found) {
-            const about = `${resource.kind}_${action}`;
-            const key = `${about} ${decided} ${found}`;
-            const count = (differences.get(key)?.count ?? 0) + 1;
-            differences.set(key, { action: about, decided, other: found, count });
-          }
+      const other = (async () => second(principal, action, resource))().catch((): SecondAnswer => ({
+        decision: "unavailable",
+        unverified: false,
+      }));
+      const comparison = Promise.all([answer, other])
+        .then(([decided, { decision, unverified }]) => {
+          since.compared += 1;
+          if (decided !== decision && unverified) since.unverified += 1;
+          else if (decided !== decision) differ(`${resource.kind}_${action}`, decided, decision);
           counted();
         })
         // The deciding answer threw, which its caller sees; there is nothing to compare.
         .catch(() => undefined)
-        .finally(() => {
-          asking -= 1;
-        });
+        .finally(() => running.delete(comparison));
+      running.add(comparison);
       return answer;
     },
     ready: () => decides.ready(),
+    async finish() {
+      await Promise.all(running);
+      flush();
+    },
   };
 }

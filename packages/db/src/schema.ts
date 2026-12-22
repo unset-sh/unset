@@ -321,16 +321,19 @@ export const pluginInstallation = app.table(
 /**
  * Who sees a member's page, as the permission decision holds it (apps/api libs/postgres/authorizer.ts): written before
  * a page is narrowed and after it is widened. The page record on the member's PDS is the choice itself; no row here
- * means their page is theirs alone.
+ * means their page is theirs alone. So does a row not `verified`: its level was copied from the index, or its member
+ * just came back from an erasure, and the record has not confirmed it. A level read from the record before
+ * `not_before` is from before that erasure and is never written.
  */
 export const profileLevel = app.table(
   "profile_level",
   {
     did: did().primaryKey(),
     visibility: text().notNull(),
-    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
+    verified: boolean().notNull(),
+    notBefore: timestamp("not_before", { withTimezone: true, mode: "date" })
       .notNull()
-      .default(sql`now()`),
+      .default(sql`'-infinity'`),
   },
   (table) => [check("profile_level_visibility", sql`${table.visibility} IN ('public', 'signed-in', 'owner-only')`)],
 );
