@@ -52,6 +52,7 @@ configMapGenerator:
       - ../../../services/rustfs/plugin-store/publisher-policy.json
   - { name: plugin-data-files, files: [../../../services/rustfs/plugin-data/api-policy.json] }
   - { name: plugin-publish, files: [../../../services/unset/plugin-store/publish.ts] }
+  - { name: await-policy, files: [../../../services/unset/await-policy.ts] }
   - { name: openfga-setup, files: [../../../services/openfga/create-store.ts] }
   - { name: pds-setup, files: [../../chatbrowser/pds-accounts.ts] }
 patches:

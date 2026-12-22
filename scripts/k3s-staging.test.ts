@@ -7,7 +7,12 @@ import { Glob, YAML } from "bun";
 const root = new URL("..", import.meta.url).pathname;
 type Rule = { ports?: { port: number }[]; to?: object[]; from?: object[] };
 type Container = { image: string; resources?: { limits?: object }; env?: { name: string; value?: string }[] };
-type Pod = { securityContext?: { runAsUser?: number }; containers: Container[] };
+type Pod = {
+  hostUsers?: boolean;
+  securityContext?: { runAsUser?: number };
+  initContainers?: (Container & { name: string; securityContext?: object })[];
+  containers: Container[];
+};
 type Manifest = {
   kind: string;
   metadata: { name: string };
@@ -71,6 +76,25 @@ test("the plugin runner and the image worker open no connection", () => {
   for (const name of ["plugin-runner", "image-worker"]) {
     expect(named(policies, name).egress).toBeUndefined();
     expect(named(policies, name)).toMatchObject({ policyTypes: ["Ingress", "Egress"] });
+  }
+});
+
+test("they start only once their network rules hold, as nobody on the node", () => {
+  for (const name of ["plugin-runner", "image-worker"]) {
+    const pod = named(workloads, name).template?.spec;
+    expect(pod?.hostUsers, name).toBe(false);
+    expect(pod?.initContainers, name).toMatchObject([
+      {
+        name: "await-policy",
+        image: `unset/${name}`,
+        // hardening.yaml does not reach an init container.
+        securityContext: {
+          allowPrivilegeEscalation: false,
+          readOnlyRootFilesystem: true,
+          capabilities: { drop: ["ALL"] },
+        },
+      },
+    ]);
   }
 });
 

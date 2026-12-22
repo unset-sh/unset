@@ -282,6 +282,18 @@ spec:
       dnsPolicy: None
       dnsConfig: { nameservers: [127.0.0.1] }
       securityContext: { runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532 }
+      initContainers:
+        # Its own node's kubelet, and the Kubernetes API of any node: neither may be reached once the rules hold.
+        - name: await-policy
+          image: unset/plugin-runner
+          args: [/etc/await-policy/await-policy.ts]
+          env:
+            - { name: NODE, valueFrom: { fieldRef: { fieldPath: status.hostIP } } }
+            - { name: FORBIDDEN, value: "$(NODE):10250 $(KUBERNETES_SERVICE_HOST):443" }
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 500m, memory: 128Mi } }
+          volumeMounts: [{ name: await-policy, mountPath: /etc/await-policy, readOnly: true }]
       containers:
         - name: plugin-runner
           image: unset/plugin-runner
@@ -296,6 +308,7 @@ spec:
           volumeMounts: [{ name: tmp, mountPath: /tmp }]
       volumes:
         - { name: tmp, emptyDir: { sizeLimit: 128Mi } }
+        - { name: await-policy, configMap: { name: await-policy } }
 ---
 # Publishes the Hello plugin's package into the store; the API still checks every file against PLUGIN_PACKAGES.
 apiVersion: batch/v1
@@ -350,7 +363,24 @@ spec:
     metadata:
       labels: { app: image-worker }
     spec:
+      # It reads what strangers upload: whoever broke out of it is nobody on the node.
+      hostUsers: false
+      # It opens no connection, so it gets no DNS.
+      dnsPolicy: None
+      dnsConfig: { nameservers: [127.0.0.1] }
       securityContext: { runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532 }
+      initContainers:
+        # Its own node's kubelet, and the Kubernetes API of any node: neither may be reached once the rules hold.
+        - name: await-policy
+          image: unset/image-worker
+          args: [/etc/await-policy/await-policy.ts]
+          env:
+            - { name: NODE, valueFrom: { fieldRef: { fieldPath: status.hostIP } } }
+            - { name: FORBIDDEN, value: "$(NODE):10250 $(KUBERNETES_SERVICE_HOST):443" }
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 500m, memory: 128Mi } }
+          volumeMounts: [{ name: await-policy, mountPath: /etc/await-policy, readOnly: true }]
       containers:
         - name: image-worker
           image: unset/image-worker
@@ -380,7 +410,9 @@ spec:
           volumeMounts: [{ name: secrets, mountPath: /run/secrets, readOnly: true }, { name: tmp, mountPath: /tmp }]
       volumes:
         - { name: secrets, secret: { secretName: image-worker, defaultMode: 0440 } }
-        - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+        # In memory, and counted in the 1 GiB above, as in Compose. Kubernetes gives a container no swap.
+        - { name: tmp, emptyDir: { medium: Memory, sizeLimit: 64Mi } }
+        - { name: await-policy, configMap: { name: await-policy } }
 ---
 apiVersion: v1
 kind: Service

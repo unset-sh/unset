@@ -37,7 +37,8 @@
         "deploy/environments/chatbrowser/pds-accounts.ts",
         // The K3s environment's DNS answers for its handles, run by the pinned Bun image from a ConfigMap.
         "deploy/services/atproto/handle-dns.ts",
-        "deploy/services/atproto/handle-dns.test.ts",
+        // The K3s pods that may open no connection run it first, from a ConfigMap.
+        "deploy/services/unset/await-policy.ts",
       ],
       // Stryker's "command" test runner is built into @stryker-mutator/core; Knip maps it to a separate package.
       "ignoreDependencies": ["@stryker-mutator/command-runner"],
