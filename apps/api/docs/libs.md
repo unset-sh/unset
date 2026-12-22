@@ -201,9 +201,8 @@ costs a member their place.
 
 The API uses two Valkeys: a cache, which may forget, and a queue, which keeps what it is told. `create.ts` opens one
 connection to each and every store in `libs/valkey` shares it. Only the background jobs, whose BullMQ brings ioredis,
-and the plugin event stream have their own. All go through `clientOf` in `client.ts` except BullMQ, so all behave alike
-when Valkey is slow, silent or gone. A command answers or fails within `VALKEY_TIMEOUT_MS`, connecting included. The plugin worker's
-blocking read is the one exception: it gets the time it asks Valkey to wait as well.
+have their own. All go through `clientOf` in `client.ts` except BullMQ, so all behave alike
+when Valkey is slow, silent or gone. A command answers or fails within `VALKEY_TIMEOUT_MS`, connecting included.
 
 ```mermaid
 flowchart TD
@@ -231,15 +230,15 @@ most three seconds later, and no one restarts the API. The same holds when Valke
 
 What a failure means is the caller's choice. A limit never counts an action for free:
 
-| When its Valkey does not answer                 | The caller                                                                               |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| New members' daily counts                       | Refuses with 503 `trust_unavailable`; `GET /me/trust` answers null, and web says unknown |
-| Agent calls                                     | Refuses with 503                                                                         |
-| Picture drafts, and their daily count           | The upload answers 503 `unavailable`                                                     |
-| Plugin notices and plugin bookmarks             | The plugin's call fails; nothing is sent or saved                                        |
-| Plugin runs' places, the plugin worker's tokens | The run or the session is refused                                                        |
-| Reports once                                    | The report is sent, possibly twice                                                       |
-| Notification settings, picture check verdicts   | Reads the member's PDS, or checks the picture again                                      |
+| When its Valkey does not answer               | The caller                                                                               |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| New members' daily counts                     | Refuses with 503 `trust_unavailable`; `GET /me/trust` answers null, and web says unknown |
+| Agent calls                                   | Refuses with 503                                                                         |
+| Picture drafts, and their daily count         | The upload answers 503 `unavailable`                                                     |
+| Plugin notices and plugin bookmarks           | The plugin's call fails; nothing is sent or saved                                        |
+| Plugin runs' places                           | The run is refused                                                                       |
+| Reports once                                  | The report is sent, possibly twice                                                       |
+| Notification settings, picture check verdicts | Reads the member's PDS, or checks the picture again                                      |
 
 Web has its own client for rate limits (`apps/web/src/lib/server/valkey/buckets.ts`), which never waits for a connection
 and limits from process memory meanwhile.
@@ -278,9 +277,11 @@ restores. Client options: [Bun's Redis guide](https://bun.com/docs/runtime/redis
 
 Jobs run inside the API on [BullMQ](https://docs.bullmq.io/), in the queue Valkey. `jobs.ts` owns the connections,
 retries and shutdown; what a job does stays with its feature. One deletes expired sign-in state
-(`wiring/housekeeping.ts`), another finishes and repairs members' pages (`wiring/page-job.ts`, [below](#page-work)).
+(`wiring/housekeeping.ts`), another finishes and repairs members' pages (`wiring/page-job.ts`, [below](#page-work)), and a third runs plugins for
+their member's events ([below](#plugin-events)).
 
-Postgres holds what must happen. The queue only says "look now", so losing it costs time, never work.
+Postgres holds what must happen. The queue only says "look now", so losing it costs time, never work. Plugin events are
+the exception: no row holds them.
 
 ```mermaid
 flowchart LR
@@ -303,6 +304,7 @@ returns after the commit.
 - **`sweeps`** name the ids whose runs find what Postgres still holds, each on its own schedule. A feature with many rows
   lists the due ones there, by Postgres's clock, and enqueues each.
 - **`concurrency`** is how many runs, each for another id, one API copy has under way: one unless given.
+- **`once`** makes the id one delivery: while its job waits, runs or is kept as finished, asking again changes nothing.
 - **One run per id at a time,** across API copies. The exception is a worker that lost Valkey for over 30 seconds: another
   takes its job over while the first may still be busy, which is why a run is safe to repeat.
 - **Attempts** count starts, so a job that kills its process stops too. A new request starts a new count: a feature that
@@ -541,25 +543,50 @@ flowchart TD
 [`graph-job.integration.test.ts`](../src/wiring/graph-job.integration.test.ts) kills and doubles the process, empties the
 queue, takes the other member's host away and shifts the clock.
 
+## Plugin events
+
+When a member saves their profile, each of their plugins that asked for the event runs once, by the job `plugin-event`
+(`wiring/plugin-events.ts`, `server/jobs/plugin-events.ts`, `domains/plugins/events.ts`).
+
+```mermaid
+flowchart LR
+  A[The member saves their profile] --> B[One job for each installation that holds the event]
+  B --> C{When it runs: still installed, on, granted?}
+  C -- no --> D[Nothing runs]
+  C -- yes --> E[The plugin runs, each call held to that same permission]
+  E -- cut off, or no answer from the runner --> F[Retry: 1, 2, 4 and 8 s later] --> C
+  E -- ended, with an error or without --> G[Done]
+```
+
+- **The job's id is the event:** its name, its time, the plugin and the member. No permission, value or profile text
+  travels in it. `once: true` makes the id stand for one delivery: asked for again while it waits, runs or is kept as
+  finished, it runs once.
+- **Permission is read when the job runs,** and every call the plugin makes is checked against the installation the run
+  began with. A member who takes a permission away and gives it back during a run gets a new installation version, so the
+  old run stays ended.
+- **Events are best effort.** One raised while the queue is away is logged as `plugin.event_raise_failed` and dropped;
+  the member's own action has already succeeded. `plugin.event_failed` is a run that ended with an error, and
+  `plugin.event_unreadable` a job whose id names no event this build knows.
+- **At most two run at once** in one API process, which leaves places for runs members start themselves.
+
+A member's stored values are one object per plugin (`libs/plugin-data`). A write replaces only the copy it read, so one
+that reaches the store after the plugin was removed is refused. The first write makes an empty object to replace, and
+that one can still arrive late. It holds no value of the plugin's, but its name holds the member's DID, so the hourly job
+`plugin-leftovers` (`wiring/plugin-leftovers.ts`) deletes the values of every member erased in the last two days again.
+
+[`plugin-events.integration.test.ts`](../src/wiring/plugin-events.integration.test.ts) stops, kills and doubles the
+process, takes the queue away and changes permissions during runs.
+
 ## Work queues and events between services
 
-The plugin events' queue and its rules hold until N15
-([what changes, and when](../../../docs/current-status.md#rules-that-are-changing)).
-
-Work passes between services through two queues: `appview.page_change` (indexer and API to the API's page job, [page
-work](#page-work)) and the `plugin-events` Valkey stream (API to plugin worker). There is no outbox or event bus. Each
-follows the same rule, and a new queue follows it too:
+Work passes between processes through one queue: `appview.page_change` (indexer and API to the API's page job, [page
+work](#page-work)). There is no outbox or event bus. A new queue follows the same rule:
 
 - Delivery is at least once. A consumer can see the same work twice, after a crash, a deploy or a slow run.
-- Each consumer is idempotent by its key: the DID for `page_change`, the dedupe key for plugin events
-  (`plugin-event:<key>`, set by the publish script), and the record's `rev` for the indexer (`src/libs/postgres/appview-ingest.ts`).
-- A consumer claims work and deletes it only once the work is done, and only if nobody asked for it again meanwhile. The
-  plugin stream's pending entries play that part: an unfinished delivery is claimed again once idle.
-- Every drop is logged with an event code and counts, never a member id: `plugin.event_dropped`,
-  `plugin.event_unreadable` and `plugin.event_gone`. A raise that fails is logged as `plugin.event_raise_failed`; the
-  member's own action has already succeeded.
-- A capped queue warns before it trims: the plugin stream keeps about 10 000 entries and logs `plugin.events_near_cap`
-  at 80%, at most once a minute per process.
+- Each consumer is idempotent by its key: the DID for `page_change`, and the record's `rev` for the indexer
+  (`src/libs/postgres/appview-ingest.ts`).
+- A consumer claims work and deletes it only once the work is done, and only if nobody asked for it again meanwhile.
+- Every drop is logged with an event code and counts, never a member id.
 
 ## AppView indexer (`libs/tap`)
 

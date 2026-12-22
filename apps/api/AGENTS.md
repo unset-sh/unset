@@ -18,7 +18,7 @@ with the [access instructions](../../packages/authz/AGENTS.md) for resource acce
   `dist/`. Web imports only `@unset-sh/api/app`, type-only. Internal member UUIDs never become external
   identities.
 - Validate inputs and responses. Keep HTTP schemas, domain ports and UI models distinct. Map provider failures to the
-  approved problem contract without sensitive detail. Every route declares an authz macro (`public`, `caller`, `authz`, `worker`). Keep OpenAPI on
+  approved problem contract without sensitive detail. Every route declares an authz macro (`public`, `caller`, `authz`). Keep OpenAPI on
   the internal listener.
 
 ## Identity, authorization and integrations

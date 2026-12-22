@@ -12,7 +12,6 @@ boundary holds until its row lands.
 | Browser                           | Web pages on unset.sh, the chat page on unset.cc, plugin frames                          | Session cookies, chat device keys                                            |
 | Web (`apps/web`)                  | SvelteKit server rendering and the only caller of the API for pages                      | A client certificate for the API                                             |
 | API (`apps/api`)                  | Product operations, sessions, `may()`, AT Protocol access, page and graph jobs           | The `backend` and `backend_auth` Postgres roles, the OpenFGA key, OAuth keys |
-| Plugin worker                     | The API's image (`src/plugin-worker.ts`): takes plugin events off the queue Valkey       | Its own signing key and client certificate, no shared secret                 |
 | Plugin runner                     | Each plugin run in a workerd process of its own                                          | Nothing secret: Core's public CA only                                        |
 | Chat door (`apps/chat-door`)      | Chat sign-in on unset.cc, browser devices, lock keys                                     | The `door` Postgres role, its envelope key, a client cert                    |
 | Synapse + `chat-server-policy`    | Matrix for direct messages                                                               | Encrypted messages; attachments in RustFS                                    |
@@ -121,10 +120,6 @@ at most 60 seconds old, accepted once, with an exact field set (`apps/api/src/mo
 **Chat door to Synapse, browser to Synapse.** The door redeems an API ticket for a Matrix login; `chat-server-policy`
 allows only ticket sign-in and encrypted two-person rooms. Message content is encrypted in the browser, so Synapse and
 RustFS hold ciphertext only.
-
-**Plugin worker to API.** Mutual TLS, then a bearer token from a 10-minute session the worker opens with its own
-signed envelope (kid `plugin-worker`). `workerAuthz` in `apps/api/src/server/http/route-guards.ts` refuses a token that is not
-live (401) and answers 503 when the token store cannot.
 
 **API to plugin runner.** The API opens one WebSocket for each run (`apps/api/src/libs/plugin-sandbox/index.ts`). The
 plugin's calls to Core come back on it, and the socket alone says which member, plugin and granted operations they are
