@@ -228,6 +228,46 @@ describe("staging-verify-release.sh", () => {
     expect(said).toContain("::error::");
   });
 
+  describe("the pinned plugin runner", () => {
+    const PROTOCOL = "apps/plugin-runner/protocol-version";
+    const given = (needed: string | null, spoken: string | null): World => {
+      const base = world();
+      return {
+        ...base,
+        files: { ...base.files, ...(needed === null ? {} : { [PROTOCOL]: needed }) },
+        filesAt: {
+          [OTHER]: { "apps/plugin-runner/Dockerfile": "", ...(spoken === null ? {} : { [PROTOCOL]: spoken }) },
+        },
+      };
+    };
+
+    test.each([
+      ["older than the API needs", "2\n", "1\n"],
+      ["from before runners named their protocol", "2\n", null],
+    ])("is refused when it is %s", async (_, needed, spoken) => {
+      const { code, said } = await verify(given(needed, spoken));
+      expect(code).toBe(1);
+      expect(said).toContain("needs a plugin runner that speaks protocol 2");
+    });
+
+    test.each([
+      ["speaks what the API needs", "2\n", "2\n"],
+      ["is newer than the API", "2\n", "3\n"],
+      ["and the API are both from before the protocol had a number", null, null],
+    ])("passes when it %s", async (_, needed, spoken) => {
+      expect((await verify(given(needed, spoken))).code).toBe(0);
+    });
+
+    test("is refused when its commit cannot be read", async () => {
+      const { code, said } = await verify({
+        ...given("2\n", "2\n"),
+        failing: { [`plugin-runner?ref=${OTHER}`]: "gh: Bad Gateway (HTTP 502)" },
+      });
+      expect(code).toBe(1);
+      expect(said).toContain("Cannot read the plugin runner's protocol");
+    });
+  });
+
   test("refuses when the commit's Compose file cannot be read", async () => {
     expect((await verify(world({ files: {} }))).code).toBe(1);
   });

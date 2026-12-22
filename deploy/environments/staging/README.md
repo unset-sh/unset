@@ -560,6 +560,16 @@ ON CONFLICT (did) DO NOTHING;
 COMMIT;
 ```
 
+**Move the plugin runner's pin when the API needs a newer runner**: the number in `apps/plugin-runner/protocol-version`
+is then above that of the pinned runner's commit. A runner that is too old answers every plugin call as unavailable, and
+its new image can only be built from the staging branch, so the order is merge, build, pin, deploy:
+
+1. Merge the change. Its push to staging builds the runner. `Deploy to Staging` refuses this commit and names both
+   protocol numbers; what runs stays as it is.
+2. Pin the image that push built ([To move one of these pins](#before-first-boot)) and merge that too.
+3. Deploy the commit with the new pin. It replaces the API and the runner together. A rollback to an older commit brings
+   back that commit's own pin.
+
 Never roll Tap back with the app. A Compose file from before `tap-admin-password` starts Tap without a password and
 puts it back on `pds`; one from before `smokescreen-tap` lets it call any address again. Deploy the older app from a
 commit that keeps today's `tap`, `smokescreen-tap`, `pds`, `tap-egress`, `pds-tap`, `tap-data` and `tap_admin_password`
