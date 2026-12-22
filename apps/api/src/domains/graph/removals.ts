@@ -87,8 +87,9 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
       const ask = { actor: me, other, actions, askedAt: now() };
       const begun = await ended.begin(ask).catch(() => null);
       if (begun === null) return fail("failed");
-      // Another app may write while this waits for the lock.
+      // Another app may write while this waits for the lock. Unread, whatever is newer than the ask counts as theirs.
       const seen = Promise.all(
+        // ast-grep-ignore: no-silent-catch
         begun.ended.map(async ({ action }) => finishers[action].see?.(me, other).catch(() => undefined)),
       );
       const done = await locked(async () => {
