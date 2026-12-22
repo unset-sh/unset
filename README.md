@@ -1,23 +1,33 @@
-# unset
+<h1 align="center">
+  <picture>
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/readme/unset-mobile-dark.png">
+    <source media="(max-width: 600px)" srcset="docs/readme/unset-mobile-light.png">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/unset-dark.png">
+    <img src="docs/readme/unset-light.png" width="100%" alt="unset.sh">
+  </picture>
+</h1>
 
-**Privacy and ownership, made easy.**
+<p align="center"><strong>Privacy and ownership, made easy.</strong></p>
+<p align="center">
+  <a href="docs/current-status.md">What works today</a> ·
+  <a href="docs/README.md">Documentation</a> ·
+  <a href="docs/roadmap.md">Roadmap</a> ·
+  <a href="CONTRIBUTING.md">Development</a> ·
+  <a href="SECURITY.md">Security</a>
+</p>
 
-unset is a personal space for your profile, content and conversations, built around an identity you can take
-with you and data you control. The goal is to make that control useful in everyday life, without requiring
-technical expertise.
+Build a personal page, share posts and send encrypted messages. Sign in with an AT Protocol account and
+keep your profile records on your own Personal Data Server.
 
-[Current status](docs/current-status.md) · [Documentation](docs/README.md) · [Roadmap](docs/roadmap.md) · [Development](CONTRIBUTING.md) · [Security](SECURITY.md)
-
-> **In active development.** Core features are being built and tested on staging. A public release and the
-> mini-app hub are still ahead.
+> **In active development.** We’re testing the core features on staging. A public release and the mini-app hub
+> are still ahead.
 
 ## What exists today
 
-- **Your page:** arrange text, pictures, links and projects in a space of your own.
-- **Your identity:** sign in with an AT Protocol account, with profile records stored on your Personal Data Server.
-- **Your conversations:** one-to-one, end-to-end encrypted messaging through Matrix.
-- **Your controls:** choose audiences for content, manage account security, and export or delete your account data.
-- **Everyday tools:** follow people, manage bookmarks and notifications, and search members and the web.
+- **Build your page.** Arrange text, pictures, links and projects as cards.
+- **Choose your audience.** Share content with followers, friends or people you select.
+- **Stay in touch.** Follow people, manage notifications and send end-to-end encrypted one-to-one messages.
+- **Manage your account.** Review signed-in browsers, export your data or delete your account.
 
 The [implementation inventory](docs/current-status.md) covers the details and limitations. Communities are not
 usable yet. A plugin foundation exists, but a hub of mini apps is still part of the vision.
@@ -37,7 +47,7 @@ portable data should let you change services without leaving your digital life b
 - **Privacy people can use.** Clear choices and as little personal information collected as reasonably possible.
 - **Ownership that travels.** Control over your identity and content, with ways to take them elsewhere.
 - **Choice by design.** Use the features you need, with explicit permissions for optional apps.
-- **Open foundations.** AT Protocol for identity and records; Matrix for messaging.
+- **Open foundations.** AT Protocol handles identity and records. Chat currently uses Matrix. We plan to move to mimid.
 
 ## Explore the project
 
