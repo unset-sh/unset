@@ -1,10 +1,11 @@
+import { HEADLINE, SEARCH_DESCRIPTION, SENTENCE } from "../homepage-text.ts";
 import type { PageSeo, PublicPage, SharingCard } from "../seo.ts";
 
 export type SearchConfig = Readonly<{ ORIGIN: string; SEARCH_LISTING: "on" | "off" }>;
 export const DEFAULT_SHARE_IMAGE_PATH = "/sharing/unset.png";
 const DEFAULT_SHARE_IMAGE = Object.freeze({
   path: DEFAULT_SHARE_IMAGE_PATH,
-  alt: "The unset mark above the words unset.sh",
+  alt: "The unset.sh logo",
   width: 1200,
   height: 630,
 });
@@ -12,9 +13,9 @@ const DEFAULT_SHARE_IMAGE = Object.freeze({
 /** Fixed public routes that actually exist. Dynamic content must supply its own authorized public records. */
 export const HOME: PublicPage = Object.freeze({
   path: "/",
-  title: "unset — Your page, projects and links",
-  description:
-    "Bring your introduction, projects and links together in a page built on the AT Protocol. Your corner of the internet, with unset.",
+  title: `unset — ${HEADLINE}`,
+  description: SEARCH_DESCRIPTION,
+  sharingDescription: SENTENCE,
   searchVisible: true,
 });
 export const PUBLIC_PAGES: readonly PublicPage[] = [HOME];
@@ -65,6 +66,7 @@ export function publicPageSeo(page: PublicPage, config: SearchConfig): PageSeo {
   return {
     title: page.title.trim(),
     description: page.description.trim(),
+    sharingDescription: (page.sharingDescription ?? page.description).trim(),
     canonical: absolutePath(config.ORIGIN, page.path),
     indexable: isSearchVisible(page, config),
     type: page.type ?? "website",
@@ -99,7 +101,7 @@ export function homeSeo(config: SearchConfig): PageSeo {
 export function siteSharing(config: SearchConfig): SharingCard {
   return {
     title: "unset",
-    description: HOME.description,
+    description: SENTENCE,
     image: {
       url: absolutePath(config.ORIGIN, DEFAULT_SHARE_IMAGE.path),
       alt: DEFAULT_SHARE_IMAGE.alt,
