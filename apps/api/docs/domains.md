@@ -248,8 +248,9 @@ over ten minutes old.
 
 Only the resulting standing is stored (`app.member_trust`): `limited`, `held`, `restricted` or `lifted`, when the
 seven days end and when the ways were last looked at. The ways themselves are never stored. Today's use of each
-allowance is a counter in Valkey that expires after two days (`libs/valkey/daily-counts.ts`); without Valkey one
-API process counts alone. A spend that then fails for the server's reasons (a PDS or the image worker down) is given
+allowance is a counter in Valkey that expires after two days (`libs/valkey/daily-counts.ts`); with no queue Valkey configured, one
+API process counts alone. When a configured one does not answer, the action is refused
+([Valkey](libs.md#valkey-libsvalkey)). A spend that then fails for the server's reasons (a PDS or the image worker down) is given
 back; a picture the check refused is not.
 
 A report sent through unset (`POST /reports`, a chat report) holds a limited member: the seven days no longer lift the
