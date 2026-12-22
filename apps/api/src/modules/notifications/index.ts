@@ -19,6 +19,7 @@ const bodyOf = (entry: {
   readonly id: string;
   readonly reason: string;
   readonly topic: string | null;
+  readonly about: string | null;
   readonly community?: string;
   readonly text: string | null;
   readonly plugin: string | null;
@@ -29,6 +30,7 @@ const bodyOf = (entry: {
   id: entry.id,
   reason: entry.reason,
   topic: entry.topic,
+  ...(entry.about === null ? {} : { member: entry.about }),
   ...(entry.community === undefined ? {} : { community: entry.community }),
   text: entry.text,
   plugin: entry.plugin,

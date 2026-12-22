@@ -128,11 +128,11 @@ test("an entry about a member is named by who has the handle now, and by the DID
     return read.ok ? new Set(read.list.entries.map((entry) => entry.topic)) : undefined;
   };
   expect(await topics()).toEqual(new Set(["wanted.unset.ac"]));
-  for (const status of ["invalid", "unavailable"] as const) {
-    verdict = { status };
-    expect(await topics(), status).toEqual(new Set([former, long]));
-  }
-  // Words, so the last known name serves; the entry links nowhere by it.
-  verdict = { status: "last_known", handle: "wanted.unset.ac" as Handle };
-  expect(await topics()).toEqual(new Set(["wanted.unset.ac"]));
+  // The entry says who did something, so a name from before an outage does not serve either.
+  const unproven: HandleVerdict[] = [
+    { status: "invalid" },
+    { status: "unavailable" },
+    { status: "last_known", handle: "wanted.unset.ac" as Handle },
+  ];
+  for (verdict of unproven) expect(await topics(), verdict.status).toEqual(new Set([former, long]));
 });

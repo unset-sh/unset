@@ -200,6 +200,8 @@ export type NotificationEntry = {
   readonly id: string;
   readonly reason: string;
   readonly topic: string | null;
+  /** The DID of the member a follow or friend entry is about; an old entry has none. */
+  readonly member?: string;
   /** The DID of the community a community's entry is about. */
   readonly community?: string;
   readonly text: string | null;

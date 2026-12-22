@@ -78,9 +78,9 @@ describe("the caller's notification inbox", () => {
     const entries = [
       {
         id: FIRST,
-        reason: "sign_in",
-        topic: null,
-        about: null,
+        reason: "friend_request",
+        topic: "ada.unset.sh",
+        about: parseDid(`did:plc:${"a".repeat(24)}`) as Did,
         text: null,
         plugin: null,
         place: null,
@@ -117,8 +117,9 @@ describe("the caller's notification inbox", () => {
       const response = await send(app, "GET", "/me/notifications?limit=2");
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({
-        data: entries.map(({ about: _, ...entry }) => ({
+        data: entries.map(({ about, ...entry }) => ({
           ...entry,
+          ...(about === null ? {} : { member: about }),
           sentAt: SENT.toISOString(),
         })),
         count: 1,

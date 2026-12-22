@@ -99,7 +99,8 @@
   /** Where a dismissal returns: this filter, and for Unread, the visit's start. */
   const returnQuery = $derived(queryOf(filter === "all" ? {} : { f: filter }, false));
 
-  const nameOf = (request: Parameters<typeof profileName>[0]) => profileName(request);
+  /** Who asks: their handle only while it verifies, never the last one known, as the member answers on the strength of it. */
+  const nameOf = ({ lastHandle: _, ...request }: Parameters<typeof profileName>[0]) => profileName(request);
 
   /** An answer is on its way: the buttons say so to a screen reader. */
   let answering = $state(false);
@@ -264,8 +265,7 @@
                     wants to be friends</span
                   >
                   <span class="block text-xs text-muted-foreground"
-                    >{#if (request.handle ?? request.lastHandle) && hasName(request)}@{request.handle ??
-                        request.lastHandle} ·
+                    >{#if request.handle && hasName(request)}@{request.handle} ·
                     {/if}Friend request · {agoText(request.createdAt, now)}</span
                   >
                   {#if request.description}
@@ -442,7 +442,7 @@
     </h2>
   </div>
   <p class="mt-2 text-sm text-muted-foreground">
-    {#if (request.handle ?? request.lastHandle) && hasName(request)}@{request.handle ?? request.lastHandle} ·{/if}
+    {#if request.handle && hasName(request)}@{request.handle} ·{/if}
     <time datetime={request.createdAt} title={timeText(request.createdAt)}>{agoText(request.createdAt, now)}</time>
   </p>
   {#if request.description}<p dir="auto" class="mt-3">{request.description}</p>{/if}

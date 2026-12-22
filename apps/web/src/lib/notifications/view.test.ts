@@ -72,14 +72,23 @@ describe("notification view", () => {
     expect(sourceOf({ reason: "plugin" })).toBe("plugins");
   });
 
-  test("a request's pointer is covered by the listed request from the same writer, by handle or DID", () => {
+  test("a request's pointer is covered by the listed request from the same account", () => {
     const requests = [{ did: "did:plc:a", handle: "ada.example.com" }];
-    expect(pointsAtRequest({ reason: "friend_request", topic: "ada.example.com" }, requests)).toBe(true);
-    expect(pointsAtRequest({ reason: "friend_request", topic: "did:plc:a" }, requests)).toBe(true);
-    const lapsed = [{ did: "did:plc:c", lastHandle: "cat.example.com" }];
-    expect(pointsAtRequest({ reason: "friend_request", topic: "cat.example.com" }, lapsed)).toBe(true);
-    expect(pointsAtRequest({ reason: "follow_request", topic: "ada.example.com" }, requests)).toBe(false);
-    expect(pointsAtRequest({ reason: "friend_request", topic: "bob.example.com" }, requests)).toBe(false);
-    expect(pointsAtRequest({ reason: "sign_in", topic: "ada.example.com" }, requests)).toBe(false);
+    const pointer = (reason: string, member?: string) =>
+      viewOf({ ...entry, reason, topic: "ada.example.com", ...(member === undefined ? {} : { member }) });
+    const covered = (view = pointer("friend_request")) => view !== undefined && pointsAtRequest(view, requests);
+    expect(covered(pointer("friend_request", "did:plc:a"))).toBe(true);
+    expect(covered(pointer("follow_request", "did:plc:a"))).toBe(false);
+    // An old pointer says only what its writer was called.
+    expect(covered(pointer("friend_request"))).toBe(false);
+  });
+
+  test("a handle that changed hands neither hides another account's pointer nor keeps an answered one", () => {
+    // The two lists are read apart: the handle was Ada's for the entries, and is Bob's for the requests.
+    const from = (did: string, topic: string) =>
+      viewOf({ ...entry, reason: "friend_request", topic, member: did }) as NonNullable<ReturnType<typeof viewOf>>;
+    const bob = [{ did: "did:plc:b", handle: "ada.example.com" }];
+    expect(pointsAtRequest(from("did:plc:a", "ada.example.com"), bob)).toBe(false);
+    expect(pointsAtRequest(from("did:plc:b", "bob.example.com"), bob)).toBe(true);
   });
 });
