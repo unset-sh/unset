@@ -555,6 +555,29 @@ definitions, and add `TAP_ADMIN_PASSWORD_FILE` and the secret to the older `inde
 indexer image of `af8d07d0` already reads that variable. Without it that indexer starts and at first reports healthy
 although Tap refuses it, so check that its log says `channel_open`.
 
+Before restoring an API image from before migration `20261222102933_page_narrowing`, finish the changes to fewer people
+that are under way. That image does not read `app.page_narrowing`, so it would show the public copy of a card whose
+member was told it is hidden ([decision 0023](../../../docs/decisions/0023-a-pending-change-only-removes-access.md)):
+
+1. Stop `web`, so no new change starts, and leave `api` and `graph-worker` running.
+2. Make every change due, so the graph worker takes it on its next sweep:
+
+   ```sh
+   dc exec postgres psql -U postgres -d unset -c \
+     "UPDATE app.page_narrowing SET due_at = now() WHERE state IN ('moving', 'settling')"
+   ```
+
+3. Count what is left, until there is no `moving` or `settling`:
+
+   ```sh
+   dc exec postgres psql -U postgres -d unset -c \
+     "SELECT state, count(*) FROM app.page_narrowing WHERE state <> 'finished' GROUP BY state"
+   ```
+
+A `moving` that stays means the member's PDS does not answer or their sign-in has ended. A `conflict` waits for the
+member's own choice. Neither can be finished for them: do not delete the rows, and roll back only once the owner accepts
+that those cards show again, or fix forward.
+
 Restore previous app digests only after checking schema compatibility, and together with the commit they were built
 from: the `migrate` command names a file inside the API image, so an image from before `packages/db` owned that command
 needs its own commit's Compose files, with today's Tap definitions carried over as above. An image rollback does not undo a

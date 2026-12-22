@@ -47,7 +47,9 @@ function world(
     privatePages: {
       read: async (_owner, keep) => ({
         ok: true,
-        cards: privateCards.filter(([visibility]) => keep({ visibility })).map(([, card]) => card),
+        cards: privateCards
+          .filter(([visibility, card]) => keep({ uri: card.sourceUri ?? "", rkey: visibility, visibility }))
+          .map(([, card]) => card),
       }),
     },
     graph: {
@@ -58,6 +60,7 @@ function world(
           : { ok: true, value: (kind === "follow" ? options.follow : options.friend) ?? "none" },
       sync: async () => ({ ok: true, value: undefined }),
     },
+    narrowings: { of: async () => [] },
     audiencePages: {
       read: async (_viewer, _owner, audience) => {
         reads.push(audience);

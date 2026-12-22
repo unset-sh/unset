@@ -8,6 +8,8 @@ import type { Did } from "../../domains/identity/index.ts";
 export const PDS = process.env.SPACES_PDS ?? "https://pds.local.unset.sh";
 export const PLC = new URL(process.env.SPACES_PLC ?? "https://plc.local.unset.sh");
 const HANDLE_DOMAIN = process.env.SPACES_HANDLE_DOMAIN ?? ".pds.local.unset.sh";
+/** A local PDS that asks for no invitation needs no admin password here. */
+const OPEN_SIGN_UP = process.env.SPACES_OPEN_SIGN_UP === "true";
 const ADMIN_PASSWORD_FILE = "/run/secrets/pds_admin_password";
 
 function admin(): string {
@@ -32,17 +34,25 @@ async function post(method: string, body: unknown, authorization: string): Promi
   return (await response.json()) as Record<string, unknown>;
 }
 
-export type TestAccount = { readonly did: Did; readonly handle: string; readonly bearer: string };
+export type TestAccount = {
+  readonly did: Did;
+  readonly handle: string;
+  readonly bearer: string;
+  readonly password: string;
+};
 
 const agents = new Map<string, Agent>();
 
 export async function newAccount(): Promise<TestAccount> {
-  const { code } = await post("com.atproto.server.createInviteCode", { useCount: 1 }, admin());
+  const invite = OPEN_SIGN_UP
+    ? {}
+    : { inviteCode: (await post("com.atproto.server.createInviteCode", { useCount: 1 }, admin())).code };
   const name = `sp-${crypto.randomUUID().slice(0, 8)}`;
   const handle = `${name}${HANDLE_DOMAIN}`;
+  const password = crypto.randomUUID();
   const made = await post(
     "com.atproto.server.createAccount",
-    { handle, email: `${name}@example.invalid`, password: crypto.randomUUID(), inviteCode: code },
+    { handle, email: `${name}@example.invalid`, password, ...invite },
     "",
   );
   const did = String(made.did) as Did;
@@ -58,12 +68,17 @@ export async function newAccount(): Promise<TestAccount> {
         }),
     }),
   );
-  return { did, handle, bearer };
+  return { did, handle, bearer, password };
+}
+
+export function agentOf(did: string): Agent {
+  const agent = agents.get(did);
+  if (agent === undefined) throw new Error("no such test account");
+  return agent;
 }
 
 export const pdsCall = (async (_ctx, did, op) => {
-  const agent = agents.get(did);
-  if (agent === undefined) throw new Error("no such test account");
+  const agent = agentOf(did);
   try {
     return { kind: "ok", value: await op(agent) };
   } catch (error) {

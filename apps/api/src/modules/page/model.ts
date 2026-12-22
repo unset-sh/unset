@@ -8,21 +8,42 @@ import { CardLevel, Cid, Rkey } from "../../server/http/document-schema.ts";
 /** The levels sh.unset.actor.page `visibility` knows (packages/lexicons/lexicons/sh/unset/actor/page.json), earlier ones included. */
 const Level = t.UnionEnum(VISIBILITIES);
 
+const Unfinished = t.UnionEnum(["moving", "conflict"]);
+
 /** Who sees the caller's profile, as their main page chooses it. */
 export const PageBody = closed({
   visibility: Level,
   /** Cards that could not be moved to match the new level yet (the PDS did not answer); choosing again retries. */
   unmoved: t.Optional(t.Integer({ minimum: 1 })),
+  /**
+   * A change to fewer people that others are already held to: `moving` while the server is still writing it, `conflict`
+   * when only choosing again ends it.
+   */
+  unfinished: t.Optional(Unfinished),
   /** On a read: whether the member ever chose a level (setup asks until they have). */
   chosen: t.Optional(t.Boolean()),
 });
 export const PageEditBody = closed({ visibility: Level });
 
-/** Who sees one card from now on: its own level, or null to follow the page's. `cid` is the version the editor shows. */
-export const CardVisibilityBody = closed({ cid: Cid, visibility: t.Nullable(CardLevel) });
+/**
+ * Who sees one card from now on: its own level, or null to follow the page's. `cid` is the version the editor shows;
+ * `keep` says it is the one to keep of two that differ, and the other is removed.
+ */
+export const CardVisibilityBody = closed({
+  cid: Cid,
+  visibility: t.Nullable(CardLevel),
+  keep: t.Optional(t.Literal(true)),
+});
 export const CardVisibilityParams = closed({ rkey: Rkey });
-/** The card where it now is: the CID a later save swaps on, and its own level. */
-export const CardVisibilityAnswer = closed({ cid: Cid, visibility: t.Optional(CardLevel) });
+/**
+ * The card where it now is: the CID a later save swaps on, and its own level. `unfinished`: others are held to the
+ * level already, and the server is still moving the card.
+ */
+export const CardVisibilityAnswer = closed({
+  cid: Cid,
+  visibility: t.Optional(CardLevel),
+  unfinished: t.Optional(t.Literal("moving")),
+});
 export const CardMissing = Problem(404, ["not_found"]);
 
 /** Refusals both routes share: no session, the grant gone, not allowed, or a server that did not answer. */

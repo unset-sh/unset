@@ -151,8 +151,13 @@ export function createProfile(client: BackendClient): Pick<Accounts, ProfileMeth
       call(async () => {
         const result = await api.me.page.get(as(token, deadline));
         if (result.error) return mapped(result.error, PAGE);
-        const { visibility, chosen } = result.data;
-        return { ok: true, visibility, ...(chosen === undefined ? {} : { chosen }) };
+        const { visibility, chosen, unfinished } = result.data;
+        return {
+          ok: true,
+          visibility,
+          ...(chosen === undefined ? {} : { chosen }),
+          ...(unfinished === undefined ? {} : { unfinished }),
+        };
       }),
 
     setVisibility: (token, visibility, deadline) =>
@@ -163,6 +168,7 @@ export function createProfile(client: BackendClient): Pick<Accounts, ProfileMeth
           ok: true,
           visibility: result.data.visibility,
           ...(result.data.unmoved === undefined ? {} : { unmoved: result.data.unmoved }),
+          ...(result.data.unfinished === undefined ? {} : { unfinished: result.data.unfinished }),
         };
       }),
 

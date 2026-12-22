@@ -6,6 +6,7 @@ import {
   PAGE_SYNC_ATTEMPTS,
   reportPageSync,
   runPageSync,
+  syncPage,
   syncPageChanges,
   type PageSync,
   type PageSyncPorts,
@@ -119,5 +120,45 @@ describe("page sync", () => {
       }),
     );
     expect(beats).toBe(2);
+  });
+});
+
+describe("a page's sync in the worker", () => {
+  const free = <T>(_did: Did, work: () => Promise<T>) => work();
+  /** How one try at a page ended, and the failures reported. */
+  const oneTry = async (page: Partial<Parameters<typeof syncPage>[0]>) => {
+    let failures = 0;
+    const ended = await syncPage({
+      whose: async () => "member",
+      repair: async () => undefined,
+      finish: async () => "done",
+      close: async () => false,
+      locked: free,
+      failed: () => void (failures += 1),
+      ...page,
+    })(A);
+    return { ended, failures };
+  };
+
+  test("ends as the page was left, and a page that stays unread is closed once its day is over", async () => {
+    for (const left of ["done", "cards", "unread"] as const)
+      expect(await oneTry({ finish: async () => left })).toEqual({ ended: left, failures: 0 });
+    expect(await oneTry({ finish: async () => "unread", close: async () => true })).toEqual({
+      ended: "closed",
+      failures: 0,
+    });
+  });
+
+  test("is unsettled, and reported, when it broke or its lock was not had or was lost", async () => {
+    const lost = async <T>(_did: Did, work: () => Promise<T>): Promise<T> => {
+      await work();
+      throw new Error("page lock lost");
+    };
+    for (const page of [
+      { finish: () => Promise.reject(new Error("down")) },
+      { locked: () => Promise.reject(new Error("lock.timeout")) },
+      { locked: lost },
+    ])
+      expect(await oneTry(page)).toEqual({ ended: "unsettled", failures: 1 });
   });
 });

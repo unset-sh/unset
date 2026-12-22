@@ -1,0 +1,106 @@
+# 0023. A pending change may remove access, never grant it
+
+Status: proposed. Date: 2026-12-22.
+
+## Context
+
+Making a card or a page less open takes several writes: the audiences' spaces, the member's personal space, their public
+repo, and the page level that Postgres and OpenFGA decide by. The index then has to catch up. No transaction spans them. A write can be refused, land with its
+answer lost, or be the last thing a process does.
+
+Before this decision a change that failed part way left the public copy in place, and nothing that read the repo or the
+index could tell that the member had closed it. A failed page change even put the wider level back. Both show people
+what the member had asked to hide.
+
+## Decision
+
+We will record a change to fewer people in Postgres, in `app.page_narrowing`, before any other effect. The row holds the
+member's DID, the card's key (empty for the whole page), the level asked for, a version, its state and, while it is
+unfinished, the CID of the public version it started from. It never holds content.
+
+- **It only removes access.** Every read by someone other than the member takes the stricter of the row and what the
+  records say. No row, state or retry ever opens anything.
+- **A failure keeps the stricter level.** Only the member asking again, through unset, lifts it.
+- **Nothing is deleted on a guess.** A retry removes the public copy only while it still matches the private one. If
+  either changed meanwhile, both stay, nobody else sees them, and the member chooses. A member who deletes the private
+  copy during the change deletes the public one too only while it is the version the change started from.
+- **It never locks the member out.** An unfinished change does not stop them reading their page, exporting it or
+  deleting a card or the account. New content for a card still waiting to leave the public repo is saved once the card
+  has moved, which the save tries first; when that fails the editor keeps the text and says so.
+- **New content follows the stricter level.** What the member writes for fewer people is not sent to the public repo,
+  and nothing is saved when the level cannot be read.
+- **It works beside the recorded page level.** `app.profile_level` says what the page record held when it was last read,
+  and decides who may open the page. A row here says what the member asked for since. A reader needs both to agree.
+- **It fails closed.** When the table cannot be read, others get 503.
+- **It retries itself.** Each unfinished row has its own due time and attempt count, and a sweep finds it.
+- **A finished row keeps one repo revision.** The public repo's revision is read before the card is seen to be gone.
+  Everything the index has at or before it stays hidden; anything later is new.
+- **Deleting a public card is the narrowest change.** It is recorded the same way before the commit, since the index
+  others read can hear of it much later. Nothing is left to retry, so the row starts where a finished move does: waiting
+  for the repo to be seen without the card. A commit the repo refuses puts the row back as it was. One whose answer is
+  lost leaves the card hidden, and the member is asked if it turns out to be there still.
+- **A write belongs to its change.** Every write asks the page's lock first. Every public write names the head read
+  before its change was recorded, and every move changes that head.
+
+Pages, pictures and avatars are served with `no-store`, because a copy kept by a browser or a cache outlives any row. A picture
+is served only to its owner, or with a card that shows it and that the caller is shown, also after a change has finished.
+
+## Exceptions
+
+- **Published again elsewhere.** After a change has finished, content the member publishes from another app is their own
+  doing and shows. While the change is unfinished it stays hidden, and the member is asked.
+- **A picture used twice.** A picture that another public card also shows stays public. One that only a record no page
+  lists still uses stays in the public repo, but unset serves it to nobody else.
+- **The member's own PDS.** It answers anyone directly until the public copy is deleted. Texts say "hidden on unset",
+  never that something is gone everywhere.
+- **Accounts their host stopped serving.** They are hidden by their own rule (`appview.account`), not by a row here.
+- **An edited card shows its old words** until the index hears of the new ones, normally within seconds. A row can only
+  hide a card, so recording each edit would take the card away from everybody for that time.
+
+## Consequences
+
+Each read by someone else costs one more indexed query, and a second one when a signed-in member is shown cards kept
+for signed-in members. A picture is asked for again on every view, and each time costs
+a read of its owner's page.
+
+The finished row keeps a card's key and a revision after the content is gone. It keeps no CID and no content. The rows
+stay until the card is opened to everyone again or the account is erased. One row for each member then stays, which holds
+only a version, so an answer already on its way can tell that something was closed and opened again.
+
+A change that finds nothing public left still commits the page record unchanged, to move the head. Followers of the repo
+see that a commit happened, not what it was about.
+
+An older API image does not know the table. A rollback therefore first finishes the unfinished changes
+([staging guide](../../deploy/environments/staging/README.md)). If that step is skipped, the older image shows everyone the
+public copy of each card or page whose change is not over, though its member was told it is hidden. The rows stay, and
+apply again once the newer image is back.
+
+A space accepts a delete whenever it arrives, so one sent by a process that then lost the lock could take the private card
+after the move. [0024](0024-a-fence-orders-writes-to-a-members-spaces.md) orders those writes; it also says for whom
+that is not complete yet. Nobody is shown more than before in either case.
+
+## Alternatives considered
+
+- **Delete the public copy first.** A failure after it loses the card. Rejected.
+- **Put the wider level back on failure.** It shows people what the member just hid, and the write that puts it back can
+  fail as well. Rejected.
+- **Keep the state in the page record.** The record is public, so it would announce what the member is hiding, and it is
+  the write that fails. Rejected.
+- **Trust the recorded page level alone.** It knows a page's level and nothing about a card. Rejected.
+- **Keep the CIDs of old versions.** A card can have had many, so the list has no bound, and it keeps a trace of each
+  deleted version. One revision covers them all. Rejected.
+- **Always keep a private copy when publishing.** It would change where every card is stored, for a loss that
+  [0024](0024-a-fence-orders-writes-to-a-members-spaces.md) closes without that. Rejected.
+
+## Revisit when
+
+The retries move to BullMQ, the index gets replay protection of its own, or spaces accept a conditional write.
+
+## Sources
+
+- [AT Protocol repository specification](https://atproto.com/specs/repository): each commit has a revision (`rev`) that
+  only increases.
+- The `com.atproto.repo.applyWrites` lexicon: `swapCommit` guards one commit to one repo.
+- `@atproto/pds` 0.6.0, `actor-store/repo/transactor.js` and `actor-store/space/transactor.js`: the head is compared
+  inside the write's transaction; a space batch takes no head.
+- [RFC 9111, section 5.2.2.5](https://www.rfc-editor.org/rfc/rfc9111#section-5.2.2.5): `no-store`.
