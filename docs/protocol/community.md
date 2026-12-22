@@ -26,7 +26,7 @@ space and role records unset first drew up.
 
 unset holds no group's password or keys. To write as a group it holds an OAuth grant the group host issued when a
 member approved unset for that group; the host checks that member's roles at every write, under the group's write
-lock, and ends the grant when they leave or lose the role. No copy of the roles is kept in OpenFGA.
+lock, and ends the grant when they leave or lose the role. unset.sh keeps no copy of the roles.
 
 ## Records
 
