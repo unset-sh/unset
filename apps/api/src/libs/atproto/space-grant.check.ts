@@ -132,6 +132,7 @@ async function signedIn(scope: string) {
     requestLock,
     fetch: network,
     identityResolver,
+    knownPds: () => undefined,
     log,
   });
   // An older image is the same client with the scope it asked for: a loopback client's id carries its scope.

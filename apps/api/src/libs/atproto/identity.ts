@@ -420,6 +420,12 @@ export function createIdentity(options: IdentityOptions) {
     return pds;
   }
 
+  /** Where `did`'s repo is if that was asked at most `ttlMs` ago, without asking; undefined when it is not known. */
+  function knownPds(did: Did): URL | undefined {
+    const document = documents.get(did);
+    return document === undefined ? undefined : (pdsIn(document, internalHosts) ?? undefined);
+  }
+
   /** Drops what this process holds of `did`; a lookup already running may fill it again until it expires. */
   function forget(did: Did): void {
     const document = documents.lastKnown(did);
@@ -434,6 +440,7 @@ export function createIdentity(options: IdentityOptions) {
     handleOf,
     documentOf,
     pdsOf,
+    knownPds,
     /** The same identities for the OAuth client, whose `noCache` is passed on; a document without a usable PDS throws. */
     oauth,
     forget,

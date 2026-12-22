@@ -25,4 +25,5 @@ export const memberGrants = (
     fetch: (input, init) =>
       server.answer(input instanceof Request ? new Request(input, init) : new Request(String(input), init)),
     identityResolver: identity.oauth,
+    knownPds: identity.knownPds,
   });

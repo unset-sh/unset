@@ -17,6 +17,7 @@ import {
   TokenRevokedError,
 } from "@atproto/oauth-client";
 import { buildAtprotoLoopbackClientMetadata } from "@atproto/oauth-types";
+import type { Did } from "../../../domains/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { StoreError } from "../../../shared/store-error.ts";
 import { ConfigError, type Secret } from "@unset-sh/server-kit";
@@ -79,6 +80,31 @@ function withJwk<V extends { dpopKey: Key }, S extends { dpopJwk: PrivateJwk }>(
       await store.set(key, { ...rest, dpopJwk: privateJwkOf(dpopKey) } as unknown as S);
     },
     del: (key) => store.del(key),
+  };
+}
+
+/**
+ * `store`, where the token set of an account known to be hosted elsewhere by now reads as expired. The library sends to
+ * the PDS a set was issued for until it renews the set, so without this a member who moved would go on writing to the
+ * server they left while their token lasts. The renewal asks for their identity afresh, then goes on at the new PDS, or
+ * ends the session when that names another authorization server.
+ */
+function followingMoves(
+  store: SavedStore<SavedSession>,
+  knownPds: OAuthClientOptions["knownPds"],
+): SavedStore<SavedSession> {
+  return {
+    async get(did, options) {
+      const saved = await store.get(did, options);
+      // A set without these is one the library refuses by itself.
+      const aud = saved?.tokenSet?.aud;
+      if (saved === undefined || aud === undefined || !URL.canParse(aud)) return saved;
+      const known = knownPds(did as Did);
+      if (known === undefined || known.origin === new URL(aud).origin) return saved;
+      return { ...saved, tokenSet: { ...saved.tokenSet, expires_at: new Date(0).toISOString() } };
+    },
+    set: (did, value) => store.set(did, value),
+    del: (did) => store.del(did),
   };
 }
 
@@ -225,6 +251,8 @@ export type OAuthClientOptions = {
   readonly fetch: Fetch;
   /** identity.ts `oauth`: at most minutes old when a sign-in starts, fresh whenever a token's `sub` is checked. */
   readonly identityResolver: Identity["oauth"];
+  /** identity.ts `knownPds`: where an account's repo was minutes ago, if this process has looked. */
+  readonly knownPds: Identity["knownPds"];
   readonly log: Logger;
 };
 
@@ -244,7 +272,7 @@ export async function createOAuthClient(options: OAuthClientOptions) {
       clientMetadata: clientMetadata(options.redirectUri),
       ...(keyset ? { keyset } : {}),
       stateStore: withJwk<InternalStateData, SavedState>(options.stateStore),
-      sessionStore: withJwk<Session, SavedSession>(sessionStore),
+      sessionStore: withJwk<Session, SavedSession>(followingMoves(sessionStore, options.knownPds)),
       runtimeImplementation: runtimeImplementation(requestLock),
       // The library's Fetch type is Bun's `typeof fetch`, which adds `preconnect`; it does nothing here, since it would
       // open a socket outside the guard. boundAtprotoFetch counts the response before the library parses it.

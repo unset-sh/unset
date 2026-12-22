@@ -68,13 +68,14 @@ export async function createAtprotoRuntime(
     ...(config.ATPROTO_OAUTH_KEYSET ? { signingKeyset: config.ATPROTO_OAUTH_KEYSET } : {}),
     fetch: (input, init) => timedStep("pds-fetch", () => oauthFetch(input, init)),
     identityResolver: identity.oauth,
+    knownPds: identity.knownPds,
   });
   return { sealer, guard, identity, ...grants };
 }
 
 type MemberGrantsOptions = Pick<
   OAuthClientOptions,
-  "redirectUri" | "signingKeyset" | "fetch" | "identityResolver" | "log"
+  "redirectUri" | "signingKeyset" | "fetch" | "identityResolver" | "knownPds" | "log"
 > & {
   readonly pool: Pool;
   readonly lockPool: Pool;
@@ -115,6 +116,7 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
     groupLock: (name, fn) => groupLock(name, renewals.under(fn)),
     fetch: renewals.fetch(options.fetch),
     identityResolver: options.identityResolver,
+    knownPds: options.knownPds,
     log,
   });
   // Every call to a member's PDS restores their OAuth session here (pds-call.ts). A grant found dead is deleted, and

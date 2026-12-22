@@ -7,6 +7,7 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { JoseKey } from "@atproto/jwk-jose";
 import { Secret } from "@unset-sh/server-kit";
+import type { Did } from "../../../domains/identity/index.ts";
 import type { LogEvent, LogFields, Logger } from "../../../shared/log/index.ts";
 import { NetGuardError } from "../../egress/index.ts";
 import { didDocument, identityOver, plcAnswering } from "../identity.fake.ts";
@@ -58,6 +59,8 @@ type World = {
   token?: () => Response;
   /** Where DID is hosted now; PDS unless a test moves it. */
   pds?: string;
+  /** The authorization server every PDS names; its own origin when absent. */
+  issuer?: string;
   isPlcSilent?: boolean;
   /** The identity resolver's clock. */
   now?: number;
@@ -125,8 +128,12 @@ async function setup(world: World = {}) {
   const tokenBodies: URLSearchParams[] = [];
   const par = world.par ?? [() => json({ request_uri: REQUEST_URI, expires_in: 299 }, 201)];
   const box: StandIn = { pars, posts, tokenBodies, par, ...(world.token ? { token: world.token } : {}) };
-  const server = (url: URL, request: Request): Promise<Response> =>
-    world.server ? Promise.resolve(world.server(url)) : standIn(url, request, box);
+  const server = (url: URL, request: Request): Promise<Response> => {
+    if (world.server) return Promise.resolve(world.server(url));
+    if (world.issuer !== undefined && url.pathname === "/.well-known/oauth-protected-resource")
+      return Promise.resolve(json({ resource: url.origin, authorization_servers: [world.issuer] }));
+    return standIn(url, request, box);
+  };
   /** Every host the client sent a request to, so a refusal can show it asked no outside server. */
   const hosts: string[] = [];
   const requests: Request[] = [];
@@ -156,6 +163,7 @@ async function setup(world: World = {}) {
       return server(new URL(request.url), request);
     },
     identityResolver: identity.oauth,
+    knownPds: identity.knownPds,
     log,
   });
   const run = (input: string, prompt?: "login" | "none") =>
@@ -173,6 +181,7 @@ async function setup(world: World = {}) {
   const complete = (query: URLSearchParams) => completeAuthorization(client, query, log);
   return {
     client,
+    identity,
     run,
     started,
     complete,
@@ -543,6 +552,73 @@ describe("restore", () => {
     world.pds = "https://new-pds.dev";
     expect(await outcome(flow.client.restore(DID))).toBe("auth_dead");
     expect(flow.sessions.has(DID)).toBe(false);
+  });
+
+  describe("with a token that is still good, after the member moved", () => {
+    const NEW_PDS = "https://new-pds.dev";
+    const WRITE = "/xrpc/com.atproto.repo.putRecord";
+    /** A signed-in member who has just moved to NEW_PDS, which names `issuer`; `write` is what a save does. */
+    async function moved(issuer?: string) {
+      const world: World = { now: 0 };
+      const flow = await setup(world);
+      expect((await flow.complete(await flow.started())).ok).toBe(true);
+      world.pds = NEW_PDS;
+      if (issuer !== undefined) world.issuer = issuer;
+      const write = async () => (await flow.client.restore(DID)).fetchHandler(WRITE, { method: "POST" });
+      const written = () =>
+        flow.requests
+          .map((request) => new URL(request.url))
+          .flatMap((url) => (url.pathname === WRITE ? [url.origin] : []));
+      /** What is held of the account goes stale, and something (a page, a list) looks at it again. */
+      const seenAgain = async () => {
+        world.now = 5 * 60_000;
+        await flow.identity.handleOf(DID as Did);
+      };
+      return { ...flow, world, write, written, seenAgain };
+    }
+
+    test("to another authorization server, the session ends and nothing reaches the server they left", async () => {
+      const flow = await moved();
+      await flow.seenAgain();
+      expect(await outcome(flow.write())).toBe("auth_dead");
+      expect(flow.sessions.has(DID)).toBe(false);
+      expect(flow.written()).toEqual([]);
+    });
+
+    test("under the same authorization server, the session goes on at the new one", async () => {
+      const flow = await moved(PDS);
+      await flow.seenAgain();
+      expect(await outcome(flow.write())).toBe("restored");
+      expect(await outcome(flow.write())).toBe("restored");
+      expect(flow.written()).toEqual([NEW_PDS, NEW_PDS]);
+      // One renewal, not one for each write.
+      expect(flow.tokenBodies.map((body) => body.get("grant_type"))).toEqual(["authorization_code", "refresh_token"]);
+    });
+
+    test("a session already restored goes on at the new one too", async () => {
+      const flow = await moved(PDS);
+      const session = await flow.client.restore(DID);
+      await flow.seenAgain();
+      await session.fetchHandler(WRITE, { method: "POST" });
+      expect(flow.written()).toEqual([NEW_PDS]);
+    });
+
+    test("nothing is written anywhere while the directory can't confirm it, and the session stays", async () => {
+      const flow = await moved();
+      await flow.seenAgain();
+      flow.world.isPlcSilent = true;
+      expect(await outcome(flow.write())).toBe("unavailable");
+      expect(flow.written()).toEqual([]);
+      expect(flow.sessions.has(DID)).toBe(true);
+    });
+
+    test("until the account is looked at again, a write still goes to the server they left", async () => {
+      const flow = await moved();
+      expect(await outcome(flow.write())).toBe("restored");
+      flow.world.now = 5 * 60_000;
+      expect(await outcome(flow.write())).toBe("restored");
+      expect(flow.written()).toEqual([PDS, PDS]);
+    });
   });
 
   test("restore_with_a_client_key_no_longer_held_ends_the_session", async () => {

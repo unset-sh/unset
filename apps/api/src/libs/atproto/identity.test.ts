@@ -389,6 +389,19 @@ describe("one question", () => {
   });
 });
 
+describe("where an account was last seen", () => {
+  test("is told without asking, and only while it is fresh", async () => {
+    const resolver = identity();
+    expect(resolver.knownPds(ALICE)).toBeUndefined();
+    await resolver.pdsOf(ALICE);
+    asked = [];
+    expect(resolver.knownPds(ALICE)).toEqual(new URL(PDS));
+    clock += 5 * MINUTE;
+    expect(resolver.knownPds(ALICE)).toBeUndefined();
+    expect(asked).toEqual([]);
+  });
+});
+
 describe("many callers for one identity", () => {
   test("cause one lookup of each kind", async () => {
     const resolver = identity();

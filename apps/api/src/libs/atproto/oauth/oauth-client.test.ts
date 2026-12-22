@@ -42,6 +42,7 @@ function baseOptions() {
     requestLock: async <T>(_name: string, fn: () => T | PromiseLike<T>) => fn(),
     fetch: async () => new Response(null, { status: 503 }),
     identityResolver: identityOver({ fetch: async () => new Response(null, { status: 503 }) }).oauth,
+    knownPds: () => undefined,
     log: silentLog,
   };
 }
@@ -156,6 +157,7 @@ describe("client", () => {
     const options = baseOptions();
     const { client } = await createOAuthClient({
       ...options,
+      knownPds: () => undefined,
       identityResolver: identityOver({
         txt: async () => [`did=${did}`],
         fetch: plcAnswering(() => didDocument(did, "https://pds.example.com", ["alice.unset.sh"])),
