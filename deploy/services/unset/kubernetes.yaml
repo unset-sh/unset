@@ -80,7 +80,7 @@ spec:
             ]
           env: [{ name: UNSET_SERVICE, value: backend }, { name: PG_POOL_MAX, value: "3" }]
           ports: [{ containerPort: 8080 }, { containerPort: 8082 }]
-          readinessProbe:
+          readinessProbe: &probe
             exec:
               {
                 command:
@@ -92,8 +92,9 @@ spec:
                   ],
               }
             timeoutSeconds: 5
-          # The probe above answers for the database and OpenFGA too, whose outage a restart does not mend.
-          livenessProbe: { tcpSocket: { port: 8080 }, periodSeconds: 20, failureThreshold: 6 }
+          # Two minutes unready is a restart: Bun's Valkey client stops reconnecting for good after a longer outage of
+          # valkey-queue, and only a new process connects again.
+          livenessProbe: { <<: *probe, periodSeconds: 20, failureThreshold: 6 }
           startupProbe: { tcpSocket: { port: 8080 }, periodSeconds: 3, failureThreshold: 40 }
           # Requests still arrive for a moment after the pod is marked for removal.
           lifecycle: { preStop: { sleep: { seconds: 5 } } }
