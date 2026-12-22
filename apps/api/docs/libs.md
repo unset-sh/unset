@@ -99,20 +99,33 @@ sends. No other file builds a client (`pds-call.guard.test.ts`). `@atproto/api` 
 tokens and reports.
 
 The client reads an answer of any size, so it only ever gets a fetch that has already counted the bytes and the depth.
-Its own listing has no bound on pages, so listings stay in `listing.ts`. It never asks twice: `pdsCall` decides that.
+Its own listing has no bound on pages, so listings stay in `listing.ts`. A file may be larger than 1 MiB; an error in
+place of one may not (`boundFileFetch`). The client never asks twice: `pdsCall` decides that.
 
 A public read (`public-record.ts`) has four outcomes, and one never stands for another:
 
 | Outcome       | When                                                                                        |
 | ------------- | ------------------------------------------------------------------------------------------- |
 | The record    | The PDS sent one, of whatever type; the owning domain validates it                          |
-| `not_found`   | The PDS said so by name (`RecordNotFound`, `BlobNotFound`)                                  |
+| `not_found`   | The PDS said so by name (`RecordNotFound`, `BlobNotFound`) with a 400 or 404                |
 | `failed`      | The answer broke the contract, was refused by a bound or a redirect, or was another refusal |
 | `unavailable` | Nobody answered in time, or the PDS answered 5xx or 429                                     |
 
 A record is swapped on the CID it was read at, or on "there is none". One that comes without its CID is not written
-over. A write is sent once: a lost answer, a 5xx and a proxy's bare 4xx leave it unconfirmed, while a refusal that the
-PDS names is final.
+over.
+
+**A write whose answer does not settle it stays unconfirmed.** It counts as failed, with nothing written, only after a
+refusal that the PDS source documents, under the status it comes with (`WROTE_NOTHING` in `pds-errors.ts`). A lost
+answer, a 5xx, a 408, a 429, a 409 that is no `InvalidSwap` and any other name leave it open, and so does a result that
+is not the one of its own write. A deleted card stays hidden from readers until the repo has been seen without it.
+
+**An uncertain write is never sent again.** Only a request that the PDS refused before it ran it goes out twice: the
+OAuth library answers a DPoP nonce challenge ([RFC 9449, section 9](https://www.rfc-editor.org/rfc/rfc9449#section-9))
+and an expired token once each.
+
+**An account is inactive only when its PDS says so**: `active: false`, or `RepoNotFound`. After any other answer the
+account stays as hidden as it was and is asked about again. A PDS without `getRepoStatus` (501) has said nothing about
+the account, so it is asked again too.
 
 ## Answers from AT Protocol servers (`libs/atproto/bounded-fetch.ts`)
 

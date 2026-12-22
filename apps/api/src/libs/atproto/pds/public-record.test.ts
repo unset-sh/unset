@@ -107,6 +107,8 @@ describe("a public record", () => {
   test.each([
     ["answers 500", json({ error: "InternalServerError" }, 500)],
     ["has had too many requests", json({ error: "RateLimitExceeded" }, 429)],
+    ["calls it missing under a 503", json({ error: "RecordNotFound" }, 503)],
+    ["calls it missing under a 429", json({ error: "RecordNotFound" }, 429)],
     ["hangs up", (request: Request) => request.socket.destroy()],
   ])("of a PDS that %s could not be asked for", async (_what, answered) => {
     answer = answered;
@@ -177,7 +179,7 @@ describe("a public file", () => {
   test("the PDS does not hold is not found, and one it cannot send now is not", async () => {
     answer = json({ error: "BlobNotFound", message: "Blob not found" }, 400);
     expect(await file()).toEqual({ ok: false, reason: "not_found" });
-    answer = json({ error: "InternalServerError" }, 502);
+    answer = json({ error: "BlobNotFound" }, 502);
     expect(await file()).toEqual({ ok: false, reason: "unavailable" });
   });
 });
@@ -192,15 +194,22 @@ describe("whether a PDS serves an account", () => {
     expect(await status()).toBeUndefined();
   });
 
-  test("is no where it holds no such account or knows no such method", async () => {
+  test("is no where it holds no such account", async () => {
     answer = json({ error: "RepoNotFound" }, 400);
-    expect(await status()).toEqual({ active: false });
-    answer = json({ error: "MethodNotImplemented" }, 501);
     expect(await status()).toEqual({ active: false });
   });
 
-  test.each([429, 500, 503])("is unknown after a %d", async (code) => {
-    answer = json({ error: "Unavailable" }, code);
+  test.each([
+    ["a bare 400", {}, 400],
+    ["a 401", { error: "AuthenticationRequired" }, 401],
+    ["a 403", { error: "Forbidden" }, 403],
+    ["a 404 for the method", { error: "XRPCNotSupported" }, 404],
+    ["a 408", { error: "RequestTimeout" }, 408],
+    ["a 429", { error: "RepoNotFound" }, 429],
+    ["a 501", { error: "MethodNotImplemented" }, 501],
+    ["a 503", { error: "RepoNotFound" }, 503],
+  ])("is unknown after %s", async (_what, body, code) => {
+    answer = json(body, code);
     expect(await status()).toBeUndefined();
   });
 

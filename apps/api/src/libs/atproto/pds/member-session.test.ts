@@ -108,17 +108,18 @@ test("a commit refused for its old token is sent again with the renewed one", as
   ]);
 });
 
-test.each([["a nonce named in the body alone", 401, {}]])(
-  "a commit answered with %s is not sent again",
-  async (_what, status, more) => {
-    const headers = { ...more, "dpop-nonce": "nonce-2" };
-    const { pdsCall, seen } = await signedIn(APPLY, () =>
-      Response.json({ error: "use_dpop_nonce" }, { status, headers }),
-    );
-    expect(await save(pdsCall)).toEqual({ kind: "transient", code: "pds_unavailable" });
-    expect(seen.map(({ proof }) => proof.nonce)).toEqual([undefined, "nonce-1"]);
-  },
-);
+test.each([
+  ["a 408", 408, {}],
+  ["a nonce named under another status", 409, { "www-authenticate": 'DPoP error="use_dpop_nonce"' }],
+  ["a nonce named in the body alone", 401, {}],
+])("a commit answered with %s is not sent again", async (_what, status, more) => {
+  const headers = { ...more, "dpop-nonce": "nonce-2" };
+  const { pdsCall, seen } = await signedIn(APPLY, () =>
+    Response.json({ error: "use_dpop_nonce" }, { status, headers }),
+  );
+  expect(await save(pdsCall)).toEqual({ kind: "transient", code: "pds_unavailable" });
+  expect(seen.map(({ proof }) => proof.nonce)).toEqual([undefined, "nonce-1"]);
+});
 
 test("a file is sent whole again after the nonce", async () => {
   const blob = { $type: "blob" as const, ref: { $link: FILE }, mimeType: "image/webp", size: 3 };

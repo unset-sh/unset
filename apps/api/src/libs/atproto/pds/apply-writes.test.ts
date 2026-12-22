@@ -38,6 +38,8 @@ function pds(answer: unknown, status = 200) {
   return { pdsCall, sent };
 }
 const commit = { cid: NEXT, rev: REV };
+const DELETED = { $type: "com.atproto.repo.applyWrites#deleteResult" };
+const ELSEWHERE = `at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.card/${TEXT[0].rkey}`;
 const result = (kind: "create" | "update", collection: string, rkey: string) => ({
   $type: `com.atproto.repo.applyWrites#${kind}Result`,
   uri: `at://${DID}/${collection}/${rkey}`,
@@ -150,29 +152,59 @@ describe("applyRecordWrites", () => {
     expect(sent).toHaveLength(1);
   });
 
-  test("a refusal the PDS names wrote nothing; a proxy's bare 4xx says nothing of the commit", async () => {
-    const named = pds({ error: "InvalidRequest", message: "Too many writes" }, 400);
-    expect(await applyRecordWrites(named.pdsCall, null, DID, TEXT, HEAD)).toEqual({
+  test("a refusal the PDS documents wrote nothing", async () => {
+    const { pdsCall } = pds({ error: "InvalidRequest", message: "Too many writes" }, 400);
+    expect(await applyRecordWrites(pdsCall, null, DID, TEXT, HEAD)).toEqual({
       kind: "rejected",
       xrpcError: "InvalidRequest",
       status: 400,
     });
-    const bare = pds("Request Timeout", 408);
-    expect(await applyRecordWrites(bare.pdsCall, null, DID, TEXT, HEAD)).toEqual({
-      kind: "transient",
-      code: "pds_unavailable",
-    });
+  });
+
+  test.each([
+    ["a bare 408", "Request Timeout", 408],
+    ["a named 408", { error: "RequestTimeout" }, 408],
+    ["a bare 400", "Bad Request", 400],
+    ["a 409 that is no swap", { error: "Conflict" }, 409],
+    ["a 429", { error: "RateLimitExceeded" }, 429],
+    ["a refused swap under a 5xx", { error: "InvalidSwap" }, 503],
+    ["a refused swap under a 429", { error: "InvalidSwap" }, 429],
+  ])("%s says nothing of the commit, which is not sent again", async (_what, answer, status) => {
+    const { pdsCall, sent } = pds(answer, status);
+    expect(await createCardRepo(pdsCall).applyWrites(DID, TEXT, HEAD)).toEqual({ ok: false, failure: "unconfirmed" });
+    expect(sent).toHaveLength(1);
   });
 
   test.each([
     ["none", { commit, results: [] }],
     ["one of another record", { commit, results: [result("update", "sh.unset.card", "3jzfcijpj2z2c")] }],
+    ["one of another collection", { commit, results: [result("update", "sh.unset.actor.page", TEXT[0].rkey)] }],
+    [
+      "one of another repo",
+      { commit, results: [{ ...result("update", "sh.unset.card", TEXT[0].rkey), uri: ELSEWHERE }] },
+    ],
+    ["one of a create", { commit, results: [result("create", "sh.unset.card", TEXT[0].rkey)] }],
+    ["one of a deletion", { commit, results: [DELETED] }],
     ["no list at all", { commit }],
   ])("an accepted commit whose results are %s is unconfirmed, not unsaved", async (_what, answer) => {
     const { pdsCall } = pds(answer);
     expect(await applyRecordWrites(pdsCall, null, DID, TEXT, HEAD)).toEqual({
       kind: "ok",
       value: { kind: "unconfirmed" },
+    });
+  });
+
+  test("a deletion answered as anything but a deletion is unconfirmed", async () => {
+    const gone = [{ op: "delete", collection: "sh.unset.card", rkey: TEXT[0].rkey }] as const;
+    const updated = pds({ commit, results: [result("update", "sh.unset.card", TEXT[0].rkey)] });
+    expect(await applyRecordWrites(updated.pdsCall, null, DID, gone, HEAD)).toEqual({
+      kind: "ok",
+      value: { kind: "unconfirmed" },
+    });
+    const deleted = pds({ commit, results: [DELETED] });
+    expect(await applyRecordWrites(deleted.pdsCall, null, DID, gone, HEAD)).toEqual({
+      kind: "ok",
+      value: { kind: "saved", records: [] },
     });
   });
 
@@ -192,11 +224,11 @@ describe("applyRecordWrites", () => {
 });
 
 describe("the card repo's commit", () => {
-  test("a 401, a 403 scope refusal, a 429 or a lock timeout wrote nothing; a timeout or 5xx may have landed", async () => {
+  test("a 401, a 403 scope refusal or a lock timeout wrote nothing; a 429, a timeout or a 5xx may have landed", async () => {
     const cases = [
       [{ kind: "auth_dead" }, "session_ended"],
       [{ kind: "scope_missing" }, "scope_missing"],
-      [{ kind: "transient", code: "pds_rate_limited" }, "pds_unreachable"],
+      [{ kind: "transient", code: "pds_rate_limited" }, "unconfirmed"],
       [{ kind: "transient", code: "lock_timeout" }, "pds_unreachable"],
       [{ kind: "transient", code: "pds_unavailable" }, "unconfirmed"],
     ] as const;

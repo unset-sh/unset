@@ -8,7 +8,7 @@ import { isUnreachable, NetGuardError } from "../../egress/index.ts";
 import type { Fetch } from "../../egress/library-fetch.ts";
 import { NestedTooDeepError } from "../bounded-fetch.ts";
 import { type DidString, publicClient } from "./repo-client.ts";
-import { isXrpcError } from "./repo-record.ts";
+import { isRefusal, notFound } from "./pds-errors.ts";
 
 export type PublicReadFailure = { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" };
 export type PublicRecord = { readonly ok: true; readonly value: unknown; readonly cid?: string } | PublicReadFailure;
@@ -21,11 +21,11 @@ const refused = (cause: unknown): boolean =>
   (cause instanceof NetGuardError && !isUnreachable(cause) && cause.code !== "egress.dns_no_record");
 
 /**
- * A failed public read. Only the PDS's own word `notFound` is not_found. An answer that breaks the contract, or that
+ * A failed public read. Only the PDS's own word `missing` is not_found. An answer that breaks the contract, or that
  * was refused, is failed. A PDS that could not be asked, or will not answer now, is unavailable.
  */
-function publicReadFailure(error: unknown, notFound: string): PublicReadFailure {
-  if (isXrpcError(error, notFound)) return { ok: false, reason: "not_found" };
+function publicReadFailure(error: unknown, missing: "RecordNotFound" | "BlobNotFound"): PublicReadFailure {
+  if (isRefusal(error, notFound(missing))) return { ok: false, reason: "not_found" };
   if (error instanceof XrpcResponseError)
     return { ok: false, reason: error.status >= 500 || error.status === 429 ? "unavailable" : "failed" };
   if (error instanceof XrpcInvalidResponseError) return { ok: false, reason: "failed" };

@@ -132,6 +132,14 @@ describe("a record of the member's own", () => {
     expect(JSON.parse(String(sentTo(PUT)[0]?.body))).toMatchObject({ swapRecord: null });
   });
 
+  test("called missing by a server that failed is not missing, and nothing is written over it", async () => {
+    answers = { [GET]: json({ error: "RecordNotFound" }, 503), [PUT]: saved };
+    const { load, save } = member();
+    expect(await load()).toEqual(unavailable);
+    expect(await save()).toEqual(unavailable);
+    expect(sentTo(PUT)).toEqual([]);
+  });
+
   test("that came without its CID is not written over", async () => {
     answers = {
       [GET]: json({ uri: `at://${DID}/${AT.collection}/self`, value: { $type: AT.collection } }),
@@ -163,6 +171,9 @@ describe("a write whose answer is lost is sent once", () => {
     ["the PDS never answers", () => undefined],
     ["the PDS fails", json({ error: "InternalServerError" }, 500)],
     ["the PDS answers what no PDS does", json({ ok: true })],
+    ["a named 408 comes back", json({ error: "RequestTimeout" }, 408)],
+    ["a 5xx names a refused swap", json({ error: "InvalidSwap" }, 502)],
+    ["a 401 names a nonce and brings none", json({ error: "use_dpop_nonce" }, 401)],
   ])("when %s", async (_what, answer) => {
     answers = { [GET]: stored({}), [PUT]: answer };
     expect(await member(300).save()).toEqual(unavailable);

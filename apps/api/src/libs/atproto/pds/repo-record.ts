@@ -9,6 +9,7 @@ import { com } from "@unset-sh/lexicons/atproto";
 import type { DocumentWrite } from "../../../domains/page/page-commit.ts";
 import type { Did } from "../../../domains/identity/index.ts";
 import type { CallOpts, PdsContext, PdsResult } from "./pds-call.ts";
+import { INVALID_SWAP, isRefusal, notFound, writeFailure } from "./pds-errors.ts";
 
 export type RecordAddress = { readonly collection: string; readonly rkey: string };
 export type StoredRecord = { readonly value: unknown; readonly cid: string | null };
@@ -26,6 +27,7 @@ export type PdsCall = <T>(
   opts: CallOpts,
 ) => Promise<PdsResult<T>>;
 
+/** For what goes through the old Agent, whose errors carry the name alone; the official client's: `isRefusal`. */
 export function isXrpcError(error: unknown, name: string): boolean {
   return typeof error === "object" && error !== null && (error as { error?: unknown }).error === name;
 }
@@ -45,7 +47,7 @@ async function getRecord(client: Client, did: Did, at: RecordAddress): Promise<S
     const { body } = await client.xrpc(com.atproto.repo.getRecord, { params });
     return { value: toJson(body.value), cid: body.cid ?? null };
   } catch (error: unknown) {
-    if (isXrpcError(error, "RecordNotFound")) return null;
+    if (isRefusal(error, notFound("RecordNotFound"))) return null;
     throw error;
   }
 }
@@ -97,8 +99,8 @@ export async function saveRecord<C extends string>(
         // A PDS answers no commit when the record was already exactly this.
         return body.commit === undefined ? { kind: "saved" } : { kind: "saved", rev: body.commit.rev };
       } catch (error: unknown) {
-        if (isXrpcError(error, "InvalidSwap")) return { kind: "conflict" };
-        throw error;
+        if (isRefusal(error, INVALID_SWAP)) return { kind: "conflict" };
+        throw writeFailure(error);
       }
     },
     { idempotent: false },
@@ -148,42 +150,45 @@ export function applyRecordWrites(
     did,
     async (_xrpc, client): Promise<ApplyOutcome> => {
       try {
-        const { body } = await client.xrpc(com.atproto.repo.applyWrites, {
-          body: { repo: did, writes: writes.map(applyWrite), swapCommit } as com.atproto.repo.applyWrites.$InputBody,
+        const { body } = await client.xrpc(applyWrites, {
+          body: { repo: client.assertDid, writes: writes.map(applyWrite), swapCommit },
         });
-        const records = recordsOf(body.results, writes);
+        const records = recordsOf(body.results, did, writes);
         return records === undefined ? { kind: "unconfirmed" } : { kind: "saved", records };
       } catch (error: unknown) {
-        if (isXrpcError(error, "InvalidSwap")) return { kind: "conflict" };
-        throw error;
+        if (isRefusal(error, INVALID_SWAP)) return { kind: "conflict" };
+        throw writeFailure(error);
       }
     },
     { idempotent: false },
   );
 }
 
+const { applyWrites } = com.atproto.repo;
+
 function applyWrite(write: DocumentWrite) {
   const { collection, rkey } = write;
-  if (write.op === "delete") return { $type: "com.atproto.repo.applyWrites#delete", collection, rkey };
-  return { $type: `com.atproto.repo.applyWrites#${write.op}`, collection, rkey, value: { ...write.record } };
+  if (write.op === "delete") return applyWrites.delete.$build({ collection, rkey });
+  // The record is the domain's own JSON, which the client sends as it is.
+  const value = { ...write.record } as com.atproto.repo.applyWrites.Create["value"];
+  return applyWrites[write.op].$build({ collection, rkey, value });
 }
 
-/** Each create's and update's record, in write order. A delete's result (#deleteResult) carries no CID. */
-function recordsOf(
-  results: com.atproto.repo.applyWrites.$OutputBody["results"],
-  writes: readonly DocumentWrite[],
-): ApplyRecords | undefined {
-  if (results === undefined || results.length !== writes.length) return undefined;
+type Results = com.atproto.repo.applyWrites.$OutputBody["results"];
+
+/**
+ * Each create's and update's record, in write order. Undefined unless every result is that of its own write: the kind of
+ * operation, and the repo, collection and key. A deletion's result has no more than its kind.
+ */
+function recordsOf(results: Results, did: Did, writes: readonly DocumentWrite[]): ApplyRecords | undefined {
+  if (results?.length !== writes.length) return undefined;
   const records: { rkey: string; cid: string }[] = [];
-  for (let index = 0; index < writes.length; index += 1) {
-    const write = writes[index];
+  for (const [index, { op, collection, rkey }] of writes.entries()) {
     const result = results[index];
-    if (write === undefined || result === undefined) return undefined;
-    if (write.op === "delete") continue;
-    if (!("cid" in result) || typeof result.cid !== "string" || result.cid === "") return undefined;
-    if (!("uri" in result) || typeof result.uri !== "string" || !result.uri.endsWith(`/${write.rkey}`))
-      return undefined;
-    records.push({ rkey: write.rkey, cid: result.cid });
+    if (result?.$type !== `com.atproto.repo.applyWrites#${op}Result`) return undefined;
+    if (op === "delete") continue;
+    if (!("uri" in result) || result.uri !== `at://${did}/${collection}/${rkey}`) return undefined;
+    records.push({ rkey, cid: result.cid });
   }
   return records;
 }

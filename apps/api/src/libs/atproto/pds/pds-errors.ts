@@ -73,7 +73,7 @@ export type OpFailure =
   | { readonly kind: "scope_missing"; readonly scope?: string }
   | { readonly kind: "rejected"; readonly xrpcError: string; readonly status: number }
   | { readonly kind: "retryable" }
-  /** The official client got no answer. Not sent again: a write may have landed, and nothing here tells which it was. */
+  /** No answer, or one that leaves open whether a write landed (`writeFailure`). Not sent again. */
   | { readonly kind: "unanswered" }
   | { readonly kind: "unexpected" };
 
@@ -103,6 +103,68 @@ function missingScope(error: unknown): string | undefined {
   return message === undefined ? undefined : /^Missing required scope "([^"\s]{1,256})"$/.exec(message)?.[1];
 }
 
+type Refusal = { readonly names: readonly string[]; readonly statuses: readonly number[] };
+
+/**
+ * Whether the official client's call was refused with one of `names`. A name counts only in an XRPC error body and under
+ * the status it comes with: a server that is down or busy (5xx, 429) says nothing of the record, whatever it names.
+ */
+export function isRefusal(error: unknown, { names, statuses }: Refusal): boolean {
+  if (!(error instanceof XrpcResponseError) || !statuses.includes(error.status)) return false;
+  return isXrpcErrorPayload(error.payload) && names.includes(error.error);
+}
+/** The lexicons give no status. @atproto/pds 0.6.0 answers 400; the other is what HTTP has for the same thing. */
+export const notFound = (name: "RecordNotFound" | "BlobNotFound" | "RepoNotFound"): Refusal => ({
+  names: [name],
+  statuses: [400, 404],
+});
+export const INVALID_SWAP: Refusal = { names: ["InvalidSwap"], statuses: [400, 409] };
+
+/**
+ * What a PDS refuses a commit with before it writes, read in @atproto/pds 0.6.0 (dist/) and what it runs on. A 429 is
+ * left out though that PDS sends one before it writes: a proxy or another PDS may count a commit it already carried out.
+ */
+const WROTE_NOTHING: readonly Refusal[] = [
+  // api/com/atproto/repo/{applyWrites,putRecord}.js, repo/prepare.js, actor-store/{repo,blob}/transactor.js, whose
+  // transaction a throw undoes; InvalidToken: auth-verifier.js.
+  {
+    names: ["InvalidRequest", "InvalidToken", "BlobNotFound", "InvalidMimeType", "InvalidSize"],
+    statuses: [400],
+  },
+  // auth-verifier.js, and @atproto/oauth-provider 0.28.0 errors/*.js for the token and its proof.
+  {
+    names: [
+      "AuthenticationRequired",
+      "AuthMissing",
+      "AccountTakedown",
+      "AccountDeactivated",
+      "invalid_token",
+      "invalid_dpop_proof",
+      "use_dpop_nonce",
+    ],
+    statuses: [401],
+  },
+  // auth-verifier.js.
+  { names: ["AccountNotFound"], statuses: [403] },
+  // @atproto/xrpc-server 0.13.20 util.js, and body-parser, which it reads a body with.
+  { names: ["PayloadTooLarge", "PayloadTooLargeError"], statuses: [413] },
+  { names: ["UnsupportedMediaType", "UnsupportedMediaTypeError"], statuses: [415] },
+];
+
+/** The PDS answered a write with what does not say whether it was carried out. */
+class UncertainWriteError extends Error {
+  override readonly name = "UncertainWriteError";
+}
+
+/** Why a write by the official client failed: `error` itself, unless it is an answer after which it may have landed. */
+export function writeFailure(error: unknown): unknown {
+  if (!(error instanceof XrpcResponseError)) return error;
+  if (WROTE_NOTHING.some((refusal) => isRefusal(error, refusal))) return error;
+  // The grant does not cover the call (@atproto/oauth-scopes 0.6.0 scope-missing-error.js, RFC 6750 section 3.1).
+  if (error.status === 403 && scopeMissing(error)) return error;
+  return new UncertainWriteError("The answer does not say whether the write landed", { cause: error });
+}
+
 /** How one XRPC attempt failed. */
 export function opFailure(error: unknown): OpFailure {
   const status = statusOf(error);
@@ -123,6 +185,6 @@ export function opFailure(error: unknown): OpFailure {
   // Not a wrapped one, which the member's OAuth session throws: writes that lost their answer would be sent again.
   if (error instanceof NetGuardError && isUnreachable(error)) return { kind: "retryable" };
   if (status !== undefined && status >= 500) return { kind: "retryable" };
-  if (error instanceof XrpcFetchError) return { kind: "unanswered" };
+  if (error instanceof XrpcFetchError || error instanceof UncertainWriteError) return { kind: "unanswered" };
   return { kind: "unexpected" };
 }

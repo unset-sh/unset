@@ -6,8 +6,10 @@ import { AuthMethodUnsatisfiableError, TokenInvalidError, TokenRefreshError } fr
 import type { Did } from "../../../domains/identity/index.ts";
 import type { LogEvent, Logger } from "../../../shared/log/index.ts";
 import { createPdsCall, type PdsContext } from "./pds-call.ts";
+import { applyRecordWrites } from "./repo-record.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
+const HEAD = "bafyreidfayvfuwqa7qlnopdjiqrxzs6blmoeu4rujcjtnci5beludirz2a";
 
 function harness(
   world: {
@@ -136,6 +138,17 @@ describe("pdsCall", () => {
     );
     expect(once).toEqual({ kind: "transient", code: "pds_unavailable" });
     expect(calls).toBe(1);
+  });
+
+  test("pdsCall.a_write_that_may_have_landed_is_no_unexpected_error", async () => {
+    const { pdsCall, lines, fetches } = harness({ fetch: async () => new Response(null, { status: 503 }) });
+    const gone = [{ op: "delete", collection: "sh.unset.card", rkey: "3jzfcijpj2z2a" }] as const;
+    expect(await applyRecordWrites(pdsCall, null, DID, gone, HEAD)).toEqual({
+      kind: "transient",
+      code: "pds_unavailable",
+    });
+    expect(fetches()).toBe(1);
+    expect(lines).toEqual([]);
   });
 
   test("pdsCall.401_auth_dead", async () => {
