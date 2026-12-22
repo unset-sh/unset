@@ -2,7 +2,8 @@
 // pod's NetworkPolicy, and a connection opened in that gap (about 0.2 s) stays open afterwards. This runs first, as an
 // init container, so the container that must open no connection starts only when it can open none.
 // It tries addresses the rules forbid and that answer without them. Only a refusal counts, which is how K3s's policy
-// controller answers; an open port or silence keeps the pod waiting, for ever if the rules never arrive.
+// controller answers; an open port or silence keeps the pod waiting, for ever if the rules never arrive. That proof
+// rests on both addresses answering a pod without rules, which network-test.sh checks from one (the K3s environment).
 // Run by each image's own Bun (kubernetes.yaml); nothing here is imported by the apps.
 import { connect } from "node:net";
 

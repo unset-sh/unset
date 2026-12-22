@@ -26,6 +26,19 @@ spec:
     spec:
       # The image's `node` user.
       securityContext: { runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000 }
+      initContainers:
+        # An environment may switch off its guard against private addresses, and then only the network rules hold it. So
+        # it starts once they do (../unset/await-policy.ts). Its own image has no Bun.
+        - name: await-policy
+          image: oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+          command: [bun, --no-env-file, /etc/await-policy/await-policy.ts]
+          env:
+            - { name: NODE, valueFrom: { fieldRef: { fieldPath: status.hostIP } } }
+            - { name: FORBIDDEN, value: "$(NODE):10250 $(KUBERNETES_SERVICE_HOST):443" }
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 500m, memory: 128Mi } }
+          volumeMounts: [{ name: await-policy, mountPath: /etc/await-policy, readOnly: true }]
       containers:
         - name: pds
           image: ghcr.io/bluesky-social/pds@sha256:56a265473c54e76aa69902f73a6ec6eb44d90b49a40526a725bcf69ec3e22f93
@@ -52,6 +65,7 @@ spec:
             - { name: tmp, mountPath: /tmp }
       volumes:
         - { name: secrets, secret: { secretName: pds, defaultMode: 0440 } }
+        - { name: await-policy, configMap: { name: await-policy } }
         - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
   volumeClaimTemplates:
     - metadata: { name: data }

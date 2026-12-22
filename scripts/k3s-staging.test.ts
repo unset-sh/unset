@@ -79,14 +79,12 @@ test("the plugin runner and the image worker open no connection", () => {
   }
 });
 
-test("they start only once their network rules hold, as nobody on the node", () => {
-  for (const name of ["plugin-runner", "image-worker"]) {
-    const pod = named(workloads, name).template?.spec;
-    expect(pod?.hostUsers, name).toBe(false);
-    expect(pod?.initContainers, name).toMatchObject([
+test("they and the PDS start only once their network rules hold", () => {
+  for (const name of ["plugin-runner", "image-worker", "pds"]) {
+    expect(named(workloads, name).template?.spec.initContainers, name).toMatchObject([
       {
         name: "await-policy",
-        image: `unset/${name}`,
+        image: name === "pds" ? (expect.stringMatching(/^oven\/bun:.*@sha256:/) as string) : `unset/${name}`,
         // hardening.yaml does not reach an init container.
         securityContext: {
           allowPrivilegeEscalation: false,
@@ -95,6 +93,28 @@ test("they start only once their network rules hold, as nobody on the node", () 
         },
       },
     ]);
+  }
+});
+
+test("the two that handle what strangers wrote are nobody on the node", () => {
+  for (const name of ["plugin-runner", "image-worker"]) {
+    expect(named(workloads, name).template?.spec.hostUsers, name).toBe(false);
+  }
+});
+
+test("no database logs a statement's text or its values", async () => {
+  type Database = { kind: string; spec: { postgresql?: { parameters?: object } } };
+  const databases = ((await Promise.all(files.map(read))).flat() as Database[]).filter(
+    ({ kind }) => kind === "Cluster",
+  );
+  expect(databases).toHaveLength(2);
+  for (const { spec } of databases) {
+    expect(spec.postgresql?.parameters).toMatchObject({
+      log_min_duration_statement: "-1",
+      log_min_error_statement: "panic",
+      log_parameter_max_length: "0",
+      log_parameter_max_length_on_error: "0",
+    });
   }
 });
 
