@@ -3,6 +3,8 @@ export type PublicPage = Readonly<{
   path: string;
   title: string;
   description: string;
+  /** What a shared link says, where it differs from the search description. */
+  sharingDescription?: string;
   /** Explicit content-level search consent, independent of the site's launch setting. */
   searchVisible: boolean;
   image?: Readonly<{ path: string; alt: string; width: number; height: number }>;
@@ -20,6 +22,7 @@ export type SharingCard = Readonly<{
 export type PageSeo = Readonly<{
   title: string;
   description: string;
+  sharingDescription: string;
   canonical: string;
   indexable: boolean;
   type: "website" | "article" | "profile";

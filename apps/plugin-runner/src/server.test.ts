@@ -7,7 +7,6 @@ import type { WorkerdRunner, WorkerdRunRequest } from "./workerd.ts";
 
 const A = "a".repeat(64);
 const PLUGINS = Array.from({ length: 4 }, (_, index) => String(index + 1).repeat(64));
-const TOKEN = "t".repeat(43);
 const held: (() => void)[] = [];
 let server: ReturnType<typeof Bun.serve>;
 
@@ -19,11 +18,10 @@ const stand: WorkerdRunner = {
         ? Promise.reject(new Error("runner broke"))
         : Promise.resolve({ ok: true, value: "done" }),
   close: () => Promise.resolve(),
-  processes: () => 0,
 };
 
 beforeAll(() => {
-  server = Bun.serve({ port: 0, ...runnerServer(stand, () => Promise.resolve(null)) });
+  server = Bun.serve({ port: 0, ...runnerServer(stand) });
 });
 afterAll(async () => {
   for (const release of held.splice(0)) release();
@@ -38,7 +36,7 @@ const send = (plugin: string, module: string) => {
   });
   return new Promise<{ outcome: Promise<unknown> }>((resolve) => {
     ws.onopen = () => {
-      ws.send(JSON.stringify({ type: "run", plugin, module, token: TOKEN, input: null }));
+      ws.send(JSON.stringify({ type: "run", plugin, module, input: null }));
       resolve({ outcome });
     };
   });
@@ -49,8 +47,7 @@ const settle = async (count: number) => {
   while (held.length < count) await Bun.sleep(5);
 };
 
-test("a fifth run of one plugin answers unavailable while another plugin still runs", async () => {
-  expect(MAX_PER_PLUGIN).toBe(4);
+test("a third run of one plugin answers unavailable while another plugin still runs", async () => {
   const holding = await Promise.all(Array.from({ length: MAX_PER_PLUGIN }, () => send(A, "hold")));
   await settle(MAX_PER_PLUGIN);
   expect(await outcomeOf(A, "hold")).toEqual({ ok: false, error: "unavailable" });
@@ -80,18 +77,13 @@ test("a run that rejects is reported as failed, closes its socket and frees its 
   const reasons: string[] = [];
   const own = Bun.serve({
     port: 0,
-    ...runnerServer(
-      stand,
-      () => Promise.resolve(null),
-      ({ reason }) => reasons.push(reason),
-    ),
+    ...runnerServer(stand, ({ reason }) => reasons.push(reason)),
   });
   try {
     for (let index = 0; index <= MAX_PER_PLUGIN; index += 1) {
       const ws = new WebSocket(`ws://127.0.0.1:${own.port}/run`);
       const closed = new Promise<void>((resolve) => (ws.onclose = () => resolve()));
-      ws.onopen = () =>
-        ws.send(JSON.stringify({ type: "run", plugin: A, module: "reject", token: TOKEN, input: null }));
+      ws.onopen = () => ws.send(JSON.stringify({ type: "run", plugin: A, module: "reject", input: null }));
       await closed;
     }
     expect(reasons).toEqual(Array.from({ length: MAX_PER_PLUGIN + 1 }, () => "failed"));

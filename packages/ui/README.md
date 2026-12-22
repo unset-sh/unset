@@ -30,9 +30,10 @@ bun run --filter @unset-sh/ui build
 `dist/` is git-ignored. [`svelte-package`](https://svelte.dev/docs/kit/packaging) writes it from `src/lib`: the
 `.svelte` files, their `.d.ts` types, and the `#lib/...` imports turned into relative paths. `exports` gives it with the
 `types` and `svelte` conditions, as the SvelteKit packaging docs describe. The root `bun run check`, CI and the web
-and chat-door images build it before web and chat. Web's and chat's own scripts do not: two builds at once share
-svelte-package's temporary folder and break each other. If an app reports `Cannot find module '@unset-sh/ui/...'`,
-build this package.
+and chat-door images build it before web and chat. Web's `check`, `typecheck`, `test` and `test:bun` scripts build it
+as part of preparing what web depends on; chat's scripts do not. Two builds at once share svelte-package's temporary
+folder and break each other, so don't run web's check beside another build. If chat reports
+`Cannot find module '@unset-sh/ui/...'`, build this package.
 
 ## Animation
 

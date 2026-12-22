@@ -16,7 +16,7 @@ These are the settings that nothing else documents. Ranges are in `config.ts`. T
 | `PROBE_PORT`                                           | api, chat-door, image-worker              | 8081, 8092, 8091      | The health listener                                              |
 | `PG_AUTH_USER`                                         | api                                       | `backend_auth`        | Postgres role for Better Auth's tables                           |
 | `PG_AUTH_POOL_MAX`                                     | api                                       | 5                     | Connections for that role                                        |
-| `LOCK_POOL_MAX`                                        | api                                       | 4                     | Connections that hold advisory locks                             |
+| `LOCK_POOL_MAX`                                        | api                                       | 4                     | Connections for OAuth locks and a few others (`create.ts`)       |
 | `MAIL_SMTP_URL`, `MAIL_FROM`                           | api                                       | none                  | Both or neither. With neither, no mail is sent                   |
 | `DID_DOC_CACHE_MAX`, `HANDLE_CACHE_MAX`                | api                                       | 10000                 | Entries in the in-process DID document and handle caches         |
 | `IDENTITY_DNS_TIMEOUT_MS`, `IDENTITY_HTTP_TIMEOUT_MS`  | api                                       | 3000, 5000            | Handle and DID lookups                                           |
@@ -24,7 +24,6 @@ These are the settings that nothing else documents. Ranges are in `config.ts`. T
 | `CHAT_PAGE_DIR`                                        | chat-door                                 | `/app/apps/chat/dist` | The built chat page. In production it must hold `index.html`     |
 | `TAP_ADMIN_PASSWORD`                                   | indexer                                   | none, required        | Secret, 64 hex characters. Tap's admin password                  |
 | `LISTEN_PORT`                                          | plugin-runner                             | 8080                  | Where the API reaches the runner                                 |
-| `CORE_URL`                                             | plugin-runner                             | none, required        | The API's plugin-call listener, https or http to loopback        |
 | `FGA_URL`, `FGA_STORE_ID`, `FGA_KEY` or `FGA_KEY_FILE` | `bun run write-model` in `packages/authz` | none                  | The store to write the model to (see `packages/authz/AGENTS.md`) |
 
 There is no `.env.example`. `deploy/environments/staging/staging.env.example` lists only the image digests.

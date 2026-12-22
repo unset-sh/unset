@@ -25,10 +25,10 @@ describe("an XRPC answer held to its output lexicon", () => {
   });
 
   test("checks only the successful answers of a call", async () => {
-    const call = lexiconCheckedCall(async (_token: unknown, operation: unknown) =>
+    const call = lexiconCheckedCall(async (operation: unknown) =>
       operation === LIST ? { ok: true as const, value: { bookmarks: 1 } } : { ok: false as const },
     );
-    expect(await call("t", "sh.unset.plugin.notify", {})).toEqual({ ok: false });
-    expect(call("t", LIST, {})).rejects.toThrow(/output lexicon/u);
+    expect(await call("sh.unset.plugin.notify", {})).toEqual({ ok: false });
+    expect(call(LIST, {})).rejects.toThrow(/output lexicon/u);
   });
 });

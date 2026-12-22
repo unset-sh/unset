@@ -1758,6 +1758,7 @@ services:
     logging:
       driver: journald
     mem_limit: 512m
+    memswap_limit: 512m
     networks:
       plugins: null
     pids_limit: 256

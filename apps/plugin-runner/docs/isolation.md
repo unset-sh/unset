@@ -4,48 +4,85 @@ A plugin's backend runs in the plugin runner, never in the API. This page says w
 yet, and how production will hold it in on k3s, as decided in the 2026-12-07 review (plugins in workerd isolates
 inside k3s, no Docker socket).
 
-One process per package and callbacks over HTTPS are today's design, until N06. After it each run has its own process and
-its callbacks use the run's WebSocket ([what changes, and when](../../../docs/current-status.md#rules-that-are-changing),
-[0014](../../../docs/decisions/0014-plugins-are-approved-packages-run-in-isolation.md)). The k3s section below predates that
-choice: production work revisits its pod per package, and the isolation it asks for stays the minimum.
+It describes the source. Staging pins the runner by image digest
+([`unset.override.yaml`](../../../deploy/environments/staging/unset.override.yaml)), and the digest pinned there
+predates one process per run, so staging does not yet run what this page describes.
 
 ## What runs a call
 
 The API reads a plugin's package from the package store (RustFS bucket `plugin-packages`), each file by the SHA-256 of
-its bytes, and refuses bytes that do not match. It sends the bundled backend module to the runner over one WebSocket
-per run, with a run token: 256 random bits that Core maps to the member, the package, the operations granted when the
-run began, and the run's deadline (timeout plus `RUN_GRACE_MS`), and forgets when the run ends. The runner sends each Core call the plugin makes to Core over
-HTTPS (`POST /plugin-calls` on the API's own plugin-call listener, `PLUGIN_CALLS_PORT`), with the token as its bearer
-credential and only the operation and its input as the body, and never hands the token to the isolate, so plugin code
-holds no session and no token. The runner trusts only the CA in `CORE_CA_FILE` and presents no client certificate; plain
-HTTP is allowed only to loopback, for tests. Core reads who the plugin acts for from the token alone, and on every call
-also checks the member's installation record, OpenFGA's copy of it, and the member's own permission. Each call has a
-deadline on both sides (5 seconds in Core, 6 in the runner), each token a budget of `MAX_CALLS` calls, and the listener
-a cap on calls in flight. The same path serves workerd pods and remote backends; the token store stays in the API
-process until the API has replicas.
+its bytes, and refuses bytes that do not match. It opens one WebSocket to the runner for the run and sends the bundled
+backend module and the input. Each call the plugin makes to Core comes back on that socket as an operation and its
+input, numbered, and Core's answer goes out on it. The outcome is the last message.
 
-The runner keeps one workerd process per package. Each run gets a new, unnamed isolate
-loaded through workerd's Worker Loader with no bindings and `globalOutbound: null`: no network, no file system, no
-environment. Its only way out is the RpcTarget the host worker hands it for that run. A run past its deadline, or
-cancelled, kills its package's process, which ends that package's other runs in flight and no one else's (they end
-`crashed`). The runner runs at most `MAX_RUNS` (8) at once and at most `MAX_PER_PLUGIN` (4) of one package, so one
-package cannot take every slot; a run past either answers `unavailable`.
+The socket is what authenticates a call. The API opened it for one run and keeps, in its own memory, who that run acts
+for, the operations granted when it began, its deadline and its call count. No message can name a run, a member or a
+plugin, and there is no token to steal or replay. On every call Core also reads the member's installation record, asks
+OpenFGA about its copy and about the member's own permission, and checks last that the run has not ended meanwhile. A
+call has 5 seconds in Core (6 in the runner) and 32 KiB, a run has `MAX_CALLS` calls, and an API process works on 32 at
+once.
 
-## The gap the process closes
+A write that has to wait its turn (stored values, bookmarks) is checked again when its turn comes, right before it is
+made. A removal deletes in the same turn, so a write is either refused or deleted with the rest. A member whose erasure
+has begun has no installation to read, so no run starts for them and a running one is refused every call.
 
-Open-source workerd enforces no CPU or memory limit on an isolate (`single-tenant-policy.h`, workerd 1.20261202.1). A
-run that spins holds its whole process until the deadline, and one that allocates can crash it. So the unit of
-containment is the process, and the limits come from whatever runs the process:
+A call past its 5 seconds is answered `unavailable`, and its work is told to stop: it begins no further step. A request
+already sent to a store or a PDS is not taken back, since cutting it off would not say whether it was done, and would
+end the write's turn while the store may still be applying it. The call keeps its place among the 32 until its work ends,
+or for 30 seconds (`CALL_HOLD_MS`). Then the place is given back whatever the work does, and `plugin.call` is logged
+with the reason `abandoned`. Regular ones mean something Core calls has no time limit of its own.
 
-| Where           | Unit                      | Limits                                                                                     |
-| --------------- | ------------------------- | ------------------------------------------------------------------------------------------ |
-| Staging (today) | One runner container      | `mem_limit` 512 MiB and `pids_limit` 256 shared by every package's process; read-only root |
-| Production      | One pod per package (k3s) | CPU and memory requests and limits per pod, so one plugin cannot starve another            |
+The runner gives each run a private folder, a callback socket in it, and a workerd process with an empty environment. The
+process holds the trusted host worker, which loads the plugin into one new isolate through workerd's Worker Loader with
+no bindings and `globalOutbound: null`: no network, no file system, no environment. The isolate's only way out is the
+RpcTarget the host worker hands it, whose calls arrive on that run's callback socket.
 
-On staging, a plugin that exhausts the container's memory takes down the other plugins' runs with it. That is accepted
-for first-party plugins on a test VM, and is why marketplace plugins wait for production's pods.
+A run ends when the plugin answers, throws, passes its deadline, crashes, or the API closes the socket. Each time the
+runner kills the process, waits for it to exit, and removes the folder, before it answers and frees the slot. It takes
+`MAX_RUNS` (4) runs at once and `MAX_PER_PLUGIN` (2) of one package. One more is not queued: it answers `unavailable`, which
+the plugin's own page receives and has to show the member.
+
+## Threats
+
+A plugin's code is taken to be hostile, or to have a bug that looks the same.
+
+| A run tries to                                          | What stops it                                                                                                                  |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Act as another run, member or plugin                    | The socket a call arrives on decides whose it is; nothing in the call is read for that                                         |
+| Read another run's data                                 | A process, isolate and folder per run, all gone before the slot is used again                                                  |
+| Call Core after it ended, was cancelled or revoked      | The runner drops calls once a run is over; Core denies them; a grant is read again on every call                               |
+| Reach the network, a file, the environment or a program | The isolate has none; behind it an internal network with only the API, a read-only root, uid 65532, no capabilities, no secret |
+| Hold the runner by spinning, stalling or endless work   | The deadline kills its process; the other runs have their own                                                                  |
+| Exhaust memory                                          | The container's limit: with no swap; the kernel kills the largest process, which is that run's                                 |
+| Flood Core or the logs                                  | `MAX_CALLS` counted in the runner and in Core; output is read and dropped                                                      |
+| Leave something behind                                  | The kill and the folder's removal; if the runner itself is killed, the container's processes and tmpfs go with it              |
+
+What this does not stop:
+
+- **An escape from workerd.** Its README says it "is not a hardened sandbox". Code that broke out of V8 would run as the
+  runner's own user, able to read other runs' folders and signal their processes. The container, without secrets or a
+  network, is what holds it then. That is why only approved packages run.
+- **One run taking the container's memory or CPU.** Nothing caps a single run's share: open-source workerd enforces no
+  CPU or memory limit on an isolate (`single-tenant-policy.h`, workerd 1.20261202.1), and a cgroup per run needs rights
+  this container does not have. Beside a run that spins, others are slower; beside one that fills memory, they wait
+  until it is killed.
+- **Another caller on the `plugins` network.** The runner accepts whoever reaches it, which is the API alone. The run
+  travels unencrypted on that internal network.
+
+## Limits and what they hold
+
+| Where           | Unit                 | Limits                                                                                                         |
+| --------------- | -------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Staging (today) | One runner container | `mem_limit` 512 MiB without swap, `cpus` 0.5 and `pids_limit` 256, shared by at most four runs; read-only root |
+| Production      | Open                 | At least what the k3s section below asks for, for each run or package                                          |
+
+A run that does nothing is about 12 MiB of its own memory and 11 threads; the runner with four of them measured under
+100 MiB and 60 threads on arm64.
 
 ## Production on k3s
+
+This plan was written when one process served each package. It is reworked for a process per run when production is
+planned; the isolation it asks for stays the minimum.
 
 - **A pod per package.** The runner becomes a small scheduler: for each package it keeps (or starts) a pod running
   workerd with that package's host worker, and sends runs to it over the cluster network. The pod has a
@@ -66,9 +103,9 @@ for first-party plugins on a test VM, and is why marketplace plugins wait for pr
 
 ## Sockets and output
 
-workerd talks to the runner over unix sockets in a private directory: the host worker listens on one, and calls back on
-another, which answers only a run id the runner issued. Socket names are short, since a unix socket's path is limited
-(104 bytes on macOS, whose temporary directory is long).
+workerd and the runner talk over two unix sockets in the run's folder: the host worker listens on one and calls back on
+the other. Both are named relative to that folder, since a unix socket's whole path is limited (104 bytes on macOS, whose
+temporary directory is long).
 
 workerd's output can carry what a plugin logged about a member, so it is dropped, except that a process that never
 started reports why. With `debug`, for a developer's own machine, a failed run's error and everything workerd prints,
