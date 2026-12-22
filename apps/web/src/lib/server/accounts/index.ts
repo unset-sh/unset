@@ -200,6 +200,8 @@ export type NotificationEntry = {
   readonly id: string;
   readonly reason: string;
   readonly topic: string | null;
+  /** The DID of the community a community's entry is about. */
+  readonly community?: string;
   readonly text: string | null;
   /** The plugin a plugin's notice opens, and the place in its page; null for every other entry. */
   readonly plugin: string | null;

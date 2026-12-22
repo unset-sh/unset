@@ -89,9 +89,10 @@ describe("the caller's notification inbox", () => {
       },
       {
         id: SECOND,
-        reason: "sign_in",
-        topic: null,
+        reason: "community_accepted",
+        topic: "riders.c.unset.test",
         about: null,
+        community: parseDid(`did:plc:${"g".repeat(24)}`) as Did,
         text: null,
         plugin: null,
         place: null,

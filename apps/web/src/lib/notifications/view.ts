@@ -12,6 +12,7 @@ export type NotificationView = Omit<ReasonScreen, "topicTitle" | "topicBody"> & 
   readonly seen: boolean;
   /** A plugin's notice opens the plugin's page, at the place it named, in place of `href`. */
   readonly plugin?: { readonly name: string; readonly at?: string };
+  /** The community the entry is about, by DID, whose page it opens. */
   readonly community?: string;
 };
 
@@ -79,7 +80,7 @@ export function viewOf(entry: NotificationEntry): NotificationView | undefined {
     sentAt: entry.sentAt,
     seen: entry.seen,
     ...plugin,
-    ...(COMMUNITY_REASONS.has(entry.reason) && entry.topic !== null ? { community: entry.topic } : {}),
+    ...(entry.community === undefined ? {} : { community: entry.community }),
   };
 }
 

@@ -36,11 +36,12 @@ describe("notification view", () => {
   });
 
   test("a community's notice names it and opens its page", () => {
-    const asked = viewOf({ ...entry, reason: "community_join_request", topic: "riders.c.unset.test" });
-    expect([asked?.title, asked?.community]).toEqual([
-      "Someone asked to join riders.c.unset.test",
-      "riders.c.unset.test",
-    ]);
+    const community = "did:plc:cccccccccccccccccccccccc";
+    const notice = { ...entry, reason: "community_join_request", topic: "riders.c.unset.test" };
+    const asked = viewOf({ ...notice, community });
+    expect([asked?.title, asked?.community]).toEqual(["Someone asked to join riders.c.unset.test", community]);
+    // An old notice holds only the name the community had, which can be another's since.
+    expect(viewOf(notice)?.community).toBeUndefined();
     const letIn = viewOf({ ...entry, reason: "community_accepted", topic: null });
     expect([letIn?.title, letIn?.community]).toEqual(["You were let into a community", undefined]);
   });
@@ -75,9 +76,9 @@ describe("notification view", () => {
     const requests = [{ did: "did:plc:a", handle: "ada.example.com" }];
     expect(pointsAtRequest({ reason: "friend_request", topic: "ada.example.com" }, requests)).toBe(true);
     expect(pointsAtRequest({ reason: "friend_request", topic: "did:plc:a" }, requests)).toBe(true);
-    expect(pointsAtRequest({ reason: "follow_request", topic: "ada.example.com" }, requests)).toBe(false);
     const lapsed = [{ did: "did:plc:c", lastHandle: "cat.example.com" }];
     expect(pointsAtRequest({ reason: "friend_request", topic: "cat.example.com" }, lapsed)).toBe(true);
+    expect(pointsAtRequest({ reason: "follow_request", topic: "ada.example.com" }, requests)).toBe(false);
     expect(pointsAtRequest({ reason: "friend_request", topic: "bob.example.com" }, requests)).toBe(false);
     expect(pointsAtRequest({ reason: "sign_in", topic: "ada.example.com" }, requests)).toBe(false);
   });

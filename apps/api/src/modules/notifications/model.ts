@@ -13,6 +13,8 @@ export const NotificationEntry = closed({
   reason: t.UnionEnum(reasons),
   // A member an entry is about is named by handle or DID, either of which may be long.
   topic: t.Nullable(t.String({ minLength: 1, maxLength: MAX_ACCOUNT_NAME })),
+  /** The community a community's entry is about, to open its page by; absent for any other, and for an old entry. */
+  community: t.Optional(t.String({ minLength: 1, maxLength: MAX_ACCOUNT_NAME })),
   /** A plugin's notice's own text; null for every other reason. */
   text: t.Nullable(t.String({ minLength: 1, maxLength: 1400 })),
   /** The plugin a plugin's notice opens, and the place in its page; null for every other entry. */

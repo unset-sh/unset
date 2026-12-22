@@ -6,7 +6,9 @@
 import { parseDid } from "../../domains/identity/index.ts";
 import {
   type Entry,
+  isCommunityReason,
   KEEP_DAYS,
+  type Notification,
   type NotificationId,
   REQUESTER_HIDDEN_HOURS,
   type Reason,
@@ -29,13 +31,19 @@ type Row = {
   seen: boolean;
 };
 
+/** The account an entry is about: a member, or the community whose reason it is (`isCommunityReason`). */
+const aboutOf = ({ about, community }: Notification): string | null => about ?? community ?? null;
+
 const entryOf = (row: Row): Entry | null => {
   if (!(REASONS as readonly string[]).includes(row.reason)) return null;
+  const about = row.about === null ? null : parseDid(row.about);
+  const isCommunity = isCommunityReason(row.reason);
   return {
     id: row.id as NotificationId,
     reason: row.reason as Reason,
     topic: row.topic,
-    about: row.about === null ? null : parseDid(row.about),
+    about: isCommunity ? null : about,
+    ...(isCommunity && about !== null ? { community: about } : {}),
     text: row.text,
     plugin: row.plugin,
     place: row.plugin_place,
@@ -72,7 +80,7 @@ export function createNotificationStore(pool: Pool) {
           ${userId}::uuid,
           ${notification.reason},
           ${notification.topic ?? null},
-          ${notification.about ?? null},
+          ${aboutOf(notification)},
           ${notification.text ?? null},
           ${notification.plugin ?? null},
           ${notification.place ?? null},
@@ -190,9 +198,9 @@ export function createNotificationStore(pool: Pool) {
     },
 
     async insertUnder(userId, notification, limit, hours): Promise<boolean> {
-      // A plugin's notices are counted by the plugin; one about a member by its reason and that member, any
+      // A plugin's notices are counted by the plugin; one about a member or a community by its reason and them, any
       // other source's by its reason and topic. A transaction-scoped advisory lock on that makes concurrent sends count one after another.
-      const source = notification.plugin ?? notification.about ?? notification.topic ?? null;
+      const source = notification.plugin ?? aboutOf(notification) ?? notification.topic ?? null;
       const replaces = notification.plugin !== undefined && notification.dedupeKey !== undefined;
       return await pool.begin(async (tx) => {
         await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`${userId}/${notification.reason}/${source ?? ""}`}, 0))`;
@@ -212,7 +220,7 @@ export function createNotificationStore(pool: Pool) {
           `;
         const rows = await tx<{ id: string }[]>`
           INSERT INTO app.notification (user_id, reason, topic, about, text, plugin, plugin_place, dedupe_key, counted)
-          VALUES (${userId}::uuid, ${notification.reason}, ${notification.topic ?? null}, ${notification.about ?? null},
+          VALUES (${userId}::uuid, ${notification.reason}, ${notification.topic ?? null}, ${aboutOf(notification)},
                   ${notification.text ?? null},
                   ${notification.plugin ?? null}, ${notification.place ?? null}, ${notification.dedupeKey ?? null},
                   ${notification.counted ?? true})
