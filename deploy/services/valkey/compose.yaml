@@ -2,7 +2,7 @@
 # 2026-12-15), the one CI and the root compose.yaml pin.
 # - `valkey`, the cache: the API's picture drafts, check verdicts and notification-settings copies. Losing them is
 #   harmless (a draft is uploaded again), so it keeps nothing on disk and, when full, evicts the least recently used.
-# - `valkey-queue`: the plugin event stream, run tokens, notice limits, new members' daily counts and report-once
+# - `valkey-queue`: the plugin event stream, running places, notice limits, new members' daily counts and report-once
 #   claims, which eviction or a restart must not drop. An append-only file on a volume, fsync once a
 #   second (at most about a second of writes lost on a crash), and never evicts: when full, a write fails rather than
 #   a queued event or a limit silently going.

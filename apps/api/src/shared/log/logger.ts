@@ -119,7 +119,8 @@ const EVENTS = [
   // Members' page levels in Postgres at each page sweep (graph-worker.ts), by kind: verified, unverified or missing.
   "authz.levels",
   "authz.levels_uncounted",
-  // One call from the plugin runner (server/http/serve.ts servePluginCalls): status and ms only. No token, operation or DID.
+  // One call a running plugin made to Core (libs/plugin-sandbox): how it was answered as reason, and ms. No operation
+  // or DID.
   "plugin.call",
   // A plugin package's manifest that Core refused (domains/plugins parseManifest): which field, as reason. No name.
   "plugin.package_refused",

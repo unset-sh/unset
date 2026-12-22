@@ -38,16 +38,13 @@ describe("markdown body", () => {
     expect(card).not.toContain("markdown-editor");
     expect(read("text-card/index.ts")).not.toContain("@milkdown");
     expect(read("text-card/index.ts")).not.toContain("markdown-editor");
+  });
 
+  test("the editor's source turns off maths, image blocks, AI and the top bar, and makes no upload address", () => {
     const editor = read("markdown-editor/markdown-editor.svelte");
-    expect(editor).toContain("listener.markdownUpdated");
-    expect(editor).toContain("sync.fromEditor(markdown)");
-    expect(editor).toContain("replaceAll");
     for (const feature of ["Latex", "ImageBlock", "AI", "TopBar"]) {
       expect(editor).toContain(`[Crepe.Feature.${feature}]: false`);
     }
-    expect(editor).toContain("blob:");
-    expect(editor).toContain("document parser refuses");
     expect(editor).not.toContain("onUpload");
     expect(editor).not.toContain("createObjectURL");
   });

@@ -13,14 +13,13 @@ import {
   createPlugins,
   type InstallationState,
   type InstallationStore,
-  type Plugins,
+  type PluginRunner,
 } from "../../domains/plugins/index.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { createLogger } from "../../shared/log/index.ts";
 import { lexiconCheckedCall } from "../../shared/xrpc-output.ts";
 import { createOpenFgaAuthz } from "../openfga/index.ts";
 import { createPluginCatalog } from "../plugin-store/catalog.ts";
-import { servePluginCalls } from "../../server/http/serve.ts";
 import { createPluginRunner } from "./index.ts";
 
 /** Core's bookmark operations for a test that calls none of them. */
@@ -88,21 +87,26 @@ const storePackage = async (fixture: string): Promise<string> => {
   return sha(text);
 };
 
-/** The instance the runner's Core calls reach: each test's latest, since a run's token lives in the instance that issued it. */
-let current: Plugins | undefined;
-let pluginCalls: ReturnType<typeof servePluginCalls> | undefined;
+/** The runner's client, with every answer to a plugin's call held to the method's output lexicon. */
+const checkedRunner = (timeoutMs: number): PluginRunner => {
+  const runner = createPluginRunner({ url: `http://127.0.0.1:${port}`, timeoutMs });
+  return {
+    timeoutMs,
+    run: (plugin, module, input, call) => runner.run(plugin, module, input, lexiconCheckedCall(call)),
+  };
+};
 
 const plugins = (timeoutMs = 10_000, authorizer = () => access.authorizer) =>
-  (current = createPlugins({
+  createPlugins({
     catalog: createPluginCatalog(packages, catalogIds, log),
     packages,
     store,
     projection: access.plugins,
-    runner: createPluginRunner({ url: `http://127.0.0.1:${port}`, timeoutMs }),
+    runner: checkedRunner(timeoutMs),
     authorizer: authorizer(),
     blockedBy: async () => false,
     core: { readProfile: (m, p) => core.readProfile(m, p), notify: async () => "sent", ...noBookmarks },
-  }));
+  });
 
 const readProfile = (did?: string) => ({
   operation: "sh.unset.plugin.profile.read",
@@ -136,15 +140,6 @@ beforeAll(async () => {
   await access.facts.recordProfileVisibility(BOB, "public");
   await access.facts.recordProfileVisibility(CAROL, "owner-only");
 
-  pluginCalls = servePluginCalls(
-    {
-      call: lexiconCheckedCall(
-        (token, operation, input) => current?.call(token, operation, input) ?? Promise.resolve(denied),
-      ),
-    },
-    0,
-    log,
-  );
   port = freePort();
   runnerTmp = await mkdtemp(join(tmpdir(), "runner-it-"));
   runnerProcess = Bun.spawn(["bun", RUNNER], {
@@ -155,7 +150,6 @@ beforeAll(async () => {
       UNSET_SERVICE: "plugin-runner",
       UNSET_COMMIT: "a".repeat(40),
       LISTEN_PORT: String(port),
-      CORE_URL: `http://127.0.0.1:${pluginCalls.server?.port}`,
     },
     stdout: "ignore",
   });
@@ -170,7 +164,6 @@ beforeAll(async () => {
 afterAll(async () => {
   runnerProcess?.kill("SIGTERM");
   expect(await runnerProcess?.exited).toBe(0);
-  await pluginCalls?.stop();
   const left = Bun.spawnSync(["pgrep", "-f", `workerd serve ${runnerTmp}/`])
     .stdout.toString()
     .trim();

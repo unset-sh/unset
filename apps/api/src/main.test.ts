@@ -88,7 +88,6 @@ beforeAll(async () => {
     UNSET_COMMIT: "1".repeat(40),
     LISTEN_PORT: String(freePort()),
     PROBE_PORT: String(probePort),
-    PLUGIN_CALLS_PORT: String(freePort()),
     WEB_ORIGIN: "http://127.0.0.1:5173",
     PG_HOST: backend.hostname,
     PG_PORT: String(backend.port),

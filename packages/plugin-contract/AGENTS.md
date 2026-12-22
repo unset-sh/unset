@@ -4,7 +4,7 @@ Apply the [root instructions](../../AGENTS.md). This package owns what Core and 
 operations a plugin may call and the events Core runs it for, with the grant each needs and the sentence the member agrees to (`operations.ts`), and
 the manifest a package states and how Core reads it (`manifest.ts`). Each operation and the manifest are lexicons in
 `packages/lexicons/lexicons/sh/unset/plugin/`, generated through `packages/lexicons`; this package adds what is Unset's own, keyed by NSID.
-The API's plugins domain answers the operations it serves; the broker, run tokens and installations stay there. It is
+The API's plugins domain answers the operations it serves; the broker, runs and installations stay there. It is
 MIT, like the SDK that plugin authors build on it.
 
 ## Local rules

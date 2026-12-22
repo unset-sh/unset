@@ -107,9 +107,9 @@ RustFS hold ciphertext only.
 signed envelope (kid `plugin-worker`). `workerAuthz` in `apps/api/src/server/http/route-guards.ts` refuses a token that is not
 live (401) and answers 503 when the token store cannot.
 
-**API to plugin runner, runner to Core.** The API starts each run; the runner calls Core over HTTPS on its own
-listener with that run's token, which names the plugin, the member and the operations granted, and carries a call
-budget (`apps/api/src/modules/plugin-calls/index.ts`). The runner holds no session or secret.
+**API to plugin runner.** The API opens one WebSocket for each run (`apps/api/src/libs/plugin-sandbox/index.ts`). The
+plugin's calls to Core come back on it, and the socket alone says which member, plugin and granted operations they are
+for, so no message names them. The runner connects to nothing and holds no session, token or secret.
 The runner itself accepts any caller that reaches it: only the API and the runner join the internal `plugins` network,
 which `scripts/staging-networks.test.ts` pins. That is an accepted risk until k3s or outside plugin authors bring
 mutual TLS to the runner.

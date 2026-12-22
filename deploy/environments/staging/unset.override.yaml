@@ -243,7 +243,8 @@ services:
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       UNSET_SERVICE: plugin-runner
       LISTEN_PORT: "8080"
-      # Core's plugin-call listener (apps/api PLUGIN_CALLS_PORT), over TLS with the API's server certificate.
+      # Only the image pinned above needs these two and the secret: it refuses to start without CORE_URL. An image that
+      # answers calls on the run's socket reads neither, so remove all three when the digest moves to one.
       CORE_URL: https://api:8082
       CORE_CA_FILE: /run/secrets/api_server_ca
     secrets: [api_server_ca]
