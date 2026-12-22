@@ -190,18 +190,23 @@ describe("signInLock", () => {
     expect(seen).toBe(true);
   });
 
-  test("work_that_outlives_its_scope_reads_no_token_set_any_more", async () => {
+  test("a_revoke_that_outlives_its_ending_is_not_handed_a_newer_token_set", async () => {
     // A revoke the logout deadline gave up on can still go on after the scope has ended, when another sign-in's set may
     // be the one stored.
-    const { rows, tokenSets, requestLock, exclusive } = world();
+    const { rows, tokenSets, requestLock, exclusive, ending } = world();
+    rows.set(DID, "old");
     let late: Promise<unknown> = Promise.resolve();
-    await exclusive(DID, async () => {
-      late = Bun.sleep(5).then(() => requestLock(NAME, () => tokenSets.get(DID)));
-      // Observed here, so that its failure is never an unhandled one.
-      late.catch(() => undefined);
-    });
+    await exclusive(DID, () =>
+      ending(DID, async () => {
+        late = Bun.sleep(5).then(() => requestLock(NAME, () => tokenSets.get(DID)));
+        // Observed here, so that its failure is never an unhandled one.
+        late.catch(() => undefined);
+        await tokenSets.del(DID);
+      }),
+    );
     rows.set(DID, "newer");
-    await expect(late).rejects.toThrow(/ended/);
+    await expect(late).rejects.toThrow(/another token set/);
+    expect(rows.get(DID)).toBe("newer");
   });
 
   test("one_scope_holds_one_account", async () => {

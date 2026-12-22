@@ -6,7 +6,7 @@
 // email, username and phone-number sign-in paths, not a session made here.
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
-import type { BetterAuthPlugin, StandardSchemaV1 } from "better-auth";
+import type { AuthContext, BetterAuthPlugin, StandardSchemaV1 } from "better-auth";
 import { createAuthEndpoint, sessionMiddleware } from "better-auth/api";
 import { makeSignature } from "better-auth/crypto";
 import type { AuthzFacts } from "../../domains/authz/index.ts";
@@ -37,6 +37,16 @@ export const placeholderEmail = (did: Did): string => `${createHash("sha256").up
  */
 const signedToken = async (token: string, secret: string): Promise<string> =>
   `${token}.${await makeSignature(token, secret)}`;
+
+type SessionReads = Pick<AuthContext["internalAdapter"], "findAccountByKey" | "listSessions">;
+
+/** How many live sessions ride on `did`'s grant. */
+export async function liveSessionsOf(adapter: SessionReads, did: Did): Promise<number> {
+  const owner = (await adapter.findAccountByKey({ providerId: PROVIDER_ID, accountId: did }))?.userId;
+  if (owner === undefined) return 0;
+  const sessions = await adapter.listSessions(owner, { onlyActiveSessions: true });
+  return sessions.filter((session) => (session as { did?: unknown }).did === did).length;
+}
 
 export type CompleteResult =
   | { readonly ok: true; readonly sessionToken: string; readonly expiresAt: Date }
@@ -200,17 +210,14 @@ export function atproto(
           // Run after the sign-in's scope, which still held that account's lock.
           if ("stray" in outcome) {
             const stray = outcome.stray;
-            const remaining = async () => {
-              const owner = (await adapter.findAccountByKey({ providerId: PROVIDER_ID, accountId: stray }))?.userId;
-              if (owner === undefined) return 0;
-              return (await adapter.listSessions(owner, { onlyActiveSessions: true })).filter(
-                (s) => (s as { did?: unknown }).did === stray,
-              ).length;
-            };
             // A failure here leaves a grant with no session; the next sign-in for that account replaces it.
             // ast-grep-ignore: no-silent-catch
             await grant
-              .endIfLast(stray, remaining, ctx.request?.signal ?? AbortSignal.timeout(15_000))
+              .endIfLast(
+                stray,
+                () => liveSessionsOf(adapter, stray),
+                ctx.request?.signal ?? AbortSignal.timeout(15_000),
+              )
               .catch(() => undefined);
           }
           return { ok: false, reason: outcome.reason };

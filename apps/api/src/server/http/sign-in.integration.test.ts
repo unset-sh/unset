@@ -89,6 +89,10 @@ let grantDown = false;
 const owners: Did[] = [];
 const accountOwners: Did[] = [];
 let engineDown = false;
+/** Runs while a deletion retracts the member's facts: their grant is gone by then, their user is not. */
+let whileForgetting: (() => Promise<unknown>) | undefined;
+/** Runs in a sign-in between storing its credentials and looking for its account. */
+let onceGranted: (() => Promise<unknown>) | undefined;
 /** The session references the stand-in door was asked to end, and whether it answers. */
 const doorEnded: string[] = [];
 let doorDown = false;
@@ -108,6 +112,7 @@ const facts = {
   },
   async forgetMember(did: Did) {
     if (engineDown) throw new Error("openfga down");
+    await whileForgetting?.();
     forgotten.push(did);
   },
 };
@@ -155,6 +160,7 @@ function standInGrant(lock: ReturnType<typeof createSignInLock>): Grant {
       if (did === null) return { ok: false, reason: "expired" };
       await lock.tokenSets.del(did);
       await lock.tokenSets.set(did, { authMethod: { method: "none" }, tokenSet: { sub: did } });
+      await onceGranted?.();
       // The real grant compares the sealed nonce and DID with this browser's (grant.test.ts); the library has stored
       // the server's grant by then, so a refusal names it. `scope` stands in for the token's scope: a grant that
       // does not cover what sign-in requires is the same kind of refusal, named for endIfLast rather than revoked.
@@ -278,7 +284,7 @@ beforeAll(async () => {
       }),
       sessions: { ...sessions, ...endingChatDevices(sessions, sessionEnds) },
       passkeys,
-      accounts: createAccounts(auth, log),
+      accounts: createAccounts(auth, grant, log),
       deletionRequests: createDeletionRequests(auth, {
         announce: async (userId) => void announced.push(userId),
         sendMail: undefined,
@@ -341,6 +347,8 @@ beforeEach(async () => {
   for (const list of [ended, owners, accountOwners, doorEnded, forgotten, recordsCleared, deactivated]) list.length = 0;
   grantDown = false;
   engineDown = false;
+  whileForgetting = undefined;
+  onceGranted = undefined;
   doorDown = false;
   chatDown = false;
   chatConfigured = true;
@@ -1384,6 +1392,36 @@ describe("deleting the account", () => {
 
   const erasedRow = () => admin(`SELECT count(*) FROM app.erased_member WHERE did = '${DID_C}'`);
   const pendingRow = (did: string) => admin(`SELECT count(*) FROM app.erasure_pending WHERE did = '${did}'`);
+
+  test("a sign-in that lands while the account is being deleted leaves no credentials behind", async () => {
+    const token = await signIn(DID_C);
+    let late = "";
+    whileForgetting = async () => void (late = await signIn(DID_C));
+    expect(await remove(token)).toEqual([204]);
+    // Its session went with the user, so no sign-out would ever end the grant it stored.
+    expect(await whoami(late)).toBe(401);
+    expect(await oauthSessionExists(backend, DID_C)).toBe(false);
+  });
+
+  test("a sign-in that goes on as a new account while the old one is being deleted keeps its credentials", async () => {
+    const token = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    let back: Promise<string> | undefined;
+    whileForgetting = async () => {
+      const stored = Promise.withResolvers<void>();
+      // It has stored its credentials, and looks for its account only once the old user is gone.
+      onceGranted = async () => {
+        stored.resolve();
+        while ((await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)) !== "0") await Bun.sleep(20);
+      };
+      back = signIn(DID_C);
+      await stored.promise;
+    };
+    expect(await remove(token)).toEqual([204]);
+    expect(await whoami((await back) ?? "")).toBe(DID_C);
+    expect(await oauthSessionExists(backend, DID_C)).toBe(true);
+    await signOutEverywhere(DID_C);
+  });
 
   test("signing in again forgets a finished erasure, so people search lists the member again", async () => {
     expect(await remove(await signIn(DID_C))).toEqual([204]);

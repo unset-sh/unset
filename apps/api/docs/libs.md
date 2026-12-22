@@ -111,14 +111,18 @@ every other use of a token set, a restore or one call to the member's PDS (an `a
 deletes a set that failed. By then another replica may have finished a sign-in. So each scope remembers the versions it
 read or wrote, by their ciphertext, and names them in everything it stores or deletes:
 
-| Work                                      | May store over                                                         | May delete                   |
-| ----------------------------------------- | ---------------------------------------------------------------------- | ---------------------------- |
-| A sign-in                                 | nothing, or the set it read; not at all once it knows its lock is lost | the set it read, and its own |
-| A renewal                                 | only the set it read                                                   | the same                     |
-| A sign-out, or the deletion of an account | does not store                                                         | the set stored when it began |
+| Work                                      | May store over                                           | May delete                   |
+| ----------------------------------------- | -------------------------------------------------------- | ---------------------------- |
+| A sign-in that read a set                 | only that set; not at all once it knows its lock is lost | that set, and its own        |
+| A sign-in that found none                 | nothing: it stores only where there is still none        | its own                      |
+| A renewal                                 | only the set it read                                     | the same                     |
+| A sign-out, or the deletion of an account | does not store                                           | the set stored when it began |
 
-A revoke that answers after its sign-out has ended may still delete that old set. It may not read any more, since what is
-stored now can be a newer sign-in's. For example:
+So a sign-in fails when the set it read is gone, because the member signed out or deleted their account meanwhile. They
+can sign in again. A set that turns out dead and is deleted in that moment has the same effect.
+
+A sign-out or a deletion never hands the OAuth library another set than the one it began with, or the library would revoke
+it. If a newer set is stored at the end, it fails: a sign-out keeps its session, and a deletion is tried again. For example:
 
 ```mermaid
 sequenceDiagram
@@ -159,6 +163,11 @@ stop allows. If Postgres is away for longer than the table allows, the member si
 
 A sign-out that cannot take the lock, count the other sessions or end the grant fails and keeps its session, so the member
 can try again. The hourly session sweep ends a grant that no session names once it is an hour old.
+
+The deletion of an account does not hold this lock, so a sign-in can store its set while the deletion runs, and then lose
+its session with the user. Once the user is gone, the deletion therefore takes the lock and ends the grant if no session
+rides on it (`libs/auth/accounts.ts`). A sign-in that went on as a new account has a session, and keeps its grant. If this
+last step fails, the session sweep ends the grant.
 
 Tests: [`member-grants.integration.test.ts`](../src/wiring/member-grants.integration.test.ts) with two processes' wiring on
 one database, and [`outage.integration.test.ts`](../src/libs/postgres/outage.integration.test.ts) for the errors.

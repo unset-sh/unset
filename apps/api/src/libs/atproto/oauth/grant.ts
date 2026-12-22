@@ -103,7 +103,8 @@ export type Grant = {
   ): Promise<void>;
   /**
    * Revokes the grant and deletes its token set, which ends every session on it (migration 0006). When the revoke
-   * fails or runs out of time, the token set is deleted here; only when that also fails does this throw.
+   * fails or runs out of time, the token set is deleted here; when that also fails, or a newer one is stored by then,
+   * this throws.
    */
   end(did: Did, deadline: AbortSignal): Promise<void>;
 };
@@ -112,7 +113,7 @@ export type Grant = {
 export type SignInScopes = {
   readonly during: <T>(fn: () => Promise<T>) => Promise<T>;
   readonly exclusive: <T>(did: string, fn: (lost: AbortSignal) => Promise<T>) => Promise<T>;
-  readonly ending: <T>(did: string, fn: () => Promise<T>) => Promise<T>;
+  readonly ending: (did: string, fn: () => Promise<void>) => Promise<void>;
 };
 
 export type GrantOptions = {
