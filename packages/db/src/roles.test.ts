@@ -56,7 +56,7 @@ describe("role passwords", () => {
   test("init_scripts_match_the_rfc_verifier", () => {
     // The Postgres init image does not run this module. Both init scripts repeat scramVerifier(); this checks they
     // still emit the RFC 7677 vector above, which is the string PostgreSQL stores as-is.
-    const root = join(import.meta.dirname, "../../../../../");
+    const root = join(import.meta.dirname, "../../..");
     const scripts = [
       "deploy/services/postgres/init/10-openfga.sh",
       "deploy/environments/staging/postgres/init-app.sh",

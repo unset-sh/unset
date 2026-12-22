@@ -1,5 +1,5 @@
 # The health-check stack for health.test.ts: the indexer and the plugin worker, both from the API image,
-# each with the image's own HEALTHCHECK, beside the Postgres, queue Valkey, Tap and API they depend on (Tap and the API as small stand-ins), and
+# each with the image's own HEALTHCHECK, beside the migrated Postgres, queue Valkey, Tap and API they depend on (Tap and the API as small stand-ins), and
 # OpenFGA with staging's metrics flags. The test owns its lifecycle (`up --wait`, then `down`) and builds the image when
 # it is missing; it needs only Docker. Local-only values, no secrets. After changing the API, rebuild first:
 #   docker compose -f deploy/test/health/compose.yaml build indexer plugin-worker
@@ -14,7 +14,32 @@ services:
       test: ["CMD", "pg_isready", "-U", "postgres"]
       interval: 2s
       retries: 30
+    configs: [{ source: init_sql, target: /docker-entrypoint-initdb.d/migrator.sql }]
     networks: [data]
+
+  # The indexer starts only on a migrated database.
+  migrate:
+    build: { context: ../../.., dockerfile: apps/api/Dockerfile }
+    image: ${HEALTH_API_IMAGE:-unset-health-api:test}
+    command: ["/app/packages/db/src/migrate-cli.ts"]
+    healthcheck: { disable: true }
+    environment:
+      UNSET_ENV: test
+      UNSET_COMMIT: "1111111111111111111111111111111111111111"
+      PG_HOST: postgres
+      PG_DATABASE: postgres
+      PG_USER: migrator
+      PG_SSLMODE: disable
+      PG_PASSWORD_FILE: /run/configs/pg_password
+    configs:
+      - { source: pg_password, target: /run/configs/pg_password }
+      - { source: pg_password, target: /run/secrets/pg_backend_password }
+      - { source: pg_password, target: /run/secrets/pg_backend_auth_password }
+      - { source: pg_password, target: /run/secrets/pg_door_password }
+      - { source: pg_password, target: /run/secrets/pg_indexer_password }
+    networks: [data]
+    depends_on:
+      postgres: { condition: service_healthy }
 
   valkey-queue:
     image: valkey/valkey:9.0.9@sha256:576f01afef3e5fa0110d73dfc24b33369a16c74c16d5f31846c71fc345355d9d
@@ -51,7 +76,7 @@ services:
       LISTEN_PORT: "8080"
       PG_HOST: postgres
       PG_DATABASE: postgres
-      PG_USER: postgres
+      PG_USER: indexer
       PG_SSLMODE: disable
       PG_PASSWORD_FILE: /run/configs/pg_password
       TAP_URL: http://tap:2480
@@ -61,7 +86,7 @@ services:
       - { source: tap_password, target: /run/configs/tap_password }
     networks: [index, data]
     depends_on:
-      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
       tap: { condition: service_started }
 
   plugin-worker:
@@ -96,6 +121,10 @@ networks:
   index:
 
 configs:
+  init_sql:
+    content: |
+      CREATE ROLE migrator LOGIN CREATEROLE PASSWORD 'local-only-health-password';
+      ALTER DATABASE postgres OWNER TO migrator;
   pg_password:
     content: local-only-health-password
   valkey_password:

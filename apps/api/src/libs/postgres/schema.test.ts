@@ -2,9 +2,6 @@
 // parameter through an explicit cast (so backend's own queries cast).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { SQL } from "bun";
-import { createLogger } from "../../shared/log/index.ts";
-import { migrate } from "./migrate.ts";
-import { MIGRATIONS } from "./migrate-cli.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 let postgres: TestPostgres;
@@ -12,18 +9,7 @@ let database: string;
 
 beforeAll(async () => {
   postgres = await startTestPostgres();
-  database = await postgres.createDatabase();
-  const log = createLogger({ service: "migrate", commit: "0".repeat(40), env: "test", write: () => undefined });
-  const connection = {
-    hostname: postgres.host,
-    port: postgres.port,
-    database,
-    username: "migrator",
-    password: postgres.migratorPassword,
-    tls: false as const,
-  };
-  const result = await migrate({ connection, ...MIGRATIONS, log, retryDelaysMs: [] });
-  if (!result.ok) throw new Error(`migrations failed: ${result.reason}`);
+  database = await postgres.migratedDatabase();
 });
 afterAll(() => postgres.stop());
 

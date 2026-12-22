@@ -70,7 +70,8 @@ exception, so they never reach unset's own PDS.
 stays authoritative. Tap answers only requests that carry its admin password, and shares a network with the PDS and
 the indexer alone.
 
-**Services to data stores.** Postgres gives each process its own role (`migrator`, `backend`, `door`, `indexer`);
+**Services to data stores.** Postgres gives each process its own role (`migrator`, `backend`, `door`, `indexer`), and
+only `migrator` can change the schema;
 the queue Valkey gives each its own ACL user; the API reaches OpenFGA with a key file.
 
 ## Known gaps

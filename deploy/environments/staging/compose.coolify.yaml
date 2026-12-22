@@ -878,7 +878,7 @@ services:
     cap_drop:
       - ALL
     command:
-      - src/libs/postgres/migrate-cli.ts
+      - /app/packages/db/src/migrate-cli.ts
     cpus: 0.5
     depends_on:
       postgres:

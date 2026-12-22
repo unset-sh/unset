@@ -1,24 +1,17 @@
 // `sql.unsafe` sends text as written, with no parameter binding, so
-// only the migration runner, which runs reviewed migration files, the role password sync, the tests' own database
-// setup and packages/db may call it.
+// only packages/db may call it: its migration runner, which runs reviewed files, its role password sync, its test
+// databases and `compile`.
 // packages/db `compile` sends the text Drizzle builds (`toSQL()`) with its values as an array, which Bun binds as `$1`, `$2`
 // so no value reaches the text. Every other query is a tagged template, which binds
 // each value as a parameter.
 import { describe, expect, test } from "bun:test";
 import { Glob } from "bun";
 
-// roles.ts: ALTER ROLE takes no bound parameter; its one statement is built from a checked name and SCRAM verifier.
-const ALLOWED = new Set([
-  "src/libs/postgres/migrate.ts",
-  "src/libs/postgres/roles.ts",
-  "src/libs/postgres/test-database.ts",
-]);
-
 describe("sql.unsafe", () => {
-  test("appears only in the migration runner, the role password sync, and the test database setup", async () => {
+  test("appears in no API source", async () => {
     const offenders: string[] = [];
     for await (const path of new Glob("{src,scripts}/**/*.ts").scan(".")) {
-      if (path.endsWith(".test.ts") || ALLOWED.has(path)) continue;
+      if (path.endsWith(".test.ts")) continue;
       if (/\.unsafe\s*\(/.test(await Bun.file(path).text())) offenders.push(path);
     }
     expect(offenders).toEqual([]);

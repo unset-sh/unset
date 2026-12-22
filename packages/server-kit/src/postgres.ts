@@ -42,7 +42,7 @@ export function postgresFields(options: { readonly user?: string; readonly isLoo
   };
 }
 
-/** Pool sizing, for processes that hold a pool; the API's migrate CLI has none. */
+/** Pool sizing, for processes that hold a pool; packages/db's migrate CLI has none. */
 export function poolFields(options: { readonly max: number; readonly default?: number }) {
   return {
     PG_POOL_MAX: int(

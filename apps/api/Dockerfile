@@ -1,6 +1,6 @@
 # The server image: one image for both processes, the server (the default command, `bun src/main.ts`) and the
-# one-shot migration (`bun src/libs/postgres/migrate-cli.ts`, which deployment runs as its own service with the
-# migrator's credentials only). Bun runs the TypeScript sources directly, so there is no build step.
+# one-shot migration (`bun /app/packages/db/src/migrate-cli.ts`, which deployment runs as its own service or job with
+# the migrator's credentials only). Bun runs the TypeScript sources directly, so there is no build step.
 #
 # Built from the repository root, so the workspace's one lockfile applies (Elysia's monorepo guidance,
 # elysiajs.com/patterns/deploy, "Monorepo"):
@@ -95,7 +95,7 @@ COPY packages/authz/model /app/packages/authz/model
 COPY packages/card-grid/src /app/packages/card-grid/src
 # The config loader and log scrubber every entrypoint imports (@unset-sh/server-kit).
 COPY packages/server-kit/src /app/packages/server-kit/src
-# The app schema, Drizzle helpers and migrations (@unset-sh/db).
+# The app schema, Drizzle helpers, migrations and the command that applies them (@unset-sh/db).
 COPY packages/db/src /app/packages/db/src
 COPY packages/db/migrations /app/packages/db/migrations
 # The chat envelopes the API signs and checks (@unset-sh/chat-envelope), and seal for stored secrets (@unset-sh/seal).
