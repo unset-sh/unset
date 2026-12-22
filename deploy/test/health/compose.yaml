@@ -55,7 +55,10 @@ services:
       PG_SSLMODE: disable
       PG_PASSWORD_FILE: /run/configs/pg_password
       TAP_URL: http://tap:2480
-    configs: [{ source: pg_password, target: /run/configs/pg_password }]
+      TAP_ADMIN_PASSWORD_FILE: /run/configs/tap_password
+    configs:
+      - { source: pg_password, target: /run/configs/pg_password }
+      - { source: tap_password, target: /run/configs/tap_password }
     networks: [index, data]
     depends_on:
       postgres: { condition: service_healthy }
@@ -97,5 +100,8 @@ configs:
     content: local-only-health-password
   valkey_password:
     content: local-only-health-valkey-password-0123456789
+  # 64 hex characters, as the indexer requires; the stand-in Tap does not check it.
+  tap_password:
+    content: "0000000000000000000000000000000000000000000000000000000000000000"
   signing_key:
     file: ${HEALTH_SIGNING_KEY_FILE:?set by health.test.ts}

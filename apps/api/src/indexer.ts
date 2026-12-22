@@ -39,7 +39,6 @@ const probe = Bun.serve({
   ),
 });
 const shutdown = new AbortController();
-const password = config.TAP_ADMIN_PASSWORD?.reveal();
 const running = (async () => {
   try {
     await consume({
@@ -47,7 +46,7 @@ const running = (async () => {
       store: createIndexWriter(pool),
       log: (event, fields) =>
         event === "store_failed" ? log.warn("index.store_failed", fields) : log.info(EVENTS[event], fields),
-      ...(password === undefined ? {} : { authorization: `Basic ${btoa(`admin:${password}`)}` }),
+      authorization: `Basic ${btoa(`admin:${config.TAP_ADMIN_PASSWORD.reveal()}`)}`,
       signal: shutdown.signal,
       beat: pulse.beat,
     });

@@ -2284,11 +2284,13 @@ services:
       - /bin/sh
       - -c
       - |
-        TAP_ADMIN_PASSWORD="$$(cat /run/secrets/tap_admin_password)" || exit 1
-        if [ "$${#TAP_ADMIN_PASSWORD}" -lt 16 ]; then
-          echo "tap_admin_password needs at least 16 characters" >&2
-          exit 1
-        fi
+        file=/run/secrets/tap_admin_password
+        TAP_ADMIN_PASSWORD="$$(head -c 64 "$$file")" || exit 1
+        is() { printf "$$1" "$$TAP_ADMIN_PASSWORD" | cmp -s - "$$file"; }
+        refuse() { echo "tap_admin_password must be 64 hexadecimal characters and at most one line end" >&2; exit 1; }
+        case "$$TAP_ADMIN_PASSWORD" in *[!0-9A-Fa-f]*) refuse ;; esac
+        [ "$${#TAP_ADMIN_PASSWORD}" -eq 64 ] || refuse
+        is '%s' || is '%s\n' || is '%s\r\n' || refuse
         export TAP_ADMIN_PASSWORD
         exec dumb-init -- /tap run
     environment:
@@ -2303,7 +2305,7 @@ services:
       test:
         - CMD-SHELL
         - |
-          basic="$$(printf 'admin:%s' "$$(cat /run/secrets/tap_admin_password)" | base64 | tr -d '\n')"
+          basic="$$(printf 'admin:%s' "$$(head -c 64 /run/secrets/tap_admin_password)" | base64 | tr -d '\n')"
           printf 'GET /health HTTP/1.0\r\nAuthorization: Basic %s\r\n\r\n' "$$basic" |
             nc 127.0.0.1 2480 | head -n 1 | grep -q ' 200 '
       timeout: 5s

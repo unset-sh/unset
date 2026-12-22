@@ -22,7 +22,7 @@ These are the settings that nothing else documents. Ranges are in `config.ts`. T
 | `IDENTITY_DNS_TIMEOUT_MS`, `IDENTITY_HTTP_TIMEOUT_MS`  | api                                       | 3000, 5000            | Handle and DID lookups                                           |
 | `IMAGE_WORKER_TIMEOUT_MS`                              | api                                       | 30000                 | One conversion by the image worker                               |
 | `CHAT_PAGE_DIR`                                        | chat-door                                 | `/app/apps/chat/dist` | The built chat page. In production it must hold `index.html`     |
-| `TAP_ADMIN_PASSWORD`                                   | indexer                                   | none                  | Secret. Tap's admin password, sent as basic auth                 |
+| `TAP_ADMIN_PASSWORD`                                   | indexer                                   | none, required        | Secret, 64 hex characters. Tap's admin password                  |
 | `LISTEN_PORT`                                          | plugin-runner                             | 8080                  | Where the API reaches the runner                                 |
 | `CORE_URL`                                             | plugin-runner                             | none, required        | The API's plugin-call listener, https or http to loopback        |
 | `FGA_URL`, `FGA_STORE_ID`, `FGA_KEY` or `FGA_KEY_FILE` | `bun run write-model` in `packages/authz` | none                  | The store to write the model to (see `packages/authz/AGENTS.md`) |
