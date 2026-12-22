@@ -1,0 +1,34 @@
+# The stack for image-worker.test.ts: the converter built from this checkout, under the limits of staging's flattened
+# file. The probe stands where the API stands. The network has no route out and no port is published.
+#   HEALTH_STACK=1 bun test ./deploy/test/image-worker --timeout 900000
+name: unset-image-worker
+
+services:
+  image-worker:
+    extends: { file: ../../environments/staging/compose.coolify.yaml, service: image-worker }
+    image: unset-image-worker-test
+    build: { context: ../../.., dockerfile: apps/image-worker/Dockerfile }
+    platform: !reset null
+    logging: { driver: json-file }
+    restart: "no"
+    networks: !override { images: { ipv4_address: 192.0.2.11 } }
+
+  api:
+    image: oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+    command: ["-e", "setInterval(() => {}, 60_000)"]
+    init: true
+    volumes: ["${PKI_DIR:?}:/pki:ro"]
+    networks: { images: { ipv4_address: 192.0.2.10 } }
+
+secrets:
+  image_worker_tls_cert: { file: "${PKI_DIR:?}/image-worker.crt" }
+  image_worker_tls_key: { file: "${PKI_DIR:?}/image-worker.key" }
+  api_server_ca: { file: "${PKI_DIR:?}/server-ca.crt" }
+
+networks:
+  # As staging's `images`, on a range given to nobody (RFC 5737), stated because Docker's own pool may be used up.
+  # The containers have fixed addresses, so .1, where Docker would give the host one, is nobody else's.
+  images:
+    internal: true
+    driver_opts: { com.docker.network.bridge.gateway_mode_ipv4: isolated }
+    ipam: { config: [{ subnet: 192.0.2.0/28 }] }
