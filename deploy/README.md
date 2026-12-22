@@ -120,7 +120,9 @@ would (`!override` and `!reset` work). Rules:
 - A service the environment does not run is removed with `name: !reset null` in the override. Staging runs every group
   but `mailpit`; `chatbrowser` resets Tap, the group host and the other services it has no use for.
 - Images of our own are named in the override (staging pins digests, `chatbrowser` builds locally), because a variable
-  with `:?` in an included file would fail where it is unset.
+  with `:?` in an included file would fail where it is unset. A digest written into staging's files, rather than set in
+  Coolify, also needs its source commit in
+  [`pinned-images.json`](environments/staging/pinned-images.json), or the deploy refuses it.
 
 Staging is flattened by [`generate-coolify.py`](environments/staging/generate-coolify.py) into `compose.coolify.yaml`,
 the file Coolify deploys; run it after any change to staging's compose files, and `--check` verifies it. `chatbrowser`
@@ -195,7 +197,9 @@ image, including with `--shell=bun`.
 The check fails if its required environment is unavailable. It does not provision that environment or skip its
 assertions. Record its result separately from the root checks.
 
-`.github/workflows/full-stack.yml` puts up this environment with `up.sh`, runs web's Playwright suites (`bun run e2e`)
+`.github/workflows/full-stack.yml` puts up this environment with `up.sh` on the images published for its commit
+([staging-published-images.sh](../.github/scripts/staging-published-images.sh) fetches and checks them, and
+`CHATBROWSER_BUILD=0` keeps `up.sh` from building its own), runs web's Playwright suites (`bun run e2e`)
 and both commands above on every push to `staging` and nightly at 04:41 UTC, and keeps the results for 7 days when it
 fails. It does not run on pull requests (decision 8).
 

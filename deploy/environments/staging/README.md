@@ -92,6 +92,19 @@ gh attestation verify oci://ghcr.io/unset-sh/staging/APP@sha256:IMAGE_DIGEST \
   --deny-self-hosted-runners
 ```
 
+`Deploy to Staging` makes the same check itself, for every image of ours it starts
+([staging-verify-release.sh](../../../.github/scripts/staging-verify-release.sh)). Three images are not in `staging.env`
+because they change rarely: `plc`, `plugin-hello` and `plugin-runner` are pinned by digest in the Compose files, and
+[pinned-images.json](pinned-images.json) records the commit each was built from. The deploy stops when a pinned image
+was built from another commit, has no record, or is named by a tag.
+
+To move one of these pins:
+
+1. Open the image's workflow run (`image-staging-<name>.yml`) for the staging commit you want. Its last job is named
+   `pushed sha256:…`.
+2. Put that digest in the service's `image:` line and run `bun run coolify:generate`.
+3. In `pinned-images.json`, replace the image's line with the new reference and that commit's full SHA.
+
 Use Docker's supported Engine/Compose packages for Ubuntu. From the repository root, define a convenience
 function for the following commands. It passes configuration filenames only, never secret contents:
 
@@ -321,15 +334,19 @@ the API's queue user (`~* &* +@all`) already covers the new keys. At the switch,
 report sent just before the deploy can be forwarded twice.
 
 Use the native Coolify **Deploy** action for the complete stack. Before deploying, set its source commit
-(`git_commit_sha`) and `UNSET_COMMIT` to the reviewed full SHA, and set all seven image digests built and
+(`git_commit_sha`) and `UNSET_COMMIT` to the reviewed full SHA, and set the six image digests built and
 attested for that same SHA. Configure these values together; do not mix old chat images with a new API.
 A deployment reuses existing storage and runs the required one-shot migrations/media account setup.
 
-The GitHub `Deploy to Staging` workflow does this: it picks the newest staging commit whose ci and all seven
-staging image builds passed, verifies each image's attestation for that commit, writes the commit and the seven
-digests into Coolify and deploys. Before it changes anything, the job summary records a rollback line: the commit and
-image digests Coolify held until then, as the `ref` and seven digest inputs of `Deploy to Staging` that put them back. If
-the previous deploy failed, those may not be what was running. After Coolify finishes, it waits up to three minutes for
+The GitHub `Deploy to Staging` workflow does this: it picks the newest staging commit whose ci and six
+staging image builds passed (`API`, `WEB`, `CHAT_DOOR`, `SYNAPSE`, `IMAGE_WORKER` and `PERSONAS`), verifies each image's
+attestation for that commit and the pinned images' for theirs, writes the commit and the digests into Coolify and
+deploys. An older commit from when the indexer had an image of its own has a seventh. It refuses a commit whose image
+workflow ran more than once and pushed different digests, since nothing says which one was tested: deploy a newer
+commit, or give that commit as `ref` with every digest typed in.
+
+Before it changes anything, the job summary records a rollback line: the commit and image digests Coolify held until
+then, as the `ref` and digest inputs of `Deploy to Staging` that put them back. If the previous deploy failed, those may not be what was running. After Coolify finishes, it waits up to three minutes for
 `/health` to answer `ok`, for the web build just deployed, and for `oauth-client-metadata.json` to name itself as
 `client_id` (web reaching the API), and fails if any does not. Then it checks the edge
 ([staging-edge-check.sh](../../../.github/scripts/staging-edge-check.sh)): staging.unset.sh sends exactly
@@ -411,7 +428,7 @@ list of records with ours, since after the next change the revisions agree and a
 
 Complete these prerequisites:
 
-- **Variables in Coolify:** `UNSET_COMMIT`, all seven image digests, `CHAT_TICKET_PUBLIC_KEY`,
+- **Variables in Coolify:** `UNSET_COMMIT`, the six image digests, `CHAT_TICKET_PUBLIC_KEY`,
   `CHAT_DOOR_PUBLIC_KEY`, `PLUGIN_WORKER_PUBLIC_KEY`, `STAGING_SECRETS_DIR`, `ACME_EMAIL`, `ACME_CA_SERVER` (optional),
   `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID`. Compose refuses empty required values.
 - **On VM646:** the secret/config files under `STAGING_SECRETS_DIR`, the existing persistent ACME
