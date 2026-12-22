@@ -486,6 +486,42 @@ compatible; the session-expiry API change must precede its web update. Run migra
 then update web and confirm the same checks. Monitor readiness failures, authentication errors, migration
 errors and certificate renewal failures; stop rollout on any critical-flow failure.
 
+**Stop the old graph worker before the new one starts**, on an update from an image older than migration
+`20261222090629_permission_facts` and on a rollback to one. The older worker changes page levels without the page's lock
+and without telling Postgres, so the two versions must never run side by side: a plain rolling replacement of this one
+process is not safe. Neither `up` nor a Coolify deploy promises that order, so do it by hand on the VM:
+
+1. Stop the running graph worker and check that none is left:
+
+   ```sh
+   docker stop $(docker ps -q --filter label=com.docker.compose.service=graph-worker)
+   docker ps --filter label=com.docker.compose.service=graph-worker
+   ```
+
+2. Only when an older image has run since that migration, as after a rollback: stop the older API in the same way
+   (`service=api`), then run the reset below. Both must be gone first, or they change levels behind it. The reset runs
+   before this deployment's migrations and works on every schema since `20261222090629_permission_facts`.
+3. Deploy. Migrations run first, then the new API and graph worker start.
+
+The reset closes every member's page to others, members without a recorded level included, until the new worker has read
+the page again. Do it at a quiet hour with the PDSs reachable; how long a full pass takes has not been measured. Run it
+as `migrator` on the `unset` database:
+
+```sql
+BEGIN;
+INSERT INTO app.profile_level (did, visibility, verified, read_at)
+SELECT did, 'owner-only', false, clock_timestamp() FROM app.member
+ON CONFLICT (did) DO UPDATE
+  SET visibility = excluded.visibility, verified = excluded.verified, read_at = excluded.read_at;
+DELETE FROM app.profile_level l
+WHERE NOT EXISTS (SELECT 1 FROM app.member m WHERE m.did = l.did)
+  OR EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = l.did);
+DELETE FROM appview.page_change c USING app.member m WHERE m.did = c.did;
+INSERT INTO appview.page_change (did) SELECT did FROM app.member
+ON CONFLICT (did) DO NOTHING;
+COMMIT;
+```
+
 Never roll Tap back with the app. A Compose file from before `tap-admin-password` starts Tap without a password and
 puts it back on `pds`. Deploy the older app from a commit that keeps today's `tap`, `pds`, `pds-tap` and
 `tap_admin_password` definitions, and add `TAP_ADMIN_PASSWORD_FILE` and the secret to the older `indexer`. The separate

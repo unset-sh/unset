@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { internalApi } from "../../server/http/internal-api.ts";
 import { testDeps } from "../../server/http/test-deps/index.ts";
 import type { PublicCard } from "../../domains/page/public-page.ts";
+import type { Authorizer } from "../../domains/authz/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { DISCOVERABILITY_OFF, type Discoverability } from "../../domains/profile/discoverability.ts";
 import { DEFAULT_STYLE } from "../../domains/profile/style.ts";
@@ -13,6 +14,9 @@ const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 /** No member has made a Search and AI choice unless a test says so. */
 const noChoices = { get: async () => DISCOVERABILITY_OFF };
 
+/** The decision for a page everyone may read, asked by someone who may do nothing else. */
+const openPage: Pick<Authorizer, "may"> = { may: async (_who, action) => (action === "read" ? "allow" : "deny") };
+
 const get = (actor: string, read: PublicProfilesPort["read"], member = false) =>
   internalApi(
     testDeps({
@@ -20,6 +24,7 @@ const get = (actor: string, read: PublicProfilesPort["read"], member = false) =>
       discoverability: noChoices,
       sessions: { current: async () => null },
       members: { has: async () => member, known: async () => true },
+      authorizer: openPage,
     }),
   ).handle(new Request(`http://backend/users/${actor}/profile`));
 
@@ -52,6 +57,7 @@ describe("GET /users/:actor/profile", () => {
           sessions: { current: async () => null },
           members: { has: async () => true, known: async () => true },
           trust: { ...testDeps().trust, newcomer: async (did) => did === DID },
+          authorizer: openPage,
         }),
       ).handle(new Request(`http://backend/users/${DID}/profile`));
     const page = await asNew(async () => ({
@@ -377,9 +383,10 @@ describe("who sees the page and its private cards", () => {
           current: async () => (viewer === null ? null : { did: viewer, expiresAt: new Date() }) as never,
         },
         authorizer: {
-          // The model's answers (packages/authz tests.fga.yaml): members see what a public or signed-in page allows.
+          // The rules' answers: anyone reads a public page, and members what a public or signed-in page allows.
           may: async (principal, action) =>
-            principal.kind === "member" && visibility !== "owner-only" && signedInMembers.has(action)
+            (visibility === "public" && action === "read") ||
+            (principal.kind === "member" && visibility !== "owner-only" && signedInMembers.has(action))
               ? "allow"
               : "deny",
         },
@@ -448,6 +455,7 @@ describe("how the public page meets search", () => {
     visibility: "public" | "signed-in" | "owner-only",
     choices: () => Promise<Discoverability>,
     asked: string[] = [],
+    authorizer = openPage,
   ) => {
     const app = internalApi(
       testDeps({
@@ -467,7 +475,7 @@ describe("how the public page meets search", () => {
           },
         },
         sessions: { current: async () => null },
-        authorizer: { may: async () => "deny" },
+        authorizer,
       }),
     );
     const response = await app.handle(new Request(`http://backend/users/${DID}/profile`));
@@ -481,6 +489,10 @@ describe("how the public page meets search", () => {
       title: CHOSEN.title,
       description: CHOSEN.description,
     });
+  });
+
+  test("a public page the authorizer keeps from its reader is not indexable, and its override stays unpublished", async () => {
+    expect(await page("public", async () => CHOSEN, [], { may: async () => "deny" })).toEqual({ indexable: false });
   });
 
   test("AI search alone publishes the override and keeps the page out of search engines", async () => {

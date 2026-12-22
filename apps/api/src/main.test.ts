@@ -7,6 +7,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TELEMETRY_VARIABLES } from "./libs/auth/index.ts";
+import { type Did, parseDid } from "./domains/identity/index.ts";
+import { startTestMembers } from "./libs/auth/test-members.ts";
 import { startTestPostgres, type TestPostgres } from "./libs/postgres/test-database.ts";
 
 const apiDir = `${import.meta.dir}/..`;
@@ -134,10 +136,10 @@ afterAll(async () => {
   if (secrets !== undefined) await rm(secrets, { recursive: true, force: true });
 });
 
-const healthWithin = async (child: Bun.Subprocess, ms: number): Promise<number | undefined> => {
+const healthWithin = async (child: Bun.Subprocess, ms: number, port = probePort): Promise<number | undefined> => {
   const deadline = performance.now() + ms;
   while (performance.now() < deadline && child.exitCode === null) {
-    const status = await fetch(`http://127.0.0.1:${probePort}/health`).then(
+    const status = await fetch(`http://127.0.0.1:${port}/health`).then(
       (r) => r.status,
       () => undefined,
     );
@@ -162,6 +164,39 @@ describe("boot with its services", () => {
     ]);
     const logs = health === 200 && code === 0 ? "" : (await output).join("\n");
     expect({ health, code, logs }).toEqual({ health: 200, code: 0, logs: "" });
+  }, 60_000);
+
+  test("comparing the two that can decide, reports what it counted as it stops, naming nobody", async () => {
+    const did = parseDid(`did:plc:${"c".repeat(24)}`) as Did;
+    // OpenFGA was never told whose account this is, so it denies its owner what Postgres would allow.
+    const members = await startTestMembers(postgres, env.PG_DATABASE ?? "", env.WEB_ORIGIN ?? "");
+    const token = await members.signIn(did);
+    await members.close();
+    // Its own ports: the other boot runs beside it.
+    const [listen, probe, calls] = [freePort(), freePort(), freePort()];
+    const child = Bun.spawn(["bun", "src/main.ts"], {
+      cwd: apiDir,
+      env: {
+        ...env,
+        AUTHZ_MODE: "compare",
+        LISTEN_PORT: String(listen),
+        PROBE_PORT: String(probe),
+        PLUGIN_CALLS_PORT: String(calls),
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const output = Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    expect(await healthWithin(child, 30_000, probe)).toBe(200);
+    const answer = await fetch(`http://127.0.0.1:${listen}/me/passkeys`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(answer.status).toBe(403);
+    child.kill("SIGTERM");
+    expect(await child.exited).toBe(0);
+    const lines = (await output).join("");
+    for (const said of ["authz.compared", "authz.wider", "deny_allow"]) expect(lines).toContain(`"${said}"`);
+    expect(lines).not.toContain(did);
   }, 60_000);
 
   test.each([

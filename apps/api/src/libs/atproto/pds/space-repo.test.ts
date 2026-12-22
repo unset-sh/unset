@@ -14,7 +14,7 @@ import {
   createSpaceCardRepo,
   UNSET_RECORD_COLLECTIONS,
 } from "./space-repo.ts";
-import type { PdsResult } from "./pds-call.ts";
+import { createPdsCall, type PdsResult } from "./pds-call.ts";
 import type { PdsCall } from "./repo-record.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
@@ -431,6 +431,93 @@ describe("erasing a member's records", () => {
         `${inbox(PENDING)} sh.unset.graph.notice/3n4`,
       ].sort(),
     );
+  });
+});
+
+describe("clearing a member's records once their sign-in lock is lost", () => {
+  const BOB = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+  const FILE_CID = "bafyreiclp443lavogvhj3d2ob2cxbfuscni2k5jk7bebjzg7khl3esabwq";
+  const PRIVATE = `at:space/${DID}/sh.unset.space.private/self`;
+  const INBOX = `at:space/${BOB}/sh.unset.space.inbox/self`;
+
+  /** Their PDS, behind the real pdsCall and XRPC client; `after` runs once it has answered a call. */
+  function world(after: (call: string) => void) {
+    const calls: string[] = [];
+    let notices = ["n1", "n2", "n3"];
+    let cards = Array.from({ length: 500 }, (_, at) => `card${at}`);
+    const answer = (nsid: string, url: URL, body: Record<string, unknown>): Record<string, unknown> => {
+      const query = (name: string) => url.searchParams.get(name);
+      const records = (keys: readonly string[]) => ({ records: keys.map((rkey) => ({ rkey })) });
+      switch (nsid) {
+        case "com.atproto.space.listSpaces":
+          return { spaces: query("spaceType") === "sh.unset.space.private" ? [{ space: PRIVATE }] : [] };
+        case "com.atproto.space.listRecords":
+          if (query("space") === INBOX) return records(query("collection") === "sh.unset.graph.notice" ? notices : []);
+          return records(query("collection") === "sh.unset.graph.follow" ? [BOB] : []);
+        case "com.atproto.space.deleteRecord":
+          notices = notices.filter((rkey) => rkey !== body.rkey);
+          return {};
+        case "com.atproto.repo.describeRepo":
+          return { handle: "a.test", did: DID, didDoc: {}, collections: ["sh.unset.card"], handleIsCorrect: true };
+        case "com.atproto.repo.listRecords":
+          return {
+            records: cards.map((rkey) => ({ uri: `at://${DID}/sh.unset.card/${rkey}`, cid: FILE_CID, value: {} })),
+          };
+        case "com.atproto.repo.applyWrites": {
+          const gone = new Set((body.writes as { rkey: string }[]).map((write) => write.rkey));
+          cards = cards.filter((rkey) => !gone.has(rkey));
+          return {};
+        }
+        default:
+          return {};
+      }
+    };
+    const { pdsCall } = createPdsCall({
+      client: {
+        restore: async () => ({
+          async fetchHandler(path, init) {
+            const url = new URL(path, "https://pds.test");
+            const nsid = url.pathname.slice("/xrpc/".length);
+            calls.push(nsid);
+            const body = typeof init.body === "string" ? init.body : await new Response(init.body).text();
+            const response = Response.json(
+              answer(nsid, url, body === "" ? {} : (JSON.parse(body) as Record<string, unknown>)),
+            );
+            after(nsid);
+            return response;
+          },
+        }),
+      },
+      endSessions: async () => undefined,
+      tokenSetRemains: async () => true,
+      log: { info: () => undefined, warn: () => undefined, error: () => undefined, logError: () => undefined },
+    });
+    return { calls, left: () => ({ notices, cards: cards.length }), clear: createMemberRecordsCleanup(pdsCall) };
+  }
+
+  test("everything goes while it is held", async () => {
+    const w = world(() => undefined);
+    expect(await w.clear(DID, new AbortController().signal)).toBe("ok");
+    expect(w.left()).toEqual({ notices: [], cards: 0 });
+  });
+
+  test.each([
+    ["finding a space", "com.atproto.space.listSpaces", { notices: ["n1", "n2", "n3"], cards: 500 }],
+    ["listing whom they wrote to", "com.atproto.space.listRecords", { notices: ["n1", "n2", "n3"], cards: 500 }],
+    ["the first delete in an inbox", "com.atproto.space.deleteRecord", { notices: ["n2", "n3"], cards: 500 }],
+    ["listing their repo", "com.atproto.repo.listRecords", { notices: [], cards: 500 }],
+    ["the first deletes in their repo", "com.atproto.repo.applyWrites", { notices: [], cards: 300 }],
+  ])("lost at %s, no further call reaches the PDS", async (_when, at, left) => {
+    const lost = new AbortController();
+    const w = world((call) => {
+      if (call === at) lost.abort();
+    });
+    expect(await w.clear(DID, lost.signal)).toBe("failed");
+    const sent = w.calls.length;
+    // Long enough for whatever was still running to send its next call.
+    await Bun.sleep(50);
+    expect(w.calls.slice(sent - 1)).toEqual([at]);
+    expect(w.left()).toEqual(left);
   });
 });
 
