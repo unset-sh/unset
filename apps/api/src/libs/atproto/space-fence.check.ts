@@ -10,6 +10,7 @@ import { spacesOf } from "../../domains/account/export.ts";
 import type { CardRepo } from "../../domains/page/card-repo.ts";
 import { type CardMoves, setCardVisibility } from "../../domains/page/card-visibility.ts";
 import { saveOwnedDocuments } from "../../domains/page/own-documents.ts";
+import { IMAGE_COLLECTION } from "../../domains/page/page-commit.ts";
 import { CARD_COLLECTION } from "../../domains/page/public-page.ts";
 import { PAGE_COLLECTION, type Visibility } from "../../domains/page/visibility.ts";
 import {
@@ -42,6 +43,9 @@ beforeAll(async () => {
   narrowings = createPageNarrowings(await postgres.connectAs(await postgres.migratedDatabase(), "backend"));
 }, 60_000);
 afterAll(() => postgres?.stop());
+
+/** One black pixel. */
+const WEBP = new Uint8Array(Buffer.from("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA", "base64"));
 
 type CardRecord = ReturnType<typeof card>;
 const card = (text: string) => ({ $type: CARD_COLLECTION, content: { $type: "sh.unset.md.defs#document", text } });
@@ -96,7 +100,7 @@ async function member(start: "private" | "public", level: Visibility = "only-me"
   };
   const moves: CardMoves = {
     stores,
-    files: { read: () => Promise.reject(new Error("no pictures here")) },
+    files: { read: () => Promise.resolve(WEBP) },
     narrowings,
     withdraw: (owner) => withdrawAudience(owner, audiences),
     now: () => NOW,
@@ -473,6 +477,53 @@ rounds(
         expect(await store.listRecords(m.did, collection)).toEqual({ ok: true, records: [] });
   },
 );
+
+rounds("a picture is copied between the stores as the version its card names, and no other", async () => {
+  const m = await member("private");
+  const file = await m.stores.private.uploadPicture(m.did, WEBP);
+  if (!file.ok) throw new Error("not uploaded");
+  const picture = {
+    $type: IMAGE_COLLECTION,
+    image: file.file,
+    aspectRatio: { width: 1, height: 1 },
+    createdAt: NOW,
+  };
+  const image = { uri: `at://${m.did}/${IMAGE_COLLECTION}/${OTHER}`, cid: await m.stores.private.recordCid(picture) };
+  const shows = {
+    $type: CARD_COLLECTION,
+    content: { $type: "sh.unset.card.pictures", images: [{ image, alt: "" }] },
+  };
+  expect(
+    await m.batch("private", () => [
+      { op: "create", collection: IMAGE_COLLECTION, rkey: OTHER, record: picture },
+      { op: "update", collection: CARD_COLLECTION, rkey: KEY, record: shows },
+    ]),
+  ).toMatchObject({ ok: true });
+  const published = () => m.stores.public.listRecords(m.did, IMAGE_COLLECTION);
+
+  // Each store lists a picture at the CID the card was written with, so opening and closing it again both work.
+  for (let time = 0; time < 2; time += 1) {
+    expect(await m.open()).toMatchObject({ ok: true });
+    expect(await published()).toMatchObject({ ok: true, records: [{ value: { createdAt: NOW } }] });
+    expect(await m.close()).toMatchObject({ ok: true });
+    expect(await published()).toEqual({ ok: true, records: [] });
+  }
+
+  const kept = await m.stores.private.listRecords(m.did, IMAGE_COLLECTION);
+  if (!kept.ok) throw new Error(kept.failure);
+  expect(
+    await m.batch("private", () =>
+      kept.records.map(({ rkey }) => ({
+        op: "update",
+        collection: IMAGE_COLLECTION,
+        rkey,
+        record: { ...picture, createdAt: "2026-12-22T13:00:00.000Z" },
+      })),
+    ),
+  ).toMatchObject({ ok: true });
+  expect(await m.open()).toEqual({ ok: false, reason: "two_versions" });
+  expect(await published()).toEqual({ ok: true, records: [] });
+});
 
 rounds("an older image and this one both work on one space", async () => {
   const m = await member("private");

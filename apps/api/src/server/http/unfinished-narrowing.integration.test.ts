@@ -5,6 +5,7 @@
 // before, nothing the member wrote is gone, and the change ends clean or asks them. Fails, never skips, without Postgres, and
 // OpenFGA for the one race it is used in.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { isDeepStrictEqual } from "node:util";
 import { recordCid } from "@unset-sh/lexicons";
 import {
   type Authorizer,
@@ -47,6 +48,13 @@ const BLOB = {
   ref: { $link: "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy" },
   mimeType: "image/webp",
   size: 3,
+} as const;
+
+/** Another picture, of its own bytes. */
+const OTHER_BYTES = new Uint8Array([4, 5, 6]);
+const OTHER_BLOB = {
+  ...BLOB,
+  ref: { $link: "bafkreidy4gdhtytwdf52ezgzphk7kjv4kf7yyxjehyfqhwbbxf4mrkmx2u" },
 } as const;
 
 const silent: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => {} };
@@ -198,7 +206,7 @@ function memoryStore(gate: Faults, name: string) {
       };
     },
     allocateRkey: () => `${name}${String((keys += 1))}`,
-    uploadPicture: async () => ({ ok: true, file: BLOB }),
+    uploadPicture: async (_did, bytes) => ({ ok: true, file: bytes[0] === OTHER_BYTES[0] ? OTHER_BLOB : BLOB }),
     recordCid,
     applyWrites: async (_did, writes, swap) => {
       const refused = { ok: false, failure: "pds_unreachable" } as const;
@@ -371,8 +379,9 @@ function memoryStore(gate: Faults, name: string) {
     },
     image: async (_did: string, rkey: string, version: string) => {
       const path = `${IMAGE_COLLECTION}/${rkey}`;
+      const other = isDeepStrictEqual(records.get(path)?.image, OTHER_BLOB);
       return records.has(path) && (await cid(path)) === version
-        ? { ok: true as const, bytes: BYTES, pixels: { width: 4, height: 3 } }
+        ? { ok: true as const, bytes: other ? OTHER_BYTES : BYTES, pixels: { width: 4, height: 3 } }
         : { ok: false as const, reason: "not_found" as const };
     },
     /** The address of each picture held, as a card names it. */
@@ -1911,6 +1920,79 @@ describe("a picture in the public repo", () => {
     await settle(w);
     await w.deliver(w.open.events());
     expect(await givenTo(w)).toEqual(Object.keys(VIEWERS) as Viewer[]);
+  });
+});
+
+describe("a picture another app replaced under the same address", () => {
+  const replace = (store: Store) => {
+    const path = [...store.records.keys()].find((each) => each.startsWith(IMAGE_COLLECTION)) as string;
+    store.put(path, { ...store.records.get(path), image: OTHER_BLOB });
+  };
+  const inPublic = (w: World) => [...w.open.records.keys()].filter((path) => /image|card\/secret/.test(path));
+  const cardsAt = (level?: string): readonly Card[] => [
+    { rkey: SECRET, text: SECRET, picture: true, ...(level === undefined ? {} : { level }) },
+    { rkey: OTHER, text: OTHER },
+  ];
+
+  test.each(["only-me", "friends", "followers"])(
+    "is not published with a card for %s that the member opens, and they are told",
+    async (level) => {
+      const w = await world(cardsAt(level));
+      const before = await w.everyone();
+      replace(w.closed);
+      for (const [asked, keep] of [
+        [null, undefined],
+        ["public", undefined],
+        [null, true],
+      ] as const) {
+        expect(await setCard(w, asked, keep)).toMatchObject({ status: 409, body: { code: "conflict" } });
+        expect(inPublic(w)).toEqual([]);
+        expect(await w.everyone()).toEqual(before);
+        expect((await secretOf(w))?.visibility).toBe(level);
+      }
+      await settle(w);
+      expect(inPublic(w)).toEqual([]);
+      expect(await w.everyone()).toEqual(before);
+    },
+  );
+
+  test.each([
+    ["was public before", false],
+    ["was never public", true],
+  ])("is not published when the page opens, and the member is asked about its card, which %s", async (_what, never) => {
+    const w = await world(cardsAt());
+    await setPage(w, "only-me");
+    await settle(w);
+    if (never) await sql(`DELETE FROM app.page_narrowing WHERE did = '${w.owner}' AND card = '${SECRET}'`);
+    replace(w.closed);
+    expect((await setPage(w, "public")).status).toBe(200);
+    for (const caughtUp of [false, true]) {
+      if (caughtUp) await settle(w);
+      expect(inPublic(w)).toEqual([]);
+      expect(beyond(await w.everyone(), onlyOther)).toEqual([]);
+      expect(await unfinished(w)).toEqual(["conflict"]);
+    }
+    expect(await w.everyone()).toEqual(onlyOther);
+    expect(await w.finish()).toBe("done");
+  });
+
+  test("is given to nobody through a card that names the one before", async () => {
+    const w = await world(cardsAt("followers"));
+    expect(await w.pictures("follower")).toBe(true);
+    replace(w.closed);
+    for (const viewer of Object.keys(VIEWERS) as Viewer[])
+      expect([viewer, await w.pictures(viewer)]).toEqual([viewer, false]);
+  });
+
+  test("never keeps a card from being closed, and leaves the repo with it", async () => {
+    const w = await world(cardsAt());
+    replace(w.open);
+    expect((await setCard(w, "only-me")).status).toBe(200);
+    await settle(w);
+    expect(inPublic(w)).toEqual([]);
+    expect(await w.closed.pictures()).toHaveLength(1);
+    expect(await unfinished(w)).toEqual([]);
+    expect(await w.everyone()).toEqual(onlyOther);
   });
 });
 

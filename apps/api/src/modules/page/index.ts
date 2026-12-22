@@ -213,7 +213,8 @@ export function plugin({
             "is no longer at `cid`. `scope_missing`: the sign-in predates the space permission; sign in again. " +
             "A change to fewer people is recorded first and holds everyone else from then on; when a later step fails " +
             "the answer is `unfinished` and the server goes on with it. `conflict` too when the card has two versions " +
-            "that differ: neither is shown to anyone else until one is sent with `keep`. Audience copies are withdrawn " +
+            "that differ: neither is shown to anyone else until one is sent with `keep`; and when a card to be made " +
+            "public names a private picture that was replaced since, which publishes nothing. Audience copies are withdrawn " +
             "before the change. For a change to more people, an incomplete republication returns 503; reload the card " +
             "before retrying because the canonical change may have landed.",
           tags: ["page"],

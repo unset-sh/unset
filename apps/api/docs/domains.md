@@ -210,6 +210,13 @@ written in the same commit as the card, and the card names that one. Leaving the
 names leaves it too, so a picture is public on the network exactly while a public card shows it; the space keeps its
 copy for the member's pictures page.
 
+A card names each picture by address and version (CID), and another app can replace the record at that address. A private
+picture is copied into the repo only as the version the card names. If it was replaced, nothing is published: a member
+who opened the card gets `conflict`, and a card that was to follow its opened page waits for the member, shown to nobody
+else. A public picture that was replaced moves to the space as it is, since everyone could see it already and it must not
+keep a card from being closed. The audiences' spaces get no picture copies: their cards name the private record, which is
+served only at the version named.
+
 Unset serves a picture only to its owner, or with a card that shows it and that the caller is shown (`modules/image`),
 wherever the picture is kept. One left in the repo by a failed delete, or by a record no page lists, is not served to
 anyone else. This costs one read of the owner's page per picture.

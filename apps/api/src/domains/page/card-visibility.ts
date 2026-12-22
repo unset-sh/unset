@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo, ListedRecord } from "./card-repo.ts";
 import { type DocumentWrite, IMAGE_COLLECTION } from "./page-commit.ts";
-import { fileOf, imageUri, imageUris, withImages } from "../profile/pictures.ts";
+import { fileOf, imageUri, imageUris, namedImages, withImages } from "../profile/pictures.ts";
 import { type OwnedStores, readOwnedDocuments } from "./own-documents.ts";
 import { CARD_COLLECTION, cardRef, cardRefs, entriesFit } from "./public-page.ts";
 import type { StoreFailure } from "../profile/store.ts";
@@ -65,7 +65,10 @@ export type VisibilityChange =
     }
   | {
       readonly ok: false;
-      /** `two_versions`: the copies differ, or only the member may open the card; both wait for them. */
+      /**
+       * `two_versions`: the copies differ, a picture is no longer the one the card names, or only the member may open the
+       * card; each waits for them.
+       */
       readonly reason: StoreFailure | "not_found" | "conflict" | "two_versions" | "unconfirmed" | "page_invalid";
     };
 
@@ -111,17 +114,17 @@ async function commit(repo: CardRepo, did: Did, swap: string, writes: readonly D
 
 type Carried =
   | { readonly ok: true; readonly value: Readonly<Record<string, unknown>>; readonly creates: readonly DocumentWrite[] }
-  | { readonly ok: false; readonly reason: StoreFailure };
+  | { readonly ok: false; readonly reason: StoreFailure | "two_versions" };
 
 /**
  * The library images card `value` names in `from`: `moved` gives each its record of the same file in the other store,
- * `missing` lists those with none there.
+ * `missing` lists those with none there. `replaced`: one of them is by now another version than the card names.
  */
 async function carriedImages(stores: Stores, from: keyof Stores, did: Did, value: Entry) {
   const moved = new Map<string, { uri: string; cid: string }>();
   const missing: { readonly uri: string; readonly record: ListedRecord; readonly file: string }[] = [];
-  const named = [...imageUris(value.content)].filter((uri) => uri.startsWith(imageUri(did, "")));
-  if (named.length === 0) return { ok: true as const, moved, missing };
+  const uses = namedImages(value.content).filter(({ uri }) => uri.startsWith(imageUri(did, "")));
+  if (uses.length === 0) return { ok: true as const, moved, missing, replaced: false };
   const to = from === "public" ? stores.private : stores.public;
   const [held, there] = await Promise.all([
     stores[from].listRecords(did, IMAGE_COLLECTION),
@@ -129,8 +132,10 @@ async function carriedImages(stores: Stores, from: keyof Stores, did: Did, value
   ]);
   if (!held.ok) return { ok: false as const, reason: held.failure };
   if (!there.ok) return { ok: false as const, reason: there.failure };
-  for (const uri of named) {
-    const record = held.records.find((each) => imageUri(did, each.rkey) === uri);
+  const records = new Map(held.records.map((each) => [imageUri(did, each.rkey), each]));
+  const replaced = uses.some(({ uri, cid }) => records.has(uri) && records.get(uri)?.cid !== cid);
+  for (const uri of new Set(uses.map((use) => use.uri))) {
+    const record = records.get(uri);
     const file = record === undefined ? undefined : fileOf(record);
     // A use of a record that is gone, or that breaks the lexicon, shows nothing wherever the card is.
     if (record === undefined || file === undefined) continue;
@@ -138,12 +143,13 @@ async function carriedImages(stores: Stores, from: keyof Stores, did: Did, value
     if (same === undefined) missing.push({ uri, record, file: file.file });
     else moved.set(uri, { uri: imageUri(did, same.rkey), cid: same.cid });
   }
-  return { ok: true as const, moved, missing };
+  return { ok: true as const, moved, missing, replaced };
 }
 
 /**
  * Card `value` as written to `to`: each picture it names in `from` is named by a record of the same file in `to`, the
- * one already there or a copy made here.
+ * one already there or a copy made here. A private picture is only made public as the version the card names. A public
+ * one replaced meanwhile goes along as it is: everyone could see it already, and it must not keep a card from closing.
  */
 async function carryPictures(
   stores: Stores,
@@ -154,6 +160,7 @@ async function carryPictures(
 ): Promise<Carried> {
   const found = await carriedImages(stores, from, did, value);
   if (!found.ok) return found;
+  if (from === "private" && found.replaced) return { ok: false, reason: "two_versions" };
   const to = from === "public" ? stores.private : stores.public;
   const creates: DocumentWrite[] = [];
   for (const { uri, record, file } of found.missing) {
@@ -417,6 +424,18 @@ export async function setCardVisibility(
     await narrowings.update(did, held, { state: "conflict" });
     return { ok: false, reason: "two_versions" };
   }
+  // Two copies that match: the one already in place stays. Two that differ: the one the member named.
+  const keep = to.copy !== undefined && (matching || to.copy.cid === cid) ? to.copy : undefined;
+  // Before anything changes for anyone: `carryPictures` asks again when it copies them.
+  if (asked === "public" && keep === undefined) {
+    const pictures = await carriedImages(stores, "private", did, from.copy?.value as Entry);
+    if (!pictures.ok) return pictures;
+    if (pictures.replaced) {
+      // The page opened, not the card, so nobody has told the member yet.
+      if (by === "page") await narrowings.update(did, await record({ level: "only-me" }), { state: "conflict" });
+      return { ok: false, reason: "two_versions" };
+    }
+  }
 
   const shown = (listed ?? open.copy ?? closed.copy) as Copy;
   const own = shown.entry.visibility;
@@ -446,8 +465,6 @@ export async function setCardVisibility(
     ]);
     return written.ok ? setCardVisibility(moves, did, rkey, cid, level, by) : written;
   }
-  // Two copies that match: the one already in place stays. Two that differ: the one the member named.
-  const keep = to.copy !== undefined && (matching || to.copy.cid === cid) ? to.copy : undefined;
   const placed =
     keep === undefined
       ? await copyInto(moves, did, rkey, { from, to, copy: from.copy as Copy, level, now })

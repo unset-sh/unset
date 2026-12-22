@@ -59,6 +59,8 @@ beforeEach(() => postgres.empty(database));
 
 function store(records: Map<string, unknown>, name: string) {
   let head = 0;
+  /** Pictures a commit wrote: listed at the CID `recordCid` named, as a PDS lists them. */
+  const written = new Set<string>();
   const repo: CardRepo = {
     latestCommit: async () => ({ ok: true, cid: `${name}${head}` }),
     loadPage: async () => ({
@@ -75,7 +77,7 @@ function store(records: Map<string, unknown>, name: string) {
         .filter(([key]) => key.startsWith(`${KINDS[collection]}/`))
         .map(([key, value]) => ({
           rkey: key.split("/")[1] as string,
-          cid: key.startsWith("card/") ? `${name}-cid` : `${name}-${key}`,
+          cid: key.startsWith("card/") ? `${name}-cid` : written.has(key) ? `${name}-image-cid` : `${name}-${key}`,
           value,
         })),
     }),
@@ -89,7 +91,10 @@ function store(records: Map<string, unknown>, name: string) {
       for (const write of writes) {
         const key = `${KINDS[write.collection]}/${write.rkey}`;
         if (write.op === "delete") records.delete(key);
-        else records.set(key, write.record);
+        else {
+          records.set(key, write.record);
+          written.add(key);
+        }
       }
       return {
         ok: true,
@@ -409,5 +414,27 @@ describe("a card's pictures", () => {
     expect(w.open.get(`card/${RKEY}`)).toEqual(PICTURE_CARD("repo-new", "repo-image-cid"));
     expect(w.open.get("image/repo-new")).toEqual(IMAGE);
     expect(w.closed.get("image/space-new")).toEqual(IMAGE);
+  });
+
+  test("made public, a picture replaced once the card was looked at is not copied either", async () => {
+    const w = world();
+    w.open.delete(`card/${RKEY}`);
+    w.closed.set("page/self", { $type: "sh.unset.actor.page", cards: [{ uri: URI }], createdAt: NOW });
+    w.closed.set(`card/${RKEY}`, PICTURE_CARD("pic", "space-image/pic"));
+    w.closed.set("image/pic", IMAGE);
+    const moves = w.moves({ read: async () => FILE_BYTES });
+    const replaced = async () => {
+      const space = moves.stores.private;
+      const head = await space.latestCommit(DID);
+      const record = { ...IMAGE, createdAt: NOW };
+      const write = { op: "update", collection: "sh.unset.embed.image", rkey: "pic", record } as const;
+      return head.ok && (await space.applyWrites(DID, [write], head.cid)).ok;
+    };
+    expect(await setCardVisibility({ ...moves, withdraw: replaced }, DID, RKEY, "space-cid", null)).toEqual({
+      ok: false,
+      reason: "two_versions",
+    });
+    expect([...w.open.keys()]).toEqual(["page/self"]);
+    expect(w.closed.has(`card/${RKEY}`)).toBe(true);
   });
 });
