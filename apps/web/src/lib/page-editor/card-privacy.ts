@@ -30,15 +30,16 @@ export async function setPrivacy(
         cid: string;
         visibility?: CardPrivacy;
         unfinished?: "moving";
+        late?: true;
       } | null)
     : null;
   if (card !== null) {
     draft.cid = card.cid;
     draft.visibility = card.visibility ?? null;
     draft.unfinished = card.unfinished ?? null;
-    void announce(
-      level === null ? `${name} follows the page. Saved.` : `${name}: seen by ${label.toLowerCase()}. Saved.`,
-    );
+    const said =
+      level === null ? `${name} follows the page. Saved.` : `${name}: seen by ${label.toLowerCase()}. Saved.`;
+    void announce(card.late === true ? `${said} It may take a little longer to reach them.` : said);
     return true;
   }
   const code =

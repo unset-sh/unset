@@ -53,8 +53,13 @@
     {#if other === undefined}
       <Alert.Title>{name}: choose who sees it</Alert.Title>
       <Alert.Description>
-        It was opened to more people outside unset, or a change here didn't finish. Until you choose from its menu,
-        unset shows it to {levelName(draft.visibility ?? "only-me").toLowerCase()} at most.
+        It was opened to more people outside unset, or a change here, such as deleting it, didn't finish. Until you
+        choose from its menu or delete it,
+        {#if draft.visibility === "public"}
+          unset doesn't show it to everyone.
+        {:else}
+          unset shows it to {levelName(draft.visibility ?? "only-me").toLowerCase()} at most.
+        {/if}
       </Alert.Description>
     {:else}
       <Alert.Title>{name}: two versions</Alert.Title>

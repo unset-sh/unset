@@ -58,6 +58,15 @@ test.each([
   expect(asked).toEqual([{ url: "/me/cards/card/visibility", form: { cid, visibility: "friends", keep: "yes" } }]);
 });
 
+test("a card opened to more people whose copies are late says it is saved, and when they get it", async () => {
+  answer = () => Response.json({ cid: "bafykept", visibility: "friends", late: true });
+  show([MINE], [THEIRS]);
+  await fireEvent.click(screen.getByRole("button", { name: "Keep this one" }));
+  await waitFor(() =>
+    expect(said).toEqual(["Text card: seen by friends. Saved. It may take a little longer to reach them."]),
+  );
+});
+
 test("a choice that was not saved says so, and can be made again", async () => {
   answer = () => new Response("profile.pds_unavailable", { status: 503 });
   show([MINE], [THEIRS]);
@@ -65,6 +74,14 @@ test("a choice that was not saved says so, and can be made again", async () => {
   await waitFor(() => expect(said).toHaveLength(1));
   expect(said[0]).not.toContain("Saved");
   await waitFor(() => expect(screen.getByRole("button", { name: "Keep this one" })).toBeEnabled());
+});
+
+test("a card for everyone whose deletion didn't finish says so, and never that everyone sees it", () => {
+  show([{ ...MINE, visibility: "public" }], []);
+  expect(screen.getByText(/such as deleting it, didn't finish/)).toHaveTextContent(
+    "unset doesn't show it to everyone.",
+  );
+  expect(screen.queryByText(/at most/)).toBeNull();
 });
 
 test("a card with one version asks for a level, and one still being moved asks for nothing", () => {

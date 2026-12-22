@@ -569,7 +569,13 @@ export type Accounts = {
   ): Promise<
     | {
         ok: true;
-        card: { readonly cid: string; readonly visibility?: CardLevel; readonly unfinished?: "moving" };
+        card: {
+          readonly cid: string;
+          readonly visibility?: CardLevel;
+          readonly unfinished?: "moving";
+          /** As `setVisibility`'s. */
+          readonly late?: true;
+        };
       }
     | Refusal
   >;
@@ -606,12 +612,17 @@ export type Accounts = {
     token: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true; visibility: Visibility; chosen?: boolean; unfinished?: OwnedCard["unfinished"] } | Refusal>;
-  /** `unmoved`: cards that could not be moved to match the new level yet; choosing again retries. */
+  /**
+   * `unmoved`: cards that could not be moved to match the new level yet; choosing again retries. `late`: the choice is
+   * saved, and those it lets in may get some cards a little later, without the member doing anything.
+   */
   setVisibility(
     token: string,
     visibility: Visibility,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; visibility: Visibility; unmoved?: number; unfinished?: OwnedCard["unfinished"] } | Refusal>;
+  ): Promise<
+    { ok: true; visibility: Visibility; unmoved?: number; unfinished?: OwnedCard["unfinished"]; late?: true } | Refusal
+  >;
   preferences(token: string, deadline: AbortSignal): Promise<{ ok: true; preferences: Preferences } | Refusal>;
   /** Sets the preferences given and keeps the rest; answers them all as stored. */
   setPreferences(
