@@ -11,7 +11,6 @@ include:
   - path: [../../services/matrix/compose.yaml, ./matrix.override.yaml]
   - path: [../../services/postgres/compose.yaml, ./postgres.override.yaml]
   - path: [../../services/valkey/compose.yaml, ./valkey.override.yaml]
-  - path: [../../services/openfga/compose.yaml, ./openfga.override.yaml]
   - path: [../../services/rustfs/compose.yaml, ./rustfs.override.yaml]
   - path: [../../services/ozone/compose.yaml, ./ozone.override.yaml]
   - path: [../../services/searxng/compose.yaml, ./searxng.override.yaml]
@@ -164,8 +163,6 @@ configs:
 secrets:
   postgres_password:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/postgres-password
-  openfga_db_password:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/openfga-db-password
   pg_migrator_password:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/pg-migrator-password
   pg_backend_password:
@@ -177,16 +174,6 @@ secrets:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/pg-door-password
   pg_indexer_password:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/pg-indexer-password
-  openfga_config:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/openfga-config.yaml
-  openfga_key:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/openfga-key
-  openfga_tls_cert:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/openfga.crt
-  openfga_tls_key:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/openfga.key
-  openfga_tls_ca:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/openfga-ca.crt
   better_auth_secret:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/better-auth-secret
   seal_keyring:

@@ -1,16 +1,5 @@
 # Local services for development and tests only. Real environments are defined in deploy/environments/.
-# OpenFGA v1.23.0 by digest (docker.io/openfga/openfga, pulled 2026-11-27); in-memory store, preshared key for local use.
 services:
-  openfga:
-    image: openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02
-    command: run
-    environment:
-      OPENFGA_DATASTORE_ENGINE: memory
-      OPENFGA_AUTHN_METHOD: preshared
-      OPENFGA_AUTHN_PRESHARED_KEYS: local-only-openfga-key
-      OPENFGA_PLAYGROUND_ENABLED: "false"
-    ports: ["127.0.0.1:8080:8080"]
-    cpus: 0.5
   # apps/api's Postgres tests; the same image CI uses (postgres:18 index digest, as backend pinned it).
   postgres:
     image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20

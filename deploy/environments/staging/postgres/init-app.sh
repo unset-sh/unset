@@ -6,7 +6,7 @@
 set -euo pipefail
 
 # scram-verifier-begin
-# Same block in both Postgres init scripts (10-openfga.sh and init-app.sh). The role-password test compares them.
+# packages/db/src/roles.test.ts runs this block.
 # The init image does not run packages/db, so this repeats scramVerifier() in
 # packages/db/src/roles.ts. Format it emits, which PostgreSQL stores as-is
 # (https://www.postgresql.org/docs/18/sql-createrole.html, PASSWORD; RFC 5802 section 3, RFC 7677):
