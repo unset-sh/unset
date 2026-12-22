@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LIMITS } from "@unset-sh/plugin-contract";
 import workerdBinary from "workerd";
-import { answerCall, config, createWorkerdRunner, MAX_CALL, MAX_CALLS } from "./workerd.ts";
+import { answerCall, config, createWorkerdRunner, MAX_CALL } from "./workerd.ts";
 
 const source = (path: string) => Bun.file(join(import.meta.dirname, path)).text();
 let runner: Awaited<ReturnType<typeof createWorkerdRunner>>;
@@ -251,11 +251,10 @@ describe("a plugin in a workerd isolate", () => {
   });
 
   test("passes on the contract's callsPerRun calls and denies the rest itself", async () => {
-    expect(MAX_CALLS).toBe(LIMITS.callsPerRun);
-    const { outcome, calls } = run("burst", { count: MAX_CALLS * 4 });
+    const { outcome, calls } = run("burst", { count: LIMITS.callsPerRun * 4 });
     const { value } = (await outcome) as { value: { ok: boolean; error?: string }[] };
-    expect(calls).toHaveLength(MAX_CALLS);
-    expect(value.filter(({ ok }) => ok)).toHaveLength(MAX_CALLS);
+    expect(calls).toHaveLength(LIMITS.callsPerRun);
+    expect(value.filter(({ ok }) => ok)).toHaveLength(LIMITS.callsPerRun);
     expect(new Set(value.filter(({ ok }) => !ok).map(({ error }) => error))).toEqual(new Set(["denied"]));
   });
 

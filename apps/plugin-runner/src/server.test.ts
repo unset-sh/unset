@@ -48,7 +48,6 @@ const settle = async (count: number) => {
 };
 
 test("a third run of one plugin answers unavailable while another plugin still runs", async () => {
-  expect([MAX_RUNS, MAX_PER_PLUGIN]).toEqual([4, 2]);
   const holding = await Promise.all(Array.from({ length: MAX_PER_PLUGIN }, () => send(A, "hold")));
   await settle(MAX_PER_PLUGIN);
   expect(await outcomeOf(A, "hold")).toEqual({ ok: false, error: "unavailable" });

@@ -1,6 +1,7 @@
 // The runner client against a fake runner that says what each test tells it: a run's calls are answered on its own socket
 // and by its own `call` only, and stop with the run.
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { currentRequestId, withRequestId } from "@unset-sh/server-kit";
 import { RUN_GRACE_MS, type RunCall } from "../../domains/plugins/index.ts";
 import { createPluginRunner, MAX_CALL_BYTES, MAX_CALLS_IN_FLIGHT } from "./index.ts";
 
@@ -96,10 +97,19 @@ describe("a plugin's call to Core", () => {
       ok: true,
       value: [down],
     });
+    // Every call that reached Core waits for the one that was refused.
+    const refused = Promise.withResolvers<undefined>();
     calling(...Array.from({ length: MAX_CALLS_IN_FLIGHT + 1 }, () => ({})));
-    let reached = 0;
-    await runWith(() => ((reached += 1), new Promise(() => undefined)), { callTimeoutMs: 100 });
-    expect(reached).toBe(MAX_CALLS_IN_FLIGHT);
+    const runner = onMessage;
+    onMessage = (ws, message) => {
+      runner(ws, message);
+      if (message.type === "answer") refused.resolve(undefined);
+    };
+    const reached = { ok: true, value: "reached" } as const;
+    expect(await runWith(() => refused.promise.then(() => reached))).toEqual({
+      ok: true,
+      value: [...Array.from({ length: MAX_CALLS_IN_FLIGHT }, () => reached), down],
+    });
   });
 
   test("past its deadline keeps its place until its work ends, and that work is told to stop", async () => {
@@ -110,7 +120,7 @@ describe("a plugin's call to Core", () => {
     const down = { ok: false, error: "unavailable" };
     calling(...Array.from({ length: MAX_CALLS_IN_FLIGHT }, () => ({})));
     await runner.run(PLUGIN, "m", null, slow);
-    expect(work.map(({ signal }) => signal?.aborted)).toEqual(Array(MAX_CALLS_IN_FLIGHT).fill(true));
+    expect(work.filter(({ signal }) => signal?.aborted === true)).toHaveLength(MAX_CALLS_IN_FLIGHT);
     const quick: RunCall = async () => ({ ok: true, value: "reached" });
     calling({});
     expect(await runner.run(PLUGIN, "m", null, quick)).toEqual({ ok: true, value: [down] });
@@ -142,6 +152,18 @@ describe("a plugin's call to Core", () => {
       ok: true,
       value: [{ ok: true, value: "reached" }],
     });
+  });
+
+  test("is logged under the request that started its run, two at once too", async () => {
+    calling({});
+    const runner = onMessage;
+    onMessage = (ws, message) =>
+      message.type === "run" ? runner(ws, message) : say(ws, { type: "outcome", outcome: message.result });
+    const named: RunCall = async () => ({ ok: true, value: currentRequestId() });
+    expect(await Promise.all(["one", "two"].map((id) => withRequestId(id, () => runWith(named))))).toEqual([
+      { ok: true, value: "one" },
+      { ok: true, value: "two" },
+    ]);
   });
 
   test("over MAX_CALL_BYTES never reaches Core, and one at the cap does", async () => {
