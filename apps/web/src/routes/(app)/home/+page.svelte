@@ -80,7 +80,7 @@
   {#if form?.hidden === "passkey"}
     <p role="status" class="text-sm text-muted-foreground">
       We won’t remind you again in this browser. You can add a passkey any time in
-      <a href={resolve("/(app)/settings/security")}>Settings › Security</a>.
+      <a class="underline" href={resolve("/(app)/settings/security")}>Settings › Security</a>.
     </p>
   {/if}
   {#if shown !== null}

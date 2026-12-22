@@ -114,7 +114,9 @@
       <h2 class="mb-2 text-lg font-medium">This page is private for now</h2>
       <p class="text-sm">
         {#if data.own}
-          Only you can see it. <a href={resolve("/(app)/settings/privacy")}>Choose who sees your page</a> to publish it.
+          Only you can see it. <a class="underline" href={resolve("/(app)/settings/privacy")}
+            >Choose who sees your page</a
+          > to publish it.
         {:else}
           {data.name} hasn't published their page yet.
         {/if}
