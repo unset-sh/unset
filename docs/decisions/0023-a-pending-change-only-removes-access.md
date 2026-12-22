@@ -35,13 +35,15 @@ unfinished, the CID of the public version it started from. It never holds conten
 - **A write belongs to its change.** Every write asks the page's lock first. Every public write names the head read
   before its change was recorded, and every move changes that head.
 
-Pictures and avatars are served with `no-store`, because a copy kept by a browser or a cache outlives any row.
+Pictures and avatars are served with `no-store`, because a copy kept by a browser or a cache outlives any row. A picture
+is served only to its owner, or with a card that shows it and that the caller is shown, also after a change has finished.
 
 ## Exceptions
 
 - **Published again elsewhere.** After a change has finished, content the member publishes from another app is their own
   doing and shows. While the change is unfinished it stays hidden, and the member is asked.
-- **A picture used twice.** A picture that another public record also uses stays public.
+- **A picture used twice.** A picture that another public card also shows stays public. One that only a record no page
+  lists still uses stays in the public repo, but unset serves it to nobody else.
 - **The member's own PDS.** It answers anyone directly until the public copy is deleted. Texts say "hidden on unset",
   never that something is gone everywhere.
 - **Accounts their host stopped serving.** They are hidden by their own rule (`appview.account`), not by a row here.
@@ -49,7 +51,8 @@ Pictures and avatars are served with `no-store`, because a copy kept by a browse
 
 ## Consequences
 
-Each read by someone else costs one more indexed query. A picture is asked for again on every view.
+Each read by someone else costs one more indexed query. A picture is asked for again on every view, and each time costs
+a read of its owner's page.
 
 The finished row keeps a card's key and a revision after the content is gone. It keeps no CID and no content. The rows
 stay until the card is opened to everyone again or the account is erased.

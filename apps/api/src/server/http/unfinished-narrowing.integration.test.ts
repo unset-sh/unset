@@ -1377,6 +1377,63 @@ describe("a change is finished only once the public record is gone", () => {
   });
 });
 
+describe("a picture in the public repo", () => {
+  const CARDS: readonly Card[] = [
+    { rkey: SECRET, text: SECRET, picture: true },
+    { rkey: OTHER, text: OTHER },
+  ];
+  const [page, card] = [`${PAGE_COLLECTION}/self`, `${CARD_COLLECTION}/${SECRET}`];
+  const givenTo = async (w: World) => {
+    const viewers = Object.keys(VIEWERS) as Viewer[];
+    const given = await Promise.all(viewers.map(async (each) => ((await w.pictures(each)) ? [each] : [])));
+    return given.flat();
+  };
+  const ownerGiven = async (w: World) => {
+    const [address] = await w.open.pictures();
+    return (await w.ask(`/users/${w.owner}/images/${address}`)).status;
+  };
+
+  test("is given to everyone while a public card shows it", async () => {
+    expect(await givenTo(await world(CARDS))).toEqual(Object.keys(VIEWERS) as Viewer[]);
+  });
+
+  test("is given only to its owner once its card is closed, though another record keeps it there", async () => {
+    const w = await world(CARDS);
+    // A card record the page does not list, so nobody is shown it.
+    w.open.put(`${CARD_COLLECTION}/unlisted`, structuredClone(w.open.records.get(card) ?? {}));
+    await setCard(w, "only-me");
+    await settle(w);
+    expect(await unfinished(w)).toEqual([]);
+    expect(await w.open.pictures()).toHaveLength(1);
+    expect(await givenTo(w)).toEqual([]);
+    expect(await ownerGiven(w)).toBe(200);
+  });
+
+  test("is given only to its owner when no card shows it", async () => {
+    const w = await world(CARDS);
+    const record = w.open.records.get(page) as { cards: { uri: string }[] };
+    w.open.put(page, { ...record, cards: record.cards.filter((entry) => !entry.uri.endsWith(SECRET)) });
+    await w.deliver(w.open.events());
+    expect(await givenTo(w)).toEqual([]);
+    expect(await ownerGiven(w)).toBe(200);
+  });
+
+  test("is still given to everyone when one of the two cards that show it is closed", async () => {
+    const w = await world(CARDS);
+    const record = w.open.records.get(page) as { cards: { uri: string }[] };
+    w.open.put(`${CARD_COLLECTION}/second`, structuredClone(w.open.records.get(card) ?? {}));
+    w.open.put(page, {
+      ...record,
+      cards: [...record.cards, { uri: `at://${w.owner}/${CARD_COLLECTION}/second` }],
+    });
+    await w.deliver(w.open.events());
+    await setCard(w, "only-me");
+    await settle(w);
+    await w.deliver(w.open.events());
+    expect(await givenTo(w)).toEqual(Object.keys(VIEWERS) as Viewer[]);
+  });
+});
+
 describe("when a process loses the page's lock and another takes it", () => {
   const CARDS: readonly Card[] = [
     { rkey: SECRET, text: SECRET, picture: true },

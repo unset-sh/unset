@@ -188,7 +188,10 @@ function memoryRepo(owner: Did, records = new Map<string, unknown>()) {
     ...testDeps().cards,
     latestCommit: async () => ({ ok: true, cid: "head" }),
     loadPage: async () => ({ ok: true, value: records.get(`${PAGE_COLLECTION}/${MAIN_PAGE}`) ?? null }),
-    loadCard: async (_did, rkey) => ({ ok: true, value: records.get(`${CARD_COLLECTION}/${rkey}`), cid: "cid" }),
+    loadCard: async (_did, rkey) => {
+      const value = records.get(`${CARD_COLLECTION}/${rkey}`);
+      return value === undefined ? { ok: false, failure: "not_found" } : { ok: true, value, cid: "cid" };
+    },
     applyWrites: async (_did, writes) => {
       for (const write of writes) {
         if (write.op === "delete") records.delete(`${write.collection}/${write.rkey}`);

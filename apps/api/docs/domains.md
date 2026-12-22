@@ -88,8 +88,7 @@ Making a card or a page less open takes several writes, in stores that share no 
 the store it missed would still find the card open. So the change is recorded in `app.page_narrowing` before anything
 else (`narrowing.ts`, [decision 0023](../../../docs/decisions/0023-a-pending-change-only-removes-access.md)). While it is
 there, every read by someone else takes the stricter of the recorded level and what the records say: a card with an
-unfinished change leaves the page before its content is read, and a public picture is answered only with a card the
-caller is shown.
+unfinished change leaves the page before its content is read, and its picture goes with it.
 
 This diagram follows one public card that its owner makes visible to themselves only. Arrows are calls at run time.
 
@@ -146,11 +145,18 @@ give up.
   later step failed: it is in effect, and the worker finishes it (`finish-narrowings.ts`).
 - A finished change keeps the public repo's revision (`rev`), not a CID. The index stores the revision of each record,
   so an old event delivered again stays hidden whichever version it carries, and content published later shows.
+- A change is finished only when the repo answers that it has no record under that card's own key. A record that breaks
+  the lexicon, or that the page no longer names, still counts: it moves with its page, or the change becomes a
+  `conflict`. One that cannot be read leaves the change `settling` for the next turn.
 - If Postgres cannot say what is unfinished, everyone but the member gets 503.
 - What the member writes for fewer people is not sent to the public repo. A new card goes where the page's level puts
   it, held to an unfinished change. A card that is not public any more but has not moved yet is moved before its new
   content is saved; if it cannot be moved, or the level cannot be read, the save answers it as `unsaved` with `stopped`
-  (`own-documents.ts` `saveOwnedPages`).
+  (`own-documents.ts` `saveOwnedPages`). A sign-in without the permission for personal spaces is one such case: the
+  member is asked to sign in again.
+- That choice and the write belong to one revision of the repo. The save names the head read before the page it was
+  judged by, so when another app closes the page or a card in between, the PDS refuses it and the member is asked to
+  reload.
 
 One process at a time changes a member's page, under a Postgres lock (`page-lease.ts`). Each write asks first whether
 the lock is still held. A public write also names the repo head it was built from, and every move changes that head, so
@@ -173,6 +179,10 @@ A card's pictures go with it: each library image record it names gets a record o
 written in the same commit as the card, and the card names that one. Leaving the repo, a picture no other public card
 names leaves it too, so a picture is public on the network exactly while a public card shows it; the space keeps its
 copy for the member's pictures page.
+
+Unset serves a picture only to its owner, or with a card that shows it and that the caller is shown (`modules/image`),
+wherever the picture is kept. One left in the repo by a failed delete, or by a record no page lists, is not served to
+anyone else. This costs one read of the owner's page per picture.
 
 ### The pictures page
 

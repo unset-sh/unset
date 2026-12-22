@@ -158,10 +158,30 @@ describe("a library image", () => {
   const read = (app: ReturnType<typeof internalApi>, path = `/users/${DID}/images/${RKEY}/${VERSION}`) =>
     app.handle(new Request(`http://backend${path}`));
 
+  /** The owner's public page, with one card that shows the picture. */
+  const shown = {
+    sessions: { current: async () => null },
+    publicProfiles: {
+      read: async () => ({
+        ok: true as const,
+        profile: { did: DID, handle: "owner.test" },
+        cards: [
+          {
+            type: "image",
+            image: { image: { uri: `at://${DID}/sh.unset.embed.image/${RKEY}`, cid: VERSION }, alt: "" },
+          },
+        ] as never,
+        visibility: "public" as const,
+        style: DEFAULT_STYLE,
+      }),
+    },
+  };
+
   test("answers_the_file_bytes_for_its_address_with_no_session", async () => {
     const asked: string[][] = [];
     const app = internalApi(
       testDeps({
+        ...shown,
         libraryImages: {
           read: async (did, rkey, cid) => {
             asked.push([did, rkey, cid]);
@@ -186,8 +206,8 @@ describe("a library image", () => {
     for (const [reason, status, code] of cases) {
       const app = internalApi(
         testDeps({
+          ...shown,
           libraryImages: { read: async () => ({ ok: false, reason }) },
-          sessions: { current: async () => null },
         }),
       );
       const response = await read(app);
