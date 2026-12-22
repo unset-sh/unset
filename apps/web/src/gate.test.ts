@@ -568,6 +568,32 @@ describe("agents' protocol calls", () => {
     expect(answer.body).toBe("service.unavailable\n");
   });
 
+  test("one address asking for made-up agents is stopped, on every route that looks an agent up, and another is not", async () => {
+    const madeUp = (i: number) => encodeURIComponent(`https://agent-${i}.example.com/client.json`);
+    const form = { "content-type": "application/x-www-form-urlencoded" };
+    const asks = [
+      (i: number, from: Record<string, string>) =>
+        call(`/api/auth/oauth2/authorize?client_id=${madeUp(i)}`, { headers: from }),
+      ...["token", "revoke"].map(
+        (route) => (i: number, from: Record<string, string>) =>
+          call(`/api/auth/oauth2/${route}`, {
+            method: "POST",
+            headers: { ...form, ...from },
+            body: `client_id=${madeUp(i)}`,
+          }),
+      ),
+    ];
+    const statuses: (number | undefined)[] = [];
+    for (let i = 0; i < 200; i += 1)
+      statuses.push((await asks[i % asks.length]?.(i, { "x-forwarded-for": "203.0.113.21" }))?.status);
+    // Nothing listens at BACKEND_URL, so a call that passed ends in an error, not in a 429. The limit is 20 at once, and
+    // a slow run earns some back; the authorization server looks up 120 agents a minute for everybody.
+    const passed = statuses.filter((status) => status !== 429);
+    expect(passed.length).toBeGreaterThanOrEqual(20);
+    expect(passed.length).toBeLessThan(40);
+    for (const ask of asks) expect((await ask(0, { "x-forwarded-for": "203.0.113.22" })).status).not.toBe(429);
+  });
+
   test("the mcp endpoint answers only post", async () => {
     const answer = await call("/mcp");
     expect(answer.status).toBe(405);

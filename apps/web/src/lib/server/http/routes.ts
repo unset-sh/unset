@@ -301,7 +301,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
   "/.well-known/webauthn": { group: "static", limit: "default" },
   // An agent sends the member's browser here to start connecting (docs/agents.md). It reads the session, so the
   // authorization server knows who is asking, and answers only with a redirect.
-  "/api/auth/oauth2/authorize": { group: "static", limit: "default", session: "optional" },
+  "/api/auth/oauth2/authorize": { group: "static", limit: "agentClients", session: "optional" },
   // A GET that changes state, bound to the browser by its nonce cookie, not by the Origin check; at the sign-in limit.
   // Backend's redirect URI (WEB_ORIGIN/auth/callback). The answer is a redirect and runs no script.
   "/auth/callback": { group: "public", limit: "login" },

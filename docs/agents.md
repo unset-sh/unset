@@ -27,7 +27,8 @@ In web, authorize and `/connect` are ordinary SvelteKit routes, as they read the
 protocol calls (`/mcp`, token, revoke and the metadata) carry no cookie, and a token request is a form post with no
 `Origin`, which SvelteKit's Origin check would refuse. `server.ts` hands exactly those paths to
 `apps/web/src/lib/server/agents/lane.ts`, outside SvelteKit: each path's methods, a 64 KiB body cap and the `agents`
-rate limit apply, cookies are dropped, and the rest goes to the API. Every page keeps SvelteKit's Origin check.
+rate limit (`agentClients` for token and revoke) apply, cookies are dropped, and the rest goes to the API. Every page
+keeps SvelteKit's Origin check.
 
 Whether the edge should send these paths to the API directly is still open. This boundary stays until Alex decides.
 
@@ -52,7 +53,8 @@ new tool extends.
 
 Settings › Security lists every agent that can act for the member (`GET /me/agents`): its name, the scopes allowed,
 when it connected and when it last got a token. Access tokens are JWTs and are not stored, so "last used" is the
-newest stored token: a refresh token, or an opaque access token. Disconnect (`DELETE /me/agents/:clientId`) deletes
+newest stored token: a refresh token, or an opaque access token. The API deletes expired tokens hourly
+(`libs/auth/agent-token-sweep.ts`), so an agent that stayed away shows only when it connected. Disconnect (`DELETE /me/agents/:clientId`) deletes
 the member's consent and every refresh and access token of that agent in one transaction. The agent's next MCP call
 is refused, even with an access token that has not expired, and it has to ask the member again to reconnect.
 Disconnecting needs no passkey step, since it only removes access. Another member's agent answers `not_found`. A call
@@ -73,4 +75,8 @@ Signing out does not disconnect agents: an agent's access is meant to outlive a 
   [decision 0003](decisions/0003-agent-sessions-are-their-own-kind.md).
 - An access token lasts an hour (the oauth-provider default). A disconnect stops it at once.
 - The `agents` rate limit in web counts per address. Hosted MCP clients that share an address share its bucket.
+- Authorize, token and revoke share a stricter limit, `agentClients`: 20 at once and 20 a minute for one address. The
+  authorization server looks an agent up by the address it names, and allows 120 such lookups a minute for everybody
+  before it knows the agent is real ([better-auth#11949](https://github.com/better-auth/better-auth/issues/11949)).
+  Several addresses together can still use them up.
 - The lane answers no CORS preflight, so an agent that runs in a browser cannot connect yet.

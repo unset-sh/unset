@@ -4,7 +4,7 @@
 import type { AgentForwarder } from "../backend/agents.ts";
 import type { ClientIp } from "../http/index.ts";
 import type { Limiter } from "../http/limits/shared-limit.ts";
-import { AGENT_MAX_BODY, AGENT_PATHS, type AgentLane } from "./paths.ts";
+import { AGENT_MAX_BODY, AGENT_PATHS, CLIENT_PATHS, type AgentLane } from "./paths.ts";
 
 const plain = (status: number, code: string, headers: Record<string, string> = {}): Response =>
   new Response(`${code}\n`, { status, headers: { "content-type": "text/plain; charset=utf-8", ...headers } });
@@ -16,12 +16,14 @@ export function createAgentLane(options: {
   readonly deadlineMs: number;
 }): AgentLane {
   return async (request, peer, reqId) => {
-    const methods = AGENT_PATHS.get(new URL(request.url).pathname);
+    const { pathname } = new URL(request.url);
+    const methods = AGENT_PATHS.get(pathname);
     if (methods === undefined) return plain(404, "http.not_found");
     if (!methods.includes(request.method)) return plain(405, "http.method_not_allowed", { allow: methods.join(", ") });
     if (Number(request.headers.get("content-length") ?? 0) > AGENT_MAX_BODY)
       return plain(413, "http.payload_too_large");
-    const verdict = await options.limiter.consume("agents", { ip: options.clientIp(request.headers, peer) });
+    const policy = CLIENT_PATHS.has(pathname) ? "agentClients" : "agents";
+    const verdict = await options.limiter.consume(policy, { ip: options.clientIp(request.headers, peer) });
     if (!verdict.ok) return plain(429, "http.rate_limited", { "retry-after": String(verdict.retryAfterS) });
     try {
       return await options.forward(request, AbortSignal.timeout(options.deadlineMs), reqId);

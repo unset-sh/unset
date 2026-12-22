@@ -39,6 +39,7 @@ let clientId: string;
 let newClient: (name: string, session: string) => Promise<string>;
 let budget: AgentBudget = createLocalAgentBudget(AGENT_CALLS_PER_HOUR);
 const read: Did[] = [];
+const lookedUp: string[] = [];
 const admin = (sql: string) => postgres.sql(database, sql);
 
 /** What the fake network answers: A's page is public with one public card, B's has a secret name. */
@@ -187,7 +188,10 @@ beforeAll(async () => {
     facts: { recordProfileOwner: async () => undefined, recordAccountOwner: async () => undefined },
     erase: async () => undefined,
     returned: async () => undefined,
-    clientMetadataFetch: async () => new Response(null, { status: 404 }),
+    clientMetadataFetch: async (input) => {
+      lookedUp.push(input instanceof Request ? input.url : String(input));
+      return new Response(null, { status: 404 });
+    },
     log,
   });
   signJwt = async (payload) => (await auth.api.signJWT({ body: { payload } })).token;
@@ -549,6 +553,27 @@ describe("the authorization server", () => {
     const headers = new Headers({ authorization: `Bearer ${sessionA}` });
     const forged = new URLSearchParams({ client_id: clientId, scope: "profile.read", exp: "9999999999", sig: "x" });
     expect(await agents.consent(headers, forged.toString(), true)).toEqual({ ok: false, reason: "invalid_request" });
+  });
+
+  test("still looks up a new agent after as many made-up ones as web lets one address name in a minute", async () => {
+    // Web's `agentClients` limit: 20 at once and 20 a minute (apps/web/src/lib/server/http/limits/policies.ts).
+    const madeUp = Array.from({ length: 40 }, (_, i) => `https://made-up-${i}.example.com/client.json`);
+    for (const client of [...madeUp, "https://real.example.org/client.json"]) {
+      const authorize = new URL("http://backend/api/auth/oauth2/authorize");
+      const { challenge } = pkce();
+      authorize.search = String(
+        new URLSearchParams({
+          response_type: "code",
+          client_id: client,
+          redirect_uri: REDIRECT,
+          scope: "profile.read",
+          code_challenge: challenge,
+          code_challenge_method: "S256",
+        }),
+      );
+      await agents.oauth(new Request(authorize.href));
+    }
+    expect(lookedUp.at(-1)).toBe("https://real.example.org/client.json");
   });
 
   test("publishes the protected resource metadata for the MCP server", async () => {
