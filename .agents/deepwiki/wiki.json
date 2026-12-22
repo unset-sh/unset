@@ -61,8 +61,7 @@
         "apps/api/tsconfig.json",
         "apps/api/tsconfig.app-types.json",
         "apps/api/scripts/app-type.ts",
-        "apps/api/scripts/app-types.ts",
-        "apps/api/scripts/app-types.test.ts",
+        "apps/api/scripts/app-type.test.ts",
         "apps/api/scripts/boundaries.test.ts",
         "apps/api/.dependency-cruiser.cjs",
         "apps/web/package.json",
@@ -115,8 +114,7 @@
         "apps/api/src/modules/profile/index.ts",
         "apps/api/src/modules/profile/model.ts",
         "apps/api/scripts/app-type.ts",
-        "apps/api/scripts/app-types.ts",
-        "apps/api/scripts/app-types.test.ts",
+        "apps/api/scripts/app-type.test.ts",
         "apps/web/src/lib/server/backend/contract.test.ts"
       ]
     },

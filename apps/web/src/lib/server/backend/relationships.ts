@@ -130,9 +130,10 @@ export function createRelationships(client: BackendClient): Pick<Accounts, Relat
         return { ok: true };
       }),
 
-    inbox: (token, deadline) =>
+    inbox: (token, deadline, cursor) =>
       call(async () => {
-        const result = await api.me.inbox.get(as(token, deadline));
+        const query = cursor === undefined ? {} : { cursor };
+        const result = await api.me.inbox.get({ ...as(token, deadline), query });
         if (result.error) return mapped(result.error, GRAPH);
         return { ok: true, inbox: result.data };
       }),

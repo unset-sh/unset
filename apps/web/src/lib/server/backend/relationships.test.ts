@@ -106,6 +106,8 @@ describe("backend relationships characterization", () => {
     const signal = deadline();
     expect(await accounts.inbox(TOKEN, signal)).toEqual({ ok: true, inbox });
     expect(seen[0]).toMatchObject({ url: "http://backend.internal:3000/me/inbox", method: "GET", body: undefined });
+    await accounts.inbox(TOKEN, signal, "3kaaa");
+    expect(seen[1]).toMatchObject({ url: "http://backend.internal:3000/me/inbox?cursor=3kaaa", method: "GET" });
     expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
     expect(seen[0]?.headers.has("cookie")).toBe(false);
     expect(seen[0]?.signal).toBe(signal);

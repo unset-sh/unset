@@ -41,7 +41,7 @@ Product queries use Bun's `SQL` client. Better Auth's tables use their own Bun `
 HTTP routes live in `src/modules/<feature>/`: `index.ts` is the Elysia controller, `model.ts` its schemas,
 `service.ts` the port it calls. `src/server/http/internal-api.ts` mounts them. The route schemas are the contract;
 the official OpenAPI plugin serves them at `/openapi/json`, with an interactive reference at `/openapi`.
-Web imports the generated, uncommitted `internal/app.d.ts` as `@unset-sh/api/app`, types only. Naming, status codes and the
+Web imports the routes' type as `@unset-sh/api/app`, from the compiled, uncommitted `dist/scripts/app-type.d.ts`. Naming, status codes and the
 Better Auth wrappers are in [docs/api-conventions.md](docs/api-conventions.md).
 
 Open `/openapi` on the API's configured address: for example, `http://127.0.0.1:8080/openapi` when the API runs
@@ -80,7 +80,7 @@ From the repository root, `bun install`. Then, in this folder:
 
 ```sh
 bun run check     # generate Eden types, type check, dependency-cruiser boundaries, bun test
-bun run app-types # write internal/app.d.ts (not committed), web's Eden type
+bun run generate  # compile web's Eden type into dist/ (not committed)
 bun run db:generate --name <what> # write the migration for a Drizzle schema change (Drizzle Kit)
 bun run auth:generate # rewrite packages/db/src/auth-schema.ts with Better Auth's CLI; auth:check verifies it
 ```

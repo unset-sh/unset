@@ -1,6 +1,6 @@
 // JPEG: copies the segments a decoder needs, the ICC profile and Adobe APP14, and drops every other APPn, comment and
 // trailing byte. See docs/formats.md.
-import { ascii, be16, concat, Malformed, slice, startsWith, u16 } from "./bytes.ts";
+import { ascii, be16, concat, Copy, Malformed, slice, startsWith, u16 } from "./bytes.ts";
 import { EXIF_HEADER, orientationOf, orientationTiff } from "./exif.ts";
 
 const SOI = 0xd8;
@@ -39,7 +39,8 @@ export function isJpeg(bytes: Uint8Array): boolean {
 }
 
 export function stripJpeg(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
-  const kept: Uint8Array[] = [];
+  const out = new Copy(bytes);
+  out.append(Uint8Array.of(0xff, SOI));
   let orientation: number | undefined;
   let scans = 0;
   let at = 2;
@@ -52,34 +53,33 @@ export function stripJpeg(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
     at++;
     if (marker === EOI) break;
     if (isRst(marker) || marker === 0x01) {
-      kept.push(Uint8Array.of(0xff, marker));
+      out.byte(0xff);
+      out.byte(marker);
       continue;
     }
     const length = u16(bytes, at);
     if (length < 2) throw new Malformed();
-    const segment = slice(bytes, at - 2, at + length);
-    const payload = segment.subarray(4);
+    const start = at - 2;
     at += length;
-    if (marker === APP1 && startsWith(payload, EXIF_HEADER)) {
+    if (at > bytes.byteLength) throw new Malformed();
+    if (isApp(marker)) {
+      const payload = slice(bytes, start + 4, at);
       // The first Exif block is the picture's own; any later one (a maker's) is dropped unread.
-      orientation ??= orientationOf(payload);
-      continue;
-    }
-    if (isApp(marker) ? !keepsApp(marker, payload) : !isCoding(marker) && marker !== SOS) continue;
-    if (marker !== SOS) {
-      kept.push(segment);
-      continue;
-    }
+      if (marker === APP1 && startsWith(payload, EXIF_HEADER)) orientation ??= orientationOf(payload);
+      if (!keepsApp(marker, payload)) continue;
+    } else if (!isCoding(marker) && marker !== SOS) continue;
+    out.keep(start, at);
+    if (marker !== SOS) continue;
     const end = scanEnd(bytes, at);
-    kept.push(segment, slice(bytes, at, end));
+    out.keep(at, end);
     at = end;
     scans++;
   }
   if (scans === 0) throw new Malformed();
-  const exif: Uint8Array[] = [];
   if (orientation !== undefined && orientation !== 1) {
     const body = concat([ascii(EXIF_HEADER), orientationTiff(orientation)]);
-    exif.push(Uint8Array.of(0xff, APP1), be16(body.byteLength + 2), body);
+    out.insert(2, concat([Uint8Array.of(0xff, APP1), be16(body.byteLength + 2), body]));
   }
-  return concat([Uint8Array.of(0xff, SOI), ...exif, ...kept, Uint8Array.of(0xff, EOI)]);
+  out.append(Uint8Array.of(0xff, EOI));
+  return out.done();
 }

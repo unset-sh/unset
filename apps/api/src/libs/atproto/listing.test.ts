@@ -1,0 +1,600 @@
+// How much of a server's answers one read takes. The servers here are hostile or very full; the calls, the session and
+// the readers are the real ones over a fake network.
+import { describe, expect, test } from "bun:test";
+import { P256Keypair } from "@atproto/crypto";
+import { spacesOf } from "../../domains/account/export.ts";
+import { createGraph, type GraphPorts } from "../../domains/graph/graph.ts";
+import type { Did } from "../../domains/identity/index.ts";
+import type { Logger } from "../../shared/log/index.ts";
+import { boundAtprotoFetch } from "./bounded-fetch.ts";
+import { createCardRepo } from "./pds/card-repo.ts";
+import { createPdsCall } from "./pds/pds-call.ts";
+import {
+  createForeignSpaceWrites,
+  createMemberRecordsCleanup,
+  createMemberLists,
+  createPrivateRecords,
+  createPublicRecords,
+  createSpaceCardRepo,
+  createSpaceFinder,
+} from "./pds/space-repo.ts";
+import { createSpaceReader } from "./space-reader.ts";
+
+const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
+const STRANGER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
+const FRIEND = "did:plc:cccccccccccccccccccccccc" as Did;
+const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
+const silent: Logger = { info() {}, warn() {}, error() {}, logError() {} };
+
+/** One page of a listing for the query it was asked with. */
+type Pages = (query: URLSearchParams) => Response | Promise<Response>;
+const LISTINGS = ["repo.listRecords", "space.listRecords", "memberspace.listMembers"];
+
+/** The member's own PDS, whose listings `pages` answers, and how many pages were asked for. */
+function memberPds(pages: Pages, { callTimeoutMs, most = 300 }: { callTimeoutMs?: number; most?: number } = {}) {
+  const asked = { pages: 0 };
+  const answer = async (input: string | URL | Request) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    const method = url.pathname.slice("/xrpc/com.atproto.".length);
+    if (method === "space.listSpaces") {
+      return Response.json({ spaces: [{ space: `at:space/${ME}/${url.searchParams.get("spaceType")}/self` }] });
+    }
+    if (method === "space.getDelegationToken") return Response.json({ token: "delegation" });
+    if (LISTINGS.includes(method)) {
+      asked.pages += 1;
+      // A read without a bound must fail the test, not hang it.
+      if (asked.pages > most) return Response.json({}, { status: 501 });
+      return pages(url.searchParams);
+    }
+    if (method === "space.getRecord") return Response.json({ error: "RecordNotFound" }, { status: 400 });
+    return Response.json({ uri: `at://${ME}/sh.unset.graph.declaration/self`, cid: CID });
+  };
+  // The OAuth client's own fetch is bounded the same way (oauth/oauth-client.ts).
+  const bounded = boundAtprotoFetch(answer);
+  const fetchHandler = (path: string, init?: RequestInit) => bounded(new URL(path, "https://pds.test"), init);
+  const { pdsCall } = createPdsCall({
+    client: { restore: async () => ({ fetchHandler }) },
+    attempt: (use) => use(),
+    endSessions: async () => undefined,
+    tokenSetRemains: async () => true,
+    log: silent,
+    ...(callTimeoutMs === undefined ? {} : { callTimeoutMs }),
+  });
+  return { asked, pdsCall };
+}
+
+/** A reader whose network holds `writers` in the member's inbox and answers their listings with `pages`. */
+async function network(
+  pdsCall: ReturnType<typeof memberPds>["pdsCall"],
+  pages: (repo: Did) => Pages,
+  writers: Pages = () => Response.json({ repos: [{ repo: STRANGER }, { repo: FRIEND }] }),
+) {
+  const key = (await P256Keypair.create()).did().slice("did:key:".length);
+  const asked: string[] = [];
+  const reader = createSpaceReader({
+    pdsCall,
+    fetch: async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.host === "plc.test") {
+        const did = decodeURIComponent(url.pathname.slice(1));
+        return Response.json({
+          "@context": ["https://www.w3.org/ns/did/v1"],
+          id: did,
+          verificationMethod: [
+            { id: `${did}#atproto_kem`, type: "Multikey", controller: did, publicKeyMultibase: key },
+          ],
+          service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
+        });
+      }
+      const method = url.pathname.slice("/xrpc/com.atproto.space.".length);
+      const repo = url.searchParams.get("repo") as Did;
+      if (method === "authorizeSpaceSync") return Response.json({ credential: "credential" });
+      if (method === "listWriters") return writers(url.searchParams);
+      if (method === "getRecord") {
+        return repo === FRIEND && url.searchParams.get("collection") === "sh.unset.graph.friendRequest"
+          ? Response.json({ cid: CID, value: { subject: ME, createdAt: "2026-12-05T12:00:00.000Z", requestId: "r1" } })
+          : Response.json({ error: "RecordNotFound" }, { status: 400 });
+      }
+      asked.push(repo);
+      if (asked.length > 300) return Response.json({}, { status: 501 });
+      return pages(repo)(url.searchParams);
+    },
+    plcUrl: new URL("https://plc.test"),
+  });
+  return { asked, reader };
+}
+
+const next = (query: URLSearchParams) => Number(query.get("cursor") ?? 0) + 1;
+const entry = (rkey: string, value: unknown = {}) => ({
+  uri: `at://${ME}/sh.unset.card/${rkey}`,
+  did: `did:plc:${rkey.padEnd(24, "a")}`,
+  read: true,
+  rkey,
+  cid: CID,
+  value,
+});
+
+const listOf = (query: URLSearchParams) => (query.has("collection") ? "records" : "members");
+
+/** Pages of nearly 1 MiB, the most one answer may hold, that never end. */
+const heavy: Pages = (query) =>
+  Response.json({
+    [listOf(query)]: [entry(`k${next(query)}`, { pad: "x".repeat(1_000_000) })],
+    cursor: String(next(query)),
+  });
+/** The same size of text, all of it empty arrays, which fill many times their length in memory. */
+const hollow: Pages = (query) =>
+  new Response(`{"${listOf(query)}":[{"rkey":"a","value":[${"[],".repeat(330_000)}[]]}],"cursor":"${next(query)}"}`);
+/** `count` small records, 100 to a page, as an ordinary PDS lists them. */
+const full =
+  (count: number): Pages =>
+  (query) => {
+    const from = Number(query.get("cursor") ?? 0);
+    const size = Math.min(100, count - from);
+    const records = Array.from({ length: size }, (_, at) => entry(String(from + at)));
+    return Response.json({ [listOf(query)]: records, ...(size === 0 ? {} : { cursor: String(from + size) }) });
+  };
+
+/** `sizes.length` records of that many bytes each, as many to a page as asked. */
+const large =
+  (...sizes: number[]): Pages =>
+  (query) => {
+    const from = Number(query.get("cursor") ?? 0);
+    const page = sizes.slice(from, from + Number(query.get("limit")));
+    const records = page.map((size, at) => entry(String(from + at), { pad: "x".repeat(size) }));
+    return Response.json({
+      [listOf(query)]: records,
+      ...(page.length === 0 ? {} : { cursor: String(from + page.length) }),
+    });
+  };
+/** More than one answer may hold (bounded-fetch.ts). */
+const TOO_LARGE = 1024 * 1024 + 1;
+
+/** Pages of one entry without a key or CID that never end, `ms` apart. */
+const slowly =
+  (ms: number): Pages =>
+  async (query) => {
+    await Bun.sleep(ms);
+    return Response.json({ [listOf(query)]: [{ value: {} }], cursor: String(next(query)) });
+  };
+
+/** No page is asked for any more: the one under way may still be counted, and then nothing is. */
+async function expectQuiet(asked: { readonly pages: number }) {
+  await Bun.sleep(20);
+  const { pages } = asked;
+  await Bun.sleep(100);
+  expect(asked.pages).toBe(pages);
+}
+
+type PdsCall = ReturnType<typeof memberPds>["pdsCall"];
+const listings: [string, (pdsCall: PdsCall) => Promise<{ ok: boolean; failure?: unknown; size?: number }>][] = [
+  ["the private records", async (call) => sized(await createPrivateRecords(call).list(ME, "sh.unset.bookmark"))],
+  ["the private cards", async (call) => sized(await createSpaceCardRepo(call).listRecords(ME, "sh.unset.card"))],
+  ["the public cards", async (call) => sized(await createCardRepo(call).listRecords(ME, "sh.unset.card"))],
+  ["the public copies", async (call) => sized(await createPublicRecords(call).list(ME, "sh.unset.graph.follow"))],
+  ["a member list", async (call) => sized(await createMemberLists(call, silent).list(ME, "sh.unset.space.friends"))],
+];
+function sized(
+  result: { ok: true; value?: readonly unknown[]; records?: readonly unknown[] } | { ok: false; failure: unknown },
+) {
+  return result.ok ? { ok: true, size: (result.value ?? result.records ?? []).length } : result;
+}
+
+describe.each(listings)("%s", (_name, list) => {
+  test("that never end are unavailable after 16 MB", async () => {
+    const { asked, pdsCall } = memberPds(heavy);
+    expect(await list(pdsCall)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect(asked.pages).toBeLessThanOrEqual(17);
+  });
+
+  test("made of empty values are unavailable at the first page", async () => {
+    const { asked, pdsCall } = memberPds(hollow);
+    expect(await list(pdsCall)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect(asked.pages).toBe(1);
+  });
+
+  test("too large for one answer together are listed whole in smaller pages", async () => {
+    const { pdsCall } = memberPds(large(...Array<number>(25).fill(60_000), 900_000, 900_000));
+    expect(await list(pdsCall)).toEqual({ ok: true, size: 27 });
+  });
+
+  test("with one too large for any answer are unavailable, never listed without it", async () => {
+    const { pdsCall } = memberPds(large(10, TOO_LARGE, 10));
+    expect(await list(pdsCall)).toEqual({ ok: false, failure: "pds_unreachable" });
+  });
+
+  test("that repeat a cursor are unavailable", async () => {
+    const { asked, pdsCall } = memberPds((query) =>
+      Response.json({ [listOf(query)]: [entry("a")], cursor: next(query) % 2 === 0 ? "2" : "1" }),
+    );
+    expect(await list(pdsCall)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect(asked.pages).toBeLessThanOrEqual(3);
+  });
+
+  test("stop being asked for once the call's time is over", async () => {
+    // Entries nobody can use, a new cursor each time, and a server that takes its time.
+    const { asked, pdsCall } = memberPds(slowly(5), { callTimeoutMs: 40 });
+    expect(await list(pdsCall)).toEqual({ ok: false, failure: "pds_unreachable" });
+    await expectQuiet(asked);
+  });
+
+  test("are listed whole up to 10,000, and past that are unavailable, never cut short", async () => {
+    expect(await list(memberPds(full(1_234)).pdsCall)).toEqual({ ok: true, size: 1_234 });
+    expect(await list(memberPds(full(10_000)).pdsCall)).toEqual({ ok: true, size: 10_000 });
+    expect(await list(memberPds(full(10_001)).pdsCall)).toEqual({ ok: false, failure: "pds_unreachable" });
+  });
+});
+
+describe("records others wrote in a space", () => {
+  const space = `at:space/${ME}/sh.unset.space.inbox/self`;
+
+  test("that never end are unavailable after 16 MB", async () => {
+    const { asked, reader } = await network(memberPds(heavy).pdsCall, () => heavy);
+    expect(await reader.list(ME, space, STRANGER, "sh.unset.graph.notice")).toEqual({
+      ok: false,
+      reason: "unavailable",
+    });
+    expect(asked.length).toBeLessThanOrEqual(17);
+  });
+
+  test("too large for one answer together are listed whole; with one too large for any, they are unavailable", async () => {
+    const { pdsCall } = memberPds(full(0));
+    const { reader } = await network(pdsCall, (repo) => large(600_000, repo === STRANGER ? TOO_LARGE : 600_000));
+    const listed = await reader.list(ME, space, FRIEND, "sh.unset.graph.notice");
+    expect(listed.ok && listed.records.map(({ rkey }) => rkey)).toEqual(["0", "1"]);
+    expect(await reader.list(ME, space, STRANGER, "sh.unset.graph.notice")).toEqual({
+      ok: false,
+      reason: "unavailable",
+    });
+  });
+
+  test("that cannot be listed whole leave their space out of an export, which says so", async () => {
+    const { pdsCall } = memberPds(full(0));
+    const { reader } = await network(
+      pdsCall,
+      () => (query) => (query.get("collection") === "sh.unset.bookmark" ? large(TOO_LARGE) : large(10))(query),
+    );
+    const held = await spacesOf(createSpaceFinder(pdsCall), reader.list, ME);
+    expect(held.map((each) => each.available)).toEqual([false, true, true, true]);
+  });
+
+  test("cost a member's inbox one page of a stranger who left too much, and nothing of anyone else", async () => {
+    const { pdsCall } = memberPds(full(0));
+    const { asked, reader } = await network(pdsCall, (repo) => (repo === STRANGER ? heavy : full(0)));
+    const graph = createGraph({
+      own: createPrivateRecords(pdsCall),
+      foreign: createForeignSpaceWrites(pdsCall),
+      members: createMemberLists(pdsCall, silent),
+      reader,
+      isMember: async () => true,
+      tell: async () => undefined,
+      now: () => "2026-12-06T12:00:00.000Z",
+      newKey: () => "3jzfcijpj2z2a",
+    } satisfies GraphPorts);
+    expect(await graph.inbox(ME)).toEqual({
+      ok: true,
+      value: { requests: [{ did: FRIEND, kind: "friend", createdAt: "2026-12-05T12:00:00.000Z" }], notices: [] },
+    });
+    expect(asked.filter((repo) => repo === STRANGER)).toHaveLength(1);
+  });
+
+  test("have writers named a page at a time, without those removed, and never a page longer than asked", async () => {
+    const removed = { $type: "com.atproto.space.defs#repoRemoved", repo: STRANGER };
+    const { pdsCall } = memberPds(full(0));
+    const { reader } = await network(
+      pdsCall,
+      () => full(0),
+      (query) => {
+        if (query.get("cursor") === "long") return Response.json({ repos: [], cursor: "x".repeat(513) });
+        if (query.get("cursor") === "same") return Response.json({ repos: [], cursor: "same" });
+        if (query.get("cursor") === "stuck") return Response.json({ repos: [{ repo: FRIEND }], cursor: "stuck" });
+        const page = [removed, { repo: FRIEND }].slice(
+          0,
+          query.get("cursor") === "full" ? 2 : Number(query.get("limit")),
+        );
+        return Response.json({ repos: page, cursor: "next" });
+      },
+    );
+    expect(await reader.writers(ME, space, 2)).toEqual({ ok: true, repos: [FRIEND], cursor: "next" });
+    expect(await reader.writers(ME, space, 1)).toEqual({ ok: true, repos: [], cursor: "next" });
+    expect(await reader.writers(ME, space, 1, "same")).toEqual({ ok: true, repos: [] });
+    expect(await reader.writers(ME, space, 1, "stuck")).toEqual({ ok: false, reason: "unavailable" });
+    expect(await reader.writers(ME, space, 1, "full")).toEqual({ ok: false, reason: "unavailable" });
+    expect(await reader.writers(ME, space, 1, "long")).toEqual({ ok: false, reason: "unavailable" });
+  });
+
+  test("take from one bound for a whole export", async () => {
+    const { pdsCall } = memberPds(full(0));
+    const small = await network(pdsCall, () => full(300));
+    const held = await spacesOf(createSpaceFinder(pdsCall), small.reader.list, ME);
+    expect(held.every((each) => each.available)).toBe(true);
+    const large = await network(pdsCall, () => heavy);
+    const refused = await spacesOf(createSpaceFinder(pdsCall), large.reader.list, ME);
+    expect(refused.some((each) => each.available)).toBe(false);
+    expect(large.asked.length).toBeLessThanOrEqual(54);
+  });
+});
+
+describe("a list of followers near its limit", () => {
+  const FOLLOWERS = `at:space/${ME}/sh.unset.space.followers/self`;
+  const read = async (count: number) => {
+    const page = (from: number) =>
+      Array.from({ length: Math.min(100, count - from) }, (_, at) => ({
+        did: `did:web:${from + at}.test`,
+        read: true,
+      }));
+    const fetchHandler = async (path: string) => {
+      const url = new URL(path, "https://pds.test");
+      if (url.pathname.endsWith("listSpaces")) return Response.json({ spaces: [{ space: FOLLOWERS }] });
+      const from = Number(url.searchParams.get("cursor") ?? "0");
+      const members = page(from);
+      return Response.json({ members, ...(from + 100 < count ? { cursor: String(from + 100) } : {}) });
+    };
+    const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: unknown) => Promise<unknown>) => {
+      try {
+        return { kind: "ok", value: await op({ fetchHandler }) };
+      } catch {
+        return { kind: "pds_unreachable" };
+      }
+    }) as never;
+    const warned: unknown[] = [];
+    const lists = createMemberLists(pdsCall, { warn: (event, fields) => void warned.push([event, fields]) });
+    const list = await lists.list(ME, "sh.unset.space.followers");
+    return { ok: list.ok, warned };
+  };
+
+  test("is read, and logged from half the limit on with its size in whole thousands", async () => {
+    expect(await read(4_999)).toEqual({ ok: true, warned: [] });
+    expect(await read(5_000)).toEqual({ ok: true, warned: [["graph.list_long", { count: 5_000 }]] });
+    expect(await read(9_876)).toEqual({ ok: true, warned: [["graph.list_long", { count: 9_000 }]] });
+  });
+});
+
+describe("erasing what a member wrote", () => {
+  const PEOPLE = Array.from(
+    { length: 250 },
+    (_, at) => `did:plc:${at.toString(5).replaceAll("0", "a").replaceAll("1", "b").padStart(24, "f")}`,
+  );
+
+  type Behaviour = {
+    /** Which records a cursor leads to: those after a key, as in the reference PDS, or those after a position. */
+    readonly pages?: "key" | "position";
+    /** Answers a delete with 200 and keeps the record. */
+    readonly keeps?: boolean;
+    /** Carries out each first delete of a record and drops the connection before the answer. */
+    readonly loses?: boolean;
+    /** The first entry it lists of these holds a value nested 5,000 levels deep. */
+    readonly deep?: (at: string) => boolean;
+    /** Runs once, after the first page of the public cards was answered. */
+    readonly meanwhile?: (kept: Map<string, string[]>) => void;
+  };
+  const DEEP: unknown = JSON.parse("[".repeat(5_000) + "]".repeat(5_000));
+  const DELIVERY = "sh.unset.graph.delivery";
+  const OWN = `at:space/${ME}/sh.unset.space.private/self`;
+  const FOLLOWERS = `at:space/${ME}/sh.unset.space.followers/self`;
+  const CARDS = `${ME} sh.unset.card`;
+  const noticesTo = (did: string) => `at:space/${did}/sh.unset.space.inbox/self sh.unset.graph.notice`;
+
+  /**
+   * A PDS that keeps what it is given: `follows` of people and a notice in the inbox of each, and what `kept` adds, by
+   * repo or space and collection. It answers no more than `world.calls` calls.
+   */
+  function store(behaviour: Behaviour = {}, more: Readonly<Record<string, readonly string[]>> = {}, follows = PEOPLE) {
+    const kept = new Map<string, string[]>([[`${OWN} sh.unset.graph.follow`, [...follows]]]);
+    for (const did of PEOPLE) kept.set(noticesTo(did), ["n1"]);
+    for (const [at, rkeys] of Object.entries(more)) kept.set(at, [...rkeys]);
+    const world = { calls: Number.POSITIVE_INFINITY, asked: 0, inboxes: [] as string[] };
+    let { meanwhile } = behaviour;
+    const page = (at: string, query: URLSearchParams) => {
+      const all = (kept.get(at) ?? []).toSorted();
+      const after = query.get("cursor");
+      const from =
+        after === null
+          ? 0
+          : behaviour.pages === "position"
+            ? Number(after)
+            : all.filter((rkey) => rkey <= after).length;
+      const rkeys = all.slice(from, from + 100);
+      if (at === CARDS) {
+        meanwhile?.(kept);
+        meanwhile = undefined;
+      }
+      const cursor = behaviour.pages === "position" ? String(from + rkeys.length) : rkeys.at(-1);
+      return { rkeys, ...(rkeys.length === 0 ? {} : { cursor }) };
+    };
+    const drop = (at: string, rkeys: readonly string[], gone: () => Response) => {
+      const all = kept.get(at) ?? [];
+      if (!rkeys.every((rkey) => all.includes(rkey))) return gone();
+      if (behaviour.keeps !== true)
+        kept.set(
+          at,
+          all.filter((rkey) => !rkeys.includes(rkey)),
+        );
+      if (behaviour.loses === true) throw new TypeError("connection reset");
+      return Response.json({ results: [] });
+    };
+    const notFound = () => Response.json({ error: "RecordNotFound" }, { status: 400 });
+    const fetchHandler = async (path: string, init: RequestInit) => {
+      const url = new URL(path, "https://pds.test");
+      const query = url.searchParams;
+      const sent = await new Response(init.body).text();
+      const body = (sent === "" ? {} : JSON.parse(sent)) as Record<string, unknown>;
+      const writes = (body.writes ?? []) as { collection: string; rkey: string }[];
+      world.asked += 1;
+      if (world.asked > world.calls) return Response.json({ error: "InternalServerError" }, { status: 500 });
+      switch (url.pathname.slice("/xrpc/com.atproto.".length)) {
+        case "space.listSpaces": {
+          const space = [OWN, FOLLOWERS].find((each) => each.includes(`/${query.get("spaceType")}/`));
+          return Response.json({ spaces: space === undefined ? [] : [{ space }] });
+        }
+        case "memberspace.listMembers": {
+          const { rkeys, ...rest } = page(`${query.get("space")} members`, query);
+          const more = behaviour.deep?.("members") === true ? { note: DEEP } : {};
+          return Response.json({ members: rkeys.map((did) => ({ did, read: true, ...more })), ...rest });
+        }
+        case "space.listRecords": {
+          const at = `${query.get("space")} ${query.get("collection")}`;
+          if (at.endsWith("/sh.unset.space.inbox/self sh.unset.graph.notice")) world.inboxes.push(at);
+          const { rkeys, ...rest } = page(at, query);
+          const deep = behaviour.deep?.(at) === true;
+          const value = (rkey: string, index: number) => ({
+            subject: rkey,
+            ...(deep && index === 0 ? { note: DEEP } : {}),
+          });
+          return Response.json({ records: rkeys.map((rkey, index) => ({ rkey, value: value(rkey, index) })), ...rest });
+        }
+        case "repo.listRecords": {
+          const { rkeys, ...rest } = page(`${ME} ${query.get("collection")}`, query);
+          const records = rkeys.map((rkey) => ({
+            uri: `at://${ME}/${query.get("collection")}/${rkey}`,
+            cid: CID,
+            value: {},
+          }));
+          return Response.json({ records, ...rest });
+        }
+        case "space.deleteRecord":
+          return drop(`${String(body.space)} ${String(body.collection)}`, [String(body.rkey)], notFound);
+        case "space.applyWrites":
+          return drop(
+            `${String(body.space)} ${writes[0]?.collection}`,
+            writes.map(({ rkey }) => rkey),
+            notFound,
+          );
+        case "repo.applyWrites":
+          return drop(
+            `${ME} ${writes[0]?.collection}`,
+            writes.map(({ rkey }) => rkey),
+            () => Response.json({ error: "InternalServerError" }, { status: 500 }),
+          );
+        default:
+          return Response.json({
+            handle: "me.test",
+            did: ME,
+            didDoc: {},
+            collections: kept.has(CARDS) ? ["sh.unset.card"] : [],
+            handleIsCorrect: true,
+          });
+      }
+    };
+    const { pdsCall } = createPdsCall({
+      client: {
+        restore: async () => ({
+          fetchHandler: (path: string, init: RequestInit) =>
+            boundAtprotoFetch((_url, sent) => fetchHandler(path, sent ?? {}))(`https://pds.test${path}`, init),
+        }),
+      },
+      attempt: (use) => use(),
+      endSessions: async () => undefined,
+      tokenSetRemains: async () => true,
+      log: silent,
+    });
+    const lists = new Set([`${FOLLOWERS} members`]);
+    return { world, pdsCall, left: () => [...kept].flatMap(([at, rkeys]) => (lists.has(at) ? [] : rkeys)).length };
+  }
+  const keys = (count: number) => Array.from({ length: count }, (_, at) => `k${String(at).padStart(4, "0")}`);
+  const full250 = { [CARDS]: keys(250), [`${OWN} sh.unset.bookmark`]: keys(250) };
+
+  test("leaves nothing on a server that pages by position either", async () => {
+    const { pdsCall, left } = store({ pages: "position" }, full250);
+    expect(await createMemberRecordsCleanup(pdsCall)(ME)).toBe("ok");
+    expect(left()).toBe(0);
+  });
+
+  test("also deletes what was written while it ran", async () => {
+    const meanwhile = (kept: Map<string, string[]>) => kept.get(CARDS)?.unshift("a-written-before-the-first-page");
+    const { pdsCall, left } = store({ meanwhile }, full250);
+    expect(await createMemberRecordsCleanup(pdsCall)(ME)).toBe("ok");
+    expect(left()).toBe(0);
+  });
+
+  test("deletes a record nested too deep for anything else to read", async () => {
+    const { pdsCall, left } = store({ deep: (at) => at !== "members" && !at.endsWith(DELIVERY) }, full250);
+    expect(await createMemberRecordsCleanup(pdsCall)(ME)).toBe("ok");
+    expect(left()).toBe(0);
+  });
+
+  test("does not finish, and deletes nothing that names a correspondent, when one it cannot read may be missed", async () => {
+    const [other = ""] = PEOPLE;
+    const unsent = { [`${OWN} ${DELIVERY}`]: [other] };
+    const deliveries = store({ deep: (at) => at.endsWith(DELIVERY) }, unsent, []);
+    const all = deliveries.left();
+    expect(await createMemberRecordsCleanup(deliveries.pdsCall)(ME)).toBe("failed");
+    expect(deliveries.left()).toBe(all);
+
+    const lists = store({ deep: (at) => at === "members" }, { [`${FOLLOWERS} members`]: [other] }, []);
+    expect(await createMemberRecordsCleanup(lists.pdsCall)(ME)).toBe("failed");
+
+    const readable = store({}, unsent, []);
+    expect(await createMemberRecordsCleanup(readable.pdsCall)(ME)).toBe("ok");
+    expect(readable.left()).toBe(all - 2);
+  });
+
+  test("lists again after a delete whose answer was lost", async () => {
+    const { pdsCall, left } = store({ loses: true }, full250);
+    expect(await createMemberRecordsCleanup(pdsCall)(ME)).toBe("ok");
+    expect(left()).toBe(0);
+  });
+
+  test("fails on a server that still lists what it deleted", async () => {
+    const { world, pdsCall } = store({ keeps: true }, full250, []);
+    expect(await createMemberRecordsCleanup(pdsCall)(ME)).toBe("failed");
+    expect(world.asked).toBeLessThan(20);
+  });
+
+  test("tries that run out of time get through a long list of followers, none of whose inboxes is read twice", async () => {
+    const { world, pdsCall, left } = store({}, { [`${FOLLOWERS} members`]: PEOPLE }, []);
+    const erase = createMemberRecordsCleanup(pdsCall);
+    const tries: string[] = [];
+    while (tries.at(-1) !== "ok" && tries.length < 8) {
+      // Clearing 250 inboxes takes about 1,250 calls.
+      world.calls = world.asked + 450;
+      tries.push(await erase(ME));
+    }
+    expect(tries).toEqual(["failed", "failed", "ok"]);
+    // Each inbox is listed until it is empty, twice; those a try was cut off in are listed again.
+    expect(world.inboxes.length).toBeLessThan(2 * PEOPLE.length + 40);
+    expect(left()).toBe(0);
+    const again = world.inboxes.length;
+    world.calls = Number.POSITIVE_INFINITY;
+    expect(await erase(ME)).toBe("ok");
+    expect(world.inboxes.length).toBeGreaterThan(again);
+  });
+
+  test("goes on where it stopped, and is done only when nothing is left", async () => {
+    const { world, pdsCall, left } = store();
+    const erase = createMemberRecordsCleanup(pdsCall);
+    expect(left()).toBe(500);
+    // Each try gets 600 calls; clearing 250 inboxes takes about 1,000.
+    const tries: string[] = [];
+    while (tries.at(-1) !== "ok" && tries.length < 5) {
+      world.calls = world.asked + 600;
+      const before = left();
+      tries.push(await erase(ME));
+      expect(left()).toBeLessThan(before);
+    }
+    expect(tries).toEqual(["failed", "failed", "ok"]);
+    expect(left()).toBe(0);
+  });
+
+  test("fails when a listing never ends or repeats a cursor", async () => {
+    const page = (query: URLSearchParams, cursor: string) =>
+      Response.json({ [listOf(query)]: [entry(`k${next(query)}`)], cursor });
+    const endless = memberPds((query) => page(query, String(next(query))), { most: 5_000 });
+    expect(await createMemberRecordsCleanup(endless.pdsCall)(ME)).toBe("failed");
+    expect(endless.asked.pages).toBeLessThan(3_000);
+
+    const repeating = memberPds((query) => page(query, "again"), { most: 5_000 });
+    expect(await createMemberRecordsCleanup(repeating.pdsCall)(ME)).toBe("failed");
+    expect(repeating.asked.pages).toBeLessThan(5);
+  });
+
+  test("stops asking once its time is over", async () => {
+    const { asked, pdsCall } = memberPds(async (query) => {
+      await Bun.sleep(5);
+      return Response.json({ [listOf(query)]: [entry(`k${next(query)}`)], cursor: String(next(query)) });
+    });
+    expect(await createMemberRecordsCleanup(pdsCall, 40)(ME)).toBe("failed");
+    expect(asked.pages).toBeGreaterThan(1);
+    await expectQuiet(asked);
+  });
+});

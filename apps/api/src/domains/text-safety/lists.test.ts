@@ -17,6 +17,12 @@ describe("addressKey", () => {
     expect(addressKey("https://blocked.example../path")).toBe("blocked.example/path");
   });
 
+  test("a host with many dots inside takes no longer than another of its length", () => {
+    const began = performance.now();
+    expect(addressKey(`https://a${".".repeat(80_000)}b./path`)).toBe(`a${".".repeat(80_000)}b/path`);
+    expect(performance.now() - began).toBeLessThan(500);
+  });
+
   test("is undefined for anything but a web address", () => {
     expect(addressKey("mailto:a@example.com")).toBeUndefined();
     expect(addressKey("not an address")).toBeUndefined();

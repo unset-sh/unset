@@ -168,8 +168,8 @@ export default defineConfig(
       "**/.dependency-cruiser*.cjs",
       // Brand keeps its own checks and generated files (bunfig.toml's [fmt] says the same).
       "packages/brand/**",
-      // Generated: written by `bun run app-types` and ignored by git.
-      "apps/api/internal/**",
+      // Generated: written by `bun run generate` and ignored by git.
+      "apps/api/dist/**",
       // Better Auth's Drizzle schema, written by `auth generate` and checked by `auth check schema`.
       "packages/db/src/auth-schema.ts",
       "packages/lexicons/src/gen/**",

@@ -12,9 +12,6 @@ export type CardLoad =
 /** One stored record of a collection, as the PDS lists it. */
 export type ListedRecord = { readonly rkey: string; readonly cid: string; readonly value: unknown };
 
-/** shortcut: a listing stops after this many records; page through further when a member can hold more. */
-export const MAX_LISTED = 1000;
-
 export type ApplyRecords = readonly { readonly rkey: string; readonly cid: string }[];
 
 export type CardRepo = {
@@ -32,7 +29,7 @@ export type CardRepo = {
     did: Did,
   ): Promise<{ readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly failure: StoreFailure }>;
   loadCard(did: Did, rkey: string): Promise<CardLoad>;
-  /** Every record of `collection`, up to MAX_LISTED; none when the store does not exist yet. */
+  /** Every record of `collection`, or a failure when that is too much to read; none when the store does not exist yet. */
   listRecords(
     did: Did,
     collection: string,

@@ -156,9 +156,10 @@ const running = (async () => {
         {
           take: graphDue.take,
           later: warnOnFailure(log, "graph.requeue_failed", graphDue.later),
+          done: warnOnFailure(log, "graph.requeue_failed", graphDue.done),
           sweep: graphDue.sweep,
           authorized: (did) => oauthSessionExists(pool, did),
-          reconcile: (did) => graph.reconcile(did),
+          reconcile: (did, place) => graph.reconcile(did, place),
           report: ({ count, failed }) => {
             log.info("graph.sync_done", { count });
             if (failed > 0) log.warn("graph.sync_failed", { count: failed });

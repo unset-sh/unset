@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { GraphDue } from "../../libs/postgres/graph-due.ts";
+import { UNREAD } from "../../domains/graph/graph.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { createGraphWorker, RETRY_MAX_MS, type GraphWorkerPorts } from "./graph-worker.ts";
 
@@ -7,21 +7,29 @@ const a = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const b = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
 const c = "did:plc:cccccccccccccccccccccccc" as Did;
 
-function ports(due: GraphDue[], extra: Partial<GraphWorkerPorts> = {}) {
+type Due = { did: Did; attempts: number; place?: string };
+
+function ports(due: Due[], extra: Partial<GraphWorkerPorts> = {}) {
   const later: [Did, number, number][] = [];
+  const places: (string | undefined)[] = [];
+  const done: Did[] = [];
   const sweeps: number[] = [];
   const reports: unknown[] = [];
   const queue = [...due];
   const given: GraphWorkerPorts = {
-    take: async (limit) => queue.splice(0, limit),
-    later: async (did, attempts, delay) => void later.push([did, attempts, delay]),
+    take: async (limit) => queue.splice(0, limit).map((row) => ({ place: undefined, lease: "", ...row })),
+    later: async ({ did }, attempts, delay, place) => {
+      later.push([did, attempts, delay]);
+      places.push(place);
+    },
+    done: async ({ did }) => void done.push(did),
     sweep: async () => void sweeps.push(1),
     authorized: async () => true,
     reconcile: async () => ({ ok: true, value: "quiet" }),
     report: (counts) => void reports.push(counts),
     ...extra,
   };
-  return { given, later, sweeps, reports };
+  return { given, later, places, done, sweeps, reports };
 }
 
 describe("background relationship reconciliation", () => {
@@ -40,6 +48,7 @@ describe("background relationship reconciliation", () => {
     await worker.step();
     expect(p.sweeps).toHaveLength(2);
     expect(p.later).toEqual([]);
+    expect(p.done).toEqual([a]);
   });
 
   test("a failure comes back later and later; a delivery that went out comes back soon", async () => {
@@ -61,6 +70,23 @@ describe("background relationship reconciliation", () => {
     expect(p.reports).toEqual([{ count: 3, failed: 2 }]);
   });
 
+  test("a member with an unreadable writer in their inbox comes back within the hour, as no failure", async () => {
+    const reconcile = async () => ({ ok: true, value: UNREAD });
+    const p = ports([{ did: a, attempts: 2 }], { reconcile });
+    await createGraphWorker(p.given, new AbortController().signal, { sweepMs: 24 * RETRY_MAX_MS }).step();
+    const polled = ports([{ did: a, attempts: 0 }], { reconcile });
+    await createGraphWorker(polled.given, new AbortController().signal, { sweepMs: 600_000 }).step();
+    expect(p.later).toEqual([[a, 0, RETRY_MAX_MS]]);
+    expect(polled.later).toEqual([[a, 0, 600_000]]);
+    expect(p.reports).toEqual([{ count: 1, failed: 0 }]);
+  });
+
+  test("a visit with more to do keeps its count of failures, so a failure at its end still backs off", async () => {
+    const p = ports([{ did: a, attempts: 3 }], { reconcile: async () => ({ ok: true, value: null }) });
+    await createGraphWorker(p.given, new AbortController().signal, { sweepMs: 60_000 }).step();
+    expect(p.later).toEqual([[a, 3, 30_000]]);
+  });
+
   test("a member whose grant is gone is dropped; one whose visit throws is retried", async () => {
     const visited: Did[] = [];
     const p = ports(
@@ -79,6 +105,25 @@ describe("background relationship reconciliation", () => {
     await createGraphWorker(p.given, new AbortController().signal, { sweepMs: 60_000 }).step();
     expect(visited).toEqual([a]);
     expect(p.later).toEqual([[a, 1, 30_000]]);
+    expect(p.done).toEqual([b]);
+  });
+
+  test("a visit goes on from the member's place and leaves the next one its own; a visit that throws keeps it", async () => {
+    const from: (string | undefined)[] = [];
+    const due = [
+      { did: a, attempts: 0, place: "a1" },
+      { did: b, attempts: 0, place: "b1" },
+    ];
+    const p = ports(due, {
+      reconcile: async (did, place) => {
+        from.push(place);
+        if (did === b) throw new Error("private");
+        return { ok: true, value: null, place: "a2" };
+      },
+    });
+    await createGraphWorker(p.given, new AbortController().signal, { sweepMs: 60_000, concurrency: 1 }).step();
+    expect(from).toEqual(["a1", "b1"]);
+    expect(p.places).toEqual(["a2", "b1"]);
   });
 
   test("a full batch is followed at once; a queue that fails backs off", async () => {
@@ -97,7 +142,7 @@ describe("background relationship reconciliation", () => {
     const p = ports(
       [
         { did: a, attempts: 0 },
-        { did: b, attempts: 2 },
+        { did: b, attempts: 2, place: "b1" },
       ],
       {
         reconcile: async () => {
@@ -108,6 +153,7 @@ describe("background relationship reconciliation", () => {
     );
     await createGraphWorker(p.given, stop.signal, { sweepMs: 60_000, concurrency: 1 }).step();
     expect(p.later).toEqual([[b, 2, 0]]);
+    expect(p.places).toEqual(["b1"]);
   });
 
   test("beats on an idle pass and after each member it visits", async () => {

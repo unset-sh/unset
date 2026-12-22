@@ -24,6 +24,7 @@ import { type Audience, publishPage, withdrawAudience } from "../../domains/prof
 import { createProfileVisibility } from "../../domains/profile/operations.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { createAudiencePages } from "../../libs/atproto/audience-pages.ts";
+import { ATPROTO_RESPONSE_MAX_BYTES } from "../../libs/atproto/bounded-fetch.ts";
 import { createPublicProfiles } from "../../libs/atproto/public-profile.ts";
 import { startTestOpenFga } from "../../libs/openfga/test-store.ts";
 import { createSpaceCardRepo } from "../../libs/atproto/pds/space-repo.ts";
@@ -151,6 +152,8 @@ function memoryStore(gate: Faults, name: string) {
   let closedTo = false;
   const ungranted = new Set<string>();
   let unanswered: string | undefined;
+  /** Paths whose record is larger than any answer may be. */
+  const tooLarge = new Set<string>();
   let afterPage: (() => void) | undefined;
   let beforeRead: { readonly collection: string; readonly change: () => Promise<unknown> } | undefined;
   let afterRead: typeof beforeRead;
@@ -164,6 +167,7 @@ function memoryStore(gate: Faults, name: string) {
         return { ok: false, failure: "pds_unreachable" };
       }
       if (closedTo) return { ok: false, failure: "scope_missing" };
+      if (tooLarge.has(`${PAGE_COLLECTION}/self`)) return { ok: false, failure: "pds_unreachable" };
       const value = copy(`${PAGE_COLLECTION}/self`);
       afterPage?.();
       afterPage = undefined;
@@ -171,23 +175,28 @@ function memoryStore(gate: Faults, name: string) {
     },
     loadCard: async (_did, rkey) => {
       const path = `${CARD_COLLECTION}/${rkey}`;
-      if (rkey === unanswered) return { ok: false, failure: "pds_unreachable" };
+      if (rkey === unanswered || tooLarge.has(path)) return { ok: false, failure: "pds_unreachable" };
       return records.has(path)
         ? { ok: true, value: copy(path), cid: await cid(path) }
         : { ok: false, failure: "not_found" };
     },
-    listRecords: async (_did, collection) => ({
-      ok: true,
-      records: await Promise.all(
-        [...records.keys()]
-          .filter((path) => path.startsWith(`${collection}/`))
-          .map(async (path) => ({
-            rkey: path.slice(collection.length + 1),
-            cid: await cid(path),
-            value: copy(path),
-          })),
-      ),
-    }),
+    listRecords: async (_did, collection) => {
+      // One record too large fails its whole listing (libs/atproto/listing.test.ts).
+      if ([...tooLarge].some((path) => path.startsWith(`${collection}/`)))
+        return { ok: false, failure: "pds_unreachable" };
+      return {
+        ok: true,
+        records: await Promise.all(
+          [...records.keys()]
+            .filter((path) => path.startsWith(`${collection}/`))
+            .map(async (path) => ({
+              rkey: path.slice(collection.length + 1),
+              cid: await cid(path),
+              value: copy(path),
+            })),
+        ),
+      };
+    },
     allocateRkey: () => `${name}${String((keys += 1))}`,
     uploadPicture: async () => ({ ok: true, file: BLOB }),
     recordCid,
@@ -317,6 +326,12 @@ function memoryStore(gate: Faults, name: string) {
     missCard: (rkey?: string) => {
       unanswered = rkey;
     },
+    /** The record at `path` is larger than any answer may be, or, with none given, every one can be read again. */
+    outgrow: (path?: string) => {
+      if (path === undefined) tooLarge.clear();
+      else tooLarge.add(path);
+    },
+    outgrown: (path: string) => tooLarge.has(path),
     /** The member signed in before the app asked to write `collection` in their space. */
     signedInBefore: (collection: string) => {
       ungranted.add(collection);
@@ -570,6 +585,8 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
               ],
             });
           const [collection, rkey] = [url.searchParams.get("collection") ?? "", url.searchParams.get("rkey") ?? ""];
+          if (open.outgrown(`${collection}/${rkey}`))
+            return new Response(new Uint8Array(ATPROTO_RESPONSE_MAX_BYTES + 1));
           const found = await open.read(collection, rkey);
           return found.ok
             ? Response.json({
@@ -594,7 +611,11 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
       },
       privatePages: {
         read: async (member, keep) => {
-          const page = await publicPage(member, closed.read, keep);
+          const read: typeof closed.read = async (collection, rkey) =>
+            closed.outgrown(`${collection}/${rkey}`)
+              ? { ok: false, reason: "unavailable" }
+              : closed.read(collection, rkey);
+          const page = await publicPage(member, read, keep);
           return page.ok ? page : { ok: false };
         },
       },
@@ -602,6 +623,8 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
         read: async (viewer, space, _owner, collection, rkey) => {
           const audience = space.split("/")[2]?.replace("sh.unset.space.", "") as Audience;
           if (!ADMITTED[audience].includes(viewer)) return { ok: false, reason: "forbidden" };
+          // Someone else's record too large reads as none (libs/atproto/space-reader.test.ts).
+          if (spaces[audience].outgrown(`${collection}/${rkey}`)) return { ok: false, reason: "not_found" };
           const found = await spaces[audience].read(collection, rkey);
           return found.ok ? { ok: true, value: found.value, cid: null } : { ok: false, reason: "not_found" };
         },
@@ -731,9 +754,10 @@ type World = Awaited<ReturnType<typeof world>>;
 const SECRET = "secret";
 const OTHER = "other";
 const secretOf = async (w: World) => (await w.own()).cards.find((card) => card.rkey === SECRET);
-const setCard = async (w: World, visibility: string | null, keep?: true) =>
+/** `cid`: the version the member saw, read now when left out. */
+const setCard = async (w: World, visibility: string | null, keep?: true, cid?: string) =>
   w.ask(`/me/page/cards/${SECRET}/visibility`, "PUT", {
-    cid: (await secretOf(w))?.cid,
+    cid: cid ?? (await secretOf(w))?.cid,
     visibility,
     ...(keep === undefined ? {} : { keep }),
   });
@@ -742,7 +766,7 @@ const setPage = (w: World, visibility: string) => w.ask("/me/page", "PATCH", { v
 type Change = {
   readonly name: string;
   readonly cards: readonly Card[];
-  readonly ask: (w: World) => ReturnType<World["ask"]>;
+  readonly ask: (w: World, cid?: string) => ReturnType<World["ask"]>;
   /** Whether the member's own routes say the change is what holds now. */
   readonly holds: (w: World) => Promise<boolean>;
   readonly after: Views;
@@ -762,7 +786,7 @@ const CHANGES: readonly Change[] = [
       { rkey: SECRET, text: SECRET, picture: true },
       { rkey: OTHER, text: OTHER },
     ],
-    ask: (w) => setCard(w, "only-me"),
+    ask: (w, cid) => setCard(w, "only-me", undefined, cid),
     holds: cardAt("only-me"),
     after: onlyOther,
   },
@@ -772,7 +796,7 @@ const CHANGES: readonly Change[] = [
       { rkey: SECRET, text: SECRET },
       { rkey: OTHER, text: OTHER },
     ],
-    ask: (w) => setCard(w, "friends"),
+    ask: (w, cid) => setCard(w, "friends", undefined, cid),
     holds: cardAt("friends"),
     after: toFriends,
   },
@@ -782,7 +806,7 @@ const CHANGES: readonly Change[] = [
       { rkey: SECRET, text: SECRET, level: "followers" },
       { rkey: OTHER, text: OTHER },
     ],
-    ask: (w) => setCard(w, "friends"),
+    ask: (w, cid) => setCard(w, "friends", undefined, cid),
     holds: cardAt("friends"),
     after: toFriends,
   },
@@ -895,6 +919,53 @@ describe.each(CHANGES)("$name", ({ cards, ask, holds, after }) => {
     },
     60_000,
   );
+
+  test("a read past its limit stops it only with the change recorded, and the worker finishes it", async () => {
+    const before = await (await world(cards)).everyone();
+    let recorded = 0;
+    for (const store of ["open", "closed", "followers", "friends", "chosen"] as const) {
+      for (const path of [`${PAGE_COLLECTION}/self`, `${CARD_COLLECTION}/outgrown`, `${IMAGE_COLLECTION}/outgrown`]) {
+        const w = await world(cards);
+        const at = store === "open" || store === "closed" ? w[store] : w.spaces[store];
+        const seen = await secretOf(w);
+        at.outgrow(path);
+        const told = (await ask(w, seen?.cid)).status === 200;
+        await w.finish();
+        at.outgrow();
+        const held = await holds(w);
+        if (told) expect([store, path, held]).toEqual([store, path, true]);
+        if (held) await shut(w);
+        else expect([store, path, await w.everyone()]).toEqual([store, path, before]);
+        if (held && (await unfinished(w)).length > 0) recorded += 1;
+        await settle(w);
+        if (held) await clean(w);
+      }
+    }
+    expect(recorded).toBeGreaterThan(0);
+  }, 60_000);
+
+  test("a record too large to read shows nobody more, whichever it is", async () => {
+    const w = await world(cards);
+    await ask(w);
+    for (const caughtUp of [false, true]) {
+      if (caughtUp) await settle(w);
+      // With nothing in the index, every public record is asked of the member's PDS.
+      await sql(`DELETE FROM appview.record WHERE did = '${w.owner}'`);
+      for (const store of [w.open, w.closed, ...Object.values(w.spaces)]) {
+        for (const path of store.records.keys()) {
+          store.outgrow(path);
+          for (const viewer of Object.keys(VIEWERS) as Viewer[]) {
+            const shown = await w.seen(viewer).catch((error: Error) => {
+              expect(error.message).toMatch(/answered (404|502|503)/);
+              return [];
+            });
+            expect([path, viewer, shown.filter((text) => !after[viewer].includes(text))]).toEqual([path, viewer, []]);
+          }
+          store.outgrow();
+        }
+      }
+    }
+  }, 60_000);
 
   test.each(FAULTS)(
     "a write of the worker's own %s, and its next pass finishes it",

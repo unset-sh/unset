@@ -1,7 +1,8 @@
 // The automatic text checks on what a member saves, all on unset's own servers. A record holding an address on the
-// known-abuse list is not saved. A saved record the classifier scores harmful, or that holds a listed term, goes to
-// unset's moderators in Ozone for review; nothing is removed automatically. Text in a space is checked the same way,
-// and its report names the author and the place, never the words.
+// known-abuse list is not saved, nor one nested too deep to be read whole. A saved record the classifier scores
+// harmful, or that holds a listed term, goes to unset's moderators in Ozone for review; nothing is removed
+// automatically. Text in a space is checked the same way, and its report names the author and the place, never the
+// words.
 import type { Did } from "../identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import {
@@ -37,7 +38,10 @@ export type Written = {
 };
 
 export type TextScreen = {
-  /** Whether `write` may not be saved. A refusal is reported in the background. */
+  /**
+   * Whether `write` may not be saved: it holds a listed address, which is reported in the background, or nests too deep
+   * to be read whole.
+   */
   refuses(write: Written): boolean;
   /** Checks a record once it is saved with `cid`, and reports what it flags. Never throws. */
   saved(write: Written, cid: string): Promise<void>;
@@ -86,7 +90,8 @@ export function createTextSafety(deps: TextSafetyDeps): (where: Where) => TextSc
 
     return {
       refuses(write) {
-        if (!blockedAddress(deps.lists(), recordText(write.record).urls)) return false;
+        const { urls, tooDeep = false } = recordText(write.record);
+        if (!blockedAddress(deps.lists(), urls)) return tooDeep;
         const filing = file(
           {
             subject: { kind: "account", did: where.author },

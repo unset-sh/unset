@@ -39,7 +39,10 @@ export type GuardedRequest = {
   url: string;
   /** PUT only on an `internal` policy, DELETE only on one that `deletes`; GET and POST on any. */
   method?: "GET" | "POST" | "PUT" | "DELETE";
-  /** Sent with keys lowercased. A `host` header is refused; `user-agent` and `accept-encoding` are always ours. */
+  /**
+   * Sent with keys lowercased. A `host` header is refused; `user-agent` and `accept-encoding` are always ours. A
+   * redirect to another origin gets only `accept` and `accept-language` of these.
+   */
   headers?: Record<string, string>;
   /** At most the policy's `requestBytes` (1 MiB unless it names more); a stream is read into memory first. */
   body?: Uint8Array | AsyncIterable<Uint8Array>;
@@ -105,6 +108,20 @@ function requestHeaders(headers: Record<string, string> = {}, commit: string): R
   const lowered = Object.entries(headers).map(([name, value]) => [name.toLowerCase(), value] as const);
   if (lowered.some(([name]) => name === "host")) throw new TypeError("net-guard does not take a host header");
   return { ...Object.fromEntries(lowered), "accept-encoding": ACCEPT_ENCODING, "user-agent": `unset.sh/${commit}` };
+}
+
+/** The caller's headers another origin may be given on a redirect; the rest may be a credential, under any name. */
+const CROSS_ORIGIN_HEADERS: ReadonlySet<string> = new Set([
+  "accept",
+  "accept-encoding",
+  "accept-language",
+  "user-agent",
+]);
+
+/** The headers for a redirect's next hop: all of them at the same origin, else only those that name no one. */
+function headersForHop(headers: Record<string, string>, from: string, to: string): Record<string, string> {
+  if (new URL(from).origin === new URL(to).origin) return headers;
+  return Object.fromEntries(Object.entries(headers).filter(([name]) => CROSS_ORIGIN_HEADERS.has(name)));
 }
 
 const isLoopbackTarget = (host: string): boolean => host === "localhost" || classifyAddress(host) === "loopback";
@@ -396,7 +413,7 @@ async function guarded(
   seen: Seen,
 ): Promise<GuardedResponse> {
   const limits = checkRequest(policy, req);
-  const headers = requestHeaders(req.headers, settings.commit);
+  let headers = requestHeaders(req.headers, settings.commit);
   const deadline = AbortSignal.timeout(limits.timeoutMs);
   const signal = req.signal ? AbortSignal.any([deadline, req.signal]) : deadline;
   try {
@@ -411,7 +428,9 @@ async function guarded(
         if (!(error instanceof Redirected)) throw error;
         // The next hop is a new request: its scheme, port, policy and addresses are all checked again.
         if (!URL.canParse(error.location, hop.url)) throw new NetGuardError("egress.redirect");
-        hop = { ...hop, url: new URL(error.location, hop.url).href, redirects: (hop.redirects ?? 0) - 1 };
+        const url = new URL(error.location, hop.url).href;
+        headers = headersForHop(headers, hop.url, url);
+        hop = { ...hop, url, redirects: (hop.redirects ?? 0) - 1 };
       }
     }
   } catch (error) {

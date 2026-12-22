@@ -278,6 +278,8 @@ export const graphDue = app.table("graph_due", {
     .notNull()
     .default(sql`now()`),
   attempts: integer().notNull().default(0),
+  // Where the last visit stopped in the member's inbox (apps/api domains/graph/inbox.ts). It names nobody who wrote there.
+  place: text(),
 });
 
 export const memberTrust = app.table(
