@@ -2,6 +2,7 @@
 // skips, without one (VALKEY_URL, VALKEY_PASSWORD).
 import { afterEach, expect, test } from "bun:test";
 import { Secret } from "@unset-sh/server-kit";
+import type { ValkeyClient } from "./client.ts";
 import { createValkeys } from "./create.ts";
 import { Relay } from "./test-relay.ts";
 
@@ -63,6 +64,56 @@ test("the cache and the queue each get one connection, with their own passwords,
   await expect(valkeys.cache?.ping()).rejects.toThrow();
   await queueRelay.down();
   expect(await valkeys.ready()).toBe(false);
+  valkeys.queue?.close();
+});
+
+/** Puts another server behind the relay: the open connection ends, and the client has reached the new one. */
+async function replaced(relay: Relay, client: ValkeyClient | undefined) {
+  const before = relay.connections;
+  relay.cut();
+  const until = performance.now() + 5_000;
+  while ((await client?.ping().catch(() => null)) !== "PONG" || relay.connections === before) {
+    if (performance.now() > until) throw new Error("the client never reached the new server");
+    await Bun.sleep(20);
+  }
+}
+
+test("a queue too old to count is not ready although it answers, and one put in its place is asked again", async () => {
+  const [cacheRelay, queueRelay] = [await startRelay(), await startRelay()];
+  queueRelay.lacks = "INCREX";
+  const valkeys = createValkeys({
+    ...base,
+    VALKEY_URL: cacheRelay.url,
+    VALKEY_PASSWORD: new Secret(password),
+    VALKEY_QUEUE_URL: queueRelay.url,
+    VALKEY_QUEUE_PASSWORD: new Secret(password),
+  });
+  expect(await valkeys.queue?.ping()).toBe("PONG");
+  expect(await valkeys.ready()).toBe(false);
+  expect(await valkeys.ready()).toBe(false);
+  queueRelay.lacks = undefined;
+  await replaced(queueRelay, valkeys.queue);
+  expect(await valkeys.ready()).toBe(true);
+  queueRelay.lacks = "INCREX";
+  await replaced(queueRelay, valkeys.queue);
+  expect(await valkeys.ready()).toBe(false);
+  valkeys.queue?.close();
+});
+
+test("a queue that counts is ready beside an older cache, and is asked for the command once per connection", async () => {
+  const [cacheRelay, queueRelay] = [await startRelay(), await startRelay()];
+  cacheRelay.lacks = "INCREX";
+  const valkeys = createValkeys({
+    ...base,
+    VALKEY_URL: cacheRelay.url,
+    VALKEY_PASSWORD: new Secret(password),
+    VALKEY_QUEUE_URL: queueRelay.url,
+    VALKEY_QUEUE_PASSWORD: new Secret(password),
+  });
+  expect(await valkeys.cache?.ping()).toBe("PONG");
+  for (let i = 0; i < 5; i += 1) expect(await valkeys.ready()).toBe(true);
+  expect(queueRelay.sent.split("INCREX").length - 1).toBe(1);
+  valkeys.cache?.close();
   valkeys.queue?.close();
 });
 

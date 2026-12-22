@@ -140,6 +140,8 @@ and limits from process memory meanwhile.
 
 `counter.ts` counts at most so many in a window with one command, [`INCREX`](https://valkey.io/commands/increx/), which
 needs Valkey 9.2. It adds one, refuses past the limit without counting, and gives the count its expiry, all at once.
+An older queue Valkey would answer everything else and refuse every count, so the API is not ready with one: `/health`
+asks for the command once per connection, and answers 503 without it. The cache's version does not matter here.
 
 For example, a plugin may send a member 10 notices an hour. The first at 10:05 starts the hour, the eleventh is
 refused, and at 11:05 the count is gone.

@@ -3,6 +3,12 @@
 // expiry one, all at once, so no process that stops half way leaves a count that never ends.
 import type { ValkeyClient } from "./client.ts";
 
+/** Whether this Valkey has the command at all: an older one answers everything else and refuses every count. */
+export async function canCount(client: ValkeyClient): Promise<boolean> {
+  const [known] = (await client.send("COMMAND", ["INFO", "INCREX"])) as unknown[];
+  return known !== null;
+}
+
 /** Counted, or refused with the milliseconds until the window ends. */
 export type CountedOne = { readonly ok: true } | { readonly ok: false; readonly leftMs: number };
 
