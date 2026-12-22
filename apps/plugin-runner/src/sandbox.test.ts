@@ -57,6 +57,12 @@ describe("the runner server", () => {
     expect((await send({ ...run, module: undefined })).code).toBe(1003);
   });
 
+  test("refuses a run of an API that waits for calls elsewhere, even one that would make none", async () => {
+    const run = { type: "run", plugin: "c".repeat(64), module: QUICK, input: {}, token: "t".repeat(43) };
+    expect(await send(run)).toEqual({ code: 1003 });
+    expect(await send({ ...run, calls: "socket" })).toEqual({ outcome: { ok: true, value: 1 } });
+  });
+
   test("takes one run on a socket, and stops it when asked for another", async () => {
     const ws = new WebSocket(`ws://127.0.0.1:${server.port}/run`);
     const messages: unknown[] = [];

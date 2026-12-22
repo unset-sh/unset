@@ -48,8 +48,10 @@ function parseMessage(raw: string): Readonly<Record<string, unknown>> | null {
 }
 
 function parseRun(message: Readonly<Record<string, unknown>>): RunMessage | null {
-  const { type, plugin, module, timeoutMs, reqId } = message;
+  const { type, plugin, module, timeoutMs, reqId, token, calls } = message;
   if (type !== "run" || typeof plugin !== "string" || !PLUGIN.test(plugin) || typeof module !== "string") return null;
+  // An API that sends a token and does not say `calls: "socket"` waits for the calls on a listener of its own.
+  if (token !== undefined && calls !== "socket") return null;
   return {
     plugin,
     module,
