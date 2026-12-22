@@ -7,23 +7,23 @@ boundary holds until its row lands.
 
 ## Actors
 
-| Actor                             | Runs                                                                                     | Holds                                                        |
-| --------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Browser                           | Web pages on unset.sh, the chat page on unset.cc, plugin frames                          | Session cookies, chat device keys                            |
-| Web (`apps/web`)                  | SvelteKit server rendering and the only caller of the API for pages                      | A client certificate for the API                             |
-| API (`apps/api`)                  | Product operations, sessions, `may()`, AT Protocol access                                | The `backend` Postgres role, the OpenFGA key, OAuth keys     |
-| Graph worker                      | The API's image (`src/graph-worker.ts`): relationship sync and page visibility sync      | The API's configuration                                      |
-| Plugin worker                     | The API's image (`src/plugin-worker.ts`): takes plugin events off the queue Valkey       | Its own signing key and client certificate, no shared secret |
-| Plugin runner                     | Each plugin call in its own workerd isolate                                              | Nothing secret: Core's public CA only                        |
-| Chat door (`apps/chat-door`)      | Chat sign-in on unset.cc, browser devices, lock keys                                     | The `door` Postgres role, its envelope key, a client cert    |
-| Synapse + `chat-server-policy`    | Matrix for direct messages                                                               | Encrypted messages; attachments in RustFS                    |
-| Image worker                      | Decodes uploads into metadata-free WebP                                                  | No API credentials or database access                        |
-| Indexer                           | Writes the AppView projection of public records from Tap events; serves no requests      | The `indexer` Postgres role                                  |
-| PDS and PLC                       | Members' records and identities (outside Unset, except staging's test PDS and group PLC) | The authoritative records                                    |
-| OpenFGA                           | Authorization facts                                                                      | Tuples projected from records and app data                   |
-| Postgres                          | Application data, Better Auth, the AppView, the door's schema                            | One role per process                                         |
-| Valkey (cache) and Valkey (queue) | Forgetful cache; persistent queue and tokens                                             | ACL users per process on the queue                           |
-| RustFS                            | S3-compatible object storage                                                             | Chat attachments, plugin packages                            |
+| Actor                             | Runs                                                                                     | Holds                                                                        |
+| --------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Browser                           | Web pages on unset.sh, the chat page on unset.cc, plugin frames                          | Session cookies, chat device keys                                            |
+| Web (`apps/web`)                  | SvelteKit server rendering and the only caller of the API for pages                      | A client certificate for the API                                             |
+| API (`apps/api`)                  | Product operations, sessions, `may()`, AT Protocol access                                | The `backend` and `backend_auth` Postgres roles, the OpenFGA key, OAuth keys |
+| Graph worker                      | The API's image (`src/graph-worker.ts`): relationship sync and page visibility sync      | The API's configuration                                                      |
+| Plugin worker                     | The API's image (`src/plugin-worker.ts`): takes plugin events off the queue Valkey       | Its own signing key and client certificate, no shared secret                 |
+| Plugin runner                     | Each plugin run in a workerd process of its own                                          | Nothing secret: Core's public CA only                                        |
+| Chat door (`apps/chat-door`)      | Chat sign-in on unset.cc, browser devices, lock keys                                     | The `door` Postgres role, its envelope key, a client cert                    |
+| Synapse + `chat-server-policy`    | Matrix for direct messages                                                               | Encrypted messages; attachments in RustFS                                    |
+| Image worker                      | Decodes uploads into metadata-free WebP                                                  | No API credentials or database access                                        |
+| Indexer                           | Writes the AppView projection of public records from Tap events; serves no requests      | The `indexer` Postgres role                                                  |
+| PDS and PLC                       | Members' records and identities (outside Unset, except staging's test PDS and group PLC) | The authoritative records                                                    |
+| OpenFGA                           | Authorization facts                                                                      | Tuples projected from records and app data                                   |
+| Postgres                          | Application data, Better Auth, the AppView, the door's schema                            | One role per process, two for the API                                        |
+| Valkey (cache) and Valkey (queue) | Forgetful cache; persistent queue and tokens                                             | ACL users per process on the queue                                           |
+| RustFS                            | S3-compatible object storage                                                             | Chat attachments, plugin packages                                            |
 
 ## Who decides who may read a page
 
@@ -129,8 +129,8 @@ exception, so they never reach unset's own PDS.
 stays authoritative. Tap answers only requests that carry its admin password, and shares a network with the PDS and
 the indexer alone.
 
-**Services to data stores.** Postgres gives each process its own role (`migrator`, `backend`, `door`, `indexer`), and
-only `migrator` can change the schema;
+**Services to data stores.** Postgres gives each process its own role: `migrator`, `backend`, `door` and `indexer`. The
+API has a second one, `backend_auth`, for Better Auth's tables, and `backend` has no access to those. Only `migrator` can change the schema;
 the queue Valkey gives each its own ACL user; the API reaches OpenFGA with a key file.
 
 ## Known gaps
