@@ -458,11 +458,15 @@ test("8. A new card is one card, and a removed one stays away, when the answer t
   const loseAnswer = () =>
     page.evaluate(() => {
       const send = window.fetch.bind(window);
-      window.fetch = async (...request) => {
-        window.fetch = send;
-        await send(...request);
+      let lose = true;
+      const value = async (...request: Parameters<typeof send>) => {
+        const save = request[1]?.method === "POST";
+        const answer = await send(...request);
+        if (!save || !lose) return answer;
+        lose = false;
         throw new TypeError("Failed to fetch");
       };
+      Object.defineProperty(window, "fetch", { value, configurable: true, writable: true });
     });
   const addCard = async (text: string) => {
     await page.getByRole("button", { name: "Add a card" }).click();
