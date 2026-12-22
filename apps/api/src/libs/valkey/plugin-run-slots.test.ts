@@ -44,6 +44,17 @@ describe("running places on Valkey", () => {
     expect(await slots.take(bob, 400)).toBeString();
   });
 
+  test("a place left taken frees itself while the member's other runs go on", async () => {
+    const dave = member();
+    await slots.take(dave, 100);
+    const others: (string | null)[] = [];
+    while (others.length < MAX_RUNS_PER_MEMBER - 1) others.push(await slots.take(dave, 10_000));
+    expect(await slots.take(dave, 10_000)).toBeNull();
+    await Bun.sleep(150);
+    expect(await slots.take(dave, 10_000)).toBeString();
+    expect(await slots.take(dave, 10_000)).toBeNull();
+  });
+
   test("giving a place back frees that place alone, even twice or after another run took it", async () => {
     const carol = member();
     const [first = ""] = await takeAll(carol, 10_000);
