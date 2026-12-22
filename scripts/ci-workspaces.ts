@@ -25,8 +25,6 @@ export type AlongsideJob = {
 
 export type WorkspaceJob = {
   services?: ServiceName[];
-  /** Packages built before the command, in order, by package name. */
-  build?: string[];
   command: string;
   /** Workspace-wide variables the tests read, such as REQUIRE_IPV6. */
   set?: Record<string, string>;
@@ -68,12 +66,15 @@ export function coverageFloor(config: CiWorkspaces, id: string): number {
 
 const shellValue = (value: string): string => `'${value.replaceAll("'", `'\\''`)}'`;
 
-/** The shell command the workspace's job runs: variables, builds, its command, then its coverage floor. */
-export function jobCommand(id: string, job: WorkspaceJob): string {
+/**
+ * The shell command the workspace's job runs: variables, what its dependencies generate (Bun's `name^...` selects them
+ * and runs their `generate` scripts in dependency order), its command, then its coverage floor.
+ */
+export function jobCommand(id: string, packageName: string, job: WorkspaceJob): string {
   const set = Object.entries(job.set ?? {}).map(([name, value]) => `export ${name}=${shellValue(value)}`);
-  const builds = (job.build ?? []).map((name) => `bun run --filter ${name} build`);
+  const generate = `bun run --if-present --filter '${packageName}^...' generate`;
   const floor = job.coverageFloor === undefined ? [] : [`bun scripts/coverage-floor.ts ${id}`];
-  return [...set, ...builds, job.command, ...floor].join(" && ");
+  return [...set, generate, job.command, ...floor].join(" && ");
 }
 
 function row(config: CiWorkspaces, id: string, command: string, job: AlongsideJob): MatrixRow {
@@ -90,12 +91,18 @@ function row(config: CiWorkspaces, id: string, command: string, job: AlongsideJo
 }
 
 /** The affected workspaces' rows, each followed by the rows of the jobs that run alongside it. */
-export function matrixRows(config: CiWorkspaces, ids: Iterable<string>): MatrixRow[] {
+export function matrixRows(
+  config: CiWorkspaces,
+  ids: Iterable<string>,
+  /** Package name by workspace id. */
+  names: ReadonlyMap<string, string>,
+): MatrixRow[] {
   const rows: MatrixRow[] = [];
   for (const id of [...ids].sort()) {
     const job = config.workspaces[id];
-    if (job === undefined) throw new Error(`${CONFIG_PATH} has no entry for ${id}`);
-    rows.push(row(config, id, jobCommand(id, job), job));
+    const name = names.get(id);
+    if (job === undefined || name === undefined) throw new Error(`${CONFIG_PATH} has no entry for ${id}`);
+    rows.push(row(config, id, jobCommand(id, name, job), job));
     for (const [extra, alongside] of Object.entries(job.alongside ?? {})) {
       rows.push(row(config, extra, alongside.command, alongside));
     }

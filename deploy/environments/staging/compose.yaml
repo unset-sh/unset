@@ -44,11 +44,18 @@ networks:
       config:
         - subnet: 10.250.38.128/28
   egress: {}
-  # Tap alone, for plc.directory: its admin API has no password, so nothing else may share its network.
+  # Tap alone, for plc.directory.
   tap-egress: {}
   pds-egress: {}
   pds:
     internal: true
+  # The PDS and Tap only, so nothing else on `pds` (Traefik, Ozone, the testers' enrolment) reaches Tap's admin API.
+  # It names its own range, beside chat's.
+  pds-tap:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.250.38.144/28
   # Traefik and web only, so the address web trusts for forwarded headers is Traefik's alone.
   web-edge:
     internal: true
@@ -289,6 +296,8 @@ secrets:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/ozone-signing-key
   ozone_admin_password:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/ozone-admin-password
+  tap_admin_password:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/tap-admin-password
   plc_db_password:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plc-db-password
   ozone_db_password:

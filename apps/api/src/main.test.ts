@@ -125,6 +125,7 @@ beforeAll(async () => {
     PG_PASSWORD_FILE: await secretFile("pg-indexer-password", indexer.password),
     PG_SSLMODE: "disable",
     TAP_URL: "http://127.0.0.1:9",
+    TAP_ADMIN_PASSWORD_FILE: await secretFile("tap-admin-password", "0".repeat(64)),
   };
 });
 

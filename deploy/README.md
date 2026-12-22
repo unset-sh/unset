@@ -47,9 +47,9 @@ inside it (`extension/src/github.com/unset-sh/requestid`, mounted at `/plugins-l
 
 | Software ([docs](https://atproto.com/specs/atp))                          | Container                          | Why we use it                                                                                                 | Talks to it                                                                                                                      | Data it holds                                |
 | ------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| [PDS](https://github.com/bluesky-social/pds)                              | `pds`                              | Members' repos live here; the PDS is authoritative for their records.                                         | The API and graph worker (`pds-api`, through Traefik), Tap and the tester enrolment jobs (`pds`), Ozone (`pds`).                 | `pds-data`: repos and blobs.                 |
+| [PDS](https://github.com/bluesky-social/pds)                              | `pds`                              | Members' repos live here; the PDS is authoritative for their records.                                         | The API and graph worker (`pds-api`, through Traefik), Tap (`pds-tap`), the tester enrolment jobs and Ozone (`pds`).             | `pds-data`: repos and blobs.                 |
 | [did-method-plc](https://github.com/did-method-plc/did-method-plc)        | `plc-directory`, `plc-db`          | Staging's own PLC directory, for the groups' `did:plc` only. Its own Postgres leaves the shared server alone. | The `plc` fall-through (`plc`).                                                                                                  | `plc-data`: the groups' DID histories.       |
-| [Tap](https://github.com/bluesky-social/indigo/tree/main/cmd/tap)         | `tap`, `tap-data-owner`            | Follows members' repos on the PDS and hands their records to the indexer.                                     | The indexer (`index`); Tap reaches the PDS (`pds`) and plc.directory (`tap-egress`).                                             | `tap-data`: its SQLite database.             |
+| [Tap](https://github.com/bluesky-social/indigo/tree/main/cmd/tap)         | `tap`, `tap-data-owner`            | Follows members' repos on the PDS and hands their records to the indexer.                                     | The indexer (`index`), with the admin password; Tap reaches the PDS (`pds-tap`) and plc.directory (`tap-egress`).                | `tap-data`: its SQLite database.             |
 | Atmosphere Groups' group host ([protocol](../docs/protocol/community.md)) | `group-host`, `group-host-console` | Hosts the groups; the console is its admin UI.                                                                | The API (`https://groups.staging.unset.ac`, through Traefik) and Traefik (`groups`); it reaches the PLC fall-through (`groups`). | `group-host-data`: database, blobs and keys. |
 
 Staging adds `plc`, the fall-through, from [environments/staging/plc](environments/staging/plc).
@@ -137,6 +137,12 @@ Staging's PLC fall-through: `overlay.ts` (run by the Bun image) answers reads fr
 `test/health` holds a small compose stack and the tests for the indexer's and plugin worker's health checks and
 OpenFGA's metrics flags (`health.test.ts`), and `staging-ports.test.ts`, which checks staging's flattened file: no service
 publishes a host port and the workers keep their health checks.
+
+`test/atproto` runs staging's own PDS, Tap, migrations and indexer from that flattened file, closed off from the
+internet and with synthetic accounts (`atproto.test.ts`). It reads the synchronous mode of the running PDS's SQLite
+connections, tries Tap and the PDS without a password, with a wrong one and from networks they do not serve, and kills
+each while records are being written. A killed container keeps the kernel's page cache, so it does not stand for a
+power cut.
 
 ## Add a service
 

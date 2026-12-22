@@ -144,33 +144,34 @@ Do not put secrets in `staging.env`, shell arguments, Compose values or captured
 
 Chat and PDS additionally require these files in the same restricted directory:
 
-| Files                                                                                                          | Content and consumer                                                                                                                  |
-| -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `door.crt`, `door.key`                                                                                         | Separate client-auth identity for chat-door, signed by the existing client CA                                                         |
-| `door-seal-keyring.json`                                                                                       | Separate door seal keyring using the same schema as `seal-keyring.json`                                                               |
-| `chat-ticket-signing-key`, `chat-erase-signing-key`                                                            | Ed25519 PKCS #8 PEM private keys; API only                                                                                            |
-| `chat-door-signing-key`                                                                                        | Ed25519 PKCS #8 PEM private key; door only                                                                                            |
-| `plugin-worker.crt`, `plugin-worker.key`                                                                       | Separate client-auth identity for the plugin worker, signed by the existing client CA                                                 |
-| `plugin-worker-signing-key`                                                                                    | Ed25519 PKCS #8 PEM private key; plugin worker only. It opens its 10-minute session with the API                                      |
-| `plugin-worker-public-key`                                                                                     | Its raw Ed25519 public key as unpadded base64url; populates `PLUGIN_WORKER_PUBLIC_KEY` in Coolify                                     |
-| `chat-ticket-public-key`, `chat-door-public-key`, `chat-erase-public-key`                                      | Corresponding raw Ed25519 public keys as unpadded base64url; mounted as Synapse configs                                               |
-| `synapse-signing-key`                                                                                          | `ed25519 a_staging BASE64_SEED` line, with a random 32-byte seed encoded as unpadded standard base64                                  |
-| `synapse-macaroon-secret-key`, `synapse-form-secret`                                                           | Independent random secrets for Synapse                                                                                                |
-| `synapse-db-password`, `synapse-database.yaml`                                                                 | Matching password and Synapse `database` config below                                                                                 |
-| `rustfs-access-key`, `rustfs-secret-key`                                                                       | Root credentials, only RustFS and its one-shot account provisioner                                                                    |
-| `synapse-media-access-key`, `synapse-media-secret-key`, `synapse-media-credentials`                            | Dedicated media writer credentials and matching AWS shared credentials INI for Synapse                                                |
-| `synapse-media-deleter-access-key`, `synapse-media-deleter-secret-key`                                         | Dedicated API delete-only credentials; provisioner applies the restricted policy                                                      |
-| `plugin-packages-reader-access-key`, `plugin-packages-reader-secret-key`                                       | API read-only key to the plugin package store; `plugin-store-account` applies its policy                                              |
-| `plugin-packages-publisher-access-key`, `plugin-packages-publisher-secret-key`                                 | Publishers' put-and-get key to the plugin package store, for the one-shot plugin services                                             |
-| `plugin-data-api-access-key`, `plugin-data-api-secret-key`                                                     | API key to plugins' stored values (bucket `plugin-data`); `plugin-store-account` applies its policy                                   |
-| `pds-jwt-secret`, `pds-admin-password`                                                                         | Independent random 32-byte hex secrets                                                                                                |
-| `plc-db-password`                                                                                              | Password of the test PLC directory's own Postgres (`plc-db`, role `plc`); the directory reads it too                                  |
-| `pds-plc-rotation-key`                                                                                         | Valid secp256k1 private scalar, 64 hex characters; PDS only                                                                           |
-| `ozone-signing-key`                                                                                            | Ozone's labeler key: a secp256k1 private scalar, 64 hex characters; Ozone only (UID 1000)                                             |
-| `ozone-admin-password`, `ozone-db-password`                                                                    | Independent random secrets: Ozone's admin password, and its database's (Ozone and `ozone-db`)                                         |
-| `service-signing-key`                                                                                          | unset's own `#atproto` key (`did:web:staging.unset.sh`): secp256k1 scalar, 64 hex characters; API only                                |
-| `space-notify-key`                                                                                             | At least 32 random bytes as text: the API and graph worker derive members' inbox notification tokens                                  |
-| `personas-maya-mcp-token`, `personas-kenji-mcp-token`, `personas-amara-mcp-token`, `personas-jordan-mcp-token` | One tester's bearer token for `/mcp`: at least 32 random bytes as text, a different one per file, readable by UID 65532 (see Testers) |
+| Files                                                                                                          | Content and consumer                                                                                                                                                      |
+| -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `door.crt`, `door.key`                                                                                         | Separate client-auth identity for chat-door, signed by the existing client CA                                                                                             |
+| `door-seal-keyring.json`                                                                                       | Separate door seal keyring using the same schema as `seal-keyring.json`                                                                                                   |
+| `chat-ticket-signing-key`, `chat-erase-signing-key`                                                            | Ed25519 PKCS #8 PEM private keys; API only                                                                                                                                |
+| `chat-door-signing-key`                                                                                        | Ed25519 PKCS #8 PEM private key; door only                                                                                                                                |
+| `plugin-worker.crt`, `plugin-worker.key`                                                                       | Separate client-auth identity for the plugin worker, signed by the existing client CA                                                                                     |
+| `plugin-worker-signing-key`                                                                                    | Ed25519 PKCS #8 PEM private key; plugin worker only. It opens its 10-minute session with the API                                                                          |
+| `plugin-worker-public-key`                                                                                     | Its raw Ed25519 public key as unpadded base64url; populates `PLUGIN_WORKER_PUBLIC_KEY` in Coolify                                                                         |
+| `chat-ticket-public-key`, `chat-door-public-key`, `chat-erase-public-key`                                      | Corresponding raw Ed25519 public keys as unpadded base64url; mounted as Synapse configs                                                                                   |
+| `synapse-signing-key`                                                                                          | `ed25519 a_staging BASE64_SEED` line, with a random 32-byte seed encoded as unpadded standard base64                                                                      |
+| `synapse-macaroon-secret-key`, `synapse-form-secret`                                                           | Independent random secrets for Synapse                                                                                                                                    |
+| `synapse-db-password`, `synapse-database.yaml`                                                                 | Matching password and Synapse `database` config below                                                                                                                     |
+| `rustfs-access-key`, `rustfs-secret-key`                                                                       | Root credentials, only RustFS and its one-shot account provisioner                                                                                                        |
+| `synapse-media-access-key`, `synapse-media-secret-key`, `synapse-media-credentials`                            | Dedicated media writer credentials and matching AWS shared credentials INI for Synapse                                                                                    |
+| `synapse-media-deleter-access-key`, `synapse-media-deleter-secret-key`                                         | Dedicated API delete-only credentials; provisioner applies the restricted policy                                                                                          |
+| `plugin-packages-reader-access-key`, `plugin-packages-reader-secret-key`                                       | API read-only key to the plugin package store; `plugin-store-account` applies its policy                                                                                  |
+| `plugin-packages-publisher-access-key`, `plugin-packages-publisher-secret-key`                                 | Publishers' put-and-get key to the plugin package store, for the one-shot plugin services                                                                                 |
+| `plugin-data-api-access-key`, `plugin-data-api-secret-key`                                                     | API key to plugins' stored values (bucket `plugin-data`); `plugin-store-account` applies its policy                                                                       |
+| `pds-jwt-secret`, `pds-admin-password`                                                                         | Independent random 32-byte hex secrets                                                                                                                                    |
+| `tap-admin-password`                                                                                           | Tap's admin password: 64 hex characters (`openssl rand -hex 32`), then nothing, LF or CRLF; Tap and the indexer refuse to start with anything else. Readable by UID 65532 |
+| `plc-db-password`                                                                                              | Password of the test PLC directory's own Postgres (`plc-db`, role `plc`); the directory reads it too                                                                      |
+| `pds-plc-rotation-key`                                                                                         | Valid secp256k1 private scalar, 64 hex characters; PDS only                                                                                                               |
+| `ozone-signing-key`                                                                                            | Ozone's labeler key: a secp256k1 private scalar, 64 hex characters; Ozone only (UID 1000)                                                                                 |
+| `ozone-admin-password`, `ozone-db-password`                                                                    | Independent random secrets: Ozone's admin password, and its database's (Ozone and `ozone-db`)                                                                             |
+| `service-signing-key`                                                                                          | unset's own `#atproto` key (`did:web:staging.unset.sh`): secp256k1 scalar, 64 hex characters; API only                                                                    |
+| `space-notify-key`                                                                                             | At least 32 random bytes as text: the API and graph worker derive members' inbox notification tokens                                                                      |
+| `personas-maya-mcp-token`, `personas-kenji-mcp-token`, `personas-amara-mcp-token`, `personas-jordan-mcp-token` | One tester's bearer token for `/mcp`: at least 32 random bytes as text, a different one per file, readable by UID 65532 (see Testers)                                     |
 
 How to rotate each of these is in "Rotate keys and certificates" below.
 
@@ -384,6 +385,10 @@ services start; a successful exited migration container is expected. Provision `
 deploying: the product migration synchronizes every role in its roster, and the `indexer` service (the API image
 with `src/indexer.ts`, reading Tap) connects as that role.
 
+Provision `tap-admin-password` before the first deploy that mounts it. Without the file neither Tap nor the indexer
+starts. The same deploy adds the `pds-tap` network on 10.250.38.144/28: check first that no other Docker network on the
+VM uses that range.
+
 Complete these prerequisites:
 
 - **Variables in Coolify:** `UNSET_COMMIT`, all seven image digests, `CHAT_TICKET_PUBLIC_KEY`,
@@ -481,9 +486,15 @@ compatible; the session-expiry API change must precede its web update. Run migra
 then update web and confirm the same checks. Monitor readiness failures, authentication errors, migration
 errors and certificate renewal failures; stop rollout on any critical-flow failure.
 
+Never roll Tap back with the app. A Compose file from before `tap-admin-password` starts Tap without a password and
+puts it back on `pds`. Deploy the older app from a commit that keeps today's `tap`, `pds`, `pds-tap` and
+`tap_admin_password` definitions, and add `TAP_ADMIN_PASSWORD_FILE` and the secret to the older `indexer`. The separate
+indexer image of `af8d07d0` already reads that variable. Without it that indexer starts and at first reports healthy
+although Tap refuses it, so check that its log says `channel_open`.
+
 Restore previous app digests only after checking schema compatibility, and together with the commit they were built
 from: the `migrate` command names a file inside the API image, so an image from before `packages/db` owned that command
-needs its own commit's Compose files. An image rollback does not undo a
+needs its own commit's Compose files, with today's Tap definitions carried over as above. An image rollback does not undo a
 migration: there are no down migrations, and a file marked `-- phase: contract` has already changed what the
 previous release relies on (`grep -l 'phase: contract' packages/db/migrations/*/migration.sql`
 lists them). After a contract migration, the older image may fail or misread data until a new migration or a
@@ -530,7 +541,7 @@ Every long-running app container has a Docker health check: the image's `HEALTHC
 `127.0.0.1:${PROBE_PORT:-8081}/health` inside the container. The API answers 503 when a Postgres pool, OpenFGA or the
 queue Valkey does not answer. The graph worker, plugin worker and indexer answer 503 when their loop has not turned
 for 3 minutes (6 for the graph loop, above its 5-minute backoff); the indexer also needs Postgres and stops beating
-while Tap's channel is closed. `docker inspect --format '{{.State.Health.Status}}' <container>` shows the state.
+while Tap's channel is closed. Tap's own check asks its `/health` with the admin password. `docker inspect --format '{{.State.Health.Status}}' <container>` shows the state.
 Compose does not restart an unhealthy container; it only marks it.
 
 The API, plugin worker and image worker also put `certDaysLeft` in that answer: whole days until their
@@ -632,6 +643,11 @@ needs doing by hand, with one exception: keys made before rotation was configure
 rotate. Start their rotation once with `UPDATE auth.jwks SET "expiresAt" = now() WHERE "expiresAt" IS NULL;` as the
 migrator. Two API replicas can each mint a key at the same moment; both are published, so tokens from either verify.
 A token held past the grace period stops working and the agent authorizes again.
+
+### Tap admin password
+
+`tap-admin-password` is one value with no overlap: replace the file, then recreate `tap` and `indexer` together. The
+indexer reopens Tap's channel by itself, and Tap keeps what it has not acknowledged, so records arrive late, not never.
 
 ### Better Auth secret
 

@@ -39,8 +39,7 @@ and [svelte-core-bestpractices](../../.agents/skills/svelte-core-bestpractices/S
 
 ## Testing and runtime
 
-With root dependencies installed and `@unset-sh/brand` then `@unset-sh/ui` built
-(`bun run --filter @unset-sh/brand build`, `bun run --filter @unset-sh/ui build`), run from `apps/web`:
+With root dependencies installed, run from `apps/web` (each script first generates what web depends on):
 
 ```sh
 bun run check   # Svelte/types, boundaries and production build
