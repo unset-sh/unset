@@ -1,6 +1,7 @@
 # Toolbox
 
-Packages we've already weighed and expect to need later. None of them is installed. Look here before you add a
+Packages we've already weighed and expect to need. A few are already dependencies of one workspace: CodeMirror (web),
+Nodemailer (API), Noble hashes (avatar), and LayerChart and TanStack Table (brand's gallery). The rest are not installed. Look here before you add a
 package or write code for a general problem, then follow
 [0022](decisions/0022-built-ins-and-proven-packages-first.md): built-ins first, a proven package next, our own code
 last. C1 and other row names are explained in

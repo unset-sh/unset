@@ -4,6 +4,9 @@ This inventory describes the source implementation, not a production availabilit
 
 unset is early, and the first layer is where the work is. What the code does now:
 
+- **A public homepage** for signed-out visitors: what unset is, with placeholder wording, and a link to sign in. It
+  has no form. Creating a new account works only where the API has a sign-up server (`SIGN_UP_SERVER`); without one,
+  sign-up is closed and people sign in with an account they already have.
 - **Sign-in with any AT Protocol account.** The member's own server asks for their password; unset never sees it.
   The server holds the OAuth grant and a Better Auth session. A first sign-in walks through setup: terms, profile,
   privacy, a way to confirm the account (a passkey, an authenticator app or a security email) and chat.
@@ -25,8 +28,8 @@ unset is early, and the first layer is where the work is. What the code does now
   lists, and limits for new accounts.
 - **Settings** for profile, privacy, appearance, accessibility, notifications, search, blocked accounts, security
   (passkeys, authenticator, signed-in browsers, message history) and the account, including export and deletion.
-- **Plugins:** Core runs a plugin's backend in a workerd process of its own (`apps/plugin-runner`), and the plugin
-  reaches only what the member granted. The Hello plugin is the first one; see [plugin guide](plugins.md).
+- **Plugins:** Core runs each call of a plugin's backend in a workerd process of its own (`apps/plugin-runner`), and
+  the plugin reaches only what the member granted. The Hello plugin is the first one; see [plugin guide](plugins.md).
 - **Agents:** an MCP server at `/mcp`. The member allows each agent once through OAuth; there is one read tool for
   now. See [agent guide](agents.md).
 - **Communities** on Atmosphere Groups (`org.atgrp.*`): the API and screens for founding, joining and managing
@@ -64,7 +67,7 @@ chat keys are not part of the refactor.
 | Public records           | The indexer process and `libs/tap` read Tap                                                                     | One `TapChannel` consumer in the API, with takeover ([0013](decisions/0013-background-work-runs-inside-the-api.md))                                                     | N34                                                                               |
 | Image conversion         | `apps/image-worker`, its own app and image                                                                      | Still an isolated process, without secrets or network ([0013](decisions/0013-background-work-runs-inside-the-api.md))                                                   | N42                                                                               |
 | Plugin packages and data | Package store with the `PLUGIN_PACKAGES` list, Core 2, values in the `plugin-data` bucket                       | Approved packages bundled by hash, Core 3, values in the member's Space, consent in Postgres ([0014](decisions/0014-plugins-are-approved-packages-run-in-isolation.md)) | N47, which activates N44, N45 and N46 together                                    |
-| Database                 | `packages/db` owns migrations; pools per use                                                                    | `packages/db` owns migrations; two application logins, four pools at first ([0017](decisions/0017-packages-db-is-the-database-home.md))                                 | N23 for migrations, N24 for access and pools                                      |
+| Database                 | `packages/db` pools per use                                                                                     | Two application logins, four pools at first ([0017](decisions/0017-packages-db-is-the-database-home.md))                                                                | N24                                                                               |
 | Outbound HTTP and Valkey | Several guarded transports in `libs/egress`; Lua scripts and fallback counters                                  | One guarded fetch; Bun's Redis client with native counters ([0022](decisions/0022-built-ins-and-proven-packages-first.md))                                              | N19 for fetch, N25 for Valkey                                                     |
 | Browser sessions         | A session ends with its AT Protocol grant                                                                       | Session and PDS credentials are separate ([trust boundaries](trust-boundaries.md))                                                                                      | N31                                                                               |
 | Membership               | A member whose PDS has no Spaces keeps a public page                                                            | Membership needs a PDS with Spaces ([Spaces](protocol/spaces.md))                                                                                                       | N33                                                                               |
