@@ -40,7 +40,10 @@ function world(
   };
   const deps: VisibleCardsDeps = {
     authorizer,
-    publicPages: { mayRead: (principal, owner) => authorizer.may(principal, "read", ownProfile(owner)) },
+    publicPages: {
+      mayOpen: async () => "allow",
+      mayRead: (principal, owner) => authorizer.may(principal, "read", ownProfile(owner)),
+    },
     privatePages: {
       read: async (_owner, keep) => ({
         ok: true,

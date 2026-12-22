@@ -319,6 +319,7 @@ export const broker =
     core: CoreOperations,
     data: ReturnType<typeof serialized> | undefined,
     blockedBy: BlockedBy,
+    mayOpen: PluginPorts["mayOpen"],
     now: () => number,
   ) =>
   async (run: Run, operation: unknown, input: unknown, late?: AbortSignal): Promise<OperationResult> => {
@@ -360,13 +361,14 @@ export const broker =
         const profile = params === null ? null : params.did === undefined ? member : parseDid(params.did);
         if (profile === null) return { ok: false, error: "invalid" };
         const reader = profile !== member && (await blockedBy(profile, member)) ? principalOf(null) : principal;
-        const decision = both(
-          await granted,
+        const readable = both(
+          profile === member ? "allow" : await mayOpen(profile),
           await authorizer.may(reader, "read", {
             kind: "profile",
             id: profile,
           }),
         );
+        const decision = both(await granted, readable);
         if (decision !== "allow") return refusal(decision);
         const value = await core.readProfile(member, profile);
         return value === null ? { ok: false, error: "not_found" } : { ok: true, value };
@@ -467,6 +469,8 @@ export type PluginPorts = {
   readonly core: CoreOperations;
   /** A member a profile's owner blocked reads that profile through a plugin as a visitor would. */
   readonly blockedBy: BlockedBy;
+  /** Whether a profile may be shown to anyone but its owner at all (domains/authz/public-page.ts). */
+  readonly mayOpen: (owner: Did) => Promise<Decision>;
   /** Where plugins' values are kept; without it, storage calls answer `unavailable`. */
   readonly data?: PluginData;
   /** Keeps one member's values of one plugin to one writer at a time; this process's own queue when absent. */
@@ -505,7 +509,7 @@ export function createPlugins(ports: PluginPorts) {
   const data = ports.data === undefined ? undefined : serialized(ports.data, serialize);
   const serializeInstall = ports.serializeInstall ?? localQueue();
   const oneChange = <T>(did: Did, name: string, work: () => Promise<T>) => serializeInstall(`${did}/${name}`, work);
-  const answer = broker(ports.authorizer, ports.store, ports.core, data, ports.blockedBy, now);
+  const answer = broker(ports.authorizer, ports.store, ports.core, data, ports.blockedBy, ports.mayOpen, now);
   const entry = async (name: string) => (await ports.catalog.list()).find((e) => e.manifest.name === name);
   const installed = async (did: Did, name: string) => {
     const found = await entry(name);

@@ -13,7 +13,7 @@ import type { AudiencePagesPort, OwnerPage, PrivatePagesPort, SeenCards } from "
 export type VisibleCardsDeps = {
   readonly privatePages: PrivatePagesPort;
   readonly authorizer: Pick<Authorizer, "may">;
-  readonly publicPages: Pick<PublicPages, "mayRead">;
+  readonly publicPages: Pick<PublicPages, "mayOpen" | "mayRead">;
   readonly audiencePages: AudiencePagesPort;
   readonly graph: Pick<GraphPort, "safety" | "side" | "sync">;
 };
@@ -66,6 +66,9 @@ export function createVisibleCards({ privatePages, authorizer, publicPages, audi
     // space, using the viewer's grant. Being a friend never requires creating a separate follow.
     if (isAudience(visibility) && !isOwner) {
       if (viewer === null) return restricted;
+      // A space can hold copies and members from before an erasure, so it is not asked while the page is closed.
+      const refused = refusal(await publicPages.mayOpen(owner));
+      if (refused !== null) return refused;
       const reads = await Promise.all(
         (["chosen", "friends", "followers"] as const)
           .filter((audience) => audienceIncludes(audience, visibility))

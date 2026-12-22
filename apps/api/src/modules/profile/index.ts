@@ -47,7 +47,7 @@ export type ProfileDeps = {
   /** The member's Search and AI choices, for whether the public page may be indexed. */
   readonly discoverability: Pick<DiscoverabilityPort, "get">;
   readonly authorizer: Authorizer;
-  readonly publicPages: Pick<PublicPages, "mayRead">;
+  readonly publicPages: Pick<PublicPages, "mayOpen" | "mayRead">;
   readonly members: MembersPort;
   readonly audiencePages: AudiencePagesPort;
   /**

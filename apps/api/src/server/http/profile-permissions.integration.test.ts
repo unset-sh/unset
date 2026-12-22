@@ -173,7 +173,13 @@ const ERASED = did("erased");
 /** Erased as well, and then a level was recorded by work that began before the erasure. */
 const ERASED_LATE = did("erasedlate");
 /** Erased and back, by what their page's record still says; OpenFGA got that level again from work that was late. */
-const RETURNED = { public: did("backpublic"), "signed-in": did("backsigned") } as const;
+const RETURNED = {
+  public: did("backpublic"),
+  "signed-in": did("backsigned"),
+  followers: did("backfollow"),
+  friends: did("backfriend"),
+  chosen: did("backchosen"),
+} as const;
 /** Inactive accounts, by the status the index holds. Their records are in the index, and their PDS still serves them. */
 const INACTIVE = { suspended: did("suspended"), deactivated: did("deactivated") } as const;
 /** Public pages for which the authorizer holds a stricter level, or none, as while a narrowing is under way. */
@@ -473,9 +479,9 @@ beforeAll(async () => {
   }
   await recordLevel(ERASED_LATE, "public");
   const erasures = createErasedMembers(pool, { pool, log }, (_did, work) => work(new AbortController().signal));
-  for (const level of ["public", "signed-in"] as const) {
-    const back = RETURNED[level];
-    await savePage(back, level);
+  for (const [name, back] of Object.entries(RETURNED)) {
+    await savePage(back, name);
+    const level = authzLevel(readVisibility({ visibility: name }));
     await recordLevel(back, level);
     await sql.run(`INSERT INTO app.erased_member (did) VALUES ('${back}')`);
     await facts.forgetMember(back);
@@ -496,6 +502,17 @@ afterAll(async () => {
   await members?.close();
   await postgres?.stop();
 });
+
+/** Runs `work` with `owner`'s page read again since they came back, at `level`. */
+async function whileRead(owner: Did, level: string, work: () => Promise<void>): Promise<void> {
+  const levels = createProfileLevels(pool);
+  await levels.record(owner, authzLevel(readVisibility({ visibility: level })), await levels.readingNow());
+  try {
+    await work();
+  } finally {
+    await sql.run(`UPDATE app.profile_level SET verified = false WHERE did = '${owner}'`);
+  }
+}
 
 const viewerDid = (viewer: Viewer, owner: Did): Did | null =>
   viewer === "visitor" ? null : viewer === "owner" ? owner : VIEWERS[viewer];
@@ -557,22 +574,65 @@ describe("a page with something missing", () => {
   test.each([
     ["public", "someone signed out", null, ["public"]],
     ["public", "a member", VIEWERS.stranger, MEMBERS],
+    ["public", "someone they blocked", VIEWERS.blocked, ["public"]],
+    ["public", "a follower", VIEWERS.follower, FOLLOWERS],
     ["signed-in", "a member", VIEWERS.stranger, MEMBERS],
+    ["signed-in", "a friend", VIEWERS.friend, FRIENDS],
+    ["followers", "a follower", VIEWERS.follower, FOLLOWERS],
+    ["friends", "a friend", VIEWERS.friend, FRIENDS],
+    ["chosen", "someone they chose", VIEWERS.chosen, CHOSEN],
   ] as const)(
     "a member back from an erasure has their %s page kept from %s until it is read again",
     async (level, _who, viewer, then) => {
       const owner = RETURNED[level];
       expect(await seen(owner, viewer)).toBe(NOTHING);
-      const levels = createProfileLevels(pool);
-      const readAt = await levels.readingNow();
-      try {
-        await levels.record(owner, level, readAt);
-        expect(await seen(owner, viewer)).toEqual(sorted(then));
-      } finally {
-        await sql.run(`UPDATE app.profile_level SET verified = false WHERE did = '${owner}'`);
-      }
+      await whileRead(owner, level, async () => expect(await seen(owner, viewer)).toEqual(sorted(then)));
     },
   );
+
+  test("people search lists a member back from an erasure only once their page is read again", async () => {
+    const listed = async () => {
+      const { body } = await ask("/search/people", null);
+      return (body.data as { did: Did }[]).map((person) => person.did);
+    };
+    for (const [level, owner] of Object.entries(RETURNED)) {
+      expect({ level, listed: (await listed()).includes(owner) }).toEqual({ level, listed: false });
+      await whileRead(owner, level, async () => expect(await listed()).toContain(owner));
+    }
+  });
+
+  test("a picture on a card for followers is kept from a follower until the page is read again", async () => {
+    const owner = RETURNED.followers;
+    const [rkey, cid] = ["3n3pfgfshrz2d", "bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy"];
+    const uri = `at://${owner}/sh.unset.embed.image/${rkey}`;
+    const spaces = audiences.get(owner);
+    const path = `${CARD_COLLECTION}/followers`;
+    const text = spaces?.followers.records.get(path);
+    spaces?.followers.records.set(path, {
+      $type: CARD_COLLECTION,
+      content: { $type: "sh.unset.card.pictures", images: [{ image: { uri, cid }, alt: "" }] },
+    });
+    const picture = async () => {
+      const response = await api(
+        {},
+        {
+          libraryImages: { read: async () => ({ ok: false, reason: "not_found" }) },
+          privateImages: { read: async () => ({ ok: true, bytes: new Uint8Array([1]) }) },
+        },
+      ).handle(
+        new Request(`http://backend/users/${owner}/images/${rkey}/${cid}`, {
+          headers: { authorization: `Bearer ${tokens.get(VIEWERS.follower)}` },
+        }),
+      );
+      return response.status;
+    };
+    try {
+      expect(await picture()).toBe(404);
+      await whileRead(owner, "followers", async () => expect(await picture()).toBe(200));
+    } finally {
+      spaces?.followers.records.set(path, text);
+    }
+  });
 
   test("a caller whose session ended with their account, or ran out, sees what a visitor sees", async () => {
     const expired = did("expired");
@@ -840,6 +900,13 @@ describe("when a decision cannot be had", () => {
     const shown = await seen(OWNERS[level], viewerDid(viewer, OWNERS[level]), outage);
     expect(shown).toEqual(typeof shows === "string" ? shows : shows.toSorted());
   });
+});
+
+test("a page for followers needs no authorizer, only to know from Postgres that it is not closed", async () => {
+  const asked = (by: Decider) => seenBy(OWNERS.followers, VIEWERS.follower, { by, authorizer: true }, "");
+  // Without OpenFGA, and without Postgres.
+  expect(await asked("OpenFGA")).toEqual(sorted(FOLLOWERS));
+  expect(await asked("Postgres")).toBe("503 authorization_unavailable");
 });
 
 /** The members each protected operation was reached for, in order. */

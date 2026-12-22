@@ -105,6 +105,7 @@ const plugins = (timeoutMs = 10_000, authorizer = () => access.authorizer) =>
     runner: checkedRunner(timeoutMs),
     authorizer: authorizer(),
     blockedBy: async () => false,
+    mayOpen: async () => "allow",
     core: { readProfile: (m, p) => core.readProfile(m, p), notify: async () => "sent", ...noBookmarks },
   });
 

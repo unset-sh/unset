@@ -14,12 +14,13 @@ import {
   type OperationName,
 } from "@unset-sh/plugin-contract";
 import type { Authorizer } from "../../domains/authz/index.ts";
+import { createPublicPages, type PublicPages } from "../../domains/authz/public-page.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { createPlugins, type InstallationStore, type RunCall } from "../../domains/plugins/index.ts";
 import { startTestMembers } from "../../libs/auth/test-members.ts";
 import { startTestOpenFga } from "../../libs/openfga/test-store.ts";
 import { createPluginInstallations } from "../../libs/postgres/plugin-installations.ts";
-import { createPostgresAuthorizer } from "../../libs/postgres/authorizer.ts";
+import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../../libs/postgres/authorizer.ts";
 import { LockNamespace, withAdvisoryLock } from "../../libs/postgres/lock.ts";
 import { createPool, type Pool } from "../../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
@@ -66,6 +67,8 @@ let database: string;
 let members: Awaited<ReturnType<typeof startTestMembers>>;
 let fga: Awaited<ReturnType<typeof startTestOpenFga>>;
 let store: InstallationStore;
+let levels: ReturnType<typeof createProfileLevels>;
+let publicPages: PublicPages;
 let plugins: ReturnType<typeof createPlugins>;
 /** Runs one change of a plugin at a time, as every API process does. */
 let oneChange: <T>(key: string, work: () => Promise<T>) => Promise<T>;
@@ -146,6 +149,12 @@ beforeAll(async () => {
     },
   };
   store = createPluginInstallations(pool);
+  levels = createProfileLevels(pool);
+  publicPages = createPublicPages({
+    authorizer: fga.access.authorizer,
+    standings: createStandings(pool, 2_000),
+    recorded: fga.access.authorizer,
+  });
   const lockPool = await postgres.connectAs(database, "backend");
   oneChange = (key, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pluginInstall, key, work);
   const stopping = (at: string) => {
@@ -185,6 +194,7 @@ beforeAll(async () => {
     },
     authorizer: { may: (...asked) => decides.may(...asked), ready: async () => true },
     blockedBy: async () => false,
+    mayOpen: (owner) => publicPages.mayOpen(owner),
     core: {
       readProfile: async (_member, did) => ({ did }),
       notify: async () => "sent",
@@ -312,6 +322,21 @@ describe.each(DECIDERS)("decided by %s", (by) => {
       };
       expect(await run(ME)).toBe("denied");
     });
+  });
+
+  test("another member's profile is kept from a plugin while their page is closed", async () => {
+    const operation = "sh.unset.plugin.profile.read";
+    await install(ME, [operation]);
+    plugin = (core) => callCore(core, operation, { did: OTHER });
+    await levels.record(OTHER, "public", await levels.readingNow());
+    await fga.access.facts.recordProfileVisibility(OTHER, "public");
+    expect(await run(ME)).toBe("ok");
+    await postgres.sql(database, `UPDATE app.profile_level SET verified = false WHERE did = '${OTHER}'`);
+    expect(await run(ME)).toBe("denied");
+    // Their own is theirs to read all the same.
+    plugin = (core) => callCore(core, operation, {});
+    expect(await run(ME)).toBe("ok");
+    await postgres.sql(database, `DELETE FROM app.profile_level WHERE did = '${OTHER}'`);
   });
 
   describe("a removal that stops part-way", () => {
