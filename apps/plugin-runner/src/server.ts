@@ -2,8 +2,8 @@
 // sends each Core call the plugin makes and reads its answer, and the outcome ends it. The socket is what says whose run
 // a call is, so no message names one. It checks no caller: the API is its only one.
 //
-// An API that does not take calls on the socket sends no `calls: "socket"`: its run's calls go to its plugin-call
-// listener with the run's token (core.ts), which never reaches the isolate.
+// An API that does not take calls on the socket sends a token and no `calls: "socket"`: its run's calls go to its
+// plugin-call listener with that token (core.ts), which never reaches the isolate.
 import type { RunOutcome } from "@unset-sh/plugin-sdk";
 import { isRequestId } from "@unset-sh/server-kit";
 import type { CoreCall } from "./core.ts";
@@ -58,7 +58,7 @@ function parseMessage(raw: string): Readonly<Record<string, unknown>> | null {
 function parseRun(message: Readonly<Record<string, unknown>>): RunMessage | null {
   const { type, plugin, module, calls, token, timeoutMs, reqId } = message;
   if (type !== "run" || typeof plugin !== "string" || !PLUGIN.test(plugin) || typeof module !== "string") return null;
-  const overSocket = calls === "socket";
+  const overSocket = calls === "socket" || token === undefined;
   if (!overSocket && (typeof token !== "string" || !TOKEN.test(token))) return null;
   return {
     plugin,

@@ -77,14 +77,14 @@ describe("the runner server", () => {
     expect(JSON.stringify(outcome)).not.toContain(TOKEN);
   });
 
-  test("refuses a run that names an image, a package by anything but its hash, or has no token", async () => {
+  test("refuses a run that names an image, a package by anything but its hash, or has a malformed token", async () => {
     const run = { type: "run", plugin: "c".repeat(64), module: forge, token: TOKEN, input: {} };
     expect((await send({ type: "run", image: "oven/bun:latest", backend: "backend.js", token: TOKEN })).code).toBe(
       1003,
     );
     expect((await send({ ...run, plugin: "hello" })).code).toBe(1003);
     expect((await send({ ...run, module: undefined })).code).toBe(1003);
-    expect((await send({ ...run, token: undefined })).code).toBe(1003);
+    expect((await send({ ...run, token: null })).code).toBe(1003);
     expect((await send({ ...run, token: "short" })).code).toBe(1003);
   });
 
@@ -113,7 +113,12 @@ const TWO_CALLS =
 
 describe("a run whose API takes its calls on the socket", () => {
   /** Runs `module` over a socket of its own; `answer` is Core's side of each call, or closes the socket. */
-  const runOver = (module: string, answer: (call: { operation: unknown; input: unknown }) => unknown, input = {}) => {
+  const runOver = (
+    module: string,
+    answer: (call: { operation: unknown; input: unknown }) => unknown,
+    input = {},
+    how: object = {},
+  ) => {
     const ws = new WebSocket(`ws://127.0.0.1:${server.port}/run`);
     const calls: unknown[] = [];
     const ended = new Promise<unknown>((resolve) => {
@@ -127,15 +132,16 @@ describe("a run whose API takes its calls on the socket", () => {
       ws.onclose = (event) => resolve(event.code);
     });
     ws.onopen = () =>
-      ws.send(
-        JSON.stringify({ type: "run", plugin: "e".repeat(64), module, calls: "socket", input, timeoutMs: 5_000 }),
-      );
+      ws.send(JSON.stringify({ type: "run", plugin: "e".repeat(64), module, input, timeoutMs: 5_000, ...how }));
     return { ws, calls, ended };
   };
 
-  test("sends each call there, with no token anywhere, and none to the listener", async () => {
+  test.each([
+    ["says so and also sends a token", { calls: "socket", token: TOKEN }],
+    ["sends no token", {}],
+  ])("sends each call there and none to the listener when the API %s", async (_how, how) => {
     seen.length = 0;
-    const { calls, ended } = runOver(TWO_CALLS, ({ operation }) => ({ ok: true, value: operation }));
+    const { calls, ended } = runOver(TWO_CALLS, ({ operation }) => ({ ok: true, value: operation }), {}, how);
     expect(await ended).toEqual({
       ok: true,
       value: [
