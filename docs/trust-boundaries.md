@@ -11,8 +11,7 @@ boundary holds until its row lands.
 | --------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | Browser                           | Web pages on unset.sh, the chat page on unset.cc, plugin frames                          | Session cookies, chat device keys                                            |
 | Web (`apps/web`)                  | SvelteKit server rendering and the only caller of the API for pages                      | A client certificate for the API                                             |
-| API (`apps/api`)                  | Product operations, sessions, `may()`, AT Protocol access                                | The `backend` and `backend_auth` Postgres roles, the OpenFGA key, OAuth keys |
-| Graph worker                      | The API's image (`src/graph-worker.ts`): relationship sync and page visibility sync      | The API's configuration                                                      |
+| API (`apps/api`)                  | Product operations, sessions, `may()`, AT Protocol access, page and graph jobs           | The `backend` and `backend_auth` Postgres roles, the OpenFGA key, OAuth keys |
 | Plugin worker                     | The API's image (`src/plugin-worker.ts`): takes plugin events off the queue Valkey       | Its own signing key and client certificate, no shared secret                 |
 | Plugin runner                     | Each plugin run in a workerd process of its own                                          | Nothing secret: Core's public CA only                                        |
 | Chat door (`apps/chat-door`)      | Chat sign-in on unset.cc, browser devices, lock keys                                     | The `door` Postgres role, its envelope key, a client cert                    |
@@ -37,10 +36,10 @@ flowchart TB
   subgraph pg [Postgres]
     level["app.profile_level<br/>the level, and when it was read"]
     standing["app.member and app.erased_member<br/>who has an account, whose is erased"]
-    queue["appview.page_change<br/>pages the graph worker must look at"]
+    queue["appview.page_change<br/>pages the page job must look at"]
   end
   fga["OpenFGA tuples<br/>owner, public, signed-in"]
-  writer["API and graph worker<br/>wiring/authz.ts"]
+  writer["API: requests and page job<br/>wiring/authz.ts"]
   reader["Reading a page<br/>modules/profile/visible-cards.ts"]
 
   record -->|"1. read under the page's lock"| writer
@@ -68,17 +67,17 @@ these writes and taken off the queue after the last check.
 page record. Once the tuples are gone, a visitor is told that the page is restricted, whatever the page record or a copy
 of it still says.
 
-**When something fails.** The member is told to try again, and the queued page stays. The graph worker takes it a minute
+**When something fails.** The member is told to try again, and the queued page stays. The API's page job takes it a minute
 later and, holding the page's lock, copies the level Postgres holds to OpenFGA if it is the narrower one, then reads the
 page record once more. Only that read can open a page. A level nobody has confirmed from the record is copied as
 owner-only. A member's page leaves the queue only once its record
-was read and both stores hold its level; after eight tries `page.level_unsettled` counts what is still queued. While a
+was read and both stores hold its level; after eight tries each further one logs `page.stuck`, and `pagesStuck` in `/health` counts such pages. While a
 decision cannot be had, a reader gets an error, never the page.
 
 **When the page cannot be read**, because the member's PDS is down, both stores may agree on a level the member has
 since changed in another app. The page keeps that level for a day from the first try that failed, so an outage of some hours
 closes nothing. After a day it is closed to everyone but its owner (`page.closed_unread`), in Postgres even while
-OpenFGA does not answer, and the worker goes on looking. Only a read of the page starts a new day; a change that arrives
+OpenFGA does not answer, and the job goes on looking. Only a read of the page starts a new day; a change that arrives
 meanwhile does not. The copy in the AppView index does not keep the page open: it can be as old as the level.
 
 **Two standings are decided before either store or a space is asked**

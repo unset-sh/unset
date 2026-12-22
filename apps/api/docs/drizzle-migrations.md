@@ -90,7 +90,7 @@ know which files are newer: the run that takes it last wins. Rotate a password o
 
 ## The check at startup
 
-The API, the graph worker and the indexer never apply migrations. Before opening a pool each compares its own migration
+The API and the indexer never apply migrations. Before opening a pool each compares its own migration
 files with the ledger, as its own role (`schemaState` in `packages/db`), and exits 1 with `database.schema_refused` if
 one is missing, was applied from other SQL, or the ledger cannot be read. While Postgres does not answer it retries for
 about 31 seconds first. A database ahead of the release is accepted, so an older release starts after a rollback.

@@ -26,7 +26,7 @@ Load the matching guidance before the relevant work.
   record and these tuples (apps/api `modules/profile/visible-cards.ts`) and retries a failed write. A change to fewer people that has not reached the record and
   these tuples yet is in `app.page_narrowing`, which only removes access (decision 0023). The tuples follow
   the record at each sign-in and whenever the indexer sees the page's visibility change on the network, whichever app
-  changed it: the indexer queues the member in `appview.page_change` and the graph worker runs `sync`
+  changed it: the indexer queues the member in `appview.page_change` and the API's page job runs `sync`
   (`domains/profile/operations.ts`) under the page's lock, retrying with backoff until the page was read; one unread for
   a day is closed. A daily sweep queues every signed-in member again.
 - Until OpenFGA goes, the API writes each page level to `app.profile_level` as well, for the Postgres decision (apps/api

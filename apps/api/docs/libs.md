@@ -343,29 +343,61 @@ flowchart TD
 [`page-job.integration.test.ts`](../src/wiring/page-job.integration.test.ts) kills, pauses and doubles the process, empties
 the queue and shifts the clock. It runs against a real PDS when `SPACES_PDS` names one.
 
+## Graph work
+
+Follows, friendships, requests and blocks live in the members' own spaces, and so does what must still be sent: a
+delivery stays in its sender's private space until it has arrived. `app.graph_due` in Postgres says whose turn it is, when, and where the last
+visit stopped in their inbox. The `graph` job (`wiring/graph-job.ts`) makes the visit; it works as [page work](#page-work) does,
+and the queue again only says "look now".
+
+```mermaid
+flowchart TD
+  N[A space host says the inbox changed] --> G[(app.graph_due)]
+  A[A request is about to change relationships: due in a minute] --> G
+  F[A request could not deliver: due now] --> G
+  S[Look at everyone: at start and daily] --> G
+  N & F -. prompt, after the commit .-> Q[BullMQ job graph, id: the DID]
+  G -- look every 5 s: members who are due --> Q
+  Q --> V[A visit: count it, then send, read the inbox, repair lists and public copies]
+  V -- nothing left, and nobody asked since --> X[Delete the row]
+  V -- more to do, unread, failed, or the process died --> G
+```
+
+- **A visit is counted before it starts** and leaves the member due again in 12 minutes in case it never ends. One that
+  fails is made again after 30 seconds, then twice as long each time up to an hour. Until then nobody's asking brings
+  the member back sooner. Nothing is given up.
+- **A visit ends only what it began with.** Each ask and each visit gives the row a new `version`, and the visit under way
+  keeps its version in front of the place (`version|place`). An ask meanwhile leaves the member due; a visit that was
+  overtaken changes nothing.
+- **A request asks first** (`domains/graph/publish.ts`): before it changes a relationship or the public copies, it asks
+  for a visit in a minute, and takes that back once everything is done. A request that is cut off is therefore finished
+  without the member.
+- **Everyone is looked at** at each start and once a day (04:00 UTC), or every ten minutes when space hosts cannot tell
+  of changes (`SPACE_NOTIFY_KEY` is not set). This finds what no callback told of.
+- **The member's lock** is the requests' own, on two connections kept for the job.
+
+[`graph-job.integration.test.ts`](../src/wiring/graph-job.integration.test.ts) kills and doubles the process, empties the
+queue, takes the other member's host away and shifts the clock.
+
 ## Work queues and events between services
 
-These queues and their rules hold until N14 (`graph_due`) and N15 (plugin events)
+The plugin events' queue and its rules hold until N15
 ([what changes, and when](../../../docs/current-status.md#rules-that-are-changing)).
 
-Work passes between services through three queues: `appview.page_change` (indexer and API to the API's page job, [page
-work](#page-work)), `app.graph_due` (API to graph worker) and the `plugin-events` Valkey stream (API to plugin worker). There is no outbox
-or event bus. Each follows the same rule, and a new queue follows it too:
+Work passes between services through two queues: `appview.page_change` (indexer and API to the API's page job, [page
+work](#page-work)) and the `plugin-events` Valkey stream (API to plugin worker). There is no outbox or event bus. Each
+follows the same rule, and a new queue follows it too:
 
 - Delivery is at least once. A consumer can see the same work twice, after a crash, a deploy or a slow run.
-- Each consumer is idempotent by its key: the DID for `page_change` and `graph_due`, the dedupe key for plugin events
+- Each consumer is idempotent by its key: the DID for `page_change`, the dedupe key for plugin events
   (`plugin-event:<key>`, set by the publish script), and the record's `rev` for the indexer (`src/libs/postgres/appview-ingest.ts`).
 - A consumer claims work and deletes it only once the work is done, and only if nobody asked for it again meanwhile. The
-  plugin stream's pending entries play that part: an unfinished delivery is claimed again once idle. `graph_due` claims
-  for 15 minutes, and its row keeps the place where a visit stopped in a member's inbox (`place`), so the next one goes
-  on there. A visit that outlives its claim changes nothing in the row once another has claimed it.
+  plugin stream's pending entries play that part: an unfinished delivery is claimed again once idle.
 - Every drop is logged with an event code and counts, never a member id: `plugin.event_dropped`,
   `plugin.event_unreadable` and `plugin.event_gone`. A raise that fails is logged as `plugin.event_raise_failed`; the
   member's own action has already succeeded.
 - A capped queue warns before it trims: the plugin stream keeps about 10 000 entries and logs `plugin.events_near_cap`
   at 80%, at most once a minute per process.
-- A daily sweep queues every signed-in member again for `graph_due`, so anything lost outside these
-  rules is repaired within a day.
 
 ## AppView indexer (`libs/tap`)
 
