@@ -95,6 +95,7 @@ COPY --from=build /app/apps/web/build /app/build
 COPY apps/web/src/lib/errors /app/src/lib/errors
 COPY apps/web/src/lib/server /app/src/lib/server
 COPY apps/web/src/lib/seo.ts /app/src/lib/seo.ts
+COPY apps/web/src/lib/homepage-text.ts /app/src/lib/homepage-text.ts
 COPY apps/web/src/lib/image-library/picture-limit.ts /app/src/lib/image-library/picture-limit.ts
 COPY apps/web/src/routes /app/src/routes
 # The runtime has no install, so @unset-sh/server-kit sits where server.ts resolves the bare name.
