@@ -168,7 +168,7 @@ describe("blocking someone who asked to be friends", () => {
   });
 
   test.each(["beforeWriting", "afterWriting"] as const)(
-    "leaves nothing of a request held %s its notification when the block is made",
+    "leaves nothing of a request held %s its notification when they change handle and are blocked",
     async (step) => {
       const [reached, release] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
       hold[step] = () => {
@@ -178,6 +178,7 @@ describe("blocking someone who asked to be friends", () => {
       const asking = requestFrom(ASKER);
       await reached.promise;
       try {
+        handles.set(ASKER, "renamed.test");
         expect(await block(ASKER)).toBe(200);
         expect(await announced()).toEqual([]);
       } finally {
@@ -188,6 +189,26 @@ describe("blocking someone who asked to be friends", () => {
       expect(await announced()).toEqual([]);
     },
   );
+
+  test("takes their request out after they changed handle", async () => {
+    await requestFrom(ASKER);
+    handles.set(ASKER, "renamed.test");
+    expect(await announced()).toEqual(["friend_request asker.test"]);
+    expect(await block(ASKER)).toBe(200);
+    expect(await announced()).toEqual([]);
+  });
+
+  test("leaves the request of whoever has their old handle now", async () => {
+    await requestFrom(ASKER);
+    handles.set(ASKER, "renamed.test").set(SOMEONE, "asker.test");
+    await requestFrom(SOMEONE);
+    expect(await announced()).toEqual(["friend_request asker.test", "friend_request asker.test"]);
+    expect(await block(ASKER)).toBe(200);
+    expect(await announced()).toEqual(["friend_request asker.test"]);
+    // The entry that stays is the new holder's: blocking them takes it too.
+    expect(await block(SOMEONE)).toBe(200);
+    expect(await announced()).toEqual([]);
+  });
 
   test("announces the request once the block is lifted", async () => {
     await requestFrom(ASKER);
