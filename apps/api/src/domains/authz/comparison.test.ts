@@ -92,7 +92,7 @@ describe("two authorizers compared", () => {
       wider: () => undefined,
     });
     // Each failure leaves room for the next one to be compared.
-    for (let i = 0; i < 3; i += 1) expect(authorizer.may(VISITOR, "read", PAGE)).rejects.toThrow("down");
+    for (let i = 0; i < 3; i += 1) await expect(authorizer.may(VISITOR, "read", PAGE)).rejects.toThrow("down");
     expect(await authorizer.ready()).toBe(false);
   });
 
