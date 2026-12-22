@@ -74,9 +74,10 @@
       "coverageFloor": 95
     },
     "db": {
-      "command": "bun run --filter @unset-sh/db check",
+      "services": ["postgres"],
+      "command": "bun run --filter @unset-sh/db check && bun test --coverage --coverage-dir packages/db/coverage packages/db",
       "timeoutMinutes": 10,
-      "noCoverage": "No tests yet; its schema is tested through the API's Postgres tests."
+      "coverageFloor": 90
     },
     "hello": {
       "command": "bun run --filter @unset-sh/plugin-hello check",
@@ -88,13 +89,6 @@
       "command": "bun run --filter @unset-sh/image-worker check",
       "timeoutMinutes": 10,
       "coverageFloor": 95
-    },
-    "indexer": {
-      "services": ["postgres"],
-      "command": "bun run --filter @unset-sh/indexer check",
-      "timeoutMinutes": 10,
-      "coverageFloor": 80,
-      "build": ["@unset-sh/lexicons"]
     },
     "lexicons": {
       "command": "bun run --filter @unset-sh/lexicons check && bun run --filter @unset-sh/lexicons pack:check && bun test --coverage --coverage-dir packages/lexicons/coverage packages/lexicons",

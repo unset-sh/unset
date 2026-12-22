@@ -20,10 +20,11 @@ type Outcome = (typeof COLUMNS)[number];
 // "did not run" is what Playwright's own summary counts as such (didNotRun in its lib/runner/index.js).
 function outcomeOf({ status, expectedStatus, results }: Test): Outcome {
   if (status === "unexpected") return "failed";
+  // computeTestCaseOutcome ignores interrupted attempts, so "expected" and "flaky" can hold one.
+  if (results.some((result) => result.status === "interrupted")) return "did not run";
   if (status === "flaky") return "flaky";
   if (status === "expected") return expectedStatus === "failed" ? "expected failures" : "passed";
-  const interrupted = results.some((result) => result.status === "interrupted");
-  return !interrupted && results.length > 0 && expectedStatus === "skipped" ? "skipped" : "did not run";
+  return results.length > 0 && expectedStatus === "skipped" ? "skipped" : "did not run";
 }
 
 // A file's own suite is titled with the file, which the location already says, so titles start below it.

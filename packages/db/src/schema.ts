@@ -1,5 +1,5 @@
 // The `app` schema's tables, as migrations 0005 and later create them, and the chat door's `door` schema. Drizzle Kit reads this file through
-// drizzle.config.ts and writes each change's migration into migrations/, which the API's migrate process applies.
+// drizzle.config.ts and writes each change's migration into migrations/, which src/migrate-cli.ts applies.
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -547,7 +547,7 @@ export const doorPasskeyChallenge = door.table(
 );
 
 /**
- * The AppView's index (apps/indexer): a derived copy of members' public sh.unset records, as Tap delivered them from
+ * The AppView's index (the API's indexer process, `apps/api/src/indexer.ts`): a derived copy of members' public sh.unset records, as Tap delivered them from
  * their repos, written only by role `indexer` and read by `backend`. Never authoritative: the PDS is, and the index can
  * be dropped and filled again from Tap.
  */

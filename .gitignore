@@ -11,8 +11,8 @@ secrets/
 .agents/tools/.state/
 .agents/artifacts/*
 !.agents/artifacts/README.md
-.agents/**/__pycache__/
-.agents/**/*.pyc
+__pycache__/
+*.pyc
 # Superpowers worktrees, one per feature
 .worktrees/
 

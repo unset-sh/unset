@@ -11,6 +11,9 @@ contract itself is the route schemas in each feature module's `src/modules/<feat
 the official Elysia OpenAPI plugin generates `/openapi/json` from them at runtime. `/openapi` displays the
 interactive reference on the same internal listener. This page covers what the schemas cannot show: how a route gets its name and its answers.
 
+File paths, the worker's routes and the tie between a session and its PDS grant describe today
+([what changes, and when](https://github.com/unset-sh/unset/blob/staging/docs/current-status.md#rules-that-are-changing)).
+
 Status: agreed with Alex on 2026-11-23 (problem+json errors, `/me`, `/users/:did`, the member id and the Better
 Auth wrappers below). The routes follow it; nothing checks the naming rules automatically yet.
 

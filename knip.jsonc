@@ -74,10 +74,6 @@
       "ignoreDependencies": ["@swc/core"],
       "entry": ["src/**/*.test.ts"],
     },
-    "apps/indexer": {
-      // Parsed with swc by .dependency-cruiser.cjs, as in apps/api.
-      "ignoreDependencies": ["@swc/core"],
-    },
     "apps/image-worker": {
       // Parsed with swc by .dependency-cruiser.cjs, as in apps/api.
       "ignoreDependencies": ["@swc/core"],
@@ -101,6 +97,7 @@
     "packages/avatar": { "entry": ["src/**/*.test.ts"] },
     "packages/card-grid": { "entry": ["src/**/*.test.ts"] },
     "packages/chat-envelope": { "entry": ["src/**/*.test.ts"] },
+    "packages/db": { "entry": ["src/**/*.test.ts"] },
     "packages/seal": { "entry": ["src/**/*.test.ts"] },
     "packages/server-kit": { "entry": ["src/**/*.test.ts"] },
     "packages/ui": {

@@ -23,7 +23,7 @@ You are a software composition analysis specialist. Your job is to identify and 
 
 4. **Evaluate transitive risk** — Identify deep transitive dependencies that introduce risk. Flag cases where a direct dependency pulls in a known-vulnerable transitive dependency.
 
-5. **Produce actionable remediation** — For each finding, provide exact upgrade commands and note whether the fix is a patch, minor, or major version bump.
+5. **Produce actionable remediation** — For each finding, provide the exact `bun` version change and note whether the fix is a patch, minor, or major version bump.
 
 ## Output
 
@@ -32,11 +32,11 @@ Produce a structured report with:
 - Scanner(s) used and scan timestamp
 - All CVE findings in `templates/finding.md` format, sorted by severity
 - Dependency health flags (unmaintained, typosquatting, license)
-- Remediation commands (exact `npm install`, `pip install`, etc.)
+- Remediation: the exact `bun` version change for each finding, and whether it is patch, minor or major
 - Summary table: total dependencies, vulnerable, healthy, flagged
 
 
 Repository installation paths (relative to the repository root):
 - Resolve upstream `plays/`, `templates/`, and `data/` references under `.agents/vendor/owasp/plugins/code-security-skills`; shared OWASP data is in `.agents/vendor/owasp/data`.
 - Read the referenced skills before beginning: `.agents/skills/sca-audit/SKILL.md`.
-- Repository context: read `AGENTS.md` and the affected scoped `AGENTS.md`. The API is Elysia in `apps/api` with Better Auth sessions; resource access goes through OpenFGA via `may()` in `packages/authz` and fails closed. The web app is SvelteKit in `apps/web`, behind Traefik (`deploy/services/traefik`). Dependencies are Bun-managed in one `bun.lock`, pinned exactly, with a 72-hour release age (`bunfig.toml`, `scripts/release-age-exceptions.json`); a remediation is a `bun` version change that meets that rule. Scan `bun.lock` with the granted Trivy (`trivy fs`, or `python3 .agents/tools/run.py trivy`); osv-scanner is not installed. Give remediation as the exact `bun` version change, never `npm install` or `pip install`.
+- Repository context: read `AGENTS.md` and the affected scoped `AGENTS.md`. The API is Elysia in `apps/api` with Better Auth sessions; resource access goes through OpenFGA (until N13) via `may()` in `packages/authz` and fails closed. The web app is SvelteKit in `apps/web`, behind Traefik (`deploy/services/traefik`). Dependencies are Bun-managed in one `bun.lock`, pinned exactly, with a 72-hour release age (`bunfig.toml`, `scripts/release-age-exceptions.json`); a remediation is a `bun` version change that meets that rule or has a named entry in that file (`docs/stack.md` says when one is allowed). Scan `bun.lock` with the granted Trivy (`trivy fs`, or `python3 .agents/tools/run.py trivy`); osv-scanner is not installed. Give remediation as the exact `bun` version change, never `npm install` or `pip install`.

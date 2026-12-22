@@ -1,5 +1,8 @@
 # deploy
 
+This page describes what runs today. OpenFGA, the workers, the indexer and the plugin store go away step by step, and
+each stays until its row lands ([what changes, and when](../docs/current-status.md#rules-that-are-changing)).
+
 How the Unset stack is put up (agent-kit org-0023). This folder started clean on 2026-11-25. Nothing in it comes
 from `unset-sh/deployment`.
 
@@ -86,7 +89,7 @@ Our own deployables. The API's image also runs the other processes; each is one 
 
 | Container                       | What it is                                                                           | Talks to it / data                                                                                           |
 | ------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `api`, `migrate`                | `apps/api`; `migrate` runs once and ends.                                            | Web and the processes below (`app`, mutual TLS); Postgres, Valkey, OpenFGA, RustFS, SearXNG, PDS and others. |
+| `api`, `migrate`                | `apps/api`; `migrate` runs `packages/db`'s migration command once and ends.          | Web and the processes below (`app`, mutual TLS); Postgres, Valkey, OpenFGA, RustFS, SearXNG, PDS and others. |
 | `graph-worker`, `plugin-worker` | The API's image with `src/graph-worker.ts` and `src/plugin-worker.ts`.               | Postgres, the PDSes and Ozone; the queue Valkey and the API.                                                 |
 | `indexer`                       | The API's image with `src/indexer.ts`: writes Tap's records into the AppView tables. | Tap and Postgres (`index`, `data`), as role `indexer`.                                                       |
 | `plugin-runner`                 | `apps/plugin-runner`: each plugin call in a new workerd isolate with no network.     | Only the API (`plugins`).                                                                                    |

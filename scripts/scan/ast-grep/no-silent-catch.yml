@@ -12,7 +12,6 @@ rule:
 files:
   - apps/api/**/*.ts
   - apps/chat-door/**/*.ts
-  - apps/indexer/**/*.ts
   - apps/image-worker/**/*.ts
   - apps/plugin-runner/**/*.ts
   - packages/server-kit/**/*.ts

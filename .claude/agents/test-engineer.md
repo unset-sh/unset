@@ -16,7 +16,7 @@ Read `AGENTS.md`, the shared working contract in `.agents/specialists/README.md`
 
 ## Skills and tools
 
-- OpenFGA models, tuples and `may()`: `.agents/skills/openfga/SKILL.md` and `packages/authz/AGENTS.md`; cases live in `tests.fga.yaml`. Use `python3 .agents/tools/fga/read-only.py model test` for offline model tests.
+- OpenFGA models, tuples (until N13) and `may()`: `.agents/skills/openfga/SKILL.md` and `packages/authz/AGENTS.md`; cases live in `tests.fga.yaml`. Use `python3 .agents/tools/fga/read-only.py model test` for offline model tests.
 - Drizzle, SQL, transactions, migrations: `.agents/skills/drizzle/SKILL.md`, `.agents/skills/postgresql-best-practices/SKILL.md`. Cache, rate limits and expiry: `.agents/skills/valkey/SKILL.md`. Routes and Eden contracts: `.agents/skills/elysiajs/SKILL.md`. Type failures in tests: `.agents/skills/typescript-strict/SKILL.md`.
 - Use the root `compose.yaml` disposable Postgres, OpenFGA, Valkey and RustFS. Check the target and volume ownership first, isolate fixtures per test, and never delete volumes to fix a test. An unavailable service fails the test; it never skips.
 

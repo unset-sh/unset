@@ -8,7 +8,7 @@ The Ponytail plugin, turned on in `.claude/settings.json`, adds its coding rules
 the smallest complete change, `shortcut:` comments, and a closing line on what was skipped and what is risky.
 Where it and these files differ:
 
-- The structure here wins: API ports and adapters, and separate HTTP, domain and UI models, are the existing
+- The structure here wins: API ports and adapters (until N17, [what changes](../docs/current-status.md#rules-that-are-changing)), and separate HTTP, domain and UI models, are the existing
   structure Ponytail keeps.
 - Tests come first for new logic and bug fixes (`superpowers:test-driven-development`), at Ponytail's size: one
   small test for new logic, and a test that reproduces the bug. Authentication and authorization changes also
@@ -77,6 +77,10 @@ profiles and Context7 rules are in [tools/README.md](tools/README.md) and the ro
 - Guidance installation does not authorize application dependencies, a release candidate or another runtime.
 - Brand keeps its own formatting and checks. Package publication keeps its existing release owner until an approved
   migration moves it here.
-- A general background worker and mobile apps are planned; create a folder with its first real responsibility. PDS
+- Mobile apps are planned; create a folder with its first real responsibility. Add no new worker:
+  background work moves into the API ([0013](../docs/decisions/0013-background-work-runs-inside-the-api.md)) one kind at a
+  time, graph and page work with N14, plugin events with N15, hourly housekeeping with N29 and Tap with N34. Until its row
+  has passed its checks, each stays with the process that owns it today
+  ([what changes](../docs/current-status.md#rules-that-are-changing)). PDS
   image customization, shared automation and organisation policy have other owners: get scope before editing or
   publishing there. `Undefined6799/unset` stays read-only.

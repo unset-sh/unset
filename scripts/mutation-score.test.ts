@@ -1,6 +1,7 @@
-// scripts/mutation-score.ts, which weekly.yml runs on Stryker's JSON report after each mutation run.
+// scripts/mutation-score.ts, which weekly.yml runs on Stryker's JSON report after each mutation run, and the commands
+// there that run both.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -52,5 +53,47 @@ describe("mutation-score.ts", () => {
     const { code, out } = await score(content);
     expect(code).not.toBe(0);
     expect(out).toBe("");
+  });
+});
+
+type Weekly = { jobs: Record<string, { with: { command: string } }> };
+const weekly = Bun.YAML.parse(
+  readFileSync(join(import.meta.dir, "..", ".github", "workflows", "weekly.yml"), "utf8"),
+) as Weekly;
+
+// The command as written, under a shell without errexit, with a stub bun that exits as told.
+const step = async (job: string, stryker: number, scored: number) => {
+  const bin = mkdtempSync(join(dir, "bin-"));
+  const calls = join(bin, "calls");
+  writeFileSync(
+    join(bin, "bun"),
+    `#!/bin/sh\necho "$*" >> "${calls}"\nif [ "$1" = run ]; then exit ${stryker}; fi\nexit ${scored}\n`,
+  );
+  chmodSync(join(bin, "bun"), 0o755);
+  const child = Bun.spawn(["bash", "-c", weekly.jobs[job]?.with.command ?? "exit 99"], {
+    env: { PATH: `${bin}:${process.env.PATH ?? ""}`, GITHUB_STEP_SUMMARY: join(bin, "summary") },
+  });
+  return { code: await child.exited, calls: readFileSync(calls, "utf8").split("\n") };
+};
+
+describe.each([
+  ["mutation-authz", "run mutation --force"],
+  ["mutation-api", "run mutation:api --force"],
+])("the %s command in weekly.yml", (job, stryker) => {
+  test("forces every mutant to run, then scores", async () => {
+    const { code, calls } = await step(job, 0, 0);
+    expect(code).toBe(0);
+    expect(calls[0]).toBe(stryker);
+    expect(calls[1]).toStartWith("scripts/mutation-score.ts ");
+  });
+
+  test("fails when the score script fails after Stryker passed", async () => {
+    expect((await step(job, 0, 1)).code).toBe(1);
+  });
+
+  test("keeps Stryker's status when the score script passes", async () => {
+    const { code, calls } = await step(job, 3, 0);
+    expect(code).toBe(3);
+    expect(calls[1]).toStartWith("scripts/mutation-score.ts ");
   });
 });

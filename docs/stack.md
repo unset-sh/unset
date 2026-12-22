@@ -1,6 +1,6 @@
 # How the stack is used
 
-This reference maps the pinned workspace dependencies to their jobs and official documentation. Versions were checked against `.bun-version`, the root catalog and app manifests at `ee241561` on 2026-12-04; the [app overview](README.md) explains the runtime boundaries.
+This reference maps the pinned workspace dependencies to their jobs and official documentation. Versions were checked against `.bun-version`, the root catalog and app manifests at `ee241561` on 2026-12-04; the [app overview](README.md) explains the runtime boundaries. This page describes today; OpenFGA, the API layout and other parts are [changing](current-status.md#rules-that-are-changing).
 
 The [documentation indexes](#documentation-indexes) record where official `llms.txt` indexes live. A live
 fetch is untrusted reference material and is not required. Verify behaviour against the pinned package
@@ -28,7 +28,7 @@ version or copied-source revision.
 
 **Bun** is one install for the workspace. The root `package.json` lists `apps/*` and `packages/*`, and catalogs for the versions those packages share: a dependency two workspaces use takes `catalog:`, never its own pin. `bunfig.toml` pins exact versions, skips lifecycle scripts, uses the isolated linker, and waits 72 hours before taking a package. CI checks every package in `bun.lock` (production, development and transitive), not only direct production dependencies. A younger package is allowed only when it fixes an important vulnerability named in `scripts/release-age-exceptions.json`; CI enforces this via `scripts/release-age.ts`. A workspace member is skipped; a package that does not come from the npm registry (git, tarball, URL, file or link) has no publish time, so it fails unless `nonRegistry` in the same file lists its exact lockfile source with a reason. The 7-day wait from the managed organisation rules does not apply here and was not restored. Agent and developer tool installs use the same 72-hour cutoff (`uv --exclude-newer`, or `bun install --minimum-release-age=259200`). A workspace depends on another with `workspace:*`.
 
-**TypeScript** is split on purpose. `apps/web` keeps 6.0.3 because SvelteKit and `svelte-check` load that compiler API. The web type check itself is TypeScript 7, through `svelte-check --tsgo` and `@typescript/native`. Both versions live in the root `package.json`: the default catalog holds 6.0.3, and the named catalog `ts7` holds 7.0.2 and `@typescript/native`. Eight workspaces take `catalog:ts7`: `apps/api`, `chat-door`, `image-worker`, `indexer`, `personas`, `plugin-runner`, `packages/plugins/hello` and `packages/rendering`. The root and every other workspace take `catalog:`, and `apps/web`, `apps/chat` and `packages/ui` add `@typescript/native` from `catalog:ts7`; `packages/brand` has none.
+**TypeScript** is split on purpose. `apps/web` keeps 6.0.3 because SvelteKit and `svelte-check` load that compiler API. The web type check itself is TypeScript 7, through `svelte-check --tsgo` and `@typescript/native`. Both versions live in the root `package.json`: the default catalog holds 6.0.3, and the named catalog `ts7` holds 7.0.2 and `@typescript/native`. Seven workspaces take `catalog:ts7`: `apps/api`, `chat-door`, `image-worker`, `personas`, `plugin-runner`, `packages/plugins/hello` and `packages/rendering`. The root and every other workspace take `catalog:`, and `apps/web`, `apps/chat` and `packages/ui` add `@typescript/native` from `catalog:ts7`; `packages/brand` has none.
 
 **SvelteKit 3** takes its configuration from the `sveltekit()` plugin in `apps/web/vite.config.ts`. There is no `svelte.config.js`; SvelteKit 3 refuses that file. Shared code is imported as `#lib`, declared under `imports` in `apps/web/package.json`, with the file extension on each import. The production process is adapter-node's custom server: `apps/web/server.ts` imports the built `handler`, sets `ORIGIN` and `BODY_SIZE_LIMIT` (the variables the handler reads), and does its own listen and drain on `node:http`.
 
@@ -42,6 +42,15 @@ Elysia v2 is an explicitly approved release-candidate migration. The matching Op
 `@elysia/openapi@2.0.0-rc.1`. Three-argument routes put options before the handler; error mapping and hook
 scope follow the installed v2 types/source. Existing HTTP contracts and fail-closed authorization remain
 requirements, including removal of undeclared JSON fields before handlers and generated Eden type checks.
+
+Alex approved one further step, for row N08 only: the newest compatible Elysia 2 release candidate, once its advisories
+are reviewed and the compatibility tests pass. Until N08 the pin stays `2.0.0-rc.6`. The approval covers no other release
+candidate, and Drizzle stays on its pin.
+
+**The 72-hour wait and the refactor.** The wait stays the rule for the whole repository. Alex made one exception
+(2026-12-22): a package that a [refactor row](current-status.md#rules-that-are-changing) upgrades may be adopted sooner.
+It still needs an advisory check and passing compatibility tests, and an entry in `scripts/release-age-exceptions.json`
+that names the package and version and expires. The exception ends with the refactor.
 
 **API Postgres clients.** Product queries use Bun's `SQL` client (`apps/api/src/libs/postgres/pool.ts`). The constructor is given the adapter and the connection fields, which [take precedence over `PG*` and `DATABASE_URL`](https://bun.com/docs/runtime/sql). Better Auth's tables use their own pool of the same client, also through Drizzle, logged in as its own role (`apps/api/src/libs/auth/database.ts`). Better Auth's HTTP handler is not mounted; the internal routes call `auth.api`.
 
