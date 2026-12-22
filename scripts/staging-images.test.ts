@@ -24,10 +24,16 @@ type Run = {
 };
 type Build = { source: string; ref?: string; signer?: string; signerDigest?: string; runner?: string };
 type World = {
-  /** Workflow file to its newest push run at COMMIT. */
-  runs?: Record<string, Run>;
+  /** Workflow file to its push runs at COMMIT, newest first. */
+  runs?: Record<string, Run | Run[]>;
+  /** What the first requests for a workflow's runs answer, one each; those after them answer `runs`. */
+  earlierAnswers?: Record<string, Run[]>;
   /** Files of the repository at COMMIT. */
   files?: Record<string, string>;
+  /** Files at other commits. */
+  filesAt?: Record<string, Record<string, string>>;
+  /** Part of a request to the error it ends in. */
+  failing?: Record<string, string>;
   /** Image reference to what its attestation says; a commit alone is a build by our image workflow on staging. */
   attested?: Record<string, string | Build>;
 };
@@ -37,6 +43,8 @@ const world = JSON.parse(await Bun.file(process.env.STUB_WORLD).text());
 const [tool, ...args] = process.argv.slice(2);
 await Bun.write(Bun.file(process.env.STUB_LOG), (await Bun.file(process.env.STUB_LOG).text()) + [tool, ...args].join(" ") + "\\n");
 const fail = (message) => { console.error(message); process.exit(1); };
+const before = (await Bun.file(process.env.STUB_LOG).text()).trimEnd().split("\\n").slice(0, -1);
+for (const [part, message] of Object.entries(world.failing ?? {})) if ([tool, ...args].join(" ").includes(part)) fail(message);
 const answer = async (value) => {
   const at = args.indexOf("--jq");
   if (at === -1) return console.log(typeof value === "string" ? value : JSON.stringify(value));
@@ -67,25 +75,31 @@ if (args[0] === "attestation") {
 }
 const [path, query = ""] = args.find((arg) => arg.startsWith("repos/")).split("?");
 const rest = path.split("/").slice(3);
-const files = world.files ?? {};
-const runs = Object.entries(world.runs ?? {});
+const asked = new URLSearchParams(query);
+const files = world.filesAt?.[asked.get("ref")] ?? world.files ?? {};
+const runs = Object.entries(world.runs ?? {}).map(([file, all]) => [file, [all].flat()]);
+/** One page, unless every page is asked for. */
+const listed = (all) => (args.includes("--paginate") ? all : all.slice(0, Number(asked.get("per_page") ?? 30)));
 if (rest[0] === "commits") await answer({ sha: rest[1] });
 else if (rest[0] === "contents") {
   const name = rest.slice(1).join("/");
   if (files[name] !== undefined) await answer(files[name]);
   else {
     const inside = Object.keys(files).filter((file) => file.startsWith(name + "/"));
-    if (inside.length === 0) fail("HTTP 404");
+    if (inside.length === 0) fail("gh: Not Found (HTTP 404)");
     await answer(inside.map((file) => ({ name: file.slice(name.length + 1) })));
   }
 } else if (rest[1] === "workflows") {
-  const id = runs.findIndex(([file]) => file === rest[2]);
-  const run = runs[id]?.[1];
-  await answer({ workflow_runs: run ? [{ id, status: run.status ?? "completed", conclusion: run.conclusion, head_sha: "${COMMIT}" }] : [] });
+  const at = runs.findIndex(([file]) => file === rest[2]);
+  const earlier = world.earlierAnswers?.[rest[2]]?.[before.filter((line) => line.includes("workflows/" + rest[2])).length];
+  const now = earlier === undefined ? (runs[at]?.[1] ?? []) : [earlier];
+  await answer({
+    workflow_runs: listed(now.map((run, n) => ({ id: at * 1000 + n, status: run.status ?? "completed", conclusion: run.conclusion, head_sha: "${COMMIT}" }))),
+  });
 } else if (rest[1] === "runs") {
-  const run = runs[Number(rest[2])]?.[1] ?? {};
-  const earlier = new URLSearchParams(query).get("filter") === "all" ? (run.earlierJobs ?? []) : [];
-  await answer({ jobs: [...(run.jobs ?? []), ...earlier].map((name) => ({ name })) });
+  const run = runs[Math.floor(Number(rest[2]) / 1000)]?.[1][Number(rest[2]) % 1000] ?? {};
+  const earlier = asked.get("filter") === "all" ? (run.earlierJobs ?? []) : [];
+  await answer({ jobs: listed([...(run.jobs ?? []), ...earlier]).map((name) => ({ name })) });
 } else fail("not in the stub: " + args.join(" "));
 `;
 
@@ -141,6 +155,7 @@ describe("staging-verify-release.sh", () => {
         `postgres:18@${digest("9")}`,
       ),
       [`${STAGING}/pinned-images.json`]: JSON.stringify({ [runner]: OTHER }),
+      "apps/plugin-runner/Dockerfile": "",
     },
     attested: { [api]: COMMIT, [runner]: OTHER },
     ...over,
@@ -195,7 +210,7 @@ describe("staging-verify-release.sh", () => {
   });
 
   test("still checks the pins of a commit from before the record, whatever their source, so it can be rolled back to", async () => {
-    const before = { [`${STAGING}/compose.coolify.yaml`]: compose(runner) };
+    const before = { [`${STAGING}/compose.coolify.yaml`]: compose(runner), "apps/plugin-runner/Dockerfile": "" };
     expect((await verify(world({ files: before }))).code).toBe(0);
     expect((await verify(world({ files: before, attested: { [api]: COMMIT } }))).code).toBe(1);
   });
@@ -225,17 +240,19 @@ describe("staging-verify-release.sh", () => {
 
 describe("staging-pick-images.sh", () => {
   const names = ["api", "web", "chat-door", "chat-server-policy", "image-worker", "personas"];
-  const built = (runs: Record<string, Partial<Run>> = {}): World => ({
+  const built = (runs: Record<string, Partial<Run> | Run[]> = {}): World => ({
     runs: {
       "ci.yml": { conclusion: "success" },
       ...Object.fromEntries(
         names.map((name, i) => [
           `image-staging-${name}.yml`,
-          {
-            conclusion: "success",
-            jobs: ["image / Build the image", `pushed ${digest(String(i))}`],
-            ...runs[name],
-          },
+          Array.isArray(runs[name])
+            ? runs[name]
+            : {
+                conclusion: "success",
+                jobs: ["image / Build the image", `pushed ${digest(String(i))}`],
+                ...runs[name],
+              },
         ]),
       ),
     },
@@ -244,7 +261,9 @@ describe("staging-pick-images.sh", () => {
   const none = Object.fromEntries(
     ["API", "WEB", "CHAT_DOOR", "SYNAPSE", "IMAGE_WORKER", "INDEXER", "PERSONAS"].map((name) => [`IN_${name}`, ""]),
   );
-  const pick = (world: World) => script("staging-pick-images.sh", [], world, { ...none, IN_REF: COMMIT });
+  const pick = (world: World, typed: Record<string, string> = {}) =>
+    script("staging-pick-images.sh", [], world, { ...none, IN_REF: COMMIT, ...typed });
+  const pushed = (digit: string): Run => ({ conclusion: "success", jobs: [`pushed ${digest(digit)}`] });
 
   test("writes the digest each image's one build pushed", async () => {
     const { code, output } = await pick(built());
@@ -262,7 +281,76 @@ describe("staging-pick-images.sh", () => {
   test("refuses an image built twice with different results, since only one of them was tested", async () => {
     const { code, said, output } = await pick(built({ web: { earlierJobs: [`pushed ${digest("7")}`] } }));
     expect(code).not.toBe(0);
-    expect(said).toContain("more than once and pushed different digests");
+    expect(said).toContain("pushed different digests");
+    expect(output).toBe("");
+  });
+
+  test("refuses a commit whose two runs of one workflow pushed different digests", async () => {
+    const { code, said, output } = await pick(built({ web: [pushed("1"), pushed("7")] }));
+    expect(code).not.toBe(0);
+    expect(said).toContain("pushed different digests");
+    expect(output).toBe("");
+  });
+
+  test("takes the digest of a commit's successful run when another run failed", async () => {
+    const failed: Run = { conclusion: "failure", jobs: [`pushed ${digest("7")}`] };
+    const { output } = await pick(built({ web: [failed, pushed("1")] }));
+    expect(output).toContain(`web=${"1".repeat(64)}\n`);
+  });
+
+  test("finds a digest past the first page of jobs", async () => {
+    const jobs = [...Array.from({ length: 100 }, (_, i) => `job ${i}`), `pushed ${digest("1")}`];
+    const { output } = await pick(built({ web: { jobs } }));
+    expect(output).toContain(`web=${"1".repeat(64)}\n`);
+  });
+
+  const typed = Object.fromEntries(
+    ["API", "WEB", "CHAT_DOOR", "SYNAPSE", "IMAGE_WORKER", "PERSONAS"].map((name, i) => [
+      `IN_${name}`,
+      digest(String(i)),
+    ]),
+  );
+
+  test("takes digests typed in by hand when the commit's runs pushed them, also to settle two that differ", async () => {
+    expect((await pick(built(), typed)).code).toBe(0);
+    const { code, output } = await pick(built({ web: [pushed("1"), pushed("7")] }), typed);
+    expect(code).toBe(0);
+    expect(output).toContain(`web=${"1".repeat(64)}\n`);
+  });
+
+  test("refuses a digest typed in by hand that no run of the commit pushed", async () => {
+    const { code, said, output } = await pick(built(), { ...typed, IN_WEB: digest("7") });
+    expect(code).toBe(1);
+    expect(said).toContain("web");
+    expect(said).toContain("no successful run");
+    expect(output).toBe("");
+  });
+
+  test("refuses digests typed in with one left out", async () => {
+    const { code, said } = await pick(built(), { ...typed, IN_WEB: "" });
+    expect(code).toBe(1);
+    expect(said).toContain("web");
+  });
+
+  test("wants the indexer image of a commit that builds one", async () => {
+    const { output } = await pick({
+      ...built(),
+      runs: { ...built().runs, "image-staging-indexer.yml": pushed("8") },
+      files: { "apps/indexer/Dockerfile": "" },
+    });
+    expect(output).toContain(`indexer=${"8".repeat(64)}\n`);
+    const { code } = await pick({ ...built(), files: { "apps/indexer/Dockerfile": "" } });
+    expect(code).toBe(1);
+  });
+
+  test.each([
+    ["GitHub fails", { "apps/indexer/Dockerfile": "gh: Bad Gateway (HTTP 502)" }],
+    ["GitHub refuses the request", { "apps/indexer/Dockerfile": "gh: Resource not accessible (HTTP 403)" }],
+    ["the commit itself cannot be read", { "--silent": "gh: Not Found (HTTP 404)" }],
+  ])("does not take a commit for one without an indexer image when %s", async (_, failing) => {
+    const { code, said, output } = await pick({ ...built(), failing });
+    expect(code).toBe(1);
+    expect(said).toContain("Cannot tell whether");
     expect(output).toBe("");
   });
 });
@@ -274,9 +362,10 @@ describe("staging-published-images.sh", () => {
     attested: { [api]: source },
   });
   const pushed = { conclusion: "success", jobs: [`pushed ${digest("1")}`] };
+  const running: Run = { conclusion: null, status: "in_progress" };
   const fetch = (given: World) =>
     script("staging-published-images.sh", [COMMIT, "api=unset-test-api:published"], given, {
-      IMAGE_WAIT_TRIES: "2",
+      IMAGE_WAIT_TRIES: "3",
       IMAGE_WAIT_PAUSE_S: "0",
     });
 
@@ -289,6 +378,42 @@ describe("staging-published-images.sh", () => {
   });
 
   test.each([
+    ["finishes between two requests", [running]],
+    ["is still going at first", [running, running]],
+  ])("waits for a build that %s", async (_, earlier) => {
+    const { code, said, asked } = await fetch({
+      ...world(pushed),
+      earlierAnswers: { "image-staging-api.yml": earlier },
+    });
+    expect(said).not.toContain("::error::");
+    expect(code).toBe(0);
+    expect(asked).toContain(`docker tag ${api} unset-test-api:published\n`);
+  });
+
+  test("waits while a failed build is run again", async () => {
+    const given = world(pushed);
+    const { code } = await fetch({
+      ...given,
+      runs: { "image-staging-api.yml": [pushed as Run, { conclusion: "failure" }] },
+      earlierAnswers: { "image-staging-api.yml": [running] },
+    });
+    expect(code).toBe(0);
+  });
+
+  test.each([
+    [
+      "an image whose check cannot be made",
+      "is not an image-staging build",
+      { ...world(pushed), failing: { "attestation verify": "gh: Service Unavailable (HTTP 503)" } },
+    ],
+    [
+      "a commit whose two runs pushed different digests",
+      "pushed different digests",
+      {
+        ...world(pushed),
+        runs: { "image-staging-api.yml": [pushed, { conclusion: "success", jobs: [`pushed ${digest("7")}`] }] },
+      },
+    ],
     ["an image built from another commit", "is not an image-staging build", world(pushed, OTHER)],
     ["a failed build", "ended as failure", world({ conclusion: "failure" })],
     ["a build that does not finish in time", "has no finished run", world({ conclusion: null, status: "in_progress" })],

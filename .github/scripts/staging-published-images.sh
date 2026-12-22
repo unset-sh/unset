@@ -17,17 +17,18 @@ sha="${1:-}"
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || die "Give the full 40-character commit SHA, not '$sha'."
 shift
 
-built_run() { # <workflow file> -> the id of its successful run, once there is one
-  local run ended attempt
+passed_runs() { # <workflow file> -> the ids of its successful runs, once there is one
+  local runs attempt
   for ((attempt = 0; attempt < tries; attempt++)); do
-    run="$(run_at "$1" "$sha")"
-    if [ -n "$run" ]; then
-      echo "$run"
+    # One request a round, so a run that finishes meanwhile is seen in the next. No answer is no news.
+    runs="$(runs_at "$1" "$sha")" || runs=""
+    if grep -q ' success$' <<<"$runs"; then
+      sed -n 's/ success$//p' <<<"$runs"
       return
     fi
-    ended="$(gh api "repos/$REPO/actions/workflows/$1/runs?branch=staging&event=push&head_sha=$sha&per_page=1" \
-      --jq '.workflow_runs[0] | select(.status == "completed") | .conclusion')"
-    [ -z "$ended" ] || die "$1 ended as $ended for $sha."
+    if [ -n "$runs" ] && ! grep -q ' going$' <<<"$runs"; then
+      die "$1 ended as $(sed -n '1s/.* //p' <<<"$runs") for $sha."
+    fi
     sleep "$pause"
   done
   die "$1 has no finished run for $sha."
@@ -37,8 +38,8 @@ docker login ghcr.io --username "$ACTOR" --password-stdin <<<"$GH_TOKEN" >/dev/n
 trap 'docker logout ghcr.io >/dev/null' EXIT
 for pair in "$@"; do
   name="${pair%%=*}"
-  run="$(built_run "image-staging-$name.yml")"
-  digest="$(digest_of "$run")"
+  runs="$(passed_runs "image-staging-$name.yml")"
+  digest="$(digest_of $runs)"
   verified="$(bash "$here/staging-verify-image.sh" "$name" "$digest" "$sha")"
   image="${verified% *}"
   docker pull --quiet "$image" >/dev/null

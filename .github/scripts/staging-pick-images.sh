@@ -13,9 +13,12 @@ die() {
 }
 
 # Whether a commit builds the indexer image; before it did and since it stopped, the API image runs the indexer and no
-# indexer digest exists.
+# indexer digest exists. Only a missing file at a commit that can be read says it does not.
 has_indexer_image() {
-  gh api "repos/$REPO/contents/apps/indexer/Dockerfile?ref=$1" --silent 2>/dev/null
+  local said
+  if said="$(gh api "repos/$REPO/contents/apps/indexer/Dockerfile?ref=$1" --silent 2>&1)"; then return 0; fi
+  if [[ "$said" == *"(HTTP 404)"* ]] && gh api "repos/$REPO/commits/$1" --silent; then return 1; fi
+  die "Cannot tell whether $1 builds an indexer image: $said"
 }
 
 full_sha() {
@@ -36,52 +39,47 @@ fi
 
 sha=""
 for candidate in $candidates; do
-  if [ -z "$(run_at ci.yml "$candidate")" ]; then
-    continue
+  passed="$(passed_at ci.yml "$candidate")"
+  if [ -z "$passed" ]; then continue; fi
+  images=(api web chat-door chat-server-policy image-worker personas)
+  if has_indexer_image "$candidate"; then images+=(indexer); fi
+  if [ -z "$overrides" ]; then
+    for image in "${images[@]}"; do
+      passed="$(passed_at "image-staging-$image.yml" "$candidate")"
+      if [ -z "$passed" ]; then continue 2; fi
+    done
   fi
-  indexer_image=true
-  has_indexer_image "$candidate" || indexer_image=false
-  if [ -n "$overrides" ]; then
-    sha="$candidate"
-    api="$IN_API" web="$IN_WEB" chat_door="$IN_CHAT_DOOR" synapse="$IN_SYNAPSE" image_worker="$IN_IMAGE_WORKER" indexer="$IN_INDEXER" personas="$IN_PERSONAS"
-    break
-  fi
-  api_run="$(run_at image-staging-api.yml "$candidate")"
-  web_run="$(run_at image-staging-web.yml "$candidate")"
-  door_run="$(run_at image-staging-chat-door.yml "$candidate")"
-  synapse_run="$(run_at image-staging-chat-server-policy.yml "$candidate")"
-  worker_run="$(run_at image-staging-image-worker.yml "$candidate")"
-  indexer_run=""
-  if [ "$indexer_image" = true ]; then indexer_run="$(run_at image-staging-indexer.yml "$candidate")"; fi
-  personas_run="$(run_at image-staging-personas.yml "$candidate")"
-  if [ -n "$api_run" ] && [ -n "$web_run" ] && [ -n "$door_run" ] && [ -n "$synapse_run" ] && [ -n "$worker_run" ] && { [ "$indexer_image" = false ] || [ -n "$indexer_run" ]; } && [ -n "$personas_run" ]; then
-    sha="$candidate"
-    api="$(digest_of "$api_run")"
-    web="$(digest_of "$web_run")"
-    chat_door="$(digest_of "$door_run")"
-    synapse="$(digest_of "$synapse_run")"
-    image_worker="$(digest_of "$worker_run")"
-    indexer=""
-    if [ "$indexer_image" = true ]; then indexer="$(digest_of "$indexer_run")"; fi
-    personas="$(digest_of "$personas_run")"
-    break
-  fi
+  sha="$candidate"
+  break
 done
 if [ -z "$sha" ]; then
   die "No commit ${IN_REF:-on staging} has a successful push ci run and, unless overridden, successful API, web, chat-door, chat-server-policy, image-worker, indexer and personas staging image builds."
 fi
-
-pairs=("API:$api" "web:$web" "chat-door:$chat_door" "chat-server-policy:$synapse" "image-worker:$image_worker" "personas:$personas")
-if [ "$indexer_image" = true ]; then
-  pairs+=("indexer:$indexer")
-elif [ -n "$indexer" ]; then
+if [ -n "$IN_INDEXER" ] && [[ " ${images[*]} " != *" indexer "* ]]; then
   die "$sha builds no indexer image (the API image runs the indexer there), so leave the indexer digest out."
 fi
-for pair in "${pairs[@]}"; do
-  if ! [[ "${pair#*:}" =~ $hex ]]; then
-    die "The ${pair%%:*} digest '${pair#*:}' is not sha256:<64 hex>."
+
+# The digest of one image: what the commit's runs pushed or, with overrides, the one typed in, when one of them pushed it.
+digest_for() { # <image> <typed-in digest>
+  local passed pushed
+  passed="$(passed_at "image-staging-$1.yml" "$sha")" || return 1
+  if [ -z "$overrides" ]; then
+    digest_of $passed
+    return
   fi
-done
+  if ! [[ "$2" =~ $hex ]]; then die "The $1 digest '$2' is not sha256:<64 hex>." >&2; fi
+  pushed="$(pushed_by $passed)" || return 1
+  if ! grep -qxF "$2" <<<"$pushed"; then die "The $1 digest $2 was pushed by no successful run of $sha." >&2; fi
+  echo "$2"
+}
+api="$(digest_for api "$IN_API")"
+web="$(digest_for web "$IN_WEB")"
+chat_door="$(digest_for chat-door "$IN_CHAT_DOOR")"
+synapse="$(digest_for chat-server-policy "$IN_SYNAPSE")"
+image_worker="$(digest_for image-worker "$IN_IMAGE_WORKER")"
+personas="$(digest_for personas "$IN_PERSONAS")"
+indexer=""
+if [[ " ${images[*]} " == *" indexer "* ]]; then indexer="$(digest_for indexer "$IN_INDEXER")"; fi
 
 {
   echo "sha=$sha"

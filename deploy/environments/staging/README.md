@@ -343,7 +343,8 @@ staging image builds passed (`API`, `WEB`, `CHAT_DOOR`, `SYNAPSE`, `IMAGE_WORKER
 attestation for that commit and the pinned images' for theirs, writes the commit and the digests into Coolify and
 deploys. An older commit from when the indexer had an image of its own has a seventh. It refuses a commit whose image
 workflow ran more than once and pushed different digests, since nothing says which one was tested: deploy a newer
-commit, or give that commit as `ref` with every digest typed in.
+commit, or give that commit as `ref` with every digest typed in. A typed-in digest must be one that a successful run
+of that commit pushed.
 
 Before it changes anything, the job summary records a rollback line: the commit and image digests Coolify held until
 then, as the `ref` and digest inputs of `Deploy to Staging` that put them back. If the previous deploy failed, those may not be what was running. After Coolify finishes, it waits up to three minutes for
