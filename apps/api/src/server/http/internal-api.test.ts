@@ -210,7 +210,7 @@ describe("route access", () => {
     "PATCH /me/style": { accent: "blue" },
     "POST /me/inbox/answers": {
       did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
-      kind: "follow",
+      kind: "friend",
       answer: "approved",
     },
     "POST /reports": {

@@ -21,6 +21,7 @@ import { createDiscoverability } from "../../domains/profile/discoverability.ts"
 import { personOf } from "../../domains/profile/people.ts";
 import { type Audience, publishAudience } from "../../domains/profile/audience.ts";
 import { createAudiencePages } from "../../libs/atproto/audience-pages.ts";
+import { online } from "../../libs/atproto/identity.fake.ts";
 import { createPublicProfiles } from "../../libs/atproto/public-profile.ts";
 import { startTestMembers } from "../../libs/auth/test-members.ts";
 import { startTestOpenFga } from "../../libs/openfga/test-store.ts";
@@ -327,38 +328,38 @@ function api(outage: Outage = {}, ports: Parameters<typeof testDeps>[0] = {}) {
       sessions: { current: (headers) => sessions.current(headers) },
       authorizer,
       publicPages,
-      publicProfiles: createPublicProfiles({
-        plcUrl: new URL("https://plc.test"),
-        dnsTimeoutMs: 100,
-        index,
-        narrowings: createPageNarrowings(pool),
-        // The directory knows every DID; the PDS holds only what `served` says.
-        fetch: async (input) => {
-          const url = new URL(input instanceof Request ? input.url : String(input));
-          if (url.pathname === "/xrpc/com.atproto.sync.getRepoStatus")
-            return Response.json({ did: url.searchParams.get("did"), active: true });
-          if (url.host !== "plc.test") {
-            const [repo, path] = [
-              url.searchParams.get("repo"),
-              `${url.searchParams.get("collection")}/${url.searchParams.get("rkey")}`,
-            ];
-            const value = served.get(repo as Did)?.get(path);
-            return value === undefined
-              ? Response.json({ error: "RecordNotFound" }, { status: 400 })
-              : Response.json({ uri: `at://${repo}/${path}`, value });
-          }
-          return Response.json({
-            "@context": ["https://www.w3.org/ns/did/v1"],
-            id: decodeURIComponent(url.pathname.slice(1)),
-            alsoKnownAs: [],
-            service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
-          });
-        },
-      }),
+      publicProfiles: createPublicProfiles(
+        online({
+          index,
+          narrowings: createPageNarrowings(pool),
+          // The directory knows every DID; the PDS holds only what `served` says.
+          fetch: async (input) => {
+            const url = new URL(input instanceof Request ? input.url : String(input));
+            if (url.pathname === "/xrpc/com.atproto.sync.getRepoStatus")
+              return Response.json({ did: url.searchParams.get("did"), active: true });
+            if (url.host !== "plc.test") {
+              const [repo, path] = [
+                url.searchParams.get("repo"),
+                `${url.searchParams.get("collection")}/${url.searchParams.get("rkey")}`,
+              ];
+              const value = served.get(repo as Did)?.get(path);
+              return value === undefined
+                ? Response.json({ error: "RecordNotFound" }, { status: 400 })
+                : Response.json({ uri: `at://${repo}/${path}`, value });
+            }
+            return Response.json({
+              "@context": ["https://www.w3.org/ns/did/v1"],
+              id: decodeURIComponent(url.pathname.slice(1)),
+              alsoKnownAs: [],
+              service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
+            });
+          },
+        }),
+      ),
       discoverability: { get: async () => ({ searchEngines: false, aiSearch: false }) as never },
       members: createMembers(pool),
       searchPeople: async (words, excluded) => ({
-        people: (await index.people(words, 50, excluded)).map(personOf),
+        people: (await index.people(words, 50, excluded)).map((row) => personOf(row, { status: "invalid" })),
         more: false,
       }),
       privatePages: {
@@ -858,7 +859,7 @@ describe("the pages search engines are told of", () => {
         // The records themselves, which an erased member's PDS still serves.
         pageVisibility: async (owner) => LEVEL_ON_RECORD.get(owner),
         openToVisitors: (owners) => publicPages.openToVisitors(owners),
-        handleOf: async () => ({ status: "invalid", checkedAt: 0 }),
+        handleOf: async () => ({ status: "invalid" }),
       });
       const path = "/discoverable-profiles?for=search-engines";
       const { status, body } = await ask(path, null, { by }, {}, { discoverability });
@@ -1050,7 +1051,11 @@ describe("a member's own routes", () => {
   test("a notification's id does nothing in another member's hands", async () => {
     const [mine, theirs] = [VIEWERS.stranger, VIEWERS.follower];
     const store = createNotificationStore(pool);
-    const notifications = createNotifications(store, (headers) => members.sessions.viewer(headers));
+    const notifications = createNotifications(
+      store,
+      (headers) => members.sessions.viewer(headers),
+      async () => ({ status: "invalid" }),
+    );
     const as = (viewer: Did, path: string, body?: unknown) =>
       ask(path, viewer, {}, body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }, {
         notifications,

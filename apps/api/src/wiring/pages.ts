@@ -18,7 +18,7 @@ import type { Stores } from "./stores.ts";
 import type { Uploads } from "./uploads.ts";
 
 export function wirePages(
-  { config, log, pool, pdsCall, handles, publicProfiles, publicPages }: Stores,
+  { config, log, pool, pdsCall, identity, publicProfiles, publicPages }: Stores,
   { libraryImages, privateImages }: Images,
   { images }: Uploads,
   { pages, narrowings, pageLease, pageCards, pageChanges, finishPage, copies }: PageCards,
@@ -28,7 +28,7 @@ export function wirePages(
   const profiles = createProfiles({
     store: createProfileStore(pdsCall),
     handleOf: async (did) => {
-      const verdict = await handles.verifyHandle(did);
+      const verdict = await identity.handleOf(did);
       return verdict.status === "verified" ? verdict.handle : undefined;
     },
     now: () => new Date().toISOString(),
@@ -51,7 +51,7 @@ export function wirePages(
     store: createDiscoverabilityStore(pool),
     pageVisibility: (did) => publicProfiles.pageVisibility(did),
     openToVisitors: (dids) => publicPages.openToVisitors(dids),
-    handleOf: (did) => handles.verifyHandle(did),
+    handleOf: identity.handleOf,
   });
   /** Leaves what a request could not finish to the page job: the row first, then the prompt. */
   const queuePageChange = (did: Did): Promise<void> =>

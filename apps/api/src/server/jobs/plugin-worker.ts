@@ -14,6 +14,8 @@ export const MAX_DELIVERIES = 3;
 export const RETRY_MS = 5 * 60_000;
 const SCHEDULE_EVERY_MS = 60_000;
 const BATCH = 4;
+/** An id the queue never gives: asking whether it is held only shows that the queue answers. */
+const NO_EVENT = "0-0";
 
 /** What the worker asks the API for; each method throws when the API did not answer. */
 export type PluginWorkerApi = {
@@ -28,11 +30,11 @@ export type PluginWorkerApi = {
 
 export type PluginWorkerPorts = {
   readonly api: PluginWorkerApi;
-  readonly queue: Pick<EventQueue, "take" | "finish">;
+  readonly queue: Pick<EventQueue, "take" | "finish" | "held">;
   readonly log: Logger;
   readonly consumer: string;
   readonly now?: () => number;
-  /** Called at the start of each pass and after each event, so a stuck loop stops beating. */
+  /** Called whenever the queue has answered and after each event, so a stuck loop or a silent queue stops it. */
   readonly beat?: () => void;
 };
 
@@ -41,6 +43,7 @@ const retried = (outcome: RunEnd | null) => outcome !== null && !outcome.ok && o
 /** Takes up to BATCH events, waiting `blockMs` for one, and runs each; answers how many were taken. */
 export async function handle(ports: PluginWorkerPorts, blockMs: number): Promise<number> {
   const taken = await ports.queue.take(ports.consumer, BATCH, blockMs, RETRY_MS);
+  ports.beat?.();
   await Promise.all(
     taken.map(async (event) => {
       await handleOne(ports, event);
@@ -58,16 +61,29 @@ async function handleOne(ports: PluginWorkerPorts, event: Taken): Promise<void> 
   await ports.queue.finish(event.id);
 }
 
+/**
+ * Asks the API to raise what is due. While the API is away no event is taken, since each would use up its tries, but the
+ * worker is well as long as the queue answers: a restart would not bring the API back.
+ */
+async function schedule({ api, queue, beat }: PluginWorkerPorts): Promise<number> {
+  try {
+    return await api.schedule();
+  } catch (error) {
+    await queue.held(NO_EVENT);
+    beat?.();
+    throw error;
+  }
+}
+
 /** Runs until `signal` aborts; a queue or store that fails is waited out with backoff, never a crash. */
 export async function runPluginWorker(ports: PluginWorkerPorts, signal: AbortSignal): Promise<void> {
   const now = ports.now ?? Date.now;
   let nextSchedule = 0;
   let failures = 0;
   while (!signal.aborted) {
-    ports.beat?.();
     try {
       if (now() >= nextSchedule) {
-        const queued = await ports.api.schedule();
+        const queued = await schedule(ports);
         if (queued > 0) ports.log.info("plugin.events_queued", { count: queued });
         nextSchedule = now() + SCHEDULE_EVERY_MS;
       }

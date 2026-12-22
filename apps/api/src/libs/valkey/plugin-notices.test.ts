@@ -1,13 +1,17 @@
 // The notice limit against a real Valkey; fails, never skips, without one (VALKEY_URL, VALKEY_PASSWORD).
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
+import { clientOf } from "./client.ts";
 import { createNoticeLimit } from "./plugin-notices.ts";
 
 const url = process.env.VALKEY_URL;
 const password = process.env.VALKEY_PASSWORD;
 if (!url || !password) throw new Error("plugin-notices.test.ts needs a Valkey: set VALKEY_URL and VALKEY_PASSWORD");
 
+const client = clientOf({ url, password, timeoutMs: 2_000 });
+afterAll(() => client.close());
+
 test("notices count when sent, per member and title, and stop at the limit", async () => {
-  const spend = createNoticeLimit({ url, password, timeoutMs: 2_000 }, 3);
+  const spend = createNoticeLimit(client, 3);
   const alice = `did:plc:${crypto.randomUUID()}`;
   const bob = `did:plc:${crypto.randomUUID()}`;
   const results = await Promise.all(Array.from({ length: 6 }, () => spend(alice, "Notes")));
@@ -18,10 +22,18 @@ test("notices count when sent, per member and title, and stop at the limit", asy
 });
 
 test("bookmarks count apart from notices", async () => {
-  const notices = createNoticeLimit({ url, password, timeoutMs: 2_000 }, 1);
-  const bookmarks = createNoticeLimit({ url, password, timeoutMs: 2_000 }, 1, "plugin-bookmarks");
+  const notices = createNoticeLimit(client, 1);
+  const bookmarks = createNoticeLimit(client, 1, "plugin-bookmarks");
   const alice = `did:plc:${crypto.randomUUID()}`;
   expect(await notices(alice, "notes")).toBe(true);
   expect(await bookmarks(alice, "notes")).toBe(true);
   expect(await bookmarks(alice, "notes")).toBe(false);
+});
+
+test("a full count left without an expiry stops the plugin for an hour, not for ever", async () => {
+  const alice = `did:plc:${crypto.randomUUID()}`;
+  const key = `plugin-notices:${alice}:${new Bun.CryptoHasher("sha256").update("Notes").digest("hex")}`;
+  await client.send("SET", [key, "3"]);
+  expect(await createNoticeLimit(client, 3)(alice, "Notes")).toBe(false);
+  expect(Number(await client.send("PTTL", [key]))).toBeWithin(3_590_000, 3_600_001);
 });

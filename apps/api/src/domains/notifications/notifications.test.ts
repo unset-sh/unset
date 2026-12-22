@@ -17,6 +17,7 @@ const entry = (n: number, seen = false): Entry => ({
   id: id(n),
   reason: "sign_in",
   topic: null,
+  about: null,
   text: null,
   plugin: null,
   place: null,

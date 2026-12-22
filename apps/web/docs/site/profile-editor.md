@@ -27,7 +27,7 @@ address (`/@your-handle`, with a button that copies it).
 
 - Your avatar opens the About panel. In edit mode it has **Change picture**, which makes a picture of yours your
   avatar in every frame, round or square, and **Use generated avatar** to go back. Settings › Profile has the same.
-- Each saved card's menu has **Who sees this**: Same as page, Everyone, Followers, Friends, Close friends, or Only me. A card cannot reach a wider audience than its page. Save a card's other changes before changing its audience.
+- Each saved card's menu has **Who sees this**: Same as page, Everyone, Followers, Friends, Close friends, or Only me. A card cannot reach a wider audience than its page. If unset cannot read your page's audience, the editor says so, and the menu offers only Same as page and Only me until you reload. Save a card's other changes before changing its audience.
 - **Editing** shows all your cards as drafts, including **Only me** cards. Nothing you change is stored until you save. Saved changes reach the card's audience without a separate publish step. The editor's address is `/me/@your-handle`; `/me/@<your DID>` goes there.
 - **View as** lets you choose Public, Follower, Friend, Close friend or Me. A banner names the audience and what it sees; each view shows the cards that audience may read, using saved content rather than unsaved drafts. **Exit preview** goes back to editing, where your drafts stayed.
 

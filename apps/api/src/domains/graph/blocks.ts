@@ -23,7 +23,7 @@ import {
 } from "./types.ts";
 
 export function createBlocks(
-  { ports, own, foreign, members, now, tell }: Context,
+  { ports, own, foreign, members, now, tell, untell }: Context,
   follows: Follows,
   friendships: Friendships,
 ) {
@@ -49,8 +49,9 @@ export function createBlocks(
 
   /**
    * Blocks `other`: keeps the block in the member's private space, bars them from the inbox, takes them out of the
-   * member's followers, friends and people chosen, and ends the member's follow and friendship with them. The notices
-   * that tell them are best effort: an account that blocked the member first refuses them, and has ended its side.
+   * member's followers, friends and people chosen, takes their friend request out of the member's notifications, and
+   * ends the member's follow and friendship with them. The notices that tell them are best effort: an account that
+   * blocked the member first refuses them, and has ended its side.
    */
   async function block(me: Did, other: Did): Promise<Outcome> {
     if (me === other) return fail("self");
@@ -58,6 +59,8 @@ export function createBlocks(
     if (!kept.ok) return fail(kept.failure);
     const barred = await members.bar(me, [other]);
     if (!barred.ok) return fail(barred.failure);
+    // A failure here is answered at the end: what the block takes away goes first.
+    const untold = await untell(me, other);
     const followers = await members.list(me, "sh.unset.space.followers");
     for (const type of ["sh.unset.space.followers", "sh.unset.space.friends", "sh.unset.space.chosen"] as const) {
       const dropped = await members.remove(me, type, [other]);
@@ -86,7 +89,8 @@ export function createBlocks(
       if (!removed.ok) return fail(removed.failure);
     }
     // Last, so a chat outage leaves only the chat side missing, which the blocker's next chat ticket adds.
-    return (await ports.chat?.(me, other, true)) === false ? fail("failed") : OK;
+    const ignored = await ports.chat?.(me, other, true);
+    return ignored === false || !untold ? fail("failed") : OK;
   }
 
   /**

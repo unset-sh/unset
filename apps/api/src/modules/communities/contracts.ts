@@ -106,7 +106,6 @@ export type Standing = {
 /** Someone asking to join. */
 export type JoinRequest = {
   readonly did: Did;
-  readonly handle?: string;
   readonly createdAt: string;
   /** What they wrote with the request: their answers to the join form's questions. */
   readonly message?: string;
@@ -116,13 +115,13 @@ export type Joined = { readonly did: Did; readonly createdAt: string };
 
 export type CommunityMember = {
   readonly did: Did;
-  readonly handle?: string;
   readonly roles: readonly string[];
 };
 
 /**
  * The member's own dealings with groups on unset's group host, each call signed as them by their PDS. The host is the
- * authority on who is in a group and what they may do; unset keeps no copy. Undefined when no group host is configured.
+ * authority on who is in a group and what they may do, not on what anyone is called, so people come as DIDs; unset
+ * keeps no copy. Undefined when no group host is configured.
  */
 export type MembershipPort =
   | {

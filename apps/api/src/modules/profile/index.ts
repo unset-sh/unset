@@ -199,7 +199,8 @@ export function plugin({
           summary: "A public profile by DID or handle",
           description:
             "Resolves the path with the AT Protocol identity resolver, then reads sh.unset.actor.profile/self " +
-            "from that account's PDS with no session. `handle` is the resolver's value, including handle.invalid. " +
+            "from that account's PDS with no session. `handle` is one that verifies both ways, `handle.invalid` when it " +
+            "does not, and absent when it could not be checked. " +
             "`cards` are the cards on sh.unset.actor.page/self in page order, then, for a signed-in caller, the private " +
             "cards in the member's personal space the authorizer lets them see. A page whose visibility keeps it from " +
             "the caller answers its profile with no cards and `restricted`. Cards come " +
@@ -209,6 +210,8 @@ export function plugin({
             "has no name or description. A member with neither record has their handle and no cards; an unknown actor, or an account with neither record that never signed in or opened chat, is not_found. A lookup that could not finish is pds_unreachable. " +
             "`search` says whether the page may be indexed and carries the member's search title and description " +
             "(app data, `GET /me/discoverability`); only a public page whose member opted in has either. " +
+            "A page or card the member closes for the caller meanwhile is not in the answer; when that cannot be told, or " +
+            "the page changed twice, it is pds_unreachable. " +
             "`style` is the member's `sh.unset.actor.style/self` (index first, then their PDS), given whatever the " +
             "page's visibility; one that cannot be read is the default look and never fails the page.",
           tags: ["profile"],
@@ -218,9 +221,11 @@ export function plugin({
         const viewer = await sessions.current(request.headers);
         // A preview is an outsider's read, so what is hidden from them is hidden in it.
         const previewing = query.as !== undefined && query.as !== "me";
-        const result = await publicProfiles.read(params.actor, previewing ? undefined : viewer?.did);
-        if (result.ok) {
-          const { profile, visibility } = result;
+        const read = () => publicProfiles.read(params.actor, previewing ? undefined : viewer?.did);
+        let result = await read();
+        // Read once more when fewer people may see the page by the time the answer is ready.
+        for (let again = true; result.ok; again = false) {
+          const { profile, visibility, held } = result;
           const owner = profile.did as Did;
           const newcomer = trust.newcomer(owner);
           // A choice that cannot be read is no choice: the page stays out of search, and still shows.
@@ -231,7 +236,8 @@ export function plugin({
           const search = searchPresence(visibility, choices);
           const shown = {
             did: profile.did,
-            handle: profile.handle,
+            ...(profile.handle === undefined ? {} : { handle: profile.handle }),
+            ...(profile.lastHandle === undefined ? {} : { lastHandle: profile.lastHandle }),
             ...(profile.displayName === undefined ? {} : { displayName: profile.displayName }),
             ...(profile.description === undefined ? {} : { description: profile.description }),
             ...(profile.avatar === undefined ? {} : { avatar: profile.avatar }),
@@ -252,7 +258,7 @@ export function plugin({
                 cards: presentCards(result.cards, result.cards),
               };
             const extra = await privatePages.read(owner, (ref) =>
-              audienceIncludes(as, levelHeld(visibility, ref, result.held)),
+              audienceIncludes(as, levelHeld(visibility, ref, held)),
             );
             if (!extra.ok) return status(503, problem(503, "pds_unreachable"));
             return {
@@ -266,7 +272,7 @@ export function plugin({
           const seen = await visible.seen(viewer === null ? null : viewer.did, owner, result);
           if (!seen.ok) return status(503, problem(503, seen.reason));
           const unpublished = result.noPage === true || visibility === "only-me" || visibility === "owner-only";
-          return {
+          const answer = {
             ...shown,
             cards: presentCards(seen.cards, result.cards),
             ...(seen.restricted ? { restricted: true as const } : {}),
@@ -274,13 +280,19 @@ export function plugin({
             ...(seen.restricted ? { search: { ...searchPresence("only-me", DISCOVERABILITY_OFF) } } : {}),
             ...(unpublished ? { unpublished: true as const } : {}),
           };
+          if (isOwner || seen.restricted) return answer;
+          const narrowed = await visible.narrowedSince(owner, result);
+          if (narrowed === "no") return answer;
+          if (narrowed === "unavailable" || !again) return status(503, problem(503, "pds_unreachable"));
+          result = await read();
         }
         // A member who has not saved a profile or a page yet still has one: their handle, private for now, unlisted.
         if (result.reason === "no_records") {
           if (await members.has(result.did)) {
             return {
               did: result.did,
-              handle: result.handle,
+              ...(result.handle === undefined ? {} : { handle: result.handle }),
+              ...(result.lastHandle === undefined ? {} : { lastHandle: result.lastHandle }),
               cards: [],
               ...(viewer?.did === result.did ? {} : { restricted: true as const }),
               unpublished: true as const,

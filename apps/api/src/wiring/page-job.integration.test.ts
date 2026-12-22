@@ -22,6 +22,7 @@ import { clientOf } from "../libs/valkey/client.ts";
 import { createLogger } from "../shared/log/index.ts";
 import type { PageAppOptions } from "./test-page-app.ts";
 import { startProcess, until } from "./test-process.ts";
+import { wipeQueue } from "../libs/valkey/test-wipe.ts";
 
 const url = process.env.VALKEY_URL;
 const password = process.env.VALKEY_PASSWORD;
@@ -70,11 +71,7 @@ afterEach(async () => {
 });
 
 /** Every key the queue has, gone, as after a lost volume. */
-async function wipe() {
-  const keys = (await valkey.send("KEYS", [`${prefix}:*`])) as string[];
-  if (keys.length > 0) await valkey.send("DEL", keys);
-  return keys.length;
-}
+const wipe = () => wipeQueue(valkey, prefix);
 
 /** The page job as a process, with what it logged. Start it once every member is made. */
 function start(copy: string, more: Partial<PageAppOptions> = {}) {

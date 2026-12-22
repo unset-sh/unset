@@ -8,7 +8,7 @@ params:
 
 `src/libs/` holds our adapters to outside systems: Postgres, OpenFGA, Valkey, mail, the PDS, the chat homeserver and
 the rest. Ports and adapters calls them adapters; Elysia's project layout calls the folder `libs`. Each folder keeps a
-short header saying what it is for. This page holds the longer explanations behind four of them, how shared clients are
+short header saying what it is for. This page holds the longer explanations behind some of them, how shared clients are
 registered, and the rule every queue between services follows.
 
 Only libs import outside libraries. Routes (`src/modules/`), product rules (`src/domains/`) and the HTTP shell
@@ -71,17 +71,31 @@ On Bun the connection is `fetch` to the vetted address, with the original name k
 certificate check. An undici `Agent` with a pinned lookup is not used: Bun replaces undici with a shim whose connect
 hooks do nothing, so a guard built on them would stop guarding without any error.
 
-Redirects are followed only when a GET asks for them, and each hop is vetted again as a new request. Time, raw bytes
-and decompressed bytes are all capped. Idempotent requests give each address but the last a short window to answer
-before trying the next; a POST keeps its whole deadline on one address, since a timeout does not prove the request was
-not applied.
+Redirects are followed only when a GET asks for them, and each hop is vetted again as a new request. A step from
+`https` to `http` is refused. So is another origin when the request carries `Authorization`, `Cookie`,
+`Proxy-Authorization` or `DPoP`; any other request goes there with `Accept` and `Accept-Language` only.
+
+One deadline covers the whole call: the upload, DNS, every hop and the answer's body. A body is capped twice, as it
+arrives and as it decodes, and one sent in several encodings at once is refused. Whatever ends a call early closes its
+connection.
+
+A GET, PUT or DELETE gives the first address five seconds to answer, and goes to the second only after that time or a
+connection that failed or was lost. It may do so once in the whole call, whichever hop of a redirect needs it. An answer
+that is no HTTP, a certificate that does not fit and a body cut short are final. A POST is sent once, with its whole
+deadline, since a timeout does not prove that it was not applied.
+
+Every network failure leaves as a `NetGuardError` with its own code, and `isUnreachable` tells an outage from a refusal,
+also inside the error a library wraps it in. This keeps members signed in: the AT Protocol OAuth library deletes a token
+set when a `TypeError` reaches it, which is what Bun throws for a lost connection. The guard also reads the whole body
+before it hands over the answer, because the library does not wrap an error from reading one.
+`wiring/renewal-outage.integration.test.ts` holds both with the real library.
 
 ## Answers from AT Protocol servers (`libs/atproto/bounded-fetch.ts`)
 
-Anyone can run a PDS, so every answer is bounded before it is parsed: 1 MiB, 10 seconds, and 100 levels of objects and
-lists, since code that walks a record calls itself for each level. The indexer checks the depth of its messages too,
-before it parses them (`shared/json-depth.ts`), and the text checks read as deep and refuse to save what is deeper.
-Only the erasure's listings that it reads for the record keys alone take any depth, so such a record is deleted like
+Anyone can run a PDS, so every answer is bounded before it is parsed: 1 MiB, 10 seconds (the guard's), and 100 levels of
+objects and lists, since code that walks a record calls itself for each level. The indexer checks the depth of its
+messages too, before it parses them (`shared/json-depth.ts`), and the text checks read as deep and refuse to save what
+is deeper. Only the erasure's listings that it reads for the record keys alone take any depth, so such a record is deleted like
 any other. The deliveries and member lists that name the people a member wrote to keep the bound: when one of those
 cannot be read, the erasure deletes none of them and reports that it did not finish.
 
@@ -89,10 +103,61 @@ A listing takes many answers, so `listing.ts` bounds their sum: 10,000 entries a
 large for one answer is asked for again with 10 entries, then with 1. A listing that passes a bound is unavailable,
 never empty or cut short.
 
+## Identities (`libs/atproto/identity.ts`)
+
+Each process has one resolver for handles, DIDs and PDS addresses, built in `wiring/atproto-runtime.ts`. The official
+packages resolve, check and cache; `identity.ts` adds what they leave open.
+
+**A handle counts when both directions agree**: it resolves to the DID, and the DID's document names it first
+([handles](https://atproto.com/specs/handle), [DIDs](https://atproto.com/specs/did)). `resolve` answers only then, and
+`handleOf` says whether an account may be shown under its handle. No other file can ask for one direction alone.
+
+**"Not there" and "could not be asked" stay apart.** An `IdentityError` is `not_found`, `invalid_doc` or `unverified`
+when somebody answered, and `unavailable` when nobody did. A refusal is remembered for `IDENTITY_ABSENT_TTL_S`, an
+outage never.
+
+**A name from before an outage is not a verified one.** While a handle cannot be checked, `handleOf` answers
+`last_known` with the one that last verified, for at most an hour. An answer passes it on as `lastHandle`, never as
+`handle`, so a page can show it and nothing can link, match, credit or permit by it. A notification or a friend request
+says who did something, so there the DID stands in, not `lastHandle`. An answer that the handle or account is gone ends
+it at once.
+
+| What changed               | When it counts                                                                                 |
+| -------------------------- | ---------------------------------------------------------------------------------------------- |
+| The account's handle       | The new one works at once for whoever types it; the old one ends within `IDENTITY_CACHE_TTL_S` |
+| Who has the handle         | Within `IDENTITY_CACHE_TTL_S`; the former owner is not shown under it again                    |
+| The PDS                    | Reads follow within `IDENTITY_CACHE_TTL_S`; writes as below                                    |
+| The account is tombstoned  | Within `IDENTITY_CACHE_TTL_S`                                                                  |
+| The account is deactivated | Not in its DID document: the AppView index and the PDS's `getRepoStatus` say so                |
+
+**Sign-in.** The OAuth specification
+[recommends identity caches under ten minutes](https://atproto.com/specs/oauth#identity-authentication), so the start
+of a sign-in may use an answer up to five minutes old. Before a token's `sub` is trusted, and before each renewal, the
+library passes `noCache` and the DID's document is fetched again.
+
+**Writes after a move.** The OAuth library sends a member's writes to the PDS their token was issued for until it renews
+the token. How long a token lasts is each provider's choice: 60 minutes on the PDS we pin, longer perhaps on others. So
+`oauth-client.ts` (`followingMoves`) compares that PDS with the DID document this process holds, without asking for it,
+and when they differ the token counts as expired. The renewal goes on at the new PDS, or ends the session when that
+names another authorization server. What is left: a write goes to the old PDS for up to `IDENTITY_CACHE_TTL_S` after the
+move, or, in a process that holds no document of the account, until the token is renewed. An account deactivated there
+refuses it and the member sees an error; one still active takes it, and the member sees it saved.
+
+**A PDS address in a document is somebody else's text.** It must be a bare `https` origin on port 443, with a public
+name or one from `INTERNAL_HOSTS`, in the first matching service; anything else is no address. The egress guard then
+vets what the name resolves to.
+
+**Load.** Callers asking for one identity at once share one lookup, an outage included, and one question asks for a
+document once, failed or not. Each cache has one half for
+members and one for everyone else, of `IDENTITY_CACHE_MAX` entries and 32 MiB each, so looking up many strangers never
+costs a member their place.
+
 ## Valkey (`libs/valkey`)
 
-Every store in `libs/valkey` reaches Valkey through `clientOf` in `client.ts`, so all of them behave alike when Valkey
-is slow, silent or gone. A command answers or fails within `VALKEY_TIMEOUT_MS`, connecting included. The plugin worker's
+The API uses two Valkeys: a cache, which may forget, and a queue, which keeps what it is told. `create.ts` opens one
+connection to each and every store in `libs/valkey` shares it. Only the background jobs, whose BullMQ brings ioredis,
+and the plugin event stream have their own. All go through `clientOf` in `client.ts` except BullMQ, so all behave alike
+when Valkey is slow, silent or gone. A command answers or fails within `VALKEY_TIMEOUT_MS`, connecting included. The plugin worker's
 blocking read is the one exception: it gets the time it asks Valkey to wait as well.
 
 ```mermaid
@@ -116,10 +181,47 @@ most three seconds later, and no one restarts the API. The same holds when Valke
   after its request had failed. That queue is off, and no command is sent twice.
 - **No outage is too long.** Bun's own reconnecting gives up for good after about 30 seconds, so it is off too.
 - **One limit.** A command that reached Valkey just before it went silent may have run, although its caller saw a failure.
+- **A command that gets no answer in time takes the connection with it.** The others waiting on it fail too, and the next
+  one connects anew.
 
-What a failure means is the caller's choice: a daily allowance refuses the action, while notification settings are read
-from the member's PDS instead. Web has its own client for rate limits (`apps/web/src/lib/server/valkey/buckets.ts`), which
-never waits for a connection and limits from process memory meanwhile.
+What a failure means is the caller's choice. A limit never counts an action for free:
+
+| When its Valkey does not answer                 | The caller                                                                               |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| New members' daily counts                       | Refuses with 503 `trust_unavailable`; `GET /me/trust` answers null, and web says unknown |
+| Agent calls                                     | Refuses with 503                                                                         |
+| Picture drafts, and their daily count           | The upload answers 503 `unavailable`                                                     |
+| Plugin notices and plugin bookmarks             | The plugin's call fails; nothing is sent or saved                                        |
+| Plugin runs' places, the plugin worker's tokens | The run or the session is refused                                                        |
+| Reports once                                    | The report is sent, possibly twice                                                       |
+| Notification settings, picture check verdicts   | Reads the member's PDS, or checks the picture again                                      |
+
+Web has its own client for rate limits (`apps/web/src/lib/server/valkey/buckets.ts`), which never waits for a connection
+and limits from process memory meanwhile.
+
+### Limits
+
+`counter.ts` counts at most so many in a window with one command, [`INCREX`](https://valkey.io/commands/increx/), which
+needs Valkey 9.2. It adds one, refuses past the limit without counting, and gives the count its expiry, all at once.
+An older queue Valkey would answer everything else and refuse every count, so the API is not ready with one: `/health`
+asks for the command once per connection, and answers 503 without it. The cache's version does not matter here.
+
+For example, a plugin may send a member 10 notices an hour. The first at 10:05 starts the hour, the eleventh is
+refused, and at 11:05 the count is gone.
+
+| Limit                     | Window                              | Key                                                 |
+| ------------------------- | ----------------------------------- | --------------------------------------------------- |
+| New members' allowances   | The UTC day                         | `trust-day:<action>:<did>:<date>`                   |
+| Picture drafts            | The UTC day                         | `image-drafts-day:<did>:<date>`                     |
+| Agent calls               | An hour from the connection's first | `agent-budget:<member>:<hash of the client id>`     |
+| Plugin notices, bookmarks | An hour from the plugin's first     | `plugin-notices:…`, `plugin-bookmarks:<did>:<hash>` |
+
+- **A count always ends.** `INCREX` changes no expiry when it refuses, so a full count that lost its expiry would refuse
+  for ever. A refusal therefore reads the time left and gives such a count one more window.
+- **What is given back returns to its own day.** A spend made at 23:59 and given back after midnight leaves the new day's
+  count alone.
+- **A running place is not a count.** `plugin-run-slots.ts` keeps a lease per run in a script: each place ends by itself,
+  and only the run that took it gives it back.
 
 [`outage.test.ts`](../src/libs/valkey/outage.test.ts) holds these rules against a real Valkey that it cuts off, silences and
 restores. Client options: [Bun's Redis guide](https://bun.com/docs/runtime/redis).

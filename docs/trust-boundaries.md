@@ -67,6 +67,9 @@ these writes and taken off the queue after the last check.
 page record. Once the tuples are gone, a visitor is told that the page is restricted, whatever the page record or a copy
 of it still says.
 
+**A change made in another app.** The indexer queues the page when it sees its visibility change on the network, each
+sign-in reads the page again, and once a day every signed-in member's page is queued.
+
 **When something fails.** The member is told to try again, and the queued page stays. The API's page job takes it a minute
 later and, holding the page's lock, copies the level Postgres holds to OpenFGA if it is the narrower one, then reads the
 page record once more. Only that read can open a page. A level nobody has confirmed from the record is copied as

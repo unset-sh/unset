@@ -31,10 +31,21 @@ type PageWorkDeps = {
   readonly finishPage: PageCards["finishPage"];
   readonly unpublished: Pick<PageCards["unpublished"], "forget">;
   readonly repair: AuthzWiring["queued"]["repair"];
+  /** Asks afresh where a member's repo is; throws when nobody can say. */
+  readonly pdsOf: (did: Did) => Promise<URL>;
 };
 
 /** One try at a member's page, over the real stores. */
-export function wirePageTry({ log, pool, pageChanges, pageLease, finishPage, unpublished, repair }: PageWorkDeps) {
+export function wirePageTry({
+  log,
+  pool,
+  pageChanges,
+  pageLease,
+  finishPage,
+  unpublished,
+  repair,
+  pdsOf,
+}: PageWorkDeps) {
   const standings = createStandings(pool);
   const levels = createProfileLevels(pool);
   return tryPage({
@@ -49,6 +60,13 @@ export function wirePageTry({ log, pool, pageChanges, pageLease, finishPage, unp
       },
       repair,
       finish: async (did) => {
+        // Asked before their grant is used, as nobody may have looked at them for days: a grant for a server they have
+        // left then ends (libs/atproto/oauth/oauth-client.ts), and no change counts as finished because it landed there.
+        const found = await pdsOf(did).then(
+          () => true,
+          () => false,
+        );
+        if (!found) return "unread";
         const finished = await finishPage(did);
         if (finished !== "unread") await pageChanges.read(did);
         return finished;
@@ -68,20 +86,29 @@ export function wirePageTry({ log, pool, pageChanges, pageLease, finishPage, unp
 
 /** Starts the job. `prompt` has a page looked at now; a queue that did not take it only leaves that to the next look. */
 export function wirePageJob(
-  { log, pool, pageJobLockPool, pdsCall, guard, plcUrl, resolveDid, queued, accountChecks }: PageJobStores,
+  { log, pool, pageJobLockPool, pdsCall, guard, identity, queued, accountChecks }: PageJobStores,
   images: Pick<Images, "libraryImages" | "privateImages">,
   jobs: JobsWiring,
 ) {
   // No member is at hand to sign in again, so what the public repo holds is read without their grant too.
   const publicRepos = {
-    fetch: libraryFetch(guard, plcUrl),
-    pdsOf: async (did: Did) => (await resolveDid(did, { consistency: "fresh" })).pds,
+    fetch: libraryFetch(guard),
+    pdsOf: (did: Did) => identity.pdsOf(did, { noCache: true }),
   };
   const { pageLease, pageChanges, narrowings, unpublished, finishPage } = wirePageCards(
     { log, pool, pageLockPool: pageJobLockPool, pdsCall, facts: queued.facts, publicRepos },
     images,
   );
-  const page = wirePageTry({ log, pool, pageChanges, pageLease, finishPage, unpublished, repair: queued.repair });
+  const page = wirePageTry({
+    log,
+    pool,
+    pageChanges,
+    pageLease,
+    finishPage,
+    unpublished,
+    repair: queued.repair,
+    pdsOf: publicRepos.pdsOf,
+  });
 
   // Neither of the next two fails its run: the next one is seconds away, and an outage of Postgres would otherwise be
   // counted as jobs that gave up long after it.
@@ -94,10 +121,7 @@ export function wirePageJob(
   const askAccounts = async () => {
     const { count, failed } = await checkAccounts({
       ...accountChecks,
-      ask: async (did) => {
-        const pds = await publicRepos.pdsOf(did);
-        return pds === null ? undefined : readHostStatus(publicRepos.fetch, pds, did);
-      },
+      ask: async (did) => readHostStatus(publicRepos.fetch, await publicRepos.pdsOf(did), did),
     });
     if (count > 0) log.info("account.checked", { count });
     if (failed > 0) log.warn("account.check_failed", { count: failed });
@@ -150,6 +174,6 @@ export function wirePageJob(
 
 type PageJobStores = Pick<
   Stores,
-  "log" | "pool" | "pageJobLockPool" | "pdsCall" | "guard" | "plcUrl" | "resolveDid" | "queued" | "accountChecks"
->;
+  "log" | "pool" | "pageJobLockPool" | "pdsCall" | "guard" | "queued" | "accountChecks"
+> & { readonly identity: Pick<Stores["identity"], "pdsOf"> };
 export type PageJob = ReturnType<typeof wirePageJob>;

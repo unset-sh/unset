@@ -1,6 +1,7 @@
 // sh.unset.plugin.notify as Core delivers it: under the plugin's title, limited to NOTICES_PER_HOUR from the plugin,
 // then kept or dropped by the member's notification settings. A dropped notice is answered as sent, after the hourly
-// count, so a plugin cannot learn the member's settings. With Valkey the notices sent are counted, so clearing the
+// count, so a plugin cannot learn the member's settings. Whether the plugin still may is asked last, so one removed
+// while its notice was on the way delivers nothing. With Valkey the notices sent are counted, so clearing the
 // inbox does not reset the count; without it the inbox's own entries are.
 import type { Did } from "../../domains/identity/index.ts";
 import { notify } from "../../domains/notifications/notifications.ts";
@@ -18,23 +19,29 @@ export type PluginNoticePorts = {
 };
 
 export function pluginNotices({ memberUser, store, limit, choose }: PluginNoticePorts): CoreOperations["notify"] {
-  return async (member, plugin, notice) => {
+  return async (member, plugin, notice, allowed) => {
     const userId = await memberUser(member);
     if (userId === null) return "no_inbox";
     let topic = notice.topic === undefined ? plugin.title : `${plugin.title} · ${notice.topic}`;
     while (topic.length > 64) topic = `${[...topic].slice(0, -2).join("")}…`;
-    let inserted = false;
+    let outcome: "sent" | "rate_limited" | "denied" = "rate_limited";
     const sent = await notify(
       {
         insert: async (notification) => {
           const choice = await choose(member, notification);
+          if (limit !== undefined && !(await limit(member, plugin.name))) return;
+          if (!(await allowed())) {
+            outcome = "denied";
+            return;
+          }
           const kept = { ...notification, counted: choice.badge };
-          if (limit === undefined) {
-            // shortcut: without Valkey the inbox's own rows are the count, and a muted notice adds none.
-            inserted = choice.show ? await store.insertUnder(userId, kept, NOTICES_PER_HOUR, 1) : true;
-          } else if (await limit(member, plugin.name)) {
-            if (choice.show) await store.insert(userId, kept, undefined);
-            inserted = true;
+          // shortcut: without Valkey the inbox's own rows are the count, and a muted notice adds none.
+          if (!choice.show) outcome = "sent";
+          else if (limit === undefined)
+            outcome = (await store.insertUnder(userId, kept, NOTICES_PER_HOUR, 1)) ? "sent" : "rate_limited";
+          else {
+            await store.insert(userId, kept, undefined);
+            outcome = "sent";
           }
         },
       },
@@ -49,6 +56,6 @@ export function pluginNotices({ memberUser, store, limit, choose }: PluginNotice
       },
     );
     if (!sent.ok) throw new Error("plugin notice refused");
-    return inserted ? "sent" : "rate_limited";
+    return outcome;
   };
 }

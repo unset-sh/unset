@@ -19,10 +19,15 @@ import type { ChatSetup } from "../../shell/nav.ts";
 export const isSessionToken = (value: unknown): value is string =>
   typeof value === "string" && value.length <= 1024 && /^[A-Za-z0-9._~+/-]+=*$/.test(value);
 
-/** A member's own profile, as the profile page shows it. `handle` only when it verifies both ways. */
-export type Profile = {
+/**
+ * What an account is called. `handle` only when it verifies both ways; `lastHandle` is what it was while that can't be
+ * checked: words to show, never a link.
+ */
+type HandleNames = { readonly handle?: string; readonly lastHandle?: string };
+
+/** A profile, as the profile page shows it. */
+export type Profile = HandleNames & {
   readonly did: string;
-  readonly handle?: string;
   readonly displayName?: string;
   readonly description?: string;
   /** The CID of the picture the member chose as their avatar; absent shows the generated one. */
@@ -195,6 +200,10 @@ export type NotificationEntry = {
   readonly id: string;
   readonly reason: string;
   readonly topic: string | null;
+  /** The DID of the member a follow or friend entry is about; an old entry has none. */
+  readonly member?: string;
+  /** The DID of the community a community's entry is about. */
+  readonly community?: string;
   readonly text: string | null;
   /** The plugin a plugin's notice opens, and the place in its page; null for every other entry. */
   readonly plugin: string | null;
@@ -236,14 +245,13 @@ export type Bookmark = {
   readonly did?: string;
   readonly rkey?: string;
   readonly createdAt: string;
-  readonly owner?: { readonly handle: string; readonly displayName?: string; readonly avatar?: string };
+  readonly owner?: HandleNames & { readonly displayName?: string; readonly avatar?: string };
   readonly place?: { readonly plugin: { readonly name: string; readonly title: string }; readonly href: string };
   readonly via?: { readonly name: string; readonly title: string };
 };
 
-export type Person = {
+export type Person = HandleNames & {
   readonly did: string;
-  readonly handle?: string;
   readonly displayName?: string;
   readonly description?: string;
   readonly avatar?: string;
@@ -323,8 +331,9 @@ export type PreviewAudience = "public" | "followers" | "friends" | "chosen" | "m
 /** One side of a follow or friendship: none, asked and waiting for an answer, or accepted. */
 export type Relation = "none" | "pending" | "accepted";
 export type Inbox = {
+  /** Friend requests waiting for the member's answer; a follow needs none. */
   readonly requests: readonly (Person & {
-    readonly kind: "follow" | "friend";
+    readonly kind: "friend";
     readonly createdAt: string;
     readonly newMember?: true;
   })[];
@@ -409,8 +418,8 @@ export type AgentRequest = {
   readonly returnTo: string;
 };
 
-/** One of today's allowances while limited: how many were used and how many a day allows. */
-export type Allowance = { readonly used: number; readonly limit: number };
+/** One of today's allowances while limited: how many were used, null when unknown, and how many a day allows. */
+export type Allowance = { readonly used: number | null; readonly limit: number };
 
 /** The member's limits as a new member, and the ways to lift them early. */
 export type Trust =
@@ -796,7 +805,7 @@ export type Accounts = {
     },
     deadline: AbortSignal,
   ): Promise<{ ok: true } | Refusal>;
-  /** Asks `did` to accept a follow or a friendship (`ask: true`), or withdraws or ends it. */
+  /** Follows `did` or asks them to be friends (`ask: true`), or withdraws or ends it. */
   relate(
     token: string,
     did: string,
@@ -809,7 +818,7 @@ export type Accounts = {
     actor: string,
     token: string,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; did: string; handle: string } | Refusal>;
+  ): Promise<{ ok: true; did: string; handle?: string } | Refusal>;
   /** Who the member picked for their "People I choose" pages, by DID. */
   chosen(token: string, deadline: AbortSignal): Promise<{ ok: true; members: readonly string[] } | Refusal>;
   /** Adds `did` to who the member picked (`on: true`), or takes it off; anyone on the network. */
@@ -817,14 +826,8 @@ export type Accounts = {
   /** Requests and notices others left for the member, read now. */
   /** One part of the member's inbox: the first, or the one `cursor` asks for. */
   inbox(token: string, deadline: AbortSignal, cursor?: string): Promise<{ ok: true; inbox: Inbox } | Refusal>;
-  /** Approves or denies one request. */
-  answer(
-    token: string,
-    did: string,
-    kind: "follow" | "friend",
-    approved: boolean,
-    deadline: AbortSignal,
-  ): Promise<{ ok: true } | Refusal>;
+  /** Approves or denies one friend request. */
+  answer(token: string, did: string, approved: boolean, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** The member's Search and AI choices; both off until they turn one on. */
   searchChoices(token: string, deadline: AbortSignal): Promise<{ ok: true; choices: SearchChoices } | Refusal>;
   /** Replaces them; a refused text names its `field`. */
@@ -1052,13 +1055,12 @@ export type CommunityStanding = {
   readonly memberCount?: number;
   readonly admits: boolean;
   /** The requests waiting, for one who admits. */
-  readonly requests?: readonly {
+  readonly requests?: readonly (HandleNames & {
     readonly did: string;
-    readonly handle?: string;
     readonly createdAt: string;
     /** What they wrote with the request: each join form question with their answer. */
     readonly message?: string;
-  }[];
+  })[];
 };
 
 /** What a community shows people asking to join: its rules, and the questions they answer. */
@@ -1076,17 +1078,15 @@ export type TabPicture = {
 };
 
 /** Something that happened in a community: someone joined, or (to whoever admits people) someone asks to join. */
-export type CommunityActivity = {
+export type CommunityActivity = HandleNames & {
   readonly kind: "joined" | "asked";
   readonly did: string;
-  readonly handle?: string;
   readonly at: string;
   readonly message?: string;
 };
 
-export type CommunityMember = {
+export type CommunityMember = HandleNames & {
   readonly did: string;
-  readonly handle?: string;
   readonly roles: readonly string[];
 };
 

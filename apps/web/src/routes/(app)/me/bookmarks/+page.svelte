@@ -30,10 +30,15 @@
   const whatOf = (bookmark: Bookmark) => {
     if (bookmark.place !== undefined) return `A place in ${bookmark.place.plugin.title}`;
     if (bookmark.kind === "record") return "A record on the network";
-    if (bookmark.owner === undefined) return "No longer available";
-    if (bookmark.kind === "community") return `Community · @${bookmark.owner.handle}`;
-    if (bookmark.kind === "card") return `A card on @${bookmark.owner.handle}'s page`;
-    return `Page · @${bookmark.owner.handle}`;
+    if (bookmark.owner === undefined || bookmark.did === undefined) return "No longer available";
+    const owner = profileName({
+      did: bookmark.did,
+      ...(bookmark.owner.handle === undefined ? {} : { handle: bookmark.owner.handle }),
+      ...(bookmark.owner.lastHandle === undefined ? {} : { lastHandle: bookmark.owner.lastHandle }),
+    });
+    if (bookmark.kind === "community") return `Community · ${owner}`;
+    if (bookmark.kind === "card") return `A card on ${owner}'s page`;
+    return `Page · ${owner}`;
   };
   const fromOf = (bookmark: Bookmark) =>
     bookmark.via === undefined || bookmark.place !== undefined ? "" : ` · Saved by ${bookmark.via.title}`;
@@ -98,7 +103,7 @@
                   <span class="text-muted-foreground truncate">{name}</span>
                 {:else if bookmark.kind === "community"}
                   <a
-                    href={resolve("/(app)/communities/[actor=actor]", { actor: bookmark.owner.handle })}
+                    href={resolve("/(app)/communities/[actor=actor]", { actor: bookmark.owner.handle ?? bookmark.did })}
                     class="truncate">{name}</a
                   >
                 {:else}

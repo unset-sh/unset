@@ -1,6 +1,7 @@
 // What a follow puts in another member's notification list, through erasure, against real Postgres as `backend`.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import type { Did, Handle } from "../domains/identity/index.ts";
+import type { Did, Handle, HandleVerdict } from "../domains/identity/index.ts";
+import { createNotifications } from "../modules/notifications/service.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
@@ -31,7 +32,7 @@ test("a member who changes handle and then leaves is in nobody's notifications",
   const { tell } = graphNotices({
     log: createLogger({ service: "api", commit: "test", env: "test", write: () => {} }),
     memberUser: async () => userId,
-    handles: { verifyHandle: async (did) => ({ status: "verified", handle: names.get(did) as Handle, checkedAt: 0 }) },
+    identity: { handleOf: async (did) => ({ status: "verified", handle: names.get(did) as Handle }) },
     settings: { choose: async () => ({ show: true, badge: true }) },
     store,
   });
@@ -39,11 +40,18 @@ test("a member who changes handle and then leaves is in nobody's notifications",
   await tell(reader, "new_follower", staying);
   names.set(leaving, "second.test");
   await tell(reader, "friend_request", leaving);
+  const viewer = { userId, did: reader, sessionId: crypto.randomUUID(), sessionCreatedAt: new Date(0) };
+  const inbox = createNotifications(
+    store,
+    async () => viewer,
+    async (did) => ({ status: "verified", handle: names.get(did) as Handle }),
+  );
   const topics = async () => {
-    const viewer = { userId, sessionId: crypto.randomUUID(), sessionCreatedAt: new Date(0) };
-    return (await store.list(viewer, 10)).entries.map((entry) => entry.topic);
+    const read = await inbox.list(new Headers(), 10);
+    return read.ok ? read.list.entries.map((entry) => entry.topic) : [];
   };
-  expect((await topics()).toSorted()).toEqual(["first.test", "second.test", "stays.test"]);
+  // Both of their entries carry the handle they have now, and none the one they gave up.
+  expect((await topics()).toSorted()).toEqual(["second.test", "second.test", "stays.test"]);
   await createMemberRows(backend).forget({ did: leaving, userId: crypto.randomUUID(), sessionIds: [] });
   expect(await topics()).toEqual(["stays.test"]);
 });
@@ -60,7 +68,7 @@ test("a request taken back takes only that member's entry, whoever has the handl
   const { tell, untell } = graphNotices({
     log: createLogger({ service: "api", commit: "test", env: "test", write: () => {} }),
     memberUser: async () => userId,
-    handles: { verifyHandle: async (did) => ({ status: "verified", handle: names.get(did) as Handle, checkedAt: 0 }) },
+    identity: { handleOf: async (did) => ({ status: "verified", handle: names.get(did) as Handle }) },
     settings: { choose: async () => ({ show: true, badge: true }) },
     store,
   });
@@ -88,11 +96,43 @@ test("a request taken back takes an entry from before entries named their member
   const { untell } = graphNotices({
     log: createLogger({ service: "api", commit: "test", env: "test", write: () => {} }),
     memberUser: async () => userId,
-    handles: { verifyHandle: async () => ({ status: "verified", handle: "old.test" as Handle, checkedAt: 0 }) },
+    identity: { handleOf: async () => ({ status: "verified", handle: "old.test" as Handle }) },
     settings: { choose: async () => ({ show: true, badge: true }) },
     store,
   });
   await untell("did:plc:reader" as Did, "friend_request", asking);
   const left = (await backend`SELECT topic FROM app.notification WHERE user_id = ${userId}`) as { topic: string }[];
   expect(left).toEqual([{ topic: "someone.test" }]);
+});
+
+test("an entry about a member is named by who has the handle now, and by the DID when nobody can tell", async () => {
+  const [former, reader] = [`did:plc:${"h".repeat(24)}` as Did, `did:plc:${"i".repeat(24)}` as Did];
+  const long = `did:web:${"w".repeat(60)}.unset.ac` as Did;
+  const userId = crypto.randomUUID();
+  const store = createNotificationStore(backend);
+  let verdict: HandleVerdict = { status: "verified", handle: "wanted.unset.ac" as Handle };
+  const handleOf = async () => verdict;
+  const { tell } = graphNotices({
+    log: createLogger({ service: "api", commit: "test", env: "test", write: () => {} }),
+    memberUser: async () => userId,
+    identity: { handleOf },
+    settings: { choose: async () => ({ show: true, badge: true }) },
+    store,
+  });
+  await tell(reader, "new_follower", former);
+  await tell(reader, "new_follower", long);
+  const viewer = { userId, did: reader, sessionId: crypto.randomUUID(), sessionCreatedAt: new Date(0) };
+  const inbox = createNotifications(store, async () => viewer, handleOf);
+  const topics = async () => {
+    const read = await inbox.list(new Headers(), 10);
+    return read.ok ? new Set(read.list.entries.map((entry) => entry.topic)) : undefined;
+  };
+  expect(await topics()).toEqual(new Set(["wanted.unset.ac"]));
+  // The entry says who did something, so a name from before an outage does not serve either.
+  const unproven: HandleVerdict[] = [
+    { status: "invalid" },
+    { status: "unavailable" },
+    { status: "last_known", handle: "wanted.unset.ac" as Handle },
+  ];
+  for (verdict of unproven) expect(await topics(), verdict.status).toEqual(new Set([former, long]));
 });

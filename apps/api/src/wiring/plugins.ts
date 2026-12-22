@@ -39,11 +39,12 @@ export async function wirePlugins(
     pluginDataLockPool,
     pluginInstallLockPool,
     queueValkey,
+    queueOptions,
     authorizer,
     publicPages,
     pluginProjection,
     publicProfiles,
-    handles,
+    identity,
   } = stores;
   const pluginStore =
     config.PLUGIN_STORE_URL && config.PLUGIN_STORE_ACCESS_KEY && config.PLUGIN_STORE_SECRET_KEY
@@ -105,7 +106,7 @@ export async function wirePlugins(
           handleOf: async (author) => {
             const did = parseDid(author);
             if (did === null) return null;
-            const verdict = await handles.verifyHandle(did);
+            const verdict = await identity.handleOf(did);
             return verdict.status === "verified" ? verdict.handle : null;
           },
           core: {
@@ -117,7 +118,7 @@ export async function wirePlugins(
               return {
                 did,
                 ...(displayName === undefined || displayName === null ? {} : { displayName }),
-                ...(handle === "handle.invalid" ? {} : { handle }),
+                ...(handle === undefined || handle === "handle.invalid" ? {} : { handle }),
               };
             },
             notify: pluginNotices({
@@ -158,7 +159,7 @@ export async function wirePlugins(
   // The events about a member that Core raises for their plugins, on the plugin worker's queue. A raise that fails is
   // logged and dropped: the member's own action has already succeeded.
   const pluginEvents =
-    plugins === undefined || queueValkey === undefined ? undefined : createPluginEvents(queueValkey, { log });
+    plugins === undefined || queueOptions === undefined ? undefined : createPluginEvents(queueOptions, { log });
   const raisePluginEvent = (did: Did, event: MemberEvent, input: object, key: string): void => {
     if (pluginEvents === undefined) return;
     raiseFor({ installations: pluginInstallations, queue: pluginEvents }, did, event, input, key).catch(() =>

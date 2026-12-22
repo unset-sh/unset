@@ -1,6 +1,6 @@
 // A member's main page as the page job reads it when their grant does not.
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../../../domains/identity/index.ts";
+import { type Did, IdentityError } from "../../../domains/identity/index.ts";
 import type { PdsResult } from "./pds-call.ts";
 import { createCardRepo } from "./card-repo.ts";
 import { readWithoutGrant } from "./page-store.ts";
@@ -12,7 +12,7 @@ const PDS = new URL("https://pds.test");
 const PAGE = { $type: "sh.unset.actor.page", visibility: "owner-only" };
 
 /** The page as the page job reads it, with `grant` what a call on the member's grant comes to. */
-const read = (grant: PdsResult<never>, answer: () => Response, pdsOf: () => Promise<URL | null> = async () => PDS) => {
+const read = (grant: PdsResult<never>, answer: () => Response, pdsOf: () => Promise<URL> = async () => PDS) => {
   const asked: string[] = [];
   const fetch = async (input: Parameters<typeof globalThis.fetch>[0]) => {
     asked.push(new URL(input instanceof Request ? input.url : String(input)).host);
@@ -39,7 +39,8 @@ describe("a member's page their grant does not reach", () => {
     expect((await read(ENDED, () => new Response(null, { status: 502 }))).loaded).toEqual(unread);
     const deactivated = () => Response.json({ error: "RepoDeactivated" }, { status: 400 });
     expect((await read(ENDED, deactivated)).loaded).toEqual(unread);
-    expect((await read(ENDED, held, async () => null)).loaded).toEqual(unread);
+    const unusable = () => Promise.reject(new IdentityError("invalid_doc"));
+    expect((await read(ENDED, held, unusable)).loaded).toEqual(unread);
     expect((await read(ENDED, held, () => Promise.reject(new Error("down")))).loaded).toEqual(unread);
   });
 

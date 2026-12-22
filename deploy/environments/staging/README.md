@@ -92,6 +92,19 @@ gh attestation verify oci://ghcr.io/unset-sh/staging/APP@sha256:IMAGE_DIGEST \
   --deny-self-hosted-runners
 ```
 
+`Deploy to Staging` makes the same check itself, for every image of ours it starts
+([staging-verify-release.sh](../../../.github/scripts/staging-verify-release.sh)). Three images are not in `staging.env`
+because they change rarely: `plc`, `plugin-hello` and `plugin-runner` are pinned by digest in the Compose files, and
+[pinned-images.json](pinned-images.json) records the commit each was built from. The deploy stops when a pinned image
+was built from another commit, has no record, or is named by a tag.
+
+To move one of these pins:
+
+1. Open the image's workflow run (`image-staging-<name>.yml`) for the staging commit you want. Its last job is named
+   `pushed sha256:…`.
+2. Put that digest in the service's `image:` line and run `bun run coolify:generate`.
+3. In `pinned-images.json`, replace the image's line with the new reference and that commit's full SHA.
+
 Use Docker's supported Engine/Compose packages for Ubuntu. From the repository root, define a convenience
 function for the following commands. It passes configuration filenames only, never secret contents:
 
@@ -319,22 +332,42 @@ When the deploy moves new members' daily counts and report-once claims to the qu
 the API's queue user (`~* &* +@all`) already covers the new keys. At the switch, daily counts start over once, and a
 report sent just before the deploy can be forwarded twice.
 
-The first deploy with the queue Valkey on 9.2.2 needs nothing on the VM: it reads the file 9.0.9 left, and the API's
-queue user already covers BullMQ's keys (`bull:*`). Going back does: 9.0.9 cannot read a file that 9.2.2 has rewritten
-("Can't handle RDB format version") and does not start. To roll back to a commit with 9.0.9, stop `valkey-queue`, empty
-the `valkey-queue-data` volume, then deploy. Queued plugin events are lost, daily counts start over, and the jobs come
-back from Postgres.
+The first deploy with both Valkeys on 9.2.2 needs nothing on the VM. The queue reads the file 9.0.9 left, and the API's
+queue user already covers BullMQ's keys (`bull:*`). The cache keeps nothing on disk, so restarting it only loses picture
+drafts, which members upload again. The day's draft count moves to the queue Valkey and starts over once.
+
+From this version on the API counts its limits with a command the queue has only since 9.2, so the order matters:
+
+- **Upgrading: the queue first, then the API.** An older API works with a queue on 9.2.2. One Coolify deploy replaces
+  both, in no fixed order: an API that reaches the old queue answers 503 on `/health`, although that queue answers, and
+  becomes healthy by itself once the new one is there. If it stays at 503 while `valkey-queue` is healthy, look at the
+  version `valkey-server --version` prints inside `valkey-queue`. When web was not started because the API took too
+  long, deploy again.
+- **Going back to a commit with the queue on 9.0.9: the API first, then the queue.** 9.0.9 cannot read a file that 9.2.2
+  has rewritten ("Can't handle RDB format version") and does not start.
+  1. Stop `api` and `plugin-worker`, so nothing counts or queues any more.
+  2. Stop `valkey-queue` and empty the `valkey-queue-data` volume. Queued plugin events are lost, daily counts start
+     over, and the jobs come back from Postgres.
+  3. Deploy the older commit.
+
+A commit whose queue is already on 9.2.2 needs none of this, in either direction. The cache's version does not matter to
+the API's limits.
 
 Use the native Coolify **Deploy** action for the complete stack. Before deploying, set its source commit
-(`git_commit_sha`) and `UNSET_COMMIT` to the reviewed full SHA, and set all seven image digests built and
+(`git_commit_sha`) and `UNSET_COMMIT` to the reviewed full SHA, and set the six image digests built and
 attested for that same SHA. Configure these values together; do not mix old chat images with a new API.
 A deployment reuses existing storage and runs the required one-shot migrations/media account setup.
 
-The GitHub `Deploy to Staging` workflow does this: it picks the newest staging commit whose ci and all seven
-staging image builds passed, verifies each image's attestation for that commit, writes the commit and the seven
-digests into Coolify and deploys. Before it changes anything, the job summary records a rollback line: the commit and
-image digests Coolify held until then, as the `ref` and seven digest inputs of `Deploy to Staging` that put them back. If
-the previous deploy failed, those may not be what was running. After Coolify finishes, it waits up to three minutes for
+The GitHub `Deploy to Staging` workflow does this: it picks the newest staging commit whose ci and six
+staging image builds passed (`API`, `WEB`, `CHAT_DOOR`, `SYNAPSE`, `IMAGE_WORKER` and `PERSONAS`), verifies each image's
+attestation for that commit and the pinned images' for theirs, writes the commit and the digests into Coolify and
+deploys. An older commit from when the indexer had an image of its own has a seventh. It refuses a commit whose image
+workflow ran more than once and pushed different digests, since nothing says which one was tested: deploy a newer
+commit, or give that commit as `ref` with every digest typed in. A typed-in digest must be one that a successful run
+of that commit pushed.
+
+Before it changes anything, the job summary records a rollback line: the commit and image digests Coolify held until
+then, as the `ref` and digest inputs of `Deploy to Staging` that put them back. If the previous deploy failed, those may not be what was running. After Coolify finishes, it waits up to three minutes for
 `/health` to answer `ok`, for the web build just deployed, and for `oauth-client-metadata.json` to name itself as
 `client_id` (web reaching the API), and fails if any does not. Then it checks the edge
 ([staging-edge-check.sh](../../../.github/scripts/staging-edge-check.sh)): staging.unset.sh sends exactly
@@ -416,7 +449,7 @@ list of records with ours, since after the next change the revisions agree and a
 
 Complete these prerequisites:
 
-- **Variables in Coolify:** `UNSET_COMMIT`, all seven image digests, `CHAT_TICKET_PUBLIC_KEY`,
+- **Variables in Coolify:** `UNSET_COMMIT`, the six image digests, `CHAT_TICKET_PUBLIC_KEY`,
   `CHAT_DOOR_PUBLIC_KEY`, `PLUGIN_WORKER_PUBLIC_KEY`, `STAGING_SECRETS_DIR`, `ACME_EMAIL`, `ACME_CA_SERVER` (optional),
   `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID`. Compose refuses empty required values.
 - **On VM646:** the secret/config files under `STAGING_SECRETS_DIR`, the existing persistent ACME
@@ -560,6 +593,16 @@ ON CONFLICT (did) DO NOTHING;
 COMMIT;
 ```
 
+**Move the plugin runner's pin when the API needs a newer runner**: the number in `apps/plugin-runner/protocol-version`
+is then above that of the pinned runner's commit. A runner that is too old answers every plugin call as unavailable, and
+its new image can only be built from the staging branch, so the order is merge, build, pin, deploy:
+
+1. Merge the change. Its push to staging builds the runner. `Deploy to Staging` refuses this commit and names both
+   protocol numbers; what runs stays as it is.
+2. Pin the image that push built ([To move one of these pins](#before-first-boot)) and merge that too.
+3. Deploy the commit with the new pin. It replaces the API and the runner together. A rollback to an older commit brings
+   back that commit's own pin.
+
 ### Who decides permissions
 
 Postgres does, unless `AUTHZ_MODE` in `staging.env` says `compare` or `openfga`. OpenFGA gets the same facts whichever it is. Postgres
@@ -692,8 +735,8 @@ An image rollback cannot reverse PDS or Synapse schema changes; retain VM315 unc
 
 Every long-running app container has a Docker health check: the image's `HEALTHCHECK` asks
 `127.0.0.1:${PROBE_PORT:-8081}/health` inside the container. The API answers 503 when a Postgres pool, OpenFGA or the
-queue Valkey does not answer. The plugin worker and indexer answer 503 when their loop has not turned
-for 3 minutes; the indexer also needs Postgres and stops beating
+queue Valkey does not answer, or that Valkey is older than 9.2 and cannot count the limits. The plugin worker and
+indexer answer 503 when their loop has not turned for 3 minutes; the indexer also needs Postgres and stops beating
 while Tap's channel is closed. Tap's own check asks its `/health` with the admin password. `docker inspect --format '{{.State.Health.Status}}' <container>` shows the state.
 Compose does not restart an unhealthy container; it only marks it.
 

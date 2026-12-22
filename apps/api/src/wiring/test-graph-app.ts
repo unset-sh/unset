@@ -85,6 +85,7 @@ if (import.meta.main) {
       graphDue: createGraphDue(pool),
       notified: options.notified,
       reconcile: (did, place) => graph.reconcile(did, place),
+      pdsOf: () => Promise.resolve(new URL(options.hosts)),
     },
     jobs,
   );

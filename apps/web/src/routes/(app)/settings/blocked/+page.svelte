@@ -45,8 +45,8 @@
                   class="flex min-w-0 flex-col"
                 >
                   <span dir="auto" class="truncate">{name}<OfficialBadge did={person.did} /></span>
-                  {#if person.handle && hasName(person)}
-                    <span class="text-muted-foreground truncate text-sm">@{person.handle}</span>
+                  {#if (person.handle ?? person.lastHandle) && hasName(person)}
+                    <span class="text-muted-foreground truncate text-sm">@{person.handle ?? person.lastHandle}</span>
                   {/if}
                 </a>
                 <form method="POST" action="?/lift" use:enhance={keepFocus}>

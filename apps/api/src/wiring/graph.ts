@@ -43,14 +43,13 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     graphJobLockPool,
     pdsCall,
     guard,
-    plcUrl,
     valkey,
     notificationStore,
     memberUser,
-    handles,
+    identity,
   } = deps;
   const memberLists = createMemberLists(pdsCall, log);
-  const spaceFetch = libraryFetch(guard, plcUrl);
+  const spaceFetch = libraryFetch(guard);
   const spaceNotify =
     config.SPACE_NOTIFY_KEY === undefined
       ? undefined
@@ -75,7 +74,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
   const spaceReader = createSpaceReader({
     pdsCall,
     fetch: (input, init) => timedStep("space-fetch", () => spaceFetch(input, init)),
-    plcUrl,
+    identity,
     ...(spaceNotify === undefined
       ? {}
       : {
@@ -97,7 +96,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     members: memberLists,
     reader: spaceReader,
     isMember: (did) => createMembers(pool).has(did),
-    ...graphNotices({ log, memberUser, handles, settings: notificationSettings, store: notificationStore }),
+    ...graphNotices({ log, memberUser, identity, settings: notificationSettings, store: notificationStore }),
     pending: warnOnFailure(log, "graph.pending_failed", changed),
     ahead,
     newKey: newRecordKey,
@@ -112,6 +111,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
       graphDue,
       notified: spaceNotify !== undefined,
       reconcile: (did, place) => jobGraph.reconcile(did, place),
+      pdsOf: (did) => identity.pdsOf(did),
     },
     jobs,
   );
@@ -142,15 +142,13 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
 }
 
 /** The entries follows and friendships put in another member's notification list, and take back. */
-export function graphNotices({ log, memberUser, handles, settings, store }: GraphNoticeDeps): GraphNotices {
+export function graphNotices({ log, memberUser, identity, settings, store }: GraphNoticeDeps): GraphNotices {
   return {
-    // A pointer in the other member's notification list, named by the actor's verified handle (else their DID).
+    // A pointer in the other member's notification list to the actor's DID; the list names them (modules/notifications).
     tell: async (to, reason, about) => {
       try {
         const userId = await memberUser(to);
         if (userId === null) return;
-        const verdict = await handles.verifyHandle(about);
-        const topic = verdict.status === "verified" && verdict.handle.length <= 64 ? verdict.handle : about;
         await notify(
           // One entry per reason and account a day, however often they follow, unfollow and follow again.
           {
@@ -160,7 +158,8 @@ export function graphNotices({ log, memberUser, handles, settings, store }: Grap
               await store.insertUnder(userId, { ...notification, counted: choice.badge }, 1, 24);
             },
           },
-          { reason, topic, about },
+          // A did:web longer than a topic may be is in `about` alone.
+          about.length <= 64 ? { reason, topic: about, about } : { reason, about },
         );
       } catch {
         log.warn("graph.tell_failed", { reason });
@@ -169,14 +168,14 @@ export function graphNotices({ log, memberUser, handles, settings, store }: Grap
     untell: warnOnFailure(log, "graph.untell_failed", async (to, reason, about) => {
       const userId = await memberUser(to);
       if (userId === null) return;
-      const verdict = await handles.verifyHandle(about);
+      const verdict = await identity.handleOf(about);
       await store.retract(userId, reason, about, verdict.status === "verified" ? [verdict.handle, about] : [about]);
     }),
   };
 }
 
 type GraphNoticeDeps = Pick<Stores, "log" | "memberUser"> & {
-  readonly handles: Pick<Stores["handles"], "verifyHandle">;
+  readonly identity: Pick<Stores["identity"], "handleOf">;
   readonly settings: Pick<ReturnType<typeof memberNotificationSettings>, "choose">;
   readonly store: Pick<Stores["notificationStore"], "insertUnder" | "retract">;
 };
@@ -191,10 +190,9 @@ type GraphDeps = Pick<
   | "graphJobLockPool"
   | "pdsCall"
   | "guard"
-  | "plcUrl"
   | "valkey"
   | "notificationStore"
   | "memberUser"
-  | "handles"
+  | "identity"
 >;
 export type GraphWiring = ReturnType<typeof wireGraph>;

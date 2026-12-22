@@ -90,7 +90,7 @@ services:
   # are unchanged). Three services: the directory, its Postgres, and the `plc` fall-through the readers use.
   # Image: deploy/environments/staging/plc/Dockerfile, built by image-staging-plc.yml.
   plc-directory:
-    # image-staging-plc.yml at c9d67563 (attested digest from its run log, 2026-12-09).
+    # Its commit is in pinned-images.json.
     image: ghcr.io/unset-sh/staging/plc@sha256:75ae531fbbe6992fe974bc0f6bcade7a07f81490db8ace043b8c294f1ceb5e3a
     platform: linux/amd64
     # The server has no *_FILE settings, so the shell reads the password into its own environment (as the local stack's

@@ -1,19 +1,26 @@
 // An API process's grants for one member, for member-grants.integration.test.ts and the process it starts.
 import { createSealer, parseKeyring } from "@unset-sh/seal";
-import { createDidResolver } from "../domains/identity/index.ts";
-import { network, signingKeyset, type standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
+import type { Identity } from "../libs/atproto/identity.ts";
+import {
+  identity as homeIdentity,
+  signingKeyset,
+  type standInServer,
+} from "../libs/atproto/oauth/test-oauth-server.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { createMemberGrants } from "./atproto-runtime.ts";
 
-const PLC = new URL("https://plc.directory");
 export const silent: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => {} };
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
 if (keyring === undefined) throw new Error("test keyring did not parse");
 export const sealer = createSealer(keyring);
 
 /** One API process's grants, with the wiring that ships, on these pools and this server. */
-export const memberGrants = (pools: { pool: Pool; lockPool: Pool }, server: ReturnType<typeof standInServer>) =>
+export const memberGrants = (
+  pools: { pool: Pool; lockPool: Pool },
+  server: Pick<ReturnType<typeof standInServer>, "answer">,
+  identity: Pick<Identity, "oauth" | "knownPds"> = homeIdentity,
+) =>
   createMemberGrants({
     ...pools,
     groupLockPool: pools.lockPool,
@@ -23,6 +30,6 @@ export const memberGrants = (pools: { pool: Pool; lockPool: Pool }, server: Retu
     signingKeyset,
     fetch: (input, init) =>
       server.answer(input instanceof Request ? new Request(input, init) : new Request(String(input), init)),
-    network,
-    resolveDid: createDidResolver({ network, plcUrl: PLC, cacheTtlS: 60, cacheMax: 10 }),
+    identityResolver: identity.oauth,
+    knownPds: identity.knownPds,
   });

@@ -67,7 +67,7 @@ Staging adds `plc`, the fall-through, from [environments/staging/plc](environmen
 | Software                                                        | Container(s)                     | Why we use it                                                                                                                                                                                                 | Talks to it                                                                                                      | Data it holds                                                                                                                                                                  |
 | --------------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | [Postgres](https://www.postgresql.org/docs/18/) 18 (`postgres`) | `postgres`                       | The one server every Unset service with a database uses, each with its own database and role. `init/` creates them on first start of an empty volume.                                                         | The API and its processes, the indexer, the chat door and OpenFGA (`data`).                                      | `postgres-data`.                                                                                                                                                               |
-| [Valkey](https://valkey.io/docs/) 9.0.9, queue 9.2.2 (`valkey`) | `valkey`, `valkey-queue`         | `valkey` is the cache (picture drafts, check verdicts), nothing on disk. `valkey-queue` keeps the background jobs, plugin event stream and limits in an append-only file, written to disk before each answer. | The API, web (cache); the API and the plugin worker (queue), on `data`, each with its own ACL user.              | `valkey-queue-data`: the append-only file.                                                                                                                                     |
+| [Valkey](https://valkey.io/docs/) 9.2.2 (`valkey`)              | `valkey`, `valkey-queue`         | `valkey` is the cache (picture drafts, check verdicts), nothing on disk. `valkey-queue` keeps the background jobs, plugin event stream and limits in an append-only file, written to disk before each answer. | The API, web (cache); the API and the plugin worker (queue), on `data`, each with its own ACL user.              | `valkey-queue-data`: the append-only file.                                                                                                                                     |
 | [OpenFGA](https://openfga.dev/docs) v1.23.0 (`openfga`)         | `openfga-migrate`, `openfga`     | A second copy of Unset's permission facts, kept to go back to; Postgres decides. In a database of its own.                                                                                                    | The API and its processes (`data`, TLS).                                                                         | Authorization tuples, in Postgres. The store and model jobs (`openfga-store`, `openfga-model`) are in `environments/staging/unset.override.yaml`: they run in the API's image. |
 | [RustFS](https://docs.rustfs.com/) 1.0.7 (`rustfs`)             | `rustfs`, `plugin-store-account` | The S3-compatible object store (`apps/api/src/libs/s3/`): Synapse's media, the plugin packages and plugins' stored values.                                                                                    | Synapse (`synapse-media`), the API's delete-only media key (`media-delete`), the package store (`plugin-store`). | `rustfs-data`. Buckets: `unset`, `synapse-media`, `plugin-packages`, `picture-cache`, `plugin-data` (`bootstrap/buckets.json`).                                                |
 
@@ -119,8 +119,16 @@ would (`!override` and `!reset` work). Rules:
   them without declaring them (checked with Compose v5.7.1).
 - A service the environment does not run is removed with `name: !reset null` in the override. Staging runs every group
   but `mailpit`; `chatbrowser` resets Tap, the group host and the other services it has no use for.
+- An `internal` network has no way out, but its containers still reach whatever the Docker host listens on, at the host's
+  address on that network. `driver_opts: { com.docker.network.bridge.gateway_mode_ipv4: isolated }` takes that address
+  away ([gateway modes](https://docs.docker.com/engine/network/port-publishing/#gateway-modes), Docker Engine 28 or newer;
+  an older one refuses to create the network). `chatbrowser` sets it on `images`; staging sets it nowhere. Remove the
+  containers on a network before changing this: `docker compose up` (v5.8.1) replaces the network under a running stack,
+  and a container it did not recreate is then no longer found by its service name.
 - Images of our own are named in the override (staging pins digests, `chatbrowser` builds locally), because a variable
-  with `:?` in an included file would fail where it is unset.
+  with `:?` in an included file would fail where it is unset. A digest written into staging's files, rather than set in
+  Coolify, also needs its source commit in
+  [`pinned-images.json`](environments/staging/pinned-images.json), or the deploy refuses it.
 
 Staging is flattened by [`generate-coolify.py`](environments/staging/generate-coolify.py) into `compose.coolify.yaml`,
 the file Coolify deploys; run it after any change to staging's compose files, and `--check` verifies it. `chatbrowser`
@@ -195,7 +203,9 @@ image, including with `--shell=bun`.
 The check fails if its required environment is unavailable. It does not provision that environment or skip its
 assertions. Record its result separately from the root checks.
 
-`.github/workflows/full-stack.yml` puts up this environment with `up.sh`, runs web's Playwright suites (`bun run e2e`)
+`.github/workflows/full-stack.yml` puts up this environment with `up.sh` on the images published for its commit
+([staging-published-images.sh](../.github/scripts/staging-published-images.sh) fetches and checks them, and
+`CHATBROWSER_BUILD=0` keeps `up.sh` from building its own), runs web's Playwright suites (`bun run e2e`)
 and both commands above on every push to `staging` and nightly at 04:41 UTC, and keeps the results for 7 days when it
 fails. It does not run on pull requests (decision 8).
 

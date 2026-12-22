@@ -1,21 +1,16 @@
 // sign-in.ts: a sign-in started and completed against a stand-in authorization server, through the real library client
-// over our identity resolvers. Only the network and the server are doubles, so
-// each outcome is pinned to the error the library really throws, not to a shape written here. The successful runs
-// start from the issuer (the PDS chooser), so no DID document here claims a handle: reading that claim belongs to
-// the identity files; identity-resolvers.test.ts covers the claimed-handle path.
+// over our identity resolver. Only the network and the server are doubles, so
+// each outcome is pinned to the error the library really throws, not to a shape written here. Most successful runs
+// start from the issuer (the PDS chooser), so the DID document claims a handle only where a test says so.
 
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { JoseKey } from "@atproto/jwk-jose";
 import { Secret } from "@unset-sh/server-kit";
-import {
-  createDidResolver,
-  type HttpOutcome,
-  type IdentityNetwork,
-  type TxtOutcome,
-} from "../../../domains/identity/index.ts";
+import type { Did } from "../../../domains/identity/index.ts";
 import type { LogEvent, LogFields, Logger } from "../../../shared/log/index.ts";
 import { NetGuardError } from "../../egress/index.ts";
+import { didDocument, identityOver, plcAnswering } from "../identity.fake.ts";
 import { createOAuthClient, type SavedSession, type SavedState } from "./oauth-client.ts";
 import { restoreOutcome } from "../pds/pds-errors.ts";
 import { SCOPE } from "./scopes.ts";
@@ -49,15 +44,13 @@ const metadata = (origin: string) => ({
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-const encoded = (body: unknown): HttpOutcome => ({
-  kind: "response",
-  status: 200,
-  body: new TextEncoder().encode(JSON.stringify(body)),
-});
 
 type World = {
   signingKeyset?: Secret;
-  txt?: TxtOutcome;
+  /** What DNS says of HANDLE: DID's record unless a test says otherwise, or that nobody answers. */
+  txt?: readonly string[] | "silent";
+  /** The handles DID's document names. */
+  claims?: readonly string[];
   /** Answers to successive PAR requests; the last repeats. */
   par?: (() => Response)[];
   /** Replaces the whole server, for failures before PAR. */
@@ -66,6 +59,11 @@ type World = {
   token?: () => Response;
   /** Where DID is hosted now; PDS unless a test moves it. */
   pds?: string;
+  /** The authorization server every PDS names; its own origin when absent. */
+  issuer?: string;
+  isPlcSilent?: boolean;
+  /** The identity resolver's clock. */
+  now?: number;
   /** Other accounts the PLC stand-in publishes, each hosted at its own PDS. */
   others?: readonly { did: string; pds: string }[];
 };
@@ -111,29 +109,31 @@ async function standIn(url: URL, request: Request, box: StandIn): Promise<Respon
 
 /** The real client over a stand-in PLC, handle DNS and authorization server; records PAR bodies and log lines. */
 async function setup(world: World = {}) {
-  const network: IdentityNetwork = {
-    txt: async () => world.txt ?? { kind: "records", records: [`did=${DID}`] },
-    get: async (url) => {
-      const did = decodeURIComponent(url.pathname.replace(/^\//, ""));
-      const pds = did === DID ? (world.pds ?? PDS) : world.others?.find((account) => account.did === did)?.pds;
-      if (url.origin !== "https://plc.directory" || pds === undefined) {
-        return { kind: "response", status: 404, body: new Uint8Array() };
-      }
-      return encoded({
-        "@context": ["https://www.w3.org/ns/did/v1"],
-        id: did,
-        verificationMethod: [{ id: `${did}#atproto`, type: "Multikey", controller: did, publicKeyMultibase: "zQ3sh" }],
-        service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: pds }],
-      });
+  const identity = identityOver(
+    {
+      txt: async () => {
+        if (world.txt === "silent") throw new NetGuardError("egress.dns_timeout");
+        return world.txt ?? [`did=${DID}`];
+      },
+      fetch: plcAnswering((did) => {
+        if (world.isPlcSilent) throw new NetGuardError("egress.timeout");
+        const pds = did === DID ? (world.pds ?? PDS) : world.others?.find((account) => account.did === did)?.pds;
+        return pds === undefined ? undefined : didDocument(did, pds, did === DID ? world.claims : []);
+      }),
     },
-  };
+    { now: () => world.now ?? 0 },
+  );
   const pars: URLSearchParams[] = [];
   const posts: string[] = [];
   const tokenBodies: URLSearchParams[] = [];
   const par = world.par ?? [() => json({ request_uri: REQUEST_URI, expires_in: 299 }, 201)];
   const box: StandIn = { pars, posts, tokenBodies, par, ...(world.token ? { token: world.token } : {}) };
-  const server = (url: URL, request: Request): Promise<Response> =>
-    world.server ? Promise.resolve(world.server(url)) : standIn(url, request, box);
+  const server = (url: URL, request: Request): Promise<Response> => {
+    if (world.server) return Promise.resolve(world.server(url));
+    if (world.issuer !== undefined && url.pathname === "/.well-known/oauth-protected-resource")
+      return Promise.resolve(json({ resource: url.origin, authorization_servers: [world.issuer] }));
+    return standIn(url, request, box);
+  };
   /** Every host the client sent a request to, so a refusal can show it asked no outside server. */
   const hosts: string[] = [];
   const requests: Request[] = [];
@@ -162,8 +162,8 @@ async function setup(world: World = {}) {
       hosts.push(new URL(request.url).host);
       return server(new URL(request.url), request);
     },
-    network,
-    resolveDid: createDidResolver({ network, plcUrl: new URL("https://plc.directory"), cacheTtlS: 60, cacheMax: 10 }),
+    identityResolver: identity.oauth,
+    knownPds: identity.knownPds,
     log,
   });
   const run = (input: string, prompt?: "login" | "none") =>
@@ -181,6 +181,7 @@ async function setup(world: World = {}) {
   const complete = (query: URLSearchParams) => completeAuthorization(client, query, log);
   return {
     client,
+    identity,
     run,
     started,
     complete,
@@ -284,13 +285,31 @@ describe("authorize", () => {
     expect(pars).toHaveLength(0);
   });
 
+  test("authorize_starts_from_a_handle_its_account_names", async () => {
+    const { run, pars } = await setup({ claims: [HANDLE] });
+    expect((await run(HANDLE)).ok).toBe(true);
+    expect(pars[0]?.get("login_hint")).toBe(HANDLE);
+  });
+
+  test("authorize_a_handle_that_changed_hands_never_starts_a_sign_in_for_its_former_owner", async () => {
+    const other = `did:plc:${"b".repeat(24)}`;
+    const world: World = { claims: [HANDLE], others: [{ did: other, pds: "https://pds-test.dev" }] };
+    const { run, pars } = await setup(world);
+    expect((await run(HANDLE)).ok).toBe(true);
+    world.txt = [`did=${other}`];
+    world.now = 5 * 60_000;
+    // DNS names the new owner, whose document does not claim the handle yet.
+    expect(await run(HANDLE)).toEqual({ ok: false, reason: "handle_unverified" });
+    expect(pars).toHaveLength(1);
+  });
+
   test("authorize_handle_not_found", async () => {
-    const { run } = await setup({ txt: { kind: "no_record" } });
+    const { run } = await setup({ txt: [] });
     expect(await run(HANDLE)).toEqual({ ok: false, reason: "handle_not_found" });
   });
 
   test("authorize_identity_unavailable", async () => {
-    const { run } = await setup({ txt: { kind: "unavailable" } });
+    const { run } = await setup({ txt: "silent" });
     expect(await run(HANDLE)).toEqual({ ok: false, reason: "identity_unavailable" });
   });
 
@@ -442,6 +461,26 @@ describe("completeAuthorization", () => {
     expect(logged).toContainEqual({ event: "oauth.callback_failed", fields: { kind: "no_app_state" } });
   });
 
+  test("callback_checks_the_token_against_where_the_account_is_now", async () => {
+    // Whatever the start had in memory, the exchange asks the directory again (atproto.com/specs/oauth).
+    const world: World = { claims: [HANDLE] };
+    const { run, pars, complete, sessions } = await setup(world);
+    expect((await run(HANDLE)).ok).toBe(true);
+    world.pds = "https://new-pds.dev";
+    const query = new URLSearchParams({ state: pars[0]?.get("state") ?? "", code: "code-1", iss: PDS });
+    expect((await complete(query)).ok).toBe(false);
+    expect(sessions.size).toBe(0);
+  });
+
+  test("callback_during_a_directory_outage_signs_nobody_in_and_says_so", async () => {
+    const world: World = {};
+    const { started, complete, sessions } = await setup(world);
+    const query = await started();
+    world.isPlcSilent = true;
+    expect(await complete(query)).toEqual({ ok: false, reason: "pds_unreachable" });
+    expect(sessions.size).toBe(0);
+  });
+
   test("callback_second_login_replaces_the_set", async () => {
     // A second browser's callback revokes the stored grant and keeps the new one.
     let issued = 0;
@@ -515,6 +554,73 @@ describe("restore", () => {
     expect(flow.sessions.has(DID)).toBe(false);
   });
 
+  describe("with a token that is still good, after the member moved", () => {
+    const NEW_PDS = "https://new-pds.dev";
+    const WRITE = "/xrpc/com.atproto.repo.putRecord";
+    /** A signed-in member who has just moved to NEW_PDS, which names `issuer`; `write` is what a save does. */
+    async function moved(issuer?: string) {
+      const world: World = { now: 0 };
+      const flow = await setup(world);
+      expect((await flow.complete(await flow.started())).ok).toBe(true);
+      world.pds = NEW_PDS;
+      if (issuer !== undefined) world.issuer = issuer;
+      const write = async () => (await flow.client.restore(DID)).fetchHandler(WRITE, { method: "POST" });
+      const written = () =>
+        flow.requests
+          .map((request) => new URL(request.url))
+          .flatMap((url) => (url.pathname === WRITE ? [url.origin] : []));
+      /** What is held of the account goes stale, and something (a page, a list) looks at it again. */
+      const seenAgain = async () => {
+        world.now = 5 * 60_000;
+        await flow.identity.handleOf(DID as Did);
+      };
+      return { ...flow, world, write, written, seenAgain };
+    }
+
+    test("to another authorization server, the session ends and nothing reaches the server they left", async () => {
+      const flow = await moved();
+      await flow.seenAgain();
+      expect(await outcome(flow.write())).toBe("auth_dead");
+      expect(flow.sessions.has(DID)).toBe(false);
+      expect(flow.written()).toEqual([]);
+    });
+
+    test("under the same authorization server, the session goes on at the new one", async () => {
+      const flow = await moved(PDS);
+      await flow.seenAgain();
+      expect(await outcome(flow.write())).toBe("restored");
+      expect(await outcome(flow.write())).toBe("restored");
+      expect(flow.written()).toEqual([NEW_PDS, NEW_PDS]);
+      // One renewal, not one for each write.
+      expect(flow.tokenBodies.map((body) => body.get("grant_type"))).toEqual(["authorization_code", "refresh_token"]);
+    });
+
+    test("a session already restored goes on at the new one too", async () => {
+      const flow = await moved(PDS);
+      const session = await flow.client.restore(DID);
+      await flow.seenAgain();
+      await session.fetchHandler(WRITE, { method: "POST" });
+      expect(flow.written()).toEqual([NEW_PDS]);
+    });
+
+    test("nothing is written anywhere while the directory can't confirm it, and the session stays", async () => {
+      const flow = await moved();
+      await flow.seenAgain();
+      flow.world.isPlcSilent = true;
+      expect(await outcome(flow.write())).toBe("unavailable");
+      expect(flow.written()).toEqual([]);
+      expect(flow.sessions.has(DID)).toBe(true);
+    });
+
+    test("until the account is looked at again, a write still goes to the server they left", async () => {
+      const flow = await moved();
+      expect(await outcome(flow.write())).toBe("restored");
+      flow.world.now = 5 * 60_000;
+      expect(await outcome(flow.write())).toBe("restored");
+      expect(flow.written()).toEqual([PDS, PDS]);
+    });
+  });
+
   test("restore_with_a_client_key_no_longer_held_ends_the_session", async () => {
     const key = await JoseKey.generate(["ES256"], "held");
     const flow = await expired({ signingKeyset: new Secret(JSON.stringify({ keys: [key.privateJwk] })) });
@@ -543,6 +649,16 @@ describe("restore", () => {
     expect(await outcome(flow.client.restore(DID))).not.toBe("auth_dead");
     expect(flow.sessions.has(DID)).toBe(true);
     delete world.server;
+    expect(await outcome(flow.client.restore(DID))).toBe("restored");
+  });
+
+  test("restore_keeps_the_session_while_the_directory_does_not_answer", async () => {
+    const world: World = {};
+    const flow = await expired(world);
+    world.isPlcSilent = true;
+    expect(await outcome(flow.client.restore(DID))).toBe("unavailable");
+    expect(flow.sessions.get(DID)?.tokenSet.refresh_token).toBe("rt");
+    world.isPlcSilent = false;
     expect(await outcome(flow.client.restore(DID))).toBe("restored");
   });
 

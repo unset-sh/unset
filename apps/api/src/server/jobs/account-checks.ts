@@ -24,6 +24,8 @@ export async function checkAccounts(
   let failed = 0;
   await Promise.all(
     checks.map(async (check) => {
+      // Counted in `failed`, which the caller logs, and asked again later.
+      // ast-grep-ignore: no-silent-catch
       const answer = await ports.ask(check.did).catch(() => undefined);
       if (answer !== undefined) return ports.settle(check, answer);
       failed += 1;

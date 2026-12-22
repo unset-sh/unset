@@ -1,6 +1,8 @@
 // The public image reader against a fake network: the PLC directory, then the PDS's getRecord and getBlob.
 import { describe, expect, test } from "bun:test";
+import { NetGuardError } from "../egress/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
+import { didDocument, identityOver } from "./identity.fake.ts";
 import { createPublicImages } from "./public-image.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -13,13 +15,7 @@ const WEBP = new TextEncoder().encode(
 // The raw sha256 CID of WEBP.
 const WEBP_CID = "bafkreih4j5i765zcp45qgcgt4eprrhjytufkk6xtshmulofcf7tju7dlum";
 
-const didDocument = {
-  "@context": ["https://www.w3.org/ns/did/v1"],
-  id: DID,
-  alsoKnownAs: ["at://alice.test"],
-  verificationMethod: [],
-  service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
-};
+const DOC = didDocument(DID, "https://pds.test");
 const record = (link = WEBP_CID) => ({
   $type: "sh.unset.embed.image",
   image: { $type: "blob", ref: { $link: link }, mimeType: "image/webp", size: WEBP.length },
@@ -36,7 +32,7 @@ function network(answers: Network = {}) {
   const fetch: Fetch = async (input) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     asked.push(`${url.host}${url.pathname}`);
-    if (url.host === "plc.test") return answers.plc?.() ?? json(didDocument);
+    if (url.host === "plc.test") return answers.plc?.() ?? json(DOC);
     if (url.pathname === "/xrpc/com.atproto.repo.getRecord") {
       expect(Object.fromEntries(url.searchParams)).toEqual({
         repo: DID,
@@ -54,7 +50,7 @@ function network(answers: Network = {}) {
     }
     return json({ error: "NotFound" }, 404);
   };
-  const images = createPublicImages({ fetch, fileFetch: fetch, plcUrl: new URL("https://plc.test") });
+  const images = createPublicImages({ fetch, fileFetch: fetch, identity: identityOver({ fetch }) });
   return { images, asked };
 }
 
@@ -108,6 +104,15 @@ describe("a library image read", () => {
     expect(await images.read(DID, RKEY, VERSION)).toEqual({ ok: false, reason: "failed" });
   });
 
+  test("a_directory_that_does_not_answer_is_unavailable", async () => {
+    const down = () => {
+      throw new NetGuardError("egress.timeout");
+    };
+    for (const plc of [down, () => json({}, 503)]) {
+      expect(await network({ plc }).images.read(DID, RKEY, VERSION)).toEqual({ ok: false, reason: "unavailable" });
+    }
+  });
+
   test("an_unknown_did_is_not_found_and_a_down_pds_is_unavailable", async () => {
     expect(
       await network({ plc: () => json({ message: "DID not registered" }, 404) }).images.read(DID, RKEY, VERSION),
@@ -133,20 +138,20 @@ describe("an avatar read", () => {
   };
   const fetch: Fetch = async (input) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
-    if (url.host === "plc.test") return json(didDocument);
+    if (url.host === "plc.test") return json(DOC);
     if (url.pathname === "/xrpc/com.atproto.repo.getRecord")
       return json({ uri: `at://${DID}/sh.unset.actor.profile/self`, cid: VERSION, value: profile });
     if (url.pathname === "/xrpc/com.atproto.sync.getBlob") return new Response(PNG);
     return json({ error: "NotFound" }, 404);
   };
-  const plcUrl = new URL("https://plc.test");
+  const identity = identityOver({ fetch });
 
   test("another_apps_png_is_served_as_the_webp_the_worker_makes", async () => {
     const sent: Uint8Array[] = [];
     const images = createPublicImages({
       fetch,
       fileFetch: fetch,
-      plcUrl,
+      identity,
       convert: async (bytes) => {
         sent.push(bytes);
         return { ok: true, image: { webp: WEBP, width: 1, height: 1 }, pdq: { hash: "0".repeat(64), quality: 0 } };
@@ -157,14 +162,14 @@ describe("an avatar read", () => {
   });
 
   test("without_the_worker_or_when_it_refuses_the_png_is_not_served", async () => {
-    expect(await createPublicImages({ fetch, fileFetch: fetch, plcUrl }).readAvatar(DID, PNG_CID)).toEqual({
+    expect(await createPublicImages({ fetch, fileFetch: fetch, identity }).readAvatar(DID, PNG_CID)).toEqual({
       ok: false,
       reason: "failed",
     });
     const busy = createPublicImages({
       fetch,
       fileFetch: fetch,
-      plcUrl,
+      identity,
       convert: async () => ({ ok: false, code: "busy" }),
     });
     expect(await busy.readAvatar(DID, PNG_CID)).toEqual({ ok: false, reason: "unavailable" });

@@ -19,12 +19,15 @@ import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { createPlugins, type InstallationStore, type RunCall } from "../../domains/plugins/index.ts";
 import { startTestMembers } from "../../libs/auth/test-members.ts";
 import { startTestOpenFga } from "../../libs/openfga/test-store.ts";
+import { createNotificationStore } from "../../libs/postgres/notification-store.ts";
 import { createPluginInstallations } from "../../libs/postgres/plugin-installations.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../../libs/postgres/authorizer.ts";
 import { LockNamespace, withAdvisoryLock } from "../../libs/postgres/lock.ts";
 import { createPool, type Pool } from "../../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
+import { createNotifications } from "../../modules/notifications/service.ts";
 import { createLogger } from "../../shared/log/index.ts";
+import { pluginNotices } from "../jobs/plugin-notices.ts";
 import { internalApi } from "./internal-api.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
 
@@ -80,6 +83,8 @@ let app: ReturnType<typeof internalApi>;
 const tokens = new Map<Did, string>();
 /** Every value a plugin stored, by member and plugin. */
 const values = new Map<string, Readonly<Record<string, object>>>();
+/** Where a notice is held once Core has checked it and before it is written; it goes straight on otherwise. */
+let beforeNotice: () => Promise<void> = async () => {};
 /** What the plugin does with its way to call Core, and the clock its deadline is read from. */
 let plugin: (core: RunCall) => Promise<unknown>;
 let now: () => number;
@@ -156,6 +161,11 @@ beforeAll(async () => {
     standings: createStandings(pool, 2_000),
     recorded: fga.access.authorizer,
   });
+  const notifications = createNotificationStore(pool);
+  const userOf = async (did: Did) => {
+    const headers = new Headers({ authorization: `Bearer ${tokens.get(did)}` });
+    return (await members.sessions.viewer(headers))?.userId ?? null;
+  };
   const lockPool = await postgres.connectAs(database, "backend");
   oneChange = (key, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pluginInstall, key, work);
   const stopping = (at: string) => {
@@ -198,7 +208,15 @@ beforeAll(async () => {
     mayOpen: (owner) => publicPages.mayOpen(owner),
     core: {
       readProfile: async (_member, did) => ({ did }),
-      notify: async () => "sent",
+      notify: pluginNotices({
+        memberUser: userOf,
+        store: notifications,
+        limit: async () => true,
+        choose: async () => {
+          await beforeNotice();
+          return { show: true, badge: true };
+        },
+      }),
       saveBookmark: async () => ({ key: "a".repeat(32) }),
       listBookmarks: async () => [],
       removeBookmark: async () => "removed",
@@ -220,6 +238,11 @@ beforeAll(async () => {
       authorizer,
       passkeys: { gate: async () => confirmation },
       plugins,
+      notifications: createNotifications(
+        notifications,
+        (headers) => members.sessions.viewer(headers),
+        async () => ({ status: "invalid" }),
+      ),
       pluginWorker: {
         open: async () => "refused",
         check: async (token) => (token === WORKER ? "ok" : "refused"),
@@ -252,6 +275,7 @@ beforeEach(async () => {
   now = Date.now;
   stopsAt = null;
   confirmation = null;
+  beforeNotice = async () => {};
   decides = deciders.Postgres.up;
   plugin = async () => "ran";
   values.clear();
@@ -483,6 +507,60 @@ describe("installing again with the grants held, while another change of the plu
   test("with nothing changed in between it needs none", async () => {
     confirmation = "passkey_required";
     expect(await installBehind(() => change("PUT", [kept, revoked]))).toEqual(["done", "done"]);
+  });
+});
+
+describe("a notice on its way when its plugin is taken away", () => {
+  const NOTIFY = "sh.unset.plugin.notify";
+  const asMember = (method: string, path: string, body?: unknown) => {
+    const headers = { authorization: `Bearer ${tokens.get(ME)}`, "content-type": "application/json" };
+    const init = { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) };
+    return app.handle(new Request(`http://backend${path}`, init));
+  };
+  const listed = async () => {
+    const response = await asMember("GET", "/me/notifications");
+    return ((await response.json()) as { data: readonly { text: string }[] }).data.map((entry) => entry.text);
+  };
+  /** What the plugin is told of a notice `change` came before, once Core had checked it. */
+  const overtakenBy = async (text: string, change: () => Promise<void>) => {
+    const [reached, release] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    beforeNotice = () => {
+      reached.resolve();
+      return release.promise;
+    };
+    plugin = (core) => callCore(core, NOTIFY, { text });
+    const running = run(ME);
+    await reached.promise;
+    await change().finally(release.resolve);
+    return running;
+  };
+
+  test.each([
+    ["removed", async () => expect((await asMember("DELETE", "/me/plugins/one")).ok).toBe(true)],
+    [
+      "kept without the grant",
+      async () => {
+        const kept = { operations: ["sh.unset.plugin.settings.read"], author: AUTHOR };
+        expect((await asMember("PUT", "/me/plugins/one", kept)).ok).toBe(true);
+      },
+    ],
+  ] as const)("is not delivered once the plugin is %s", async (what, change) => {
+    await install(ME, [NOTIFY]);
+    expect(await overtakenBy(`${what} before it`, change)).toBe("denied");
+    expect(await listed()).not.toContain(`${what} before it`);
+  });
+
+  test("is delivered when the plugin still may", async () => {
+    await install(ME, [NOTIFY]);
+    expect(await overtakenBy("nothing changed", async () => {})).toBe("ok");
+    expect(await listed()).toContain("nothing changed");
+  });
+
+  test("is refused, not delivered, when the permission can no longer be read", async () => {
+    await install(ME, [NOTIFY]);
+    const down = async () => void (decides = deciders.Postgres.down);
+    expect(await overtakenBy("nobody to ask", down)).toBe("unavailable");
+    expect(await listed()).not.toContain("nobody to ask");
   });
 });
 

@@ -9,10 +9,9 @@ import type { CardRepo } from "../../domains/page/card-repo.ts";
 import { CARD_COLLECTION } from "../../domains/page/public-page.ts";
 import { PAGE_COLLECTION } from "../../domains/page/visibility.ts";
 import { AUDIENCE_SPACES } from "../../domains/profile/audience.ts";
-import type { IdentityNetwork } from "../../domains/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { newAccount, PDS, type TestAccount } from "./accounts.check.ts";
-import { didResolverForOAuth } from "./oauth/identity-resolvers.ts";
+import { didDocument } from "./identity.fake.ts";
 import { createOAuthClient, runtimeImplementation, type SavedSession, type SavedState } from "./oauth/oauth-client.ts";
 import { PRIVATE_SPACE, SCOPE } from "./oauth/scopes.ts";
 import { createPdsCall } from "./pds/pds-call.ts";
@@ -122,16 +121,9 @@ async function signedIn(scope: string) {
   const note = (event: string) => void logged.push(event);
   const log: Logger = { info: note, warn: note, error: note, logError: () => undefined };
   const requestLock = async <T>(_name: string, work: () => T | PromiseLike<T>) => work();
-  const resolveDid = () =>
-    Promise.resolve({
-      did,
-      pds: new URL(issuer),
-      signingKeyMultibase: null,
-      rawAlsoKnownAs: [`at://${account.handle}`],
-    });
-  const unresolved: IdentityNetwork = {
-    txt: () => Promise.resolve({ kind: "no_record" }),
-    get: () => Promise.resolve({ kind: "unavailable" }),
+  const { handle } = account;
+  const identityResolver = {
+    resolve: () => Promise.resolve({ did, handle, didDoc: didDocument(did, issuer, [handle]) } as never),
   };
   const ours = await createOAuthClient({
     redirectUri: REDIRECT,
@@ -139,8 +131,8 @@ async function signedIn(scope: string) {
     sessionStore,
     requestLock,
     fetch: network,
-    network: unresolved,
-    resolveDid,
+    identityResolver,
+    knownPds: () => undefined,
     log,
   });
   // An older image is the same client with the scope it asked for: a loopback client's id carries its scope.
@@ -155,8 +147,7 @@ async function signedIn(scope: string) {
           sessionStore: libraryStore(),
           runtimeImplementation: runtimeImplementation(requestLock),
           fetch: Object.assign(network, { preconnect: () => undefined }),
-          handleResolver: { resolve: () => Promise.resolve(null) },
-          didResolver: didResolverForOAuth(resolveDid),
+          identityResolver,
           allowHttp: false,
         });
   const answer = await agree(account, await client.authorize(did, { scope }));

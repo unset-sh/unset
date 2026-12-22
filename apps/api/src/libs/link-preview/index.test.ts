@@ -55,7 +55,7 @@ function guardAnswering(
   ) => Promise<{
     status: number;
     headers?: Record<string, string>;
-    body: Uint8Array;
+    body: Uint8Array<ArrayBuffer>;
   }>,
 ) {
   const asked: {
@@ -71,7 +71,7 @@ function guardAnswering(
         redirects: req.redirects,
       });
       const out = await answer(policy, req);
-      return { headers: out.headers ?? {}, status: out.status, body: out.body };
+      return { headers: new Headers(out.headers), status: out.status, body: out.body };
     },
   };
   return {

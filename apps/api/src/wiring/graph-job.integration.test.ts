@@ -15,6 +15,7 @@ import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-data
 import { clientOf } from "../libs/valkey/client.ts";
 import type { GraphAppOptions } from "./test-graph-app.ts";
 import { startProcess, until } from "./test-process.ts";
+import { wipeQueue } from "../libs/valkey/test-wipe.ts";
 
 const url = process.env.VALKEY_URL;
 const password = process.env.VALKEY_PASSWORD;
@@ -72,11 +73,7 @@ afterEach(async () => {
 });
 
 /** Every key the queue has, gone, as after a lost volume. */
-async function wipe() {
-  const keys = (await valkey.send("KEYS", [`${prefix}:*`])) as string[];
-  if (keys.length > 0) await valkey.send("DEL", keys);
-  return keys.length;
-}
+const wipe = () => wipeQueue(valkey, prefix);
 
 /** The members' hosts over HTTP: they go away, or hold one call before it arrives or once it is done. */
 function startHosts() {
@@ -161,7 +158,7 @@ const settled = async (app: ReturnType<typeof start>) => {
 
 async function befriend() {
   await graph.ask(A, B, "friend");
-  await graph.answer(B, A, "friend", true);
+  await graph.answer(B, A, true);
   await graph.inbox(A);
   expect(friends()).toEqual({ mine: true, theirs: true });
 }
@@ -213,7 +210,7 @@ test("a member is visited at once when prompted, without waiting for the next lo
 
 test("what arrived in an inbox while no callback did is found by the look at everyone", async () => {
   await graph.ask(A, B, "friend");
-  await graph.answer(B, A, "friend", true);
+  await graph.answer(B, A, true);
   await sql("DELETE FROM app.graph_due");
   expect(friends()).toEqual({ mine: false, theirs: true });
   start("only");
@@ -363,10 +360,10 @@ test("a process told to stop leaves a member it was visiting to the next", async
   expect(await first.terminate()).toBe(0);
   expect(await queued(A)).toBe(true);
   held.release();
-  start("second");
-  await until(async () => {
-    await makeDue();
-    return endings() > 0 && !(await queued(A));
-  });
-  expect(endings()).toBe(1);
+  // The minutes until the visit cut short is made again, then the half minute until the one after a delivery.
+  await makeDue();
+  const second = start("second");
+  await until(() => second.logged("graph.sync_done").some(({ attempt }) => attempt === 2));
+  await makeDue();
+  await delivered();
 }, 60_000);

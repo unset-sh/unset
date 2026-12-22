@@ -23,13 +23,15 @@ type GraphJobDeps = {
   /** Whether space hosts tell of changes, so looking at everyone once a day is enough. */
   readonly notified: boolean;
   readonly reconcile: Graph["reconcile"];
+  /** Where a member's repo is, as of the last minutes; throws when nobody can say. */
+  readonly pdsOf: (did: Did) => Promise<URL>;
 };
 
 /** Has a member visited now. A queue that did not take it only leaves that to the next look. */
 export type GraphPrompt = (did: Did) => Promise<void>;
 
 export function wireGraphJob(
-  { log, pool, graphDue, notified, reconcile }: GraphJobDeps,
+  { log, pool, graphDue, notified, reconcile, pdsOf }: GraphJobDeps,
   jobs: JobsWiring,
 ): GraphPrompt {
   const visit = visitMember(
@@ -38,7 +40,13 @@ export function wireGraphJob(
       done: warnOnFailure(log, "graph.requeue_failed", graphDue.done),
       again: warnOnFailure(log, "graph.requeue_failed", graphDue.again),
       failed: warnOnFailure(log, "graph.requeue_failed", graphDue.failed),
-      authorized: (did) => oauthSessionExists(pool, did),
+      authorized: async (did) => {
+        if (!(await oauthSessionExists(pool, did))) return false;
+        // Known before the grant is used, so that one for a server they have left ends instead of writing there
+        // (libs/atproto/oauth/oauth-client.ts). A visit that cannot find out is made again.
+        await pdsOf(did);
+        return true;
+      },
       reconcile,
       report: (ok, tries) =>
         ok ? log.info("graph.sync_done", { attempt: tries }) : log.warn("graph.sync_failed", { attempt: tries }),

@@ -3,6 +3,7 @@ import type { Did } from "../../../domains/identity/index.ts";
 import { type Allowance, pagesOf } from "../listing.ts";
 import { PRIVATE_SPACE } from "../oauth/scopes.ts";
 import type { PdsContext } from "./pds-call.ts";
+import { isXrpcError } from "./repo-record.ts";
 
 export { getRecord };
 
@@ -90,23 +91,35 @@ export async function findSpace(agent: Agent, did: Did, type: SpaceType = PRIVAT
   const listed = await xrpc(agent, "com.atproto.space.listSpaces", {
     query: { spaceType: type, spaceDid: did },
   });
-  const spaces = Array.isArray(listed.spaces) ? (listed.spaces as { space?: unknown }[]) : [];
-  const found = spaces.map((entry) => entry.space).find((space) => typeof space === "string");
-  return typeof found === "string" ? found : undefined;
+  const at = `at:space/${did}/${type}/`;
+  const usable = (space: unknown): space is string =>
+    typeof space === "string" && space.startsWith(at) && space.length > at.length;
+  // Taken for "none", an answer that names no usable space would have a second one made.
+  if (!Array.isArray(listed.spaces)) throw new Error("listSpaces answered no list");
+  const spaces = (listed.spaces as ({ space?: unknown } | null)[]).map((entry) => entry?.space);
+  if (!spaces.every(usable)) throw new Error("listSpaces answered a space without a usable address");
+  return spaces[0];
 }
 
+/**
+ * The member's space of `type`, made when they have none. A private space from before it was keyed `self` has a key of
+ * its own and is used as it is.
+ */
 export async function ensureSpace(agent: Agent, did: Did, type: SpaceType = PRIVATE_SPACE): Promise<string> {
   const found = await findSpace(agent, did, type);
   if (found !== undefined) return found;
-  const created = await xrpc(agent, "com.atproto.space.createSpace", {
-    body: {
-      spaceType: type,
-      ...(type === PRIVATE_SPACE ? {} : { skey: "self" }),
-      policy: SPACE_POLICIES[type],
-    },
-  });
-  if (typeof created.space !== "string") throw new Error("createSpace answered no space");
-  return created.space;
+  try {
+    const created = await xrpc(agent, "com.atproto.space.createSpace", {
+      body: { spaceType: type, skey: "self", policy: SPACE_POLICIES[type] },
+    });
+    if (typeof created.space !== "string") throw new Error("createSpace answered no space");
+    return created.space;
+  } catch (error) {
+    // Another first write made it since the look above.
+    const made = isXrpcError(error, "SpaceAlreadyExists") ? await findSpace(agent, did, type) : undefined;
+    if (made === undefined) throw error;
+    return made;
+  }
 }
 
 export function context(ms = 15_000): PdsContext {

@@ -63,6 +63,24 @@ describe("buckets", () => {
     expect(limits.consume("login", { ip: ip("9.9.9.9") }).ok).toBe(false);
   });
 
+  test("a_refusal_names_the_longest_wait_of_the_empty_buckets", () => {
+    const quick = { capacity: 1, refillPerSec: 1, scope: "ip" } as const;
+    const slow = { capacity: 1, refillPerSec: perMin(1), scope: "global" } as const;
+    for (const search of [
+      [quick, slow],
+      [slow, quick],
+    ]) {
+      const { limits, advance } = limiter({ table: { default: [quick], search } });
+      const ask = () => limits.consume("search", { ip: ip("9.9.9.9") });
+      expect(ask()).toEqual({ ok: true });
+      expect(ask()).toEqual({ ok: false, retryAfterS: 60 });
+      advance(45_000);
+      expect(ask()).toEqual({ ok: false, retryAfterS: 15 });
+      advance(15_000);
+      expect(ask()).toEqual({ ok: true });
+    }
+  });
+
   test("clock_backwards_refills_nothing", () => {
     const { limits, advance } = limiter();
     for (let i = 0; i < 10; i += 1) limits.consume("login", { ip: ip("9.9.9.9") });

@@ -109,6 +109,28 @@ function hostOf(req: IncomingMessage): string | undefined {
   return new URL(`http://${raw}`).hostname.toLowerCase();
 }
 
+/** How much of a refused body is still read, and for how long, before the connection closes. */
+const REFUSED_BODY_BYTES = 4 * 1024 * 1024;
+const REFUSED_BODY_MS = 5_000;
+
+/**
+ * Answers 413, then reads on for a while and throws it away: a connection closed on a caller who is still sending
+ * loses them the answer.
+ */
+async function refuseBody(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  res.writeHead(413, { "content-type": "text/plain; charset=utf-8", connection: "close" });
+  res.write("http.payload_too_large\n");
+  await new Promise<void>((done) => {
+    let left = REFUSED_BODY_BYTES;
+    const late = setTimeout(done, REFUSED_BODY_MS);
+    req.on("data", (chunk: Buffer) => (left -= chunk.length) < 0 && done());
+    for (const over of ["end", "error", "close"]) req.once(over, done);
+    req.resume();
+    res.once("close", () => clearTimeout(late));
+  });
+  res.end();
+}
+
 /**
  * An agent's protocol call (src/lib/server/agents/lane.ts), outside SvelteKit: the body is read up to AGENT_MAX_BODY,
  * and the answer streams back, as an MCP answer may be an event stream.
@@ -116,14 +138,10 @@ function hostOf(req: IncomingMessage): string | undefined {
 async function agentCall(req: IncomingMessage, res: ServerResponse, lane: AgentLane, reqId: string): Promise<void> {
   const chunks: Buffer[] = [];
   let size = 0;
-  for await (const chunk of req as AsyncIterable<Buffer>) {
+  // Leaving this loop keeps the request open, which its default would close.
+  for await (const chunk of req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > AGENT_MAX_BODY) {
-      res
-        .writeHead(413, { "content-type": "text/plain; charset=utf-8", connection: "close" })
-        .end("http.payload_too_large\n");
-      return;
-    }
+    if (size > AGENT_MAX_BODY) return refuseBody(req, res);
     chunks.push(chunk);
   }
   const headers = new Headers();

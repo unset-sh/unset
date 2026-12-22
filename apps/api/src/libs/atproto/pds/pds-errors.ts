@@ -8,15 +8,8 @@ import {
   TokenRefreshError,
   TokenRevokedError,
 } from "@atproto/oauth-client";
-import { NetGuardError } from "../../egress/index.ts";
-
-const NET_TRANSIENT = new Set([
-  "egress.timeout",
-  "egress.connect",
-  "egress.dns_failed",
-  "egress.dns_timeout",
-  "egress.tls",
-]);
+import { identityErrorIn } from "../../../domains/identity/index.ts";
+import { isUnreachable, NetGuardError } from "../../egress/index.ts";
 
 export function className(error: unknown): string {
   return error instanceof Error && error.name !== "" ? error.name : "Error";
@@ -59,10 +52,6 @@ export function isLockTimeout(error: unknown): boolean {
   return error.name === "LockError" && record(error)?.code === "lock.timeout";
 }
 
-function netTransient(error: unknown): boolean {
-  return error instanceof NetGuardError && NET_TRANSIENT.has(error.code);
-}
-
 /** What `client.restore` did. `unexpected` is still not a logout: the caller logs the class and returns transient. */
 export function restoreOutcome(error: unknown): "auth_dead" | "lock_timeout" | "unavailable" | "unexpected" {
   if (
@@ -77,7 +66,8 @@ export function restoreOutcome(error: unknown): "auth_dead" | "lock_timeout" | "
     return "auth_dead";
   }
   if (isLockTimeout(error)) return "lock_timeout";
-  if (netTransient(error)) return "unavailable";
+  // A renewal asks for the member's identity afresh first, so an outage there comes before any token is spent.
+  if (isUnreachable(error) || identityErrorIn(error)?.kind === "unavailable") return "unavailable";
   if (error instanceof OAuthResponseError && error.status >= 500) return "unavailable";
   return "unexpected";
 }
@@ -133,6 +123,8 @@ export function opFailure(error: unknown): OpFailure {
     const name = xrpcName(error);
     if (name !== undefined) return { kind: "rejected", xrpcError: name, status };
   }
-  if (netTransient(error) || (status !== undefined && status >= 500)) return { kind: "retryable" };
+  // Not a wrapped one, which the member's OAuth session throws: writes that lost their answer would be sent again.
+  if (error instanceof NetGuardError && isUnreachable(error)) return { kind: "retryable" };
+  if (status !== undefined && status >= 500) return { kind: "retryable" };
   return { kind: "unexpected" };
 }

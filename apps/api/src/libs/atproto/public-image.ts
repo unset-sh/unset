@@ -1,9 +1,6 @@
-// A library image's file for any reader, with no session: the DID's PDS from its document (the installed DID resolver
-// on this app's egress guard, as public-profile.ts), then com.atproto.repo.getRecord at the version the use names and
+// A library image's file for any reader, with no session: the DID's PDS from its document (identity.ts), then com.atproto.repo.getRecord at the version the use names and
 // com.atproto.sync.getBlob for its file. Only a file the record names, in WebP, within the lexicon's size, is answered
 // (domains/image/image.ts isRecordFile), without its Exif or XMP: another app may have written the file with them.
-import { createDidResolver } from "@atproto-labs/did-resolver";
-import { DidError, extractPdsUrl } from "@atproto/did";
 import { blobCid, bytesMatchCid } from "@unset-sh/lexicons";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import { IMAGE_COLLECTION } from "../../domains/page/page-commit.ts";
@@ -11,8 +8,11 @@ import { isRecordFile, isWebpFile, parseImageRecord } from "../../domains/image/
 import type { ImageConverter } from "../../domains/image/upload.ts";
 import { chosenAvatar, MAX_AVATAR_BYTES, PROFILE_COLLECTION } from "../../domains/profile/profile.ts";
 import { MAIN_PAGE } from "../../domains/page/visibility.ts";
+import { parseDid } from "../../domains/identity/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
+import type { Identity } from "./identity.ts";
+import { identityFailure } from "./public-profile.ts";
 import { type PublicReadFailure, publicAgent, publicReadFailure, readPublicRecord } from "./pds/public-record.ts";
 
 export type PublicImageResult =
@@ -20,29 +20,32 @@ export type PublicImageResult =
   | PublicReadFailure;
 
 export type PublicImageOptions = {
-  /** The guarded fetch for the DID document and the record (bounded to 1 MiB here, as every atproto response). */
+  /** The guarded fetch for the record (bounded to 1 MiB here, as every atproto response). */
   readonly fetch: Fetch;
   /** The guarded fetch for the file, whose response cap is the lexicon's largest file. */
   readonly fileFetch: Fetch;
-  readonly plcUrl: URL;
+  readonly identity: Pick<Identity, "pdsOf">;
   /** The image worker, which re-encodes a PNG or JPEG avatar another app wrote; without it only a WebP is served. */
   readonly convert?: ImageConverter | undefined;
 };
 
 export function createPublicImages(options: PublicImageOptions) {
-  const fetch = Object.assign(boundAtprotoFetch(options.fetch), { preconnect: () => undefined });
-  const dids = createDidResolver({ fetch, plcDirectoryUrl: options.plcUrl });
+  const fetch = boundAtprotoFetch(options.fetch);
+  const serviceOf = async (did: string): Promise<URL | PublicReadFailure> => {
+    const parsed = parseDid(did);
+    if (parsed === null) return { ok: false, reason: "not_found" };
+    try {
+      return await options.identity.pdsOf(parsed);
+    } catch (error) {
+      return { ok: false, reason: identityFailure(error) };
+    }
+  };
 
   return {
     /** The file of `did`'s image record `rkey` at version `cid`. A newer version of the record is not_found. */
     read: async (did: string, rkey: string, cid: string): Promise<PublicImageResult> => {
-      let service: URL;
-      try {
-        service = extractPdsUrl(await dids.resolve(did as Parameters<typeof dids.resolve>[0]));
-      } catch (error) {
-        if (error instanceof DidError && error.status >= 500) return { ok: false, reason: "unavailable" };
-        return { ok: false, reason: "not_found" };
-      }
+      const service = await serviceOf(did);
+      if (!(service instanceof URL)) return service;
       const stored = await readPublicRecord(fetch, service, did, IMAGE_COLLECTION, rkey, cid);
       if (!stored.ok) return stored;
       if (stored.cid !== cid) return { ok: false, reason: "not_found" };
@@ -70,13 +73,8 @@ export function createPublicImages(options: PublicImageOptions) {
      * re-encoded by the image worker). A generated avatar, or another picture than `expected`, is not_found.
      */
     readAvatar: async (did: string, expected: string | undefined): Promise<PublicImageResult> => {
-      let service: URL;
-      try {
-        service = extractPdsUrl(await dids.resolve(did as Parameters<typeof dids.resolve>[0]));
-      } catch (error) {
-        if (error instanceof DidError && error.status >= 500) return { ok: false, reason: "unavailable" };
-        return { ok: false, reason: "not_found" };
-      }
+      const service = await serviceOf(did);
+      if (!(service instanceof URL)) return service;
       const stored = await readPublicRecord(fetch, service, did, PROFILE_COLLECTION, MAIN_PAGE);
       if (!stored.ok) return stored;
       const cid = chosenAvatar(stored.value);

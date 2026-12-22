@@ -35,6 +35,13 @@ test("the status line is on the page, empty, before the request is answered", ()
   expect(screen.getByRole("button", { name: "Accept request" })).toBeInTheDocument();
 });
 
+test("a request from someone whose handle can't be checked is named by their DID, not by the last one known", () => {
+  const requests = [{ did: DID, kind: "friend", lastHandle: "ada.example.com", createdAt: "2026-12-01T00:00:00.000Z" }];
+  const { container } = render(Page, { props: { data: { ...data, requests }, form: null } as unknown as Props });
+  expect(screen.getByRole("heading", { name: `${DID} wants to be friends` })).toBeInTheDocument();
+  expect(container).not.toHaveTextContent("ada.example.com");
+});
+
 test("the answer buttons are not busy until an answer is on its way", () => {
   render(Page, { props: { data, form: null } as unknown as Props });
   expect(screen.getByRole("button", { name: "Accept request" })).toHaveAttribute("aria-busy", "false");
@@ -47,7 +54,7 @@ test("a row keeps focus when its detail opens beside the list", () => {
 });
 
 test("answering fills that status line and removes the controls", () => {
-  const form = { answered: { did: DID, kind: "friend", approved: true } };
+  const form = { answered: { did: DID, approved: true } };
   const { container } = render(Page, { props: { data, form } as unknown as Props });
   expect(statusOf(container)).toHaveTextContent("Request accepted");
   expect(screen.queryByRole("button", { name: "Accept request" })).not.toBeInTheDocument();
@@ -57,7 +64,6 @@ test("a failed answer is shown once, beside the request", () => {
   const form = {
     error: "The service is unavailable.",
     did: DID,
-    kind: "friend",
   };
   render(Page, { props: { data, form } as unknown as Props });
   expect(screen.getAllByRole("alert")).toHaveLength(1);
@@ -127,7 +133,7 @@ test("failed requests get the same problem with a Try again link, never 'No pend
   render(Page, {
     props: { data: { ...listed, filter: "requests", requests: null }, form: null } as unknown as Props,
   });
-  expect(screen.getByText("Your follow and friend requests couldn't be loaded")).toBeInTheDocument();
+  expect(screen.getByText("Your friend requests couldn't be loaded")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /Try again/ })).toHaveAttribute("href", "/notifications?f=requests");
   expect(screen.queryByText(/No pending requests/)).not.toBeInTheDocument();
   at.url = new URL("https://unset.test/notifications");

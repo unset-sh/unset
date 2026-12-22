@@ -2,6 +2,7 @@
 // by client-routes.ts); everything else falls through to the chat door's 404. Routes requests through each environment's
 // Traefik files as Traefik would; needs no Synapse.
 import { describe, expect, test } from "bun:test";
+import { BlockList } from "node:net";
 import { ALLOWLIST, allowed, GENERATED, traefikRoutes } from "../../../deploy/services/matrix/client-routes.ts";
 
 const ROOT = new URL("../../../", import.meta.url).pathname;
@@ -27,10 +28,12 @@ type Dynamic = {
 const files = (pattern: string) => [...new Bun.Glob(pattern).scanSync({ cwd: ROOT, dot: false })];
 const parse = async (path: string): Promise<unknown> => Bun.YAML.parse(await Bun.file(`${ROOT}${path}`).text());
 
-type Request = { readonly host: string; readonly method: string; readonly path: string };
+/** `client` is the address the connection comes from; without one it is a visitor from outside. */
+type Request = { readonly host: string; readonly method: string; readonly path: string; readonly client?: string };
+const VISITOR = "203.0.113.7";
 
 /**
- * A Traefik v3 rule as a predicate: Host, Method, Path, PathPrefix and PathRegexp matchers joined by `&&`, `||`, `!` and
+ * A Traefik v3 rule as a predicate: Host, ClientIP, Method, Path, PathPrefix and PathRegexp matchers joined by `&&`, `||`, `!` and
  * parentheses, the only forms these files use; anything else throws.
  */
 function matcher(rule: string): (request: Request) => boolean {
@@ -51,6 +54,12 @@ function matcher(rule: string): (request: Request) => boolean {
     const [, name = "", arg = ""] = /^([A-Za-z]+)\(`([^`]*)`\)$/u.exec(token) ?? [];
     if (name === "Host") return (r) => r.host === arg;
     if (name === "HostRegexp") return (r) => new RegExp(arg, "u").test(r.host);
+    if (name === "ClientIP") {
+      const [network = "", prefix = "32"] = arg.split("/");
+      const range = new BlockList();
+      range.addSubnet(network, Number(prefix));
+      return (r) => range.check(r.client ?? VISITOR);
+    }
     if (name === "Method") return (r) => r.method === arg;
     if (name === "Path") return (r) => r.path === arg;
     if (name === "PathPrefix") return (r) => r.path.startsWith(arg);
@@ -317,8 +326,17 @@ test("staging isolates the PDS listener from every web and chat router", async (
       });
     }
   }
-  const selected = (entryPoint: string, host: string, path: string) =>
-    routes.filter((route) => route.entryPoints.includes(entryPoint) && route.match({ host, method: "GET", path }));
+  // The API's listener is asked from the API's network (pds-api in compose.yaml), every other one by a visitor.
+  const API = "10.250.38.34";
+  const selected = (
+    entryPoint: string,
+    host: string,
+    path: string,
+    client = entryPoint === "pdsinternal" ? API : VISITOR,
+  ) =>
+    routes.filter(
+      (route) => route.entryPoints.includes(entryPoint) && route.match({ host, method: "GET", path, client }),
+    );
   const chosen = (entryPoint: string, host: string) =>
     selected(entryPoint, host, "/").sort((a, b) => b.priority - a.priority)[0]?.service;
   expect(chosen("pdssecure", "ozone.staging.unset.ac")).toBe("ozone");
@@ -365,6 +383,9 @@ test("staging isolates the PDS listener from every web and chat router", async (
   expect(selected("pdsinternal", "staging.unset.ac", "/xrpc/com.atproto.repo.getRecord").map((r) => r.service)).toEqual(
     ["pds"],
   );
+  // It has no password limit, so it answers no other network Traefik joins.
+  for (const client of ["10.250.38.18", "10.250.38.50", "172.21.0.2", VISITOR])
+    expect(selected("pdsinternal", "staging.unset.ac", "/xrpc/com.atproto.repo.getRecord", client)).toEqual([]);
   expect(selected("pdsinternal", "ozone.staging.unset.ac", "/")).toEqual([]);
   expect(selected("pdsinternal", "groups.staging.unset.ac", "/")).toEqual([]);
   expect(selected("pdsinternal", "staging.unset.sh", "/")).toEqual([]);

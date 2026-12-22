@@ -220,6 +220,7 @@ async function workerPass(over: Pass = {}): Promise<number> {
       await repairLevel(levels, openFga, fga.access.authorizer)(did);
       await over.repaired?.();
     },
+    pdsOf: () => Promise.resolve(new URL("https://pds.test")),
   });
   const due = await changes.due(100);
   for (const did of due) {

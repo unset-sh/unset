@@ -5,14 +5,8 @@ import type { Did } from "../identity/index.ts";
 export const ACTIVITY_PAGE = 50;
 
 export type ActivityEntry =
-  | { readonly kind: "joined"; readonly did: Did; readonly handle?: string; readonly at: string }
-  | {
-      readonly kind: "asked";
-      readonly did: Did;
-      readonly handle?: string;
-      readonly at: string;
-      readonly message?: string;
-    };
+  | { readonly kind: "joined"; readonly did: Did; readonly at: string }
+  | { readonly kind: "asked"; readonly did: Did; readonly at: string; readonly message?: string };
 
 export type ActivityPage = { readonly entries: readonly ActivityEntry[]; readonly cursor?: string };
 
@@ -27,27 +21,14 @@ export function activityPage(entries: readonly ActivityEntry[], cursor?: string,
   return rest.length > limit && last !== undefined ? { entries: page, cursor: keyOf(last) } : { entries: page };
 }
 
-/** The entries from who joined, named by the member list's handles, and the requests waiting; a request whose time
- * cannot be read is left out. */
+/** The entries from who joined and the requests waiting; a request whose time cannot be read is left out. */
 export function activityEntries(
   joined: readonly { readonly did: Did; readonly createdAt: string }[],
-  members: readonly { readonly did: Did; readonly handle?: string }[],
-  requests: readonly {
-    readonly did: Did;
-    readonly handle?: string;
-    readonly createdAt: string;
-    readonly message?: string;
-  }[],
+  requests: readonly { readonly did: Did; readonly createdAt: string; readonly message?: string }[],
 ): ActivityEntry[] {
-  const handles = new Map(
-    members.flatMap((member) => (member.handle === undefined ? [] : [[member.did, member.handle] as const])),
-  );
   return [
-    ...joined.map(({ did, createdAt }) => {
-      const handle = handles.get(did);
-      return { kind: "joined" as const, did, at: createdAt, ...(handle === undefined ? {} : { handle }) };
-    }),
-    ...requests.flatMap(({ did, handle, createdAt, message }) => {
+    ...joined.map(({ did, createdAt }) => ({ kind: "joined" as const, did, at: createdAt })),
+    ...requests.flatMap(({ did, createdAt, message }) => {
       const at = Date.parse(createdAt);
       if (Number.isNaN(at)) return [];
       return [
@@ -55,7 +36,6 @@ export function activityEntries(
           kind: "asked" as const,
           did,
           at: new Date(at).toISOString(),
-          ...(handle === undefined ? {} : { handle }),
           ...(message === undefined ? {} : { message }),
         },
       ];

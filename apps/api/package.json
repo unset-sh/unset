@@ -30,6 +30,7 @@
     "@atproto-labs/did-resolver": "0.4.1",
     "@atproto-labs/handle-resolver": "0.4.12",
     "@atproto-labs/identity-resolver": "0.5.1",
+    "@atproto-labs/simple-store-memory": "0.2.7",
     "@atproto/api": "0.34.2",
     "@atproto/common-web": "0.5.23",
     "@atproto/crypto": "0.5.9",

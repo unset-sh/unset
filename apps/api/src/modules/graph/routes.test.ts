@@ -30,18 +30,19 @@ describe("graph routes", () => {
     expect(response.status).toBe(409);
   });
 
-  test("a new member past today's allowance is new_member_limit and nothing is asked; a failed ask gives it back", async () => {
+  test("a new member past today's allowance is new_member_limit and nothing is asked; a failed ask gives back what it was charged", async () => {
     const asked: string[] = [];
     const refunded: string[] = [];
-    const app = (answer: "ok" | "limited" | "unavailable", ask: "ok" | "failed") =>
+    let spentFor: Date | undefined;
+    const app = (answer: "charged" | "ok" | "limited" | "unavailable", ask: "ok" | "failed") =>
       internalApi(
         testDeps({
           sessions: signedIn,
           authorizer: allowed,
           trust: {
             ...testDeps().trust,
-            allow: async (_did, action) => (asked.push(action), answer),
-            refund: async (_did, action) => void refunded.push(action),
+            allow: async (_did, action, at) => (asked.push(action), (spentFor = at), answer),
+            refund: async (_did, action, at) => void refunded.push(at === spentFor ? action : "another moment"),
           },
           graph: {
             ask: async () =>
@@ -53,10 +54,12 @@ describe("graph routes", () => {
     expect([limited.status, ((await limited.json()) as { code: string }).code]).toEqual([429, "new_member_limit"]);
     const unknown = await app("unavailable", "ok").handle(send("PUT", `/users/${OTHER}/follow`));
     expect([unknown.status, ((await unknown.json()) as { code: string }).code]).toEqual([503, "trust_unavailable"]);
-    expect((await app("ok", "ok").handle(send("PUT", `/users/${OTHER}/follow`))).status).toBe(200);
-    expect(refunded).toEqual([]);
+    expect((await app("charged", "ok").handle(send("PUT", `/users/${OTHER}/follow`))).status).toBe(200);
+    // Not limited, so not charged: giving one back would undo an earlier action's.
     expect((await app("ok", "failed").handle(send("PUT", `/users/${OTHER}/friend`))).status).toBe(503);
-    expect(asked).toEqual(["friend", "follow", "follow", "friend"]);
+    expect(refunded).toEqual([]);
+    expect((await app("charged", "failed").handle(send("PUT", `/users/${OTHER}/friend`))).status).toBe(503);
+    expect(asked).toEqual(["friend", "follow", "follow", "friend", "friend"]);
     expect(refunded).toEqual(["friend"]);
   });
 
@@ -76,7 +79,7 @@ describe("graph routes", () => {
                   kind: "friend",
                   createdAt: "2026-12-02T00:00:00Z",
                 },
-                { did: ME, kind: "follow", createdAt: "2026-12-01T00:00:00Z" },
+                { did: ME, kind: "friend", createdAt: "2026-12-01T00:00:00Z" },
               ],
               notices: [],
             },
@@ -91,6 +94,35 @@ describe("graph routes", () => {
       requests: { did: string; newMember?: true }[];
     };
     expect(body.requests.map((request) => request.newMember)).toEqual([true, undefined]);
+  });
+
+  test("only a friend request is answered: a follow needs no answer, so one is refused with nothing done", async () => {
+    const answered: unknown[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        graph: {
+          answer: async (...args: unknown[]) => {
+            answered.push(args);
+            return { ok: true, value: undefined };
+          },
+        } as never,
+      }),
+    );
+    const answer = (kind: string) =>
+      app.handle(
+        new Request("http://backend/me/inbox/answers", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ did: OTHER, kind, answer: "approved" }),
+        }),
+      );
+    const refused = await answer("follow");
+    expect([refused.status, ((await refused.json()) as { code: string }).code]).toEqual([422, "invalid_request"]);
+    expect(answered).toEqual([]);
+    expect((await answer("friend")).status).toBe(200);
+    expect(answered).toHaveLength(1);
   });
 
   test("the inbox answers one part, and the next for the cursor it gave", async () => {
@@ -145,7 +177,7 @@ describe("graph routes", () => {
               requests: [
                 {
                   did: OTHER,
-                  kind: "follow",
+                  kind: "friend",
                   createdAt: "2026-12-02T00:00:00Z",
                 },
               ],
@@ -171,7 +203,7 @@ describe("graph routes", () => {
           did: OTHER,
           handle: "b.test",
           displayName: "Bea",
-          kind: "follow",
+          kind: "friend",
           createdAt: "2026-12-02T00:00:00Z",
         },
       ],

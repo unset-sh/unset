@@ -37,7 +37,7 @@
     href={resolve("/(app)/me/@[actor=actor]", { actor: page.params.actor ?? "" })}>Exit preview</a
   >
 </div>
-{#if data.restricted}
+{#if data.restricted && data.pageLevel !== null}
   <p role="status">Your page is for {levelName(data.pageLevel).toLowerCase()}, so this audience sees no cards.</p>
 {/if}
 {#if data.publicCards.length > 0}

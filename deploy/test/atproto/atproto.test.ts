@@ -14,6 +14,8 @@ if (process.env.HEALTH_STACK !== "1")
 // Named on every call: an inherited COMPOSE_PROJECT_NAME would otherwise choose whose volumes `down` removes.
 const PROJECT = `unset-atproto-${crypto.randomUUID().slice(0, 8)}`;
 const COMPOSE = ["docker", "compose", "-p", PROJECT, "-f", join(import.meta.dir, "compose.yaml")];
+/** An image named by HEALTH_API_IMAGE is the one to test, so one that is missing is not built in its place. */
+const given = process.env.HEALTH_API_IMAGE ? ["--no-build"] : [];
 /** On each container started outside the project, so `docker ps --all --filter label=<this>` finds it. */
 const LABEL = `sh.unset.test=${PROJECT}`;
 const COLLECTION = "sh.unset.graph.follow";
@@ -202,7 +204,7 @@ beforeAll(() => {
     writeFileSync(join(secrets, name), `${value}${name === "tap-admin-password" ? "\r\n" : "\n"}`);
     chmodSync(join(secrets, name), 0o644); // each container reads it as its own user
   }
-  compose("up", "-d", "--wait", "--wait-timeout", "300");
+  compose("up", "-d", "--wait", "--wait-timeout", "300", ...given);
 }, 15 * 60_000);
 
 afterAll(() => {

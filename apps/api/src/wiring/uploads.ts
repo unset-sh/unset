@@ -16,7 +16,7 @@ import type { Images } from "./images.ts";
 import type { Stores } from "./stores.ts";
 
 export async function wireUploads(
-  { config, log, pool, guard, valkey, serviceIdentity, handles }: Stores,
+  { config, log, pool, guard, valkey, queueValkey, serviceIdentity, identity }: Stores,
   { pictureCheck, imageConverter }: Images,
 ) {
   const ozone = config.OZONE_URL === undefined ? undefined : new URL(config.OZONE_URL).origin;
@@ -57,7 +57,7 @@ export async function wireUploads(
             },
             store: evidenceStore.keep,
             handleOf: warnOnFailure(log, "evidence.handle_failed", async (did) => {
-              const verdict = await handles.verifyHandle(did);
+              const verdict = await identity.handleOf(did);
               return verdict.status === "verified" ? verdict.handle : undefined;
             }),
           }),
@@ -87,7 +87,10 @@ export async function wireUploads(
       check: pictureCheck,
       convert: imageConverter,
       screen: pictureScreen,
-      drafts: valkey === undefined ? undefined : createDraftStore(valkey),
+      drafts:
+        valkey === undefined || queueValkey === undefined
+          ? undefined
+          : createDraftStore({ cache: valkey, queue: queueValkey }),
     }),
   };
 }

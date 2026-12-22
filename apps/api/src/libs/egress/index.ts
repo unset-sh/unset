@@ -24,7 +24,15 @@ export {
   type EgressEvent,
   type GuardedRequest,
   type GuardedResponse,
+  mediaType,
   type NetGuard,
   type NetGuardSettings,
 } from "./request.ts";
-export { type LookupAnswer, type NetGuardCode, NetGuardError, type ResolveOptions, resolveVetted } from "./resolve.ts";
+export {
+  isUnreachable,
+  type LookupAnswer,
+  type NetGuardCode,
+  NetGuardError,
+  type ResolveOptions,
+  resolveVetted,
+} from "./resolve.ts";

@@ -13,7 +13,7 @@ import { isIP } from "node:net";
 import { deviceLabel } from "../../domains/identity/device-label.ts";
 import type { UploadContext } from "../../domains/image/safety.ts";
 import type { CommunityAvatarsPort, CommunityImagesPort, LibraryImagesPort, PrivateImagesPort } from "./contracts.ts";
-import type { MembersPort, PublicProfilesPort, VisibleCardsPort } from "../profile/contracts.ts";
+import type { MembersPort, OwnerPage, PublicProfilesPort, VisibleCardsPort } from "../profile/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import type { TrustPort } from "../trust/contracts.ts";
 import {
@@ -86,28 +86,54 @@ export function plugin({
   };
   /**
    * Whether `viewer` may have this version of `owner`'s picture: the owner always, anyone else only with a card they
-   * are shown that names it. The repo can hold a picture no card shows any more, and is no reason to serve it.
+   * are shown that names it, on the `page` answered. The repo can hold a picture no card shows any more, and is no
+   * reason to serve it.
    */
   const pictureShown = async (
     viewer: Did | null,
     owner: Did,
     rkey: string,
     cid: string,
-  ): Promise<"yes" | "no" | "unavailable"> => {
-    if (viewer === owner) return "yes";
+  ): Promise<{ readonly page: OwnerPage } | "no" | "unavailable"> => {
     const page = await publicProfiles.read(owner);
     if (!page.ok) return page.reason === "not_found" || page.reason === "no_records" ? "no" : "unavailable";
     // What a visitor is shown everyone is, so most pictures need no question about the viewer.
     const open = await visibleCards.seen(null, owner, page);
-    if (open.ok && showsImage(open.cards, owner, rkey, cid)) return "yes";
+    if (open.ok && showsImage(open.cards, owner, rkey, cid)) return { page };
     const seen = viewer === null ? open : await visibleCards.seen(viewer, owner, page);
     if (!seen.ok) return "unavailable";
-    return showsImage(seen.cards, owner, rkey, cid) ? "yes" : "no";
+    return showsImage(seen.cards, owner, rkey, cid) ? { page } : "no";
+  };
+  /** The file as `viewer` may have it once it is read; asked `again` when fewer people may see the page by then. */
+  const memberPicture = async (
+    viewer: Did | null,
+    owner: Did,
+    rkey: string,
+    cid: string,
+    again = true,
+  ): ReturnType<LibraryImagesPort["read"]> => {
+    const shown =
+      viewer === owner ? "own" : await pictureShown(viewer, owner, rkey, cid).catch(() => "unavailable" as const);
+    if (shown === "unavailable") return { ok: false, reason: "unavailable" };
+    if (shown === "no") return { ok: false, reason: "not_found" };
+    let file = await libraryImages.read(owner, rkey, cid);
+    // Not in the repo: a picture in the owner's personal space, which only a signed-in caller is given.
+    if (viewer !== null && !file.ok && file.reason === "not_found")
+      file = await privateImages.read(owner, rkey, cid, viewer);
+    if (shown === "own" || !file.ok) return file;
+    const narrowed = await visibleCards.narrowedSince(owner, shown.page);
+    if (narrowed === "no") return file;
+    return narrowed === "yes" && again
+      ? memberPicture(viewer, owner, rkey, cid, false)
+      : { ok: false, reason: "unavailable" };
   };
   // One conversion per member at a time in this process, so one account cannot take several of the worker's slots.
   // It cannot bound memory: Elysia has read the body before the handler runs. The server bounds that before the body
   // is read (server/http/upload-places.ts), and web's receive.ts holds one body per member.
   const uploading = new Set<string>();
+  // A copy of the headers: the session read for these very ones is kept, and would answer as it was.
+  const stillSignedIn = (did: Did, headers: Headers) => async () =>
+    (await sessions.current(new Headers(headers)))?.did === did;
   return new Elysia({ name: "images" })
     .use(authz({ sessions, authorizer }))
     .get(
@@ -148,14 +174,7 @@ export function plugin({
           result = await communityImages(group, params.rkey, params.cid, viewer?.did);
         } else {
           const viewer = (await sessions.current(request.headers))?.did ?? null;
-          const member = params.actor as Did;
-          const shown = await pictureShown(viewer, member, params.rkey, params.cid).catch(() => "unavailable" as const);
-          if (shown === "unavailable") return status(503, problem(503, "pds_unreachable"));
-          if (shown === "no") return status(404, problem(404, "not_found"));
-          result = await libraryImages.read(member, params.rkey, params.cid);
-          // Not in the repo: a picture in the owner's personal space, which only a signed-in caller is given.
-          if (viewer !== null && !result.ok && result.reason === "not_found")
-            result = await privateImages.read(member, params.rkey, params.cid, viewer);
+          result = await memberPicture(viewer, params.actor as Did, params.rkey, params.cid);
         }
         if (result.ok) {
           set.headers["content-type"] = "application/octet-stream";
@@ -256,7 +275,8 @@ export function plugin({
             "or AVIF, one frame, at most 70 megapixels and 12,000 px a side. The image worker turns it upright, fits " +
             "it inside 2560 px, converts it to sRGB and writes a WebP of at most 1,500,000 bytes with no metadata. " +
             "The answer is a draft `{id, width, height}` that only the caller can use, for a day; a save that names " +
-            "it publishes it to the caller's PDS. Nothing reaches the PDS here. `uploads_off`: this deployment takes " +
+            "it publishes it to the caller's PDS. Nothing reaches the PDS here. `no_session`: also when the session " +
+            "ended while the picture was converted, and then no draft is kept. `uploads_off`: this deployment takes " +
             "no uploads (no picture check or known-abuse screen is mounted). `refused`: a check refused it. `unsupported`, `animated`, " +
             "`too_large`, `unreadable`, `too_detailed`: the picture's refusal. `too_many`: the day's 50 drafts are " +
             "used; `new_member_limit`: a new member used today's uploads (GET /me/trust). `busy`: an upload is already " +
@@ -267,16 +287,26 @@ export function plugin({
       async ({ session, body, request, status }) => {
         if (!images.open) return status(403, problem(403, "uploads_off"));
         if (uploading.has(session.did)) return status(503, problem(503, "busy"));
-        const allowed = await trust.allow(session.did, "upload");
+        const at = new Date();
+        const allowed = await trust.allow(session.did, "upload", at);
         if (allowed === "limited") return status(429, problem(429, "new_member_limit"));
         if (allowed === "unavailable") return status(503, problem(503, "trust_unavailable"));
         uploading.add(session.did);
         try {
-          const result = await images.upload(session.did, new Uint8Array(body), uploadContext(request.headers));
+          const result = await images.upload(
+            session.did,
+            new Uint8Array(body),
+            uploadContext(request.headers),
+            stillSignedIn(session.did, request.headers),
+          );
           if (result.ok) return status(201, { ...result.draft });
           const { code } = result;
-          if (code === "busy" || code === "unavailable") await trust.refund(session.did, "upload");
+          // The picture was not at fault: a check's refusal stays charged.
+          const blameless = code === "busy" || code === "unavailable" || code === "too_many";
+          if (allowed === "charged" && blameless) await trust.refund(session.did, "upload", at);
           switch (code) {
+            case "no_session":
+              return status(401, problem(401, code));
             case "uploads_off":
               return status(403, problem(403, code));
             case "too_large":
@@ -324,7 +354,7 @@ export function plugin({
             "with no metadata is not converted, so a save stores the very same file and reuses the store's record of " +
             "it; one with metadata, or not a WebP, is converted as an upload is. " +
             "`not_found`: no such record of the caller's, or the picture check refused it. `refused`: the check " +
-            "refused it now. `uploads_off`, `too_many`, `unavailable`: as for an upload.",
+            "refused it now. `no_session`, `uploads_off`, `too_many`, `unavailable`: as for an upload.",
           tags: ["images"],
         },
       },
@@ -346,10 +376,13 @@ export function plugin({
           session.did,
           { webp: read.bytes, ...read.pixels },
           uploadContext(request.headers),
+          stillSignedIn(session.did, request.headers),
         );
         if (result.ok) return status(201, { ...result.draft });
         const { code } = result;
         switch (code) {
+          case "no_session":
+            return status(401, problem(401, code));
           case "uploads_off":
             return status(403, problem(403, code));
           case "refused":
