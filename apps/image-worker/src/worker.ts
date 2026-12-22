@@ -16,8 +16,8 @@ export const JOB_MS = 20_000;
 /** How long its hash may take; with JOB_MS it stays under the API's 30 s IMAGE_WORKER_TIMEOUT_MS. */
 export const HASH_MS = 5_000;
 /**
- * Conversions taken at once. One job's memory runs from about 110 MB (a baseline 70 megapixel JPEG) to 750 MB (the same
- * size as an interlaced 16-bit PNG), so a heavy one takes both places (docs/design.md).
+ * Conversions taken at once. One job's memory runs from about 115 MB (a baseline 70 megapixel JPEG) to 775 MB (an AVIF
+ * at its pixel limit), so a heavy one takes both places (docs/design.md).
  */
 const MAX_JOBS = 2;
 const JOB = new URL("./job.ts", import.meta.url).pathname;
@@ -75,27 +75,29 @@ export const runChild = <T>(
  * Converts in job.ts, then hashes the WebP in hash-job.ts; a crash, a timeout or no answer from either is `failed`.
  * Jobs made by one runner share `take`, the places they decode in.
  */
-export const createRunJob = ({ take = createPlaces(MAX_JOBS), jobMs = JOB_MS } = {}): RunJob => async (job) => {
-  let waiting = false;
-  const converted = await runChild<Converted>(JOB, job, {
-    timeout: jobMs,
-    admit: async (places) => {
-      waiting = true;
-      const giveBack = await take(places);
-      waiting = false;
-      return giveBack;
-    },
-  });
-  // A job whose time ran out before it could start was not tried: the caller may try again.
-  if (converted === undefined) return { ok: false, code: waiting ? "busy" : "failed" };
-  if (!converted.ok) return converted;
-  const hashed = await runChild<Hashed>(HASH_JOB, { webp: converted.webp } satisfies HashJob, {
-    timeout: HASH_MS,
-    stderr: "inherit",
-  });
-  if (hashed === undefined || !hashed.ok) return { ok: false, code: "failed" };
-  return { ...converted, pdq: { hash: hashed.hash, quality: hashed.quality } };
-};
+export const createRunJob =
+  ({ take = createPlaces(MAX_JOBS), jobMs = JOB_MS } = {}): RunJob =>
+  async (job) => {
+    let waiting = false;
+    const converted = await runChild<Converted>(JOB, job, {
+      timeout: jobMs,
+      admit: async (places) => {
+        waiting = true;
+        const giveBack = await take(places);
+        waiting = false;
+        return giveBack;
+      },
+    });
+    // A job whose time ran out before it could start was not tried: the caller may try again.
+    if (converted === undefined) return { ok: false, code: waiting ? "busy" : "failed" };
+    if (!converted.ok) return converted;
+    const hashed = await runChild<Hashed>(HASH_JOB, { webp: converted.webp } satisfies HashJob, {
+      timeout: HASH_MS,
+      stderr: "inherit",
+    });
+    if (hashed === undefined || !hashed.ok) return { ok: false, code: "failed" };
+    return { ...converted, pdq: { hash: hashed.hash, quality: hashed.quality } };
+  };
 
 export const runJob: RunJob = createRunJob();
 
