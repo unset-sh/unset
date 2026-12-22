@@ -68,7 +68,16 @@ coverage rounded down to 5%; raise one when the tests do. Generated lexicon code
 and, in a second job, the Synapse suites (`./apps/chat-server-policy/test` and `./apps/chat/test`), so they run even
 when nothing in chat changed.
 It runs on every push to `staging`, nightly at 04:41 UTC and by hand (`workflow_dispatch`), never on pull requests,
-by Alex's decision. A failed run keeps the Playwright results and the stack's logs as the `full-stack-results` artifact for
+by Alex's decision.
+
+The job summary has a table per Playwright project (passed, expected failures, failed, flaky, skipped, did not run)
+with the names of tests that failed, were flaky or did not run; `scripts/playwright-summary.ts` writes it from
+Playwright's JSON report. The `non-chat-browser` job passes only when every project other than `chat`, including any
+added later, ran at least one test with none failed or left unrun and no error happened outside a test, so a failing
+chat test does not hide them. It adds no leniency: the run, which promotion reads
+(`.github/scripts/require-full-stack-green.sh`), fails when any job fails.
+
+A failed run keeps the Playwright results and the stack's logs as the `full-stack-results` artifact for
 7 days. How to run the same steps locally: [deploy/README.md](../deploy/README.md#run-the-real-pds-check) and
 [Web end-to-end projects](#web-end-to-end-projects).
 
