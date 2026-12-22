@@ -141,14 +141,18 @@ function memoryStore(gate: Faults, name: string) {
   const rev = () => `3n3p${String(head).padStart(9, "0")}`;
   let keys = 0;
   let down = false;
+  let missedPages = 0;
   const cid = (path: string) => recordCid(records.get(path));
   const copy = (path: string) => structuredClone(records.get(path) ?? null);
   const repo: CardRepo = {
     latestCommit: async () => ({ ok: true, cid: `${name}${head}`, rev: rev() }),
-    loadPage: async () => ({
-      ok: true,
-      value: copy(`${PAGE_COLLECTION}/self`),
-    }),
+    loadPage: async () => {
+      if (missedPages > 0) {
+        missedPages -= 1;
+        return { ok: false, failure: "pds_unreachable" };
+      }
+      return { ok: true, value: copy(`${PAGE_COLLECTION}/self`) };
+    },
     loadCard: async (_did, rkey) => {
       const path = `${CARD_COLLECTION}/${rkey}`;
       return records.has(path)
@@ -213,6 +217,10 @@ function memoryStore(gate: Faults, name: string) {
       ),
     setDown: (now: boolean) => {
       down = now;
+    },
+    /** The next `times` reads of the page get no answer. */
+    missPages: (times: number) => {
+      missedPages = times;
     },
     read: async (collection: string, rkey: string): Promise<PublicRecordRead> => {
       const path = `${collection}/${rkey}`;
@@ -1109,6 +1117,88 @@ describe("while a change to fewer people is unfinished", () => {
     } finally {
       await sql("GRANT SELECT ON app.page_narrowing TO backend");
     }
+  });
+});
+
+describe("a new card on a page that is not public", () => {
+  const CARDS: readonly Card[] = [{ rkey: OTHER, text: OTHER }];
+  const write = (w: World) =>
+    w.ask("/me/page/documents", "PATCH", {
+      documents: [{ rkey: "", cid: "", text: "my secret note", layout: { x: 0, y: 4, w: 2, h: 2 } }],
+    });
+  const inRepo = (w: World) => JSON.stringify([...w.open.records]).includes("my secret note");
+
+  test("is not saved when the page's level cannot be read, and the member is told", async () => {
+    const w = await world(CARDS);
+    await setPage(w, "only-me");
+    await settle(w);
+    w.open.missPages(1);
+    const { body } = await write(w);
+    expect(inRepo(w)).toBe(false);
+    expect(body).toMatchObject({ saved: [], unsaved: [{ rkey: "", index: 0 }], stopped: "pds_unreachable" });
+    expect((await write(w)).body.saved).toHaveLength(1);
+    expect(inRepo(w)).toBe(false);
+    expect(await texts(w)).toContain("my secret note");
+    expect((await w.everyone()).visitor).toEqual([]);
+  });
+
+  test("goes to the member's space while the page is still being closed", async () => {
+    const w = await world(CARDS);
+    w.open.setDown(true);
+    expect((await setPage(w, "only-me")).body.unfinished).toBe("moving");
+    w.open.setDown(false);
+    expect((await write(w)).body.saved).toHaveLength(1);
+    expect(inRepo(w)).toBe(false);
+    await settle(w);
+    expect(inRepo(w)).toBe(false);
+    expect(await texts(w)).toContain("my secret note");
+  });
+});
+
+describe("new words for a card that is still in the public repo", () => {
+  const CARDS: readonly Card[] = [
+    { rkey: SECRET, text: SECRET },
+    { rkey: OTHER, text: OTHER },
+  ];
+  const edit = (w: World, cid: string | undefined) =>
+    w.ask("/me/page/documents", "PATCH", { documents: [{ rkey: SECRET, cid, text: "my secret note" }] });
+  const inRepo = (w: World) => JSON.stringify([...w.open.records]).includes("my secret note");
+
+  test.each([
+    { name: "the card", close: (w: World) => setCard(w, "only-me") },
+    { name: "the page", close: (w: World) => setPage(w, "only-me") },
+  ])("go to the member's space once $name is only for them, or are not saved", async ({ close }) => {
+    const w = await world(CARDS);
+    w.closed.setDown(true);
+    await close(w);
+    const cid = (await secretOf(w))?.cid;
+    const refused = await edit(w, cid);
+    expect(inRepo(w)).toBe(false);
+    expect(refused.body.saved ?? []).toEqual([]);
+    w.closed.setDown(false);
+    expect((await edit(w, cid)).body.saved).toHaveLength(1);
+    expect(inRepo(w)).toBe(false);
+    await settle(w);
+    expect(inRepo(w)).toBe(false);
+    expect(await texts(w)).toContain("my secret note");
+    expect((await w.everyone()).visitor).not.toContain("my secret note");
+  });
+
+  test("wait for the member's choice when another app moved the card into the open", async () => {
+    const w = await world(CARDS);
+    const [page, card] = [`${PAGE_COLLECTION}/self`, `${CARD_COLLECTION}/${SECRET}`];
+    const old = w.open.events();
+    await setCard(w, "only-me");
+    for (const path of [card, page]) w.open.put(path, old.get(path)?.value ?? {});
+    w.closed.put(page, { ...w.closed.records.get(page), cards: [] });
+    await settle(w);
+    expect(await unfinished(w)).toEqual(["conflict"]);
+    const cid = (await secretOf(w))?.cid;
+    expect((await edit(w, cid)).body).toMatchObject({ saved: [], conflicts: [{ rkey: SECRET, index: 0 }] });
+    expect(inRepo(w)).toBe(false);
+    expect((await setCard(w, "only-me")).status).toBe(200);
+    expect((await edit(w, (await secretOf(w))?.cid)).body.saved).toHaveLength(1);
+    expect(inRepo(w)).toBe(false);
   });
 });
 

@@ -147,6 +147,10 @@ give up.
 - A finished change keeps the public repo's revision (`rev`), not a CID. The index stores the revision of each record,
   so an old event delivered again stays hidden whichever version it carries, and content published later shows.
 - If Postgres cannot say what is unfinished, everyone but the member gets 503.
+- What the member writes for fewer people is not sent to the public repo. A new card goes where the page's level puts
+  it, held to an unfinished change. A card that is not public any more but has not moved yet is moved before its new
+  content is saved; if it cannot be moved, or the level cannot be read, the save answers it as `unsaved` with `stopped`
+  (`own-documents.ts` `saveOwnedPages`).
 
 One process at a time changes a member's page, under a Postgres lock (`page-lease.ts`). Each write asks first whether
 the lock is still held. A public write also names the repo head it was built from, and every move changes that head, so
@@ -365,7 +369,7 @@ start. The order keeps that retry open as long as possible: chat, what plugins s
 which leave the session and its permission in place; then the AT Protocol grant, whose token set takes every session of
 the member with it (migration 0006); the authorization facts last. Better Auth deletes the user, accounts and passkeys
 after this returns (`libs/auth/user-erasure.ts`, run from `better-auth.ts` `beforeDelete`). The rows step also
-deletes other members' follow and friend notifications that name the member by DID or handle, and records the DID in
+deletes other members' follow and friend notifications about the member, whatever handle they had then, and records the DID in
 `app.erased_member`; once every step is done, this process drops its cached DID document and handle verdict (others
 expire theirs within `DID_DOC_CACHE_TTL_S` and `HANDLE_VERIFY_TTL_S`). Chat deletes every key backup version before the
 Matrix user is deactivated, since the deactivation ends the sign-in that needs.

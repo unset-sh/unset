@@ -7,9 +7,10 @@ import type { Did } from "../identity/index.ts";
 import type { CardRepo, ListedRecord } from "./card-repo.ts";
 import { type DocumentWrite, IMAGE_COLLECTION } from "./page-commit.ts";
 import { fileOf, imageUri, imageUris, withImages } from "../profile/pictures.ts";
-import { CARD_COLLECTION, cardRef, entriesFit } from "./public-page.ts";
+import type { OwnedStores } from "./own-documents.ts";
+import { CARD_COLLECTION, cardRef, cardRefs, entriesFit } from "./public-page.ts";
 import type { StoreFailure } from "../profile/store.ts";
-import { heldPage, holds, type Narrowing, type Narrowings, stricter } from "./narrowing.ts";
+import { heldFor, heldPage, holds, type Narrowing, type Narrowings, stricter } from "./narrowing.ts";
 import { cardVisibility, MAIN_PAGE, narrows, PAGE_COLLECTION, readVisibility, type Visibility } from "./visibility.ts";
 
 export type Stores = { readonly public: CardRepo; readonly private: CardRepo };
@@ -449,6 +450,40 @@ export async function setCardVisibility(
     ...(change === undefined ? {} : { narrowing: change }),
   };
 }
+
+/**
+ * Moves a card whose level is not public, but which is still in the repo, to the space, so that what the member writes
+ * next goes there. Finishes the card's own unfinished change, or follows its page. A card only the member can settle
+ * is a conflict.
+ */
+export async function moveInside(
+  moves: CardMoves,
+  did: Did,
+  rkey: string,
+  cid: string,
+): ReturnType<OwnedStores["moveInside"]> {
+  const [recorded, page] = [await moves.narrowings.of(did), await moves.stores.public.loadPage(did)];
+  if (!page.ok) return { ok: false, stopped: stoppedBy(page.failure) };
+  const own = heldFor(recorded, rkey);
+  if (own?.state === "conflict") return { ok: false, conflict: true };
+  const entry = cardRefs(did, page.value).find((ref) => ref.rkey === rkey);
+  const level = entry?.visibility === undefined ? null : readVisibility(entry);
+  const result = await setCardVisibility(
+    moves,
+    did,
+    rkey,
+    cid,
+    own === undefined ? level : own.ownLevel,
+    own === undefined || own.withPage ? "page" : "retry",
+  );
+  if (result.ok) return { ok: true, cid: result.cid };
+  const { reason } = result;
+  return reason === "conflict" || reason === "two_versions" || reason === "not_found"
+    ? { ok: false, conflict: true }
+    : { ok: false, stopped: stoppedBy(reason) };
+}
+const stoppedBy = (reason: string) =>
+  reason === "session_ended" || reason === "scope_missing" ? reason : "pds_unreachable";
 
 /**
  * Takes away the public copy a move left behind of a card the member has now deleted. One they have two versions of

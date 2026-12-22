@@ -8,6 +8,7 @@ import {
   type CardMoves,
   dropLeftCopy,
   landed,
+  moveInside,
   pictureFiles,
   rehomeCards,
   setCardVisibility,
@@ -346,7 +347,16 @@ export function plugin({
           if (changesContent && !(await audiences.withdraw(session.did)))
             return status(503, problem(503, "pds_unreachable"));
           const result = await saveOwnedPages(
-            { public: cards, private: privateCards },
+            {
+              public: cards,
+              private: privateCards,
+              narrowings: narrowings.of,
+              moveInside: async (did, rkey, cid) => {
+                // The graph worker ends the change once the audiences have it too.
+                await pageChanges.enqueue(did);
+                return moveInside(moves, did, rkey, cid);
+              },
+            },
             session.did,
             body.documents,
             new Date().toISOString(),

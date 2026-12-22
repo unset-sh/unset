@@ -10,6 +10,12 @@ const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
 const PRIVATE = "3jzfcijpj2z2p";
 
+/** No change to fewer people is unfinished, and no card has to move. */
+const settled = {
+  narrowings: async () => [],
+  moveInside: () => Promise.reject(new Error("no card has to move")),
+};
+
 /** A store whose commit read fails, so a save stops at once and answers every draft it was given as unsaved. */
 function store(page: unknown, asked: string[], name: string): CardRepo {
   return {
@@ -30,7 +36,7 @@ describe("saving across the repo and the personal space", () => {
   test("a private card's draft goes to the space and the others to the repo, each keeping its place", async () => {
     const asked: string[] = [];
     const result = await saveOwnedPages(
-      { public: store(null, asked, "repo"), private: store(space, asked, "space") },
+      { public: store(null, asked, "repo"), private: store(space, asked, "space"), ...settled },
       DID,
       [
         { rkey: "3jzfcijpj2z2a", cid: CID, text: "Public" },
@@ -51,6 +57,7 @@ describe("saving across the repo and the personal space", () => {
       {
         public: store({ $type: "sh.unset.actor.page", visibility: "signed-in" }, asked, "repo"),
         private: store(null, asked, "space"),
+        ...settled,
       },
       DID,
       [{ rkey: "", cid: "", text: "New" }],
@@ -89,7 +96,7 @@ describe("text checks across the two stores", () => {
       }) as unknown as CardRepo;
     const repoPage = { $type: "sh.unset.actor.page", cards: [{ uri: `at://${DID}/sh.unset.card/3jzfcijpj2z2a` }] };
     const result = await saveOwnedPages(
-      { public: open(repoPage), private: open(space) },
+      { public: open(repoPage), private: open(space), ...settled },
       DID,
       [
         { rkey: "3jzfcijpj2z2a", cid: CID, text: "Public" },

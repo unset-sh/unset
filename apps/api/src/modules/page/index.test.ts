@@ -310,6 +310,7 @@ describe("saving the caller's cards", () => {
         sessions: signedIn,
         authorizer: allowed,
         cards: {
+          loadPage: async () => ({ ok: true, value: null }),
           latestCommit: async () => ({ ok: false, failure: "pds_unreachable" }),
         },
       }),
