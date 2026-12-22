@@ -9,7 +9,7 @@ import type { CardRepo, ListedRecord } from "../page/card-repo.ts";
 import type { DraftPictures } from "../page/own-documents.ts";
 import { type DocumentWrite, IMAGE_COLLECTION } from "../page/page-commit.ts";
 import { CARD_COLLECTION, type PublicRecordRead } from "../page/public-page.ts";
-import { type Narrowing, pictureKeys } from "../page/narrowing.ts";
+import { type Narrowing, type PictureEnd, pictureKeys } from "../page/narrowing.ts";
 import type { StoreFailure } from "./store.ts";
 
 export type Store = "public" | "private";
@@ -123,17 +123,16 @@ export function withoutImages(value: unknown, uris: ReadonlySet<string>): unknow
   return kept;
 }
 
-/** Library records nobody else is shown in a card, by URI, up to a revision of the card or, undefined, in any. */
-export type GonePictures = ReadonlyMap<string, string | undefined>;
+/** Library records nobody else is shown in a card, by URI, up to their end or, undefined, in any card. */
+export type GonePictures = ReadonlyMap<string, PictureEnd | undefined>;
 
-/** The records of the pictures the member deleted, by the changes on record. */
+/** The records of the pictures the member deleted, by the changes on record; of two ends the later one counts. */
 export function gonePictures(did: Did, narrowings: readonly Narrowing[]): GonePictures {
-  const gone = new Map<string, string | undefined>();
-  for (const [key, rev] of narrowings.flatMap((row) => [...pictureKeys(row)])) {
+  const gone = new Map<string, PictureEnd | undefined>();
+  for (const [key, end] of narrowings.flatMap((row) => [...pictureKeys(row)])) {
     const uri = imageUri(did, key);
     const known = gone.get(uri);
-    const last = rev === undefined || (gone.has(uri) && known === undefined) ? undefined : rev;
-    gone.set(uri, last !== undefined && known !== undefined && known > last ? known : last);
+    if (!gone.has(uri) || end === undefined || (known !== undefined && known.rev < end.rev)) gone.set(uri, end);
   }
   return gone;
 }
@@ -144,9 +143,14 @@ export function gonePictures(did: Did, narrowings: readonly Narrowing[]): GonePi
  */
 export function withoutGone(value: unknown, gone: GonePictures, rev?: string): unknown {
   if (!isObject(value)) return value;
-  const uris = new Set(
-    [...gone].flatMap(([uri, last]) => (last === undefined || (rev !== undefined && rev <= last) ? [uri] : [])),
-  );
+  const named = namedImages(value.content);
+  const means = (uri: string, end: PictureEnd | undefined): boolean => {
+    if (end === undefined) return true;
+    if (rev === undefined || rev > end.rev) return false;
+    const uses = named.filter((use) => use.uri === uri);
+    return end.now === undefined || uses.length === 0 || uses.some((use) => use.cid !== end.now);
+  };
+  const uris = new Set([...gone].flatMap(([uri, end]) => (means(uri, end) ? [uri] : [])));
   if (uris.size === 0) return value;
   const content = withoutImages(value.content, uris);
   return content === undefined ? undefined : { ...value, content };
@@ -243,9 +247,9 @@ export async function listPictures(
 
 /**
  * A picture seen in neither store. `rev`: the public repo's revision from before that, so every card that means the
- * picture is from then or earlier. `others`: the keys in use for other pictures.
+ * picture is from then or earlier. `others`: the keys in use for other pictures, each with its record's CID.
  */
-export type PictureGone = { readonly rev: string; readonly others: ReadonlySet<string> };
+export type PictureGone = { readonly rev: string; readonly others: ReadonlyMap<string, string> };
 
 /** The public repo's revision now; without one nothing can be called gone, so it is asked for again later. */
 async function publicRev(stores: Stores, did: Did): Promise<{ readonly ok: true; readonly rev: string } | Failed> {
@@ -254,10 +258,13 @@ async function publicRev(stores: Stores, did: Did): Promise<{ readonly ok: true;
   return head.rev === undefined ? { ok: false, failure: "pds_unreachable" } : { ok: true, rev: head.rev };
 }
 
-const keysOfOthers = (reads: ReadonlyMap<Store, Read>, file: string): ReadonlySet<string> =>
-  new Set(
-    [...reads.values()].flatMap(({ images }) =>
-      images.filter((image) => fileOf(image)?.file !== file).map((image) => image.rkey),
+/** A key in both stores counts as the public one, which is what the index has. */
+const keysOfOthers = (reads: ReadonlyMap<Store, Read>, file: string): ReadonlyMap<string, string> =>
+  new Map(
+    (["private", "public"] as const).flatMap((store) =>
+      (reads.get(store)?.images ?? [])
+        .filter((image) => fileOf(image)?.file !== file)
+        .map((image) => [image.rkey, image.cid] as const),
     ),
   );
 

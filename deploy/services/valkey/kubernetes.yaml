@@ -4,6 +4,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: valkey
+  namespace: unset
   labels: { unset.sh/phase: data }
 spec:
   selector: { app: valkey }
@@ -13,6 +14,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: valkey
+  namespace: unset
   labels: { unset.sh/phase: data }
 spec:
   replicas: 1
@@ -22,11 +24,22 @@ spec:
     metadata:
       labels: { app: valkey }
     spec:
-      # The image's `valkey` user.
-      securityContext: { runAsUser: 999, runAsGroup: 999, fsGroup: 999 }
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # The image's own user is 999, which can be an account of the node; one above 10000 is not.
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+        }
       containers:
         - name: valkey
           image: valkey/valkey:9.2.2@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           command:
             [valkey-server, /run/secrets/valkey.conf, --save, "", --appendonly, "no", --maxmemory-policy, allkeys-lru]
           ports: [{ containerPort: 6379 }]
@@ -49,6 +62,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: valkey-queue
+  namespace: unset
   labels: { unset.sh/phase: data }
 spec:
   selector: { app: valkey-queue }
@@ -58,6 +72,7 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: valkey-queue
+  namespace: unset
   labels: { unset.sh/phase: data }
 spec:
   replicas: 1
@@ -67,10 +82,21 @@ spec:
     metadata:
       labels: { app: valkey-queue }
     spec:
-      securityContext: { runAsUser: 999, runAsGroup: 999, fsGroup: 999 }
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+        }
       containers:
         - name: valkey
           image: valkey/valkey:9.2.2@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           command:
             [
               valkey-server,

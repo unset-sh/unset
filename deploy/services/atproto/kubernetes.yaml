@@ -5,6 +5,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: pds
+  namespace: unset
   labels: { unset.sh/phase: identity }
 spec:
   selector: { app: pds }
@@ -14,6 +15,7 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: pds
+  namespace: unset
   labels: { unset.sh/phase: identity }
 spec:
   # Its accounts and repos are SQLite files, so there is never a second one.
@@ -24,8 +26,17 @@ spec:
     metadata:
       labels: { app: pds }
     spec:
-      # The image's `node` user.
-      securityContext: { runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000 }
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # The image's own user is 1000, which can be an account of the node; one above 10000 is not.
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+        }
       initContainers:
         # An environment may switch off its guard against private addresses, and then only the network rules hold it. So
         # it starts once they do (../unset/await-policy.ts). Its own image has no Bun.
@@ -42,6 +53,8 @@ spec:
       containers:
         - name: pds
           image: ghcr.io/bluesky-social/pds@sha256:56a265473c54e76aa69902f73a6ec6eb44d90b49a40526a725bcf69ec3e22f93
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           command:
             - /bin/sh
             - -c
@@ -76,6 +89,7 @@ apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
   name: plc-db
+  namespace: unset
   labels: { unset.sh/phase: data }
 spec:
   instances: 1
@@ -107,6 +121,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: plc
+  namespace: unset
   labels: { unset.sh/phase: identity }
 spec:
   selector: { app: plc }
@@ -116,6 +131,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: plc
+  namespace: unset
   labels: { unset.sh/phase: identity }
 spec:
   replicas: 1
@@ -125,10 +141,21 @@ spec:
     metadata:
       labels: { app: plc }
     spec:
-      securityContext: { runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000 }
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+        }
       containers:
         - name: plc
-          image: unset/plc
+          image: unset/plc:release
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           command:
             - /bin/sh
             - -c
@@ -155,6 +182,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: tap
+  namespace: unset
   labels: { unset.sh/phase: app }
 spec:
   selector: { app: tap }
@@ -164,6 +192,7 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: tap
+  namespace: unset
   labels: { unset.sh/phase: app }
 spec:
   replicas: 1
@@ -173,10 +202,21 @@ spec:
     metadata:
       labels: { app: tap }
     spec:
-      securityContext: { runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532 }
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+        }
       containers:
         - name: tap
           image: ghcr.io/bluesky-social/indigo/tap@sha256:5e20bfe416d29fcd215ed8bf99f10b2ab825a6de4e5599846dd33967ade2abeb
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           # compose.yaml's command and check: Tap answers anyone without a password, so it does not start without one.
           command:
             - /bin/sh
@@ -220,6 +260,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: handle-dns
+  namespace: unset
   labels: { unset.sh/phase: identity }
 spec:
   selector: { app: handle-dns }
@@ -229,6 +270,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: handle-dns
+  namespace: unset
   labels: { unset.sh/phase: identity }
 spec:
   replicas: 2
@@ -237,10 +279,15 @@ spec:
     metadata:
       labels: { app: handle-dns }
     spec:
-      securityContext: { runAsUser: 65532, runAsGroup: 65532 }
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        { runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: handle-dns
           image: oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           command: [bun, --no-env-file, /files/handle-dns.ts]
           envFrom: [{ configMapRef: { name: handle-dns } }]
           ports: [{ containerPort: 5353, protocol: UDP }]

@@ -56,9 +56,6 @@ configMapGenerator:
   - { name: openfga-setup, files: [../../../services/openfga/create-store.ts] }
   - { name: pds-setup, files: [../../chatbrowser/pds-accounts.ts] }
 patches:
-  - { path: ../hardening.yaml, target: { kind: Deployment } }
-  - { path: ../hardening.yaml, target: { kind: StatefulSet } }
-  - { path: ../hardening.yaml, target: { kind: Job } }
   # The callers of public names ask for them as written. By default a name with fewer than five dots is first tried
   # under every search domain, the node's own included, and the LAN's resolver was slow enough to fail a sign-in.
   - target: { kind: Deployment, name: api }

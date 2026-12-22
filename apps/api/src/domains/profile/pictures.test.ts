@@ -139,7 +139,7 @@ describe("deletePicture", () => {
   test("takes no longer for a text of brackets than for any other text of its length", async () => {
     for (const unit of ["![", "![a](", "](", `![a](${uri("a")} "`, `](${uri("a")})`]) {
       const { answer, took } = await timed(Array.from({ length: 10 }, () => unit.repeat(60_000 / unit.length)));
-      expect(answer, unit).toEqual({ ok: true, gone: { rev: "rev", others: new Set() } });
+      expect(answer, unit).toEqual({ ok: true, gone: { rev: "rev", others: new Map() } });
       expect(took, unit).toBeLessThan(1000);
     }
   });
@@ -165,7 +165,7 @@ describe("deletePicture", () => {
     const stores: Stores = { public: open.repo, private: closed.repo };
     expect(await deletePicture(stores, DID, FILE_A)).toEqual({
       ok: true,
-      gone: { rev: "rev", others: new Set(["b"]) },
+      gone: { rev: "rev", others: new Map([["b", "cid-b"]]) },
     });
     expect(closed.written).toEqual([
       {
@@ -203,7 +203,7 @@ describe("deletePicture", () => {
     expect(await deletePicture({ public: open.repo, private: closed.repo }, DID, FILE_A)).toEqual({
       ok: false,
       code: "not_found",
-      gone: { rev: "rev", others: new Set() },
+      gone: { rev: "rev", others: new Map() },
     });
     expect([...open.written, ...closed.written]).toEqual([]);
   });

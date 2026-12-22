@@ -330,7 +330,9 @@ their keys join the row before they are written (`card-visibility.ts` `noteCopie
 
 A finished row keeps each key with the public repo's revision from just before the deletion (`key@rev`). The index can
 still hold cards from then or earlier, which are shown without the picture. A later card with the same key means another
-picture, and shows it. `publishPage` leaves a picture that is still being deleted out of the audiences' copies, by the
+picture, and shows it. If another app put a picture under the key before the deletion was over, the row also keeps the
+CID of that record (`key@rev@cid`): the index does not say how far it is in a repo, so a card from then or earlier shows
+the picture only when it names that version. `publishPage` leaves a picture that is still being deleted out of the audiences' copies, by the
 same rule as a read (`withoutGone`). The avatar's file is given only if no deletion began, and the account still stands,
 by the time it was read (`modules/image` `memberAvatar`).
 
