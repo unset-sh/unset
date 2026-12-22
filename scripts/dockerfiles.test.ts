@@ -112,6 +112,30 @@ test("finds the app images", () => {
   expect(apps).toContain("chat-server-policy");
 });
 
+describe("the Bun version", () => {
+  /** Every digest-pinned Bun image in a tracked file, as `tag digest`; one without a digest is no pin of ours. */
+  const pins = Bun.spawnSync(
+    ["git", "grep", "-hoE", "oven/bun:[0-9A-Za-z.-]+@sha256:[0-9a-f]{64}", "--", ".", ":!.agents/vendor"],
+    { cwd: ROOT },
+  )
+    .stdout.toString()
+    .split("\n")
+    .filter((line) => line !== "");
+
+  test("is .bun-version's in every image the repository names, with one digest per variant", () => {
+    const variants = ["distroless", "slim"].map((variant) => `oven/bun:${bunVersion}-${variant}`);
+    expect([...new Set(pins.map((pin) => pin.split("@")[0]))].sort()).toEqual(variants);
+    expect(new Set(pins).size).toBe(variants.length);
+  });
+
+  test("is the one @types/bun describes", () => {
+    const { workspaces } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
+      workspaces: { catalog: Record<string, string> };
+    };
+    expect(workspaces.catalog["@types/bun"]).toBe(bunVersion);
+  });
+});
+
 describe.each(apps)("apps/%s/Dockerfile", (app) => {
   const dir = join(ROOT, "apps", app);
   const instructions = instructionsOf(readFileSync(join(dir, "Dockerfile"), "utf8"));
