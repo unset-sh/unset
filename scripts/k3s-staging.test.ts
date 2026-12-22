@@ -6,14 +6,14 @@ import { Glob, YAML } from "bun";
 
 const root = new URL("..", import.meta.url).pathname;
 type Rule = { ports?: { port: number }[]; to?: object[]; from?: object[] };
-type Pod = {
-  securityContext?: { runAsUser?: number };
+type Container = { image: string; resources?: { limits?: object }; env?: { name: string; value?: string }[] };
+type Pod = { securityContext?: { runAsUser?: number }; containers: Container[] };
   containers: { image: string; resources?: { limits?: object } }[];
 };
 type Manifest = {
   kind: string;
   metadata: { name: string };
-  spec: { ingress?: Rule[]; egress?: Rule[]; template?: { spec: Pod } };
+  spec: { replicas?: number; ingress?: Rule[]; egress?: Rule[]; template?: { spec: Pod } };
 };
 const read = async (path: string) =>
   [YAML.parse(await Bun.file(root + path).text()) as Manifest | Manifest[]].flat().filter((each) => each !== null);
@@ -81,4 +81,17 @@ test("one indexer reads Tap", () => {
   expect(named(policies, "tap").ingress).toEqual([
     { ports: [{ port: 2480 }], from: [{ podSelector: { matchLabels: { app: "indexer" } } }] },
   ]);
+});
+
+test("the API's and graph worker's pools fit the 40 connections the backend role may hold", async () => {
+  const shared = await Bun.file(`${root}deploy/environments/k3s-staging/app/api.env`).text();
+  const setting = (name: string, key: string) =>
+    Number(
+      named(workloads, name).template?.spec.containers[0]?.env?.find((each) => each.name === key)?.value ??
+        new RegExp(`^${key}=(\\d+)$`, "m").exec(shared)?.[1],
+    );
+  const pools = (name: string) => setting(name, "PG_POOL_MAX") + setting(name, "LOCK_POOL_MAX");
+  // Beside those, six lock pools of two in the API and one in the graph worker (staging-connection-budget.test.ts).
+  const api = (named(workloads, "api").replicas ?? 1) * (pools("api") + 6 * 2);
+  expect(api + pools("graph-worker") + 2).toBeLessThanOrEqual(40);
 });

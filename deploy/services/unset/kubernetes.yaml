@@ -37,24 +37,15 @@ spec:
   selector: { app: api }
   ports: [{ name: https, port: 8080 }, { name: plugin-calls, port: 8082 }]
 ---
-apiVersion: policy/v1
-kind: PodDisruptionBudget
-metadata:
-  name: api
-  labels: { unset.sh/phase: app }
-spec:
-  minAvailable: 1
-  selector: { matchLabels: { app: api } }
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: api
   labels: { unset.sh/phase: app }
 spec:
-  replicas: 2
-  # No surge: `backend` may hold 40 connections, which two replicas and the graph worker use up.
-  strategy: { rollingUpdate: { maxSurge: 0, maxUnavailable: 1 } }
+  # One copy, replaced and not overlapped: its pools and the graph worker's fill the `backend` role's 40 connections.
+  replicas: 1
+  strategy: { type: Recreate }
   selector: { matchLabels: { app: api } }
   template:
     metadata:
@@ -62,13 +53,6 @@ spec:
     spec:
       terminationGracePeriodSeconds: 45
       securityContext: { runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532 }
-      topologySpreadConstraints:
-        - {
-            maxSkew: 1,
-            topologyKey: kubernetes.io/hostname,
-            whenUnsatisfiable: ScheduleAnyway,
-            labelSelector: { matchLabels: { app: api } },
-          }
       containers:
         - name: api
           image: unset/api
@@ -78,7 +62,7 @@ spec:
               { configMapRef: { name: postgres-client } },
               { configMapRef: { name: api } },
             ]
-          env: [{ name: UNSET_SERVICE, value: backend }, { name: PG_POOL_MAX, value: "3" }]
+          env: [{ name: UNSET_SERVICE, value: backend }]
           ports: [{ containerPort: 8080 }, { containerPort: 8082 }]
           readinessProbe: &probe
             exec:
@@ -132,7 +116,10 @@ spec:
               { configMapRef: { name: postgres-client } },
               { configMapRef: { name: api } },
             ]
-          env: [{ name: UNSET_SERVICE, value: backend }, { name: PG_POOL_MAX, value: "2" }]
+          env:
+            - { name: UNSET_SERVICE, value: backend }
+            - { name: PG_POOL_MAX, value: "2" }
+            - { name: LOCK_POOL_MAX, value: "4" }
           readinessProbe: &probe
             exec:
               {
