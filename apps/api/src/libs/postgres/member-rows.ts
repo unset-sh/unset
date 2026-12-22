@@ -25,7 +25,8 @@ export function createMemberRows(pool: Pool): MemberRows {
   return {
     async forget(member: ErasedMember) {
       await pool.begin(async (tx) => {
-        // Whatever is being recorded about them is there to delete, and nothing is recorded after.
+        // A notice being written for or about them, and what is being recorded between them and someone else, lands first
+        // and goes with the rest (notification-store.ts, access-ended.ts).
         await holdAccounts(tx, [member.did]);
         await tx`DELETE FROM app.notification WHERE user_id = ${member.userId}::uuid`;
         await tx`DELETE FROM app.notification_account_seen WHERE user_id = ${member.userId}::uuid`;

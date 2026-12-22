@@ -651,6 +651,13 @@ To go back, OpenFGA must hold exactly what Postgres does. Only the last of these
    dc exec postgres psql -U postgres -d unset -c "SELECT count(*) FROM appview.page_change"
    ```
 
+   Also wait until no account deletion is pending, as OpenFGA may still allow what such a member's plugins were granted.
+   The API tries each again by itself, at `next_at`:
+
+   ```sh
+   dc exec postgres psql -U postgres -d unset -c "SELECT attempts, next_at FROM app.erasure_pending"
+   ```
+
 3. Stop the API too, and compare who owns each profile and account, each page's level and each plugin's grants:
 
    ```sh
@@ -659,6 +666,7 @@ To go back, OpenFGA must hold exactly what Postgres does. Only the last of these
    ```
 
    It prints how many tuples OpenFGA lacks (`missing`) and has too many (`extra`), by relation, and changes nothing.
+   With a deletion pending it compares nothing, prints `erasuresPending` and exits 1.
 
 4. Only if it exited 0, set `AUTHZ_MODE=openfga` and deploy. On any other exit start the services again as they were:
    Postgres goes on deciding, and a difference in a level goes away once its page was tried again.
@@ -695,7 +703,7 @@ A `moving` that stays means the member's PDS does not answer or their sign-in ha
 member's own choice. Neither can be finished for them: do not delete the rows, and roll back only once the owner accepts
 that those cards show again, or fix forward.
 
-Before restoring an API image from before migration `20261222231903_access_ended`, `app.access_ended` must be empty. That
+Before restoring an API image from before migration `20261222234934_access_ended`, `app.access_ended` must be empty. That
 image does not read the table, so each row left is someone who would be let in again. With `web` stopped and `api`
 running, ask for the visits of everyone a row waits for, and count what is left:
 
@@ -784,9 +792,9 @@ An image rollback cannot reverse PDS or Synapse schema changes; retain VM315 unc
 ## Health, metrics and alerts
 
 Every long-running app container has a Docker health check: the image's `HEALTHCHECK` asks
-`127.0.0.1:${PROBE_PORT:-8081}/health` inside the container. The API answers 503 when a Postgres pool, OpenFGA or the
-queue Valkey does not answer, or that Valkey is older than 9.2 and cannot count the limits. The plugin worker and
-indexer answer 503 when their loop has not turned for 3 minutes; the indexer also needs Postgres and stops beating
+`127.0.0.1:${PROBE_PORT:-8081}/health` inside the container. The API answers 503 when a Postgres pool or OpenFGA does
+not answer, or when the queue Valkey is older than 9.2 and cannot count the limits. The plugin worker and indexer
+answer 503 when their loop has not turned for 3 minutes; the indexer also needs Postgres and stops beating
 while Tap's channel is closed. Tap's own check asks its `/health` with the admin password. `docker inspect --format '{{.State.Health.Status}}' <container>` shows the state.
 Compose does not restart an unhealthy container; it only marks it.
 
@@ -795,16 +803,22 @@ internal TLS certificate expires. They and web log `tls.cert_expiring` (warn, `c
 day while 21 days or fewer remain. Web has no loopback probe, and its public `/health` stays `ok`, so only the log line
 covers web's certificate. A renewed certificate is read at the next restart.
 
-The API also puts `jobsExhausted` there: background jobs that used up their attempts in the last 24 hours, at most 100 of
-each kind. It stays out while the queue Valkey does not answer within a second, and never turns the check unhealthy. Each
+The API also puts `queueAway` there: 1 while the queue Valkey does not answer within half a second, or refuses the API's
+password. The check stays healthy, because pages are served without the queue. Meanwhile picture
+uploads are refused, and so are new members' follows and friend requests, whose daily limits are counted there;
+background jobs wait. The log has `jobs.queue_away` (warn) once the connection closes, which a silent queue causes after
+15 seconds, and `jobs.queue_back` when it returns.
+
+It puts `jobsExhausted` there too: background jobs that used up their attempts in the last 24 hours, at most 100 of
+each kind. It stays out while the queue Valkey does not answer, and never turns the check unhealthy. Each
 such job is logged once as `jobs.exhausted` (error) with its name. A number above 0 needs someone: read that job's earlier
 `jobs.failed` lines, and look for a later success, which does not lower the number.
 
 `pagesStuck` is there too: pages still queued after eight tries. Their members' changes are not finished: a card may
 still be where it was, or an audience may lack a new one. Nothing is given up, so the number falls by itself once the
 cause is gone, most often a PDS that does not answer. Each further try logs `page.stuck` (error) with a `reason` and
-nobody's name. A page that was read and only waits for its member to sign in is not counted, nor is one whose member is
-being deleted.
+nobody's name. A page is left out once a try found that it only waits for its member to sign in, and so is one whose
+member is being deleted. While such a page is tried again, every six hours at most, it can show here for seconds.
 
 **The numbers to act on are `pagesOldestS` and `graphOldestS`:** for how many seconds the page, and the member whose
 follows and friendships are due, that waited longest have been waiting. Both are 0 when nothing waits, and grow when each

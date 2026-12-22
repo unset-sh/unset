@@ -58,7 +58,9 @@ test("an admin is offered editing, and editing opens the shared editor, saving t
     editing: [{ kind: "text", text: "Rules: be kind.", rkey: "r", cid: "c" }],
   });
   expect(editing).toContain("Text card, 1 of 1");
-  expect(editing).toContain('action="/communities/riders.c.unset.test?tab=members&amp;edit&amp;/save"');
+  expect(editing).toContain(
+    'action="/communities/riders.c.unset.test?tab=members&amp;edit&amp;community=did:plc:cccccccccccccccccccccccc&amp;/save"',
+  );
   expect(editing).toContain("data-card-board");
   expect(editing).toContain("Editing this page needs JavaScript");
   expect(editing).not.toContain("New text card");

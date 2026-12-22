@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
+  import { focus } from "#lib/components/keep-focus.ts";
   import { pending } from "#lib/components/pending.ts";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -13,8 +15,12 @@
   const values = $derived(form && "values" in form ? form.values : undefined);
   // svelte-ignore state_referenced_locally
   let address = $state(values?.name ?? "");
+  /** The form is on its way; the browser may bring the page back as it left it, so showing it again clears this. */
+  let starting = $state(false);
   const handle = $derived(`${address.trim().toLowerCase() || "name"}${data.handleDomain ?? ""}`);
 </script>
+
+<svelte:window onpageshow={() => (starting = false)} />
 
 <svelte:head><title>Start a community · unset</title></svelte:head>
 
@@ -24,9 +30,15 @@
     <Card.Description>A community has its own address and members. You start it, so you run it.</Card.Description>
   </Card.Header>
   <Card.Content>
-    <form {@attach pending} method="POST" class="flex flex-col gap-6">
+    <form
+      {@attach pending}
+      method="POST"
+      action={asOpened("")}
+      class="flex flex-col gap-6"
+      onsubmit={() => (starting = true)}
+    >
       {#if form?.error}
-        <Alert.Root variant="destructive" role="alert">
+        <Alert.Root variant="destructive" role="alert" tabindex={-1} {@attach focus}>
           <Alert.Description>{form.error}</Alert.Description>
         </Alert.Root>
       {/if}
@@ -61,7 +73,10 @@
       </Field.Group>
       <JoinPolicyFields current={values?.joinPolicy ?? "open"} />
       <p class="-mt-3 text-sm text-muted-foreground">Admins can change this later in the community's settings.</p>
-      <Button type="submit" class="self-start">Start community</Button>
+      <div class="flex flex-wrap items-center gap-3">
+        <Button type="submit">Start community</Button>
+        <p role="status" class="text-sm">{starting ? "Starting community…" : ""}</p>
+      </div>
     </form>
   </Card.Content>
 </Card.Root>

@@ -30,8 +30,9 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   valkey.close();
+  // Drops the database of every test.
   await postgres.stop();
-});
+}, 30_000);
 // An app whose queue is silent takes up to its 5 s to stop, which is also the default limit here.
 afterEach(async () => {
   for (const end of ends.splice(0).toReversed()) await end();

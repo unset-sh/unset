@@ -15,9 +15,24 @@ export const did = `did:plc:${"a".repeat(24)}` as Did;
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
 
-/** The member's PDS and authorization server. Sign-in n is granted `at-n-0`; each refresh raises the last number. */
+/** The public key a request proves it holds (RFC 9449 section 4.2). The stand-in checks no signature. */
+function proofKey(request: Request): string {
+  const [header = ""] = (request.headers.get("dpop") ?? "").split(".");
+  if (header === "") return "";
+  const { jwk } = JSON.parse(Buffer.from(header, "base64url").toString()) as { jwk: { x: string; y: string } };
+  return `${jwk.x}.${jwk.y}`;
+}
+
+/**
+ * The member's PDS and authorization server. Sign-in n is granted `at-n-0`; each refresh raises the last number. As
+ * @atproto/pds 0.6.0 does (@atproto/oauth-provider 0.28.0, oauth-provider.js `refreshTokenGrant`), it takes a token only
+ * with the key it was issued to and a refresh token only once. A grant ends when one of its tokens is revoked, and when
+ * a spent refresh token or another key comes with a refresh.
+ */
 export function standInServer() {
   let signIns = 0;
+  /** The grants of this server: the key each is bound to, and its newest refresh token, or none once it has ended. */
+  const grants = new Map<string, { readonly key: string; refresh: string | undefined }>();
   const state = {
     lastState: "",
     refuseRefresh: false,
@@ -28,9 +43,15 @@ export function standInServer() {
     revoked: [] as string[],
     /** Runs once the server has spent a refresh token, before it answers with the new one. */
     refreshed: async () => {},
+    /** Takes over a grant that a stand-in in another process gave, by its newest refresh token and its key. */
+    adopt: (refresh: string, { x, y }: { x?: string; y?: string }) =>
+      void grants.set(refresh.split("-")[1] ?? "", { key: `${x}.${y}`, refresh }),
+    /** Runs when a call for the member arrives, before its token is looked at. */
+    called: async () => {},
   };
-  const tokens = (signIn: string, turn: number) =>
-    json({
+  const tokens = (signIn: string, turn: number, key: string) => {
+    grants.set(signIn, { key, refresh: `rt-${signIn}-${turn}` });
+    return json({
       access_token: `at-${signIn}-${turn}`,
       refresh_token: `rt-${signIn}-${turn}`,
       token_type: "DPoP",
@@ -38,6 +59,11 @@ export function standInServer() {
       expires_in: 3600,
       scope: SCOPE,
     });
+  };
+  const end = (signIn: string) => {
+    const grant = grants.get(signIn);
+    if (grant !== undefined) grant.refresh = undefined;
+  };
   const metadata = {
     issuer: PDS,
     authorization_endpoint: `${PDS}/oauth/authorize`,
@@ -66,19 +92,30 @@ export function standInServer() {
       return json({ request_uri: "urn:ietf:params:oauth:request_uri:req-1", expires_in: 299 }, 201);
     }
     if (pathname === "/oauth/token") {
-      const spent = /^rt-(\d+)-(\d+)$/.exec(body.get("refresh_token") ?? "");
-      if (spent === null) return tokens(String((signIns += 1)), 0);
-      if (state.refuseRefresh) return json({ error: "invalid_grant" }, 400);
+      const key = proofKey(request);
+      const refresh = body.get("refresh_token");
+      if (refresh === null) return tokens(String((signIns += 1)), 0, key);
+      const [, signIn = "", turn = ""] = refresh.split("-");
+      const grant = grants.get(signIn);
+      if (state.refuseRefresh || grant?.refresh !== refresh || grant.key !== key) {
+        end(signIn);
+        return json({ error: "invalid_grant" }, 400);
+      }
+      const answered = tokens(signIn, Number(turn) + 1, key);
       await state.refreshed();
-      return tokens(String(spent[1]), Number(spent[2]) + 1);
+      return answered;
     }
     if (pathname === "/oauth/revoke") {
-      state.revoked.push(body.get("token") ?? "");
+      const token = body.get("token") ?? "";
+      state.revoked.push(token);
+      end(token.split("-")[1] ?? "");
       await state.revoking;
       return new Response(null, { status: 200 });
     }
+    await state.called();
     const signIn = /^DPoP at-(\d+)-/.exec(request.headers.get("authorization") ?? "")?.[1] ?? "";
-    return state.refused.has(signIn)
+    const grant = grants.get(signIn);
+    return state.refused.has(signIn) || grant?.refresh === undefined || grant.key !== proofKey(request)
       ? json({ error: "InvalidToken" }, 401, { "www-authenticate": 'DPoP error="invalid_token"' })
       : json({ did, handle: "alice.pds-test.dev", active: true });
   };

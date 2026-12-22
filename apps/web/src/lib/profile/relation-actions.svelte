@@ -4,6 +4,7 @@
   Plain forms posting to the page, so they work with or without script.
 -->
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { enhance } from "$app/forms";
   import { invalidate } from "$app/navigation";
   import { page } from "$app/state";
@@ -44,7 +45,7 @@
 
 <div role="status" class="sr-only">{said}</div>
 
-<form method="POST" action="?/follow" use:enhance={sending("follow", followDone)} class="contents">
+<form method="POST" action={asOpened("?/follow")} use:enhance={sending("follow", followDone)} class="contents">
   <input type="hidden" name="did" value={did} />
   {#if follow === "none"}
     <input type="hidden" name="ask" value="1" />
@@ -68,7 +69,7 @@
 </form>
 <!-- One box for the friendship, so ending it leaves focus on the Add friend button that takes its place. -->
 <div class="contents">
-  <form method="POST" action="?/friend" use:enhance={sending("friend", friendDone)} class="contents">
+  <form method="POST" action={asOpened("?/friend")} use:enhance={sending("friend", friendDone)} class="contents">
     <input type="hidden" name="did" value={did} />
     {#if friend === "none"}
       <input type="hidden" name="ask" value="1" />
@@ -110,7 +111,7 @@
     <ConfirmAction
       bind:this={ending}
       key="unfriend"
-      action="?/friend"
+      action={asOpened("?/friend")}
       title="End your friendship with {name}?"
       description="You stop seeing what each of you shares with friends. Following stays as it is. They get a notification, and either of you can ask again later."
       confirmLabel="End friendship"

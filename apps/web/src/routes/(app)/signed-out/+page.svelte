@@ -12,17 +12,23 @@
 
 <svelte:head><title>{deleted ? "Account deleted" : "Signed out"} · unset</title></svelte:head>
 
+<!-- Autofocus: the page a sign-out loads starts here, so its words are read and the next Tab is the way back in. -->
+{#snippet heading(words: string)}
+  <!-- svelte-ignore a11y_autofocus -->
+  <h1 id="signed-out-title" tabindex="-1" autofocus class="outline-none">{words}</h1>
+{/snippet}
+
 <div class="mx-auto w-full max-w-md">
   <Card.Root class="w-full" role="region" aria-labelledby="signed-out-title">
     <Card.Header>
       {#if deleted}
-        <Card.Title><h1 id="signed-out-title">Your unset account was deleted</h1></Card.Title>
+        <Card.Title>{@render heading("Your unset account was deleted")}</Card.Title>
         <Card.Description>
           unset has deleted what it kept about you and can no longer use your account. Your main account and its records
           are still with your account provider, where you can delete them too.
         </Card.Description>
       {:else}
-        <Card.Title><h1 id="signed-out-title">You are signed out of unset</h1></Card.Title>
+        <Card.Title>{@render heading("You are signed out of unset")}</Card.Title>
         <Card.Description>
           This browser only. Your account's own server may still have you signed in: sign out there too if this is a
           shared computer.

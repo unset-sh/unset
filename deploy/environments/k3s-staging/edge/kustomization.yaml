@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: unset-edge
+resources: [../../../services/traefik/kubernetes.yaml, service.yaml, network.yaml]
+generatorOptions:
+  labels: { unset.sh/phase: config }
+configMapGenerator:
+  - { name: traefik-routes, files: [routes.yaml] }
+  - name: traefik-requestid
+    files:
+      - ../../../services/traefik/extension/src/github.com/unset-sh/requestid/.traefik.yml
+      - ../../../services/traefik/extension/src/github.com/unset-sh/requestid/go.mod
+      - ../../../services/traefik/extension/src/github.com/unset-sh/requestid/requestid.go

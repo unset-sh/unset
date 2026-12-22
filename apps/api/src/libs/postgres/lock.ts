@@ -20,8 +20,11 @@ export const LockNamespace = {
   confirmationMethods: 10,
   pluginInstall: 11,
   deletionRequest: 12,
-  /** What a member ended with someone, against the erasure of either (access-ended.ts); in a transaction of its own. */
-  accessEnded: 13,
+  /**
+   * Taken inside a transaction: shared to write a notice naming a member; alone to delete all of their rows, or to record
+   * what they and someone else ended or began (access-ended.ts).
+   */
+  memberRows: 13,
 } as const;
 export type LockNamespace = (typeof LockNamespace)[keyof typeof LockNamespace];
 

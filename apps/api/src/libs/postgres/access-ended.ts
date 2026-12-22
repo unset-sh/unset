@@ -229,7 +229,7 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
  */
 export async function holdAccounts(sql: Pool, dids: readonly Did[]): Promise<void> {
   for (const did of [...new Set(dids)].sort())
-    await sql`SELECT pg_advisory_xact_lock(${LockNamespace.accessEnded}::int4, hashtext(${did}))`;
+    await sql`SELECT pg_advisory_xact_lock(${LockNamespace.memberRows}::int4, hashtext(${did}))`;
 }
 
 /** What puts `person` on `lists` of `owner` and is not checked yet lets them in no more. */

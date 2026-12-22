@@ -10,11 +10,15 @@ import type { LayoutServerLoad } from "./$types";
 
 export const load: LayoutServerLoad = ({ locals, cookies }) => {
   const sharing = siteSharing(config);
-  if (locals.member === undefined) return { sharing, ownActor: null, hideCounts: false, breakUntil: null };
+  if (locals.member === undefined)
+    return { sharing, ownActor: null, openedFor: null, hideCounts: false, breakUntil: null };
   const until = breakUntil(cookies.get("__Host-break") ?? null, Date.now());
   return {
     sharing,
     ownActor: locals.member.did,
+    // The member this window was opened for, which its forms name (#lib/shell/opened-for.ts). Only a read of the whole
+    // page runs this load again; the shell's, whose `ownActor` replaces the one above, also reruns alone.
+    openedFor: locals.member.did,
     hideCounts: until !== null || accessOf(cookies.get("__Host-access")).hideCounts,
     breakUntil: until,
   };

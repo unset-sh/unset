@@ -9,6 +9,7 @@
   people on /explore and the phone's button opens a panel with the same plain form.
 -->
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { focusReturn } from "#lib/components/confirm/focus-return.ts";
   import IconButton from "#lib/components/icon-button.svelte";
   import Logo from "#lib/components/logo.svelte";
@@ -478,7 +479,7 @@
         {#if newest !== undefined}
           <form
             method="POST"
-            action="{resolve('/(app)/notifications')}?/seen"
+            action={asOpened(`${resolve("/(app)/notifications")}?/seen`)}
             hidden
             {@attach holdForm}
             use:enhance={() => {

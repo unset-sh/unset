@@ -131,7 +131,8 @@ plugin's calls to Core come back on it, and the socket alone says which member, 
 for, so no message names them. The runner connects to nothing and holds no session, token or secret.
 The runner itself accepts any caller that reaches it: only the API and the runner join the internal `plugins` network,
 which `scripts/staging-networks.test.ts` pins. That is an accepted risk until k3s or outside plugin authors bring
-mutual TLS to the runner.
+mutual TLS to the runner. On [K3s staging](../deploy/environments/k3s-staging/README.md#what-runs-where) network rules
+take the place of that network; the runner still has no mutual TLS there.
 
 **Plugin frames.** A plugin's UI loads in an iframe with `sandbox="allow-scripts"` and no same-origin access
 (`apps/web/src/routes/(app)/plugins/[name]/+page.svelte`), from content-hashed files.
@@ -148,7 +149,9 @@ exception, so they never reach unset's own PDS.
 replayed or late event could otherwise lift a restriction (`apps/api/docs/libs.md`, AppView indexer).
 
 **Changes to fewer people.** A card or page made less open is recorded in Postgres before any other write, and every
-read by someone else is held to that level until every write has landed. After that, versions the index has from before
+read by someone else is held to that level until every write has landed. This does not wait for the member's PDS: while it
+is away, the choice is in effect here and written there later. A card or picture the member deletes is held the same
+way: the deletion is tried again, and after a refusal the member decides, with it hidden meanwhile. After that, versions the index has from before
 stay hidden. A failure or a retry never opens anything, and only the member asking again lifts it
 ([decision 0023](decisions/0023-a-pending-change-only-removes-access.md)). This covers what unset shows: the member's
 PDS answers anyone directly until the public copy is deleted.

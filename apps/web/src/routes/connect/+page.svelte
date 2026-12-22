@@ -1,6 +1,7 @@
 <script lang="ts">
   // An agent asks for access, in plain sentences, with Allow and Don't allow. After the answer, a meta refresh and a
   // link take the browser back to the agent. No script.
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { pending } from "#lib/components/pending.ts";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
@@ -47,7 +48,7 @@
         </ul>
         {#if failed}<p class="mt-4 text-sm text-destructive" role="alert">{failed}</p>{/if}
       </Card.Content>
-      <form {@attach pending} method="POST">
+      <form {@attach pending} method="POST" action={asOpened(`?${data.query}`)}>
         <input type="hidden" name="oauth_query" value={data.query} />
         <Card.Footer class="mt-6 flex gap-3">
           <Button type="submit" name="answer" value="allow">Allow</Button>

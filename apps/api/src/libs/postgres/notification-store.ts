@@ -16,6 +16,7 @@ import {
   RETIRED_REASONS,
 } from "../../domains/notifications/notifications.ts";
 import type { NotificationStore, NotificationViewer } from "../../domains/notifications/store.ts";
+import { LockNamespace } from "./lock.ts";
 import type { Pool } from "./pool.ts";
 import { untilAbort } from "./until-abort.ts";
 
@@ -197,12 +198,21 @@ export function createNotificationStore(pool: Pool) {
       `;
     },
 
-    async insertUnder(userId, notification, limit, hours): Promise<boolean> {
+    async insertUnder(userId, notification, limit, hours, members = []): Promise<boolean> {
       // A plugin's notices are counted by the plugin; one about a member or a community by its reason and them, any
       // other source's by its reason and topic. A transaction-scoped advisory lock on that makes concurrent sends count one after another.
       const source = notification.plugin ?? aboutOf(notification) ?? notification.topic ?? null;
       const replaces = notification.plugin !== undefined && notification.dedupeKey !== undefined;
       return await pool.begin(async (tx) => {
+        // Held until the entry is in, so an erasure (member-rows.ts) either finds it or is seen here. In one order
+        // everywhere, so two notices between the same members never wait for each other.
+        for (const did of members.toSorted())
+          await tx`SELECT pg_advisory_xact_lock_shared(${LockNamespace.memberRows}::int4, hashtext(${did}))`;
+        const [leaving] = await tx<{ any: boolean }[]>`
+          SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ANY(${members}::text[]))
+              OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ANY(${members}::text[])) AS any
+        `;
+        if (leaving?.any !== false) return false;
         await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`${userId}/${notification.reason}/${source ?? ""}`}, 0))`;
         const [counted] = await tx<{ sent: number }[]>`
           SELECT count(*)::int AS sent FROM app.notification

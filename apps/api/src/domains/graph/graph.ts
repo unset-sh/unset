@@ -206,9 +206,10 @@ export function createGraph(ports: GraphPorts) {
       return ended === null ? fail("failed") : { ok: true, value: closedAudiences(ended, owner, viewer) };
     },
     /**
-     * Finishes what the member ended and what others ended with them, retries portable deliveries, consumes inbox updates and takes blocked accounts off the member's lists; used by
-     * the standalone worker too. One run takes the inbox writers it has time for and answers the `place` the next one
-     * goes on from; the caller keeps it. As in `inbox`, the lock is free while other people's hosts are read.
+     * Finishes what the member ended and what others ended with them, checks the lists someone was put on, retries
+     * portable deliveries, consumes inbox updates and takes blocked accounts off the member's lists: one visit of the
+     * graph job. It takes the inbox writers it has time for and answers the `place` the next one goes on from; the
+     * caller keeps it. As in `inbox`, the lock is free while other people's hosts are read.
      */
     async reconcile(me: Did, place?: string): Promise<Visit> {
       // What the member ended goes before anything that could let someone in.

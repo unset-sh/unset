@@ -6,6 +6,7 @@ import type { CardRepo } from "../page/card-repo.ts";
 import { heldPage, type Narrowings } from "../page/narrowing.ts";
 import type { DocumentWrite } from "../page/page-commit.ts";
 import { CARD_COLLECTION, cardRef, parsedPage } from "../page/public-page.ts";
+import { gonePictures, withoutGone } from "./pictures.ts";
 import { cardVisibility, MAIN_PAGE, PAGE_COLLECTION, type Visibility } from "../page/visibility.ts";
 
 export const AUDIENCE_SPACES = {
@@ -76,23 +77,29 @@ export async function publishAudience(
     readonly audiences: AudienceStores;
     /** Recheck the separately stored page level before any write; supplied by the composition root. */
     readonly currentVisibility?: () => Promise<Visibility | null>;
+    /** A card as others may see it; undefined for one they may not, which gets no copy. Left out, as it is. */
+    readonly shown?: (card: unknown) => unknown;
   },
 ): Promise<boolean> {
   const sourceHead = await stores.private.latestCommit(did);
   if (!sourceHead.ok) return false;
   const source = await stores.private.loadPage(did);
   if (!source.ok) return false;
-  const all = entriesOf(source.value);
+  const named = entriesOf(source.value);
   const sourceCards = new Map<string, Readonly<Record<string, unknown>>>();
-  for (const entry of all) {
+  const unshown = new Set<string>();
+  for (const entry of named) {
     const level = cardVisibility(visibility, entry.visibility);
     if (level === "public" || !AUDIENCES.some((audience) => audienceIncludes(audience, level))) continue;
     const ref = typeof entry.uri === "string" ? cardRef(did, entry.uri) : undefined;
     if (ref === undefined || sourceCards.has(ref.rkey)) continue;
     const card = await stores.private.loadCard(did, ref.rkey);
     if (!card.ok) return false;
-    sourceCards.set(ref.rkey, card.value as Readonly<Record<string, unknown>>);
+    const value = stores.shown === undefined ? card.value : stores.shown(card.value);
+    if (value === undefined) unshown.add(ref.rkey);
+    else sourceCards.set(ref.rkey, value as Readonly<Record<string, unknown>>);
   }
+  const all = named.filter((entry) => keysOf(did, [entry]).isDisjointFrom(unshown));
   const current = async () => {
     const head = await stores.private.latestCommit(did);
     return (
@@ -173,7 +180,7 @@ export async function publishAudience(
 
 /**
  * Publishes the audiences' copies of the member's page as it stands, each level held to their unfinished changes, so a
- * record still open to more people gives nobody a copy back.
+ * record still open to more people gives nobody a copy back, and no copy names a picture the member is deleting.
  */
 export async function publishPage(
   did: Did,
@@ -191,6 +198,7 @@ export async function publishPage(
   const level = await pages.cardsLevel(did);
   if (level === null) return false;
   const held = await narrowings.of(did);
+  const gone = gonePictures(did, held);
   return publishAudience(did, level, {
     audiences: stores.audiences,
     private: {
@@ -201,5 +209,6 @@ export async function publishPage(
       },
     },
     currentVisibility: () => pages.cardsLevel(did),
+    shown: (card) => withoutGone(card, gone),
   });
 }
