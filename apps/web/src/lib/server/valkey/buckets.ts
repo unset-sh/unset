@@ -1,32 +1,23 @@
 // The shared rate-limit buckets (http/limits/shared-limit.ts) in Valkey over Bun's Redis client. compose.ts imports
-// this only outside `vite dev`, since `bun` does not exist in Vite. One Lua script takes from every bucket or none on
-// Valkey's own clock; a bucket is a hash {t: tokens, l: last refill in ms} that expires once full and idle 60 s. Keys go
-// to one node: run one Valkey, not a cluster, until the keys gain a hash tag.
+// this only outside `vite dev`, since `bun` does not exist in Vite. One Lua script refills a bucket and takes from it on
+// Valkey's own clock; a bucket is a hash {t: tokens, l: last refill in ms} that expires once full and idle 60 s. No
+// native command does this: INCREX counts in fixed windows, which let twice the limit through around each edge.
+import { untilAbort } from "@unset-sh/server-kit";
 import { RedisClient } from "bun";
 import type { SharedBucket, SharedBuckets } from "../http/limits/shared-limit.ts";
 
 const TAKE = `
 local t = redis.call('TIME')
 local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
-local tokens = {}
-local wait = 0
-for i, key in ipairs(KEYS) do
-  local capacity = tonumber(ARGV[2 * i - 1])
-  local rate = tonumber(ARGV[2 * i])
-  local held = redis.call('HMGET', key, 't', 'l')
-  local left = tonumber(held[1]) or capacity
-  local last = tonumber(held[2]) or now
-  left = math.min(capacity, left + math.max(0, now - last) / 1000 * rate)
-  tokens[i] = left
-  if left < 1 then wait = math.max(wait, math.ceil((1 - left) / rate)) end
-end
-if wait > 0 then return wait end
-for i, key in ipairs(KEYS) do
-  local capacity = tonumber(ARGV[2 * i - 1])
-  local rate = tonumber(ARGV[2 * i])
-  redis.call('HSET', key, 't', tostring(tokens[i] - 1), 'l', now)
-  redis.call('PEXPIRE', key, math.ceil(capacity / rate * 1000) + 60000)
-end
+local capacity = tonumber(ARGV[1])
+local rate = tonumber(ARGV[2])
+local held = redis.call('HMGET', KEYS[1], 't', 'l')
+local left = tonumber(held[1]) or capacity
+local last = tonumber(held[2]) or now
+left = math.min(capacity, left + math.max(0, now - last) / 1000 * rate)
+if left < 1 then return math.max(1, math.ceil((1 - left) / rate)) end
+redis.call('HSET', KEYS[1], 't', tostring(left - 1), 'l', now)
+redis.call('PEXPIRE', KEYS[1], math.ceil(capacity / rate * 1000) + 60000)
 return 0
 `;
 
@@ -65,26 +56,19 @@ export function createValkeyBuckets(
     client.connect().catch(() => undefined);
   };
   return {
-    async take(buckets: readonly SharedBucket[]) {
-      const args = buckets.flatMap((b) => [String(b.capacity), String(b.refillPerSec)]);
-      let timer: ReturnType<typeof setTimeout> | undefined;
+    async take({ key, capacity, refillPerSec }: SharedBucket) {
+      const deadline = AbortSignal.timeout(options.timeoutMs);
       try {
         // Throws at once while disconnected (no offline queue), and rejects later on a server error.
-        const call = client.eval(TAKE, buckets.length, ...buckets.map((b) => b.key), ...args);
-        // Past the deadline nobody awaits it; a later rejection must not reach server.ts's unhandledRejection, which
-        // drains the process.
-        call.catch(() => undefined);
-        const late = new Promise<never>((_, fail) => {
-          timer = setTimeout(() => fail(new Error("valkey: no answer in time")), options.timeoutMs);
-        });
-        const wait: unknown = await Promise.race([call, late]);
+        const call = client.eval(TAKE, 1, key, String(capacity), String(refillPerSec));
+        const wait: unknown = await untilAbort(call, deadline);
         if (typeof wait !== "number" || !Number.isInteger(wait) || wait < 0) throw new Error("valkey: odd answer");
-        return wait === 0 ? { ok: true } : { ok: false, retryAfterS: Math.max(1, wait) };
+        return wait === 0 ? { ok: true } : { ok: false, retryAfterS: wait };
       } catch (error) {
+        // A connection that stopped answering can stay open for many minutes, each request waiting on it: a new one.
+        if (deadline.aborted) client.close();
         reconnect();
         throw error;
-      } finally {
-        clearTimeout(timer);
       }
     },
     /** Resolves once connected, or after `timeoutMs` either way: a store that is down never holds up the start. */
