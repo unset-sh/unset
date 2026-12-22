@@ -53,7 +53,7 @@ export type BookmarkPorts = {
 
 export type Failure = StoreFailure | "bookmarks_full";
 /** Why a plugin's bookmark was not saved or removed. */
-export type PluginFailure = Failure | "invalid" | "rate_limited" | "not_found";
+export type PluginFailure = Failure | "invalid" | "rate_limited" | "not_found" | "denied";
 export type Outcome<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: Failure };
 
 const KINDS: Readonly<Record<string, SubjectKind>> = { [PAGE]: "page", [CARD]: "card" };
@@ -200,18 +200,21 @@ export function createBookmarks({ own, now, pluginLimit, serialize = localQueue(
   /**
    * Saves, for `plugin`, a record (`subject`, with its DID) or a place in the plugin's own page (`href`), marked as the
    * plugin's. What the member already keeps answers its key unchanged; it still counts toward the plugin's hour.
+   * `allowed` is asked right before the write, in the turn `clearPlaces` also takes.
    */
   function saveFor(
     me: Did,
     plugin: string,
     target: { readonly subject: string } | { readonly href: string },
+    allowed: () => Promise<boolean>,
   ): Promise<PluginOutcome<{ readonly key: string }>> {
-    return serialize(me, () => saveForNow(me, plugin, target));
+    return serialize(me, () => saveForNow(me, plugin, target, allowed));
   }
   async function saveForNow(
     me: Did,
     plugin: string,
     target: { readonly subject: string } | { readonly href: string },
+    allowed: () => Promise<boolean>,
   ): Promise<PluginOutcome<{ readonly key: string }>> {
     let content: Readonly<Record<string, unknown>>;
     let text: string;
@@ -245,6 +248,7 @@ export function createBookmarks({ own, now, pluginLimit, serialize = localQueue(
     if (!within) return { ok: false, failure: "rate_limited" };
     if (held.value.length >= BOOKMARK_LIMIT) return { ok: false, failure: "bookmarks_full" };
     if (held.value.some(({ rkey }) => rkey === key)) return { ok: true, value: { key } };
+    if (!(await allowed())) return { ok: false, failure: "denied" };
     const put = await own.put(me, BOOKMARK, key, { $type: BOOKMARK, ...content, via: plugin, createdAt });
     return put.ok ? { ok: true, value: { key } } : put;
   }
@@ -256,11 +260,17 @@ export function createBookmarks({ own, now, pluginLimit, serialize = localQueue(
   }
 
   /** Removes a bookmark `plugin` saved; any other key, or one already gone, answers `not_found`. */
-  function removeFor(me: Did, plugin: string, key: string): Promise<PluginOutcome<undefined>> {
+  function removeFor(
+    me: Did,
+    plugin: string,
+    key: string,
+    allowed: () => Promise<boolean>,
+  ): Promise<PluginOutcome<undefined>> {
     return serialize(me, async () => {
       const held = await own.get(me, BOOKMARK, key);
       if (!held.ok) return held;
       if (held.value === null || field(held.value.value, "via") !== plugin) return { ok: false, failure: "not_found" };
+      if (!(await allowed())) return { ok: false, failure: "denied" };
       return await remove(me, key);
     });
   }
