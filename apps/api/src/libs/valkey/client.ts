@@ -23,11 +23,15 @@ export type ValkeyClient = {
   close(): void;
 };
 
+/** After a failed connection, how long commands fail at once before one tries again. */
+const RECONNECT_EVERY_MS = 3_000;
+
 /**
  * A client whose commands answer or fail within `timeoutMs`, connecting included. It connects when a command needs it
  * and never queues or resends one: Bun's own queue holds a command for minutes while it reconnects (Bun 1.5 release
- * notes, `maxRetries`), so a write would land long after its request failed. A command that reached Valkey before it
- * went silent may still have run, once.
+ * notes, `maxRetries`), so a write would land long after its request failed. Bun's own reconnecting is off too: it gives
+ * up for good after about 30 s, while here the first command after `RECONNECT_EVERY_MS` tries again, however long the
+ * outage. A command that reached Valkey before it went silent may still have run, once.
  */
 export function clientOf(options: ValkeyOptions): ValkeyClient {
   const url = new URL(options.url);
@@ -40,11 +44,23 @@ export function clientOf(options: ValkeyOptions): ValkeyClient {
     autoReconnect: false,
     ...(url.protocol === "rediss:" ? { tls: options.ca === undefined ? true : { ca: options.ca } } : {}),
   });
-  let connecting: Promise<unknown> | undefined;
-  const connect = () =>
-    (connecting ??= client.connect().finally(() => {
+  let connecting: Promise<void> | undefined;
+  let retryAt = 0;
+  /** One connection for every command waiting for it. Each caller awaits it, so its failure is always handled. */
+  const connect = () => {
+    if (connecting === undefined && performance.now() < retryAt) throw new Error("valkey: unreachable a moment ago");
+    return (connecting ??= open());
+  };
+  const open = async () => {
+    try {
+      await client.connect();
+    } catch (error) {
+      retryAt = performance.now() + RECONNECT_EVERY_MS;
+      throw error;
+    } finally {
       connecting = undefined;
-    }));
+    }
+  };
 
   async function run<T>(command: () => Promise<T>, blockMs = 0): Promise<T> {
     let late = false;
