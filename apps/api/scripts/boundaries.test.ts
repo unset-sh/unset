@@ -50,8 +50,26 @@ describe("dependency-cruiser rules", () => {
     expect(found.get("src/server/jobs/page-sync.ts")).toEqual(["server-imports"]);
     expect(found.get("src/libs/demo/module-service.ts")).toEqual(["libs-through-contracts"]);
     expect(found.get("src/libs/demo/module-contract.ts")).toBeUndefined();
+    expect(found.get("src/domains/demo/reads-file.ts")).toEqual(["domain-no-io"]);
+    expect(found.get("src/domains/demo/uses-adapter.ts")).toEqual(["domain-inward-only"]);
+    expect(found.get("src/libs/demo/dials.ts")).toEqual(["egress-home"]);
+    expect(found.get("src/libs/egress/dials.ts")).toBeUndefined();
+    expect(found.get("src/shared/uses-domain.ts")).toEqual(["shared-inward-only"]);
+    expect(found.get("src/shared/uses-wiring.ts")?.sort()).toEqual(["shared-inward-only", "wiring-from-entrypoints"]);
+    expect(found.get("src/main.ts")).toBeUndefined();
     expect(found.get("src/cycle/value-first.ts")).toContain("no-circular");
     expect(found.get("src/cycle/type-first.ts")).toBeUndefined();
     expect(found.get("src/cycle/type-second.ts")).toBeUndefined();
+  });
+
+  test("profiles, pages and pictures import one another only as their rules allow", async () => {
+    const found = await violations();
+    expect(found.get("src/domains/profile/profile.ts")).toBeUndefined();
+    expect(found.get("src/domains/page/page.ts")).toBeUndefined();
+    expect(found.get("src/domains/image/upload.ts")).toBeUndefined();
+    expect(found.get("src/shared/records/picture.ts")).toBeUndefined();
+    expect(found.get("src/domains/page/uses-profile.ts")).toEqual(["page-below-profile"]);
+    expect(found.get("src/domains/page/uses-upload.ts")).toEqual(["page-below-profile"]);
+    expect(found.get("src/domains/image/uses-page.ts")).toEqual(["image-stands-alone"]);
   });
 });
