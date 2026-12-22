@@ -24,12 +24,7 @@ export type SealedStore<V> = {
 };
 type Options = { readonly pool: Pool; readonly sealer: Sealer; readonly log: Logger };
 
-/**
- * How long a renewed token set is offered to a Postgres that fails: less than another replica waits for the account's
- * lock (10 s, lock.ts), the last try included, and enough for a restart. Each try ends after `TRY_MS`, so a silent
- * server counts as failing.
- */
-const RENEWAL_WRITE_MS = 7_000;
+/** One try at storing a renewed token set ends after this long, so a silent Postgres counts as failing. */
 const TRY_MS = 2_000;
 const TRY_EVERY_MS = 200;
 
@@ -136,12 +131,12 @@ function stateUpsert(db: Db, key: string, sealed: string) {
     });
 }
 
-/** The first success of `work`, or its last failure once `RENEWAL_WRITE_MS` has passed. */
-async function keepTrying<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  const until = performance.now() + RENEWAL_WRITE_MS;
+/** The first success of `work`, or its last failure by `until`, on `performance.now()`'s clock. */
+async function keepTrying<T>(until: number, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
   for (;;) {
     try {
-      return await work(AbortSignal.timeout(TRY_MS));
+      const left = Math.max(1, Math.ceil(until - performance.now()));
+      return await work(AbortSignal.timeout(Math.min(TRY_MS, left)));
     } catch (error) {
       if (performance.now() + TRY_EVERY_MS > until) throw error;
       await Bun.sleep(TRY_EVERY_MS);
@@ -153,34 +148,49 @@ async function keepTrying<T>(work: (signal: AbortSignal) => Promise<T>): Promise
 type BoundToKey = { readonly authMethod: { readonly method: string; readonly kid?: string } };
 
 export type OAuthSessionStore<V> = SealedStore<V> & {
-  /** Deletes the row only while it still holds `used`, a value `get` returned or `set` was given here. */
-  delIfStored(did: string, used: V): Promise<void>;
+  /** The ciphertext `value` was read from or last written as, landed or not. No two are alike, so it is a version. */
+  versionOf(value: V): string | undefined;
+  /** The version in the row, unopened. */
+  current(did: string): Promise<string | undefined>;
+  /** Stores `value` in a missing row or one that holds a version in `known`; otherwise `store.superseded`. */
+  setOver(did: string, known: readonly string[], value: V): Promise<void>;
   /**
-   * Stores `value` in the row while it still holds `used`, trying again for `RENEWAL_WRITE_MS` when Postgres fails.
+   * Stores `value` in the row while it holds a version in `known`, trying again when Postgres fails, until `until` on
+   * `performance.now()`'s clock or for one try's time.
    * `store.superseded` when the row holds something else or is gone: a newer sign-in or a sign-out came first.
    */
-  replaceIfStored(did: string, used: V, value: V): Promise<void>;
+  renew(did: string, known: readonly string[], value: V, until?: number): Promise<void>;
+  /** Deletes the row while it holds a version in `known`. */
+  delKnown(did: string, known: readonly string[]): Promise<void>;
 };
 
 export function createOAuthSessionStore<V extends BoundToKey & object>(options: Options): OAuthSessionStore<V> {
   const { pool } = options;
   const db = createDb(pool);
-  /** The ciphertext each value was read from or stored as: no two are alike, so it names one stored version. */
   const sealedAs = new WeakMap<V, string>();
   const context = (did: string) => sealedContext("app.oauth_session.sealed", did);
   const del = async (did: string, read?: { readonly signal?: AbortSignal }) => {
     await untilAbort(compile(pool, db.delete(oauthSession).where(eq(oauthSession.did, did))), read?.signal);
   };
-  /** The version `used` names in the table. */
-  const versionOf = (used: V): string => {
-    const sealed = sealedAs.get(used);
-    if (sealed === undefined) throw new Error("oauth session store: a value this store never held");
-    return sealed;
+  const delKnown = async (did: string, known: readonly string[]) => {
+    if (known.length === 0) return;
+    await compile(
+      pool,
+      db.delete(oauthSession).where(and(eq(oauthSession.did, did), inArray(oauthSession.sealed, [...known]))),
+    );
   };
-  const delSealed = async (did: string, sealed: string) => {
-    await compile(pool, db.delete(oauthSession).where(and(eq(oauthSession.did, did), eq(oauthSession.sealed, sealed))));
+  /** The row for `value`, whose version is known before any of it reaches Postgres. */
+  const rowOf = (did: string, value: V) => {
+    const sealed = options.sealer.sealJson(value, context(did));
+    sealedAs.set(value, sealed);
+    return { did, sealed, clientKid: value.authMethod.kid ?? "", updatedAt: sql`now()` };
   };
-  return failingAsStore({
+  const written = {
+    sealed: sql`excluded.sealed`,
+    clientKid: sql`excluded.client_kid`,
+    updatedAt: sql`excluded.updated_at`,
+  };
+  const store = failingAsStore({
     async get(did, read) {
       const rows = await untilAbort(
         compile<{ sealed: string }[]>(
@@ -193,52 +203,61 @@ export function createOAuthSessionStore<V extends BoundToKey & object>(options: 
       if (sealed === undefined) return undefined;
       const value = opened<V>(options.log, "session", () => options.sealer.unsealJson(sealed, context(did)));
       // Only the value that did not open: a fresh token set another replica stored meanwhile stays.
-      if (value === undefined) await delSealed(did, sealed);
+      if (value === undefined) await delKnown(did, [sealed]);
       else sealedAs.set(value, sealed);
       return value;
     },
     async set(did, value) {
-      const sealed = options.sealer.sealJson(value, context(did));
       await compile(
         pool,
         db
           .insert(oauthSession)
-          .values({ did, sealed, clientKid: value.authMethod.kid ?? "", updatedAt: sql`now()` })
-          .onConflictDoUpdate({
-            target: oauthSession.did,
-            set: {
-              sealed: sql`excluded.sealed`,
-              clientKid: sql`excluded.client_kid`,
-              updatedAt: sql`excluded.updated_at`,
-            },
-          }),
+          .values(rowOf(did, value))
+          .onConflictDoUpdate({ target: oauthSession.did, set: written }),
       );
-      sealedAs.set(value, sealed);
     },
     del,
-    async delIfStored(did, used) {
-      await delSealed(did, versionOf(used));
+    delKnown,
+    async current(did) {
+      const rows = await compile<{ sealed: string }[]>(
+        pool,
+        db.select({ sealed: oauthSession.sealed }).from(oauthSession).where(eq(oauthSession.did, did)),
+      );
+      return rows[0]?.sealed;
     },
-    async replaceIfStored(did, used, value) {
-      const before = versionOf(used);
-      const sealed = options.sealer.sealJson(value, context(did));
+    async setOver(did, known, value) {
+      const insert = db.insert(oauthSession).values(rowOf(did, value));
+      const stored = await compile<{ count: number }>(
+        pool,
+        known.length === 0
+          ? insert.onConflictDoNothing()
+          : insert.onConflictDoUpdate({
+              target: oauthSession.did,
+              set: written,
+              setWhere: inArray(oauthSession.sealed, [...known]),
+            }),
+      );
+      if (stored.count === 0) throw new StoreError("store.superseded");
+    },
+    async renew(did, known, value, until = performance.now() + TRY_MS) {
+      const { sealed, clientKid, updatedAt } = rowOf(did, value);
       // Our own new version counts as stored: an earlier try may have landed although its answer was lost.
-      const replaced = await keepTrying((signal) =>
+      const renewed = await keepTrying(until, (signal) =>
         untilAbort(
           compile<{ count: number }>(
             pool,
             db
               .update(oauthSession)
-              .set({ sealed, clientKid: value.authMethod.kid ?? "", updatedAt: sql`now()` })
-              .where(and(eq(oauthSession.did, did), inArray(oauthSession.sealed, [before, sealed]))),
+              .set({ sealed, clientKid, updatedAt })
+              .where(and(eq(oauthSession.did, did), inArray(oauthSession.sealed, [...known, sealed]))),
           ),
           signal,
         ),
       );
-      if (replaced.count === 0) throw new StoreError("store.superseded");
-      sealedAs.set(value, sealed);
+      if (renewed.count === 0) throw new StoreError("store.superseded");
     },
-  });
+  } satisfies Omit<OAuthSessionStore<V>, "versionOf">);
+  return { ...store, versionOf: (value) => sealedAs.get(value) };
 }
 
 /** Whether a token set is stored for `did`. It reads no sealed value, so it takes no sealer. */

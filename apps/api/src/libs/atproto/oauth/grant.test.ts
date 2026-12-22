@@ -21,6 +21,7 @@ const scopes: SignInScopes = {
     held.push(did);
     return fn(new AbortController().signal);
   },
+  ending: (_did, fn) => fn(),
 };
 
 /** The appState a sign-in for `did` from the browser holding `nonce` seals (grant.ts `sealState`). */
@@ -222,7 +223,11 @@ describe("grant", () => {
   test("end_if_last_keeps_the_grant_and_reports_the_failure_when_the_lock_or_count_fails", async () => {
     const revoked: string[] = [];
     const fake = { revoke: async (did: string) => void revoked.push(did) } as unknown as GrantOptions["client"];
-    const broken: SignInScopes = { during: (fn) => fn(), exclusive: async () => Promise.reject(new Error("timeout")) };
+    const broken: SignInScopes = {
+      during: (fn) => fn(),
+      exclusive: async () => Promise.reject(new Error("timeout")),
+      ending: scopes.ending,
+    };
     let signedOut = false;
     const afterwards = async () => void (signedOut = true);
     const lockless = createGrant({ client: fake, ...deps, scopes: broken });
@@ -240,7 +245,7 @@ describe("grant", () => {
     const steps: string[] = [];
     const fake = { revoke: async () => void steps.push("revoke") } as unknown as GrantOptions["client"];
     const tracing: SignInScopes = {
-      during: (fn) => fn(),
+      ...scopes,
       exclusive: async (_did, fn) => {
         steps.push("lock");
         const result = await fn(new AbortController().signal);

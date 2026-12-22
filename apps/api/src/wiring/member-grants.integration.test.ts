@@ -3,32 +3,18 @@
 // about to send, the new sign-in finishes, and the delete goes on. Only the authorization server, the PDS and the PLC
 // directory are stand-ins; the OAuth library, the stores, the locks and the cascade to browser sessions are real.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { JoseKey } from "@atproto/jwk-jose";
 import type { OAuthSession } from "@atproto/oauth-client";
-import { createSealer, parseKeyring } from "@unset-sh/seal";
-import { Secret } from "@unset-sh/server-kit";
-import { createDidResolver, type Did, type IdentityNetwork } from "../domains/identity/index.ts";
 import { createGrant } from "../libs/atproto/oauth/grant.ts";
 import type { SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import type { Logger } from "../shared/log/index.ts";
-import { createMemberGrants } from "./atproto-runtime.ts";
+import { did, memberGrants, PDS, silent, standInServer } from "./member-grants.fixture.ts";
 
-const PDS = "https://pds-test.dev";
-const PLC = new URL("https://plc.directory");
 const PAST = "2026-01-01T00:00:00.000Z";
-const silent: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => {} };
-const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
-if (keyring === undefined) throw new Error("test keyring did not parse");
-const sealer = createSealer(keyring);
-const clientKey = await JoseKey.generate(["ES256"], "held");
-const signingKeyset = new Secret(JSON.stringify({ keys: [clientKey.privateJwk] }));
 
 let postgres: TestPostgres;
 let database: string;
-let did: Did;
 let server: ReturnType<typeof standInServer>;
 const open: Pool[] = [];
 
@@ -42,7 +28,6 @@ beforeEach(async () => {
   await sql(
     `INSERT INTO auth."user" (name, email, "emailVerified") VALUES ('', '${"0".repeat(64)}@did.invalid', false)`,
   );
-  did = `did:plc:${"a".repeat(24)}` as Did;
   server = standInServer();
 });
 afterEach(async () => {
@@ -53,94 +38,6 @@ const sql = (text: string) => postgres.sql(database, text);
 /** The browsers signed in as the member, oldest first. */
 const browsers = async () =>
   (await sql(`SELECT token FROM auth."session" WHERE did = '${did}' ORDER BY "createdAt"`)).split("\n").filter(Boolean);
-
-const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
-
-/** The member's PDS and authorization server. Sign-in n is granted `at-n-0`; each refresh raises the last number. */
-function standInServer() {
-  let signIns = 0;
-  const state = {
-    lastState: "",
-    refuseRefresh: false,
-    /** Sign-ins whose access tokens the PDS answers with `invalid_token`. */
-    refused: new Set<string>(),
-    revoking: Promise.resolve(),
-    /** Refresh and access tokens the authorization server was asked to revoke. */
-    revoked: [] as string[],
-    /** Runs once the server has spent a refresh token, before it answers with the new one. */
-    refreshed: async () => {},
-  };
-  const tokens = (signIn: string, turn: number) =>
-    json({
-      access_token: `at-${signIn}-${turn}`,
-      refresh_token: `rt-${signIn}-${turn}`,
-      token_type: "DPoP",
-      sub: did,
-      expires_in: 3600,
-      scope: SCOPE,
-    });
-  const metadata = {
-    issuer: PDS,
-    authorization_endpoint: `${PDS}/oauth/authorize`,
-    token_endpoint: `${PDS}/oauth/token`,
-    revocation_endpoint: `${PDS}/oauth/revoke`,
-    pushed_authorization_request_endpoint: `${PDS}/oauth/par`,
-    require_pushed_authorization_requests: true,
-    response_types_supported: ["code"],
-    grant_types_supported: ["authorization_code", "refresh_token"],
-    code_challenge_methods_supported: ["S256"],
-    token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
-    token_endpoint_auth_signing_alg_values_supported: ["ES256"],
-    dpop_signing_alg_values_supported: ["ES256"],
-    client_id_metadata_document_supported: true,
-    authorization_response_iss_parameter_supported: true,
-    scopes_supported: ["atproto"],
-  };
-  const answer = async (request: Request): Promise<Response> => {
-    const { pathname } = new URL(request.url);
-    const body = request.method === "POST" ? new URLSearchParams(await request.text()) : new URLSearchParams();
-    if (pathname === "/.well-known/oauth-protected-resource")
-      return json({ resource: PDS, authorization_servers: [PDS] });
-    if (pathname === "/.well-known/oauth-authorization-server") return json(metadata);
-    if (pathname === "/oauth/par") {
-      state.lastState = body.get("state") ?? "";
-      return json({ request_uri: "urn:ietf:params:oauth:request_uri:req-1", expires_in: 299 }, 201);
-    }
-    if (pathname === "/oauth/token") {
-      const spent = /^rt-(\d+)-(\d+)$/.exec(body.get("refresh_token") ?? "");
-      if (spent === null) return tokens(String((signIns += 1)), 0);
-      if (state.refuseRefresh) return json({ error: "invalid_grant" }, 400);
-      await state.refreshed();
-      return tokens(String(spent[1]), Number(spent[2]) + 1);
-    }
-    if (pathname === "/oauth/revoke") {
-      state.revoked.push(body.get("token") ?? "");
-      await state.revoking;
-      return new Response(null, { status: 200 });
-    }
-    const signIn = /^DPoP at-(\d+)-/.exec(request.headers.get("authorization") ?? "")?.[1] ?? "";
-    return state.refused.has(signIn)
-      ? json({ error: "InvalidToken" }, 401, { "www-authenticate": 'DPoP error="invalid_token"' })
-      : json({ did, handle: "alice.pds-test.dev", active: true });
-  };
-  return Object.assign(state, { answer });
-}
-
-const network: IdentityNetwork = {
-  txt: async () => ({ kind: "records", records: [] }),
-  get: async () => ({
-    kind: "response",
-    status: 200,
-    body: new TextEncoder().encode(
-      JSON.stringify({
-        "@context": ["https://www.w3.org/ns/did/v1"],
-        id: did,
-        service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: PDS }],
-      }),
-    ),
-  }),
-};
 
 /** Stops a replica right before the `nth` DELETE it sends: `reached`, then `resume`, then `sent`. */
 function pauseAt(nth: number) {
@@ -197,19 +94,13 @@ async function replica(pause?: ReturnType<typeof pauseAt>, broken: Broken = {}) 
     await postgres.connectAs(database, "backend", 2),
   ];
   open.push(pool, lockPool);
-  const grants = await createMemberGrants({
-    pool: breakable(pause === undefined ? pool : pause.wrap(pool), broken, "store"),
-    lockPool: breakable(lockPool, broken, "lock"),
-    groupLockPool: lockPool,
-    sealer,
-    log: silent,
-    redirectUri: "https://unset.example/auth/callback",
-    signingKeyset,
-    fetch: (input, init) =>
-      server.answer(input instanceof Request ? new Request(input, init) : new Request(String(input), init)),
-    network,
-    resolveDid: createDidResolver({ network, plcUrl: PLC, cacheTtlS: 60, cacheMax: 10 }),
-  });
+  const grants = await memberGrants(
+    {
+      pool: breakable(pause === undefined ? pool : pause.wrap(pool), broken, "store"),
+      lockPool: breakable(lockPool, broken, "lock"),
+    },
+    server,
+  );
   return {
     ...grants,
     /** A whole sign-in, from the PDS's page to the browser's session row, as the sign-in route runs one. */
@@ -356,14 +247,7 @@ test("a sign-out's revoke that answers too late leaves the next sign-in alone", 
   await b.signIn("old");
   const revoked = Promise.withResolvers<void>();
   server.revoking = revoked.promise;
-  const grant = createGrant({
-    client: a.client,
-    dropTokenSet: (account) => a.sessionStore.del(account),
-    scopes: a.signInLock,
-    resolveHandle: async () => ({ status: "not_found" }),
-    log: silent,
-  });
-  await grant.endIfLast(did, async () => 0, AbortSignal.timeout(300));
+  await grantOf(a).endIfLast(did, async () => 0, AbortSignal.timeout(300));
   expect(await browsers()).toEqual([]);
   server.revoking = Promise.resolve();
   await b.signIn("new");
@@ -476,4 +360,159 @@ test("a stored key the library cannot load is an outage, not the end of the memb
   expect(await browsers()).toEqual(["only"]);
   await restored(a, (saved) => ({ ...saved, dpopJwk: key }));
   expect((await a.callPds()).kind).toBe("ok");
+});
+
+/** Every replica loses the connections its sign-in locks are held on, as when a proxy or Postgres drops them. */
+const loseLocks = () =>
+  sql(`SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted
+    AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`);
+
+/** Waits until `ready`, for at most a few seconds. */
+async function until(ready: () => boolean) {
+  for (let i = 0; i < 300 && !ready(); i += 1) await Bun.sleep(10);
+  if (!ready()) throw new Error("it never happened");
+}
+
+const grantOf = (on: Replica) =>
+  createGrant({
+    client: on.client,
+    dropTokenSet: (account) => on.signInLock.tokenSets.del(account),
+    scopes: on.signInLock,
+    resolveHandle: async () => ({ status: "not_found" }),
+    log: silent,
+  });
+
+// The lock of a sign-in or a sign-out goes with its connection, and the work goes on. What it still writes or deletes
+// must then leave alone what the other replica stored since. Each case runs with either replica as the one that fails.
+for (const failing of ["first", "second"] as const) {
+  describe(`when the ${failing} replica loses the account's lock`, () => {
+    const access = async (on: Replica) => (await on.sessionStore.get(did))?.tokenSet.access_token;
+    const pair = async (broken: Broken = {}, pause?: ReturnType<typeof pauseAt>) => {
+      const one = failing === "first" ? await replica(pause, broken) : await replica();
+      const two = failing === "first" ? await replica() : await replica(pause, broken);
+      return failing === "first" ? { a: one, b: two } : { a: two, b: one };
+    };
+    /** `a` stops while it asks the server to revoke the old credentials; its lock goes; `meanwhile`; then it goes on. */
+    async function revokingAt(work: () => Promise<unknown>, meanwhile: () => Promise<void>) {
+      const revoked = Promise.withResolvers<void>();
+      server.revoking = revoked.promise;
+      const asked = server.revoked.length;
+      const working = work().then(
+        () => "done",
+        () => "failed",
+      );
+      await until(() => server.revoked.length > asked);
+      await loseLocks();
+      server.revoking = Promise.resolve();
+      await meanwhile();
+      revoked.resolve();
+      return working;
+    }
+
+    test("in a sign-in, it does not write over a newer sign-in", async () => {
+      const { a, b } = await pair();
+      await b.signIn("old");
+      expect(
+        await revokingAt(
+          () => a.signIn("stale"),
+          () => b.signIn("new"),
+        ),
+      ).toBe("failed");
+      expect(await access(b)).toBe("at-3-0");
+      expect(await browsers()).toEqual(["old", "new"]);
+      expect((await b.callPds()).kind).toBe("ok");
+    });
+
+    test("in a sign-in that cannot store its credentials, it deletes nothing newer", async () => {
+      const broken: Broken = {};
+      const { a, b } = await pair(broken);
+      await b.signIn("old");
+      expect(
+        await revokingAt(
+          () => a.signIn("stale"),
+          async () => {
+            broken.writes = "before";
+            await b.signIn("new");
+          },
+        ),
+      ).toBe("failed");
+      expect(await access(b)).toBe("at-3-0");
+      expect(await browsers()).toEqual(["old", "new"]);
+    });
+
+    test("in a sign-in, it brings nothing back after a sign-out", async () => {
+      const { a, b } = await pair();
+      await b.signIn("old");
+      await revokingAt(
+        () => a.signIn("stale"),
+        () => grantOf(b).endIfLast(did, async () => 0, AbortSignal.timeout(5_000)),
+      );
+      expect(await access(b)).toBeUndefined();
+      expect(await browsers()).toEqual([]);
+    });
+
+    test("in a sign-out, it does not end a newer sign-in", async () => {
+      const { a, b } = await pair();
+      await b.signIn("old");
+      await revokingAt(
+        () => grantOf(a).endIfLast(did, async () => 0, AbortSignal.timeout(5_000)),
+        () => b.signIn("new"),
+      );
+      expect(await access(b)).toBe("at-2-0");
+      expect(await browsers()).toContain("new");
+      expect((await b.callPds()).kind).toBe("ok");
+    });
+
+    test("in a sign-out whose revoke fails, its own cleanup does not end a newer sign-in", async () => {
+      const { a, b } = await pair();
+      await b.signIn("old");
+      const ending = grantOf(a).endIfLast(did, async () => 0, AbortSignal.timeout(300));
+      const revoked = Promise.withResolvers<void>();
+      server.revoking = revoked.promise;
+      await until(() => server.revoked.length > 0);
+      await loseLocks();
+      // The stand-in holds back only the first revoke, so the new sign-in is stored before the sign-out gives up.
+      server.revoking = Promise.resolve();
+      await b.signIn("new");
+      await ending.catch(() => undefined);
+      expect(await access(b)).toBe("at-2-0");
+      revoked.resolve();
+      await Bun.sleep(100);
+      expect(await access(b)).toBe("at-2-0");
+      expect(await browsers()).toContain("new");
+    });
+  });
+}
+
+test("a deleted account's revoke, which holds no sign-in lock, leaves a newer sign-in alone when it answers late", async () => {
+  const [a, b] = [await replica(), await replica()];
+  await b.signIn("old");
+  const revoked = Promise.withResolvers<void>();
+  server.revoking = revoked.promise;
+  await grantOf(a).end(did, AbortSignal.timeout(300));
+  expect(await a.sessionStore.get(did)).toBeUndefined();
+  server.revoking = Promise.resolve();
+  await b.signIn("new");
+  revoked.resolve();
+  await Bun.sleep(200);
+  expect(await browsers()).toEqual(["new"]);
+  expect((await b.callPds()).kind).toBe("ok");
+});
+
+test("a deleted account's revoke that waited for a newer sign-in to finish does not end it", async () => {
+  const [a, b] = [await replica(), await replica()];
+  await b.signIn("old");
+  const revoked = Promise.withResolvers<void>();
+  server.revoking = revoked.promise;
+  const signingIn = b.signIn("new");
+  await until(() => server.revoked.length > 0);
+  await grantOf(a)
+    .end(did, AbortSignal.timeout(300))
+    .catch(() => undefined);
+  server.revoking = Promise.resolve();
+  revoked.resolve();
+  await signingIn;
+  await Bun.sleep(300);
+  expect(await browsers()).toContain("new");
+  expect((await b.callPds()).kind).toBe("ok");
 });

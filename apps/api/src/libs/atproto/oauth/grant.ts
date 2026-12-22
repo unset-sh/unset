@@ -112,11 +112,12 @@ export type Grant = {
 export type SignInScopes = {
   readonly during: <T>(fn: () => Promise<T>) => Promise<T>;
   readonly exclusive: <T>(did: string, fn: (lost: AbortSignal) => Promise<T>) => Promise<T>;
+  readonly ending: <T>(did: string, fn: () => Promise<T>) => Promise<T>;
 };
 
 export type GrantOptions = {
   readonly client: Pick<Client, "authorize" | "callback" | "revoke">;
-  /** Deletes the stored token set for a DID (the sealed session store's `del`). */
+  /** Deletes the token set stored for a DID when its ending began (the sign-in lock's `tokenSets.del`). */
   readonly dropTokenSet: (did: Did) => Promise<void>;
   readonly scopes: SignInScopes;
   /** The identity domain's `resolveHandle`, so the callback knows which account the typed handle named. */
@@ -130,15 +131,16 @@ const className = (cause: unknown): string => (cause instanceof Error && cause.n
 
 export function createGrant(options: GrantOptions): Grant {
   const { client, log } = options;
-  async function end(did: Did, deadline: AbortSignal): Promise<void> {
-    try {
-      // The library's `revoke` calls the revocation endpoint, then deletes the set.
-      await withRevokeTimeout(client.revoke(did), deadline);
-    } catch (cause) {
-      log.warn("oauth.revoke_failed", { kind: className(cause) });
-      await options.dropTokenSet(did);
-    }
-  }
+  const end = (did: Did, deadline: AbortSignal): Promise<void> =>
+    options.scopes.ending(did, async () => {
+      try {
+        // The library's `revoke` calls the revocation endpoint, then deletes the set.
+        await withRevokeTimeout(client.revoke(did), deadline);
+      } catch (cause) {
+        log.warn("oauth.revoke_failed", { kind: className(cause) });
+        await options.dropTokenSet(did);
+      }
+    });
   return {
     async start(handle, nonce, deadline) {
       if (!BROWSER_NONCE.test(nonce)) throw new RangeError("grant.start: the nonce is not 32 bytes of base64url");

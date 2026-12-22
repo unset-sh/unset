@@ -126,10 +126,7 @@ let chatConfigured = true;
  * it, then does what the OAuth client's `callback` does with the store: deletes the account's old token set,
  * then stores the new one. Everything else is the real grant; its revoke deletes the set, as the library's does.
  */
-function standInGrant(
-  store: ReturnType<typeof createOAuthSessionStore>,
-  lock: ReturnType<typeof createSignInLock>,
-): Grant {
+function standInGrant(lock: ReturnType<typeof createSignInLock>): Grant {
   const client = {
     revoke: async (did: string) => {
       if (grantDown) throw new Error("authorization server down");
@@ -141,7 +138,7 @@ function standInGrant(
     client: client as never,
     dropTokenSet: async (did) => {
       if (grantDown) throw new Error("db down");
-      await store.del(did);
+      await lock.tokenSets.del(did);
     },
     scopes: lock,
     resolveHandle: async () => ({ status: "not_found" }),
@@ -188,7 +185,7 @@ beforeAll(async () => {
     lock: (...asked) => (lockDown ? Promise.reject(new LockError("lock.timeout")) : requestLock(...asked)),
   });
   signInLockOf = () => signInLock;
-  const grant = standInGrant(store, signInLock);
+  const grant = standInGrant(signInLock);
   erasedMembers = createErasedMembers(backend, { pool: lockPool, log }, signInLock.exclusive);
   eraseUser = createUserErasure(authDatabase, (member, deadline) =>
     eraseMember(

@@ -106,10 +106,19 @@ library asks (a second client from the same bounded pool could wait on itself). 
 scope to end and is dropped when a store follows it, so the old set is replaced in place. An `exclusive` scope deletes at
 once, and its lock stays held until its work ends rather than lapsing with the lock's usual idle timeout.
 
-Every other use of a token set, a restore or one call to the member's PDS, is an `attempt`. The library lets go of its
-lock before it deletes a set that failed, and so do we, so by then another replica may have finished a sign-in. A delete
-in an attempt therefore names the set that attempt read or stored, by its ciphertext, and does nothing when another is
-stored. The same holds for a revoke that answers after its sign-out has ended. For example:
+Holding the lock is not enough on its own. It goes with its Postgres connection, and the work under it may run on; and
+every other use of a token set, a restore or one call to the member's PDS (an `attempt`), has let go of it before it
+deletes a set that failed. By then another replica may have finished a sign-in. So each scope remembers the versions it
+read or wrote, by their ciphertext, and names them in everything it stores or deletes:
+
+| Work                                      | May store over                                                         | May delete                   |
+| ----------------------------------------- | ---------------------------------------------------------------------- | ---------------------------- |
+| A sign-in                                 | nothing, or the set it read; not at all once it knows its lock is lost | the set it read, and its own |
+| A renewal                                 | only the set it read                                                   | the same                     |
+| A sign-out, or the deletion of an account | does not store                                                         | the set stored when it began |
+
+A revoke that answers after its sign-out has ended may still delete that old set. It may not read any more, since what is
+stored now can be a newer sign-in's. For example:
 
 ```mermaid
 sequenceDiagram

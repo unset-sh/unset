@@ -78,6 +78,9 @@ type MemberGrantsOptions = Pick<
 };
 
 /** The members' OAuth grants over Postgres: their stores and locks, the client on them, and the calls that use them. */
+/** How long a renewed token set is offered to a failing Postgres: less than another replica waits for the lock (10 s). */
+const RENEWAL_WRITE_MS = 7_000;
+
 export async function createMemberGrants(options: MemberGrantsOptions) {
   const { pool, lockPool, groupLockPool, sealer, log } = options;
   const sessionStore = createOAuthSessionStore<SavedSession>({ pool, sealer, log });
@@ -87,8 +90,12 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
   const requestLock = createRequestLock({ pool: lockPool, log });
   const exclusiveLock = createRequestLock({ pool: lockPool, log }, { keepAlive: true });
   const signInLock = createSignInLock({
-    store: { ...sessionStore, get: (did, read) => timedStep("token-read", () => sessionStore.get(did, read)) },
-    lock: (name, fn) => timedStep("oauth-lock", () => requestLock(name, fn)),
+    store: {
+      ...sessionStore,
+      get: (did, read) => timedStep("token-read", () => sessionStore.get(did, read)),
+      renew: (did, known, value) => sessionStore.renew(did, known, value, performance.now() + RENEWAL_WRITE_MS),
+    },
+    lock: (name, fn, onLost) => timedStep("oauth-lock", () => requestLock(name, fn, onLost)),
     exclusiveLock: (name, fn, onLost) => timedStep("oauth-lock", () => exclusiveLock(name, fn, onLost)),
   });
   const {
