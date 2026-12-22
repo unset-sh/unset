@@ -5,7 +5,7 @@ import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import { type Bookmark, type Failure, parseSubject } from "./service.ts";
 import type { Did } from "../../domains/identity/index.ts";
-import type { Plugins } from "../../domains/plugins/index.ts";
+import type { Plugins } from "../../domains/plugins/contracts.ts";
 import { authz } from "../../server/http/route-guards.ts";
 import { ALWAYS, problem } from "../../server/http/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
