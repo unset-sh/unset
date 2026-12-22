@@ -64,6 +64,9 @@ the addresses; the ranges, from the IANA special-purpose registries, are ours. T
 `isPublicHost` applies the same rules to a URL that something else will fetch, such as a picture SearXNG proxies. It
 looks nothing up, so whatever fetches the URL has to check the answers itself.
 
+`apps/api/scripts/egress-socket-check.sh` checks on Linux, from the server's socket, that `fetch` connects to exactly
+the address the policy accepted. Run it with Docker after a Bun upgrade or a change to how the guard dials.
+
 On Bun the connection is `fetch` to the vetted address, with the original name kept for `Host`, SNI and the
 certificate check. An undici `Agent` with a pinned lookup is not used: Bun replaces undici with a shim whose connect
 hooks do nothing, so a guard built on them would stop guarding without any error.

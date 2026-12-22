@@ -51,6 +51,8 @@
         "scripts/app-type.ts",
         // Better Auth's CLI takes it as --config (package.json auth:generate and auth:check).
         "src/libs/auth/cli-config.ts",
+        // scripts/egress-socket-check.sh runs it on Linux in a container.
+        "src/libs/egress/test-socket.ts",
       ],
     },
     "apps/chat": {
