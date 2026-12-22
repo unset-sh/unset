@@ -6,7 +6,10 @@ import { createServer as createHttpServer, request as httpRequest, type Server }
 import { createHash } from "node:crypto";
 import { createServer } from "node:net";
 import { join } from "node:path";
+// @ts-expect-error jsdom 31.2.0 ships no types; `Dom` below says what is used of it.
+import { JSDOM } from "jsdom";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { messageOf } from "#lib/errors/index.ts";
 
 const WEB = join(import.meta.dirname, "..");
 /** The versions web serves now: the dates at the top of its legal files. */
@@ -134,8 +137,19 @@ const freshState = () => ({
   signUpClosed: false,
   /** The query of each `GET /search/people`, as web sent it. */
   peopleAsked: [] as string[],
+  /** The member's bookmarks: the page or card each names, by its key. */
+  bookmarks: new Map<string, string>(),
+  /** Set to refuse a new bookmark as a full list, or to fail every bookmark route. */
+  bookmarksRefuse: null as "bookmarks_full" | "failed" | null,
+  /** The member's friendship with OTHER. */
+  friend: "none" as "none" | "pending" | "accepted",
+  /** The bytes of each picture `POST /me/images` took, and the drafts kept as pictures. */
+  uploads: [] as Buffer[],
+  pictures: [] as string[],
 });
 const state = freshState();
+
+const DRAFT_ID = "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b";
 
 const json = (status: number, body: unknown) => ({ status, body, type: "application/json" });
 const problem = (status: number, code: string) => ({
@@ -145,7 +159,13 @@ const problem = (status: number, code: string) => ({
 });
 
 /** Backend's internal API, as far as these tests need it. */
-function answer(method: string, path: string, token: string | undefined, body: Record<string, string>) {
+function answer(
+  method: string,
+  path: string,
+  token: string | undefined,
+  body: Record<string, string>,
+  query = new URLSearchParams(),
+) {
   if (state.broken) return problem(500, "failed");
   if (method === "GET" && path === "/auth/oauth-client-metadata") return json(200, CLIENT_METADATA);
   if (method === "POST" && path === "/auth/sign-in/atproto") {
@@ -296,7 +316,50 @@ function answer(method: string, path: string, token: string | undefined, body: R
     return state.notificationsMissing ? problem(404, "not_found") : json(200, { requests: [], notices: [] });
   }
   if (method === "GET" && /^\/users\/did(?::|%3A)[^/]+\/relationship$/.test(path)) {
-    return json(200, { follow: "none", friend: "none", blocked: false, muted: false });
+    return json(200, { follow: "none", friend: state.friend, blocked: false, muted: false });
+  }
+  if (/^\/users\/did(?::|%3A)[^/]+\/friend$/.test(path) && (method === "PUT" || method === "DELETE")) {
+    state.friend = method === "PUT" ? "pending" : "none";
+    return json(200, { state: state.friend });
+  }
+  if (path === "/me/bookmarks" && state.bookmarksRefuse === "failed") return problem(503, "failed");
+  if (method === "GET" && path === "/me/bookmarks") {
+    const owner = query.get("owner");
+    const subject = query.get("subject");
+    const data = [...state.bookmarks].flatMap(([key, saved]) => {
+      if (subject !== null) return saved === subject ? [{ key, subject: saved }] : [];
+      const card = /^at:\/\/([^/]+)\/sh\.unset\.card\/(.+)$/.exec(saved);
+      return card?.[1] === owner ? [{ key, subject: saved, rkey: card?.[2] }] : [];
+    });
+    return json(200, { data });
+  }
+  if (method === "POST" && path === "/me/bookmarks") {
+    if (state.bookmarksRefuse !== null) return problem(409, state.bookmarksRefuse);
+    const key = String(state.bookmarks.size + 1).padStart(32, "k");
+    state.bookmarks.set(key, body.subject ?? "");
+    return json(201, { key });
+  }
+  if (method === "DELETE" && path.startsWith("/me/bookmarks/")) {
+    state.bookmarks.delete(path.slice("/me/bookmarks/".length));
+    return { status: 204, body: undefined, type: "" };
+  }
+  if (method === "POST" && path === "/me/images") {
+    return json(201, { id: DRAFT_ID, width: 10, height: 10 });
+  }
+  if (method === "POST" && path === "/me/pictures") {
+    state.pictures.push((body as { draft?: string }).draft ?? "");
+    return json(201, {});
+  }
+  if (method === "GET" && path === "/me/pictures") {
+    const data = state.pictures.map(() => ({
+      file: CHOSEN,
+      width: 10,
+      height: 10,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      records: [{ rkey: "3jzfcijpj2z2a", cid: CHOSEN, store: "private" }],
+      uses: [],
+    }));
+    return json(200, { data });
   }
   if (method === "GET" && path === "/me/page") return json(200, { visibility: state.visibility });
   const preferences = () => ({
@@ -378,9 +441,12 @@ class Browser {
       method?: string;
       form?: Record<string, string> | URLSearchParams;
       headers?: Record<string, string>;
+      /** A body that is not urlencoded, with its content type. */
+      raw?: { type: string; bytes: Buffer };
     } = {},
   ): Promise<Answer> {
-    const body = options.form === undefined ? undefined : new URLSearchParams(options.form).toString();
+    const body =
+      options.raw?.bytes ?? (options.form === undefined ? undefined : new URLSearchParams(options.form).toString());
     const headers: Record<string, string> = {
       host: HOST,
       "x-forwarded-for": clientAddress(),
@@ -390,7 +456,7 @@ class Browser {
     if (this.jar.size > 0) headers.cookie = [...this.jar].map(([name, value]) => `${name}=${value}`).join("; ");
     if (body !== undefined) {
       headers.origin = ORIGIN;
-      headers["content-type"] = "application/x-www-form-urlencoded";
+      headers["content-type"] = options.raw?.type ?? "application/x-www-form-urlencoded";
       headers["content-length"] = String(Buffer.byteLength(body));
     }
     const answer = await new Promise<Answer>((done, fail) => {
@@ -440,14 +506,18 @@ const cookieLine = (answer: Answer, name: string) =>
 beforeAll(async () => {
   if (!existsSync(join(WEB, "build", "handler.js"))) throw new Error("no build: run `bun run build` first");
   backend = createHttpServer((req, res) => {
-    let text = "";
+    const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => {
-      text += chunk.toString("utf8");
+      chunks.push(chunk);
     });
     req.on("end", () => {
       const authorization = req.headers.authorization;
+      const bytes = Buffer.concat(chunks);
+      const picture = req.headers["content-type"] === "application/octet-stream";
+      if (picture) state.uploads.push(bytes);
+      const text = picture ? "" : bytes.toString("utf8");
       const body = text === "" ? {} : (JSON.parse(text) as Record<string, string>);
-      const path = new URL(req.url ?? "/", "http://backend").pathname;
+      const { pathname: path, searchParams } = new URL(req.url ?? "/", "http://backend");
       if (path === "/search/people") state.peopleAsked.push(new URL(req.url ?? "/", "http://backend").search);
       state.calls.push({ path, method: req.method, authorization, cookie: req.headers.cookie, body });
       if (
@@ -458,7 +528,7 @@ beforeAll(async () => {
         return;
       }
       const token = authorization?.startsWith("Bearer ") ? authorization.slice(7) : undefined;
-      const out = answer(req.method ?? "GET", path, token, body);
+      const out = answer(req.method ?? "GET", path, token, body, searchParams);
       res.writeHead(out.status, out.type === "" ? {} : { "content-type": out.type });
       res.end(out.body === undefined ? undefined : JSON.stringify(out.body));
     });
@@ -519,6 +589,184 @@ async function signedIn(): Promise<Browser> {
   expect(back.status).toBe(303);
   return browser;
 }
+
+// What a browser with script off does with a page: it reads <noscript> as markup, and submits a form by its own rules.
+
+const Dom = JSDOM as new (html: string) => { window: { document: Document } };
+
+/** An answer as that browser shows it: jsdom runs no script, and what is in <script> is never on the page. */
+function parsed(answer: Answer): Document {
+  const page = new Dom(answer.body).window.document;
+  for (const script of page.querySelectorAll("script")) script.remove();
+  return page;
+}
+
+async function documentOf(browser: Browser, path: string): Promise<Document> {
+  const answer = await browser.call(path);
+  expect(answer.status).toBe(200);
+  return parsed(answer);
+}
+
+/** The buttons a person can press, by the name each one has. */
+const buttons = (page: Document, name: RegExp) =>
+  [...page.querySelectorAll("button")].filter((button) =>
+    name.test(button.getAttribute("aria-label") ?? button.textContent?.trim() ?? ""),
+  );
+
+/** The one button named `name`. */
+function button(page: Document, name: RegExp): HTMLButtonElement {
+  const found = buttons(page, name);
+  expect(found).toHaveLength(1);
+  return found[0] as HTMLButtonElement;
+}
+
+/** Presses a form's submit button on the page at `path`, with a file for its file input when it has one. */
+async function press(browser: Browser, path: string, pressed: HTMLButtonElement, file?: File): Promise<Answer> {
+  const form = pressed.closest("form");
+  if (form === null || pressed.type !== "submit" || pressed.disabled) throw new Error("not a submit button");
+  const fields: [string, string | File][] = [...form.querySelectorAll("input")].flatMap(
+    (input): [string, string | File][] => {
+      if (input.name === "" || input.disabled || (/^(checkbox|radio)$/.test(input.type) && !input.checked)) return [];
+      if (input.type !== "file") return [[input.name, input.value]];
+      return file === undefined ? [] : [[input.name, file]];
+    },
+  );
+  if (pressed.name !== "") fields.push([pressed.name, pressed.value]);
+  const target = new URL(form.getAttribute("action") ?? "", new URL(path, ORIGIN));
+  if ((form.getAttribute("method") ?? "get").toLowerCase() === "get") {
+    target.search = new URLSearchParams(fields as [string, string][]).toString();
+    return browser.call(target.pathname + target.search);
+  }
+  const at = target.pathname + target.search;
+  if (form.getAttribute("enctype") !== "multipart/form-data") {
+    return browser.call(at, { method: "POST", form: new URLSearchParams(fields as [string, string][]) });
+  }
+  const data = new FormData();
+  for (const [name, value] of fields) data.append(name, value);
+  const sent = new Response(data);
+  const type = sent.headers.get("content-type") ?? "";
+  return browser.call(at, { method: "POST", raw: { type, bytes: Buffer.from(await sent.arrayBuffer()) } });
+}
+
+/** These blocks post many forms, so they sign in as their own member: the write limit is counted by member. */
+const asNoScriptMember = () => {
+  state.sessionDid = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee";
+};
+
+describe("bookmarks with no script", () => {
+  beforeEach(asNoScriptMember);
+  const PAGE = `/@${OTHER}`;
+  const CARD = { kind: "text", surface: "filled", rkey: "3jzfcijpj2z2a", text: "Kept words." };
+  const SAVE_PAGE = /^Bookmark (?!.*card)/;
+  const DROP_PAGE = /^Bookmarked\. Remove /;
+
+  test("the page's button saves it, the next visit shows it saved, and pressing again takes it off", async () => {
+    const browser = await signedIn();
+    const saved = await press(browser, PAGE, button(await documentOf(browser, PAGE), SAVE_PAGE));
+    expect(saved.status).toBe(200);
+    expect([...state.bookmarks.values()]).toEqual([expect.stringContaining(`at://${OTHER}/`)]);
+    const again = await documentOf(browser, PAGE);
+    await press(browser, PAGE, button(again, DROP_PAGE));
+    expect(state.bookmarks.size).toBe(0);
+    button(await documentOf(browser, PAGE), SAVE_PAGE);
+  });
+
+  test("a card saved from the page shows as saved on that card only", async () => {
+    state.otherCards = [CARD, { ...CARD, rkey: "3jzfcijpj2z2b", text: "Other words." }];
+    const browser = await signedIn();
+    const before = buttons(await documentOf(browser, PAGE), /^Bookmark .*card/i);
+    expect(before).toHaveLength(2);
+    await press(browser, PAGE, before[0] as HTMLButtonElement);
+    expect([...state.bookmarks.values()]).toEqual([`at://${OTHER}/sh.unset.card/${CARD.rkey}`]);
+    const after = await documentOf(browser, PAGE);
+    expect(buttons(after, /^Bookmarked\. Remove .*card/i)).toHaveLength(1);
+    expect(buttons(after, /^Bookmark .*card/i)).toHaveLength(1);
+  });
+
+  test("a full list is said on the page and nothing is saved", async () => {
+    const browser = await signedIn();
+    const page = await documentOf(browser, PAGE);
+    state.bookmarksRefuse = "bookmarks_full";
+    const refused = await press(browser, PAGE, button(page, SAVE_PAGE));
+    expect(refused.status).toBe(409);
+    expect(parsed(refused).body.textContent).toContain(messageOf("bookmarks.full"));
+    expect(state.bookmarks.size).toBe(0);
+  });
+
+  test("bookmarks that cannot be read leave the page drawn without the button", async () => {
+    state.otherCards = [CARD];
+    state.bookmarksRefuse = "failed";
+    const browser = await signedIn();
+    const page = await documentOf(browser, PAGE);
+    expect(page.body.textContent).toContain("Kept words.");
+    expect(buttons(page, /bookmark/i)).toEqual([]);
+  });
+
+  test("a visitor has no button, and posting the form anyway goes to sign in with nothing saved", async () => {
+    const visitor = new Browser();
+    expect(buttons(await documentOf(visitor, PAGE), /bookmark/i)).toEqual([]);
+    const posted = await visitor.call(`${PAGE}?/bookmark`, {
+      form: { subject: `at://${OTHER}/sh.unset.actor.page/self` },
+    });
+    expect(posted.status).toBe(303);
+    expect(posted.headers.location).toMatch(/^\/login/);
+    expect(state.calls.filter((call) => call.path.startsWith("/me/bookmarks") && call.method !== "GET")).toEqual([]);
+  });
+});
+
+describe("ending a friendship with no script", () => {
+  beforeEach(asNoScriptMember);
+  const PAGE = `/@${OTHER}`;
+
+  test("Friends asks on the same page first, and only the answer ends it", async () => {
+    state.friend = "accepted";
+    const browser = await signedIn();
+    const asked = await press(browser, PAGE, button(await documentOf(browser, PAGE), /End the friendship$/));
+    expect(asked.status).toBe(200);
+    expect(state.friend).toBe("accepted");
+    const question = parsed(asked);
+    expect(question.body.textContent).toContain("End your friendship with");
+    const ended = await press(browser, `${PAGE}?confirm=unfriend`, button(question, /^End friendship$/));
+    expect(ended.status).toBe(200);
+    expect(state.friend).toBe("none");
+    button(await documentOf(browser, PAGE), /as a friend$/);
+  });
+});
+
+describe("adding a picture with no script", () => {
+  beforeEach(asNoScriptMember);
+  const MARK = "camera-and-place";
+  const ascii = (value: string) => Array.from(value, (char) => char.charCodeAt(0));
+  const segment = (marker: number, payload: number[]) => [0xff, marker, 0, payload.length + 2, ...payload];
+  /** A JPEG whose Exif block holds MARK, then one scan. */
+  const JPEG = Uint8Array.from([
+    0xff,
+    0xd8,
+    ...segment(0xe1, [...ascii("Exif\0\0"), ...ascii(MARK)]),
+    ...segment(0xda, [1, 1, 0, 0, 0x3f, 0]),
+    0x12,
+    0x34,
+    0xff,
+    0xd9,
+  ]);
+
+  test("the plain form uploads it without its metadata, and the picture appears", async () => {
+    const browser = await signedIn();
+    const page = await documentOf(browser, "/me/pictures");
+    expect(page.body.textContent).toContain("unset removes them");
+    const form = page.querySelector('input[type="file"][name="picture"]')?.closest("form");
+    const add = form?.querySelector('button[type="submit"]') as HTMLButtonElement;
+    const sent = await press(browser, "/me/pictures", add, new File([JPEG], "holiday.jpg", { type: "image/jpeg" }));
+    expect(sent.status).toBe(303);
+    expect(sent.headers.location).toBe("/me/pictures?added");
+    expect(state.uploads).toHaveLength(1);
+    expect(state.uploads[0]?.includes(Buffer.from(MARK))).toBe(false);
+    expect(state.pictures).toEqual([DRAFT_ID]);
+    const back = await documentOf(browser, "/me/pictures?added");
+    expect(back.body.textContent).toContain("Added to your pictures, privately.");
+    expect(back.querySelector(`img[src$="/3jzfcijpj2z2a/${CHOSEN}"]`)).not.toBeNull();
+  });
+});
 
 describe("public OAuth metadata", () => {
   test("anonymous_discovery_returns_json_without_redirects_or_browser_credentials", async () => {
