@@ -188,6 +188,20 @@ An entry's `alongside` jobs are rows of their own that run whenever that workspa
 `setup-restart`, `space-copy`, `two-members` and `verify` (each `<name>.test.ts`). Start Synapse as the table above
 says, then run `bun test ./apps/chat-server-policy/test ./apps/chat/test`.
 
+## Before and after a move
+
+A move keeps every test. Write a JUnit report before it and another after it, for the workspaces it touches, and compare
+them:
+
+```sh
+bun test --reporter=junit --reporter-outfile=/tmp/before.xml ./apps/api
+bun run --cwd apps/web vitest run --reporter=junit --outputFile=/tmp/before-web.xml
+bun scripts/test-ids.ts /tmp/before.xml /tmp/before-web.xml -- /tmp/after.xml /tmp/after-web.xml
+```
+
+It lists the tests that are lost, skipped now, moved to another file, or added, and exits 1 for the first two. A renamed
+test shows as one lost and one added: say so in the pull request.
+
 ## IPv6 loopback
 
 Three tests listen on or dial `::1`: `silent_address_gives_way_to_the_next` in
