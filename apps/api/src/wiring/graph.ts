@@ -132,7 +132,7 @@ export function graphNotices({ log, memberUser, handles, settings, store }: Grap
       const userId = await memberUser(to);
       if (userId === null) return;
       const verdict = await handles.verifyHandle(about);
-      await store.retract(userId, reason, verdict.status === "verified" ? [verdict.handle, about] : [about]);
+      await store.retract(userId, reason, about, verdict.status === "verified" ? [verdict.handle, about] : [about]);
     }),
   };
 }

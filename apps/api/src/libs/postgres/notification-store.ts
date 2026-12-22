@@ -187,16 +187,16 @@ export function createNotificationStore(pool: Pool) {
     },
 
     async insertUnder(userId, notification, limit, hours): Promise<boolean> {
-      // A plugin's notices are counted by the plugin; any other source's by its reason and topic. A transaction-scoped
-      // advisory lock on that makes concurrent sends count one after another.
-      const source = notification.plugin ?? notification.topic ?? null;
+      // A plugin's notices are counted by the plugin; one about a member by its reason and that member, any
+      // other source's by its reason and topic. A transaction-scoped advisory lock on that makes concurrent sends count one after another.
+      const source = notification.plugin ?? notification.about ?? notification.topic ?? null;
       const replaces = notification.plugin !== undefined && notification.dedupeKey !== undefined;
       return await pool.begin(async (tx) => {
         await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`${userId}/${notification.reason}/${source ?? ""}`}, 0))`;
         const [counted] = await tx<{ sent: number }[]>`
           SELECT count(*)::int AS sent FROM app.notification
            WHERE user_id = ${userId}::uuid AND reason = ${notification.reason}
-             AND coalesce(plugin, topic) IS NOT DISTINCT FROM ${source}
+             AND coalesce(plugin, about, topic) IS NOT DISTINCT FROM ${source}
              AND created_at > now() - make_interval(hours => ${hours}::int)
         `;
         if ((counted?.sent ?? limit) >= limit) return false;
@@ -220,10 +220,11 @@ export function createNotificationStore(pool: Pool) {
       });
     },
 
-    async retract(userId, reason, topics): Promise<void> {
+    async retract(userId, reason, about, topics): Promise<void> {
       await pool`
         DELETE FROM app.notification
-         WHERE user_id = ${userId}::uuid AND reason = ${reason} AND topic = ANY(${topics}::text[])
+         WHERE user_id = ${userId}::uuid AND reason = ${reason}
+           AND (about = ${about} OR (about IS NULL AND topic = ANY(${topics}::text[])))
       `;
     },
 
