@@ -4,6 +4,10 @@ A plugin's backend runs in the plugin runner, never in the API. This page says w
 yet, and how production will hold it in on k3s, as decided in the 2026-12-07 review (plugins in workerd isolates
 inside k3s, no Docker socket).
 
+It describes the source. Staging pins the runner by image digest
+([`unset.override.yaml`](../../../deploy/environments/staging/unset.override.yaml)), and the digest pinned there
+predates one process per run, so staging does not yet run what this page describes.
+
 ## What runs a call
 
 The API reads a plugin's package from the package store (RustFS bucket `plugin-packages`), each file by the SHA-256 of
