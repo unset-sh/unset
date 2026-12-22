@@ -27,8 +27,9 @@ const SDK_HOMES = [
   // The MCP server SDK: the agents adapter, which serves it behind Better Auth's token check.
   { sdk: "@modelcontextprotocol/[^/]+", home: "^src/libs/auth/agents\\.ts$" },
   { sdk: "drizzle-orm", home: "^src/libs/(auth|postgres)/" },
-  // Background jobs, and the Redis client only BullMQ uses: one file owns their connections and lifecycle.
-  { sdk: "bullmq", home: "^src/libs/valkey/jobs\\.ts$" },
+  // Background jobs, and the Redis client only BullMQ uses: one file owns their connections and lifecycle. Its test
+  // asks BullMQ which schedules it holds.
+  { sdk: "bullmq", home: "^src/libs/valkey/jobs(\\.integration\\.test)?\\.ts$" },
   { sdk: "ioredis", home: "^src/libs/valkey/jobs\\.ts$" },
   // Outbound mail over SMTP: the mail adapter.
   { sdk: "nodemailer", home: "^src/libs/mail/" },
