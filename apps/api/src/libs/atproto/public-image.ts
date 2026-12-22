@@ -6,7 +6,7 @@ import { stripMetadata } from "@unset-sh/picture-metadata";
 import { IMAGE_COLLECTION } from "../../domains/page/page-commit.ts";
 import { isRecordFile, isWebpFile, parseImageRecord } from "../../shared/records/image.ts";
 import type { ImageConverter } from "../../domains/image/upload.ts";
-import { chosenAvatar, MAX_AVATAR_BYTES, PROFILE_COLLECTION } from "../../domains/profile/profile.ts";
+import { chosenAvatar, MAX_AVATAR_BYTES, PROFILE_COLLECTION } from "../../shared/records/profile.ts";
 import { MAIN_PAGE } from "../../domains/page/visibility.ts";
 import { parseDid } from "../../domains/identity/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";

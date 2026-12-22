@@ -9,7 +9,8 @@ import type { ValkeyClient } from "./client.ts";
 import { countOne } from "./counter.ts";
 import { KEEP_DAY_MS, utcDay } from "./daily-counts.ts";
 import type { CheckVerdicts } from "../../domains/image/served.ts";
-import type { ConvertedImage, DraftStore, StillSignedIn } from "../../domains/image/upload.ts";
+import type { ConvertedImage } from "../../shared/records/image.ts";
+import type { DraftStore, StillSignedIn } from "../../domains/image/upload.ts";
 
 /** How long a draft lasts. */
 const DAY_S = 24 * 60 * 60;

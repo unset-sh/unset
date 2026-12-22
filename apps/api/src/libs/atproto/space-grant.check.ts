@@ -8,7 +8,7 @@ import { buildAtprotoLoopbackClientMetadata, OAuthClient } from "@atproto/oauth-
 import type { CardRepo } from "../../domains/page/card-repo.ts";
 import { CARD_COLLECTION } from "../../domains/page/public-page.ts";
 import { PAGE_COLLECTION } from "../../domains/page/visibility.ts";
-import { AUDIENCE_SPACES } from "../../domains/profile/audience.ts";
+import { AUDIENCE_SPACES } from "../../shared/records/audience.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { newAccount, PDS, type TestAccount } from "./accounts.check.ts";
 import { didDocument } from "./identity.fake.ts";

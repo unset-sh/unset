@@ -1,35 +1,22 @@
 // What a member writes about themselves, kept as their own sh.unset.actor.profile record. Shape and limits come from
 // the generated lexicon (packages/lexicons); an emptied display name removes the field rather than being refused.
-import { sh } from "@unset-sh/lexicons";
+import {
+  fits,
+  type GeneratedAvatar,
+  PLAIN,
+  PROFILE_COLLECTION,
+  type ProfileField,
+  storedObject,
+  type StoredBlob,
+} from "../../shared/records/profile.ts";
 import { isReservedName } from "../identity/index.ts";
-import type { GeneratedAvatar, StoredBlob } from "./generated-avatar.ts";
-import { isPlainName, isPlainText } from "../../shared/records/member-text.ts";
 
-const profile = sh.unset.actor.profile;
-
-export const PROFILE_COLLECTION = profile.$nsid;
-
-/** The fields a member edits, each optional in the lexicon, so an empty value removes it. */
-export type ProfileField = "displayName" | "description";
 /** Why one field was refused: text it may not hold, more than the lexicon allows, or a name kept for Unset's own. */
 export type FieldCode = "text_invalid" | "text_too_long" | "name_reserved";
 export type FieldRefusal = { readonly field: ProfileField; readonly code: FieldCode };
 
 /** An edit: the fields it changes, already checked. A field left out keeps what the record holds. */
 export type ProfileEdit = { readonly [F in ProfileField]?: string };
-
-/**
- * What each field may hold: a one-line display name with no bidirectional or invisible characters (member-text.ts
- * `isPlainName`), and a printable multi-line description.
- */
-const PLAIN: Readonly<Record<ProfileField, (text: string) => boolean>> = {
-  displayName: isPlainName,
-  description: (text) => isPlainText(text, true),
-};
-
-/** Whether a field's value is within the lexicon's limits, as its generated validator counts graphemes and bytes. */
-const fits = (field: ProfileField, value: string) =>
-  profile.$safeParse({ $type: PROFILE_COLLECTION, [field]: value }).success;
 
 /** One field from untrusted input, trimmed. An empty value means "remove it". */
 export function parseField(
@@ -61,19 +48,6 @@ export function parseEdit(
     edit[field] = parsed.value;
   }
   return { ok: true, edit };
-}
-
-/** A field's value in a stored record, or undefined. Another client may have written it, so a bad one is unset. */
-export function readField(field: ProfileField, stored: unknown): string | undefined {
-  const value = storedObject(stored)[field];
-  if (typeof value !== "string" || value === "") return undefined;
-  return PLAIN[field](value) && fits(field, value) ? value : undefined;
-}
-
-function storedObject(existing: unknown): Readonly<Record<string, unknown>> {
-  return typeof existing === "object" && existing !== null && !Array.isArray(existing)
-    ? (existing as Readonly<Record<string, unknown>>)
-    : {};
 }
 
 export type ProfileRecord = { readonly $type: "sh.unset.actor.profile"; readonly createdAt: string } & Readonly<
@@ -112,34 +86,6 @@ export function holdsGeneratedAvatar(stored: unknown): boolean {
 export function withGeneratedAvatar(record: ProfileRecord, avatar: GeneratedAvatar): ProfileRecord {
   if (record.generatedAvatar !== undefined) return record;
   return { ...record, generatedAvatar: avatar, ...(record.avatar === undefined ? { avatar: avatar.circleDark } : {}) };
-}
-
-/** The lexicon's `avatar.maxSize`: a library picture's, so any picture draft can become the avatar. */
-export const MAX_AVATAR_BYTES = 1_500_000;
-
-/** A blob's CID in a record's JSON, or undefined when the value is not a blob. */
-const blobLink = (value: unknown): string | undefined => {
-  const ref = typeof value === "object" && value !== null ? (value as { ref?: unknown }).ref : undefined;
-  const link = typeof ref === "object" && ref !== null ? (ref as { $link?: unknown }).$link : undefined;
-  return typeof link === "string" ? link : undefined;
-};
-
-/**
- * The CID of the picture the member chose as their avatar, or undefined when `avatar` is absent or the generated
- * circle. Readers re-encode a PNG or JPEG another app wrote.
- */
-export function chosenAvatar(stored: unknown): string | undefined {
-  const record = storedObject(stored);
-  const avatar = record.avatar;
-  const link = blobLink(avatar);
-  const type = (avatar as { mimeType?: unknown } | undefined)?.mimeType;
-  if (link === undefined || (type !== "image/webp" && type !== "image/png" && type !== "image/jpeg")) return undefined;
-  const generated = record.generatedAvatar;
-  const circle =
-    typeof generated === "object" && generated !== null
-      ? (generated as { circleDark?: unknown }).circleDark
-      : undefined;
-  return link === blobLink(circle) ? undefined : link;
 }
 
 /**

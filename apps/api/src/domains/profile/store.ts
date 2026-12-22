@@ -1,17 +1,7 @@
 // The port to one record in the member's own repo (src/libs/atproto/pds implements it over their OAuth session):
 // read it, and write it back only if it has not changed since the read. The profile and the main page are each one.
+import type { StoreFailure } from "../../shared/store-failure.ts";
 import type { Did } from "../identity/index.ts";
-
-/** Why the member's repo could not be read or written. */
-export type StoreFailure =
-  /** The PDS could not be reached in time, or answered a server error. */
-  | "pds_unreachable"
-  /** The member's grant is gone (revoked or refresh failed), and with it every session on it. */
-  | "session_ended"
-  /** The grant does not cover the record's collection. */
-  | "scope_missing"
-  /** The PDS refused the call for another reason. */
-  | "failed";
 
 /** The record to write, or why the stored one is not written back. */
 export type Built<R, E extends string> =

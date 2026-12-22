@@ -4,21 +4,20 @@ import type { AuthzFacts, ReadAt } from "../authz/index.ts";
 import type { Did } from "../identity/index.ts";
 import type { DraftPictures } from "../page/own-documents.ts";
 import type { CardRepo } from "../page/card-repo.ts";
-import { type AvatarPorts, type StoredBlob, uploadGeneratedAvatar } from "./generated-avatar.ts";
+import { type StoredBlob } from "../../shared/records/profile.ts";
+import { type AvatarPorts, uploadGeneratedAvatar } from "./generated-avatar.ts";
+import { type ProfileField, chosenAvatar, MAX_AVATAR_BYTES, readField } from "../../shared/records/profile.ts";
 import {
   type FieldRefusal,
   holdsGeneratedAvatar,
-  type ProfileField,
   type ProfileRecord,
-  chosenAvatar,
-  MAX_AVATAR_BYTES,
   parseEdit,
-  readField,
   withEdit,
   withAvatar,
   withGeneratedAvatar,
 } from "./profile.ts";
-import type { RecordStore, StoreFailure } from "./store.ts";
+import type { StoreFailure } from "../../shared/store-failure.ts";
+import type { RecordStore } from "./store.ts";
 import { heldFor, heldPage, holds, type Narrowing, type Narrowings, stricter, WHOLE_PAGE } from "../page/narrowing.ts";
 import {
   authzLevel,
@@ -31,7 +30,7 @@ import {
   withVisibility,
 } from "../page/visibility.ts";
 
-export type { StoreFailure } from "./store.ts";
+export type { StoreFailure } from "../../shared/store-failure.ts";
 
 export type ProfileStore = RecordStore<ProfileRecord, never>;
 
@@ -312,6 +311,3 @@ export function createProfileVisibility(options: VisibilityOptions) {
     },
   };
 }
-
-/** @public */
-export type ProfileVisibilityOperations = ReturnType<typeof createProfileVisibility>;

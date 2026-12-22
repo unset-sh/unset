@@ -17,7 +17,7 @@ import {
   publicPage,
   type PublicRecordRead,
 } from "../../../domains/page/public-page.ts";
-import type { StoreFailure } from "../../../domains/profile/store.ts";
+import type { StoreFailure } from "../../../shared/store-failure.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "../../../domains/page/visibility.ts";
 import {
   ANSWER,

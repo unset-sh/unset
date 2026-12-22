@@ -11,7 +11,7 @@ import {
   publicPage,
   type PublicRecordRead,
 } from "../../domains/page/public-page.ts";
-import { chosenAvatar, readField } from "../../domains/profile/profile.ts";
+import { chosenAvatar, readField } from "../../shared/records/profile.ts";
 import { type MemberStyle, publicStyle } from "../../domains/profile/style.ts";
 import { type Did, type HandleNames, identityErrorIn, publicNamesOf } from "../../domains/identity/index.ts";
 import type { Visibility } from "../../domains/page/visibility.ts";

@@ -2,7 +2,7 @@
 // name. No Elysia here.
 import type { Did } from "../../domains/identity/index.ts";
 import type { Reason, ReportSubject } from "../../domains/moderation/report.ts";
-import type { StoreFailure } from "../../domains/profile/store.ts";
+import type { StoreFailure } from "../../shared/store-failure.ts";
 
 /** Undefined when no moderation service is configured. */
 export type ReportPort =

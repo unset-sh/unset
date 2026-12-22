@@ -5,7 +5,8 @@ import { unreachable } from "../../shared/unreachable.ts";
 import type { Did } from "../identity/index.ts";
 import { readLeniently } from "../../shared/records/lenient-record.ts";
 import type { PublicRecordRead } from "../page/public-page.ts";
-import type { RecordStore, StoreFailure } from "./store.ts";
+import type { StoreFailure } from "../../shared/store-failure.ts";
+import type { RecordStore } from "./store.ts";
 
 const lexicon = sh.unset.actor.style;
 export const STYLE_COLLECTION = lexicon.$nsid;

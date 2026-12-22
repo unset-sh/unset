@@ -1,7 +1,7 @@
 // A page for followers, friends or the people chosen, read as the viewer from the owner's audience space
 // (domains/profile/audience.ts publishes it there). The owner's space host admits the viewer or refuses them by its
 // member list; unset only carries the viewer's own grant (space-reader.ts).
-import { type Audience, AUDIENCE_SPACES } from "../../domains/profile/audience.ts";
+import { type Audience, AUDIENCE_SPACES } from "../../shared/records/audience.ts";
 import { spaceOf } from "../../domains/graph/graph.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { PAGE_COLLECTION, MAIN_PAGE } from "../../domains/page/visibility.ts";

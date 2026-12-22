@@ -1,7 +1,7 @@
 // Communities are Atmosphere Groups on unset's group host (docs/protocol/community.md). The caller founds one for
 // themselves: unset vouches for them to the host and keeps its grant on the new group.
 import { Elysia, t } from "elysia";
-import type { StoreFailure } from "../../domains/profile/store.ts";
+import type { StoreFailure } from "../../shared/store-failure.ts";
 import { type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "../../domains/page/own-documents.ts";
 import { OPEN_SCREEN, type TextScreen, type Where } from "../../domains/text-safety/screen.ts";
 import { presentCards } from "../../domains/page/public-page.ts";

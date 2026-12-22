@@ -20,8 +20,8 @@ import { type CardContent, createContent, imageKey, saveContent, type SaveConten
 import type { ImageUse } from "../../shared/records/document.ts";
 import { blobCid } from "@unset-sh/lexicons";
 import { acceptedCrop, type Crop, newImageRecord, parseImageRecord } from "../../shared/records/image.ts";
-import type { ConvertedImage } from "../image/upload.ts";
-import type { StoreFailure } from "../profile/store.ts";
+import type { ConvertedImage } from "../../shared/records/image.ts";
+import type { StoreFailure } from "../../shared/store-failure.ts";
 import { OPEN_SCREEN, type TextScreen } from "../text-safety/screen.ts";
 
 /** A card to save: its text, layout (null removes it) and surface. An empty rkey and CID create the card. */

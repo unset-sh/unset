@@ -9,7 +9,7 @@ import type { CardRepo, ListedRecord } from "./card-repo.ts";
 import type { DraftPictures } from "./own-documents.ts";
 import { type DocumentWrite, IMAGE_COLLECTION } from "./page-commit.ts";
 import { CARD_COLLECTION } from "./public-page.ts";
-import type { StoreFailure } from "../profile/store.ts";
+import type { StoreFailure } from "../../shared/store-failure.ts";
 
 export type Store = "public" | "private";
 export type Stores = Readonly<Record<Store, CardRepo>>;

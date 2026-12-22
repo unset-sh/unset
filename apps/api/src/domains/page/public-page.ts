@@ -5,7 +5,7 @@ import type { ImageUse } from "../../shared/records/document.ts";
 import type { Did } from "../identity/index.ts";
 import { type CardBody, cardBody } from "../../shared/records/card-kinds.ts";
 import { readLeniently } from "../../shared/records/lenient-record.ts";
-import { PROFILE_COLLECTION } from "../profile/profile.ts";
+import { PROFILE_COLLECTION } from "../../shared/records/profile.ts";
 import {
   cardVisibility,
   MAIN_PAGE,

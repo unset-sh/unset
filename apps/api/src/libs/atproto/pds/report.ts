@@ -1,6 +1,6 @@
 // A member's report of an account or a record, made with their own grant: their PDS forwards com.atproto.moderation.createReport to
 // the moderation service named in the atproto-proxy header (Ozone, deploy/services/ozone), with service auth.
-import type { StoreFailure } from "../../../domains/profile/store.ts";
+import type { StoreFailure } from "../../../shared/store-failure.ts";
 import type { Did } from "../../../domains/identity/index.ts";
 import { fitComment, REASON_TYPE, subjectRef } from "../../../domains/moderation/report.ts";
 import type { ReportPort } from "../../../modules/reports/contracts.ts";

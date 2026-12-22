@@ -2,7 +2,8 @@
 // the compare-and-swap save, named only in a record that has none, and never at the cost of the member's edit.
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../identity/index.ts";
-import type { AvatarPorts, AvatarSkip, Pictures, StoredBlob } from "./generated-avatar.ts";
+import type { Pictures, StoredBlob } from "../../shared/records/profile.ts";
+import type { AvatarPorts, AvatarSkip } from "./generated-avatar.ts";
 import { createProfiles, type ProfileStore } from "./operations.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;

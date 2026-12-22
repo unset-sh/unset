@@ -9,7 +9,7 @@ import { type DocumentWrite, IMAGE_COLLECTION } from "./page-commit.ts";
 import { fileOf, imageUri, imageUris, namedImages, withImages } from "./pictures.ts";
 import { type OwnedStores, readOwnedDocuments } from "./own-documents.ts";
 import { CARD_COLLECTION, cardRef, cardRefs, entriesFit } from "./public-page.ts";
-import type { StoreFailure } from "../profile/store.ts";
+import type { StoreFailure } from "../../shared/store-failure.ts";
 import { heldFor, heldPage, holds, type Narrowing, type Narrowings, stricter } from "./narrowing.ts";
 import {
   cardVisibility,

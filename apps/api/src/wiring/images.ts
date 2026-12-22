@@ -9,7 +9,7 @@ import { createCheckVerdicts } from "../libs/valkey/image-drafts.ts";
 import { MAX_FILE_BYTES } from "../shared/records/image.ts";
 import { checkedRead } from "../domains/image/served.ts";
 import { IMAGE_COLLECTION } from "../domains/page/page-commit.ts";
-import { PROFILE_COLLECTION } from "../domains/profile/profile.ts";
+import { PROFILE_COLLECTION } from "../shared/records/profile.ts";
 import { MAIN_PAGE } from "../domains/page/visibility.ts";
 import { createPictureCheck } from "./picture-check.ts";
 import type { PrivateImagesPort } from "../modules/image/contracts.ts";
