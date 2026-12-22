@@ -233,7 +233,8 @@ export function createInbox({ own, members, now, reader }: Context, friendships:
       const left = await reader.list(me, space, writer, NOTICE, share).catch(() => unreadable);
       return {
         writer,
-        request: usedOf(request),
+        // One of the notices may withdraw the request, so it waits until they can be read.
+        request: left.ok || left.reason === "not_found" ? usedOf(request) : unreadable,
         notices: left.ok ? left.records.map(({ value }) => ({ value: used(value) })) : [],
         unread: [request, left].some((read) => !read.ok && read.reason !== "not_found"),
       };

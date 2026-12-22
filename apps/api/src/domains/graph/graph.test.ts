@@ -1355,6 +1355,22 @@ describe("bringing a relationship up to date from what the other account left", 
     expect([...w.list(B, "sh.unset.space.friends")]).toEqual([A]);
   });
 
+  test("a request is not shown while what its sender left beside it cannot be read", async () => {
+    const w = world();
+    await w.graph.ask(A, B, "friend");
+    const { requestId } = friendOf(w.own, A, B);
+    const reader = w.ports.reader as { list: GraphPorts["reader"]["list"] };
+    const list = reader.list;
+    reader.list = async () => ({ ok: false, reason: "not_found" });
+    expect(await w.graph.inbox(B)).toMatchObject({ ok: true, value: { requests: [{ did: A }] } });
+    w.spaces.set(`${inboxOf(B)} ${A} sh.unset.graph.notice k1`, notice("friend-ended", requestId));
+    reader.list = async () => ({ ok: false, reason: "unavailable" });
+    expect(await w.graph.inbox(B)).toMatchObject({ ok: true, value: { requests: [] } });
+    expect(await w.graph.reconcile(B)).toEqual({ ok: true, value: UNREAD });
+    reader.list = list;
+    expect(await w.graph.inbox(B)).toMatchObject({ ok: true, value: { requests: [] } });
+  });
+
   test("a withdrawal ends an acceptance the member had only begun, before it admits anyone", async () => {
     const w = held();
     w.release();
