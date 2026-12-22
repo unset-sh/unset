@@ -73,8 +73,8 @@ describe("a plugin's call to Core", () => {
     const asked: unknown[][] = [];
     const as =
       (name: string): RunCall =>
-      async (...args) => {
-        asked.push(args);
+      async (operation, input) => {
+        asked.push([operation, input]);
         return { ok: true, value: name };
       };
     expect(await Promise.all([runWith(as("alice")), runWith(as("bob"))])).toEqual([
@@ -100,6 +100,48 @@ describe("a plugin's call to Core", () => {
     let reached = 0;
     await runWith(() => ((reached += 1), new Promise(() => undefined)), { callTimeoutMs: 100 });
     expect(reached).toBe(MAX_CALLS_IN_FLIGHT);
+  });
+
+  test("past its deadline keeps its place until its work ends, and that work is told to stop", async () => {
+    const runner = createPluginRunner({ url: `http://127.0.0.1:${fake.port}`, timeoutMs: 5_000, callTimeoutMs: 50 });
+    const work: { signal: AbortSignal | undefined; end: () => void }[] = [];
+    const slow: RunCall = (_operation, _input, signal) =>
+      new Promise((resolve) => work.push({ signal, end: () => resolve({ ok: true, value: "late" }) }));
+    const down = { ok: false, error: "unavailable" };
+    calling(...Array.from({ length: MAX_CALLS_IN_FLIGHT }, () => ({})));
+    await runner.run(PLUGIN, "m", null, slow);
+    expect(work.map(({ signal }) => signal?.aborted)).toEqual(Array(MAX_CALLS_IN_FLIGHT).fill(true));
+    const quick: RunCall = async () => ({ ok: true, value: "reached" });
+    calling({});
+    expect(await runner.run(PLUGIN, "m", null, quick)).toEqual({ ok: true, value: [down] });
+    work[0]?.end();
+    calling({});
+    expect(await runner.run(PLUGIN, "m", null, quick)).toEqual({ ok: true, value: [{ ok: true, value: "reached" }] });
+  });
+
+  test("whose work never ends gives its place back in the end, and says so", async () => {
+    const reasons: string[] = [];
+    const abandoned = Promise.withResolvers<undefined>();
+    const runner = createPluginRunner({
+      url: `http://127.0.0.1:${fake.port}`,
+      timeoutMs: 5_000,
+      callTimeoutMs: 20,
+      callHoldMs: 60,
+      onCall: ({ reason }) => {
+        reasons.push(reason);
+        if (reason === "abandoned") abandoned.resolve(undefined);
+      },
+    });
+    calling(...Array.from({ length: MAX_CALLS_IN_FLIGHT }, () => ({})));
+    await runner.run(PLUGIN, "m", null, () => new Promise(() => undefined));
+    expect(new Set(reasons)).toEqual(new Set(["unavailable"]));
+    await abandoned.promise;
+    await Bun.sleep(0);
+    calling({});
+    expect(await runner.run(PLUGIN, "m", null, async () => ({ ok: true, value: "reached" }))).toEqual({
+      ok: true,
+      value: [{ ok: true, value: "reached" }],
+    });
   });
 
   test("over MAX_CALL_BYTES never reaches Core, and one at the cap does", async () => {

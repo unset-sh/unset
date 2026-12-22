@@ -110,8 +110,11 @@ export type PluginRunner = {
   run(plugin: string, module: string, input: unknown, call: RunCall): Promise<RunOutcome>;
 };
 
-/** Answers one call a run's plugin makes to Core: the run it was made for decides whose it is. */
-export type RunCall = (operation: unknown, input: unknown) => Promise<OperationResult>;
+/**
+ * Answers one call a run's plugin makes to Core: the run it was made for decides whose it is. Once `late` aborts the
+ * plugin has its answer, so a write not begun by then is not made.
+ */
+export type RunCall = (operation: unknown, input: unknown, late?: AbortSignal) => Promise<OperationResult>;
 
 /** How long a run may take, in the API and the plugin worker alike. */
 export const PLUGIN_RUN_TIMEOUT_MS = LIMITS.runMs;
@@ -160,6 +163,12 @@ export function createLocalSlots(): RunSlots {
   };
 }
 
+/**
+ * Whether a plugin's write may still be made, asked once its turn has come and right before it: the permission may have
+ * been taken back and the run may have ended while it waited. Throws when that cannot be read.
+ */
+export type StillAllowed = () => Promise<boolean>;
+
 /** What Core does for each operation once every check allows; the member is the installation's. */
 export type CoreOperations = {
   /** As sh.unset.plugin.profile.read answers it; null when there is no profile Core can read at that DID. */
@@ -188,11 +197,17 @@ export type CoreOperations = {
     member: Did,
     plugin: string,
     target: { readonly subject: string } | { readonly href: string },
-  ): Promise<{ readonly key: string } | "invalid" | "full" | "rate_limited">;
+    allowed: StillAllowed,
+  ): Promise<{ readonly key: string } | "invalid" | "full" | "rate_limited" | "denied">;
   /** The bookmarks the plugin saved, newest first. Throws when the member's space cannot be reached. */
   listBookmarks(member: Did, plugin: string): Promise<readonly PluginBookmark[]>;
   /** Removes one the plugin saved; any other key is `not_found`. Throws when the member's space cannot be reached. */
-  removeBookmark(member: Did, plugin: string, key: string): Promise<"removed" | "not_found">;
+  removeBookmark(
+    member: Did,
+    plugin: string,
+    key: string,
+    allowed: StillAllowed,
+  ): Promise<"removed" | "not_found" | "denied">;
   /** Removes every place in the plugin's page the member keeps. Throws when the member's space cannot be reached. */
   clearBookmarkPlaces(member: Did, plugin: string): Promise<void>;
 };
@@ -264,10 +279,12 @@ function serialized(data: PluginData, serialize: Serialize) {
   return {
     read: (member: Did, plugin: string, key: string) =>
       queued(member, plugin, async () => (await data.read(member, plugin))[key]),
-    write: (member: Did, plugin: string, key: string, value: object) =>
-      queued(member, plugin, async (): Promise<"ok" | "too_large"> => {
+    write: (member: Did, plugin: string, key: string, value: object, allowed: StillAllowed) =>
+      queued(member, plugin, async (): Promise<"ok" | "too_large" | "denied"> => {
         const values = { ...(await data.read(member, plugin)), [key]: value };
         if (new TextEncoder().encode(JSON.stringify(values)).length > MAX_DATA_BYTES) return "too_large";
+        // Asked inside the turn a removal's `clear` also takes, so one of the two always sees the other.
+        if (!(await allowed())) return "denied";
         await data.write(member, plugin, values);
         return "ok";
       }),
@@ -300,27 +317,35 @@ export const broker =
     blockedBy: BlockedBy,
     now: () => number,
   ) =>
-  async (run: Run, operation: unknown, input: unknown): Promise<OperationResult> => {
-    const over = () => run.ended || run.expires <= now();
+  async (run: Run, operation: unknown, input: unknown, late?: AbortSignal): Promise<OperationResult> => {
+    const over = () => run.ended || run.expires <= now() || late?.aborted === true;
     if (over()) return { ok: false, error: "denied" };
     run.calls += 1;
     if (run.calls > MAX_CALLS) return { ok: false, error: "denied" };
     const { member, manifest } = run;
     if (!isOperation(operation) || !manifest.operations.includes(operation)) return { ok: false, error: "undeclared" };
     if (!run.operations.includes(operation)) return { ok: false, error: "denied" };
-    let state: InstallationState | null;
-    try {
-      state = await store.get(member, manifest.name);
-    } catch {
-      return { ok: false, error: "unavailable" };
-    }
-    if (state === null || !state.enabled || !consented(state, manifest) || !state.operations.includes(operation))
-      return { ok: false, error: "denied" };
+    const recorded = async (): Promise<Decision> => {
+      const state = await store.get(member, manifest.name);
+      return state?.enabled === true && consented(state, manifest) && state.operations.includes(operation)
+        ? "allow"
+        : "deny";
+    };
+    const record = await recorded().catch((): Decision => "unavailable");
+    if (record !== "allow") return refusal(record);
     const principal = { kind: "member", did: member } as const;
     // Read last, so a run that ended while the checks were made changes nothing.
-    const granted = authorizer
-      .may(principal, grantOf(operation), { kind: "installation", id: `${member}/${manifest.name}` })
-      .then((decision) => (over() ? "deny" : decision));
+    const projected = async (): Promise<Decision> => {
+      const installation = { kind: "installation", id: `${member}/${manifest.name}` } as const;
+      const decision = await authorizer.may(principal, grantOf(operation), installation);
+      return over() ? "deny" : decision;
+    };
+    const granted = projected();
+    const allowed: StillAllowed = async () => {
+      const decision = both(await recorded(), await projected());
+      if (decision === "unavailable") throw new Error("plugin permission not read");
+      return decision === "allow";
+    };
     switch (operation) {
       case "sh.unset.plugin.event.hourly":
       case "sh.unset.plugin.event.daily":
@@ -373,9 +398,11 @@ export const broker =
         const decision = await granted;
         if (decision !== "allow") return refusal(decision);
         if (data === undefined) return { ok: false, error: "unavailable" };
-        const written = await data.write(member, manifest.name, body.key, body.value as object).catch(() => null);
+        const written = await data
+          .write(member, manifest.name, body.key, body.value as object, allowed)
+          .catch(() => null);
         if (written === null) return { ok: false, error: "unavailable" };
-        return written === "too_large" ? { ok: false, error: "too_large" } : { ok: true, value: undefined };
+        return written === "ok" ? { ok: true, value: undefined } : { ok: false, error: written };
       }
       case "sh.unset.plugin.notify": {
         const body = parseInput(operation, input);
@@ -393,11 +420,11 @@ export const broker =
         const decision = await granted;
         if (decision !== "allow") return refusal(decision);
         const target = body.subject === undefined ? { href: body.href as string } : { subject: body.subject };
-        const saved = await core.saveBookmark(member, manifest.name, target).catch(() => null);
+        const saved = await core.saveBookmark(member, manifest.name, target, allowed).catch(() => null);
         if (saved === null) return { ok: false, error: "unavailable" };
         if (saved === "invalid") return { ok: false, error: "invalid" };
         if (saved === "full") return { ok: false, error: "too_large" };
-        if (saved === "rate_limited") return { ok: false, error: "rate_limited" };
+        if (saved === "rate_limited" || saved === "denied") return { ok: false, error: saved };
         return { ok: true, value: { key: saved.key } };
       }
       case "sh.unset.plugin.bookmark.list": {
@@ -419,9 +446,9 @@ export const broker =
         if (body === null) return { ok: false, error: "invalid" };
         const decision = await granted;
         if (decision !== "allow") return refusal(decision);
-        const removed = await core.removeBookmark(member, manifest.name, body.key).catch(() => null);
+        const removed = await core.removeBookmark(member, manifest.name, body.key, allowed).catch(() => null);
         if (removed === null) return { ok: false, error: "unavailable" };
-        return removed === "not_found" ? { ok: false, error: "not_found" } : { ok: true, value: undefined };
+        return removed === "removed" ? { ok: true, value: undefined } : { ok: false, error: removed };
       }
     }
   };
@@ -503,12 +530,14 @@ export function createPlugins(ports: PluginPorts) {
         ended: false,
       };
       run = mine;
-      return await ports.runner.run(found.package, module, input, (operation, sent) => answer(mine, operation, sent));
+      return await ports.runner.run(found.package, module, input, (operation, sent, late) =>
+        answer(mine, operation, sent, late),
+      );
     } catch (error) {
       ports.log?.logError(error);
       return { ok: false, error: "unavailable" };
     } finally {
-      // A call already past its checks may still finish.
+      // A step a call already sent to another service may still take effect.
       if (run !== undefined) run.ended = true;
       // A place the store could not release expires with the run.
       // ast-grep-ignore: no-silent-catch
@@ -678,8 +707,10 @@ export function createPlugins(ports: PluginPorts) {
       const parsed = parseSettingValues(found.manifest.settings, sent);
       if (!parsed.ok) return { refused: parsed.refused };
       if (data === undefined) return "unavailable";
-      const written = await data.write(did, name, SETTINGS_KEY, parsed.values).catch(() => null);
+      const allowed = async () => (await installed(did, name)) !== undefined;
+      const written = await data.write(did, name, SETTINGS_KEY, parsed.values, allowed).catch(() => null);
       if (written === null) return "unavailable";
+      if (written === "denied") return "not_found";
       return written === "too_large" ? "too_large" : "saved";
     },
 

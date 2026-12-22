@@ -15,8 +15,18 @@ The socket is what authenticates a call. The API opened it for one run and keeps
 for, the operations granted when it began, its deadline and its call count. No message can name a run, a member or a
 plugin, and there is no token to steal or replay. On every call Core also reads the member's installation record, asks
 OpenFGA about its copy and about the member's own permission, and checks last that the run has not ended meanwhile. A
-call has 5 seconds in Core (6 in the runner) and 32 KiB, a run has `MAX_CALLS` calls, and an API process answers 32 at
+call has 5 seconds in Core (6 in the runner) and 32 KiB, a run has `MAX_CALLS` calls, and an API process works on 32 at
 once.
+
+A write that has to wait its turn (stored values, bookmarks) is checked again when its turn comes, right before it is
+made. A removal deletes in the same turn, so a write is either refused or deleted with the rest. A member whose erasure
+has begun has no installation to read, so no run starts for them and a running one is refused every call.
+
+A call past its 5 seconds is answered `unavailable`, and its work is told to stop: it begins no further step. A request
+already sent to a store or a PDS is not taken back, since cutting it off would not say whether it was done, and would
+end the write's turn while the store may still be applying it. The call keeps its place among the 32 until its work ends,
+or for 30 seconds (`CALL_HOLD_MS`). Then the place is given back whatever the work does, and `plugin.call` is logged
+with the reason `abandoned`. Regular ones mean something Core calls has no time limit of its own.
 
 The runner gives each run a private folder, a callback socket in it, and a workerd process with an empty environment. The
 process holds the trusted host worker, which loads the plugin into one new isolate through workerd's Worker Loader with
@@ -39,7 +49,7 @@ A plugin's code is taken to be hostile, or to have a bug that looks the same.
 | Call Core after it ended, was cancelled or revoked      | The runner drops calls once a run is over; Core denies them; a grant is read again on every call                               |
 | Reach the network, a file, the environment or a program | The isolate has none; behind it an internal network with only the API, a read-only root, uid 65532, no capabilities, no secret |
 | Hold the runner by spinning, stalling or endless work   | The deadline kills its process; the other runs have their own                                                                  |
-| Exhaust memory                                          | The container's limit: the kernel kills the largest process, which is that run's                                               |
+| Exhaust memory                                          | The container's limit: with no swap; the kernel kills the largest process, which is that run's                                 |
 | Flood Core or the logs                                  | `MAX_CALLS` counted in the runner and in Core; output is read and dropped                                                      |
 | Leave something behind                                  | The kill and the folder's removal; if the runner itself is killed, the container's processes and tmpfs go with it              |
 
@@ -57,10 +67,10 @@ What this does not stop:
 
 ## Limits and what they hold
 
-| Where           | Unit                 | Limits                                                                                            |
-| --------------- | -------------------- | ------------------------------------------------------------------------------------------------- |
-| Staging (today) | One runner container | `mem_limit` 512 MiB, `cpus` 0.5 and `pids_limit` 256, shared by at most four runs; read-only root |
-| Production      | Open                 | At least what the k3s section below asks for, for each run or package                             |
+| Where           | Unit                 | Limits                                                                                                         |
+| --------------- | -------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Staging (today) | One runner container | `mem_limit` 512 MiB without swap, `cpus` 0.5 and `pids_limit` 256, shared by at most four runs; read-only root |
+| Production      | Open                 | At least what the k3s section below asks for, for each run or package                                          |
 
 A run that does nothing is about 12 MiB of its own memory and 11 threads; the runner with four of them measured under
 100 MiB and 60 threads on arm64.

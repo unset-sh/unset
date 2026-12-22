@@ -88,6 +88,10 @@ JSON. `core.call(operation, input)` is typed: a wrong operation name or input is
 `denied` (the member did not grant it, or un-ticked it later), `not_found`, `too_large`, `rate_limited`, `unavailable`.
 Handle `denied` on every call.
 
+`unavailable` means Core could not say how the call ended, not that nothing happened: a write that took longer than 5
+seconds may have been made. Read the value again before you repeat a write that must not happen twice. Every other
+error means nothing was changed.
+
 ```ts
 import type { Backend } from "@unset-sh/plugin-sdk";
 

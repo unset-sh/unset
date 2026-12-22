@@ -123,10 +123,11 @@ export async function wirePlugins(
               ...(noticeLimit === undefined ? {} : { limit: noticeLimit }),
               choose: notificationSettings.choose,
             }),
-            saveBookmark: async (member, plugin, target) => {
-              const saved = await bookmarks.saveFor(member, plugin, target);
+            saveBookmark: async (member, plugin, target, allowed) => {
+              const saved = await bookmarks.saveFor(member, plugin, target, allowed);
               if (saved.ok) return saved.value;
-              if (saved.failure === "invalid" || saved.failure === "rate_limited") return saved.failure;
+              const { failure } = saved;
+              if (failure === "invalid" || failure === "rate_limited" || failure === "denied") return failure;
               if (saved.failure === "bookmarks_full") return "full";
               throw new Error(`bookmark not saved: ${saved.failure}`);
             },
@@ -139,10 +140,10 @@ export async function wirePlugins(
                 ...(subject === undefined ? { href: place.href } : { subject: subject.uri }),
               }));
             },
-            removeBookmark: async (member, plugin, key) => {
-              const removed = await bookmarks.removeFor(member, plugin, key);
+            removeBookmark: async (member, plugin, key, allowed) => {
+              const removed = await bookmarks.removeFor(member, plugin, key, allowed);
               if (removed.ok) return "removed";
-              if (removed.failure === "not_found") return "not_found";
+              if (removed.failure === "not_found" || removed.failure === "denied") return removed.failure;
               throw new Error(`bookmark not removed: ${removed.failure}`);
             },
             clearBookmarkPlaces: async (member, plugin) => {

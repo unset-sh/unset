@@ -326,7 +326,7 @@ describe("storage", () => {
       const run = runs.at(-1);
       if (run === undefined) throw new Error("no run");
       return {
-        call: (operation: string, input: unknown) => run.call(operation, input),
+        call: (operation: string, input: unknown, late?: AbortSignal) => run.call(operation, input, late),
         end: async () => (run.end(), await pending),
       };
     };
@@ -345,6 +345,44 @@ describe("storage", () => {
   };
   const READ = "sh.unset.plugin.storage.read";
   const WRITE = "sh.unset.plugin.storage.write";
+
+  test.each([
+    ["its deadline passed", (deadline: AbortController) => void deadline.abort()],
+    ["its run ended", (_deadline: AbortController, end: () => Promise<unknown>) => end()],
+  ])("a write still waiting its turn when %s is not made", async (_what, happens) => {
+    const { objects, data } = memory();
+    const queued = Promise.withResolvers<undefined>();
+    const turn = Promise.withResolvers<undefined>();
+    const { start } = setup({
+      data,
+      serialize: async (_key, work) => {
+        queued.resolve(undefined);
+        await turn.promise;
+        return await work();
+      },
+    });
+    const run = await start(ALICE);
+    const deadline = new AbortController();
+    const write = run.call(WRITE, { key: "note", value: { text: "late" } }, deadline.signal);
+    await queued.promise;
+    await happens(deadline, run.end);
+    turn.resolve(undefined);
+    expect(await write).toEqual({ ok: false, error: "denied" });
+    expect(objects.size).toBe(0);
+    await run.end();
+  });
+
+  test("a write whose permission cannot be read again answers unavailable and is not made", async () => {
+    const { objects, data } = memory();
+    const options: Parameters<typeof setup>[0] = {
+      data,
+      serialize: (_key, work) => ((options.fga = "unavailable"), work()),
+    };
+    const run = await setup(options).start(ALICE);
+    expect(await run.call(WRITE, { key: "note", value: {} })).toEqual({ ok: false, error: "unavailable" });
+    expect(objects.size).toBe(0);
+    await run.end();
+  });
 
   test("a plugin reads back what it wrote for this member only, and removing it deletes the values", async () => {
     const { objects, data } = memory();
@@ -711,7 +749,7 @@ describe("bookmarks", () => {
         readProfile: async () => null,
         notify: async () => "sent",
         ...noBookmarks,
-        saveBookmark: async (...args) => (asked.push(args), { key: "k".repeat(32) }),
+        saveBookmark: async (member, plugin, target) => (asked.push([member, plugin, target]), { key: "k".repeat(32) }),
         ...over,
       },
     });

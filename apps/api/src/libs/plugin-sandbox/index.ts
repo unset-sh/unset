@@ -12,7 +12,12 @@ import {
 
 /** How long Core takes over one call before it answers `unavailable`. */
 export const CALL_TIMEOUT_MS = 5_000;
-/** Calls in flight in this process, for every run together; past it a call answers `unavailable`. */
+/**
+ * How long a call past that deadline may still hold its place, if its work has not ended by then. Longer than a storage
+ * write can take: 10 s for its turn and 5 s for each of the store's two requests.
+ */
+export const CALL_HOLD_MS = 30_000;
+/** Calls being worked on in this process, for every run together; past it a call answers `unavailable`. */
 export const MAX_CALLS_IN_FLIGHT = 32;
 /** The largest call, as the JSON of its operation and input, in bytes; a larger one answers `unavailable`. */
 export const MAX_CALL_BYTES = 32 * 1024;
@@ -32,7 +37,12 @@ export type PluginRunnerOptions = {
   readonly timeoutMs: number;
   /** CALL_TIMEOUT_MS unless a test shortens it. */
   readonly callTimeoutMs?: number;
-  /** Told how each call was answered and how long it took: never whose it was or what it asked. */
+  /** CALL_HOLD_MS unless a test shortens it. */
+  readonly callHoldMs?: number;
+  /**
+   * Told how each call was answered and how long it took, and again as `abandoned` when its work is still going at
+   * CALL_HOLD_MS: never whose it was or what it asked.
+   */
   readonly onCall?: (fields: { readonly reason: string; readonly ms: number }) => void;
 };
 
@@ -41,20 +51,47 @@ export function createPluginRunner(options: PluginRunnerOptions): PluginRunner {
   const base = options.url.replace(/\/$/, "");
   let inFlight = 0;
 
+  /**
+   * One call's work, which holds its place until it ends or CALL_HOLD_MS is over. `late` tells it the answer went out
+   * without it, so it starts no further step; a step already sent to another service may still take effect.
+   */
+  const worked = async (call: RunCall, { operation, input }: Message, late: AbortSignal): Promise<OperationResult> => {
+    const started = performance.now();
+    let holding = true;
+    const release = () => {
+      if (holding) inFlight -= 1;
+      holding = false;
+    };
+    inFlight += 1;
+    const abandon = setTimeout(() => {
+      release();
+      options.onCall?.({ reason: "abandoned", ms: Math.round(performance.now() - started) });
+    }, options.callHoldMs ?? CALL_HOLD_MS);
+    try {
+      return await call(operation, input, late);
+    } catch {
+      return unavailable;
+    } finally {
+      clearTimeout(abandon);
+      release();
+    }
+  };
+
   /** Core's answer to one call, within its deadline. */
-  const answer = async (call: RunCall, { operation, input }: Message): Promise<OperationResult> => {
+  const answer = async (call: RunCall, message: Message): Promise<OperationResult> => {
+    const { operation, input } = message;
     if (Buffer.byteLength(JSON.stringify({ operation, input })) > MAX_CALL_BYTES) return unavailable;
     if (inFlight >= MAX_CALLS_IN_FLIGHT) return unavailable;
-    inFlight += 1;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new AbortController();
+    const late = Promise.withResolvers<OperationResult>();
+    const timer = setTimeout(() => {
+      deadline.abort();
+      late.resolve(unavailable);
+    }, options.callTimeoutMs ?? CALL_TIMEOUT_MS);
     try {
-      const late = new Promise<OperationResult>((resolve) => {
-        timer = setTimeout(() => resolve(unavailable), options.callTimeoutMs ?? CALL_TIMEOUT_MS);
-      });
-      return await Promise.race([call(operation, input).catch(() => unavailable), late]);
+      return await Promise.race([worked(call, message, deadline.signal), late.promise]);
     } finally {
       clearTimeout(timer);
-      inFlight -= 1;
     }
   };
 

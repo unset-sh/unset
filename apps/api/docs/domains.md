@@ -185,7 +185,10 @@ session.
 
 The plugin reaches Core only through its run, which answers an operation only while the run lasts and was granted it, after
 three more checks: the installation record (the authority) is enabled and holds the operation; OpenFGA's projection of
-it agrees; and the member may do it on the resource. Installing writes the record first, so until the projection
+it agrees; and the member may do it on the resource. A write that waited its turn is checked again right before it is
+made, in the turn a removal's delete also takes. A member with an erasure on record (`app.erasure_pending`) has no
+installation to these checks, so runs stop calling Core as soon as it begins. A run holds one of the member's places as
+a lease of its own on Valkey, which expires with the longest run. Installing writes the record first, so until the projection
 agrees every call is refused. When the projection write fails, the earlier record (or none) is put back and its
 tuples written again, so the sign-in sync never makes a failed install live. Installs and removals of one plugin for
 one member run one at a time, so that rollback never undoes another tab's change. That lock comes from its own pool,
