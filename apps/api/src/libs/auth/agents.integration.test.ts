@@ -14,7 +14,7 @@ import { createLogger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { createLocalAgentBudget } from "../valkey/agent-budget.ts";
-import { createAgents, createAuth, createAuthDatabase } from "./index.ts";
+import { createAgents, createAgentTokenSweep, createAuth, createAuthDatabase } from "./index.ts";
 
 const logged: string[] = [];
 const log = createLogger({
@@ -36,6 +36,7 @@ let agentsOnClosedDatabase: AgentsPort;
 let signJwt: (payload: Record<string, unknown>) => Promise<string>;
 let agents: AgentsPort;
 let clientId: string;
+let sweep: () => Promise<number>;
 let newClient: (name: string, session: string) => Promise<string>;
 let budget: AgentBudget = createLocalAgentBudget(AGENT_CALLS_PER_HOUR);
 const read: Did[] = [];
@@ -79,8 +80,22 @@ const pkce = () => {
   return { verifier, challenge: createHash("sha256").update(verifier).digest("base64url") };
 };
 
+type Tokens = { readonly access_token: string; readonly refresh_token?: string };
+
+const askForToken = (body: Record<string, string>, resource = `${WEB}/mcp`) =>
+  agents.oauth(
+    new Request("http://backend/api/auth/oauth2/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ ...body, ...(resource !== "" && { resource }) }),
+    }),
+  );
+
+const connect = async (session: string, scope: string, client = clientId): Promise<string> =>
+  (await connectForTokens(session, scope, client)).access_token;
+
 /** Runs authorize, consent and the token exchange as `session`'s member, asking `client` for `scope`. */
-async function connect(session: string, scope: string, client = clientId): Promise<string> {
+async function connectForTokens(session: string, scope: string, client: string, resource?: string): Promise<Tokens> {
   const { verifier, challenge } = pkce();
   const authorize = new URL("http://backend/api/auth/oauth2/authorize");
   for (const [name, value] of Object.entries({
@@ -91,7 +106,7 @@ async function connect(session: string, scope: string, client = clientId): Promi
     state: "st",
     code_challenge: challenge,
     code_challenge_method: "S256",
-    resource: `${WEB}/mcp`,
+    ...(resource !== "" && { resource: `${WEB}/mcp` }),
   })) {
     authorize.searchParams.set(name, value);
   }
@@ -115,22 +130,10 @@ async function connect(session: string, scope: string, client = clientId): Promi
   }
   expect(back.origin + back.pathname).toBe(REDIRECT);
   const code = back.searchParams.get("code") ?? "";
-  const token = await agents.oauth(
-    new Request("http://backend/api/auth/oauth2/token", {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "authorization_code",
-        code,
-        redirect_uri: REDIRECT,
-        client_id: client,
-        code_verifier: verifier,
-        resource: `${WEB}/mcp`,
-      }),
-    }),
-  );
+  const grant = { grant_type: "authorization_code", code, redirect_uri: REDIRECT };
+  const token = await askForToken({ ...grant, client_id: client, code_verifier: verifier }, resource);
   expect(token.status).toBe(200);
-  return ((await token.json()) as { access_token: string }).access_token;
+  return (await token.json()) as Tokens;
 }
 
 let rpcId = 0;
@@ -180,6 +183,7 @@ beforeAll(async () => {
     connectTimeoutS: 5,
   });
   closeAuth = authDatabase.close;
+  sweep = createAgentTokenSweep(authDatabase);
   const auth = createAuth({
     database: authDatabase,
     secret: new Secret(SECRET),
@@ -477,6 +481,62 @@ describe("the consent behind a connection, as stored", () => {
               (SELECT count(*) FROM auth."oauthConsent" WHERE "clientId" = '${mine}')`,
     );
     expect(left).toBe("0");
+  });
+});
+
+describe("a refresh while expired tokens are swept", () => {
+  let session: string;
+  let mine: string;
+  beforeAll(async () => {
+    session = await member("did:plc:rrrrrrrrrrrrrrrrrrrrrrrr" as Did, "refreshing");
+    mine = await newClient("Refreshing", session);
+  });
+  const refreshed = (token = "", resource?: string) =>
+    askForToken({ grant_type: "refresh_token", refresh_token: token, client_id: mine }, resource);
+  /** Ages every token of this agent except the one in use, as an agent that has refreshed for weeks leaves them. */
+  const ageOthers = () =>
+    admin(`UPDATE auth."oauthAccessToken" SET "expiresAt" = now() - interval '1 second' WHERE "clientId" = '${mine}';
+      UPDATE auth."oauthRefreshToken" SET "expiresAt" = now() - interval '1 second'
+        WHERE "clientId" = '${mine}' AND revoked IS NOT NULL`);
+  const count = (which: string) =>
+    admin(`SELECT (SELECT count(*) FROM auth."oauthAccessToken" WHERE "clientId" = '${mine}' AND ${which})
+      + (SELECT count(*) FROM auth."oauthRefreshToken" WHERE "clientId" = '${mine}' AND ${which})`);
+  const expired = () => count(`"expiresAt" <= now()`);
+  const valid = () => count(`"expiresAt" > now() AND revoked IS NULL`);
+
+  // Without a resource an access token is a row that points at its refresh token; with one it is a JWT.
+  test.each([
+    ["stored", "", "2"],
+    ["a JWT", undefined, "1"],
+  ])("the agent keeps its new tokens, and only expired ones go: %s", async (_, resource, rows) => {
+    await admin(`DELETE FROM auth."oauthRefreshToken" WHERE "clientId" = '${mine}'`);
+    let tokens = await connectForTokens(session, "profile.read offline_access", mine, resource);
+    let swept = 0;
+    for (let round = 0; round < 20; round++) {
+      await ageOthers();
+      let refreshing = true;
+      const sweeping = (async () => {
+        while (refreshing) swept += await sweep();
+      })();
+      const answer = await refreshed(tokens.refresh_token, resource).finally(() => (refreshing = false));
+      await sweeping;
+      expect(answer.status).toBe(200);
+      tokens = (await answer.json()) as Tokens;
+      if (resource !== "") expect((await rpc(tokens.access_token, "tools/list")).status).toBe(200);
+      expect(await valid()).toBe(rows);
+    }
+    expect(swept).toBeGreaterThan(0);
+    await sweep();
+    expect(await expired()).toBe("0");
+  });
+
+  test("one that expired is refused and leaves no token behind, whichever comes first", async () => {
+    const { refresh_token } = await connectForTokens(session, "profile.read offline_access", mine);
+    await admin(`UPDATE auth."oauthAccessToken" SET "expiresAt" = now() - interval '1 second' WHERE "clientId" = '${mine}';
+      UPDATE auth."oauthRefreshToken" SET "expiresAt" = now() - interval '1 second' WHERE "clientId" = '${mine}'`);
+    const [answer] = await Promise.all([refreshed(refresh_token), sweep()]);
+    expect(answer.status).toBe(400);
+    expect(await count("true")).toBe("0");
   });
 });
 
