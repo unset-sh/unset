@@ -232,9 +232,86 @@ describe("DNS answers", () => {
     expect(await ask(atproto, { url: NEXT })).toEqual({ outcome: "egress.private_address", dialled: [] });
   });
 
-  test.each(["A", "AAAA"] as const)("a failure of the %s question refuses the other's answer", async (failing) => {
-    reply = ({ family }) => (family === failing ? "SERVFAIL" : [PUBLIC, PUBLIC_6]);
+  describe.each([
+    ["A", PUBLIC_6, "fd00::1"],
+    ["AAAA", PUBLIC, "10.0.0.1"],
+  ] as const)("when the %s question goes unanswered", (failing, address, internal) => {
+    const replies = (failure: Reply, answer: Reply) => (query: Query) => (query.family === failing ? failure : answer);
+
+    test.each(["SERVFAIL", "REFUSED", "NOTIMP", "FORMERR"] as const)(
+      "%s: the other family is dialled",
+      async (failure) => {
+        reply = replies(failure, [PUBLIC, PUBLIC_6]);
+        expect(await ask(atproto, { url: NEXT })).toEqual({ outcome: "files.example", dialled: [address] });
+      },
+    );
+
+    test("silence costs half the time for DNS, and the request still ends well", async () => {
+      reply = replies("silent", [PUBLIC, PUBLIC_6]);
+      const started = performance.now();
+      expect(await ask(atproto, { url: NEXT, timeoutMs: 1_000 })).toEqual({
+        outcome: "files.example",
+        dialled: [address],
+      });
+      expect(performance.now() - started).toBeLessThan(900);
+    });
+
+    test.each(["SERVFAIL", "silent"] as const)(
+      "%s: an internal address of the other refuses the lot",
+      async (failure) => {
+        reply = replies(failure, [PUBLIC, PUBLIC_6, internal]);
+        expect(await ask(atproto, { url: NEXT, timeoutMs: 1_000 })).toEqual({
+          outcome: "egress.private_address",
+          dialled: [],
+        });
+      },
+    );
+
+    test("a slow answer is waited for, and an internal address in it refuses the lot", async () => {
+      const late = failing === "A" ? "10.0.0.1" : "fd00::1";
+      reply = replies({ afterMs: 150, addresses: [late] }, [PUBLIC, PUBLIC_6]);
+      expect(await ask(atproto, { url: NEXT, timeoutMs: 1_000 })).toEqual({
+        outcome: "egress.private_address",
+        dialled: [],
+      });
+    });
+
+    test("a garbled answer is no missing answer: refused", async () => {
+      reply = replies("garbled", [PUBLIC, PUBLIC_6]);
+      expect(await ask(atproto, { url: NEXT })).toEqual({ outcome: "egress.dns_failed", dialled: [] });
+    });
+
+    test("no such name in the other family: refused", async () => {
+      reply = replies("SERVFAIL", []);
+      expect(await ask(atproto, { url: NEXT })).toEqual({ outcome: "egress.dns_failed", dialled: [] });
+    });
+
+    test("a caller that leaves gets nothing, though the other family had answered", async () => {
+      const left = new AbortController();
+      reply = replies("silent", [PUBLIC, PUBLIC_6]);
+      setTimeout(() => left.abort(), 100);
+      expect(await ask(atproto, { url: NEXT, timeoutMs: 1_000, signal: left.signal })).toEqual({
+        outcome: "egress.timeout",
+        dialled: [],
+      });
+    });
+  });
+
+  test("a failure of both families refuses", async () => {
+    reply = () => "SERVFAIL";
     expect(await ask(atproto, { url: NEXT })).toEqual({ outcome: "egress.dns_failed", dialled: [] });
+    reply = ({ family }) => (family === "A" ? "SERVFAIL" : "silent");
+    const { outcome, dialled } = await ask(atproto, { url: NEXT, timeoutMs: 400 });
+    expect(outcome).toMatch(/^egress\.(dns_failed|dns_timeout|timeout)$/);
+    expect(dialled).toEqual([]);
+  });
+
+  test("a family that answers the second question only is still used", async () => {
+    reply = ({ family }, before) => (family === "A" ? "SERVFAIL" : before === 0 ? "silent" : [PUBLIC_6]);
+    expect(await ask(atproto, { url: NEXT, timeoutMs: 1_000 })).toEqual({
+      outcome: "files.example",
+      dialled: [PUBLIC_6],
+    });
   });
 
   test("a name with addresses of one family is reached, a name with none is told apart", async () => {

@@ -1,7 +1,19 @@
 // Resolve once, vet every answer, pin the connection. A check alone loses to DNS rebinding, so the request dials the
 // addresses vetted here and never resolves the name again (request.ts). Public names resolve on c-ares, off the libuv
 // threadpool, which tells "no such name" apart; private names keep `dns.lookup`, which reads /etc/hosts.
-import { lookup as dnsLookup, NODATA, NOTFOUND, Resolver } from "node:dns/promises";
+import {
+  CANCELLED,
+  CONNREFUSED,
+  FORMERR,
+  lookup as dnsLookup,
+  NODATA,
+  NOTFOUND,
+  NOTIMP,
+  REFUSED,
+  Resolver,
+  SERVFAIL,
+  TIMEOUT,
+} from "node:dns/promises";
 import { classifyAddress, mayDial, parseHost } from "./address-policy.ts";
 
 export type NetGuardCode =
@@ -57,6 +69,16 @@ const DEFAULT_TIMEOUT_MS = 3_000;
 /** Two tries, each given half the budget, so the second fits inside it; the outer race is the hard bound. */
 const TRIES = 2;
 const NO_SUCH_NAME: ReadonlySet<unknown> = new Set([NOTFOUND, NODATA]);
+/** The DNS server did not answer the question. A garbled answer (BADRESP) or an unknown error is not one of these. */
+const UNANSWERED: ReadonlySet<unknown> = new Set([
+  SERVFAIL,
+  REFUSED,
+  NOTIMP,
+  FORMERR,
+  TIMEOUT,
+  CONNREFUSED,
+  CANCELLED, // by caresLookup itself, once the other family has answered
+]);
 
 type Lookup = (host: string, cancelled: AbortSignal) => Promise<LookupAnswer>;
 
@@ -64,8 +86,12 @@ const systemLookup: Lookup = (host) => dnsLookup(host, { all: true, order: "verb
 
 /**
  * Both families in parallel on c-ares. Any answer: their union. "No such name" (NXDOMAIN or NODATA) on both:
- * `egress.dns_no_record`. Any other error on either family: `egress.dns_failed`, even when the other answered, so a
- * partial answer set is never vetted as the whole.
+ * `egress.dns_no_record`. No address and any other failure: `egress.dns_failed`.
+ *
+ * When DNS leaves one family unanswered, the other's addresses are used. That is safe because the request can only
+ * reach what is returned here: every address is vetted by the caller, one bad address refuses them all, and the request
+ * dials those addresses without resolving the name again. The unanswered family stays unknown and is never dialled.
+ * It has the first try, half the time, to answer; after that it no longer holds up a family that has.
  */
 const caresLookup =
   (timeoutMs: number, create: (options: ResolverOptions) => AddressResolver): Lookup =>
@@ -73,12 +99,27 @@ const caresLookup =
     const perTry = Math.ceil(timeoutMs / TRIES);
     const resolver = create({ timeout: perTry, tries: TRIES, maxTimeout: perTry });
     cancelled.addEventListener("abort", () => resolver.cancel(), { once: true });
-    const settled = await Promise.allSettled([resolver.resolve4(host), resolver.resolve6(host)]);
-    const failed = settled.filter((s) => s.status === "rejected");
-    if (failed.some((s) => !NO_SUCH_NAME.has((s.reason as { code?: unknown } | null)?.code))) {
+    const families = [resolver.resolve4(host), resolver.resolve6(host)];
+    let firstTry: ReturnType<typeof setTimeout> | undefined;
+    const firstTryOver = new Promise<void>((resolve) => (firstTry = setTimeout(resolve, perTry)));
+    const oneAnswered = Promise.any(
+      families.map(async (family) => {
+        if ((await family).length === 0) throw new NetGuardError("egress.dns_no_record");
+      }),
+    );
+    void Promise.all([firstTryOver, oneAnswered]).then(
+      () => resolver.cancel(),
+      () => undefined, // neither has an address: both keep the second try
+    );
+    const settled = await Promise.allSettled(families).finally(() => clearTimeout(firstTry));
+    const addresses = settled.flatMap((s) => (s.status === "fulfilled" ? s.value : []));
+    const failures = settled
+      .filter((s) => s.status === "rejected")
+      .map((s) => (s.reason as { code?: unknown } | null)?.code)
+      .filter((code) => !NO_SUCH_NAME.has(code));
+    if (failures.length > 0 && (addresses.length === 0 || !failures.every((code) => UNANSWERED.has(code)))) {
       throw new NetGuardError("egress.dns_failed");
     }
-    const addresses = settled.flatMap((s) => (s.status === "fulfilled" ? s.value : []));
     if (addresses.length === 0) throw new NetGuardError("egress.dns_no_record");
     return addresses.map((address) => ({ address }));
   };
@@ -107,8 +148,8 @@ async function lookupWithin(host: string, lookup: Lookup, options: ResolveOption
   let onAbort = (): void => undefined;
   const deadline = new Promise<never>((_, reject) => {
     const fail = (): void => {
+      reject(new NetGuardError("egress.dns_timeout")); // first, so an answer that one family already gave is not used
       cancel.abort();
-      reject(new NetGuardError("egress.dns_timeout"));
     };
     timer = setTimeout(fail, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
     onAbort = fail;

@@ -6,13 +6,17 @@ import ipaddr from "ipaddr.js";
 import type { ResolveSeams } from "./resolve.ts";
 
 export type Family = "A" | "AAAA";
-/** Addresses (of either family; each query gets its own), a failure, or no answer at all. */
+/** Addresses (of either family; each query gets its own), behind an alias or late if so given, or a failure. */
 export type Reply =
-  readonly string[] | { cname: string; addresses: readonly string[] } | "NXDOMAIN" | "SERVFAIL" | "silent";
+  | readonly string[]
+  | { cname?: string; afterMs?: number; addresses: readonly string[] }
+  | keyof typeof RCODES
+  | "garbled"
+  | "silent";
 export type Query = { name: string; family: Family };
 
 const TYPES = { A: 1, CNAME: 5, AAAA: 28 } as const;
-const RCODES = { SERVFAIL: 2, NXDOMAIN: 3 } as const;
+const RCODES = { FORMERR: 1, SERVFAIL: 2, NXDOMAIN: 3, NOTIMP: 4, REFUSED: 5 } as const;
 
 const nameBytes = (name: string): Buffer =>
   Buffer.concat([...name.split(".").map((l) => Buffer.from([l.length, ...Buffer.from(l)])), Buffer.from([0])]);
@@ -38,9 +42,10 @@ function question(packet: Buffer): { query: Query; end: number } {
 
 function answerTo(packet: Buffer, reply: Exclude<Reply, "silent">): Buffer {
   const { query, end } = question(packet);
-  const failed = typeof reply === "string" ? RCODES[reply] : 0;
-  const cname = typeof reply === "object" && "cname" in reply ? reply.cname : undefined;
-  const addresses = typeof reply === "string" ? [] : "cname" in reply ? reply.addresses : reply;
+  const garbled = reply === "garbled";
+  const failed = typeof reply === "string" && !garbled ? RCODES[reply] : 0;
+  const cname = typeof reply === "object" && "addresses" in reply ? reply.cname : undefined;
+  const addresses = typeof reply === "string" ? [] : "addresses" in reply ? reply.addresses : reply;
   const records = addresses
     .filter((address) => address.includes(":") === (query.family === "AAAA"))
     .map((a) => record(cname ?? query.name, TYPES[query.family], Buffer.from(ipaddr.parse(a).toByteArray())));
@@ -49,12 +54,15 @@ function answerTo(packet: Buffer, reply: Exclude<Reply, "silent">): Buffer {
   packet.copy(head, 0, 0, 2); // the query's id
   head.writeUInt16BE(0x8180 | failed, 2);
   head.writeUInt16BE(1, 4);
-  head.writeUInt16BE(records.length, 6);
+  head.writeUInt16BE(garbled ? 1 : records.length, 6); // garbled: a record is promised and missing
   return Buffer.concat([head, packet.subarray(12, end), ...records]);
 }
 
-/** Starts the server; `reply` is asked for every query, with how often this name and family were asked before. */
-export async function dnsServer(reply: (query: Query, before: number) => Reply) {
+/**
+ * Starts the server; `reply` is asked for every query, with how often this name and family were asked before. A free
+ * port unless one is given.
+ */
+export async function dnsServer(reply: (query: Query, before: number) => Reply, listenPort = 0) {
   const queries: Query[] = [];
   const socket = createSocket("udp4");
   socket.on("message", (packet, from) => {
@@ -62,9 +70,12 @@ export async function dnsServer(reply: (query: Query, before: number) => Reply) 
     const before = queries.filter((q) => q.name === query.name && q.family === query.family).length;
     queries.push(query);
     const answer = reply(query, before);
-    if (answer !== "silent") socket.send(answerTo(packet, answer), from.port, from.address);
+    if (answer === "silent") return;
+    const send = () => socket.send(answerTo(packet, answer), from.port, from.address);
+    if (typeof answer === "object" && "addresses" in answer && answer.afterMs) setTimeout(send, answer.afterMs);
+    else send();
   });
-  await new Promise<void>((resolve) => socket.bind(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => socket.bind(listenPort, "127.0.0.1", resolve));
   const { port } = socket.address();
   const seam: ResolveSeams = {
     createResolver: (options) => {
