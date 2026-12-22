@@ -72,6 +72,7 @@ export const SERVICES: Record<Service, ServiceInfo> = {
       "deploy/test/health/health.test.ts",
       "deploy/test/atproto/atproto.test.ts",
       "deploy/test/edge/edge.test.ts",
+      "deploy/test/image-worker/image-worker.test.ts",
     ],
   },
 };

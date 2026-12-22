@@ -428,6 +428,17 @@ Provision `tap-admin-password` before the first deploy that mounts it. Without t
 starts. The same deploy adds the `pds-tap` network on 10.250.38.144/28: check first that no other Docker network on the
 VM uses that range.
 
+The first deploy that gives `images` an isolated gateway needs Docker Engine 28 or newer (VM646 runs 29.10.1; check
+with `docker version`) and a recreated network: stop and remove `api` and `image-worker` first. Picture uploads are
+down until both are up again. Coolify creates the network from the flattened file, so check on the VM what it made:
+
+- `docker network inspect unset-staging_images`: `Internal` is true, `Options` has
+  `com.docker.network.bridge.gateway_mode_ipv4: isolated`, and no `IPAM.Config` entry has a `Gateway`;
+- `ip -4 addr show` shows no address of that bridge's subnet on the host;
+- in the `image-worker` container, `df -h /tmp` shows 64M and `cat /sys/fs/cgroup/memory.swap.max` shows 0 (find the
+  container with `docker ps --filter label=com.docker.compose.service=image-worker`);
+- the container is `healthy`, and uploading one picture through the site succeeds, which shows that the API reaches it.
+
 The first deploy with `smokescreen-tap` makes `tap-egress` internal, so Docker must remove and recreate that network:
 stop `tap` first. Tap then fetches repos from `https://staging.unset.ac` through Smokescreen, so the VM's resolver must
 answer that name with its public address; a private one is refused. Afterwards write a record from a staging account and
