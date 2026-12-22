@@ -15,6 +15,8 @@ import { finishPage, type PageFinished } from "../domains/page/finish-narrowings
 import { AUDIENCE_SPACES, publishPage, withdrawAudience } from "../domains/profile/audience.ts";
 import { createProfileVisibility } from "../domains/profile/operations.ts";
 import { createPageLease } from "../domains/page/page-lease.ts";
+import { dropAvatarIn, type PictureDeletion } from "../domains/profile/picture-deletion.ts";
+import { createProfileStore } from "../libs/atproto/pds/profile-store.ts";
 import type { Images } from "./images.ts";
 import type { Stores } from "./stores.ts";
 
@@ -34,7 +36,7 @@ export const leasedFacts = <F extends Pick<AuthzFacts, "readingNow" | "recordPro
 });
 
 export function wirePageCards(
-  { log, pool, pageLockPool, pdsCall, facts, publicRepos }: PageCardDeps,
+  { log, pool, pageLockPool, pdsCall, facts, publicRepos, publicProfiles }: PageCardDeps,
   { libraryImages, privateImages }: Pick<Images, "libraryImages" | "privateImages">,
 ) {
   const pageLease = createPageLease((did, work, onLost) =>
@@ -42,15 +44,19 @@ export function wirePageCards(
   );
   const guardedSpace = (type: SpaceType) =>
     pageLease.guard(createSpaceCardRepo(pdsCall, type, () => log.warn("pds.space_unfenced")));
-  const pageCards = { public: pageLease.guard(createCardRepo(pdsCall)), private: guardedSpace(PRIVATE_SPACE) };
   const files = pictureFiles({ public: libraryImages.read, private: privateImages.read });
   const recorded = createPageNarrowings(pool);
   const narrowings = { ...recorded, begin: pageLease.only(recorded.begin) };
+  const pageCards = { public: pageLease.guard(createCardRepo(pdsCall)), private: guardedSpace(PRIVATE_SPACE) };
+  const profiles = createProfileStore(pdsCall);
+  const dropAvatar: PictureDeletion["dropAvatar"] = async (did, file) =>
+    pageLease.held() ? dropAvatarIn(profiles)(did, file) : { ok: false, reason: "pds_unreachable" };
   const now = () => new Date().toISOString();
   const pages = createProfileVisibility({
     store: publicRepos === undefined ? pageCards.public : readWithoutGrant(pageCards.public, publicRepos),
     facts: leasedFacts(pageLease, facts),
     narrowings,
+    ...(publicProfiles === undefined ? {} : { shownLevel: (did, card) => publicProfiles.shownLevel(did, card) }),
     now,
   });
   const audienceStores = {
@@ -81,13 +87,17 @@ export function wirePageCards(
     pageLease,
     pageCards,
     pageChanges: createPageChanges(pool),
+    dropAvatar,
     /** Finishes the page's unfinished changes and moves each card whose place no longer matches. */
-    finishPage: (did: Did): Promise<PageFinished> => finishPage({ moves, pages, publish: publishAudiences }, did),
+    finishPage: (did: Did): Promise<PageFinished> =>
+      finishPage({ moves, pages, publish: publishAudiences, dropAvatar }, did),
   };
 }
 
 type PageCardDeps = Pick<Stores, "log" | "pool" | "pageLockPool" | "pdsCall" | "facts"> & {
   /** For the graph worker, which has no member at hand to sign in again: pages are read without a grant too. */
   readonly publicRepos?: PublicRepos;
+  /** For the API, where members choose who sees their page: the graph worker never does. */
+  readonly publicProfiles?: Pick<Stores["publicProfiles"], "shownLevel">;
 };
 export type PageCards = ReturnType<typeof wirePageCards>;

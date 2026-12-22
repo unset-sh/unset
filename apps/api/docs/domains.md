@@ -130,7 +130,7 @@ It moves through these states:
 | ---------- | ------------------------------------------------------------------- | ----------------------------------------------------------- |
 | `moving`   | Writes are left at the PDS or in an audience's space                | The graph worker, or the member asking again, finishes them |
 | `settling` | Every write landed; the public repo is still to be seen without it  | The worker has looked                                       |
-| `conflict` | The two copies differ, or the card was opened again elsewhere       | The member chooses a version or a level                     |
+| `conflict` | The copies differ, it was opened elsewhere, or a deletion failed    | The member chooses a version or a level, or deletes it      |
 | `finished` | Index versions up to one repo revision stay hidden; later ones show | The card is opened to everyone again here                   |
 
 For example, a member hides a card and the PDS stops answering before the public copy is deleted. The member gets
@@ -138,19 +138,56 @@ For example, a member hides a card and the PDS stops answering before the public
 still holds it. The worker tries again after 30 seconds, then waits longer each time, up to about an hour, and does not
 give up.
 
+A second example: the PDS is away when a member with a public page chooses their followers. The page cannot be read, so
+`changeUnread` (`narrowing.ts`) compares the choice with what others are shown now, by the index and the changes on
+record (`libs/atproto/public-profile.ts` `shownLevel`):
+
+| The choice, against what others are shown | Recorded | The member gets                    | Others                                       |
+| ----------------------------------------- | -------- | ---------------------------------- | -------------------------------------------- |
+| As many people or fewer                   | yes      | 200, `unfinished: "moving"`        | held to it at once; the worker writes it     |
+| More people, or `public`                  | no       | 503, not saved                     | as before; a stricter change on record stays |
+| Cannot be told                            | yes      | 503, not saved: choose again later | held to it at once, or to a stricter page    |
+
+The last row happens when nobody can say what the page holds, for example when the index never had it. The record can
+only close the page, so it is kept, and the worker ends with the stricter of the two. A later choice of more people,
+made once the PDS answers, replaces it as any other. A card's own level follows the same table
+(`card-visibility.ts` `recordUnread`).
+
 - A failure never puts the wider level back. The member's next choice does, once it has finished.
 - The copy left behind is deleted only while moving it again would make exactly the private copy
   (`card-visibility.ts` `sameCard`). Otherwise both stay, nobody else sees either, and the editor shows the member both.
 - `PATCH /me/page` and the card's own route answer 200 with `unfinished: "moving"` when the change is recorded but a
   later step failed: it is in effect, and the worker finishes it (`finish-narrowings.ts`).
+- Both answer 200 with `late: true` when a change to more people is in effect but the copies for followers, friends or
+  close friends could not be published. The worker publishes them (`narrowing.ts` `LATE_COPIES`), and nobody has to save
+  again.
+- Taking someone off the close friends list is not such a change. The list is on the member's PDS and nowhere else, so
+  it fails while that PDS is away. The person can read nothing kept there meanwhile, and stays on the list until the
+  member removes them again.
 - A finished change keeps the public repo's revision (`rev`), not a CID. The index stores the revision of each record,
   so an old event delivered again stays hidden whichever version it carries, and content published later shows.
 - A change is finished only when the repo answers that it has no record under that card's own key. A record that breaks
   the lexicon, or that the page no longer names, still counts: it moves with its page, or the change becomes a
   `conflict`. One that cannot be read leaves the change `settling` for the next turn.
-- Deleting a public card starts at `settling`, recorded before the commit (`own-documents.ts` `recordingDeletes`), so
-  the card is gone for everyone even while the index gets no events. An edited card shows its old words until the index
-  hears of it.
+- Deleting a card is recorded before anything is asked of the PDS (`own-documents.ts` `holdDeletes`), with the version the
+  member deleted. Nobody else sees the card from then on. How it ends:
+
+  | What the PDS did                                | The row                     | What happens next                                           |
+  | ----------------------------------------------- | --------------------------- | ----------------------------------------------------------- |
+  | Deleted it                                      | `settling`, then `finished` | Nothing                                                     |
+  | Was away, or the sign-in had ended              | `moving`                    | The worker deletes it, also right after the next sign-in    |
+  | Gave no answer, or one that proves nothing      | `moving`                    | The worker looks, and deletes it once if it is still there  |
+  | Refused: a broken request, a missing permission | `conflict`                  | The member deletes it again or shows it again               |
+  | Refused, as the page had changed                | as before the deletion      | The save is a conflict, and the editor reads the page again |
+
+  The worker (`card-visibility.ts` `finishDelete`) asks the member instead when the card is no longer that version, or
+  when its own try got no answer and the card is still there. The save's answer lists such deletions in `undeleted`, with
+  `again` while the worker goes on, and `GET /me/page/documents` marks the card `deleting`. Words in the same save stay in
+  the editor until a try succeeds. An edited card shows its old words until the index hears of it.
+
+- A card whose own level is its page's, or everyone, is kept in by the page alone. When the page opens while that card's
+  change is unfinished, the card goes out with it (`card-visibility.ts` `rehomeCards`), unless a page names fewer people
+  for that card: the member is asked then (`conflict`), as another app may have chosen that since.
 - If Postgres cannot say what is unfinished, everyone but the member gets 503.
 - A request already on its way when the member closes a page or card does not show what was closed. Before anyone else is
   answered with cards or a picture, Postgres is asked whether a change began since the page was read, or the account is
@@ -231,7 +268,31 @@ private picture is copied into the repo when a public card uses it. A new pictur
 private until a card uses it. Deleting one removes it from every card first, then deletes its records. The lexicon
 already says a reader shows nothing for a reference to a deleted image, so this only keeps the cards tidy. A markdown
 card loses the picture's `![...](at://...)` from its text too; a text that still names the picture some other way is
-refused rather than left pointing at nothing.
+left as it is, and so is the picture (`card_kept`).
+
+The deletion is recorded in `app.page_narrowing` before the PDS is asked, as a card's is (`picture-deletion.ts`). The
+row's key is the picture's file; it holds the keys of the library records with that file, which the caller sends
+(`records`) because the PDS that knows them may be away. `withoutPicturesIn` takes those records out of each card before
+anyone else is shown it, from every store, and the picture's own route follows the cards. How it ends:
+
+| What happened                                                 | The row    | What happens next                                                    |
+| ------------------------------------------------------------- | ---------- | -------------------------------------------------------------------- |
+| Deleted                                                       | `finished` | Nothing; older versions of the cards stay without it                 |
+| The PDS was away, the sign-in had ended, or a card changed    | `moving`   | The worker deletes it                                                |
+| The answer said nothing                                       | `moving`   | The worker deletes it if it is there, once; then the member is asked |
+| Refused, or a card's text names it in a form not removed here | `conflict` | The member deletes it again or shows it again                        |
+
+`DELETE /me/pictures/:file` answers 202 with `again` while the worker goes on, `GET /me/pictures` marks the picture
+`deleting`, and `POST /me/pictures/:file/keep` shows it again. A card moved meanwhile gets new records for its pictures;
+their keys join the row before they are written (`card-visibility.ts` `noteCopies`).
+
+A finished row keeps each key with the public repo's revision from just before the deletion (`key@rev`). The index can
+still hold cards from then or earlier, which are shown without the picture. A later card with the same key means another
+picture, and shows it. If another app put a picture under the key before the deletion was over, the row also keeps the
+CID of that record (`key@rev@cid`): the index does not say how far it is in a repo, so a card from then or earlier shows
+the picture only when it names that version. `publishPage` leaves a picture that is still being deleted out of the audiences' copies, by the
+same rule as a read (`withoutGone`). The avatar's file is given only if no deletion began, and the account still stands,
+by the time it was read (`modules/image` `memberAvatar`).
 
 ## Pictures and uploads
 

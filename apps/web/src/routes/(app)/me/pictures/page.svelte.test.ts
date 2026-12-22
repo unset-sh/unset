@@ -28,3 +28,43 @@ test("the form's way back says the picture was added, or why not", () => {
   render(Page, { props: { data, form: null } as unknown as Props });
   expect(screen.getByText(messageOf("picture.unreadable"))).toBeInTheDocument();
 });
+
+const FILE = "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy";
+const PICTURE = {
+  file: FILE,
+  width: 4,
+  height: 3,
+  createdAt: "2026-12-02T12:00:00.000Z",
+  records: [{ store: "public", rkey: "pic", cid: "bafyrecord" }],
+  uses: [{ store: "public", card: "card", kind: "pictures" }],
+};
+
+test.each([
+  ["again", /unset keeps trying/],
+  ["asks", /unset stopped trying. Delete it again, or show it again/],
+])(
+  "a picture whose deletion waits (%s) says nobody else sees it, and can be shown or deleted again",
+  (deleting, says) => {
+    state.url = new URL(`https://unset.test/me/pictures?open=${FILE}`);
+    const { container } = render(Page, {
+      props: { data: { ...data, pictures: [{ ...PICTURE, deleting }] }, form: null } as unknown as Props,
+    });
+    expect(screen.getByText(/Nobody else sees this picture/)).toHaveTextContent(says);
+    expect(screen.getByRole("button", { name: "Show it again" }).closest("form")).toHaveAttribute("action", "?/keep");
+    // What the API needs while the member's PDS is away.
+    expect(container.querySelector('form[action="?/delete"] input[name="record"]')).toHaveValue("pic");
+  },
+);
+
+test.each([
+  [{ again: true, reason: "pds_unreachable" }, /unset keeps trying/],
+  [{ again: true, reason: "session_ended" }, /after you sign in again/],
+  [{ again: false, reason: "failed" }, /refused to delete it/],
+  [{ again: false, reason: "scope_missing" }, /Sign in again, then delete it again/],
+  [{ again: false, reason: "card_kept" }, /nobody else sees that card either/],
+])("a deletion answered %o never says deleted, also when the pictures cannot be read", (held, says) => {
+  render(Page, { props: { data, form: { held, file: FILE } } as unknown as Props });
+  expect(screen.getByText(/Nobody else sees this picture any more/)).toHaveTextContent(says);
+  expect(screen.queryByText(/The picture is deleted/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Show it again" })).toBeEnabled();
+});

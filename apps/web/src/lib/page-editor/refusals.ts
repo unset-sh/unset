@@ -85,3 +85,11 @@ export function problemsOf(save: SaveAnswer, sent: ReadonlyMap<string, Sent>): M
   for (const { index, code, field } of save.refused) note(index, (words) => reasonOf(code, words), field);
   return problems;
 }
+
+/** What the save bar says of the cards a save should have deleted and did not; empty when there are none. */
+export function undeletedText(undeleted: readonly { readonly again: boolean }[] = []): string {
+  if (undeleted.length === 0) return "";
+  return undeleted.every(({ again }) => again)
+    ? "Nobody else sees what you deleted. Your account provider hasn't deleted it yet, so unset keeps trying."
+    : "Nobody else sees what you deleted, but your account provider refused to delete it. Save to delete it again, or discard your changes to choose who sees it.";
+}

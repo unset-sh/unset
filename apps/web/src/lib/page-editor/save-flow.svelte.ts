@@ -11,7 +11,7 @@ import type { EditorView } from "./view.ts";
 import type { BoardState } from "./board-state.svelte.ts";
 import { draftsAfterReload, draftsAfterSave, edited, type Sent, saveBytes, toSend } from "./drafts.ts";
 import { MAX_SAVE_BYTES } from "./limits.ts";
-import { problemsOf } from "./refusals.ts";
+import { problemsOf, undeletedText } from "./refusals.ts";
 
 /** The browser's platform: the User-Agent Client Hints brand where there is one, else navigator.platform. */
 const platform = browser
@@ -57,6 +57,8 @@ export class SaveFlow {
   // requests.
   retryPending = $state(false);
   saveIncomplete = $derived.by(() => this.retryPending || this.#view().form?.save?.stopped === "pds_unreachable");
+  /** What became of the cards the last save should have deleted, when their deletion did not finish. */
+  undeleted = $derived.by(() => (this.dirty ? undeletedText(this.#view().form?.save?.undeleted) : ""));
   saved = $derived.by(() => this.justSaved && !this.dirty && !this.saveIncomplete);
   showNotice = $derived.by(
     () =>
@@ -65,6 +67,7 @@ export class SaveFlow {
         this.sessionEnded ||
         this.signInAgain ||
         this.saveIncomplete ||
+        this.undeleted !== "" ||
         this.failure !== "" ||
         this.dirty ||
         this.saved ||
@@ -72,7 +75,12 @@ export class SaveFlow {
   );
   /** What the notice says now. The region below is always on the page, so a change of its text is read out. */
   noticeText = $derived.by(() =>
-    this.tooLarge || this.sessionEnded || this.signInAgain || this.saveIncomplete || this.failure !== ""
+    this.tooLarge ||
+    this.sessionEnded ||
+    this.signInAgain ||
+    this.saveIncomplete ||
+    this.failure !== "" ||
+    this.undeleted !== ""
       ? "" // The "Not saved" alert is role="alert" and says it itself.
       : this.unsaved
         ? this.#board.unwritten.length > 0
