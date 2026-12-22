@@ -6,7 +6,7 @@ import { and, desc, eq, gt, min, sql } from "drizzle-orm";
 import { compile, createDb, groupGrant } from "@unset-sh/db";
 import { SealError, type Sealer } from "@unset-sh/seal";
 import type { Logger } from "../../shared/log/index.ts";
-import type { SealedStore } from "./oauth-stores.ts";
+import { failingAsStore, type SealedStore } from "./oauth-stores.ts";
 import { StoreError } from "../../shared/store-error.ts";
 import type { Pool } from "./pool.ts";
 import { sealedContext } from "./sealed-columns.ts";
@@ -49,49 +49,53 @@ export function createGroupGrantStores<V extends BoundToKey>(options: {
   };
 
   return {
-    forMember: (member) => ({
-      async get(group) {
-        const key = keyOf(group, member);
-        const rows = await compile<{ sealed: string }[]>(
-          pool,
-          db.select({ sealed: groupGrant.sealed }).from(groupGrant).where(eq(groupGrant.key, key)),
-        );
-        const sealed = rows[0]?.sealed;
-        if (sealed === undefined) return undefined;
-        const value = open(sealed, key);
-        if (value === undefined)
-          await compile(pool, db.delete(groupGrant).where(and(eq(groupGrant.key, key), eq(groupGrant.sealed, sealed))));
-        return value;
-      },
-      async set(group, value) {
-        const key = keyOf(group, member);
-        const sealed = sealer.sealJson(value, context(key));
-        await compile(
-          pool,
-          db
-            .insert(groupGrant)
-            .values({
-              key,
-              groupDid: group,
-              memberDid: member,
-              sealed,
-              clientKid: value.authMethod.kid ?? "",
-              updatedAt: sql`now()`,
-            })
-            .onConflictDoUpdate({
-              target: groupGrant.key,
-              set: {
-                sealed: sql`excluded.sealed`,
-                clientKid: sql`excluded.client_kid`,
-                updatedAt: sql`excluded.updated_at`,
-              },
-            }),
-        );
-      },
-      async del(group) {
-        await compile(pool, db.delete(groupGrant).where(eq(groupGrant.key, keyOf(group, member))));
-      },
-    }),
+    forMember: (member) =>
+      failingAsStore({
+        async get(group) {
+          const key = keyOf(group, member);
+          const rows = await compile<{ sealed: string }[]>(
+            pool,
+            db.select({ sealed: groupGrant.sealed }).from(groupGrant).where(eq(groupGrant.key, key)),
+          );
+          const sealed = rows[0]?.sealed;
+          if (sealed === undefined) return undefined;
+          const value = open(sealed, key);
+          if (value === undefined)
+            await compile(
+              pool,
+              db.delete(groupGrant).where(and(eq(groupGrant.key, key), eq(groupGrant.sealed, sealed))),
+            );
+          return value;
+        },
+        async set(group, value) {
+          const key = keyOf(group, member);
+          const sealed = sealer.sealJson(value, context(key));
+          await compile(
+            pool,
+            db
+              .insert(groupGrant)
+              .values({
+                key,
+                groupDid: group,
+                memberDid: member,
+                sealed,
+                clientKid: value.authMethod.kid ?? "",
+                updatedAt: sql`now()`,
+              })
+              .onConflictDoUpdate({
+                target: groupGrant.key,
+                set: {
+                  sealed: sql`excluded.sealed`,
+                  clientKid: sql`excluded.client_kid`,
+                  updatedAt: sql`excluded.updated_at`,
+                },
+              }),
+          );
+        },
+        async del(group) {
+          await compile(pool, db.delete(groupGrant).where(eq(groupGrant.key, keyOf(group, member))));
+        },
+      }),
     async groupsOf(member) {
       const rows = await db
         .select({ groupDid: groupGrant.groupDid })

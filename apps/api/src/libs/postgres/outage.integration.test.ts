@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createSealer, parseKeyring } from "@unset-sh/seal";
 import type { Logger } from "../../shared/log/index.ts";
 import { StoreError } from "../../shared/store-error.ts";
+import { createGroupGrantStores } from "./group-grants.ts";
 import { createRequestLock, LockError } from "./lock.ts";
 import { createOAuthSessionStore, createOAuthStateStore } from "./oauth-stores.ts";
 import type { Pool } from "./pool.ts";
@@ -35,6 +36,7 @@ const errorOf = (work: Promise<unknown>) =>
 const storeCalls = (pool: Pool): Record<string, () => Promise<unknown>> => {
   const sessions = createOAuthSessionStore({ pool, sealer, log });
   const states = createOAuthStateStore({ pool, sealer, log });
+  const grants = createGroupGrantStores<typeof session>({ pool, sealer, log }).forMember(DID);
   return {
     "session get": () => sessions.get(DID),
     "session set": () => sessions.set(DID, session),
@@ -42,6 +44,9 @@ const storeCalls = (pool: Pool): Record<string, () => Promise<unknown>> => {
     "state get": () => states.get("state-1"),
     "state set": () => states.set("state-1", { verifier: "v" }),
     "state del": () => states.del("state-1"),
+    "community grant get": () => grants.get(DID),
+    "community grant set": () => grants.set(DID, session),
+    "community grant del": () => grants.del(DID),
   };
 };
 

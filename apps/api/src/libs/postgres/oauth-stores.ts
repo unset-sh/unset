@@ -47,7 +47,7 @@ function opened<V>(log: Logger, kind: "state" | "session", open: () => unknown):
 }
 
 /** `store`, whose every failure is a StoreError: one that is not yet becomes the cause of `store.unavailable`. */
-function failingAsStore<S extends Record<string, (...args: never[]) => Promise<unknown>>>(store: S): S {
+export function failingAsStore<S extends Record<string, (...args: never[]) => Promise<unknown>>>(store: S): S {
   const guarded = Object.entries(store).map(([name, call]) => [
     name,
     async (...args: never[]) => {
