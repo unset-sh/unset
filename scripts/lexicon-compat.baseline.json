@@ -1071,6 +1071,18 @@
         }
       }
     },
+    "sh.unset.fence": {
+      "lexicon": 1,
+      "id": "sh.unset.fence",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "any",
+          "description": "Bookkeeping in the writer's private space (sh.unset.space.private), holding nothing about the writer. A space commit cannot be refused because the space changed since it was read, so every batch that changes the private page (sh.unset.actor.page), its cards or their pictures also deletes the newest of these records and creates another. A batch that arrives after a later one then names a record that is gone, and the host refuses all of it. The record keyed `first` is created with the first such batch and never deleted; every other key is a new TID, used once. An app that does not write the page can ignore these records and must leave them.",
+          "record": { "type": "object", "properties": {} }
+        }
+      }
+    },
     "sh.unset.gallery": {
       "lexicon": 1,
       "id": "sh.unset.gallery",
@@ -1974,9 +1986,10 @@
             "sh.unset.chat.keyBackup",
             "sh.unset.graph.delivery",
             "sh.unset.bookmark",
-            "sh.unset.notification.settings"
+            "sh.unset.notification.settings",
+            "sh.unset.fence"
           ],
-          "description": "The account's private space, under the personal policy: only the account and the apps it allows read or write it. Drafts and \"Only me\" pages, preferences, notification settings, and the account's own side of its relationships, its encrypted copy of its chat keys, and its bookmarks."
+          "description": "The account's private space, under the personal policy: only the account and the apps it allows read or write it. Drafts and \"Only me\" pages, preferences, notification settings, and the account's own side of its relationships, its encrypted copy of its chat keys, its bookmarks, and the records that order its writes (sh.unset.fence)."
         }
       }
     }

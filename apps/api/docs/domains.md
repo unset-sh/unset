@@ -167,10 +167,17 @@ give up.
 
 One process at a time changes a member's page, under a Postgres lock (`page-lease.ts`). Each write asks first whether
 the lock is still held. A public write also names the repo head it was built from, and every move changes that head, so
-the public repo refuses a write from a process that lost the lock. A space has no such check. A delete already on its
-way to a space when the lock is lost can still land; the move looks for the private card again after deleting the public
-one and puts it back if it is gone. A delete that lands later than that is not made good, and the card is lost. It is
-never shown to more people.
+the public repo refuses a write from a process that lost the lock. A space has no such check, so each batch to the
+personal space that changes the page, its cards or their pictures also ends a fence record and makes the next
+(`libs/atproto/pds/space-fence.ts`, [decision 0024](../../../docs/decisions/0024-a-fence-orders-writes-to-the-private-space.md)).
+A delete, an edit or a layout that arrives after a later batch is refused whole, and the caller reads the page again.
+Before a card's other copy goes, the page of the copy that stays is written, which ends the fence every older batch was
+built on.
+
+Two kinds of writer end no fence: an API or worker image from before it, and a member whose sign-in is older than the
+permission to write it. What they send late can still land. After taking the public copy away, the move therefore looks for the private card once more and
+puts it back if it is gone. The member's editor reads the page, its cards and their pictures by name, so the fence never
+shows there.
 
 These rules cover what unset shows. The member's own PDS answers anyone directly until the public copy is deleted, and
 another app may keep what it has already read.

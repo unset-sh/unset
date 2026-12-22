@@ -26,6 +26,7 @@ import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { createAudiencePages } from "../../libs/atproto/audience-pages.ts";
 import { createPublicProfiles } from "../../libs/atproto/public-profile.ts";
 import { startTestOpenFga } from "../../libs/openfga/test-store.ts";
+import { createSpaceCardRepo } from "../../libs/atproto/pds/space-repo.ts";
 import { createAppviewIndex } from "../../libs/postgres/appview-index.ts";
 import { createIndexWriter } from "../../libs/postgres/appview-ingest.ts";
 import { LockNamespace, withAdvisoryLock } from "../../libs/postgres/lock.ts";
@@ -133,6 +134,9 @@ function faults() {
 }
 type Faults = ReturnType<typeof faults>;
 
+const SPACE = "at:space/did:plc:owner/sh.unset.space.private/3n3nuu23k2l2d";
+type SpaceWrite = { $type: string; collection: string; rkey: string; value?: unknown };
+
 /** A repo or a space: records by path, each named by its content, and a head that moves with every commit. */
 function memoryStore(gate: Faults, name: string) {
   const records = new Map<string, Record<string, unknown>>();
@@ -145,6 +149,7 @@ function memoryStore(gate: Faults, name: string) {
   let down = false;
   let missedPages = 0;
   let closedTo = false;
+  const ungranted = new Set<string>();
   let unanswered: string | undefined;
   let afterPage: (() => void) | undefined;
   let beforeRead: { readonly collection: string; readonly change: () => Promise<unknown> } | undefined;
@@ -214,8 +219,81 @@ function memoryStore(gate: Faults, name: string) {
       );
     },
   };
+  /**
+   * The member's personal space as the PDS keeps it: a batch is taken or refused as a whole, by which records are there
+   * when it arrives and never by when it was sent (com.atproto.space.applyWrites). The store's own adapter talks to it.
+   */
+  const answer = (error: string, status: number) => Response.json({ error, message: error }, { status });
+  const apply = async (writes: readonly SpaceWrite[]) => {
+    const there = new Set(records.keys());
+    for (const { $type, collection, rkey } of writes) {
+      const [path, creates] = [`${collection}/${rkey}`, $type.endsWith("#create")];
+      if (there.has(path) === creates) return answer(creates ? "RecordAlreadyExists" : "RecordNotFound", 400);
+      if ($type.endsWith("#delete")) there.delete(path);
+      else there.add(path);
+    }
+    head += 1;
+    const results: { uri?: string; cid?: string }[] = [];
+    for (const { $type, collection, rkey, value } of writes) {
+      const path = `${collection}/${rkey}`;
+      if ($type.endsWith("#delete")) {
+        records.delete(path);
+        results.push({});
+        continue;
+      }
+      records.set(path, structuredClone(value as Record<string, unknown>));
+      revs.set(path, rev());
+      results.push({ uri: `${SPACE}/${path}`, cid: await cid(path) });
+    }
+    return Response.json({ results });
+  };
+  const serve = async (path: string, init: { body?: unknown }): Promise<Response> => {
+    const url = new URL(path, "https://pds.test");
+    switch (url.pathname) {
+      case "/xrpc/com.atproto.space.listSpaces":
+        return Response.json({ spaces: [{ space: SPACE }] });
+      case "/xrpc/com.atproto.space.getLatestCommit":
+        return Response.json({ commit: { rev: `${name}${head}` } });
+      case "/xrpc/com.atproto.space.listRecords": {
+        const collection = `${url.searchParams.get("collection")}/`;
+        const listed = [...records].filter(([at]) => at.startsWith(collection));
+        return Response.json({
+          records: listed.map(([at, value]) => ({ rkey: at.slice(collection.length), cid: "bafy", value })),
+        });
+      }
+      case "/xrpc/com.atproto.space.applyWrites": {
+        await gate.come(place);
+        const { writes } = JSON.parse(init.body as string) as { writes: SpaceWrite[] };
+        if (closedTo || writes.some((write) => ungranted.has(write.collection)))
+          return answer("ScopeMissingError", 403);
+        if (down) return answer("InternalServerError", 503);
+        return gate.write(
+          () => apply(writes),
+          () => answer("InternalServerError", 503),
+        );
+      }
+      default:
+        return answer("MethodNotImplemented", 501);
+    }
+  };
+  const space = createSpaceCardRepo(async (_context, _did, op) => {
+    try {
+      return { kind: "ok", value: await op({ fetchHandler: serve } as unknown as Parameters<typeof op>[0]) };
+    } catch (error) {
+      if (error instanceof Gone) throw error;
+      const { status, error: xrpcError } = error as { status?: number; error?: string };
+      if (status === 403) return { kind: "scope_missing" };
+      if (status === 400) return { kind: "rejected", xrpcError: xrpcError ?? "", status };
+      return { kind: "transient", code: "pds_unavailable" };
+    }
+  });
+  const inSpace: CardRepo = {
+    ...repo,
+    latestCommit: (did) => space.latestCommit(did),
+    applyWrites: (...args) => space.applyWrites(...args),
+  };
   return {
-    repo,
+    repo: name === "closed" ? inSpace : repo,
     records,
     cid,
     put(path: string, value: Record<string, unknown>) {
@@ -238,6 +316,10 @@ function memoryStore(gate: Faults, name: string) {
     /** Reads of this card's own record get no answer. */
     missCard: (rkey?: string) => {
       unanswered = rkey;
+    },
+    /** The member signed in before the app asked to write `collection` in their space. */
+    signedInBefore: (collection: string) => {
+      ungranted.add(collection);
     },
     /** The member's sign-in lacks the permission this store needs. */
     withoutPermission: () => {
@@ -1437,6 +1519,37 @@ describe("a reader whose request is already on its way", () => {
   );
 });
 
+test("the member's own page never mentions the space's fence, and closing a page keeps working with it there", async () => {
+  const w = await world([
+    { rkey: SECRET, text: SECRET, level: "only-me" },
+    { rkey: OTHER, text: OTHER },
+  ]);
+  expect((await setPage(w, "only-me")).status).toBe(200);
+  await settle(w);
+  expect([...w.closed.records.keys()].filter((path) => path.startsWith("sh.unset.fence/"))).toHaveLength(2);
+  const { body } = await w.ask("/me/page/documents", "GET");
+  expect(body.cards).toHaveLength(2);
+  expect(JSON.stringify(body)).not.toContain("fence");
+});
+
+test("a member who signed in before the space had a fence still closes, edits and opens a card", async () => {
+  const w = await world([
+    { rkey: SECRET, text: SECRET },
+    { rkey: OTHER, text: OTHER },
+  ]);
+  w.closed.signedInBefore("sh.unset.fence");
+  expect((await setCard(w, "only-me")).status).toBe(200);
+  await settle(w);
+  expect(await unfinished(w)).toEqual([]);
+  expect((await w.seen("stranger")).toSorted()).toEqual([OTHER]);
+  const documents = [{ rkey: SECRET, cid: (await secretOf(w))?.cid, text: "new words" }];
+  expect((await w.ask("/me/page/documents", "PATCH", { documents })).body.saved).toHaveLength(1);
+  expect((await setCard(w, null)).status).toBe(200);
+  await settle(w);
+  await w.index();
+  expect((await w.seen("stranger")).toSorted()).toEqual(["new words", OTHER].toSorted());
+});
+
 describe("a reader who already has words the member wrote for themselves", () => {
   test.each([
     { what: "page", close: (w: World) => setPage(w, "only-me"), open: (w: World) => setPage(w, "public") },
@@ -1708,13 +1821,34 @@ describe("when a process loses the page's lock and another takes it", () => {
     expect((await texts(w)).toSorted()).toEqual(["newer words", OTHER]);
   });
 
-  test("KNOWN LIMIT (decision 0023): one that lands after the close takes the last copy; nobody is shown more", async () => {
+  test("a late delete of the private copy that lands after the close leaves the card where it is", async () => {
     const { w, land } = await lateDelete();
     expect((await closeCard(w)).status).toBe(200);
-    expect(await texts(w)).toContain(SECRET);
     await land();
-    expect(await texts(w)).not.toContain(SECRET);
+    expect((await texts(w)).toSorted()).toEqual([OTHER, SECRET]);
+    expect(w.closed.records.has(`${CARD_COLLECTION}/${SECRET}`)).toBe(true);
+    expect((await secretOf(w))?.visibility).toBe("only-me");
     expect(await w.everyone()).toEqual(onlyOther);
+    await settle(w);
+    expect(await unfinished(w)).toEqual([]);
+  });
+
+  test("a late save of a private card does not go over the one the member made since", async () => {
+    const w = await world([
+      { rkey: SECRET, text: SECRET, level: "only-me" },
+      { rkey: OTHER, text: OTHER },
+    ]);
+    const cid = (await secretOf(w))?.cid;
+    const save = (text: string) =>
+      w.ask("/me/page/documents", "PATCH", { documents: [{ rkey: SECRET, cid, text }] }).catch(() => undefined);
+    const stop = w.gate.stopAt("a write to a space", 1);
+    const late = save("older words");
+    await stop.reached;
+    await w.cutLock();
+    expect((await save("newer words"))?.status).toBe(200);
+    stop.resume();
+    await late;
+    expect((await texts(w)).toSorted()).toEqual(["newer words", OTHER]);
   });
 });
 

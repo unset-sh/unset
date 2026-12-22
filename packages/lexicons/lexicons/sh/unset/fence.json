@@ -1,0 +1,15 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.fence",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "Bookkeeping in the writer's private space (sh.unset.space.private), holding nothing about the writer. A space commit cannot be refused because the space changed since it was read, so every batch that changes the private page (sh.unset.actor.page), its cards or their pictures also deletes the newest of these records and creates another. A batch that arrives after a later one then names a record that is gone, and the host refuses all of it. The record keyed `first` is created with the first such batch and never deleted; every other key is a new TID, used once. An app that does not write the page can ignore these records and must leave them.",
+      "record": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  }
+}

@@ -66,8 +66,9 @@ An older API image does not know the table. A rollback therefore first finishes 
 public copy of each card or page whose change is not over, though its member was told it is hidden. The rows stay, and
 apply again once the newer image is back.
 
-One loss stays possible. A space accepts a delete whenever it arrives, so one sent by a process that then lost the lock
-can take the private card after the move has checked for it. Nobody is shown more than before, but the card is gone.
+A space accepts a delete whenever it arrives, so one sent by a process that then lost the lock could take the private card
+after the move. [0024](0024-a-fence-orders-writes-to-the-private-space.md) orders those writes; it also says for whom
+that is not complete yet. Nobody is shown more than before in either case.
 
 ## Alternatives considered
 
@@ -79,12 +80,8 @@ can take the private card after the move has checked for it. Nobody is shown mor
 - **Trust OpenFGA alone.** It knows a page's level and nothing about a card. Rejected.
 - **Keep the CIDs of old versions.** A card can have had many, so the list has no bound, and it keeps a trace of each
   deleted version. One revision covers them all. Rejected.
-- **A fence record in the member's space.** Every private batch would delete record N and create N+1, so a late batch
-  fails as a whole and the remaining loss is closed. It adds a new kind of record to members' spaces, one more private
-  commit for each close and a step on first use, and it protects only against writers that use it. Open: it needs its
-  own decision.
-- **Always keep a private copy when publishing.** It closes the same loss without a fence, and changes where every card
-  is stored. Open: it needs its own decision.
+- **Always keep a private copy when publishing.** It would change where every card is stored, for a loss that
+  [0024](0024-a-fence-orders-writes-to-the-private-space.md) closes without that. Rejected.
 
 ## Revisit when
 

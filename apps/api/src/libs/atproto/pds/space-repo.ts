@@ -37,6 +37,7 @@ import type { PdsResult } from "./pds-call.ts";
 import { opFailure } from "./pds-errors.ts";
 import type { PdsCall } from "./repo-record.ts";
 import { PRIVATE_SPACE } from "../oauth/scopes.ts";
+import { type Fence, type FenceWrite, passFence, readFence } from "./space-fence.ts";
 import {
   context,
   ensureSpace,
@@ -77,27 +78,56 @@ function failureOf(result: Exclude<PdsResult<unknown>, { kind: "ok" }>): StoreFa
   }
 }
 
+const NO_FENCE: Fence = { begun: false, newest: undefined };
+const REFUSED_FENCE = new Set(["RecordNotFound", "RecordAlreadyExists"]);
+/** What a save swaps on: the space's rev and its fence, as one string. */
+const headOf = (rev: string, { begun, newest = "" }: Fence): string => [rev, begun ? "begun" : "", newest].join(" ");
+function readHead(head: string): { readonly rev: string; readonly fence: Fence } {
+  const [rev = "none", begun, newest] = head.split(" ");
+  return { rev, fence: { begun: begun === "begun", newest: newest === "" ? undefined : newest } };
+}
+
 export function createSpaceCardRepo(pdsCall: PdsCall, type: SpaceType = PRIVATE_SPACE): CardRepo {
   const call = <T>(did: Did, op: (agent: Agent) => Promise<T>, idempotent: boolean) =>
     pdsCall(context(), did, op, { idempotent });
+  const revOf = async (agent: Agent, did: Did, space: string): Promise<string> => {
+    try {
+      const data = await xrpc(agent, "com.atproto.space.getLatestCommit", { query: { space, repo: did } });
+      const rev = (data.commit as Json | undefined)?.rev;
+      return typeof rev === "string" ? rev : "none";
+    } catch (error) {
+      if (isNotFound(error)) return "none";
+      throw error;
+    }
+  };
+  // The audiences' spaces hold copies, which are written again from the private page: they need no fence.
+  const fenced = type === PRIVATE_SPACE;
+  const fenceOf = async (agent: Agent, did: Did, space: string): Promise<Fence> =>
+    fenced ? readFence(agent, did, space) : NO_FENCE;
+  /** Whether the batch that made fence record `key` landed; false too when the space gives no answer. */
+  const landed = async (did: Did, key: string): Promise<boolean> => {
+    const read = await call(
+      did,
+      async (agent) => {
+        const space = await findSpace(agent, did, type);
+        return space === undefined ? undefined : (await readFence(agent, did, space)).newest;
+      },
+      true,
+    );
+    return read.kind === "ok" && read.value === key;
+  };
   return {
-    // A space commit has a rev but takes no swap (com.atproto.space.applyWrites has no swapCommit), so the rev read
-    // here is checked again just before the write. shortcut: a write landing between that check and ours is not seen;
-    // upgrade when the space API takes a swap.
+    // A space commit takes no swap, so what stands for the head here is the fence, which the batch itself ends
+    // (space-fence.ts), and the rev, read again just before the write. shortcut: another app's or an older image's
+    // write between that and ours is not seen, as it ends no fence; upgrade when the space API takes a swap.
     async latestCommit(did) {
       const result = await call(
         did,
         async (agent) => {
           const space = await findSpace(agent, did, type);
-          if (space === undefined) return "none";
-          try {
-            const data = await xrpc(agent, "com.atproto.space.getLatestCommit", { query: { space, repo: did } });
-            const rev = (data.commit as Json | undefined)?.rev;
-            return typeof rev === "string" ? rev : "none";
-          } catch (error) {
-            if (isNotFound(error)) return "none";
-            throw error;
-          }
+          if (space === undefined) return headOf("none", NO_FENCE);
+          const [fence, rev] = await Promise.all([fenceOf(agent, did, space), revOf(agent, did, space)]);
+          return headOf(rev, fence);
         },
         true,
       );
@@ -145,44 +175,58 @@ export function createSpaceCardRepo(pdsCall: PdsCall, type: SpaceType = PRIVATE_
     uploadPicture: createWebpUpload(pdsCall),
     recordCid,
     async applyWrites(did, writes, swapCommit) {
+      const { rev, fence } = readHead(swapCommit);
+      const pass = fenced ? passFence(fence) : undefined;
+      const send = async (agent: Agent, space: string, all: readonly (DocumentWrite | FenceWrite)[]) => {
+        const data = await xrpc(agent, "com.atproto.space.applyWrites", {
+          body: { space, repo: did, writes: all.map(spaceWrite) },
+        });
+        // The fence's writes come last, and their records are nobody's business.
+        return recordsOf(data.results, all)?.slice(0, writes.filter((write) => write.op !== "delete").length);
+      };
       const result = await call(
         did,
         async (agent) => {
           const space = await ensureSpace(agent, did, type);
-          let rev = "none";
+          if ((await revOf(agent, did, space)) !== rev) return { kind: "conflict" as const };
+          if (pass === undefined) return { kind: "saved" as const, records: await send(agent, space, writes) };
           try {
-            const head = await xrpc(agent, "com.atproto.space.getLatestCommit", { query: { space, repo: did } });
-            const read = (head.commit as Json | undefined)?.rev;
-            if (typeof read === "string") rev = read;
+            return { kind: "saved" as const, records: await send(agent, space, [...writes, ...pass.writes]) };
           } catch (error) {
-            if (!isNotFound(error)) throw error;
+            // A sign-in from before the fence may not write it, and the refusal wrote nothing. The member keeps their
+            // page, with the protection it had before, until they sign in again.
+            if (opFailure(error).kind !== "scope_missing") throw error;
+            return { kind: "saved" as const, records: await send(agent, space, writes) };
           }
-          if (rev !== swapCommit) return { kind: "conflict" as const };
-          const data = await xrpc(agent, "com.atproto.space.applyWrites", {
-            body: { space, repo: did, writes: writes.map(spaceWrite) },
-          });
-          return { kind: "saved" as const, records: recordsOf(data.results, writes) };
         },
         false,
       );
-      if (result.kind === "transient" && result.code === "pds_unavailable")
-        return { ok: false, failure: "unconfirmed" };
-      if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
-      if (result.value.kind === "conflict") return { ok: false, failure: "conflict" };
-      const { records } = result.value;
-      return records === undefined ? { ok: false, failure: "unconfirmed" } : { ok: true, records };
+      if (result.kind === "ok" && result.value.kind === "conflict") return { ok: false, failure: "conflict" };
+      if (result.kind === "ok" && result.value.records !== undefined)
+        return { ok: true, records: result.value.records };
+      // A refused fence: a later batch landed since the read, so what these writes were built from is gone.
+      if (pass !== undefined && result.kind === "rejected" && REFUSED_FENCE.has(result.xrpcError))
+        return { ok: false, failure: "conflict" };
+      const lost = result.kind === "ok" || (result.kind === "transient" && result.code === "pds_unavailable");
+      if (!lost) return { ok: false, failure: failureOf(result) };
+      if (pass === undefined || !(await landed(did, pass.key))) return { ok: false, failure: "unconfirmed" };
+      const kept = writes.filter((write) => write.op !== "delete");
+      return {
+        ok: true,
+        records: await Promise.all(kept.map(async ({ rkey, record }) => ({ rkey, cid: await recordCid(record) }))),
+      };
     },
   };
 }
 
-export function spaceWrite(write: DocumentWrite) {
+export function spaceWrite(write: DocumentWrite | FenceWrite) {
   const at = { collection: write.collection, rkey: write.rkey };
   if (write.op === "delete") return { $type: "com.atproto.space.applyWrites#delete", ...at };
   return { $type: `com.atproto.space.applyWrites#${write.op}`, ...at, value: { ...write.record } };
 }
 
 /** Each create's and update's record, in write order, or undefined when the answer does not match the writes. */
-export function recordsOf(results: unknown, writes: readonly DocumentWrite[]) {
+export function recordsOf(results: unknown, writes: readonly (DocumentWrite | FenceWrite)[]) {
   if (!Array.isArray(results) || results.length !== writes.length) return undefined;
   const records: { rkey: string; cid: string }[] = [];
   for (const [index, write] of writes.entries()) {
@@ -594,6 +638,8 @@ export function createPrivateRecords(pdsCall: PdsCall) {
 
 /** Every sh.unset record type (packages/lexicons/lexicons/sh/unset, type "record"), listed so a bundled build cannot lose one. */
 export const UNSET_RECORD_COLLECTIONS: readonly string[] = [
+  // First, so a batch still on its way when the account is erased is refused and brings nothing back.
+  sh.unset.fence.$type,
   sh.unset.actor.page.$type,
   sh.unset.actor.preferences.$type,
   sh.unset.actor.profile.$type,

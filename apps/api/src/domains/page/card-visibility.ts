@@ -255,7 +255,7 @@ const placedAt = (entries: readonly Entry[], at: number, entry: Entry): readonly
 
 /**
  * Gives the copy already in `side` its new level; answers its CID. `always`: also when it has that level, so the head
- * moves and an older change's write to `side` is refused.
+ * moves and an older change's write to `side` is refused. The copy that stays needs that before the other one goes.
  */
 async function relevel(did: Did, side: Side, copy: Copy, level: Visibility | null, now: string, always: boolean) {
   if (!always && copy.at !== UNLISTED && (copy.entry.visibility ?? null) === level)
@@ -429,7 +429,7 @@ export async function setCardVisibility(
   const placed =
     keep === undefined
       ? await copyInto(moves, did, rkey, { from, to, copy: from.copy as Copy, level, now })
-      : await relevel(did, to, keep, level, now, asked === "public" && from.copy !== undefined);
+      : await relevel(did, to, keep, level, now, from.copy !== undefined);
   if (!placed.ok) {
     // A page with no room for the card has none on the next try either: the member has to make some.
     if (placed.reason === "page_invalid" && change !== undefined)

@@ -29,6 +29,7 @@ line names it. New records for this repository go only in this folder.
 | [0021](0021-bun-runs-and-each-app-tests-with-its-own-runner.md) | Bun runs and installs; each app tests with its framework's runner |
 | [0022](0022-built-ins-and-proven-packages-first.md)             | Built-ins and proven packages come before our own code            |
 | [0023](0023-a-pending-change-only-removes-access.md)            | A pending change may remove access, never grant it                |
+| [0024](0024-a-fence-orders-writes-to-the-private-space.md)      | A fence orders the writes to the private space                    |
 
 ## Rules at a glance
 

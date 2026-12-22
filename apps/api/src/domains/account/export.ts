@@ -106,6 +106,7 @@ export const SPACE_COLLECTIONS = {
     "sh.unset.graph.delivery",
     "sh.unset.graph.block",
     "sh.unset.graph.mute",
+    "sh.unset.fence",
   ],
   "sh.unset.space.followers": ["sh.unset.actor.page", "sh.unset.card", "sh.unset.embed.image"],
   "sh.unset.space.friends": ["sh.unset.actor.page", "sh.unset.card", "sh.unset.embed.image"],
