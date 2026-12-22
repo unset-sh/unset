@@ -85,33 +85,32 @@ Web lets `unknown` through: the gate is an anti-abuse and contact measure, not a
 
 ## Expired sign-in state
 
-The API deletes expired OAuth state at startup and hourly in UTC through
-[Bun's native in-process cron](https://bun.com/docs/runtime/cron). The
-[cleanup lifecycle](https://github.com/unset-sh/unset/blob/staging/apps/api/src/server/jobs/cleanup.ts)
-uses the existing database pool and role. It runs without delaying HTTP readiness, contains failures, and cancels
-active work on shutdown. Each query has a five-second cancellation deadline; shutdown waits up to five seconds
-for cleanup to settle. That drain limit does not guarantee the entire process has exited.
+The API deletes expired OAuth state at startup and hourly in UTC, in a
+[background job](https://github.com/unset-sh/unset/blob/staging/apps/api/docs/libs.md#background-jobs-libsvalkeyjobsts)
+named `oauth-state` on the queue Valkey. One API copy does each run. It uses the existing database pool and role, does
+not delay HTTP readiness, and its query is cancelled after five seconds or at shutdown.
 
-State expires after ten minutes whether cleanup succeeds or not. For an abandoned sign-in, a healthy hourly
+State expires after ten minutes whether the job runs or not. For an abandoned sign-in, a healthy hourly
 schedule therefore retains its expired row for roughly 70 minutes from creation at most, plus execution time.
-If the API is down or cleanup fails, storage retention grows; the next startup or scheduled attempt catches up.
-This API availability trade-off was accepted for housekeeping, without adding a separate worker deployment.
+If the API or the queue is down, storage retention grows; the job runs again as soon as both are back.
 
-Look for `oauth.state_sweep_done` with `count`, `ms` and `phase` to confirm a run. A failed run emits
-`oauth.state_sweep_failed` with a fixed `reason`, never state contents. Repeated `database` or `timeout` failures
-require investigating database availability, locks and backlog. A `schedule` failure requires correcting startup
-scheduling and restarting; `drain_timeout` means cancellation did not settle within the shutdown wait. Measure
-query time and backlog before adding an index or batching; retries stay on the normal schedule.
+Look for `oauth.state_sweep_done` with `count` and `ms` to confirm a run. A failed run logs `jobs.failed` with
+`job: oauth-state`, its `attempt` and the error's class as `kind`, never state contents, and is tried again after 1, 2,
+4 and 8 seconds. After the fifth it logs `jobs.exhausted` (error), and `jobsExhausted` in the API's `/health` answer
+counts it until a later run succeeds. Then investigate database availability, locks and backlog. Measure
+query time and backlog before adding an index or batching.
 
 ## Expired sessions
 
-The same schedule ends what a member who stopped visiting left behind. Better Auth deletes an expired session row
+At startup and hourly, a timer in the API
+([cleanup.ts](https://github.com/unset-sh/unset/blob/staging/apps/api/src/server/jobs/cleanup.ts)) ends what a member
+who stopped visiting left behind. Better Auth deletes an expired session row
 only when its token comes back, and the member's AT Protocol grant (which can write to their repository) lives as
 long as any row rides on it. Each run ends the grant of up to 50 accounts whose sessions have all expired, through
 the same last-session path a sign-out takes, then deletes the expired rows of accounts that still have a live session.
 An account it has not reached yet keeps its rows, so the next run finds it. A run may take a minute, since
 each grant it ends is a revoke call to the member's server. Look for `session.sweep_done` and
-`session.sweep_failed`, which carry the same aggregate fields as the state sweep.
+`session.sweep_failed`, which carry `phase` and `ms`, with the `count` or a fixed `reason`.
 
 ## Contracts and consumers
 

@@ -7,11 +7,12 @@ export const CERT_WARN_DAYS = 21;
 /**
  * The answer to the image's HEALTHCHECK, for a plain HTTP listener each app opens on 127.0.0.1 only: under mutual TLS
  * a probe inside the container has no client certificate, and must not be given one. Only GET /health answers; a
- * `ready` that throws counts as down. Web-standard Request and Response, so each app hosts it with its own server.
+ * `ready` that throws counts as down. `counts` are shown for whoever watches, and never change the status. Web-standard Request and Response, so each app hosts it with its own server.
  */
 export function probeAnswer(
   ready: () => Promise<boolean>,
   certificate?: string,
+  counts?: () => Promise<Record<string, number>>,
 ): (request: Request) => Promise<Response> {
   return async (request) => {
     if (request.method !== "GET" || new URL(request.url).pathname !== "/health")
@@ -25,7 +26,9 @@ export function probeAnswer(
         ok = false;
       }
     }
-    return Response.json({ status: ok ? "ok" : "unavailable", ...days }, { status: ok ? 200 : 503 });
+    // Counts that cannot be had are left out: the status is what restarts a container.
+    const shown = await counts?.().catch(() => ({}));
+    return Response.json({ status: ok ? "ok" : "unavailable", ...days, ...shown }, { status: ok ? 200 : 503 });
   };
 }
 

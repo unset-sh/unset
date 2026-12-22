@@ -22,7 +22,7 @@ boundary holds until its row lands.
 | PDS and PLC                       | Members' records and identities (outside Unset, except staging's test PDS and group PLC) | The authoritative records                                                    |
 | OpenFGA                           | Authorization facts                                                                      | Tuples projected from records and app data                                   |
 | Postgres                          | Application data, Better Auth, the AppView, the door's schema                            | One role per process, two for the API                                        |
-| Valkey (cache) and Valkey (queue) | Forgetful cache; persistent queue and tokens                                             | ACL users per process on the queue                                           |
+| Valkey (cache) and Valkey (queue) | Forgetful cache; persistent jobs, queue and tokens                                       | ACL users per process on the queue                                           |
 | RustFS                            | S3-compatible object storage                                                             | Chat attachments, plugin packages                                            |
 
 ## Who decides who may read a page
