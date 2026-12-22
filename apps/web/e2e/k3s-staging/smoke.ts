@@ -10,7 +10,7 @@ import { jpegWithMetadata } from "../no-js/picture.ts";
 
 const WEB = "https://k3s.unset.sh";
 const PDS = "https://k3s.unset.ac";
-const MAIL_PORT = 18025;
+const MAIL_PORT = Number(process.env["MAIL_PORT"] ?? 18025);
 const NODE = process.env["NODE_IP"] ?? "";
 if (NODE === "") throw new Error("NODE_IP is not set");
 const kubectl = (...args: string[]) => execFileSync("kubectl", ["-n", "unset", ...args], { encoding: "utf8" }).trim();
@@ -69,12 +69,14 @@ const xrpc = (page: Page, method: string, body: unknown, token?: string): Promis
     { method, body, token },
   );
 
-async function mailedCode(): Promise<string> {
+async function mailedCode(to: string): Promise<string> {
   const forward = spawn("kubectl", ["-n", "unset", "port-forward", "deploy/mailpit", `${MAIL_PORT}:8025`]);
   try {
     let code = "";
     await expect(async () => {
-      const { messages } = (await (await fetch(`http://127.0.0.1:${MAIL_PORT}/api/v1/messages`)).json()) as {
+      const { messages } = (await (
+        await fetch(`http://127.0.0.1:${MAIL_PORT}/api/v1/search?query=${encodeURIComponent(`to:${to}`)}`)
+      ).json()) as {
         messages: { ID: string }[];
       };
       const mail = await fetch(`http://127.0.0.1:${MAIL_PORT}/api/v1/message/${messages[0]?.ID}`);
@@ -114,7 +116,7 @@ try {
   await pds.goto(`${PDS}/xrpc/_health`);
   const session = await xrpc(pds, "com.atproto.server.createSession", { identifier: handle, password });
   await xrpc(pds, "com.atproto.server.requestEmailConfirmation", null, session["accessJwt"]);
-  const confirm = { email: session["email"], token: await mailedCode() };
+  const confirm = { email: session["email"], token: await mailedCode(`${name}@example.invalid`) };
   await xrpc(pds, "com.atproto.server.confirmEmail", confirm, session["accessJwt"]);
   await button(page, "Check again").click();
   await page.getByRole("link", { name: "Continue setup" }).click();
