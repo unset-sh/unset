@@ -5,7 +5,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
 import { connect, createServer, type AddressInfo } from "node:net";
-import { RedisClient } from "bun";
 import { openSealed, sealTo } from "@unset-sh/seal";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { createEvidenceKeeper } from "../../domains/image/evidence.ts";
@@ -19,6 +18,7 @@ import type { Pool } from "../../libs/postgres/pool.ts";
 import { sealedContext } from "../../libs/postgres/sealed-columns.ts";
 import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
 import { createTrustStore } from "../../libs/postgres/trust-store.ts";
+import { clientOf } from "../../libs/valkey/client.ts";
 import { createDraftStore } from "../../libs/valkey/image-drafts.ts";
 import { internalApi } from "./internal-api.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
@@ -35,8 +35,7 @@ const { VALKEY_URL: url, VALKEY_PASSWORD: password } = process.env;
 if (!url || !password)
   throw new Error("uploads.integration.test.ts needs a Valkey: set VALKEY_URL and VALKEY_PASSWORD");
 const address = new URL(url);
-address.password = encodeURIComponent(password);
-const valkey = new RedisClient(address.href);
+const valkey = clientOf({ url, password, timeoutMs: 10_000 });
 
 /** What the draft store waits for after it counted the day's drafts and before it goes on. */
 let counting: () => Promise<void>;
@@ -71,7 +70,7 @@ let evidenceDown: boolean;
 let flagged: Did[];
 let used: number;
 
-const draftKeys = () => valkey.keys(`image-draft*:${ME}*`);
+const draftKeys = async () => (await valkey.send("KEYS", [`image-draft*:${ME}*`])) as string[];
 const drafts = async () => (await draftKeys()).filter((key) => key.startsWith("image-draft:")).length;
 const count = async (table: string) => Number(await postgres.sql(database, `SELECT count(*) FROM ${table}`));
 
@@ -167,7 +166,7 @@ beforeEach(async () => {
   evidenceDown = false;
   counting = async () => {};
   const kept = await draftKeys();
-  if (kept.length > 0) await valkey.del(...kept);
+  if (kept.length > 0) await valkey.send("DEL", kept);
   flagged = [];
   used = 0;
 });
