@@ -17,6 +17,8 @@ import {
 import type { LogEvent, LogFields, Logger } from "../../../shared/log/index.ts";
 import { NetGuardError } from "../../egress/index.ts";
 import { createOAuthClient, type SavedSession, type SavedState } from "./oauth-client.ts";
+import { StoreError } from "../../../shared/store-error.ts";
+import { restoreOutcome } from "../pds/pds-errors.ts";
 import { SCOPE } from "./scopes.ts";
 import { authorize, completeAuthorization } from "./sign-in.ts";
 
@@ -63,6 +65,11 @@ type World = {
   server?: (url: URL) => Response | Promise<Response>;
   /** The token endpoint's answer; by default a DPoP token set for DID with the full scope. */
   token?: () => Response;
+  /** Where DID is hosted now; PDS unless a test moves it. */
+  pds?: string;
+  /** Runs before each read of the session store, and around each lock, so a test can make one fail. */
+  beforeRead?: () => void;
+  beforeLock?: () => void;
   /** Other accounts the PLC stand-in publishes, each hosted at its own PDS. */
   others?: readonly { did: string; pds: string }[];
 };
@@ -112,7 +119,7 @@ async function setup(world: World = {}) {
     txt: async () => world.txt ?? { kind: "records", records: [`did=${DID}`] },
     get: async (url) => {
       const did = decodeURIComponent(url.pathname.replace(/^\//, ""));
-      const pds = did === DID ? PDS : world.others?.find((account) => account.did === did)?.pds;
+      const pds = did === DID ? (world.pds ?? PDS) : world.others?.find((account) => account.did === did)?.pds;
       if (url.origin !== "https://plc.directory" || pds === undefined) {
         return { kind: "response", status: 404, body: new Uint8Array() };
       }
@@ -133,6 +140,7 @@ async function setup(world: World = {}) {
     world.server ? Promise.resolve(world.server(url)) : standIn(url, request, box);
   /** Every host the client sent a request to, so a refusal can show it asked no outside server. */
   const hosts: string[] = [];
+  const requests: Request[] = [];
   const states = new Map<string, SavedState>();
   const sessions = new Map<string, SavedSession>();
   const logged: { event: LogEvent; fields: LogFields }[] = [];
@@ -147,13 +155,20 @@ async function setup(world: World = {}) {
       del: async (key) => void states.delete(key),
     },
     sessionStore: {
-      get: async (key) => sessions.get(key),
+      get: async (key) => {
+        world.beforeRead?.();
+        return sessions.get(key);
+      },
       set: async (key, value) => void sessions.set(key, value),
       del: async (key) => void sessions.delete(key),
     },
-    requestLock: async (_name, fn) => fn(),
+    requestLock: async (_name, fn) => {
+      world.beforeLock?.();
+      return fn();
+    },
     fetch: async (input, init) => {
       const request = input instanceof Request ? new Request(input, init) : new Request(String(input), init);
+      requests.push(request.clone());
       hosts.push(new URL(request.url).host);
       return server(new URL(request.url), request);
     },
@@ -174,7 +189,21 @@ async function setup(world: World = {}) {
     return new URLSearchParams({ state: pars.at(-1)?.get("state") ?? "", ...extra });
   };
   const complete = (query: URLSearchParams) => completeAuthorization(client, query, log);
-  return { client, run, started, complete, pars, posts, tokenBodies, states, sessions, logged, hosts, registration };
+  return {
+    client,
+    run,
+    started,
+    complete,
+    pars,
+    posts,
+    tokenBodies,
+    states,
+    sessions,
+    logged,
+    hosts,
+    requests,
+    registration,
+  };
 }
 
 describe("authorize", () => {
@@ -437,5 +466,117 @@ describe("completeAuthorization", () => {
     expect([...sessions.keys()]).toEqual([DID]);
     expect(sessions.get(DID)?.tokenSet.refresh_token).toBe("rt-2");
     expect(posts).toEqual(["/oauth/token", "/oauth/token", "/oauth/revoke"]);
+  });
+});
+
+describe("restore", () => {
+  /** A signed-in member whose access token has expired, so the next restore refreshes. */
+  async function expired(world: World = {}) {
+    const flow = await setup(world);
+    expect((await flow.complete(await flow.started())).ok).toBe(true);
+    const saved = flow.sessions.get(DID);
+    if (saved === undefined) throw new Error("no session was stored");
+    flow.sessions.set(DID, { ...saved, tokenSet: { ...saved.tokenSet, expires_at: "2026-01-01T00:00:00.000Z" } });
+    return { ...flow, saved };
+  }
+  const outcome = async (restoring: Promise<unknown>) =>
+    restoring.then(
+      () => "restored",
+      (error: unknown) => restoreOutcome(error),
+    );
+
+  test("restore_refreshes_an_expired_set_with_the_stored_dpop_key", async () => {
+    const flow = await expired();
+    const session = await flow.client.restore(DID);
+    expect(String(session.did)).toBe(DID);
+    expect(flow.tokenBodies.at(-1)?.get("grant_type")).toBe("refresh_token");
+    expect(flow.tokenBodies.at(-1)?.get("refresh_token")).toBe("rt");
+    expect(flow.sessions.get(DID)?.dpopJwk).toEqual(flow.saved.dpopJwk);
+    expect(Date.parse(flow.sessions.get(DID)?.tokenSet.expires_at ?? "")).toBeGreaterThan(Date.now());
+  });
+
+  test("restore_reads_a_session_stored_by_jwk_jose_0_2_4", async () => {
+    const flow = await expired();
+    const { privateKey } = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
+    const { kty, crv, x, y, d } = await crypto.subtle.exportKey("jwk", privateKey);
+    // The members 0.2.4 wrote for a key it generated: no alg, no key_ops, and nothing else.
+    const stored = { kty, crv, x, y, d };
+    flow.sessions.set(DID, {
+      ...flow.saved,
+      dpopJwk: stored,
+      tokenSet: { ...flow.saved.tokenSet, expires_at: "2026-01-01T00:00:00.000Z" },
+    });
+    await flow.client.restore(DID);
+    const proof = flow.requests.findLast((request) => request.url === `${PDS}/oauth/token`)?.headers.get("dpop") ?? "";
+    const header = JSON.parse(Buffer.from(proof.split(".")[0] ?? "", "base64url").toString()) as {
+      alg: string;
+      jwk: unknown;
+    };
+    expect(header.alg).toBe("ES256");
+    expect(header.jwk).toMatchObject({ kty, crv, x, y });
+    expect(header.jwk).not.toHaveProperty("d");
+  });
+
+  test("restore_after_the_member_moved_pds_ends_the_session", async () => {
+    const world: World = {};
+    const flow = await expired(world);
+    world.pds = "https://new-pds.dev";
+    expect(await outcome(flow.client.restore(DID))).toBe("auth_dead");
+    expect(flow.sessions.has(DID)).toBe(false);
+  });
+
+  test("restore_with_a_client_key_no_longer_held_ends_the_session", async () => {
+    const key = await JoseKey.generate(["ES256"], "held");
+    const flow = await expired({ signingKeyset: new Secret(JSON.stringify({ keys: [key.privateJwk] })) });
+    const stored = flow.sessions.get(DID) ?? flow.saved;
+    flow.sessions.set(DID, { ...stored, authMethod: { method: "private_key_jwt", kid: "retired" } });
+    expect(await outcome(flow.client.restore(DID))).toBe("auth_dead");
+    expect(flow.sessions.has(DID)).toBe(false);
+  });
+
+  test("restore_of_a_malformed_session_ends_it", async () => {
+    const flow = await expired();
+    const { tokenSet: _gone, ...rest } = flow.saved;
+    flow.sessions.set(DID, rest as SavedSession);
+    expect(await outcome(flow.client.restore(DID))).toBe("auth_dead");
+    expect(flow.sessions.has(DID)).toBe(false);
+  });
+
+  // The library deletes a session on any TypeError it meets while reading one. None of these is about the session.
+  test("restore_keeps_the_session_when_the_store_the_lock_or_the_network_fails", async () => {
+    const world: World = {};
+    const flow = await expired(world);
+    const keeps = async () => {
+      expect(await outcome(flow.client.restore(DID))).not.toBe("auth_dead");
+      expect(flow.sessions.has(DID)).toBe(true);
+    };
+    world.beforeRead = () => {
+      throw new StoreError("store.unavailable");
+    };
+    await keeps();
+    delete world.beforeRead;
+    world.beforeLock = () => {
+      // src/libs/postgres/lock.ts throws this; restoreOutcome reads it by name.
+      throw Object.assign(new Error("lock.timeout"), { name: "LockError", code: "lock.timeout" });
+    };
+    await keeps();
+    delete world.beforeLock;
+    world.server = () => {
+      throw new TypeError("fetch failed");
+    };
+    await keeps();
+    delete world.server;
+    expect(await outcome(flow.client.restore(DID))).toBe("restored");
+  });
+
+  test("a_session_sends_its_token_to_no_other_origin", async () => {
+    const flow = await expired();
+    const session = await flow.client.restore(DID);
+    await session.fetchHandler("/xrpc/com.atproto.server.getSession");
+    expect(flow.requests.at(-1)?.headers.get("authorization")).toBe("DPoP at");
+    await session.fetchHandler("https://elsewhere.dev/xrpc/com.atproto.server.getSession" as `/${string}`);
+    expect(new URL(flow.requests.at(-1)?.url ?? "").host).toBe("elsewhere.dev");
+    expect(flow.requests.at(-1)?.headers.get("authorization")).toBeNull();
+    expect(flow.requests.at(-1)?.headers.get("dpop")).toBeNull();
   });
 });

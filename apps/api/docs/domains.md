@@ -35,7 +35,7 @@ content (`save-content.ts`). The route has already required `may(update)` on the
 surface did not change is omitted. The page record is rewritten only when its entries change: a card added or deleted,
 or a named card moved or laid out anew. A missing card is a conflict, not a create.
 
-The save is a compare-and-swap on the repo commit (`@atproto/api` 0.32.7 `applyWrites` `swapCommit`; there is no
+The save is a compare-and-swap on the repo commit (`@atproto/api` 0.34.2 `applyWrites` `swapCommit`; there is no
 per-record swap). The head is read first, then the page and cards, and the commit is refused if anything was written
 to the repo in between. The editor's CIDs are compared against those reads, so a card changed since the editor opened
 it is a conflict, and the page is rewritten from the copy the swap protects, its visibility included. A delete names
