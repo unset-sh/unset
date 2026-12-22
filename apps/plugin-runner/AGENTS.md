@@ -18,6 +18,8 @@ domains/plugins and libs/plugin-sandbox own every decision about who may run wha
   `MAX_RUNS` or `MAX_PER_PLUGIN`, is a security change: ask first.
 - The host worker's call back to the runner refuses a redirect (`redirect: "error"`, which needs the
   `fetch_redirect_error` flag), so an answer can never send a run's call somewhere else.
+- `protocol-version` numbers what the API and the runner say to each other. Raise it in the change that makes the API
+  need a newer runner: a staging deploy refuses a pinned runner whose number is below the API's commit's.
 - It never reads what a plugin says about who it acts for: only the operation and its input pass to the API.
 
 ## Completion checks
