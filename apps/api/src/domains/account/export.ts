@@ -106,10 +106,11 @@ export const SPACE_COLLECTIONS = {
     "sh.unset.graph.delivery",
     "sh.unset.graph.block",
     "sh.unset.graph.mute",
+    "sh.unset.fence",
   ],
-  "sh.unset.space.followers": ["sh.unset.actor.page", "sh.unset.card", "sh.unset.embed.image"],
-  "sh.unset.space.friends": ["sh.unset.actor.page", "sh.unset.card", "sh.unset.embed.image"],
-  "sh.unset.space.chosen": ["sh.unset.actor.page", "sh.unset.card", "sh.unset.embed.image"],
+  "sh.unset.space.followers": ["sh.unset.actor.page", "sh.unset.card", "sh.unset.embed.image", "sh.unset.fence"],
+  "sh.unset.space.friends": ["sh.unset.actor.page", "sh.unset.card", "sh.unset.embed.image", "sh.unset.fence"],
+  "sh.unset.space.chosen": ["sh.unset.actor.page", "sh.unset.card", "sh.unset.embed.image", "sh.unset.fence"],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 
 /** Lists the records `repo` wrote in `space` as `viewer` (libs/atproto/space-reader.ts `list`). */
@@ -118,6 +119,8 @@ export type SpaceList = (
   space: string,
   repo: Did,
   collection: string,
+  /** What the listing may still take, in memory and in records. */
+  left: { memory: number; records: number },
 ) => Promise<
   | { readonly ok: true; readonly records: readonly { readonly rkey: string; readonly value: unknown }[] }
   | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
@@ -129,8 +132,12 @@ export type SpaceList = (
  */
 export type SpaceFind = (did: Did, type: keyof typeof SPACE_COLLECTIONS) => Promise<string | undefined | null>;
 
+/** What every listing of one export may take together: a member with full pages in each space stays below a third. */
+const exportAllowance = () => ({ memory: 48 * 1024 * 1024, records: 30_000 });
+
 /** Every collection of every space, read as the member; a space they never made, or a collection with no records, is empty. */
 export async function spacesOf(find: SpaceFind, list: SpaceList, did: Did): Promise<HeldSpace[]> {
+  const left = exportAllowance();
   return Promise.all(
     (Object.keys(SPACE_COLLECTIONS) as (keyof typeof SPACE_COLLECTIONS)[]).map(async (type): Promise<HeldSpace> => {
       const space = await find(did, type).catch(() => null);
@@ -138,7 +145,7 @@ export async function spacesOf(find: SpaceFind, list: SpaceList, did: Did): Prom
       const records: { collection: string; rkey: string; value: unknown }[] = [];
       if (space === undefined) return { space: type, available: true, records };
       for (const collection of SPACE_COLLECTIONS[type] as readonly string[]) {
-        const listed = await list(did, space, did, collection).catch(
+        const listed = await list(did, space, did, collection, left).catch(
           () => ({ ok: false, reason: "unavailable" }) as const,
         );
         if (!listed.ok && listed.reason !== "not_found") return { space: type, available: false };

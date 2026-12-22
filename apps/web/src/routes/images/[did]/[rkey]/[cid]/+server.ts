@@ -1,7 +1,6 @@
-// GET /images/<did>/<rkey>/<cid>: a library image's WebP file, read through backend from its owner's PDS. An answer
-// is kept five minutes, the time moderation promises a takedown in. A signed-in member's session goes along so a
-// private card's picture can be answered; that answer is kept in this browser's private cache only and varies on the
-// session cookie. Sign-out and account deletion clear this origin's cache.
+// GET /images/<did>/<rkey>/<cid>: a library image's WebP file, read through backend from its owner's PDS. A
+// signed-in member's session goes along so a private card's picture can be answered. No answer is kept anywhere, so a
+// picture is gone on unset as soon as its card is closed to the viewer.
 import { error } from "@sveltejs/kit";
 import { libraryImageAddress } from "#lib/image-library/library-image.ts";
 import { AppError, ERROR_CODES } from "#lib/errors/index.ts";
@@ -21,9 +20,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
   return new Response(read.bytes, {
     headers: {
       "content-type": "image/webp",
-      ...(locals.member === undefined
-        ? { "cache-control": "public, max-age=300" }
-        : { "cache-control": "private, max-age=300", vary: "Cookie" }),
+      "cache-control": "no-store",
       "content-disposition": "inline",
     },
   });

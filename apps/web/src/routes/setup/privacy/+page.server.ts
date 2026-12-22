@@ -17,7 +17,7 @@ const save = privacy.visibility;
 export const actions = {
   visibility: async (event) => {
     const result = await save(event);
-    if (result === undefined || !("saved" in result) || result.unmoved > 0) return result;
+    if (result === undefined || !("saved" in result) || (result.unmoved > 0 && !result.finishing)) return result;
     const read = await savedSetup(event.locals, event.cookies);
     redirect(303, read.ok ? after(read.saved) : "/setup");
   },

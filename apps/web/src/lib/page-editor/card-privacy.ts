@@ -6,16 +6,18 @@ import type { Draft } from "./drafts.ts";
 
 /**
  * Sets who sees one saved card at once. The card may move between the member's repo and personal space, changing its
- * CID.
+ * CID. `keep`: of its two versions, the CID of the one to keep. Answers whether it was done.
  */
 export async function setPrivacy(
   draft: Draft,
   level: CardPrivacy | null,
   name: string,
   announce: (message: string) => unknown,
+  keep?: string,
 ) {
   const body = new FormData();
-  body.append("cid", draft.cid);
+  body.append("cid", keep ?? draft.cid);
+  if (keep !== undefined) body.append("keep", "yes");
   body.append("visibility", level ?? "");
   const response = await fetch(resolve("/(app)/me/cards/[rkey]/visibility", { rkey: draft.rkey }), {
     method: "POST",
@@ -24,15 +26,20 @@ export async function setPrivacy(
   }).catch(() => null);
   const label = PRIVACY_NAMES.find(([value]) => value === level)?.[1] ?? "";
   const card = response?.ok
-    ? ((await response.json().catch(() => null)) as { cid: string; visibility?: CardPrivacy } | null)
+    ? ((await response.json().catch(() => null)) as {
+        cid: string;
+        visibility?: CardPrivacy;
+        unfinished?: "moving";
+      } | null)
     : null;
   if (card !== null) {
     draft.cid = card.cid;
     draft.visibility = card.visibility ?? null;
+    draft.unfinished = card.unfinished ?? null;
     void announce(
       level === null ? `${name} follows the page. Saved.` : `${name}: seen by ${label.toLowerCase()}. Saved.`,
     );
-    return;
+    return true;
   }
   const code =
     response === null || response.ok
@@ -43,7 +50,8 @@ export async function setPrivacy(
   // The sign-in predates the space permission (libs/atproto/oauth/scopes.ts SPACE_SCOPE).
   if (code === "profile.sign_in_again") {
     void announce("Private cards need a fresh sign-in. Sign in again, then choose who sees it.");
-    return;
+    return false;
   }
   void announce(messageOf(isErrorCode(code) ? code : "profile.pds_unavailable"));
+  return false;
 }

@@ -10,13 +10,14 @@ import { expect, test } from "bun:test";
 import { createForeignSpaceWrites, createMemberLists, createPrivateRecords } from "./pds/space-repo.ts";
 import { newAccount as newTestAccount, pdsCall, PLC } from "./accounts.check.ts";
 import { createSpaceReader } from "./space-reader.ts";
+import { context, findSpace, xrpc } from "./pds/space-client.ts";
 import type { Did } from "../../domains/identity/index.ts";
 
 const NOTE = "sh.unset.test.note";
 const newAccount = async (): Promise<Did> => (await newTestAccount()).did;
 
 const own = createPrivateRecords(pdsCall);
-const lists = createMemberLists(pdsCall);
+const lists = createMemberLists(pdsCall, { warn: () => undefined });
 const foreign = createForeignSpaceWrites(pdsCall);
 /** A new reader each time: the reader holds a space credential for ten seconds, and a check must not ride on it. */
 const reader = () => createSpaceReader({ pdsCall, fetch: (input, init) => fetch(input, init), plcUrl: PLC });
@@ -32,6 +33,36 @@ test("the private space answers its owner and no one else", async () => {
   expect(["forbidden", "not_found"]).toContain(read.ok ? "" : read.reason);
   expect((await own.remove(owner, NOTE, "a")).ok).toBe(true);
   expect(await own.get(owner, NOTE, "a")).toEqual({ ok: true, value: null });
+}, 60_000);
+
+test("the private space refuses a whole batch that deletes a record that is gone, or creates one that is there", async () => {
+  const owner = await newAccount();
+  expect((await own.put(owner, NOTE, "there", note("before"))).ok).toBe(true);
+  const send = (writes: readonly object[]) =>
+    pdsCall(
+      context(),
+      owner,
+      async (agent) =>
+        xrpc(agent, "com.atproto.space.applyWrites", {
+          body: { space: await findSpace(agent, owner), repo: owner, writes },
+        }),
+      { idempotent: false },
+    );
+  const write = (op: string, rkey: string, text?: string) => ({
+    $type: `com.atproto.space.applyWrites#${op}`,
+    collection: NOTE,
+    rkey,
+    ...(text === undefined ? {} : { value: note(text) }),
+  });
+  for (const [refused, error] of [
+    [write("delete", "gone"), "RecordNotFound"],
+    [write("create", "there", "again"), "RecordAlreadyExists"],
+  ] as const)
+    expect(await send([write("update", "there", "after"), refused])).toMatchObject({
+      kind: "rejected",
+      xrpcError: error,
+    });
+  expect(await own.get(owner, NOTE, "there")).toMatchObject({ ok: true, value: { value: { text: "before" } } });
 }, 60_000);
 
 test("a member space admits its members, and someone removed reads nothing more", async () => {
@@ -63,12 +94,12 @@ test("the inbox takes a record from anyone, lists its writers to the owner only,
   expect(await reader().discoverInbox(owner)).toEqual({ ok: true, space });
 
   expect((await foreign.put(writer, space, NOTE, "hello", note("a request"))).ok).toBe(true);
-  expect(await reader().writers(owner, space)).toEqual({ ok: true, repos: [writer] });
+  expect(await reader().writers(owner, space, 100)).toMatchObject({ ok: true, repos: [writer] });
   expect(await reader().read(owner, space, writer, NOTE, "hello")).toMatchObject({
     ok: true,
     value: { text: "a request" },
   });
-  expect((await reader().writers(stranger, space)).ok).toBe(false);
+  expect((await reader().writers(stranger, space, 100)).ok).toBe(false);
   expect((await reader().read(stranger, space, writer, NOTE, "hello")).ok).toBe(false);
 
   expect((await foreign.remove(writer, space, NOTE, "hello")).ok).toBe(true);

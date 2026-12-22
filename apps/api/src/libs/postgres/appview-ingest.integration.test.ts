@@ -83,6 +83,24 @@ describe("the index", () => {
     ]);
   });
 
+  test("an inactive account stays hidden when it is reported active, until its PDS is asked", async () => {
+    const BACK = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const store = createIndexWriter(db.indexer);
+    const say = (active: boolean, status: string, handle = "b.example") =>
+      store.apply({ id: 6, type: "identity", did: BACK, handle, active, status });
+    const row = async () =>
+      (
+        (await db.backend`
+          SELECT active, status, handle, check_due_at IS NOT NULL AS asked FROM appview.account WHERE did = ${BACK}`) as object[]
+      )[0];
+    await say(false, "suspended");
+    expect(await row()).toEqual({ active: false, status: "suspended", handle: "b.example", asked: false });
+    await say(true, "active", "new.example");
+    expect(await row()).toEqual({ active: false, status: "suspended", handle: "new.example", asked: true });
+    await say(false, "takendown");
+    expect(await row()).toEqual({ active: false, status: "takendown", handle: "b.example", asked: false });
+  });
+
   test("a record of an erased member is not stored, and storing resumes once they sign in again", async () => {
     const ERASED = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee";
     const store = createIndexWriter(db.indexer);

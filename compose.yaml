@@ -19,13 +19,24 @@ services:
     ports: ["127.0.0.1:5432:5432"]
     cpus: 1.0
   # web's shared rate limits (apps/web/src/lib/server/valkey/) and the API's picture drafts
-  # (apps/api/src/libs/valkey/). Valkey 9.0.9 by digest (docker.io/valkey/valkey, tag
-  # digest read 2026-12-15), the image CI starts; nothing kept on disk. For the tests:
+  # (apps/api/src/libs/valkey/) and background jobs. Valkey 9.2.2 by digest (docker.io/valkey/valkey, tag digest read
+  # 2026-12-22), the image CI starts, set as the queue Valkey is (deploy/services/valkey); its file goes with the
+  # container. For the tests:
   # VALKEY_URL=redis://127.0.0.1:6379 VALKEY_PASSWORD=local-only-valkey-password-for-tests
   valkey:
-    image: valkey/valkey:9.0.9@sha256:576f01afef3e5fa0110d73dfc24b33369a16c74c16d5f31846c71fc345355d9d
+    image: valkey/valkey:9.2.2@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d
     command:
-      ["valkey-server", "--requirepass", "local-only-valkey-password-for-tests", "--save", "", "--appendonly", "no"]
+      - valkey-server
+      - --requirepass
+      - local-only-valkey-password-for-tests
+      - --save
+      - ""
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - always
+      - --maxmemory-policy
+      - noeviction
     ports: ["127.0.0.1:6379:6379"]
     cpus: 0.5
   # unset.cc chat's Synapse with its module, for apps/chat-server-policy/test and apps/chat/test. Only with

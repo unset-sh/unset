@@ -1,0 +1,255 @@
+// Background jobs on BullMQ: its connections, defaults and lifecycle. What a job does stays with its feature. Postgres
+// holds what must happen; the queue says "look now" and may lose everything, so a job carries an identifier only and
+// `run` reads the current rows. BullMQ needs ioredis: Bun's own client gives up for good after about 30 s of outage.
+import { Queue, Worker } from "bullmq";
+import { Redis } from "ioredis";
+import type { Logger } from "../../shared/log/index.ts";
+import type { ValkeyOptions } from "./client.ts";
+
+export type Job = {
+  /** The job's queue, and its name in the log. */
+  readonly name: string;
+  /**
+   * The work for `id`: safe to repeat, and ends when `signal` aborts (its time is up, the process stops, or another
+   * worker took the job over). Runs for one id never overlap while Valkey can be reached.
+   */
+  readonly run: (id: string, signal: AbortSignal) => Promise<void>;
+  /**
+   * A run that finds what Postgres still holds: at start, soon after a request was refused or the queue lost its data,
+   * and on `cron` in UTC.
+   */
+  readonly sweep?: { readonly id: string; readonly cron: string };
+  readonly timeoutMs: number;
+  /** How often one job may start, a start that killed its process included. */
+  readonly attempts?: number;
+};
+
+export type Jobs = {
+  /**
+   * Starts working on `job`. `enqueue` asks for a run: call it after the commit. It rejects when the queue did not take
+   * the request, which costs only delay where a sweep finds the row. Asking again before the run starts changes
+   * nothing; asking during it gives one more run afterwards.
+   */
+  readonly start: (job: Job) => { readonly enqueue: (id: string) => Promise<void> };
+  /**
+   * Jobs that used up their attempts in the last day, at most the last 100 of each kind; undefined when the queue does
+   * not answer. A later success does not lower it.
+   */
+  readonly exhausted: () => Promise<number | undefined>;
+  /** Ends the work: running jobs get their signal and `STOP_WITHIN_MS` to finish. Close the database pools after it. */
+  readonly stop: () => Promise<void>;
+};
+
+type Options = {
+  readonly valkey: ValkeyOptions;
+  readonly log: Logger;
+  /** What this app's queue keys start with; a test takes its own. */
+  readonly prefix?: string;
+  /** How long a worker may be silent before another takes its job over. */
+  readonly lockMs?: number;
+  /** How often a refused request or a queue that lost its data is looked for, besides at each reconnection. */
+  readonly restoreEveryMs?: number;
+  /** How long `exhausted` counts a job that gave up. */
+  readonly reportMs?: number;
+};
+
+const ATTEMPTS = 5;
+const FIRST_RETRY_MS = 1_000;
+const KEEP_COMPLETED = { age: 15 * 60, count: 120_000 };
+const KEEP_FAILED = { count: 100 };
+const STOP_WITHIN_MS = 5_000;
+/** Longer than BullMQ's longest wait for a job (10 s), so only a connection that went silent is cut. */
+const SILENT_MS = 15_000;
+/** The scheduler's id, and the name of the job it makes. */
+const TICK = "tick";
+
+type Data = { readonly id: string };
+
+const kindOf = (error: unknown) => (error instanceof Error ? error.name : typeof error);
+
+/**
+ * What BullMQ is told of a failure. It stores the message and stack in Valkey, and a database error can hold row data,
+ * so this has the class and phase only.
+ */
+class JobFailure extends Error {
+  readonly kind: string;
+  constructor(phase: "run" | "schedule", error: unknown) {
+    const kind = kindOf(error);
+    super(`${phase}: ${kind}`);
+    this.name = "JobFailure";
+    this.stack = "";
+    this.kind = kind;
+  }
+}
+
+export function createJobs(options: Options): Jobs {
+  const {
+    valkey,
+    log,
+    prefix = "bull",
+    lockMs = 30_000,
+    restoreEveryMs = 60_000,
+    reportMs = 24 * 60 * 60_000,
+  } = options;
+  const connect = (options: object) =>
+    new Redis(valkey.url, {
+      ...(valkey.password === undefined ? {} : { password: valkey.password }),
+      ...(valkey.username === undefined ? {} : { username: valkey.username }),
+      ...(valkey.ca === undefined ? {} : { tls: { ca: valkey.ca } }),
+      maxRetriesPerRequest: null,
+      retryStrategy: (times) => Math.min(times * 500, 5_000),
+      socketTimeout: SILENT_MS,
+      ...options,
+    });
+  // Fails at once or within the timeout, so a request never waits for the queue. Each worker copies the other one,
+  // which holds a finished job's answer until Valkey is back.
+  const producer = connect({
+    enableOfflineQueue: false,
+    autoResendUnfulfilledCommands: false,
+    commandTimeout: valkey.timeoutMs,
+  });
+  const consumer = connect({});
+  const stopping = new AbortController();
+  const queues: Queue<Data>[] = [];
+  const workers: Worker<Data>[] = [];
+  const restores: (() => Promise<void>)[] = [];
+  let away = false;
+
+  const restoreAll = () => Promise.all(restores.map((restore) => restore()));
+  // Every failed connection also emits an error; the outage is logged once, at its start.
+  producer.on("error", () => undefined);
+  consumer.on("error", () => undefined);
+  producer.on("close", () => {
+    if (away || stopping.signal.aborted) return;
+    away = true;
+    log.warn("jobs.queue_away");
+  });
+  producer.on("ready", () => {
+    if (away) log.info("jobs.queue_back");
+    away = false;
+    void restoreAll();
+  });
+  const timer = setInterval(() => void restoreAll(), restoreEveryMs);
+  timer.unref();
+
+  const start = ({ name, run, sweep, timeoutMs, attempts = ATTEMPTS }: Job) => {
+    const failed = (phase: string) => (error: unknown) => {
+      // During an outage BullMQ repeats the same error for every command.
+      if (!away) log.warn("jobs.failed", { job: name, phase, kind: kindOf(error) });
+    };
+    // Without `skipVersionCheck` BullMQ asks for the version once, and an outage at that moment ends the queue for good.
+    const shared = { prefix, skipVersionCheck: true };
+    const queue = new Queue<Data>(name, {
+      ...shared,
+      connection: producer,
+      defaultJobOptions: {
+        attempts,
+        backoff: { type: "exponential", delay: FIRST_RETRY_MS },
+        removeOnComplete: KEEP_COMPLETED,
+        removeOnFail: KEEP_FAILED,
+      },
+    });
+    queue.on("error", failed("queue"));
+
+    /** Whether Postgres may hold work the queue was never told of: at start, and after a refused request. */
+    let missed = true;
+    const enqueue = async (id: string) => {
+      try {
+        if (producer.status !== "ready") throw new Error("jobs: the queue is away");
+        await queue.add(name, { id }, { deduplication: { id, keepLastIfActive: true } });
+      } catch (error) {
+        missed = true;
+        throw error;
+      }
+    };
+
+    const restore = async () => {
+      if (sweep === undefined || producer.status !== "ready") return;
+      try {
+        if (!missed && (await queue.getJobScheduler(TICK)) !== undefined) return;
+        missed = false;
+        await enqueue(sweep.id);
+        await queue.upsertJobScheduler(
+          TICK,
+          { pattern: sweep.cron, tz: "UTC" },
+          { name: TICK, data: { id: sweep.id } },
+        );
+      } catch (error) {
+        missed = true;
+        failed("restore")(error);
+      }
+    };
+
+    const worker = new Worker<Data>(
+      name,
+      async (job, _token, lost) => {
+        const scheduled = job.name === TICK;
+        const signals = [stopping.signal, AbortSignal.timeout(timeoutMs), ...(lost === undefined ? [] : [lost])];
+        try {
+          // BullMQ's scheduler cannot deduplicate, so its job asks for the run like any other caller.
+          await (scheduled ? enqueue(job.data.id) : run(job.data.id, AbortSignal.any(signals)));
+        } catch (error) {
+          throw new JobFailure(scheduled ? "schedule" : "run", error);
+        }
+      },
+      {
+        ...shared,
+        connection: consumer,
+        lockDuration: lockMs,
+        stalledInterval: lockMs,
+        // Stalls count as starts: a scheduler's job has no limit of its own, and would kill its worker for ever.
+        maxStalledCount: attempts,
+        maxStartedAttempts: attempts,
+      },
+    );
+    worker.on("error", failed("worker"));
+    worker.on("lockRenewalFailed", (ids) => {
+      for (const id of ids) worker.cancelJob(id);
+    });
+    worker.on("failed", (job, error) => {
+      if (job === undefined) return;
+      const attempt = job.attemptsStarted;
+      // BullMQ itself ends a job that stalled or started too often.
+      const kind = error instanceof JobFailure ? error.kind : error.name;
+      // Only a job with no attempt left has an end time.
+      if (job.finishedOn === undefined) log.warn("jobs.failed", { job: name, phase: "run", attempt, kind });
+      else log.error("jobs.exhausted", { job: name, attempt, kind });
+    });
+
+    queues.push(queue);
+    workers.push(worker);
+    restores.push(restore);
+    void restore();
+    return { enqueue };
+  };
+
+  const exhausted = async () => {
+    if (producer.status !== "ready") return undefined;
+    try {
+      // BullMQ orders a queue's failed jobs by when they ended.
+      const since = Date.now() - reportMs;
+      const counts = await Promise.all(queues.map((queue) => producer.zcount(queue.toKey("failed"), since, "+inf")));
+      return counts.reduce((sum, count) => sum + count, 0);
+    } catch {
+      // The queue went away while asked; the caller shows no number.
+      return undefined;
+    }
+  };
+
+  let stopped: Promise<void> | undefined;
+  const close = async () => {
+    clearInterval(timer);
+    stopping.abort();
+    const late = Promise.withResolvers<boolean>();
+    const limit = setTimeout(() => late.resolve(true), STOP_WITHIN_MS);
+    const cut = await Promise.race([late.promise, Promise.all(workers.map((w) => w.close())).then(() => false)]);
+    clearTimeout(limit);
+    if (cut) {
+      log.warn("jobs.stop_cut");
+      await Promise.race([Promise.allSettled(workers.map((w) => w.disconnect())), Bun.sleep(100)]);
+    }
+    producer.disconnect();
+    consumer.disconnect();
+  };
+  return { start, exhausted, stop: () => (stopped ??= close()) };
+}

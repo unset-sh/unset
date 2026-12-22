@@ -1,12 +1,11 @@
 // The ports every graph step shares, with the inbox reader that drops records off their lexicon, and `tell`.
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../identity/index.ts";
-import { BLOCK, FOLLOW_REQUEST, FRIEND_REQUEST, MUTE, NOTICE, type GraphPorts, type TellReason } from "./types.ts";
+import { BLOCK, FRIEND_REQUEST, MUTE, NOTICE, type GraphPorts, type TellReason } from "./types.ts";
 
 const lex = sh.unset.graph;
 
 const INBOX_LEXICONS: Readonly<Record<string, { $safeParse(value: unknown): { success: boolean } }>> = {
-  [FOLLOW_REQUEST]: lex.followRequest,
   [FRIEND_REQUEST]: lex.friendRequest,
   [NOTICE]: lex.notice,
 };
@@ -36,12 +35,12 @@ export function createContext(ports: GraphPorts): Context {
   const { own, foreign, members, now } = ports;
   const reader: GraphPorts["reader"] = {
     ...ports.reader,
-    async read(viewer, space, repo, collection, rkey) {
-      const read = await ports.reader.read(viewer, space, repo, collection, rkey);
+    async read(viewer, space, repo, collection, rkey, left) {
+      const read = await ports.reader.read(viewer, space, repo, collection, rkey, left);
       return !read.ok || lexical(collection, read.value) ? read : { ok: false, reason: "not_found" };
     },
-    async list(viewer, space, repo, collection) {
-      const listed = await ports.reader.list(viewer, space, repo, collection);
+    async list(viewer, space, repo, collection, left) {
+      const listed = await ports.reader.list(viewer, space, repo, collection, left);
       return listed.ok
         ? { ok: true, records: listed.records.filter((record) => lexical(collection, record.value)) }
         : listed;

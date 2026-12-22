@@ -93,6 +93,46 @@ describe("graph routes", () => {
     expect(body.requests.map((request) => request.newMember)).toEqual([true, undefined]);
   });
 
+  test("the inbox answers one part, and the next for the cursor it gave", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        graph: {
+          inbox: async (_me: string, cursor?: string) => ({
+            ok: true,
+            value: { requests: [], notices: [], ...(cursor === undefined ? { cursor: "3kaaa" } : {}) },
+          }),
+        } as never,
+      }),
+    );
+    const part = async (query: string) => app.handle(new Request(`http://backend/me/inbox${query}`));
+    expect(await (await part("")).json()).toEqual({ requests: [], notices: [], cursor: "3kaaa" });
+    expect(await (await part("?cursor=3kaaa")).json()).toEqual({ requests: [], notices: [] });
+    expect((await part(`?cursor=${"x".repeat(513)}`)).status).toBe(422);
+  });
+
+  test("an asker whose own server never answers is listed without a name, not waited for", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        graph: {
+          inbox: async () => ({
+            ok: true,
+            value: { requests: [{ did: OTHER, kind: "friend", createdAt: "2026-12-02T00:00:00Z" }], notices: [] },
+          }),
+        } as never,
+        publicProfiles: { read: () => new Promise(() => undefined) },
+      }),
+    );
+    const response = await app.handle(new Request("http://backend/me/inbox"));
+    expect(await response.json()).toEqual({
+      requests: [{ did: OTHER, kind: "friend", createdAt: "2026-12-02T00:00:00Z" }],
+      notices: [],
+    });
+  }, 8_000);
+
   test("the inbox names each asker from their public profile", async () => {
     const app = internalApi(
       testDeps({

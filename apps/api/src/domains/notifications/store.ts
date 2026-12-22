@@ -1,4 +1,5 @@
 // The inbox's store port, implemented by the postgres adapter.
+import type { Did } from "../identity/index.ts";
 import type { Entry, Notification, NotificationId, Reason } from "./notifications.ts";
 
 /** The browser this inbox is read as. The user id and session id never leave the API. */
@@ -25,12 +26,16 @@ export type NotificationStore = {
   dismissUpTo(viewer: NotificationViewer, upTo: NotificationId): Promise<Entry[]>;
   markSeen(viewer: NotificationViewer, upTo: NotificationId): Promise<void>;
   /**
-   * Inserts the notification unless the member was already sent `limit` with its reason and topic in the last `hours`;
-   * true when inserted. Concurrent inserts for one member and topic are counted one after another.
+   * Inserts the notification unless the member was already sent `limit` like it in the last `hours`; true when
+   * inserted. Alike: the same plugin, else the same reason and member it is about, else the same reason and topic.
+   * Concurrent inserts of like notifications are counted one after another.
    */
   insertUnder(userId: string, notification: Notification, limit: number, hours: number): Promise<boolean>;
-  /** Deletes the member's entries with `reason` whose topic is one of `topics`. */
-  retract(userId: string, reason: Reason, topics: readonly string[]): Promise<void>;
+  /**
+   * Deletes the member's entries with `reason` that are about `about`. One from before entries named their member is
+   * matched by its topic, one of `topics`: a handle can have moved to someone else since, so it decides nothing more.
+   */
+  retract(userId: string, reason: Reason, about: Did, topics: readonly string[]): Promise<void>;
   /** Deletes entries older than `keepDays` (the domain's KEEP_DAYS when omitted). */
   sweep(options?: { readonly signal?: AbortSignal; readonly keepDays?: number }): Promise<number>;
 };

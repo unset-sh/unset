@@ -24,11 +24,11 @@ const ENTRY = {
 };
 
 type Loaded = Exclude<Awaited<ReturnType<typeof load>>, void>;
-const loaded = async (): Promise<Loaded> => (await load(event())) as Loaded;
+const loaded = async (query = ""): Promise<Loaded> => (await load(event(query))) as Loaded;
 
-const event = () =>
+const event = (query = "") =>
   ({
-    url: new URL("https://unset.test/notifications"),
+    url: new URL(`https://unset.test/notifications${query}`),
     locals: { member: { token: "t", did: "did:plc:alice" }, deadline: AbortSignal.timeout(5000) },
     cookies: { delete: vi.fn(), set: vi.fn(), get: vi.fn() },
   }) as unknown as Parameters<typeof load>[0];
@@ -46,6 +46,16 @@ test("a visit lists the entries as they were and hands the shell a bell marked s
   expect(markNotificationsSeen).toHaveBeenCalledWith("t", expect.anything(), ENTRY.id);
   expect(data).toMatchObject({ inbox: { entries: [{ id: ENTRY.id, seen: false }] }, requests: [] });
   expect(data.bell).toMatchObject({ state: "ready", count: 0, entries: [{ id: ENTRY.id, seen: true }] });
+});
+
+test("a long inbox is read from the part the address names, and says where the next one starts", async () => {
+  notifications.mockResolvedValue({ ok: true, list: { entries: [], count: 0, more: false } });
+  inbox.mockImplementation(async (_token, _deadline, cursor) => ({
+    ok: true,
+    inbox: { requests: [], ...(cursor === undefined ? { cursor: "3kaaa" } : {}) },
+  }));
+  expect(await loaded()).toMatchObject({ part: null, nextPart: "3kaaa" });
+  expect(await loaded("?more=3kaaa")).toMatchObject({ part: "3kaaa", nextPart: null });
 });
 
 test("a mark that fails keeps the bell's count", async () => {

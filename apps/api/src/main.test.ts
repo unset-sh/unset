@@ -166,6 +166,38 @@ describe("boot with its services", () => {
     expect({ health, code, logs }).toEqual({ health: 200, code: 0, logs: "" });
   }, 60_000);
 
+  test("deletes expired sign-in state at each start, by a job whose failures its health answer counts", async () => {
+    const database = await postgres.migratedDatabase();
+    // A Valkey database of its own: another boot on the same queue would do this one's job in its own Postgres.
+    const own = { ...env, PG_DATABASE: database, VALKEY_QUEUE_URL: `${valkeyUrl}/7` };
+    const states = () => postgres.sql(database, "SELECT string_agg(key, ',' ORDER BY key) FROM app.oauth_state");
+    for (const start of ["first", "second"]) {
+      await postgres.sql(
+        database,
+        `INSERT INTO app.oauth_state (key, sealed, expires_at) VALUES
+          ('${start}-expired', 's1.k1.AAAA', now() - interval '1 second'), ('${start}-live', 's1.k1.AAAA', now() + interval '1 hour')`,
+      );
+      const [listen, probe, calls] = [freePort(), freePort(), freePort()];
+      const child = Bun.spawn(["bun", "src/main.ts"], {
+        cwd: apiDir,
+        env: { ...own, LISTEN_PORT: String(listen), PROBE_PORT: String(probe), PLUGIN_CALLS_PORT: String(calls) },
+        stdout: "ignore",
+        stderr: "ignore",
+        // Ends it when an expectation below fails first.
+        timeout: 60_000,
+      });
+      expect(await healthWithin(child, 30_000, probe)).toBe(200);
+      const deadline = performance.now() + 15_000;
+      while ((await states()).includes("expired") && performance.now() < deadline) await Bun.sleep(100);
+      expect(await states()).not.toContain("expired");
+      const health = await fetch(`http://127.0.0.1:${probe}/health`);
+      expect(await health.json()).toEqual({ status: "ok", jobsExhausted: 0 });
+      child.kill("SIGTERM");
+      expect(await child.exited).toBe(0);
+    }
+    expect(await states()).toBe("first-live,second-live");
+  }, 90_000);
+
   test("comparing the two that can decide, reports what it counted as it stops, naming nobody", async () => {
     const did = parseDid(`did:plc:${"c".repeat(24)}`) as Did;
     // OpenFGA was never told whose account this is, so it denies its owner what Postgres would allow.

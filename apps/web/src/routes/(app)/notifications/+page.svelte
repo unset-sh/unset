@@ -81,12 +81,17 @@
 
   const REQUESTS_PROBLEM = "Your follow and friend requests couldn't be loaded";
 
-  /** The query of a link that keeps the filter (and selection mode) and adds `extra`: "f=unread&n=…". */
+  /** Whether requests are left that this part of the inbox does not list. */
+  const moreRequests = $derived((data.nextPart ?? null) !== null);
+  const NO_REQUESTS = $derived(moreRequests ? "No requests found so far" : "No pending requests");
+
+  /** The query of a link that keeps the filter (selection mode, part of the inbox) and adds `extra`: "f=unread&n=…". */
   const queryOf = (extra: Record<string, string>, keep = true) => {
     const kept: Record<string, string> = {
       ...(since !== null ? { u: since } : {}),
       ...(keep && filter !== "all" ? { f: filter } : {}),
       ...(keep && data.selecting ? { select: "1" } : {}),
+      ...(keep && data.part ? { more: data.part } : {}),
       ...extra,
     };
     const query = Object.entries(kept)
@@ -184,7 +189,7 @@
 
 {#if inbox === null && listedRequests.length === 0}
   {#if filter === "requests" && data.requests !== null}
-    <p class="text-sm text-muted-foreground">No pending requests.</p>
+    <p class="text-sm text-muted-foreground">{NO_REQUESTS}.</p>
   {/if}
 {:else if shown.length === 0 && listedRequests.length === 0}
   {#if filter === "unread"}
@@ -201,7 +206,7 @@
     <LoadProblem title={REQUESTS_PROBLEM} />
   {:else if filter === "requests"}
     <section class="max-w-md rounded-lg border p-5">
-      <h2 class="text-lg font-medium">No pending requests</h2>
+      <h2 class="text-lg font-medium">{NO_REQUESTS}</h2>
       <p class="mt-2 text-sm text-muted-foreground">
         When someone asks to follow you or to be friends, you answer them here.
       </p>
@@ -346,6 +351,15 @@
   </div>
 {/if}
 
+{#if moreRequests && !open && (filter === "all" || filter === "requests" || filter === "people")}
+  <p class="mt-4 text-sm text-muted-foreground">
+    Your inbox is long, so its requests are read a part at a time.
+    <a data-role="text-link" href={resolve(`/(app)/notifications?${queryOf({ more: data.nextPart ?? "" })}`)}
+      >Show more requests</a
+    >
+  </p>
+{/if}
+
 {#if newest !== undefined}
   <ConfirmAction
     bind:this={dismissAll}
@@ -404,7 +418,7 @@
       {#if pending.length > 0}
         <Button
           href={resolve(
-            `/(app)/notifications?${queryOf(only ? { r: `${only.kind}:${only.did}` } : { f: "requests" }, false)}`,
+            `/(app)/notifications?${queryOf({ ...(only ? { r: `${only.kind}:${only.did}` } : { f: "requests" }), ...(data.part ? { more: data.part } : {}) }, false)}`,
           )}
           size="sm">{entry.action}</Button
         >

@@ -2,8 +2,8 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { createLogger } from "../../shared/log/index.ts";
 import { startCleanup } from "./cleanup.ts";
 
-const EVENTS = { done: "oauth.state_sweep_done", failed: "oauth.state_sweep_failed" } as const;
-const startOAuthStateCleanup = (options: Omit<Parameters<typeof startCleanup>[0], "events">) =>
+const EVENTS = { done: "notification.sweep_done", failed: "notification.sweep_failed" } as const;
+const startSweep = (options: Omit<Parameters<typeof startCleanup>[0], "events">) =>
   startCleanup({ ...options, events: EVENTS });
 
 const nativeCron = Bun.cron;
@@ -47,7 +47,7 @@ function schedule() {
   return { spy, fire: () => fire?.(), registered: () => fire !== undefined, stopped: () => stopped };
 }
 
-describe("OAuth state housekeeping", () => {
+describe("housekeeping on a timer", () => {
   test("the native housekeeping schedule does not hold a process open", async () => {
     const code = `
       import { startCleanup } from ${JSON.stringify(new URL("./cleanup.ts", import.meta.url).href)};
@@ -71,7 +71,7 @@ describe("OAuth state housekeeping", () => {
     const first = Promise.withResolvers<number>();
     const next = Promise.withResolvers<number>();
     let runs = 0;
-    const cleanup = startOAuthStateCleanup({ log, sweep: () => (++runs === 1 ? first.promise : next.promise) });
+    const cleanup = startSweep({ log, sweep: () => (++runs === 1 ? first.promise : next.promise) });
     try {
       expect(runs).toBe(1);
       expect(scheduled.registered()).toBe(false);
@@ -89,13 +89,13 @@ describe("OAuth state housekeeping", () => {
       await firing;
       expect(records).toEqual([
         expect.objectContaining({
-          event: "oauth.state_sweep_done",
+          event: "notification.sweep_done",
           phase: "startup",
           count: 3,
           ms: expect.any(Number) as number,
         }) as Record<string, unknown>,
         expect.objectContaining({
-          event: "oauth.state_sweep_done",
+          event: "notification.sweep_done",
           phase: "scheduled",
           count: 2,
           ms: expect.any(Number) as number,
@@ -117,7 +117,7 @@ describe("OAuth state housekeeping", () => {
     const { log, records } = capture();
     const scheduled = schedule();
     let runs = 0;
-    const cleanup = startOAuthStateCleanup({
+    const cleanup = startSweep({
       log,
       sweep: async () => {
         if (++runs === 1) throw new Error("sealed-row-do-not-log");
@@ -128,8 +128,8 @@ describe("OAuth state housekeeping", () => {
       await Bun.sleep(0);
       expect(scheduled.registered()).toBe(true);
       await scheduled.fire();
-      expect(records[0]).toMatchObject({ event: "oauth.state_sweep_failed", phase: "startup", reason: "database" });
-      expect(records[1]).toMatchObject({ event: "oauth.state_sweep_done", phase: "scheduled", count: 4 });
+      expect(records[0]).toMatchObject({ event: "notification.sweep_failed", phase: "startup", reason: "database" });
+      expect(records[1]).toMatchObject({ event: "notification.sweep_done", phase: "scheduled", count: 4 });
       expect(JSON.stringify(records)).not.toContain("sealed-row-do-not-log");
     } finally {
       await cleanup.stop();
@@ -142,7 +142,7 @@ describe("OAuth state housekeeping", () => {
     const scheduled = schedule();
     let signal: AbortSignal | undefined;
     let finished = false;
-    const cleanup = startOAuthStateCleanup({
+    const cleanup = startSweep({
       log,
       sweep: async (options) => {
         signal = options?.signal;
@@ -178,7 +178,7 @@ describe("OAuth state housekeeping", () => {
     const { log, records } = capture();
     const scheduled = schedule();
     const ended = Promise.withResolvers<void>();
-    const cleanup = startOAuthStateCleanup({
+    const cleanup = startSweep({
       log,
       sweep: ({ signal } = {}) =>
         new Promise<number>((_resolve, reject) => {
@@ -196,7 +196,7 @@ describe("OAuth state housekeeping", () => {
     try {
       await ended.promise;
       await Bun.sleep(0);
-      expect(records[0]).toMatchObject({ event: "oauth.state_sweep_failed", reason: "timeout" });
+      expect(records[0]).toMatchObject({ event: "notification.sweep_failed", reason: "timeout" });
       expect(scheduled.registered()).toBe(true);
     } finally {
       await cleanup.stop();
@@ -208,11 +208,11 @@ describe("OAuth state housekeeping", () => {
     const { log, records } = capture();
     const scheduled = schedule();
     const stuck = Promise.withResolvers<number>();
-    const cleanup = startOAuthStateCleanup({ log, sweep: () => stuck.promise });
+    const cleanup = startSweep({ log, sweep: () => stuck.promise });
     try {
       await cleanup.stop();
       expect(records).toContainEqual(
-        expect.objectContaining({ event: "oauth.state_sweep_failed", reason: "drain_timeout" }) as Record<
+        expect.objectContaining({ event: "notification.sweep_failed", reason: "drain_timeout" }) as Record<
           string,
           unknown
         >,

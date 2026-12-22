@@ -1,11 +1,11 @@
 // What the Valkey stores do while Valkey is down, silent or back again: a real Valkey behind a TCP relay that the test
 // cuts, mutes and restores. Fails, never skips, without one (VALKEY_URL, VALKEY_PASSWORD).
 import { afterEach, expect, test } from "bun:test";
-import { connect, createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { parseDid, type Did } from "../../domains/identity/index.ts";
 import { clientOf } from "./client.ts";
 import { createDailyCounts } from "./daily-counts.ts";
 import { createPluginEvents } from "./plugin-events.ts";
+import { Relay } from "./test-relay.ts";
 
 const url = process.env.VALKEY_URL;
 const password = process.env.VALKEY_PASSWORD;
@@ -20,92 +20,19 @@ const BACK_MS = 6_000;
 /** Longer than Bun's own client keeps retrying (about 30 s), after which it never connects again by itself. */
 const LONG_OUTAGE_MS = 40_000;
 
-/**
- * `open` passes everything on, first what was held; `mute` accepts and holds what it is sent, as a stalled network
- * does; `deaf` passes requests on and drops the answers; `late` passes requests on and holds the answers.
- */
-type Mode = "open" | "mute" | "deaf" | "late";
-
 const relays: Relay[] = [];
 afterEach(async () => {
   for (const relay of relays.splice(0)) await relay.down();
 });
 
-class Relay {
-  #mode: Mode = "open";
-  #held: (() => void)[] = [];
-  #server: Server | undefined;
-  #port = 0;
-  readonly #sockets = new Set<Socket>();
-  /** Connections accepted so far. */
-  connections = 0;
-  /** Sent before the next answer, once: every later answer on that connection then goes to the wrong command. */
-  planted = "";
-
-  static async start(): Promise<Relay> {
-    const relay = new Relay();
-    await relay.up();
-    relays.push(relay);
-    return relay;
-  }
-
-  set mode(mode: Mode) {
-    this.#mode = mode;
-    if (mode === "open") for (const pass of this.#held.splice(0)) pass();
-  }
-
-  get options() {
-    return { url: `redis://127.0.0.1:${this.#port}`, password: password as string, timeoutMs: TIMEOUT_MS };
-  }
-
-  async up(): Promise<void> {
-    const server = createServer((client) => {
-      this.connections += 1;
-      const valkey = connect(Number(target.port || 6379), target.hostname);
-      for (const [socket, other] of [
-        [client, valkey],
-        [valkey, client],
-      ] as const) {
-        this.#sockets.add(socket);
-        socket.on("error", () => other.destroy());
-        socket.on("close", () => {
-          this.#sockets.delete(socket);
-          other.destroy();
-        });
-      }
-      client.on("data", (bytes) => {
-        const pass = () => !valkey.destroyed && valkey.write(bytes);
-        if (this.#mode === "mute") this.#held.push(pass);
-        else pass();
-      });
-      valkey.on("data", (bytes: Buffer) => {
-        if (this.#mode === "deaf") return;
-        const planted = this.planted;
-        this.planted = "";
-        const pass = () => !client.destroyed && client.write(Buffer.concat([Buffer.from(planted), bytes]));
-        if (this.#mode === "late") this.#held.push(pass);
-        else pass();
-      });
-    });
-    await new Promise<void>((done) => server.listen(this.#port, "127.0.0.1", done));
-    this.#port = (server.address() as AddressInfo).port;
-    this.#server = server;
-  }
-
-  async down(): Promise<void> {
-    const closed = new Promise<void>((done) =>
-      this.#server === undefined ? done() : this.#server.close(() => done()),
-    );
-    this.#server = undefined;
-    this.cut();
-    await closed;
-  }
-
-  /** Ends every connection; new ones are taken at once. */
-  cut(): void {
-    for (const socket of this.#sockets) socket.destroy();
-  }
+async function startRelay(): Promise<Relay> {
+  const relay = new Relay(target.href);
+  await relay.up();
+  relays.push(relay);
+  return relay;
 }
+
+const optionsOf = (relay: Relay) => ({ url: relay.url, password, timeoutMs: TIMEOUT_MS });
 
 const member = () => `did:plc:${crypto.randomUUID()}` as Did;
 const direct = createDailyCounts({ url, password, timeoutMs: 2_000 });
@@ -131,8 +58,8 @@ async function worksAgain<T>(work: () => Promise<T>): Promise<T> {
 }
 
 test("a spend fails soon while Valkey is down, never lands later, and works once it is back", async () => {
-  const relay = await Relay.start();
-  const counts = createDailyCounts(relay.options);
+  const relay = await startRelay();
+  const counts = createDailyCounts(optionsOf(relay));
   const alice = member();
   expect(await counts.spend(alice, "friend", 10)).toBe(true);
   await relay.down();
@@ -146,8 +73,8 @@ test("a spend fails soon while Valkey is down, never lands later, and works once
 test(
   "stores work again after an outage longer than Bun's client retries, also one that never connected before",
   async () => {
-    const relay = await Relay.start();
-    const [used, fresh] = [createDailyCounts(relay.options), createDailyCounts(relay.options)];
+    const relay = await startRelay();
+    const [used, fresh] = [createDailyCounts(optionsOf(relay)), createDailyCounts(optionsOf(relay))];
     const [alice, bob] = [member(), member()];
     expect(await used.spend(alice, "friend", 10)).toBe(true);
     await relay.down();
@@ -167,9 +94,9 @@ test(
 );
 
 test("many requests during an outage make few connections, and only the ones that try wait", async () => {
-  const relay = await Relay.start();
+  const relay = await startRelay();
   relay.mode = "mute";
-  const counts = createDailyCounts(relay.options);
+  const counts = createDailyCounts(optionsOf(relay));
   const alice = member();
   await failsAfter(counts.spend(alice, "friend", 10));
   const from = performance.now();
@@ -182,8 +109,8 @@ test("many requests during an outage make few connections, and only the ones tha
 });
 
 test("a spend fails soon while Valkey is silent, never lands later, and works once it answers", async () => {
-  const relay = await Relay.start();
-  const counts = createDailyCounts(relay.options);
+  const relay = await startRelay();
+  const counts = createDailyCounts(optionsOf(relay));
   const alice = member();
   expect(await counts.spend(alice, "friend", 10)).toBe(true);
   relay.mode = "mute";
@@ -195,8 +122,8 @@ test("a spend fails soon while Valkey is silent, never lands later, and works on
 });
 
 test("a spend Valkey took without answering is counted once, not sent again", async () => {
-  const relay = await Relay.start();
-  const counts = createDailyCounts(relay.options);
+  const relay = await startRelay();
+  const counts = createDailyCounts(optionsOf(relay));
   const alice = member();
   expect(await counts.spend(alice, "friend", 10)).toBe(true);
   relay.mode = "deaf";
@@ -206,9 +133,9 @@ test("a spend Valkey took without answering is counted once, not sent again", as
 });
 
 test("a worker's wait for an event may outlast the timeout, and still ends soon when Valkey goes silent", async () => {
-  const relay = await Relay.start();
+  const relay = await startRelay();
   const stream = `plugin-events-test-${crypto.randomUUID()}`;
-  const worker = createPluginEvents(relay.options, { stream });
+  const worker = createPluginEvents(optionsOf(relay), { stream });
   const api = createPluginEvents({ url, password, timeoutMs: 2_000 }, { stream });
   expect(await worker.take("one", 1, TIMEOUT_MS * 2, 60_000)).toEqual([]);
   const waiting = worker.take("one", 1, 10_000, 60_000);
@@ -231,7 +158,7 @@ test("a worker's wait for an event may outlast the timeout, and still ends soon 
  * `disturb` may break the connection while a round is under way; the next command after it connects anew.
  */
 async function namedAnswers(relay: Relay, disturb: (round: number) => void) {
-  const client = clientOf(relay.options);
+  const client = clientOf(optionsOf(relay));
   const run = crypto.randomUUID();
   const seen = { right: 0, wrong: [] as string[], failed: 0, twice: 0, spentTwice: 0 };
   const valkey = clientOf({ url: target.href, password: password as string, timeoutMs: 2_000 });
@@ -267,7 +194,7 @@ async function namedAnswers(relay: Relay, disturb: (round: number) => void) {
 }
 
 test("every answer belongs to its own command, across timeouts, cuts and reconnects", async () => {
-  const relay = await Relay.start();
+  const relay = await startRelay();
   const seen = await namedAnswers(relay, (round) => {
     const fault = round % 2 === 0 ? "none" : ((["late", "mute", "deaf", "cut"] as const)[(round >> 1) % 4] ?? "none");
     if (fault === "none") return;
@@ -283,7 +210,7 @@ test("every answer belongs to its own command, across timeouts, cuts and reconne
 }, 60_000);
 
 test("the check above notices an answer that went to the wrong command", async () => {
-  const relay = await Relay.start();
+  const relay = await startRelay();
   const seen = await namedAnswers(relay, (round) => {
     if (round === 1) relay.planted = "$5\r\nstray\r\n";
   });

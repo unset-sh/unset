@@ -109,6 +109,45 @@ describe("a Tap message", () => {
     });
   });
 
+  test("a record nested too deep to handle loses its old copy, and a main page keeps its visibility", () => {
+    const deep = JSON.parse("[".repeat(200) + "]".repeat(200)) as unknown;
+    expect(parseEvent(record({ action: "update", cid: CID, record: { ...CARD, deep } }))).toEqual({
+      ok: false,
+      id: 7,
+      reason: "too_deep",
+      instead: dropped("sh.unset.card"),
+    });
+    const page = { $type: "sh.unset.actor.page", visibility: "only-me" };
+    const event = { collection: "sh.unset.actor.page", rkey: "self", action: "update", cid: CID };
+    expect(parseEvent(record({ ...event, record: { ...page, deep } }))).toEqual({
+      ok: false,
+      id: 7,
+      reason: "too_deep",
+      instead: {
+        ...dropped("sh.unset.actor.page"),
+        rkey: "self",
+        write: { action: "update", cid: CID, value: page },
+      },
+    });
+  });
+
+  test("what is nested too deep is never parsed, so a page whose deep part is broken still keeps its visibility", () => {
+    const page = { $type: "sh.unset.actor.page", visibility: "only-me" };
+    const event = { collection: "sh.unset.actor.page", rkey: "self", action: "update", cid: CID };
+    const raw = record({ ...event, record: { note: 'a "quoted" ]} \\', deep: "DEEP", ...page } });
+    const broken = raw.replace('"DEEP"', `{"a":${"[".repeat(200)}"]\\"", no JSON${"]".repeat(200)}}`);
+    expect(parseEvent(broken)).toEqual({
+      ok: false,
+      id: 7,
+      reason: "too_deep",
+      instead: {
+        ...dropped("sh.unset.actor.page"),
+        rkey: "self",
+        write: { action: "update", cid: CID, value: { note: 'a "quoted" ]} \\', ...page } },
+      },
+    });
+  });
+
   test("a record with a malformed blob link is refused as lexicon", () => {
     const image = {
       $type: "sh.unset.embed.image",

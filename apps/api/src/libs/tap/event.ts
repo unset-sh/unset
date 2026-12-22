@@ -2,8 +2,11 @@
 // acknowledged. Tap checked the repo's signatures and structure; this checks the message's size and shape and each
 // record against its lexicon before anything reaches the index, so a message the index cannot hold is refused, never
 // half written. A write refused by its lexicon still drops the record's earlier copy, so nothing stale stays; the main
-// page is stored as the repo holds it instead, since a missing page reads as public and its visibility must apply.
+// page is stored as the repo holds it instead, since a missing page reads as public and its visibility must apply. One
+// nested too deep to handle is treated the same, and of a main page only the plain fields, its visibility among them:
+// the depth is checked before the parse, and what lies below those fields is never parsed.
 import { fromJson, recordSchema } from "@unset-sh/lexicons";
+import { cutBelow, nestedTooDeep } from "../../shared/json-depth.ts";
 
 export type TapEvent =
   | {
@@ -39,6 +42,8 @@ export const MAX_MESSAGE_BYTES = 3 << 19;
 /** Tap writes `id` first (its Go struct's first field), so an oversized message can still be acked unparsed. */
 const LEADING_ID = /^\{"id":([0-9]{1,15}),/;
 const MAIN_PAGE = "sh.unset.actor.page";
+/** The levels down to a record's own fields: the message, Tap's envelope and the record. */
+const RECORD_LEVELS = 3;
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -63,9 +68,10 @@ export function parseEvent(
     const id = Number(LEADING_ID.exec(raw)?.[1]);
     return Number.isSafeInteger(id) ? { ok: false, id, reason: "too_large" } : { ok: false, reason: "too_large" };
   }
+  const tooDeep = nestedTooDeep(new TextEncoder().encode(raw));
   let message: unknown;
   try {
-    message = JSON.parse(raw);
+    message = JSON.parse(tooDeep ? cutBelow(raw, RECORD_LEVELS) : raw);
   } catch {
     return { ok: false, reason: "not_json" };
   }
@@ -82,13 +88,18 @@ export function parseEvent(
     if ((r.action !== "create" && r.action !== "update") || !str(r.cid, CID) || !isObject(r.record))
       return refuse("bad_write");
     if (r.record.$type !== r.collection) return refuse("type_mismatch");
+    const mainPage = r.collection === MAIN_PAGE && r.rkey === "self";
     const write = {
       action: r.action === "create" ? ("create" as const) : ("update" as const),
       cid: r.cid as string,
       value: r.record,
     };
+    if (tooDeep) {
+      const plain = Object.fromEntries(Object.entries(r.record).filter(([, field]) => typeof field !== "object"));
+      const kept = mainPage ? { ...write, value: plain } : { action: "delete" as const };
+      return { ...refuse("too_deep"), instead: { ...at, ...key, write: kept } };
+    }
     if (!matchesLexicon(r.collection as string, r.record)) {
-      const mainPage = r.collection === MAIN_PAGE && r.rkey === "self";
       return { ...refuse("lexicon"), instead: { ...at, ...key, write: mainPage ? write : { action: "delete" } } };
     }
     return { ok: true, event: { ...at, ...key, write } };
