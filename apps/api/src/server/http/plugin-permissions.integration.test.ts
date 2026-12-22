@@ -333,10 +333,12 @@ describe.each(DECIDERS)("decided by %s", (by) => {
     expect(await run(ME)).toBe("ok");
     await postgres.sql(database, `UPDATE app.profile_level SET verified = false WHERE did = '${OTHER}'`);
     expect(await run(ME)).toBe("denied");
-    // Their own is theirs to read all the same.
+    // A closed page is still its owner's to read.
+    await levels.record(ME, "public", await levels.readingNow());
+    await postgres.sql(database, `UPDATE app.profile_level SET verified = false WHERE did = '${ME}'`);
     plugin = (core) => callCore(core, operation, {});
     expect(await run(ME)).toBe("ok");
-    await postgres.sql(database, `DELETE FROM app.profile_level WHERE did = '${OTHER}'`);
+    await postgres.sql(database, `DELETE FROM app.profile_level WHERE did IN ('${ME}', '${OTHER}')`);
   });
 
   describe("a removal that stops part-way", () => {

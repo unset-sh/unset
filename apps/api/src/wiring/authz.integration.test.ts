@@ -128,6 +128,8 @@ const pageStore: PageStore = {
     return { ok: true };
   },
 };
+/** A member's PDS that answers nothing. */
+const PDS_DOWN: Partial<PageStore> = { load: async () => ({ ok: false, failure: "pds_unreachable" }) };
 /** One process: its page's lock, and what it does to a page under it. */
 function backend(over: { store?: Partial<PageStore>; facts?: AuthzFacts; locks?: Pool } = {}) {
   const by = over.facts ?? facts();
@@ -448,6 +450,43 @@ test("the worker syncing a page while its member narrows it leaves it narrowed",
   expect(await open(did)).toEqual(CLOSED);
 });
 
+test("the worker narrowing a page while its member opens it does not close it behind them", async () => {
+  const did = await member();
+  await record(did, "owner-only");
+  await changes.enqueue(did);
+  const writing = gate();
+  const pass = workerPass({
+    store: PDS_DOWN,
+    openFga: {
+      ...fga.access.facts,
+      recordProfileVisibility: async (of, level) => {
+        await writing.pass();
+        await fga.access.facts.recordProfileVisibility(of, level);
+      },
+    },
+  });
+  await writing.reached;
+  const { lease, operations } = backend();
+  const opened = lease.run(did, () => operations.set(did, "public"));
+  // Long enough for the member's change to finish, were nothing to hold it back.
+  await Promise.race([opened, Bun.sleep(500)]);
+  writing.release();
+  await pass;
+  expect(await opened).toEqual({ ok: true, visibility: "public" });
+  expect(await open(did)).toEqual(OPEN);
+});
+
+test("a change queued for a member who is erased leaves the queue, whatever their page says", async () => {
+  const did = await member();
+  await record(did, "public");
+  await erase(did);
+  putPage(did, "public");
+  await changes.enqueue(did);
+  expect(await workerPass()).toBe(1);
+  expect(await open(did)).toEqual(CLOSED);
+  expect(await workerPass()).toBe(0);
+});
+
 test("a level recorded while the page is queued for another reason leaves that queued", async () => {
   const did = await member();
   await changes.enqueue(did);
@@ -458,8 +497,6 @@ test("a level recorded while the page is queued for another reason leaves that q
   expect(await workerPass()).toBe(0);
 });
 
-/** A member's PDS that answers nothing. */
-const PDS_DOWN: Partial<PageStore> = { load: async () => ({ ok: false, failure: "pds_unreachable" }) };
 const standing = async (did: Did) => (await createStandings(pool)([did])).get(did);
 
 test("a level nobody confirmed is never written to OpenFGA, whatever it says", async () => {
@@ -492,10 +529,20 @@ describe("a page both stores differ on, whose PDS does not answer", () => {
       await changes.enqueue(did);
       await workerPass({ store: PDS_DOWN });
       expect(await onOpenFga(did)).toEqual(["deny", "deny"]);
-      await workerPass();
+      expect(await workerPass()).toBe(1);
       expect(await open(did)).toEqual(CLOSED);
+      expect(await workerPass()).toBe(0);
     },
   );
+
+  test("stays closed for a member an earlier version erased, which leaves their level in Postgres", async () => {
+    const did = await member();
+    await record(did, "public");
+    await sql(`INSERT INTO app.erased_member (did) VALUES ('${did}')`);
+    await fga.access.facts.recordProfileVisibility(did, "owner-only");
+    expect(await record(did, "public")).toBe("refused");
+    expect(await onOpenFga(did)).toEqual(["deny", "deny"]);
+  });
 
   test.each([
     ["signed-in", ["deny", "allow"]],
