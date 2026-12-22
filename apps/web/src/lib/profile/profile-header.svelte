@@ -101,7 +101,9 @@
       </h1>
       {#if origin !== undefined}
         <p data-profile-handle class="flex items-center gap-1">
-          <a href={resolve("/(app)/@[actor=actor]", { actor: publicActor })}>{new URL(origin).host}/@{publicActor}</a>
+          <a data-role="text-link" href={resolve("/(app)/@[actor=actor]", { actor: publicActor })}
+            >{new URL(origin).host}/@{publicActor}</a
+          >
           <CodeBlock.CopyButton
             type="button"
             value={new URL(`/@${publicActor}`, origin).href}

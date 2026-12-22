@@ -134,7 +134,7 @@
   {/if}
   {#if !data.shell.signedIn}
     <p class="text-sm text-muted-foreground">
-      <a href="{resolve('/login')}?next={encodeURIComponent(here)}">Sign in to join {name}</a>.
+      <a data-role="text-link" href="{resolve('/login')}?next={encodeURIComponent(here)}">Sign in to join {name}</a>.
     </p>
   {:else if standing?.status === "pending"}
     <p class="text-sm text-muted-foreground">Your request to join is waiting for an admin.</p>
