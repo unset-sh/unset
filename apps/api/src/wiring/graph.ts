@@ -168,7 +168,7 @@ export function graphNotices({ log, memberUser, identity, settings, store }: Gra
             insert: async (notification) => {
               const choice = await settings.choose(to, notification);
               if (!choice.show) return;
-              await store.insertUnder(userId, { ...notification, counted: choice.badge }, 1, 24);
+              await store.insertUnder(userId, { ...notification, counted: choice.badge }, 1, 24, [to, about]);
             },
           },
           // A did:web longer than a topic may be is in `about` alone.
