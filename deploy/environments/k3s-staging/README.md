@@ -67,8 +67,13 @@ worker's calls through Traefik.
 
 What holds the arrows in place is `app/network.yaml` and `edge/network.yaml`: every pod starts with no connections
 allowed, in or out, and each rule opens one path. For example, the plugin runner accepts connections from the API and can open none: a plugin asks for data on
-the connection the API already opened. `network-test.sh` tries the API, Postgres, DNS and the internet from the running
-pod, and each must be refused. No pod of the app can reach the internet.
+the connection the API already opened. `network-test.sh` tries the API, Postgres, DNS, the internet and the ports of the
+pod's own node from the running pod, and each must be refused. No pod of the app can reach the internet.
+
+The plugin runner's container also has a read-only root, no capabilities, the runtime's seccomp profile, no Kubernetes
+token, and users that are nobody on the node. [The runner's isolation page](../../../apps/plugin-runner/docs/isolation.md)
+asks for gVisor on separate nodes before it runs plugins that Unset did not write. No node here has gVisor, so only
+Unset's own Hello plugin runs.
 
 Four namespaces separate the parts: `unset` holds the app, `unset-edge` Traefik, `unset-build` the image builder and
 registry, and `unset-keys` the generated key material, with no pods.
@@ -99,7 +104,8 @@ export KUBECONFIG=<the cluster's kubeconfig>
 
 The images are built in the cluster and stay in its own registry. `deploy.sh` waits for each step: data services,
 OpenFGA, the identity services and Traefik, the database migration, then the API and the rest. It ends with
-`Deployed <commit>`.
+`Deployed <commit>`. When a commit changes the lexicons, it also publishes them to this environment's PDS and restarts the
+PDS, because sign-in reads the permissions there.
 
 ## Check it
 
@@ -133,7 +139,8 @@ The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail stops
 - **Handles are verified by DNS** that `../../services/atproto/handle-dns.ts` answers from the PDS, because the API's
   egress guard refuses the private address an HTTPS check would reach. The guard itself is unchanged.
 - **`PICTURE_CHECK=skip`**: no Ozone runs, and every account is a test account.
-- **The visitor's address** is the connection's, as Traefik sees it; nothing sits in front.
+- **The visitor's address** is the connection's, as Traefik sees it; nothing sits in front. The limit on password tries
+  at the PDS counts by it, as on staging.
 - **Two copies of web and of the API.** Each edge pod keeps to one copy of web, whose session answers live ten seconds in
   its own memory. The API's copies and the graph worker can open 81 of the 84 connections the `backend` role may hold.
 - **Between nodes** the pod network is not encrypted. Postgres, Valkey, OpenFGA, the API and the image worker use TLS
@@ -150,18 +157,32 @@ A Postgres copy waits for its node to return, because no two share one.
 
 ## Recover
 
-| What you see                                            | What to do                                                                                                                                                  |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `deploy.sh` stops at `Job migrate failed`               | The API and web still run the earlier version. `deploy.sh` prints the Job's last lines. Correct the migration, and build and deploy again.                  |
-| The migration reports `checksum_mismatch`               | A migration this cluster has applied was edited afterwards. Put its text back and make the change in a new migration.                                       |
-| The API stays unready after the queue Valkey was away   | Wait: its client does not reconnect after a long outage, so the liveness probe restarts it after about two minutes.                                         |
-| Every upload is refused after the cache Valkey was away | `kubectl -n unset rollout restart deploy/api`. The same client fault, but readiness does not show it, so nothing restarts the API.                          |
-| Pages do not follow what members change                 | Check `tap-0` and the indexer. After Tap returns, the indexer may take a minute to connect again.                                                           |
-| A pod stays at `ImagePullBackOff`                       | Check `kubectl -n unset-build get pods`. The pull is tried again once the registry runs. If the registry lost its images, run `images.sh` and `deploy.sh`.  |
-| Saving fails with `too many connections`                | The pools ask for more than the 84 connections the `backend` role may hold. `bun test scripts/k3s-staging.test.ts`, from the repository root, adds them up. |
-| A secret is missing                                     | Run `deploy.sh`. `secrets.sh` makes what is missing and never replaces what exists, so it does not rotate a secret.                                         |
+| What you see                                       | What to do                                                                                                                                                                                                                                                                       |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deploy.sh` stops at `Job migrate failed`          | The API and web still run the earlier version. `deploy.sh` prints the Job's last lines. Correct the migration, and build and deploy again.                                                                                                                                       |
+| The migration reports `checksum_mismatch`          | A migration this cluster has applied was edited afterwards. Put its text back and make the change in a new migration. If the order of the branch's own migrations changed, [start a new database](#start-a-new-database).                                                        |
+| The API is unready while the queue Valkey is away  | Bring the queue back; the API connects again by itself, without a restart. Until then members can read, write and sign in, but follows, friend requests and uploads are refused. Web keeps using the connections it has: an unready API gets no new ones, so do not restart web. |
+| Uploads are refused while the cache Valkey is away | Bring it back. Uploads work again within seconds, without a restart.                                                                                                                                                                                                             |
+| Pages do not follow what members change            | Check `tap-0` and the indexer. After Tap returns, the indexer may take a minute to connect again.                                                                                                                                                                                |
+| A pod stays at `ImagePullBackOff`                  | Check `kubectl -n unset-build get pods`. The pull is tried again once the registry runs. If the registry lost its images, run `images.sh` and `deploy.sh`.                                                                                                                       |
+| Saving fails with `too many connections`           | The pools ask for more than the 84 connections the `backend` role may hold. `bun test scripts/k3s-staging.test.ts`, from the repository root, adds them up.                                                                                                                      |
+| A secret is missing                                | Run `deploy.sh`. `secrets.sh` makes what is missing and never replaces what exists, so it does not rotate a secret.                                                                                                                                                              |
+
+### Start a new database
+
+While the refactor's migrations still move, a commit can no longer fit the database an earlier one made. The members are
+synthetic, so the cluster can take an empty database and keep the old one beside it. Accounts on the PDS stay, and their
+owners sign in as new members.
+
+1. Create it with a `Database` of the CloudNativePG operator in `unset`: cluster `postgres`, owner `migrator`, template
+   `template0`, both locales `en_US.utf8`, and `databaseReclaimPolicy: retain`.
+2. Name it for this cluster: `kubectl -n unset patch configmap ids --type=merge -p '{"data":{"PG_DATABASE":"<name>"}}'`.
+3. Run `deploy.sh`. The migration fills it, and every service that opens Postgres restarts on it.
+
+Naming the old database again leads back to it, with a commit it fits. OpenFGA keeps its own database throughout.
 
 ## Roll back
 
 Run `./images.sh <earlier commit>` and `./deploy.sh`. Migrations only go forward, so this works only when the earlier
-version can use the newer database. Neither a rollback nor a restore has been rehearsed here.
+version can use the newer database. The queue Valkey does not go back below 9.2.2: an older one cannot read its file, and
+the API is not ready beside one. Neither a rollback nor a restore has been rehearsed here.
