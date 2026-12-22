@@ -60,10 +60,11 @@ saved their profile, and nothing else is said: call `profile.read` for the new o
 
 - **An event is best effort.** It usually arrives within seconds. One raised while Core's queue is away is lost, so read
   the current state when it matters instead of counting events.
-- **It may arrive twice,** when a run was cut off by a restart or could not start and was tried again. A run that ended,
-  also with an error of its own, is not repeated.
-- **Permission is read when the run starts, not when the event happened.** An event for a plugin that was removed,
-  switched off or lost the grant meanwhile runs nothing.
+- **One that Core queued arrives at least once.** The same event, with the same `at`, can run again after a run that was
+  cut off, and also after one that finished, when Core stopped before it had noted that. Make what your backend does safe
+  to repeat: keep the last `at` you handled in storage, for example. Core does not repeat a run because your code threw.
+- **It is for the installation it was raised for.** When the member removed or switched off the plugin, or saved its
+  permissions again, before the run started, the event runs nothing. The next event does.
 
 Core refuses a package that lists an operation not in this table.
 

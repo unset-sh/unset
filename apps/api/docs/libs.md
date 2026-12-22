@@ -545,22 +545,26 @@ queue, takes the other member's host away and shifts the clock.
 
 ## Plugin events
 
-When a member saves their profile, each of their plugins that asked for the event runs once, by the job `plugin-event`
+When a member saves their profile, each of their plugins that asked for the event runs, by the job `plugin-event`
 (`wiring/plugin-events.ts`, `server/jobs/plugin-events.ts`, `domains/plugins/events.ts`).
 
 ```mermaid
 flowchart LR
   A[The member saves their profile] --> B[One job for each installation that holds the event]
-  B --> C{When it runs: still installed, on, granted?}
+  B --> C{When it runs: the same installation, on, granted?}
   C -- no --> D[Nothing runs]
   C -- yes --> E[The plugin runs, each call held to that same permission]
   E -- cut off, or no answer from the runner --> F[Retry: 1, 2, 4 and 8 s later] --> C
   E -- ended, with an error or without --> G[Done]
 ```
 
-- **The job's id is the event:** its name, its time, the plugin and the member. No permission, value or profile text
-  travels in it. `once: true` makes the id stand for one delivery: asked for again while it waits, runs or is kept as
-  finished, it runs once.
+- **The job's id is the event:** its name, its time, the plugin, the installation's version and the member. No permission,
+  value or profile text travels in it. `once: true` makes the id one delivery: asking for it again while it waits, runs
+  or is kept as finished adds none.
+- **Delivery is at least once.** A process that stops after the plugin finished, but before the queue noted it, leaves
+  the job to run again, so a plugin can see a finished event twice. `docs/plugins.md` tells authors.
+- **An event is for one installation.** The job runs only while the installation still has the version the event was
+  raised for. A plugin removed and installed again, or saved with other permissions, never gets an older event.
 - **Permission is read when the job runs,** and every call the plugin makes is checked against the installation the run
   began with. A member who takes a permission away and gives it back during a run gets a new installation version, so the
   old run stays ended.
@@ -570,9 +574,10 @@ flowchart LR
 - **At most two run at once** in one API process, which leaves places for runs members start themselves.
 
 A member's stored values are one object per plugin (`libs/plugin-data`). A write replaces only the copy it read, so one
-that reaches the store after the plugin was removed is refused. The first write makes an empty object to replace, and
-that one can still arrive late. It holds no value of the plugin's, but its name holds the member's DID, so the hourly job
-`plugin-leftovers` (`wiring/plugin-leftovers.ts`) deletes the values of every member erased in the last two days again.
+that reaches the store after the plugin was removed is refused. The first write makes an empty object to replace, asks for
+the permission again and only then sends the values. The empty object can still arrive late. It holds no value of the
+plugin's, but its name holds the member's DID, so the hourly job `plugin-leftovers` (`wiring/plugin-leftovers.ts`) deletes
+the values of every member erased in the last two days again, the earliest first.
 
 [`plugin-events.integration.test.ts`](../src/wiring/plugin-events.integration.test.ts) stops, kills and doubles the
 process, takes the queue away and changes permissions during runs.
