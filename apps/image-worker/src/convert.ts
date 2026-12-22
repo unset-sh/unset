@@ -56,20 +56,23 @@ export async function convert(bytes: Uint8Array): Promise<Converted> {
   if ((metadata.pages ?? 1) > 1) return refused("animated");
   const { width, height } = metadata;
   if (width > MAX_SIDE || height > MAX_SIDE || width * height > MAX_PIXELS) return refused("too_large");
+  // Decoded and resized once; each quality below only encodes these pixels.
+  let pixels: { data: Buffer; info: OutputInfo };
+  try {
+    pixels = await sharp(bytes, options)
+      .resize(LONGEST_SIDE, LONGEST_SIDE, { fit: "inside", withoutEnlargement: true })
+      .toColourspace("srgb")
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+  } catch {
+    return refused("unreadable");
+  }
+  const { data, info } = pixels;
+  const raw = { width: info.width, height: info.height, channels: info.channels };
   for (const quality of QUALITIES) {
-    let output: { data: Buffer; info: OutputInfo };
-    try {
-      output = await sharp(bytes, options)
-        .resize(LONGEST_SIDE, LONGEST_SIDE, { fit: "inside", withoutEnlargement: true })
-        .toColourspace("srgb")
-        .webp({ quality })
-        .toBuffer({ resolveWithObject: true });
-    } catch {
-      return refused("unreadable");
-    }
-    if (output.data.byteLength <= MAX_WEBP_BYTES) {
-      const { info, data } = output;
-      return { ok: true, webp: new Uint8Array(data), width: info.width, height: info.height };
+    const webp = await sharp(data, { raw }).webp({ quality }).toBuffer();
+    if (webp.byteLength <= MAX_WEBP_BYTES) {
+      return { ok: true, webp: new Uint8Array(webp), width: info.width, height: info.height };
     }
   }
   return refused("too_detailed");
