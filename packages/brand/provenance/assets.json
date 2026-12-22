@@ -53,68 +53,53 @@
     },
     {
       "path": "icons/unset-app-icon.svg",
-      "sha256": "7870640d0ba3f5c58a7c8db9451a6c1036f9aac3fa30c9d3a847b247903df954",
-      "origin": "transparent-background (decision 0005)"
+      "sha256": "7714ca6d1118148859fa179de1c34e20dfbf44a4e6c16cd2d5fd017c133a4494",
+      "origin": "brand kit 2026-12-18 (F2 + 07), self-closing tags expanded"
     },
     {
       "path": "icons/unset-apple-touch-icon.png",
-      "sha256": "82c3300bb9a55a8c21199ba68bb6eb4473898f23b69814fc24ec9763198786ec",
-      "origin": "transparent-background (decision 0005)"
+      "sha256": "1c7c2ddde3fb8a8134378c7bb5ad09401aadc18e0c4685922c0ce8f651062c19",
+      "origin": "brand kit 2026-12-18 (F2 + 07)"
     },
     {
       "path": "icons/unset-favicon.svg",
-      "sha256": "1218f4186d44c65d098c20f856829d609ccc291afbc243cd084d7ebbd5c2b8a9",
-      "origin": "transparent-background (decision 0005)"
+      "sha256": "7ecccb8b2054d49c85de785e4b410b9194bd382d1c68b9f748eb8d64636f52d1",
+      "origin": "brand kit 2026-12-18 (F2 + 07), self-closing tags expanded"
+    },
+    {
+      "path": "logo/unset-07-on-dark.svg",
+      "sha256": "3c7a9dd4ea14918623173ac53c625c3958990e39f3175cd71fefc052d8191915",
+      "origin": "brand kit 2026-12-18 (F2 + 07), self-closing tags expanded"
+    },
+    {
+      "path": "logo/unset-07-on-light.svg",
+      "sha256": "b3cc7d8154188c4cf72b662a27b9ed3c40abbda5760bf766a2d62b3a410717e1",
+      "origin": "brand kit 2026-12-18 (F2 + 07), self-closing tags expanded"
+    },
+    {
+      "path": "logo/unset-f2-on-dark.svg",
+      "sha256": "9d4ec7cc400e7c0a090aa576d94099bd3cba9e934a72c9a7f37d6803122ac28d",
+      "origin": "brand kit 2026-12-18 (F2 + 07), self-closing tags expanded"
+    },
+    {
+      "path": "logo/unset-f2-on-light.svg",
+      "sha256": "7f475ed94fd18f6d634d01f424f8079c7f5920881bc3f0f21181f9c1b71ab00c",
+      "origin": "brand kit 2026-12-18 (F2 + 07), self-closing tags expanded"
     },
     {
       "path": "logo/unset-link-card.png",
-      "sha256": "d61dbd620e0edd59a7ada3471b1f39c0137580676f87cb19deb405488fd0dd7b",
+      "sha256": "2ae557a10ef1226dddfc08cd055a132681d81bae39afb5bbbe56f75df1c68951",
       "origin": "scripts/build-link-card.mjs"
     },
     {
-      "path": "logo/unset-mark-black.svg",
-      "sha256": "8ac3fde30cfc314f93a1a9bd175adf0f7c5e18b865803395869061e0b6ba602c",
-      "origin": "brand@0.1.0"
+      "path": "logo/unset-wordmark-on-dark.svg",
+      "sha256": "4e7b0b02c663e33b5e4882e19ef37cad24c314cbfcf32edf08c14bb7a5819508",
+      "origin": "brand kit 2026-12-18 (F2 + 07), self-closing tags expanded"
     },
     {
-      "path": "logo/unset-mark-square-white.svg",
-      "sha256": "63eb691905a1949b433d51dcb17ed6661bd00687d75baa4df5eadd177f63a75a",
-      "origin": "transparent-background (decision 0005)"
-    },
-    {
-      "path": "logo/unset-mark-square-platinum.svg",
-      "sha256": "93f8950a2c0db8bc53ef338bb6ca5f965a1fc3b462dd221ccbfa5833683b0e11",
-      "origin": "transparent-background (decision 0005)"
-    },
-    {
-      "path": "logo/unset-mark-square-onyx.svg",
-      "sha256": "7edcc0494649bfa5f22599ab5102bbe345e78c39a95268ca25b4db71b8ae5b57",
-      "origin": "transparent-background (decision 0005)"
-    },
-    {
-      "path": "logo/unset-mark-square-black.svg",
-      "sha256": "931f9bdcb0be8207787e5102259d9a0a468c79a4dc6bfdc09c868d7cc3e48a23",
-      "origin": "transparent-background (decision 0005)"
-    },
-    {
-      "path": "logo/unset-mark-onyx.svg",
-      "sha256": "99942feb1539545bc4a611fc2dc0a127165f69ca26861356452085966fafa2ff",
-      "origin": "brand@0.1.0"
-    },
-    {
-      "path": "logo/unset-mark-platinum.svg",
-      "sha256": "36714aa7fcaf3bba6df88da8e65dac6e5144107ba7649ea2aa14bc672f8e70e5",
-      "origin": "brand@0.1.0"
-    },
-    {
-      "path": "logo/unset-mark-source.png",
-      "sha256": "b9f1fc0b9e51d22de367151ee3e512b438b4873e2b5ed80b873f4d61afd8d8f7",
-      "origin": "brand@0.1.0"
-    },
-    {
-      "path": "logo/unset-mark-white.svg",
-      "sha256": "c44b13cae44ca6002849e31455194a5fce6363bea1ee9710d1b2bba54411fde4",
-      "origin": "brand@0.1.0"
+      "path": "logo/unset-wordmark-on-light.svg",
+      "sha256": "a6f00d83eed166cdbd162856822e959dfc6c89a67e569587a477486f4c5f7957",
+      "origin": "brand kit 2026-12-18 (F2 + 07), self-closing tags expanded"
     }
   ]
 }

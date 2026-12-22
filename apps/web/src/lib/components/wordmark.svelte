@@ -1,16 +1,14 @@
 <!--
-  The unset.sh wordmark as a link home, for the pages outside the app shell (sign-in, legal), drawn like the shell's
+  The unset.sh logo as a link home, for the pages outside the app shell (sign-in, legal), drawn like the shell's
   top bar (shell/top-bar.svelte) so every page names the site the same way.
 -->
 <script lang="ts">
   import { resolve } from "$app/paths";
-  import { SHELL_TEXT as T } from "#lib/shell/nav.ts";
+  import Logo from "#lib/components/logo.svelte";
 
   let { class: className = "" }: { class?: string } = $props();
 </script>
 
-<a
-  href={resolve("/")}
-  class="inline-flex min-h-11 items-center font-heading text-xl font-semibold tracking-[-0.04em] whitespace-nowrap text-foreground no-underline {className}"
-  >{T.brandName}<span class="font-normal text-muted-foreground">{T.brandSuffix}</span></a
+<a href={resolve("/")} class="inline-flex min-h-11 min-w-11 items-center justify-center sm:justify-start {className}"
+  ><Logo /></a
 >

@@ -5,6 +5,8 @@
 Brand is no longer published (Alex, 2026-12-02): `packages/brand` is the source of truth and the
 workspace apps read it directly. These are the changes since v0.1.1, gathered from the retired changesets.
 
+- New identity from the 2026-12-18 brand kit: F2 (lockup) and 07 (mark) replace the three-ring mark, with the wordmark alone as a third file, each in on-light (`#202020`) and on-dark (`#eeeeee`) versions. The favicon is one leaf pair from 07, the app and apple-touch icons are 07, and the link card shows F2. The `unset-mark-*` files and the `mark.*` geometry tokens are gone.
+- Colours from the same kit: the cool Graphite greys become pure neutrals (canvas `#fcfcfc` / `#191919`, text `#202020` / `#eeeeee`), and links, visited links, the focus ring and the text selection take the text colour instead of Pacific and lavender. Inline links keep their underline. Success, warning and danger are unchanged.
 - Component polish rules: distinct pressed states, raised Light tabs, Pacific selection and carets, and readable description measures. The app-chrome, view-switch and font-weight rules are documented.
 - Icons `user-star`, `users-plus` and `users-check` (Tabler) for the profile follow and friendship controls.
 - Icon `saved-filled` (Tabler 3.52.0 `bookmark-filled`), the filled state of `saved` for a bookmark that is set.

@@ -23,10 +23,11 @@ test("openfga and synapse publish no port", () => {
 });
 
 test("traefik routes to neither metrics port", () => {
-  for (const file of readdirSync(join(staging, "traefik")).filter((name) => name.endsWith(".yaml"))) {
-    const text = readFileSync(join(staging, "traefik", file), "utf8");
-    expect({ file, routed: /openfga:2112|synapse:9000/.test(text) }).toEqual({ file, routed: false });
-  }
+  const routed = (text: string) => /openfga:2112|synapse:9000/.test(text);
+  const files = readdirSync(join(staging, "traefik")).filter((name) => name.endsWith(".yaml"));
+  expect(files).toContain("web.yaml");
+  expect(files.filter((file) => routed(readFileSync(join(staging, "traefik", file), "utf8")))).toEqual([]);
+  for (const planted of ["url: http://openfga:2112", "url: http://synapse:9000"]) expect(routed(planted)).toBe(true);
 });
 
 test("the health stack runs openfga with staging's metrics flags", () => {

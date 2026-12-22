@@ -44,7 +44,7 @@
     {
       "id": "colour-roles",
       "status": "selected",
-      "summary": "Pacific/lavender reserved for link states; primary/action/info roles stay neutral.",
+      "summary": "Everything is neutral grey, links included (brand kit 2026-12-18); state colours alone carry hue.",
       "sourceIds": [
         "link-decision"
       ]
@@ -52,7 +52,7 @@
     {
       "id": "colour-values",
       "status": "working",
-      "summary": "Graphite neutrals and coordinated feedback palette are the current contract values.",
+      "summary": "Neutral greys from the 2026-12-18 brand kit and the coordinated feedback palette are the current contract values.",
       "sourceIds": [
         "theme",
         "extensions",
@@ -93,11 +93,12 @@
       "status": "working",
       "usage": "Raw value backing color.ground. Consume its semantic or component role in UI.",
       "sourceIds": [
-        "theme"
+        "theme",
+        "kit-2026-12-18"
       ],
       "values": {
-        "light": "#f2f6f7",
-        "dark": "#161d20"
+        "light": "#fcfcfc",
+        "dark": "#191919"
       }
     },
     {
@@ -131,11 +132,12 @@
       "status": "working",
       "usage": "Raw value backing color.surface-card. Consume its semantic or component role in UI.",
       "sourceIds": [
-        "theme"
+        "theme",
+        "kit-2026-12-18"
       ],
       "values": {
-        "light": "#ffffff",
-        "dark": "#232a2c"
+        "light": "#f0f0f0",
+        "dark": "#222222"
       }
     },
     {
@@ -157,11 +159,12 @@
       "status": "working",
       "usage": "Raw value backing color.surface-sunken. Consume its semantic or component role in UI.",
       "sourceIds": [
-        "theme"
+        "theme",
+        "kit-2026-12-18"
       ],
       "values": {
-        "light": "#e8eeef",
-        "dark": "#31383a"
+        "light": "#f0f0f0",
+        "dark": "#222222"
       }
     },
     {
@@ -183,11 +186,12 @@
       "status": "working",
       "usage": "Raw value backing color.ink. Consume its semantic or component role in UI.",
       "sourceIds": [
-        "theme"
+        "theme",
+        "kit-2026-12-18"
       ],
       "values": {
-        "light": "#12181b",
-        "dark": "#e8eeef"
+        "light": "#202020",
+        "dark": "#eeeeee"
       }
     },
     {
@@ -209,11 +213,12 @@
       "status": "working",
       "usage": "Raw value backing color.ink-muted. Consume its semantic or component role in UI.",
       "sourceIds": [
-        "theme"
+        "theme",
+        "kit-2026-12-18"
       ],
       "values": {
-        "light": "#555b5d",
-        "dark": "#abb2b3"
+        "light": "#646464",
+        "dark": "#b4b4b4"
       }
     },
     {
@@ -235,11 +240,12 @@
       "status": "working",
       "usage": "Raw value backing color.line. Consume its semantic or component role in UI.",
       "sourceIds": [
-        "theme"
+        "theme",
+        "kit-2026-12-18"
       ],
       "values": {
-        "light": "#d7dedf",
-        "dark": "#3b4244"
+        "light": "#d9d9d9",
+        "dark": "#3a3a3a"
       }
     },
     {
@@ -261,11 +267,12 @@
       "status": "working",
       "usage": "Raw value backing color.line-strong. Consume its semantic or component role in UI.",
       "sourceIds": [
-        "theme"
+        "theme",
+        "kit-2026-12-18"
       ],
       "values": {
-        "light": "#7e8486",
-        "dark": "#82898b"
+        "light": "#838383",
+        "dark": "#7b7b7b"
       }
     },
     {
@@ -287,11 +294,12 @@
       "status": "working",
       "usage": "Raw value backing color.link. Consume its semantic or component role in UI.",
       "sourceIds": [
-        "theme"
+        "theme",
+        "kit-2026-12-18"
       ],
       "values": {
-        "light": "#00677f",
-        "dark": "#55bdd4"
+        "light": "#202020",
+        "dark": "#eeeeee"
       }
     },
     {
@@ -313,11 +321,12 @@
       "status": "working",
       "usage": "Raw value backing color.link-hover. Consume its semantic or component role in UI.",
       "sourceIds": [
-        "theme"
+        "theme",
+        "kit-2026-12-18"
       ],
       "values": {
-        "light": "#004f64",
-        "dark": "#8ed7e7"
+        "light": "#646464",
+        "dark": "#b4b4b4"
       }
     },
     {
@@ -339,11 +348,12 @@
       "status": "working",
       "usage": "Raw value backing color.link-visited. Consume its semantic or component role in UI.",
       "sourceIds": [
-        "theme"
+        "theme",
+        "kit-2026-12-18"
       ],
       "values": {
-        "light": "#685284",
-        "dark": "#b8add6"
+        "light": "#202020",
+        "dark": "#eeeeee"
       }
     },
     {
@@ -365,11 +375,12 @@
       "status": "working",
       "usage": "Raw value backing color.link-visited-hover. Consume its semantic or component role in UI.",
       "sourceIds": [
-        "theme"
+        "theme",
+        "kit-2026-12-18"
       ],
       "values": {
-        "light": "#4c318d",
-        "dark": "#d4cbed"
+        "light": "#646464",
+        "dark": "#b4b4b4"
       }
     },
     {
@@ -559,11 +570,12 @@
       "status": "working",
       "usage": "Raw value backing color.on-danger-action. Consume its semantic or component role in UI.",
       "sourceIds": [
-        "theme"
+        "theme",
+        "kit-2026-12-18"
       ],
       "values": {
         "light": "#fff",
-        "dark": "#11171a"
+        "dark": "#111111"
       }
     },
     {
@@ -631,11 +643,12 @@
       "status": "working",
       "usage": "Raw value backing color.popover: menus, selects and popovers, one step above the card.",
       "sourceIds": [
-        "design-system-2026-12"
+        "design-system-2026-12",
+        "kit-2026-12-18"
       ],
       "values": {
-        "light": "#ffffff",
-        "dark": "#2c3335"
+        "light": "#f9f9f9",
+        "dark": "#191919"
       }
     },
     {
@@ -645,11 +658,12 @@
       "status": "working",
       "usage": "Raw value backing color.accent: hover, highlighted rows and pressed toggles.",
       "sourceIds": [
-        "design-system-2026-12"
+        "design-system-2026-12",
+        "kit-2026-12-18"
       ],
       "values": {
-        "light": "#e1e8e9",
-        "dark": "#3a4143"
+        "light": "#e8e8e8",
+        "dark": "#2a2a2a"
       }
     },
     {
@@ -659,11 +673,12 @@
       "status": "working",
       "usage": "Raw value backing color.sidebar: the side column and app chrome, one step toward the text from the page.",
       "sourceIds": [
-        "design-system-2026-12"
+        "design-system-2026-12",
+        "kit-2026-12-18"
       ],
       "values": {
-        "light": "#ecf1f2",
-        "dark": "#1c2325"
+        "light": "#f9f9f9",
+        "dark": "#191919"
       }
     },
     {
@@ -673,11 +688,12 @@
       "status": "working",
       "usage": "Raw value backing color.sidebar-accent: the selected sidebar item.",
       "sourceIds": [
-        "design-system-2026-12"
+        "design-system-2026-12",
+        "kit-2026-12-18"
       ],
       "values": {
-        "light": "#dde4e5",
-        "dark": "#2b3234"
+        "light": "#e0e0e0",
+        "dark": "#313131"
       }
     },
     {
@@ -687,11 +703,12 @@
       "status": "working",
       "usage": "Raw value backing color.primary: the soft ink fill of the one primary action. Dark is full ink: #abb1b3 matched muted text and read as disabled.",
       "sourceIds": [
-        "design-system-2026-12"
+        "design-system-2026-12",
+        "kit-2026-12-18"
       ],
       "values": {
-        "light": "#555c5e",
-        "dark": "#e8eeef"
+        "light": "#202020",
+        "dark": "#eeeeee"
       }
     },
     {
@@ -701,11 +718,12 @@
       "status": "working",
       "usage": "Raw value backing color.primary-foreground.",
       "sourceIds": [
-        "design-system-2026-12"
+        "design-system-2026-12",
+        "kit-2026-12-18"
       ],
       "values": {
-        "light": "#ffffff",
-        "dark": "#11171a"
+        "light": "#fcfcfc",
+        "dark": "#111111"
       }
     },
     {
@@ -993,7 +1011,7 @@
       "kind": "semantic",
       "status": "working",
       "cssVariable": "--ring",
-      "usage": "Focus ring colour: the Pacific accent (Alex, 2026-11-30).",
+      "usage": "Focus ring colour: the link colour, which is the text colour (brand kit 2026-12-18).",
       "sourceIds": [
         "theme"
       ],
@@ -1502,11 +1520,12 @@
       "status": "provisional",
       "usage": "Raw value backing color.avatar-ground. Consume its semantic or component role in UI.",
       "sourceIds": [
-        "extensions"
+        "extensions",
+        "kit-2026-12-18"
       ],
       "values": {
         "light": "#fff",
-        "dark": "#11171a"
+        "dark": "#111111"
       }
     },
     {
@@ -1611,7 +1630,7 @@
       "kind": "semantic",
       "status": "working",
       "cssVariable": "--selection",
-      "usage": "Selected fill, drawn as the Pacific accent (Alex, 2026-11-30); the editor tints it.",
+      "usage": "Selected fill, drawn from the link colour; the editor tints it.",
       "sourceIds": [
         "extensions"
       ],
@@ -1950,77 +1969,18 @@
       ]
     },
     {
-      "id": "mark.ring-diameter",
-      "type": "number",
-      "kind": "primitive",
-      "status": "inherited",
-      "usage": "One fisheye unit's diameter in source units; the base for all mark ratios. Source-unit ratio, not CSS pixels.",
-      "value": 220,
-      "sourceIds": [
-        "baseline",
-        "mark"
-      ]
-    },
-    {
-      "id": "mark.ring-width",
-      "type": "number",
-      "kind": "primitive",
-      "status": "inherited",
-      "usage": "Outer ring stroke: 26/220 of the unit diameter. Source-unit ratio, not CSS pixels.",
-      "value": 26,
-      "sourceIds": [
-        "baseline",
-        "mark"
-      ]
-    },
-    {
-      "id": "mark.hole-width",
-      "type": "number",
-      "kind": "primitive",
-      "status": "inherited",
-      "usage": "Black gap between ring and dot: 30/220 of the unit diameter. Source-unit ratio, not CSS pixels.",
-      "value": 30,
-      "sourceIds": [
-        "baseline",
-        "mark"
-      ]
-    },
-    {
-      "id": "mark.dot-diameter",
-      "type": "number",
-      "kind": "primitive",
-      "status": "inherited",
-      "usage": "Centre dot: 108/220 of the unit diameter. Source-unit ratio, not CSS pixels.",
-      "value": 108,
-      "sourceIds": [
-        "baseline",
-        "mark"
-      ]
-    },
-    {
-      "id": "mark.gap",
-      "type": "number",
-      "kind": "primitive",
-      "status": "inherited",
-      "usage": "Gap between units: 84/220 of the unit diameter. Also the minimum clear space around the mark. Source-unit ratio, not CSS pixels.",
-      "value": 84,
-      "sourceIds": [
-        "baseline",
-        "mark"
-      ]
-    },
-    {
       "id": "palette.syntax.foreground",
       "type": "color",
       "kind": "primitive",
       "status": "working",
       "usage": "Raw value backing code.foreground. Consume its semantic or component role in UI.",
       "sourceIds": [
-        "syntax"
+        "syntax",
+        "kit-2026-12-18"
       ],
       "values": {
-        "light": "#12181b",
-        "dark": "#e8eeef"
+        "light": "#202020",
+        "dark": "#eeeeee"
       }
     },
     {
@@ -2791,7 +2751,7 @@
       "id": "colour.links",
       "kind": "authoring-rule",
       "status": "selected",
-      "text": "Reserve Pacific for unvisited content links and lavender for visited links. Retain underlines for inline content links. Navigation controls may remain neutral.",
+      "text": "Links take the text colour in both themes, visited or not, and hover to muted text (brand kit 2026-12-18). Keep inline content links underlined: the underline, not colour, marks them.",
       "sourceIds": [
         "link-decision",
         "theme",
@@ -2802,7 +2762,7 @@
       "id": "colour.neutral-actions",
       "kind": "authoring-rule",
       "status": "selected",
-      "text": "Primary actions and informational messages use neutral roles. Focus and selection use the Pacific accent, the one hue the interface adds to graphite (Alex, 2026-11-30, from the accent variants page). The shadcn token named accent stays a neutral interaction role, not permission to introduce another brand hue.",
+      "text": "Primary actions and informational messages use neutral roles. Focus and selection use the link colour, which is the text colour (brand kit 2026-12-18). The shadcn token named accent stays a neutral interaction role, not permission to introduce another brand hue.",
       "sourceIds": [
         "link-decision",
         "theme",
@@ -2861,7 +2821,7 @@
       "id": "controls.focus",
       "kind": "authoring-rule",
       "status": "working",
-      "text": "Use a visible Pacific focus outline. Current recipe is 2px with 3px offset; verify adjacent colours, clipping and obscuration in each composition.",
+      "text": "Use a visible focus outline in the text colour. Current recipe is 2px with 3px offset; verify adjacent colours, clipping and obscuration in each composition.",
       "sourceIds": [
         "theme"
       ]
@@ -3015,33 +2975,30 @@
     "status": "selected",
     "assetSourceId": "mark",
     "retainGeometry": true,
-    "localViewBox": "0 0 828 220",
-    "geometrySource": "Geometry ratios are inherited from baseline and correspond to the local horizontal SVG; the baseline describes the original square source.",
-    "dimensions": {
-      "ringDiameter": 220,
-      "outerRadius": 110,
-      "holeRadius": 84,
-      "dotRadius": 54,
-      "centrePitch": 304,
-      "gap": 84
+    "names": {
+      "07": "The mark alone: six pairs of leaves in a ring.",
+      "F2": "The desktop lockup: 07 beside the unset.sh lettering, with the gap built into the artwork.",
+      "wordmark": "The unset.sh lettering alone.",
+      "favicon": "One pair of leaves from 07."
     },
-    "clearSpace": {
-      "status": "inherited",
-      "minimum": "84/220 of one ring diameter",
-      "sourceIds": [
-        "baseline"
-      ]
+    "colours": {
+      "onLight": "#202020",
+      "onDark": "#eeeeee"
+    },
+    "headerSizes": {
+      "desktop": "F2 at 146 px wide.",
+      "mobile": "07 alone at 28 × 28 px, centred in a 44 × 44 px tap target.",
+      "browserTab": "The favicon pair."
     },
     "usage": [
-      "Use the official mark geometry; do not redraw, stretch or create unreviewed variants.",
-      "The inspected SVG has a fixed #f0edee fill intended for a dark surface; verify contrast and approved asset variant before placing it on light backgrounds."
+      "Use the supplied SVGs; do not redraw, stretch or recolour them.",
+      "Use the on-light file on light surfaces and the on-dark file on dark ones."
     ],
     "minimumDisplaySize": {
-      "status": "unverified",
-      "value": null
+      "status": "selected",
+      "value": "28 px for 07"
     },
     "sourceIds": [
-      "baseline",
       "mark"
     ]
   },
@@ -3314,8 +3271,8 @@
     {
       "id": "mark",
       "kind": "pinned-asset",
-      "path": "logo/unset-mark-platinum.svg",
-      "sha256": "36714aa7fcaf3bba6df88da8e65dac6e5144107ba7649ea2aa14bc672f8e70e5"
+      "path": "logo/unset-07-on-dark.svg",
+      "sha256": "3c7a9dd4ea14918623173ac53c625c3958990e39f3175cd71fefc052d8191915"
     },
     {
       "id": "registry",
@@ -3405,6 +3362,12 @@
       "id": "design-system-2026-12",
       "kind": "repository-record",
       "path": "docs/decisions/0007-brand-design-system-carry-back.md"
+    },
+    {
+      "id": "kit-2026-12-18",
+      "kind": "guidance",
+      "url": "https://www.figma.com/design/LNn5enl0avf7lP3NDlHItT/Unset?node-id=382-4107",
+      "accessed": "2026-12-21"
     }
   ]
 }

@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
   import SkipLink from "#lib/shell/skip-link.svelte";
+  import Logo from "#lib/components/logo.svelte";
   import { resolve } from "$app/paths";
   import { SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import type { LayoutProps } from "./$types";
@@ -16,8 +17,8 @@
   <header class="flex items-center justify-between pb-6">
     <a
       href={resolve("/(app)/home")}
-      class="font-heading text-xl font-semibold tracking-[-0.04em] text-foreground"
-      aria-label={T.homeLabel}>{T.brandName}</a
+      class="inline-flex min-h-11 min-w-11 items-center justify-center sm:justify-start"
+      aria-label={T.homeLabel}><Logo /></a
     >
     <a href={resolve("/setup")} class="inline-flex min-h-12 items-center px-2 text-sm font-medium text-foreground"
       >Setup</a

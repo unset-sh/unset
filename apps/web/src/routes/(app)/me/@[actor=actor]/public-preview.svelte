@@ -31,8 +31,10 @@
 <div role="status" class="bg-card flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border px-3 py-2 text-sm">
   <span class="font-medium">Viewing as {who}</span>
   <span class="text-muted-foreground">{reach}</span>
-  <a class="ms-auto text-inherit" href={resolve("/(app)/me/@[actor=actor]", { actor: page.params.actor ?? "" })}
-    >Exit preview</a
+  <a
+    data-role="text-link"
+    class="ms-auto text-inherit"
+    href={resolve("/(app)/me/@[actor=actor]", { actor: page.params.actor ?? "" })}>Exit preview</a
   >
 </div>
 {#if data.restricted}
