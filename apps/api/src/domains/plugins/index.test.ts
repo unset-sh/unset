@@ -14,6 +14,7 @@ import {
   type RunCall,
   type RunOutcome,
 } from "./index.ts";
+import { heldAs, memoryData } from "./test-ports.ts";
 import { lexiconCheckedCall } from "../../shared/xrpc-output.ts";
 
 /** The plugins domain, with every answer to a plugin's call held to the method's output lexicon. */
@@ -46,7 +47,7 @@ test("a run that throws is answered unavailable, and its error is logged", async
     packages: { file: async () => "export default () => null;" },
     store: {
       list: async () => new Map(),
-      get: async () => ({ enabled: true, operations: [] }),
+      get: async () => ({ enabled: true, operations: [], version: "1" }),
       save: async () => {},
       remove: async () => {},
       granting: async () => [],
@@ -76,7 +77,7 @@ test(`a member past ${MAX_RUNS_PER_MEMBER} runs at once is answered unavailable,
     packages: { file: async () => "export default () => null;" },
     store: {
       list: async () => new Map(),
-      get: async () => ({ enabled: true, operations: [] }),
+      get: async () => ({ enabled: true, operations: [], version: "1" }),
       save: async () => {},
       remove: async () => {},
       granting: async () => [],
@@ -116,7 +117,7 @@ describe("a run's calls to Core", () => {
     packages: { file: async () => "export default () => null;" },
     store: {
       list: async () => new Map(),
-      get: async () => ({ enabled: true, operations: granted as InstallationState["operations"] }),
+      get: async () => ({ enabled: true, operations: granted as InstallationState["operations"], version: "1" }),
       save: async () => {},
       remove: async () => {},
       granting: async () => [],
@@ -307,7 +308,7 @@ describe("storage", () => {
       packages: { file: async () => "export default () => null;" },
       store: {
         list: async () => new Map(),
-        get: async () => ({ enabled: true, operations: options.granted ?? both }),
+        get: async () => ({ enabled: true, operations: options.granted ?? both, version: "1" }),
         save: async () => {},
         remove: async (_did, name) => void removed.push(name),
         granting: async () => [],
@@ -338,14 +339,8 @@ describe("storage", () => {
     return { plugins, start, removed };
   };
   const memory = () => {
-    const objects = new Map<string, Record<string, object>>();
-    const data: NonNullable<PluginPorts["data"]> = {
-      read: async (member, plugin) => objects.get(`${member}/${plugin}`) ?? {},
-      write: async (member, plugin, values) => {
-        if (Object.keys(values).length === 0) objects.delete(`${member}/${plugin}`);
-        else objects.set(`${member}/${plugin}`, { ...values });
-      },
-    };
+    const objects = new Map<string, Readonly<Record<string, object>>>();
+    const data = memoryData(objects);
     return { objects, data };
   };
   const READ = "sh.unset.plugin.storage.read";
@@ -443,7 +438,7 @@ describe("storage", () => {
     const fail = async () => {
       throw new Error("down");
     };
-    await expect(setup({ data: { read: fail, write: fail } }).plugins.forget(ALICE)).rejects.toThrow();
+    await expect(setup({ data: { read: fail, write: fail, remove: fail } }).plugins.forget(ALICE)).rejects.toThrow();
     await setup({}).plugins.forget(ALICE);
   });
 
@@ -538,7 +533,7 @@ describe("storage", () => {
     const fail = async () => {
       throw new Error("down");
     };
-    const down = setup({ data: { read: fail, write: fail } });
+    const down = setup({ data: { read: fail, write: fail, remove: fail } });
     const run = await down.start(ALICE);
     expect(await run.call(READ, { key: "k" })).toEqual({ ok: false, error: "unavailable" });
     expect(await run.call(WRITE, { key: "k", value: {} })).toEqual({ ok: false, error: "unavailable" });
@@ -574,7 +569,7 @@ describe("notify", () => {
       packages: { file: async () => "export default () => null;" },
       store: {
         list: async () => new Map(),
-        get: async () => ({ enabled: true, operations: ["sh.unset.plugin.notify"] }),
+        get: async () => ({ enabled: true, operations: ["sh.unset.plugin.notify"], version: "1" }),
         save: async () => {},
         remove: async () => {},
         granting: async () => [],
@@ -664,7 +659,7 @@ describe("an event run", () => {
       packages: { file: async () => "export default () => null;" },
       store: {
         list: async () => new Map(),
-        get: async () => ({ enabled: true, operations: granted as InstallationState["operations"] }),
+        get: async () => ({ enabled: true, operations: granted as InstallationState["operations"], version: "1" }),
         save: async () => {},
         remove: async () => {},
         granting: async () => [],
@@ -709,7 +704,7 @@ test("syncing a member writes each installation they hold to the authorizer agai
     packages: { file: async () => null },
     store: {
       list: async () => new Map([["notes", held]]),
-      get: async () => held,
+      get: async () => heldAs(held),
       save: async () => {},
       remove: async () => {},
       granting: async () => [],
@@ -740,7 +735,7 @@ describe("bookmarks", () => {
       packages: { file: async () => "export default () => null;" },
       store: {
         list: async () => new Map(),
-        get: async () => ({ enabled: true, operations: granted as InstallationState["operations"] }),
+        get: async () => ({ enabled: true, operations: granted as InstallationState["operations"], version: "1" }),
         save: async () => {},
         remove: async (_did, name) => void removed.push(name),
         granting: async () => [],
@@ -855,7 +850,7 @@ describe("installing when the authorizer write fails", () => {
       packages: { file: async () => null },
       store: {
         list: async () => new Map(records),
-        get: async (_did, name) => records.get(name) ?? null,
+        get: async (_did, name) => heldAs(records.get(name)),
         save: async (_did, name, state) => {
           saves += 1;
           if (failing.restore && saves > 1) throw new Error("store down");
@@ -911,8 +906,8 @@ describe("installing when the authorizer write fails", () => {
         true,
       ),
     ).toEqual({ ok: false, reason: "unavailable" });
-    expect(records.get("notes")).toEqual(earlier);
-    expect(projected.at(-1)).toEqual(earlier);
+    expect(records.get("notes")).toMatchObject(earlier);
+    expect(projected.at(-1)).toMatchObject(earlier);
   });
 
   test("a restore that fails is reported and answered unavailable, leaving the new record for removal", async () => {
@@ -937,7 +932,7 @@ describe("installing when the authorizer write fails", () => {
       packages: { file: async () => null },
       store: {
         list: async () => new Map(records),
-        get: async (_did, name) => records.get(name) ?? null,
+        get: async (_did, name) => heldAs(records.get(name)),
         save: async (_did, name, state) => void records.set(name, state),
         remove: async (_did, name) => void records.delete(name),
         granting: async () => [],
@@ -971,7 +966,7 @@ describe("installing when the authorizer write fails", () => {
       packages: { file: async () => null },
       store: {
         list: async () => new Map(records),
-        get: async (_did, name) => records.get(name) ?? null,
+        get: async (_did, name) => heldAs(records.get(name)),
         save: async (_did, name, state) => void records.set(name, state),
         remove: async (_did, name) => void records.delete(name),
         granting: async () => [],
@@ -1027,7 +1022,7 @@ describe("an author change", () => {
       packages: { file: async () => "export default () => null;" },
       store: {
         list: async () => new Map(row === null ? [] : [["hello", row]]),
-        get: async () => row,
+        get: async () => heldAs(row),
         save: async (_did, _plugin, state) => {
           row = state;
         },
@@ -1045,7 +1040,7 @@ describe("an author change", () => {
       blockedBy: async () => false,
       mayOpen: async () => "allow",
       core: { readProfile: async (member) => ({ did: member }), notify: async () => "sent", ...noBookmarks },
-      data: { read: async () => ({}), write: async () => {} },
+      data: memoryData(new Map()),
       handleOf: async (did) => (did === NEW ? "new.example" : null),
     };
     return {

@@ -27,6 +27,12 @@ export type InstallationState = {
   readonly author?: string;
 };
 
+/**
+ * An installation as read now. `version` changes with every save, and with a removal and a new install, so a run can
+ * tell that its permission was taken back even when it was given again since.
+ */
+export type HeldInstallation = InstallationState & { readonly version: string };
+
 /** Whether the member consented to this manifest's author: a plugin whose author changed is off until they do again. */
 const consented = (state: InstallationState, manifest: Manifest): boolean =>
   state.author === undefined || state.author === manifest.author;
@@ -41,7 +47,7 @@ export type HeldPlugin = {
 /** The authority on installations (libs/postgres). */
 export type InstallationStore = {
   list(did: Did): Promise<ReadonlyMap<string, InstallationState>>;
-  get(did: Did, plugin: string): Promise<InstallationState | null>;
+  get(did: Did, plugin: string): Promise<HeldInstallation | null>;
   save(did: Did, plugin: string, state: InstallationState): Promise<void>;
   remove(did: Did, plugin: string): Promise<void>;
   /** Enabled installations that hold `operation`, ordered by member then plugin, `limit` after `after`. */
@@ -105,9 +111,9 @@ export type PluginRunner = {
   readonly timeoutMs: number;
   /**
    * Runs the plugin's bundled `module` once; `plugin` names the package. `call` answers each call this run's plugin makes
-   * to Core.
+   * to Core. Once `signal` aborts the run is stopped and answers `unavailable`.
    */
-  run(plugin: string, module: string, input: unknown, call: RunCall): Promise<RunOutcome>;
+  run(plugin: string, module: string, input: unknown, call: RunCall, signal?: AbortSignal): Promise<RunOutcome>;
 };
 
 /**
@@ -116,7 +122,7 @@ export type PluginRunner = {
  */
 export type RunCall = (operation: unknown, input: unknown, late?: AbortSignal) => Promise<OperationResult>;
 
-/** How long a run may take, in the API and the plugin worker alike. */
+/** How long a run may take, a member's own or an event's. */
 export const PLUGIN_RUN_TIMEOUT_MS = LIMITS.runMs;
 /** Past a run's timeout, how long its calls are still answered: the runner client's own wait for a silent runner. */
 export const RUN_GRACE_MS = 5_000;
@@ -129,6 +135,8 @@ type Run = {
   readonly manifest: Manifest;
   /** The operations granted when the run began; a grant added later is not in it, one revoked since still refuses. */
   readonly operations: readonly OperationName[];
+  /** The installation it began under: once that was changed, removed or installed again, every call is refused. */
+  readonly version: string;
   /** Epoch milliseconds. */
   readonly expires: number;
   calls: number;
@@ -169,6 +177,9 @@ export function createLocalSlots(): RunSlots {
  */
 export type StillAllowed = () => Promise<boolean>;
 
+/** The installation a run began under, for a write that checks it in its own transaction. */
+export type RunPermission = { readonly allowed: StillAllowed; readonly version: string };
+
 /** What Core does for each operation once every check allows; the member is the installation's. */
 export type CoreOperations = {
   /** As sh.unset.plugin.profile.read answers it; null when there is no profile Core can read at that DID. */
@@ -188,7 +199,7 @@ export type CoreOperations = {
     member: Did,
     plugin: { readonly name: string; readonly title: string },
     notice: PluginNotice,
-    allowed: StillAllowed,
+    permission: RunPermission,
   ): Promise<"sent" | "rate_limited" | "no_inbox" | "denied">;
   /**
    * As sh.unset.plugin.bookmark.add saves it: a record, or a place in the plugin's page, marked as the plugin's.
@@ -234,15 +245,26 @@ export type PluginNotice = {
 /** Notices one plugin may send one member in an hour; past it, notify answers `rate_limited`. */
 export const NOTICES_PER_HOUR = LIMITS.noticesPerHour;
 
+/** What one plugin stored for one member, and which copy of it was read: null when nothing is stored. */
+export type StoredValues = { readonly values: Readonly<Record<string, object>>; readonly version: string | null };
+
 /**
- * The values one plugin stored for one member (libs/plugin-data): one object, stored and replaced whole. Both throw
+ * The values one plugin stored for one member (libs/plugin-data): one object, stored and replaced whole. Each throws
  * when the store cannot answer.
  */
 export type PluginData = {
-  /** `{}` when nothing is stored. */
-  read(member: Did, plugin: string): Promise<Readonly<Record<string, object>>>;
-  /** Replaces what was stored; `{}` removes it. */
-  write(member: Did, plugin: string, values: Readonly<Record<string, object>>): Promise<void>;
+  read(member: Did, plugin: string): Promise<StoredValues>;
+  /**
+   * Replaces the copy that was read as `version`; throws when it is no longer the one stored. A write already sent
+   * therefore changes nothing once the values were removed, however late it arrives.
+   */
+  write(
+    member: Did,
+    plugin: string,
+    values: Readonly<Record<string, object>>,
+    version: StoredValues["version"],
+  ): Promise<void>;
+  remove(member: Did, plugin: string): Promise<void>;
 };
 
 /**
@@ -279,18 +301,19 @@ function serialized(data: PluginData, serialize: Serialize) {
     serialize(`${member}/${plugin}`, work);
   return {
     read: (member: Did, plugin: string, key: string) =>
-      queued(member, plugin, async () => (await data.read(member, plugin))[key]),
+      queued(member, plugin, async () => (await data.read(member, plugin)).values[key]),
     write: (member: Did, plugin: string, key: string, value: object, allowed: StillAllowed) =>
       queued(member, plugin, async (): Promise<"ok" | "too_large" | "denied"> => {
-        const values = { ...(await data.read(member, plugin)), [key]: value };
+        const held = await data.read(member, plugin);
+        const values = { ...held.values, [key]: value };
         if (new TextEncoder().encode(JSON.stringify(values)).length > MAX_DATA_BYTES) return "too_large";
         // Asked inside the turn a removal's `clear` also takes, so one of the two always sees the other.
         if (!(await allowed())) return "denied";
-        await data.write(member, plugin, values);
+        await data.write(member, plugin, values, held.version);
         return "ok";
       }),
-    clear: (member: Did, plugin: string) => queued(member, plugin, () => data.write(member, plugin, {})),
-    all: (member: Did, plugin: string) => queued(member, plugin, () => data.read(member, plugin)),
+    clear: (member: Did, plugin: string) => queued(member, plugin, () => data.remove(member, plugin)),
+    all: (member: Did, plugin: string) => queued(member, plugin, async () => (await data.read(member, plugin)).values),
   };
 }
 
@@ -333,7 +356,10 @@ export const broker =
     if (!run.operations.includes(operation)) return { ok: false, error: "denied" };
     const recorded = async (): Promise<Decision> => {
       const state = await store.get(member, manifest.name);
-      return state?.enabled === true && consented(state, manifest) && state.operations.includes(operation)
+      return state?.enabled === true &&
+        state.version === run.version &&
+        consented(state, manifest) &&
+        state.operations.includes(operation)
         ? "allow"
         : "deny";
     };
@@ -417,7 +443,7 @@ export const broker =
         const decision = await granted;
         if (decision !== "allow") return refusal(decision);
         const from = { name: manifest.name, title: manifest.title };
-        const sent = await core.notify(member, from, body, allowed).catch(() => null);
+        const sent = await core.notify(member, from, body, { allowed, version: run.version }).catch(() => null);
         if (sent === null) return { ok: false, error: "unavailable" };
         if (sent === "no_inbox") return { ok: false, error: "not_found" };
         return sent === "sent" ? { ok: true, value: undefined } : { ok: false, error: sent };
@@ -521,8 +547,9 @@ export function createPlugins(ports: PluginPorts) {
   };
   const start = async (
     did: Did,
-    found: CatalogEntry & { readonly state: InstallationState },
+    found: CatalogEntry & { readonly state: HeldInstallation },
     input: unknown,
+    signal?: AbortSignal,
   ): Promise<RunOutcome> => {
     const deadline = ports.runner.timeoutMs + RUN_GRACE_MS;
     const place = await slots.take(did, deadline).catch(() => null);
@@ -535,14 +562,14 @@ export function createPlugins(ports: PluginPorts) {
         member: did,
         manifest: found.manifest,
         operations: found.state.operations.filter((op) => found.manifest.operations.includes(op)),
+        version: found.state.version,
         expires: now() + deadline,
         calls: 0,
         ended: false,
       };
       run = mine;
-      return await ports.runner.run(found.package, module, input, (operation, sent, late) =>
-        answer(mine, operation, sent, late),
-      );
+      const call: RunCall = (operation, sent, late) => answer(mine, operation, sent, late);
+      return await ports.runner.run(found.package, module, input, call, signal);
     } catch (error) {
       ports.log?.logError(error);
       return { ok: false, error: "unavailable" };
@@ -740,10 +767,16 @@ export function createPlugins(ports: PluginPorts) {
     },
 
     /**
-     * Runs the plugin for an event Core raised (the plugin worker); null when the member did not grant it or it is no
-     * longer enabled.
+     * Runs the plugin for an event Core raised; null when the member did not grant it or it is no longer enabled, as
+     * read now. Once `signal` aborts the run is stopped and answers `unavailable`.
      */
-    async runEvent(did: Did, name: string, event: EventName, input: unknown): Promise<RunOutcome | null> {
+    async runEvent(
+      did: Did,
+      name: string,
+      event: EventName,
+      input: unknown,
+      signal?: AbortSignal,
+    ): Promise<RunOutcome | null> {
       const found = await installed(did, name);
       if (found === undefined || !found.manifest.operations.includes(event) || !found.state.operations.includes(event))
         return null;
@@ -753,7 +786,7 @@ export function createPlugins(ports: PluginPorts) {
       });
       if (decision === "deny") return null;
       if (decision === "unavailable") return { ok: false, error: "unavailable" };
-      return await start(did, found, input);
+      return await start(did, found, input, signal);
     },
   };
 }

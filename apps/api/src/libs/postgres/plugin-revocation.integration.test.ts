@@ -51,10 +51,13 @@ beforeEach(async () => {
 });
 
 const data: PluginData = {
-  read: async () => stored,
+  read: async () => ({ values: stored, version: null }),
   write: async (_member, _plugin, values) => {
     await writing();
     stored = values;
+  },
+  remove: async () => {
+    stored = {};
   },
 };
 

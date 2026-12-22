@@ -27,7 +27,10 @@ describe("plugin installations", () => {
     const store = createPluginInstallations(backend);
     expect(await store.get(ALICE, "hello")).toBeNull();
     await store.save(ALICE, "hello", { enabled: true, operations: ["sh.unset.plugin.profile.read"] });
-    expect(await store.get(ALICE, "hello")).toEqual({ enabled: true, operations: ["sh.unset.plugin.profile.read"] });
+    expect(await store.get(ALICE, "hello")).toMatchObject({
+      enabled: true,
+      operations: ["sh.unset.plugin.profile.read"],
+    });
     expect(await store.get(BOB, "hello")).toBeNull();
     await store.save(ALICE, "hello", { enabled: false, operations: [] });
     expect(await store.list(ALICE)).toEqual(new Map([["hello", { enabled: false, operations: [] }]]));
@@ -35,12 +38,32 @@ describe("plugin installations", () => {
     expect(await store.list(ALICE)).toEqual(new Map());
   });
 
+  test("every save is another version, a removal and a new install with the same grants included", async () => {
+    const store = createPluginInstallations(backend);
+    const state = { enabled: true, operations: ["sh.unset.plugin.notify"] as const };
+    const versions: (string | undefined)[] = [];
+    for (let i = 0; i < 3; i++) {
+      await store.save(ALICE, "hello", state);
+      versions.push((await store.get(ALICE, "hello"))?.version);
+      expect((await store.get(ALICE, "hello"))?.version).toBe(versions[i] as string);
+      if (i === 1) await store.remove(ALICE, "hello");
+    }
+    expect(new Set(versions).size).toBe(3);
+    expect(versions).not.toContain(undefined);
+  });
+
   test("keeps the author consented to, and reads a row without one as from before it was kept", async () => {
     const store = createPluginInstallations(backend);
     await store.save(ALICE, "hello", { enabled: true, operations: [], author: "did:web:unset.sh" });
-    expect(await store.get(ALICE, "hello")).toEqual({ enabled: true, operations: [], author: "did:web:unset.sh" });
+    expect(await store.get(ALICE, "hello")).toMatchObject({
+      enabled: true,
+      operations: [],
+      author: "did:web:unset.sh",
+    });
     await postgres.sql(database, `UPDATE app.plugin_installation SET author = NULL`);
-    expect(await store.get(ALICE, "hello")).toEqual({ enabled: true, operations: [] });
+    const unnamed = await store.get(ALICE, "hello");
+    expect(unnamed).toMatchObject({ enabled: true, operations: [] });
+    expect(unnamed).not.toHaveProperty("author");
   });
 
   test("an operation the build no longer offers is not read as granted", async () => {
@@ -49,7 +72,7 @@ describe("plugin installations", () => {
       `INSERT INTO app.plugin_installation (did, plugin, enabled, operations, updated_at)
          VALUES ('${BOB}', 'hello', true, '["sh.unset.plugin.profile.read", "account.delete@1"]', now())`,
     );
-    expect(await createPluginInstallations(backend).get(BOB, "hello")).toEqual({
+    expect(await createPluginInstallations(backend).get(BOB, "hello")).toMatchObject({
       enabled: true,
       operations: ["sh.unset.plugin.profile.read"],
     });
@@ -84,7 +107,7 @@ describe("plugin installations", () => {
       `INSERT INTO app.erasure_pending (did, next_at, kind) VALUES ('${ALICE}', now(), 'deletion')`,
     );
     expect(await store.get(ALICE, "hello")).toBeNull();
-    expect(await store.get(BOB, "hello")).toEqual(state);
+    expect(await store.get(BOB, "hello")).toMatchObject(state);
     expect(await store.granting(HOURLY, undefined, 5)).toEqual([{ did: BOB, plugin: "hello" }]);
     expect(await store.list(ALICE)).toEqual(new Map([["hello", state]]));
   });

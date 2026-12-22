@@ -16,6 +16,7 @@ import {
   type PluginRunner,
 } from "../../domains/plugins/index.ts";
 import { Secret } from "@unset-sh/server-kit";
+import { heldAs } from "../../domains/plugins/test-ports.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { lexiconCheckedCall } from "../../shared/xrpc-output.ts";
 import { createOpenFgaAuthz } from "../openfga/index.ts";
@@ -60,7 +61,7 @@ const records = new Map<string, InstallationState>();
 const store: InstallationStore = {
   list: async (did) =>
     new Map([...records].filter(([k]) => k.startsWith(`${did}/`)).map(([k, v]) => [k.split("/")[1] ?? "", v])),
-  get: async (did, plugin) => records.get(`${did}/${plugin}`) ?? null,
+  get: async (did, plugin) => heldAs(records.get(`${did}/${plugin}`)),
   save: async (did, plugin, state) => void records.set(`${did}/${plugin}`, state),
   remove: async (did, plugin) => void records.delete(`${did}/${plugin}`),
   granting: async () => [],

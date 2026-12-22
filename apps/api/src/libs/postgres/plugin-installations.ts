@@ -25,10 +25,10 @@ export function createPluginInstallations(pool: Pool): InstallationStore {
     },
     async get(did, plugin) {
       const [row] = (await pool`
-        SELECT plugin, enabled, operations, author FROM app.plugin_installation
+        SELECT plugin, enabled, operations, author, extract(epoch FROM updated_at)::text AS version FROM app.plugin_installation
          WHERE did = ${did} AND plugin = ${plugin}
-           AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})`) as Row[];
-      return row === undefined ? null : stateOf(row);
+           AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})`) as (Row & { version: string })[];
+      return row === undefined ? null : { ...stateOf(row), version: row.version };
     },
     async save(did, plugin, state) {
       await pool`

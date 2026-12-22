@@ -9,6 +9,13 @@ import { createPluginData, pluginDataPolicy } from "./index.ts";
 const stored = new Map<string, string>();
 const seen: string[] = [];
 let down = false;
+const etagOf = (text: string) => `"${new Bun.CryptoHasher("md5").update(text).digest("hex")}"`;
+/** Whether the object is as the request's condition says, as the store decides it. */
+const meets = (request: Request, held: string | undefined) => {
+  const [match, none] = [request.headers.get("if-match"), request.headers.get("if-none-match")];
+  if (match !== null) return held !== undefined && etagOf(held) === match;
+  return none === null || held === undefined;
+};
 const server = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
@@ -16,13 +23,20 @@ const server = Bun.serve({
     const url = new URL(request.url);
     seen.push(`${request.method} ${url.pathname} ${url.searchParams.has("X-Amz-Signature")}`);
     if (down) return new Response("<Error><Code>AccessDenied</Code></Error>", { status: 403 });
-    if (request.method === "PUT") stored.set(url.pathname, await request.text());
-    if (request.method === "DELETE") stored.delete(url.pathname);
-    if (request.method !== "GET") return new Response(null, { status: request.method === "PUT" ? 200 : 204 });
-    const body = stored.get(url.pathname);
-    return body === undefined
+    const held = stored.get(url.pathname);
+    if (request.method === "PUT") {
+      const text = await request.text();
+      if (!meets(request, held)) return new Response("<Error><Code>PreconditionFailed</Code></Error>", { status: 412 });
+      stored.set(url.pathname, text);
+      return new Response(null, { headers: { etag: etagOf(text) } });
+    }
+    if (request.method === "DELETE") {
+      stored.delete(url.pathname);
+      return new Response(null, { status: 204 });
+    }
+    return held === undefined
       ? new Response("<Error><Code>NoSuchKey</Code></Error>", { status: 404 })
-      : new Response(body);
+      : new Response(held, { headers: { etag: etagOf(held) } });
   },
 });
 afterAll(() => server.stop(true));
@@ -41,15 +55,35 @@ const data = createPluginData({
 const ALICE = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const OBJECT = "/plugin-data/notes/did%253Aplc%253Aaaaaaaaaaaaaaaaaaaaaaaaa.json";
 
-test("a member's values live in one signed object under the plugin's prefix, and `{}` deletes it", async () => {
-  expect(await data.read(ALICE, "notes")).toEqual({});
-  await data.write(ALICE, "notes", { cursor: { at: 3 } });
-  expect(await data.read(ALICE, "notes")).toEqual({ cursor: { at: 3 } });
-  expect(await data.read(ALICE, "other")).toEqual({});
-  await data.write(ALICE, "notes", {});
-  expect(await data.read(ALICE, "notes")).toEqual({});
-  expect(seen.slice(0, 3)).toEqual([`GET ${OBJECT} true`, `PUT ${OBJECT} true`, `GET ${OBJECT} true`]);
-  expect(seen).toContain(`DELETE ${OBJECT} true`);
+const NOTHING = { values: {}, version: null };
+
+test("a member's values live in one signed object under the plugin's prefix, until they are removed", async () => {
+  expect(await data.read(ALICE, "notes")).toEqual(NOTHING);
+  await data.write(ALICE, "notes", { cursor: { at: 3 } }, null);
+  const first = await data.read(ALICE, "notes");
+  expect(first.values).toEqual({ cursor: { at: 3 } });
+  await data.write(ALICE, "notes", { cursor: { at: 4 } }, first.version);
+  expect((await data.read(ALICE, "notes")).values).toEqual({ cursor: { at: 4 } });
+  expect(await data.read(ALICE, "other")).toEqual(NOTHING);
+  await data.remove(ALICE, "notes");
+  expect(await data.read(ALICE, "notes")).toEqual(NOTHING);
+  expect(new Set(seen.filter((line) => line.includes(OBJECT)))).toEqual(
+    new Set([`GET ${OBJECT} true`, `PUT ${OBJECT} true`, `DELETE ${OBJECT} true`]),
+  );
+});
+
+test("a write is refused once the copy it read was replaced or removed, the same values stored again included", async () => {
+  await data.write(ALICE, "notes", { a: {} }, null);
+  const { version } = await data.read(ALICE, "notes");
+  await data.write(ALICE, "notes", { a: {} }, version);
+  await expect(data.write(ALICE, "notes", { late: {} }, version)).rejects.toThrow();
+  await data.remove(ALICE, "notes");
+  await expect(data.write(ALICE, "notes", { late: {} }, version)).rejects.toThrow();
+  expect(await data.read(ALICE, "notes")).toEqual(NOTHING);
+  await data.write(ALICE, "notes", { a: {} }, null);
+  await expect(data.write(ALICE, "notes", { late: {} }, version)).rejects.toThrow();
+  await expect(data.write(ALICE, "notes", { late: {} }, null)).rejects.toThrow();
+  expect((await data.read(ALICE, "notes")).values).toEqual({ a: {} });
 });
 
 test("a refusal, or an object that is not values, throws", async () => {
@@ -57,8 +91,9 @@ test("a refusal, or an object that is not values, throws", async () => {
   await expect(data.read(ALICE, "notes")).rejects.toThrow();
   down = true;
   await expect(data.read(ALICE, "notes")).rejects.toThrow();
-  await expect(data.write(ALICE, "notes", { a: {} })).rejects.toThrow();
-  await expect(data.write(ALICE, "notes", {})).rejects.toThrow();
+  await expect(data.write(ALICE, "notes", { a: {} }, null)).rejects.toThrow();
+  await expect(data.write(ALICE, "notes", { a: {} }, '"x"')).rejects.toThrow();
+  await expect(data.remove(ALICE, "notes")).rejects.toThrow();
 });
 
 test("through the egress guard with its own policy, the store can be read, written and deleted", async () => {
@@ -73,8 +108,12 @@ test("through the egress guard with its own policy, the store can be read, writt
     secretAccessKey: new Secret("local-only-plugin-data-secret"),
     fetch: guardedFetch(guard, pluginDataPolicy(endpoint)),
   });
-  await guarded.write(ALICE, "guarded", { a: {} });
-  expect(await guarded.read(ALICE, "guarded")).toEqual({ a: {} });
-  await guarded.write(ALICE, "guarded", {});
-  expect(await guarded.read(ALICE, "guarded")).toEqual({});
+  await guarded.write(ALICE, "guarded", { a: {} }, null);
+  const { values, version } = await guarded.read(ALICE, "guarded");
+  expect(values).toEqual({ a: {} });
+  await guarded.write(ALICE, "guarded", { b: {} }, version);
+  await expect(guarded.write(ALICE, "guarded", { late: {} }, version)).rejects.toThrow();
+  expect((await guarded.read(ALICE, "guarded")).values).toEqual({ b: {} });
+  await guarded.remove(ALICE, "guarded");
+  expect(await guarded.read(ALICE, "guarded")).toEqual(NOTHING);
 });

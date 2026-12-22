@@ -17,6 +17,7 @@ import type { Authorizer } from "../../domains/authz/index.ts";
 import { createPublicPages, type PublicPages } from "../../domains/authz/public-page.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { createPlugins, type InstallationStore, type RunCall } from "../../domains/plugins/index.ts";
+import { memoryData } from "../../domains/plugins/test-ports.ts";
 import { startTestMembers } from "../../libs/auth/test-members.ts";
 import { startTestOpenFga } from "../../libs/openfga/test-store.ts";
 import { createNotificationStore } from "../../libs/postgres/notification-store.ts";
@@ -85,6 +86,8 @@ const tokens = new Map<Did, string>();
 const values = new Map<string, Readonly<Record<string, object>>>();
 /** Where a notice is held once Core has checked it and before it is written; it goes straight on otherwise. */
 let beforeNotice: () => Promise<void> = async () => {};
+/** Where a notice is held after Core's last check of it, on its way into the inbox. */
+let beforeInsert: () => Promise<void> = async () => {};
 /** What the plugin does with its way to call Core, and the clock its deadline is read from. */
 let plugin: (core: RunCall) => Promise<unknown>;
 let now: () => number;
@@ -171,6 +174,7 @@ beforeAll(async () => {
   const stopping = (at: string) => {
     if (stopsAt === at) throw new Error(`stopped at ${at}`);
   };
+  const stored = memoryData(values);
   plugins = createPlugins({
     catalog: {
       list: async () =>
@@ -210,7 +214,12 @@ beforeAll(async () => {
       readProfile: async (_member, did) => ({ did }),
       notify: pluginNotices({
         memberUser: userOf,
-        store: notifications,
+        store: {
+          insertPermitted: async (...notice) => {
+            await beforeInsert();
+            return await notifications.insertPermitted(...notice);
+          },
+        },
         limit: async () => true,
         choose: async () => {
           await beforeNotice();
@@ -223,10 +232,10 @@ beforeAll(async () => {
       clearBookmarkPlaces: async () => stopping("the bookmark places"),
     },
     data: {
-      read: async (member, name) => values.get(`${member}/${name}`) ?? {},
-      write: async (member, name, written) => {
-        if (Object.keys(written).length === 0) stopping("the stored values");
-        values.set(`${member}/${name}`, written);
+      ...stored,
+      remove: async (...from) => {
+        stopping("the stored values");
+        await stored.remove(...from);
       },
     },
     serializeInstall: (key, work) => oneChange(key, work),
@@ -276,6 +285,7 @@ beforeEach(async () => {
   stopsAt = null;
   confirmation = null;
   beforeNotice = async () => {};
+  beforeInsert = async () => {};
   decides = deciders.Postgres.up;
   plugin = async () => "ran";
   values.clear();
@@ -321,6 +331,20 @@ describe.each(DECIDERS)("decided by %s", (by) => {
         await install(ME, [operation]);
         plugin = async (core) => [await call(core), await change(), await call(core)];
         expect(await run(ME)).toEqual(["ok", null, "denied"]);
+      }
+    });
+
+    test("stays denied to a run whose plugin was given it back, and is answered to the next run", async () => {
+      for (const taken of [
+        () => install(ME, others),
+        () => install(ME, [operation], { enabled: false }),
+        () => store.remove(ME, "one"),
+      ]) {
+        await install(ME, [operation]);
+        plugin = async (core) => [await call(core), await taken(), await install(ME, [operation]), await call(core)];
+        expect(await run(ME)).toEqual(["ok", null, null, "denied"]);
+        plugin = call;
+        expect(await run(ME)).toBe("ok");
       }
     });
 
@@ -521,13 +545,15 @@ describe("a notice on its way when its plugin is taken away", () => {
     const response = await asMember("GET", "/me/notifications");
     return ((await response.json()) as { data: readonly { text: string }[] }).data.map((entry) => entry.text);
   };
-  /** What the plugin is told of a notice `change` came before, once Core had checked it. */
-  const overtakenBy = async (text: string, change: () => Promise<void>) => {
+  /** What the plugin is told of a notice `change` came before, while it was held at `where`. */
+  const overtakenBy = async (text: string, change: () => Promise<void>, where: "check" | "insert" = "check") => {
     const [reached, release] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
-    beforeNotice = () => {
+    const hold = () => {
       reached.resolve();
       return release.promise;
     };
+    if (where === "check") beforeNotice = hold;
+    else beforeInsert = hold;
     plugin = (core) => callCore(core, NOTIFY, { text });
     const running = run(ME);
     await reached.promise;
@@ -544,10 +570,19 @@ describe("a notice on its way when its plugin is taken away", () => {
         expect((await asMember("PUT", "/me/plugins/one", kept)).ok).toBe(true);
       },
     ],
+    [
+      "removed and installed again",
+      async () => {
+        expect((await asMember("DELETE", "/me/plugins/one")).ok).toBe(true);
+        await install(ME, [NOTIFY]);
+      },
+    ],
   ] as const)("is not delivered once the plugin is %s", async (what, change) => {
-    await install(ME, [NOTIFY]);
-    expect(await overtakenBy(`${what} before it`, change)).toBe("denied");
-    expect(await listed()).not.toContain(`${what} before it`);
+    for (const where of ["check", "insert"] as const) {
+      await install(ME, [NOTIFY]);
+      expect(await overtakenBy(`${what} before the ${where}`, change, where)).toBe("denied");
+      expect(await listed()).not.toContain(`${what} before the ${where}`);
+    }
   });
 
   test("is delivered when the plugin still may", async () => {
@@ -589,10 +624,7 @@ describe("a member's run", () => {
     expect((await asOther("DELETE", "/me/plugins/one")).status).toBe(204);
     // The id OpenFGA holds the installation under is not a name the route takes.
     expect((await asOther("DELETE", `/me/plugins/${encodeURIComponent(`${ME}/one`)}`)).status).toBe(422);
-    expect([...values]).toEqual([
-      [`${ME}/one`, { kept: { a: 1 } }],
-      [`${OTHER}/one`, {}],
-    ]);
+    expect([...values]).toEqual([[`${ME}/one`, { kept: { a: 1 } }]]);
     expect(await run(ME)).toBe("ran");
     plugin = (core) => callCore(core, "sh.unset.plugin.storage.read", INPUTS["sh.unset.plugin.storage.read"]);
     expect(await run(ME)).toBe("ok");
