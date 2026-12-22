@@ -71,13 +71,13 @@ describe("schema state", () => {
     }
   });
 
-  test("a database holding an unknown migration but lacking a known one is behind", async () => {
+  test("a database holding an unknown migration but lacking a known one is refused", async () => {
     const database = await postgres.migratedDatabase();
     await postgres.sql(
       database,
       `UPDATE ${LEDGER} SET name = '20990101000000_elsewhere' WHERE name = (SELECT max(name) FROM ${LEDGER})`,
     );
-    expect(await state(database)).toEqual({ ok: false, reason: "behind", count: 1 });
+    expect(await state(database)).toEqual({ ok: false, reason: "mixed_history", count: 1 });
   });
 
   test("migrations this process cannot read are refused before connecting", async () => {

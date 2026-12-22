@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MIGRATIONS, type MigrateOptions, type MigrateResult, migrate } from "./migrate.ts";
 import { createMigrateLogger } from "./migrate-log.ts";
+import { schemaState } from "./schema-state.ts";
 import { adminConnection, randomPassword, startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 let postgres: TestPostgres;
@@ -228,6 +229,22 @@ describe("migrate", () => {
     t.remove("0002_c");
     expect(await migrate(t.options)).toEqual({ ok: true, applied: [], ahead: 1 });
     expect(t.lines.at(-1)).toMatchObject({ event: "migrate.database_ahead", count: 1 });
+  });
+
+  test("a database ahead of this code but missing one of its migrations is refused", async () => {
+    const t = await setup();
+    t.write("0000_a", TABLE_A);
+    t.write("0001_b", TABLE_B);
+    t.write("0002_c", "-- phase: expand\nCREATE TABLE c (id int);\n");
+    await migrate(t.options);
+    await t.query(`UPDATE ${LEDGER} SET name = '20990101000000_d' WHERE name = '${t.name("0001_b")}'`);
+    expect(await migrate(t.options)).toMatchObject({ ok: false, exit: 3, reason: "mixed_history" });
+    const connection = t.options.connection;
+    expect(await schemaState({ connection, dir: t.options.dir, retryDelaysMs: [] })).toEqual({
+      ok: false,
+      reason: "mixed_history",
+      count: 1,
+    });
   });
 
   test("failing_migration_rolls_back", async () => {

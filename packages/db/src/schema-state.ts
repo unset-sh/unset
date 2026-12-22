@@ -10,11 +10,18 @@ export type SchemaState =
   | {
       readonly ok: false;
       readonly reason:
-        "unreadable_migrations" | "connect_failed" | "ledger_unreadable" | "checksum_mismatch" | "behind";
+        | "unreadable_migrations"
+        | "connect_failed"
+        | "ledger_unreadable"
+        | "checksum_mismatch"
+        | "mixed_history"
+        | "behind";
       /** The migrations not applied, or applied from other SQL. */
       readonly count?: number;
       readonly sqlstate?: string;
     };
+
+const REASONS = { edited: "checksum_mismatch", mixed: "mixed_history", behind: "behind" } as const;
 
 export async function schemaState(options: {
   readonly connection: Connection;
@@ -31,10 +38,9 @@ export async function schemaState(options: {
   const client = await connect(options.connection, "schema-check", options.retryDelaysMs);
   if (client === null) return { ok: false, reason: "connect_failed" };
   try {
-    const { edited, ahead, pending } = compareLedger(migrations, await readLedger(client));
-    if (edited.length > 0) return { ok: false, reason: "checksum_mismatch", count: edited.length };
-    if (pending.length > 0) return { ok: false, reason: "behind", count: pending.length };
-    return { ok: true, ahead };
+    const verdict = compareLedger(migrations, await readLedger(client));
+    if (verdict.kind === "current") return { ok: true, ahead: verdict.ahead };
+    return { ok: false, reason: REASONS[verdict.kind], count: verdict.migrations.length };
   } catch (error) {
     const sqlstate = sqlstateOf(error);
     return { ok: false, reason: "ledger_unreadable", ...(sqlstate === undefined ? {} : { sqlstate }) };

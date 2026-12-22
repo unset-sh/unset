@@ -78,7 +78,7 @@ arguments `/app/packages/db/src/migrate-cli.ts`, the `PG_*` configuration, and t
 | 0    | Every migration is applied and the role passwords are set, or the database is ahead of this release  |
 | 1    | It could not finish (connection, role, lock, SQL or password file); no migration was applied in part |
 | 2    | An applied migration was edited                                                                      |
-| 3    | A pending migration sorts before an applied one                                                      |
+| 3    | A pending migration does not follow the applied ones                                                 |
 | 78   | The configuration is invalid                                                                         |
 
 Running it again is safe after any of these. A run cut off midway leaves nothing applied; Postgres may hold its lock
@@ -95,8 +95,9 @@ The chat door makes no such check.
 
 The runner lints local SQL before connecting, checks `current_user`, takes a session advisory lock, then
 compares applied hashes. It rejects an edited applied migration and a missing folder that sorts before
-an already-applied folder. If the database has migrations absent from this checkout, it reports
-`database_ahead` and applies nothing, supporting rollback to compatible application code. This does not
+an already-applied folder. If the database has every migration of this checkout and more, it reports
+`database_ahead` and applies nothing, supporting rollback to compatible application code. If it has others but lacks one of this checkout, the histories have
+parted and the run fails with `mixed_history`; the startup check gives the same answer. This does not
 make an incompatible contract migration reversible.
 
 Drizzle's ledger upgrade and all pending SQL run inside one outer transaction. Failure rolls both back;

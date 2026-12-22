@@ -1,6 +1,6 @@
 // `bun packages/db/src/migrate-cli.ts`: the one command that applies the migrations. It runs once, holding only the
 // `migrator` credentials, asks nothing and ends, so Compose runs it as a one-shot service and Kubernetes as a Job.
-// Exit 0 ok, 1 error, 2 an applied migration was edited, 3 a pending migration is older than one applied; a
+// Exit 0 ok, 1 error, 2 an applied migration was edited, 3 a pending migration does not follow the applied ones; a
 // configuration problem exits 78 (bootOrExit). After the migrations, and never when they fail, it sets the runtime
 // roles' passwords from their secret files in /run/secrets (roles.ts); a password failure exits 1.
 import { bootOrExit, connectionOf, defineConfig, oneOf, postgresFields, str } from "@unset-sh/server-kit";

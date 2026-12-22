@@ -41,7 +41,7 @@ export type MigrateOptions = {
   readonly retryDelaysMs?: readonly number[];
 };
 
-/** Exit 1 error, 2 an applied file was edited, 3 a pending file is older than one already applied. */
+/** Exit 1 error, 2 an applied file was edited, 3 a pending file does not follow what is applied. */
 export type MigrateFailure = {
   readonly ok: false;
   readonly exit: 1 | 2 | 3;
@@ -178,8 +178,16 @@ type LedgerRow = { readonly hash: string; readonly created_at: string; readonly 
 export const readLedger = (client: SQL): Promise<LedgerRow[]> => client<LedgerRow[]>`
   SELECT hash, created_at::text, to_jsonb(m)->>'name' AS name FROM drizzle.__drizzle_migrations m`;
 
-/** How the ledger differs from these files: applied from other SQL, applied but unknown here, and not applied. */
-export function compareLedger(migrations: readonly Migration[], rows: readonly LedgerRow[]) {
+/**
+ * How the ledger stands to these files, for the command and the startup check alike:
+ * `edited` some were applied from other SQL; `mixed` it lacks some and holds unknown ones, so neither came from the
+ * other; `behind` it only lacks some; `current` it holds them all, and `ahead` more from a newer release.
+ */
+export type LedgerVerdict =
+  | { readonly kind: "edited" | "mixed" | "behind"; readonly migrations: readonly [Migration, ...Migration[]] }
+  | { readonly kind: "current"; readonly ahead: number };
+
+export function compareLedger(migrations: readonly Migration[], rows: readonly LedgerRow[]): LedgerVerdict {
   const byName = new Map(migrations.map((m) => [m.name, m]));
   const byLegacyTime = new Map(migrations.filter((m) => m.legacyMillis !== undefined).map((m) => [m.legacyMillis, m]));
   const known = rows.map((row) => ({
@@ -187,11 +195,14 @@ export function compareLedger(migrations: readonly Migration[], rows: readonly L
     migration: row.name === null ? byLegacyTime.get(Number(row.created_at)) : byName.get(row.name),
   }));
   const done = new Set(known.map(({ migration }) => migration));
-  return {
-    edited: known.flatMap(({ row, migration }) => (migration && migration.hash !== row.hash ? [migration] : [])),
-    ahead: known.filter(({ migration }) => migration === undefined).length,
-    pending: migrations.filter((m) => !done.has(m)),
-  };
+  const ahead = known.filter(({ migration }) => migration === undefined).length;
+  const [edited, ...moreEdited] = known.flatMap(({ row, migration }) =>
+    migration && migration.hash !== row.hash ? [migration] : [],
+  );
+  if (edited !== undefined) return { kind: "edited", migrations: [edited, ...moreEdited] };
+  const [missing, ...moreMissing] = migrations.filter((m) => !done.has(m));
+  if (missing === undefined) return { kind: "current", ahead };
+  return { kind: ahead > 0 ? "mixed" : "behind", migrations: [missing, ...moreMissing] };
 }
 
 async function migrateLocked(client: SQL, migrations: Migration[], dir: string): Promise<MigrateResult> {
@@ -200,11 +211,13 @@ async function migrateLocked(client: SQL, migrations: Migration[], dir: string):
   if (rows.some((row) => row.name === null) && !existsSync(join(dir, "legacy-journal.json"))) {
     return failure(1, "legacy_history_unavailable");
   }
-  const { edited, ahead, pending } = compareLedger(migrations, rows);
-  if (edited.length > 0) return failure(2, "checksum_mismatch", at(edited[0]));
+  const verdict = compareLedger(migrations, rows);
+  if (verdict.kind === "edited") return failure(2, "checksum_mismatch", at(verdict.migrations[0]));
+  if (verdict.kind === "mixed") return failure(3, "mixed_history", at(verdict.migrations[0]));
   // The database is newer than this code (a rollback deploy): the old code runs against the expand-compatible schema.
-  if (ahead > 0) return { ok: true, applied: [], ahead };
+  if (verdict.kind === "current" && verdict.ahead > 0) return { ok: true, applied: [], ahead: verdict.ahead };
 
+  const pending: readonly Migration[] = verdict.kind === "behind" ? verdict.migrations : [];
   const newest = migrations.filter((m) => !pending.includes(m)).at(-1)?.name;
   // v1 can apply older missing folders; Unset refuses to introduce one before an applied migration.
   const late = newest === undefined ? undefined : pending.find((m) => m.name.localeCompare(newest) <= 0);
