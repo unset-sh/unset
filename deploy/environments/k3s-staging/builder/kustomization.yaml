@@ -7,3 +7,5 @@ resources:
   - namespace.yaml
   - registry.yaml
   - network.yaml
+configMapGenerator:
+  - { name: builder-runc, files: [runc.sh], options: { disableNameSuffixHash: true } }
