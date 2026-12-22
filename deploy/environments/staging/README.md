@@ -489,7 +489,8 @@ errors and certificate renewal failures; stop rollout on any critical-flow failu
 Never roll Tap back with the app. A Compose file from before `tap-admin-password` starts Tap without a password and
 puts it back on `pds`. Deploy the older app from a commit that keeps today's `tap`, `pds`, `pds-tap` and
 `tap_admin_password` definitions, and add `TAP_ADMIN_PASSWORD_FILE` and the secret to the older `indexer`. The separate
-indexer image of `af8d07d0` already reads that variable; without it, that indexer starts but Tap refuses it.
+indexer image of `af8d07d0` already reads that variable. Without it that indexer starts and at first reports healthy
+although Tap refuses it, so check that its log says `channel_open`.
 
 Restore previous app digests only after checking schema compatibility, and together with the commit they were built
 from: the `migrate` command names a file inside the API image, so an image from before `packages/db` owned that command
