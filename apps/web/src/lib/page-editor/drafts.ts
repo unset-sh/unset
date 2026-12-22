@@ -519,7 +519,8 @@ export function draftsAfterSave(
         // Undone while the delete was out: the card is gone, so it stays as a new card the next save creates again.
         // A card of a kind this version does not know has nothing to make it from.
         if (draft.deleted || cleared(draft)) return [];
-        const remade = { layout: draft.layout, surface: draft.surface };
+        // Its own level is gone with it, and stays here for the save to say whom the words were for.
+        const remade = { layout: draft.layout, surface: draft.surface, visibility: draft.visibility };
         if (draft.card.kind === "text") return [{ ...newDraft(draft.id), text: draft.text, ...remade }];
         if (draft.card.kind === "unknown" || draft.content === null) return [];
         return [{ ...newDraft(draft.id, draft.card.kind), content: draft.content, ...remade }];

@@ -10,6 +10,7 @@ type Entry = {
   surface?: string;
   content?: string;
   key?: string;
+  audience?: string;
 };
 
 const links = { kind: "links", items: [{ uri: "https://a.example/", label: "A" }] } as const;
@@ -26,6 +27,7 @@ function form(...entries: Entry[]): FormData {
     data.append("surface", entry.surface ?? "");
     data.append("content", entry.content ?? "");
     data.append("key", entry.key ?? "");
+    data.append("audience", entry.audience ?? "");
   }
   return data;
 }
@@ -59,6 +61,27 @@ describe("the key of a new card", () => {
     uneven.delete("key");
     uneven.append("key", KEY);
     expect(draftsOfForm(uneven)).toBeNull();
+  });
+});
+
+describe("whom the editor showed as reading a card", () => {
+  test("goes with the text or content it writes, and is a level this version knows", () => {
+    const [text, content] = [
+      { rkey: "3a", cid: "c1", text: "New", audience: "friends" },
+      { op: "content", rkey: "", cid: "", content: linksJson, audience: "only-me" },
+    ];
+    expect(draftsOfForm(form(text, content))).toEqual([
+      { rkey: "3a", cid: "c1", audience: "friends", text: "New" },
+      { rkey: "", cid: "", audience: "only-me", content: links },
+    ]);
+    expect(draftsOfForm(form({ ...text, audience: "everyone" }))).toBeNull();
+    expect(draftsOfForm(form({ op: "delete", rkey: "3a", cid: "c1", audience: "friends" }))).toBeNull();
+  });
+
+  test("may be missing from a form of a page opened before entries named it, and is then not made up", () => {
+    const old = form({ rkey: "3a", cid: "c1", text: "New" });
+    old.delete("audience");
+    expect(draftsOfForm(old)).toEqual([{ rkey: "3a", cid: "c1", text: "New" }]);
   });
 });
 

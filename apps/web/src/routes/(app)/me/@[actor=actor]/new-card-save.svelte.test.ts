@@ -1,6 +1,7 @@
 // A new card whose save was written but never answered: it is one card however often it is sent, and one removed in the
 // meantime does not come back. The page is real; SvelteKit's form submission is stood in for, with a store that keeps
 // what each save sent the way PATCH /me/page/documents does.
+import { cardVisibility, narrows, type Visibility } from "@unset-sh/authz/visibility";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { beforeEach, expect, test, vi } from "vitest";
 import { pendingSave } from "#lib/shell/unsaved.ts";
@@ -12,8 +13,8 @@ vi.mock("$app/state", () => ({
 
 type Layout = { x: number; y: number; w: number; h: number };
 type Body = { kind: "skills"; items: string[] } | { kind: "text"; text: string };
-type Card = Body & { rkey: string; cid: string; layout?: Layout | undefined };
-type Entry = { op: string; rkey: string; cid: string; key: string; body: Body; layout?: Layout | undefined };
+type Card = Body & { rkey: string; cid: string; layout?: Layout | undefined; visibility?: Visibility | undefined };
+type Entry = Pick<Card, "rkey" | "cid" | "layout"> & { op: string; key: string; audience: string; body: Body };
 const server = vi.hoisted(() => ({
   submit: (_: FormData): Promise<unknown> => Promise.reject(new Error("no server")),
 }));
@@ -41,20 +42,22 @@ const dataNow = () => ({
   asPublic: false,
   previewAs: null,
   restricted: false,
-  pageLevel: "public",
+  pageLevel: level,
   style: null,
 });
 
 /** The cards as stored, by record key. */
 let store: Map<string, Card>;
+/** Who may see the page, as stored: another window can change it, or a card's own level, at any time. */
+let level: Visibility;
 let sent: Entry[][];
 let version: number;
 /**
  * What becomes of the next saves, in order: answered (the default); written with the answer lost; written once the
- * test lets go, the answer lost then (`hold`) or long before (`late`); the first card written and the answer lost; or
- * written, with an answer that only says it may have been.
+ * test lets go, the answer lost then (`hold`) or long before (`late`); the first card written and the answer lost;
+ * written, with an answer that only says it may have been; or lost on its way there (`drop`).
  */
-let fates: ("answer" | "lose" | "hold" | "late" | "part" | "unconfirmed")[];
+let fates: ("answer" | "lose" | "hold" | "late" | "part" | "unconfirmed" | "drop")[];
 let release: () => void;
 /** The write that is running: the page takes one at a time, so the next waits for it. */
 let writing: Promise<unknown>;
@@ -71,6 +74,7 @@ const entriesOf = (form: FormData): Entry[] => {
     rkey,
     cid: column("cid")[at] ?? "",
     key: column("key")[at] ?? "",
+    audience: column("audience")[at] ?? "",
     body: (JSON.parse(column("content")[at] || "null") as Body | null) ?? {
       kind: "text",
       text: column("text")[at] ?? "",
@@ -81,19 +85,25 @@ const entriesOf = (form: FormData): Entry[] => {
 
 /** Writes a save as the API does: a create at its key, or at a new one when it names none; never over another card. */
 function write(entries: readonly Entry[]) {
-  const answer = { saved: [] as object[], deleted: [] as object[], conflicts: [] as object[] };
+  const answer = { saved: [] as object[], deleted: [] as object[], conflicts: [] as object[], refused: [] as object[] };
   entries.forEach((entry, index) => {
     const create = entry.rkey === "";
     const rkey = create ? entry.key || `3jzfcijpj2z${version + 22}` : entry.rkey;
     if (create ? store.has(rkey) : store.get(rkey)?.cid !== entry.cid) {
       answer.conflicts.push({ rkey: entry.rkey, index });
+    } else if (
+      (entry.op === "edit" || entry.op === "content") &&
+      narrows(cardVisibility(level, store.get(rkey)?.visibility), (entry.audience || "only-me") as Visibility)
+    ) {
+      answer.refused.push({ rkey: entry.rkey, index, code: "audience_widened" });
     } else if (entry.op === "delete") {
       store.delete(rkey);
       answer.deleted.push({ rkey, index });
     } else {
       const cid = entry.op === "place" ? entry.cid : `cid-${version++}`;
       const body = entry.op === "place" ? (store.get(rkey) as Card) : entry.body;
-      store.set(rkey, { ...body, rkey, cid, layout: entry.layout ?? store.get(rkey)?.layout });
+      const { layout, visibility } = store.get(rkey) ?? {};
+      store.set(rkey, { ...body, rkey, cid, layout: entry.layout ?? layout, visibility });
       answer.saved.push({ rkey, cid, index });
     }
   });
@@ -102,6 +112,7 @@ function write(entries: readonly Entry[]) {
 
 beforeEach(() => {
   store = new Map();
+  level = "public";
   sent = [];
   version = 1;
   fates = [];
@@ -115,7 +126,7 @@ beforeEach(() => {
     const writes = (async () => {
       await before;
       await letGo;
-      return write(fate === "part" ? entries.slice(0, 1) : entries);
+      return write(fate === "drop" ? [] : fate === "part" ? entries.slice(0, 1) : entries);
     })();
     writing = writes;
     if (fate === "late") return { result: { type: "error" }, update: () => Promise.resolve() };
@@ -123,8 +134,8 @@ beforeEach(() => {
     if (fate !== "answer" && fate !== "unconfirmed")
       return { result: { type: "error" }, update: () => Promise.resolve() };
     const conflicts = entries.map(({ rkey }, index) => ({ rkey, index }));
-    const save = fate === "answer" ? written : { saved: [], deleted: [], conflicts };
-    const answer = { error: null, save: { refused: [], unsaved: [], ...save } };
+    const save = fate === "answer" ? written : { saved: [], deleted: [], conflicts, refused: [] };
+    const answer = { error: null, save: { unsaved: [], ...save } };
     return { result: { type: "success" }, update: () => view.rerender({ data: dataNow(), form: answer } as never) };
   };
   view = render(Page, { props: { data: dataNow(), form: null } as never });
@@ -371,5 +382,129 @@ test("Sign out's save is over once the card and its edit are both saved", async 
   await lost();
   await addSkill("Glaze");
   expect(await pendingSave()?.()).toBe(true);
+  expect(cards()).toEqual(["Clay, Glaze"]);
+});
+
+/** Opens the page anew, as stored: `cards`, on a page at `page`. */
+const open = (page: Visibility, ...cards: Card[]) => {
+  view.unmount();
+  level = page;
+  for (const card of cards) store.set(card.rkey, card);
+  view = render(Page, { props: { data: dataNow(), form: null } as never });
+};
+const CARD = "3jzfcijpj2z2a";
+const skills = (visibility?: Visibility): Card & { kind: "skills" } => ({
+  kind: "skills",
+  items: ["Clay"],
+  rkey: CARD,
+  cid: "cid-clay",
+  layout: { x: 0, y: 0, w: 1, h: 2 },
+  visibility,
+});
+
+test("words written for few are not saved for more by a retry: the member is told, and presses Save again", async () => {
+  open("only-me");
+  await addSkills("Clay");
+  fates = ["drop"];
+  await pressSave();
+  await lost();
+  level = "public";
+  await pressSave();
+  expect(await screen.findAllByText(/Your page is public now.*anyone could read it/)).not.toHaveLength(0);
+  // Time for a save nobody asked for to go out and be written.
+  await new Promise((done) => setTimeout(done, 50));
+  expect(cards()).toEqual([]);
+  expect(screen.getByRole("button", { name: /Clay/ })).toBeInTheDocument();
+  expect(pendingSave()).not.toBeNull();
+  await pressSave();
+  await screen.findByText("Saved");
+  expect(cards()).toEqual(["Clay"]);
+});
+
+test("an edit in a window opened before the page was opened up waits for the member too, as Sign out's save does", async () => {
+  open("friends", skills());
+  await addSkill("Secret");
+  level = "followers";
+  expect(await pendingSave()?.()).toBe(false);
+  expect(await screen.findAllByText(/Your page is open to your followers now/)).not.toHaveLength(0);
+  expect(cards()).toEqual(["Clay"]);
+  expect(screen.getByRole("button", { name: /Secret/ })).toBeInTheDocument();
+  await pressSave();
+  await screen.findByText("Saved");
+  expect(cards()).toEqual(["Clay, Secret"]);
+});
+
+test("a card opened up on its own, elsewhere, waits for the member too", async () => {
+  open("public", skills("only-me"));
+  await addSkill("Secret");
+  store.set(CARD, skills());
+  await pressSave();
+  expect(await screen.findAllByText(/This card would be public now/)).not.toHaveLength(0);
+  expect(cards()).toEqual(["Clay"]);
+  await pressSave();
+  await screen.findByText("Saved");
+  expect(cards()).toEqual(["Clay, Secret"]);
+});
+
+test("a page opened up elsewhere is told of at Save, though the editor read the page again since the words", async () => {
+  open("only-me", skills());
+  await addSkill("Secret");
+  level = "public";
+  await view.rerender({ data: dataNow(), form: null } as never);
+  await pressSave();
+  expect(await screen.findAllByText(/Your page is public now/)).not.toHaveLength(0);
+  expect(cards()).toEqual(["Clay"]);
+});
+
+test("words written after the editor read the new level are saved at once", async () => {
+  open("only-me", skills());
+  level = "public";
+  await view.rerender({ data: dataNow(), form: null } as never);
+  await addSkill("Glaze");
+  await pressSave();
+  await screen.findByText("Saved");
+  expect(cards()).toEqual(["Clay, Glaze"]);
+});
+
+test("a page made for fewer people meanwhile refuses nothing", async () => {
+  open("public", skills());
+  await addSkill("Glaze");
+  level = "only-me";
+  await pressSave();
+  await screen.findByText("Saved");
+  expect(cards()).toEqual(["Clay, Glaze"]);
+});
+
+test("a card for the member alone, deleted and put back while the save ran, is not made again for everyone", async () => {
+  open("public", skills("only-me"), { ...skills(), rkey: "3jzfcijpj2z2b", cid: "cid-other", items: ["Other"] });
+  await removeCard(0);
+  fates = ["answer"];
+  const answer = server.submit;
+  let letGo = (): void => undefined;
+  server.submit = async (form) => {
+    await new Promise<void>((give) => (letGo = give));
+    return answer(form);
+  };
+  await fireEvent.click(await screen.findByRole("button", { name: /^Save/ }));
+  await fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+  await screen.findByRole("button", { name: /Clay/ });
+  server.submit = answer;
+  letGo();
+  await waitFor(() => expect(cards()).toEqual(["Other"]));
+  await pressSave();
+  expect(await screen.findAllByText(/This card would be public now/)).not.toHaveLength(0);
+  expect(cards()).toEqual(["Other"]);
+});
+
+test("on a page whose level could not be read, nothing is saved for others before the member was told who they are", async () => {
+  open("public", skills());
+  view.unmount();
+  view = render(Page, { props: { data: { ...dataNow(), pageLevel: null }, form: null } as never });
+  await addSkill("Glaze");
+  await pressSave();
+  expect(await screen.findAllByText(/This card would be public now/)).not.toHaveLength(0);
+  expect(cards()).toEqual(["Clay"]);
+  await pressSave();
+  await screen.findByText("Saved");
   expect(cards()).toEqual(["Clay, Glaze"]);
 });

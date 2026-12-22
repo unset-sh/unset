@@ -1,4 +1,5 @@
 // The save form as the page's action reads it: one entry per card, in parallel fields.
+import { isVisibility } from "@unset-sh/authz/visibility";
 import { isSurface } from "@unset-sh/card-grid";
 import { parseContent } from "#lib/card-board/content.ts";
 import { parseLayoutField } from "#lib/card-board/layout.ts";
@@ -15,15 +16,17 @@ const TID = /^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$/;
 
 /**
  * One entry of the save form, read from its parallel fields: `op`, `rkey`, `cid`, `text`, `layout` ("" keeps the
- * stored one, else "x,y,w,h"), `surface` ("" keeps it), `content` (JSON, content entries only) and `key` (the record
- * key of a new card, "" on every other entry). Null when the fields do not make an entry of its `op`.
+ * stored one, else "x,y,w,h"), `surface` ("" keeps it), `content` (JSON, content entries only), `key` (the record
+ * key of a new card, "" on every other entry) and `audience` (whom the editor showed as reading what an edit or content
+ * entry writes, "" when it says nothing). Null when the fields do not make an entry of its `op`.
  */
 function draftOf(fields: readonly (FormDataEntryValue | undefined)[]): DocumentDraft | null {
-  const [op, rkey, cid, text, layout, surface, content, key = ""] = fields;
+  const [op, rkey, cid, text, layout, surface, content, key = "", audience = ""] = fields;
   if (typeof op !== "string" || typeof rkey !== "string" || typeof cid !== "string") return null;
   if (typeof text !== "string" || typeof layout !== "string" || typeof surface !== "string") return null;
   if (typeof key !== "string" || (key !== "" && (rkey !== "" || !TID.test(key)))) return null;
-  const named = key === "" ? {} : { key };
+  if (audience !== "" && !(isVisibility(audience) && (op === "edit" || op === "content"))) return null;
+  const named = { ...(key === "" ? {} : { key }), ...(isVisibility(audience) ? { audience } : {}) };
   if (typeof content !== "string" || !OPS.some((known) => known === op)) return null;
   if (op === "content") {
     // A new card has no rkey and no CID yet, and its content creates it; a known card names the CID the editor opened.
@@ -86,12 +89,13 @@ export function draftsOfForm(data: FormData): DocumentDraft[] | null {
   const columns = FIELDS.map((field) => data.getAll(field));
   const count = columns[0]?.length ?? 0;
   if (!columns.every((values) => values.length === count)) return null;
-  // A page opened before new cards had keys sends none: the API picks them.
-  const keys = data.getAll("key");
-  if (keys.length !== 0 && keys.length !== count) return null;
+  // A page opened before new cards had keys sends none: the API picks them. One opened before entries named an audience
+  // names none: the API then takes the words for the member's own eyes.
+  const added = ["key", "audience"].map((field) => data.getAll(field));
+  if (!added.every((values) => values.length === 0 || values.length === count)) return null;
   const documents: DocumentDraft[] = [];
   for (let index = 0; index < count; index += 1) {
-    const draft = draftOf([...columns, keys].map((values) => values[index]));
+    const draft = draftOf([...columns, ...added].map((values) => values[index]));
     if (draft === null) return null;
     documents.push(draft);
   }

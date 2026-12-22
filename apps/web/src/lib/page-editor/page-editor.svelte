@@ -97,7 +97,7 @@
   {#if data.asPublic && target.viewAs}
     {@render preview?.()}
   {:else}
-    <SaveFields changed={flow.changed} />
+    <SaveFields changed={flow.changed} audienceOf={target.cardPrivacy ? flow.audienceOf : undefined} />
     <p class="sr-only" role="status">{board.announcement}</p>
     <p class="sr-only" role="status">{flow.noticeText}</p>
     {#if target.cardPrivacy}

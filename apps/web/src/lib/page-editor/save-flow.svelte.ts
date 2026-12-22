@@ -1,4 +1,5 @@
 // Saving the page: what Save sends, the notice and save bar's state, the save's answer, and leaving with unsaved words.
+import { cardVisibility, isVisibility, narrows, type Visibility } from "@unset-sh/authz/visibility";
 import { tick, untrack } from "svelte";
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { browser } from "$app/env";
@@ -11,7 +12,7 @@ import type { EditorView } from "./view.ts";
 import type { BoardState } from "./board-state.svelte.ts";
 import { draftsAfterReload, draftsAfterSave, edited, putBack, type Sent, saveBytes, toSend } from "./drafts.ts";
 import { MAX_SAVE_BYTES } from "./limits.ts";
-import { problemsOf } from "./refusals.ts";
+import { problemsOf, type SaveAnswer, widenedReason } from "./refusals.ts";
 
 /** The browser's platform: the User-Agent Client Hints brand where there is one, else navigator.platform. */
 const platform = browser
@@ -45,6 +46,11 @@ export class SaveFlow {
   #unanswered = $state.raw<readonly ReadonlyMap<string, Sent>[]>([]);
   /** What may be written without the page knowing: the save that is out, over those that got no answer. */
   #out = $derived(new SvelteMap([...this.#unanswered, this.saving ?? []].flatMap((sent) => [...sent])));
+  /**
+   * The page's level the member's unsaved words were written under. A new read moves it only while nothing is unsaved,
+   * or once the member was told of the change: a save never takes words to more people than that.
+   */
+  #shownLevel = $state.raw<Visibility | null>(null);
   /** The page's cards as last taken into the drafts, to tell a new read from the one kept when a reload fails. */
   #taken: EditorView["data"]["cards"] | null = null;
   #cards = $derived.by(() => this.#view().data.cards.filter((card) => !this.#gone.has(card.rkey)));
@@ -120,6 +126,7 @@ export class SaveFlow {
     this.#view = view;
     this.#board = board;
     this.#dialogOpen = dialogOpen;
+    this.#shownLevel = untrack(() => this.#levelNow());
     this.retryPending = untrack(() => view().form?.save?.stopped === "pds_unreachable");
 
     // A reload that is not a save's merges in the reloaded cards for unedited drafts; a save's own is reconciled below.
@@ -131,6 +138,11 @@ export class SaveFlow {
         this.#takeUnanswered();
         board.reconcile((drafts) => draftsAfterReload(this.#cards, drafts));
       });
+    });
+
+    $effect(() => {
+      const level = this.#levelNow();
+      if (!this.dirty && level !== null) this.#shownLevel = level;
     });
 
     // Leaving asks first. A visit that keeps the editor keeps its drafts, as the public preview does; the route id
@@ -189,6 +201,40 @@ export class SaveFlow {
       return (cids.get(entry.id) ?? entry.cid) === entry.cid;
     });
     return problemsOf({ ...save, conflicts }, sent);
+  }
+
+  /** The page's level as last read; null when that read failed. */
+  #levelNow(): Visibility | null {
+    const { pageLevel } = this.#view().data;
+    return isVisibility(pageLevel) ? pageLevel : null;
+  }
+
+  /** Whom the editor shows as reading the card of draft `id`, for the save to name; "" when the page's level is unknown. */
+  audienceOf = (id: string): Visibility | "" => {
+    const own = this.#board.documents.find((draft) => draft.id === id)?.visibility ?? undefined;
+    return this.#shownLevel === null ? "" : cardVisibility(this.#shownLevel, own);
+  };
+
+  /**
+   * `problems` with, for each card more people would read now, who they are. The member is told of them here, so the
+   * next press of Save names them.
+   */
+  #toldOfReaders(save: SaveAnswer, sent: ReadonlyMap<string, Sent>, problems: ReturnType<typeof problemsOf>) {
+    const level = this.#levelNow();
+    const widened = save.refused.filter(({ code }) => code === "audience_widened");
+    if (level === null || widened.length === 0) return problems;
+    const ids = [...sent.keys()];
+    const byPage = this.#shownLevel !== null && narrows(level, this.#shownLevel);
+    for (const { index } of widened) {
+      const draft = this.#board.documents.find(({ id }) => id === ids[index]);
+      const problem = problems.get(ids[index] ?? "");
+      if (draft === undefined || problem === undefined) continue;
+      draft.visibility = this.#cards.find(({ rkey }) => rkey === draft.rkey)?.visibility ?? null;
+      const reason = widenedReason(cardVisibility(level, draft.visibility ?? undefined), byPage);
+      problems.set(draft.id, { ...problem, reason });
+    }
+    this.#shownLevel = level;
+    return problems;
   }
 
   /** Clears why the last save failed, as Discard does. */
@@ -283,7 +329,9 @@ export class SaveFlow {
           const recovering = this.#unanswered.length > 0;
           this.#takeUnanswered();
           board.reconcile((drafts) => draftsAfterSave(this.#cards, drafts, sent, this.#gone, form?.save?.saved ?? []));
-          board.problems = form?.save ? this.#problemsOf(form.save, sent) : new SvelteMap();
+          board.problems = form?.save
+            ? this.#toldOfReaders(form.save, sent, this.#problemsOf(form.save, sent))
+            : new SvelteMap();
           this.retryPending = form?.save?.stopped === "pds_unreachable";
           this.justSaved = board.problems.size === 0 && form?.save?.stopped === undefined;
           // The page now shows what an unanswered save wrote, so what this one could not send yet can go. Not what the

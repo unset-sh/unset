@@ -208,6 +208,9 @@ A save can fail or finish only partly. Your unsaved changes stay on the page.
   save again. The wording is in `src/lib/page-editor/refusals.ts`.
 - **Conflict.** The card changed somewhere else since you opened it. Copy your words, reload the page, then make the
   change again on the new version.
+- **More people could read it now.** Your page, or the card, was opened up in another window after you wrote the words.
+  Nothing of that card is saved, and its message says who could read it. Press **Save** again to save it for them. A
+  page made for fewer people since stops nothing.
 - **Signed out.** The bar links to sign-in. Your words are still on the page.
 - **Sign in again for pictures.** Your sign-in is older than picture saving. The bar links to sign-in.
 - **Save incomplete.** Some cards may already be saved while their audience copies still need updating. Choose **Retry** to finish, even if no cards remain marked as changed. The editor keeps saved card identities so the retry does not create those cards again.
@@ -330,7 +333,9 @@ the entry for each card:
 
 A new card has an empty `rkey` and `cid`, which tells the API to create it: an `edit` for a text card, a `content`
 entry with the card's layout and surface for any other kind. Its `key` is the record key it is made with, a TID the
-editor chose when the card was added (`record-key.ts`); the field is empty on every other entry. A new article goes only once its form has an address and
+editor chose when the card was added (`record-key.ts`); the field is empty on every other entry. An `edit` or `content`
+entry of the member's own page also names its `audience`: whom the editor showed as reading the card, by the card's own
+level and the page's, the stricter of the two. A new article goes only once its form has an address and
 a title.
 
 The API takes one entry per card. An answer lists `conflicts` and `refused` entries by index, which `problemsOf` in
@@ -392,7 +397,8 @@ them, so it is not sent, and closing its form takes it away. A new pictures card
 `draftsAfterSave` reconciles the drafts once a save has answered and the cards reloaded:
 
 - A draft keeps its edits and its id. A deleted card the answer names leaves the page; if its delete was undone while
-  the save was out, it stays as a new card (text or content) that the next save creates again.
+  the save was out, it stays as a new card (text or content) that the next save creates again. The deleted card's own
+  level stays with the draft, for that save to name.
 - A saved draft takes the reloaded card's `cid` only when that card holds the words or content and surface that were
   sent. A card still on the opened CID was not written; one with other words was changed elsewhere, so the draft keeps
   its CID and its next save reports the conflict. Its layout is taken once the card sits where it was sent. The API
@@ -421,6 +427,14 @@ lost save wrote comes back as a conflict, and the page read with that answer sho
 reported, and Save goes on once by itself with what is left, now on the right `cid`. It does so only if nothing was
 changed since the press of Save. A new card deleted, or a new text card emptied, after a lost answer counts as unsaved
 until the page is read, and Save then deletes it if it was made.
+
+`save-flow.svelte.ts` keeps the page level the unsaved words were written under. A new read of the page moves it only
+while nothing is unsaved, so a save sent again, or one from an old window, still names the level the member saw. The API
+answers `audience_widened` when more people would read the card now. The message then says who, the draft takes the
+level as it is now, and the next press of Save names that one; no save goes on by itself after a refusal. When the
+page's level cannot be read the entry names none, which the API takes as shown to the member alone. The form a browser
+without JavaScript posts holds the same field, written by the server. A form from before the field is refused on a page
+others read, and its words stay to be copied.
 
 A reload that is not a save's (a theme change, the way back from the public view) lets unedited drafts follow their
 card and adds cards no draft holds. Edited drafts, new cards and drafts whose card is missing stay as they are, so a

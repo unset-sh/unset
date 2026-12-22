@@ -49,6 +49,8 @@ export type DocumentDraft =
       readonly cid: string;
       /** The record key a new card is made with. */
       readonly key?: string;
+      /** Whom the editor showed as reading the card: the API writes nothing that more people would read. */
+      readonly audience?: Visibility;
       readonly text: string;
       readonly layout?: CardLayout;
       readonly surface?: Surface;
@@ -58,6 +60,7 @@ export type DocumentDraft =
       readonly rkey: string;
       readonly cid: string;
       readonly key?: string;
+      readonly audience?: Visibility;
       readonly content: ItemContent;
       readonly layout?: CardLayout;
       readonly surface?: Surface;
