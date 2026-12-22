@@ -1905,6 +1905,77 @@ describe("a card deleted, or closed, while the member's PDS is away or slow", ()
   );
 });
 
+describe("a page opened while one of its cards is still being changed", () => {
+  const BOTH = [OTHER, SECRET];
+  /** A page for followers, and a card on it that the member just made as open as the page, whatever that is. */
+  const changed = async (level: string | null, seen: "written" | "not written") => {
+    const w = await world([
+      { rkey: SECRET, text: SECRET },
+      { rkey: OTHER, text: OTHER },
+    ]);
+    await setPage(w, "followers");
+    await settle(w);
+    w.open.setDown(seen === "not written");
+    await setCard(w, level);
+    w.open.setDown(false);
+    const left = (await w.recorded()).filter(([card, , state]) => card === SECRET && state !== "finished");
+    expect(left).toEqual([[SECRET, "followers", seen === "written" ? "settling" : "moving"]]);
+    return w;
+  };
+  const CASES = [null, "public"].flatMap((level) =>
+    (["written", "not written"] as const).map((seen) => ({ level, seen })),
+  );
+
+  test.each(CASES)(
+    "shows the card to everyone, when its own level is $level and $seen yet",
+    async ({ level, seen }) => {
+      for (let at = 0; at < 60; at += 1) {
+        const w = await changed(level, seen);
+        if (at > 0) w.gate.plan(at, "is refused");
+        const answer = await setPage(w, "public").catch(() => undefined);
+        w.gate.clear();
+        if (at > 0 && !w.gate.hit()) {
+          expect(at).toBeGreaterThan(1);
+          return;
+        }
+        // As the worker goes on: for as long as a pass says that something is left.
+        for (let pass = 0; pass < 6 && (await w.finish()) !== "done"; pass += 1) await w.index();
+        await w.index();
+        // Either everyone sees the card, or the member was not told that all is done, and is asked.
+        const visitor = await w.seen("visitor");
+        const marked = (await w.own()).cards.find((card) => card.rkey === SECRET)?.unfinished;
+        if (answer?.status !== 200) continue;
+        if (at === 0 || answer.body.unmoved === undefined) expect([at, visitor]).toEqual([at, BOTH]);
+        else expect([at, marked]).toEqual([at, visitor.includes(SECRET) ? undefined : "conflict"]);
+      }
+      throw new Error("the page never opened undisturbed");
+    },
+    60_000,
+  );
+
+  test.each(CASES)(
+    "keeps the card in when the page is closed again meanwhile, its own level $level and $seen yet",
+    async ({ level, seen }) => {
+      for (let at = 0; at < 60; at += 1) {
+        const w = await changed(level, seen);
+        if (at > 0) w.gate.plan(at, "is refused");
+        await setPage(w, "public").catch(() => undefined);
+        w.gate.clear();
+        if (at > 0 && !w.gate.hit()) return;
+        expect((await setPage(w, "only-me")).status).toBe(200);
+        expect([at, await w.everyone()]).toEqual([at, { visitor: [], stranger: [], follower: [], friend: [] }]);
+        await settle(w);
+        // It is back in the public repo only when opening it stopped part way, which the member is then asked about.
+        const marked = (await w.own()).cards.find((card) => card.rkey === SECRET)?.unfinished;
+        if (w.open.records.has(`${CARD_COLLECTION}/${SECRET}`)) expect([at, marked]).toEqual([at, "conflict"]);
+        expect([at, await w.everyone()]).toEqual([at, { visitor: [], stranger: [], follower: [], friend: [] }]);
+      }
+      throw new Error("the page never opened undisturbed");
+    },
+    60_000,
+  );
+});
+
 describe("a change to more people whose copies for an audience are late", () => {
   const FRIENDS: readonly Card[] = [
     { rkey: SECRET, text: SECRET, level: "friends" },

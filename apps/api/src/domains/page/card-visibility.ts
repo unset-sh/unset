@@ -462,7 +462,10 @@ export async function setCardVisibility(
     await narrowings.update(did, kept, { state: "conflict" });
     return { ok: false, reason: "two_versions" };
   }
-  // A retry finishes what was asked and never opens a card, whatever its page says by now.
+  // A card its page alone keeps from everyone goes where its page is by now.
+  if (by === "retry" && held !== undefined && !held.withPage && asOpenAsPage(held) && narrows(asked, held.level))
+    return setCardVisibility(moves, did, rkey, cid, level, "page");
+  // Any other retry finishes what was asked and never opens a card.
   if (by === "retry" && held !== undefined && narrows(asked, held.level)) {
     await narrowings.update(did, held, { state: "conflict" });
     return { ok: false, reason: "two_versions" };
@@ -705,11 +708,16 @@ async function cardsInRepo(repo: CardRepo, did: Did, page: unknown) {
   return { ok: true as const, cards: [...cards.values()] };
 }
 
+/** Whether only the page keeps the card from everyone: its own level, as asked for, is the page's or everyone. */
+const asOpenAsPage = (change: Narrowing): boolean =>
+  change.deletes !== true && (change.ownLevel === null || change.ownLevel === "public");
+const ownLevelOf = ({ ownLevel }: Narrowing) => (ownLevel === null ? {} : { visibility: ownLevel });
+
 /**
  * After the page's own level changed, moves every card whose place no longer matches its level. `unmoved` counts those
  * that could not be, which the graph worker tries again; `moved` holds the changes to fewer people that are done. A card
- * the member is still changing on its own, or has two versions of, is left to that; so is one in `tried`. Only a page
- * that names its level opens any card (visibility.ts `cardsLevel`).
+ * the member is still changing to a level of its own, or has two versions of, is left to that; so is one in `tried`.
+ * Only a page that names its level opens any card (visibility.ts `cardsLevel`).
  */
 export async function rehomeCards(
   moves: CardMoves,
@@ -729,9 +737,13 @@ export async function rehomeCards(
   const inRepo = (open.ok ? open.cards : []).map((card) => ({ ...card, place: "public" }));
   const inSpace = (closed.ok ? closed.cards : []).map((card) => ({ ...card, place: "private" }));
   const misplaced = new Map<string, (typeof inRepo)[number]>();
-  for (const card of [...inRepo, ...inSpace]) {
-    const change = held.get(card.rkey);
-    if (tried.has(card.rkey) || (change !== undefined && (!change.withPage || change.state === "conflict"))) continue;
+  for (const found of [...inRepo, ...inSpace]) {
+    const change = held.get(found.rkey);
+    if (tried.has(found.rkey) || change?.state === "conflict") continue;
+    if (change !== undefined && !change.withPage && !asOpenAsPage(change)) continue;
+    const { visibility: _written, ...place } = found;
+    // What the member asked for last, though the page may still name the level before it.
+    const card = change === undefined || change.withPage ? found : { ...place, ...ownLevelOf(change) };
     const opens = cardVisibility(level, card.visibility) === "public";
     // A card its page closed, on a page that opened again before the card had moved, is let go of too.
     const waiting = card.place === "private" || change !== undefined;
