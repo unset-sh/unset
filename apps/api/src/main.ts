@@ -59,14 +59,14 @@ const bookmarks = createBookmarks({
   serialize: (did, work) =>
     withAdvisoryLock({ pool: stores.bookmarkLockPool, log }, LockNamespace.bookmarks, did, work, { keepAlive: true }),
 });
-const plugins = await wirePlugins(stores, graph, bookmarks, communities, jobs);
+const plugins = wirePlugins(stores, graph, bookmarks, communities, jobs);
 const pageJob = wirePageJob(stores, images, jobs);
 const pages = wirePages(stores, images, uploads, wirePageCards(stores, images), plugins, pageJob);
 const moderation = await wireModeration(stores, graph, uploads);
 const auth = wireAuth(stores, chatAccounts, graph, pages, plugins);
 const chat = await wireChat(stores, chatAccounts, graph, auth);
 const search = wireSearch(stores);
-const housekeeping = wireHousekeeping(stores, uploads, chatAccounts, auth, jobs);
+const housekeeping = wireHousekeeping(stores, uploads, chatAccounts, auth, plugins, jobs);
 
 const clients = {
   db: stores.database,

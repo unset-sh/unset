@@ -51,6 +51,11 @@ export type ErasedMembers = {
    * still erased by the retry about 15 minutes later.
    */
   returned(did: Did, signedUp: boolean): Promise<void>;
+  /**
+   * Runs `work` for each member erased since `since`, the latest first and at most `limit`, holding the DID's erasure
+   * lock and leaving out one who has come back. Answers for how many; when some failed it throws after the others.
+   */
+  again(since: Date, limit: number, work: (did: Did) => Promise<void>, signal: AbortSignal): Promise<number>;
   /** Runs `work` holding the DID's erasure lock, which a retry holds while it rechecks and erases. */
   serialize<T>(did: Did, work: () => Promise<T>): Promise<T>;
 };

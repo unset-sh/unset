@@ -94,6 +94,30 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
         );
       });
     },
+    async again(since, limit, work, signal) {
+      const rows = (await pool`
+        SELECT did FROM app.erased_member WHERE erased_at > ${since} ORDER BY erased_at DESC LIMIT ${limit}`) as {
+        did: string;
+      }[];
+      const failures: unknown[] = [];
+      let count = 0;
+      for (const did of rows.flatMap((row) => parseDid(row.did) ?? [])) {
+        signal.throwIfAborted();
+        try {
+          await exclusive(did, async () => {
+            // A member who came back since keeps what they stored: `returned` waits for this lock.
+            const [still] = (await pool`SELECT 1 AS erased FROM app.erased_member WHERE did = ${did}`) as unknown[];
+            if (still === undefined) return;
+            await work(did);
+            count += 1;
+          });
+        } catch (cause) {
+          failures.push(cause);
+        }
+      }
+      if (failures.length > 0) throw new AggregateError(failures, `${failures.length} erased members not done again`);
+      return count;
+    },
     serialize: exclusive,
     returned(did, signedUp) {
       return exclusive(did, async () => {
