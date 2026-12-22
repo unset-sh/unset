@@ -695,17 +695,25 @@ A `moving` that stays means the member's PDS does not answer or their sign-in ha
 member's own choice. Neither can be finished for them: do not delete the rows, and roll back only once the owner accepts
 that those cards show again, or fix forward.
 
-Before restoring an API image from before migration `20261222214707_access_ended`, finish what members ended in the same
-way: that image does not read `app.access_ended`, so whoever was taken off would be let in again until their removal is
-done. With `web` stopped and `api` running, ask for the visits and count what is left:
+Before restoring an API image from before migration `20261222214707_access_ended`, `app.access_ended` must be empty. That
+image does not read the table, so each row left is someone who would be let in again. With `web` stopped and `api`
+running, ask for the visits of everyone a row waits for, and count what is left:
 
 ```sh
 dc exec postgres psql -U postgres -d unset -c \
-  "UPDATE app.graph_due SET due_at = now() WHERE did IN (SELECT actor FROM app.access_ended)"
+  "INSERT INTO app.graph_due (did)
+   SELECT DISTINCT CASE state WHEN 'pending' THEN actor ELSE other END FROM app.access_ended WHERE state <> 'conflict'
+   ON CONFLICT (did) DO UPDATE SET due_at = now()"
 dc exec postgres psql -U postgres -d unset -c "SELECT state, count(*) FROM app.access_ended GROUP BY state"
 ```
 
-A row that stays waits for a data server or for its member to sign in again. Do not delete it.
+| State      | What it waits for                                                                                                                 |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `pending`  | The data server of the member who asked, or for them to sign in again                                                             |
+| `settling` | The same of the other person: their own list or record still says otherwise                                                       |
+| `conflict` | The member who asked. No visit ends it: another app made the relationship anew, and they have to end it again or make it in unset |
+
+Do not delete rows, and do not roll back while any is left: fix forward instead.
 
 Restore previous app digests only after checking schema compatibility, and together with the commit they were built
 from: the `migrate` command names a file inside the API image, so an image from before `packages/db` owned that command
