@@ -1,7 +1,7 @@
 # Toolbox
 
 Packages we've already weighed and expect to need. A few are already dependencies of one workspace: CodeMirror (web),
-Nodemailer (API), Noble hashes (avatar), and LayerChart and TanStack Table (brand's gallery). The rest are not installed. Look here before you add a
+Nodemailer and BullMQ (API), Noble hashes (avatar), and LayerChart and TanStack Table (brand's gallery). The rest are not installed. Look here before you add a
 package or write code for a general problem, then follow
 [0022](decisions/0022-built-ins-and-proven-packages-first.md): built-ins first, a proven package next, our own code
 last. C1 and other row names are explained in
@@ -35,7 +35,7 @@ last. C1 and other row names are explained in
 | Cryptography (never our own)              | Web Crypto                                                              | Noble curves, hashes and post-quantum, for gaps only                                                                                            | TweetNaCl                                 |
 | Feature flags                             | Settings, a Postgres table                                              | OpenFeature with Flagsmith or Unleash                                                                                                           |                                           |
 | Retries and outside calls                 | Our guarded fetch and its timeouts                                      | Ky (an option only, never around the guard), p-retry, opossum                                                                                   |                                           |
-| Jobs                                      |                                                                         | BullMQ, chosen in [0013](decisions/0013-background-work-runs-inside-the-api.md), not installed until C1; Hatchet (an option only)               |                                           |
+| Jobs                                      | BullMQ on the queue Valkey (`libs/valkey/jobs.ts`)                      | Chosen in [0013](decisions/0013-background-work-runs-inside-the-api.md); Hatchet (an option only)                                               |                                           |
 | Logging                                   | `packages/server-kit`'s structured logger                               | Pino                                                                                                                                            |                                           |
 | SvelteKit on Bun                          |                                                                         | @sveltejs/adapter-bun (once the custom server goes)                                                                                             |                                           |
 | MCP development                           |                                                                         | @modelcontextprotocol/inspector                                                                                                                 |                                           |

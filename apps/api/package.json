@@ -61,8 +61,10 @@
     "@unset-sh/seal": "workspace:*",
     "@unset-sh/server-kit": "workspace:*",
     "better-auth": "1.7.30",
+    "bullmq": "6.9.0",
     "drizzle-orm": "catalog:",
     "elysia": "catalog:",
+    "ioredis": "6.2.0",
     "nodemailer": "10.6.1"
   },
   "devDependencies": {

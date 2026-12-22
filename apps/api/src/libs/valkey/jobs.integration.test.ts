@@ -1,0 +1,332 @@
+// Background jobs on a real Valkey and Postgres: what is asked for and what Postgres holds is done, whatever happens to
+// the queue, a worker or the process. Fails, never skips, without them (PGHOST, PGUSER, VALKEY_URL, VALKEY_PASSWORD).
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import type { Connection } from "@unset-sh/server-kit";
+import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
+import { clientOf } from "./client.ts";
+import { type AppOptions, startApp, TABLES } from "./test-jobs-app.ts";
+import { Relay } from "./test-relay.ts";
+
+const url = process.env.VALKEY_URL;
+const password = process.env.VALKEY_PASSWORD;
+if (!url || !password) throw new Error("jobs.integration.test.ts needs a Valkey: set VALKEY_URL and VALKEY_PASSWORD");
+const VALKEY = { url, password, timeoutMs: 1_000 };
+const valkey = clientOf(VALKEY);
+
+/** Long enough for a stalled job to be found and run again with `LOCK_MS`, on a loaded machine. */
+const SOON_MS = 20_000;
+const LOCK_MS = 1_000;
+
+let postgres: TestPostgres;
+let database: string;
+let connection: Connection;
+let prefix: string;
+const ends: (() => Promise<unknown>)[] = [];
+
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+});
+afterAll(async () => {
+  valkey.close();
+  await postgres.stop();
+});
+afterEach(async () => {
+  for (const end of ends.splice(0).toReversed()) await end();
+  await wipe();
+});
+
+/** A database and queue keys of the test's own. */
+async function setUp() {
+  database = await postgres.createDatabase();
+  await postgres.sql(database, `${TABLES}; GRANT ALL ON work, run, run_n_seq TO migrator`);
+  connection = {
+    hostname: postgres.host,
+    port: postgres.port,
+    database,
+    username: "migrator",
+    password: postgres.migratorPassword,
+    tls: false,
+  };
+  prefix = `jobs-test-${crypto.randomUUID()}`;
+}
+
+/** Every key the queue has, gone, as after a lost volume. */
+async function wipe() {
+  const keys = (await valkey.send("KEYS", [`${prefix}:*`])) as string[];
+  if (keys.length > 0) await valkey.send("DEL", keys);
+  return keys.length;
+}
+
+const optionsOf = (copy: string, more: Partial<AppOptions> = {}): AppOptions => ({
+  postgres: connection,
+  valkey: VALKEY,
+  prefix,
+  copy,
+  lockMs: LOCK_MS,
+  restoreEveryMs: 500,
+  ...more,
+});
+
+/** The app inside this process, with what it logged. */
+function here(copy: string, more?: Partial<AppOptions>) {
+  const lines: Record<string, unknown>[] = [];
+  const app = startApp(optionsOf(copy, more), (line) => lines.push(JSON.parse(line) as Record<string, unknown>));
+  ends.push(app.stop);
+  return { ...app, lines, logged: (event: string) => lines.filter((line) => line.event === event) };
+}
+
+/** The app as its own process. */
+function apart(copy: string, more?: Partial<AppOptions>) {
+  const child = Bun.spawn([process.execPath, `${import.meta.dir}/test-jobs-app.ts`], {
+    env: { PATH: process.env.PATH ?? "", JOBS_APP: JSON.stringify(optionsOf(copy, more)) },
+    stdout: "ignore",
+    stderr: "inherit",
+  });
+  ends.push(() => {
+    child.kill("SIGKILL");
+    return child.exited;
+  });
+  return child;
+}
+
+async function relayed() {
+  const relay = new Relay(VALKEY.url);
+  await relay.up();
+  ends.push(() => relay.down());
+  return relay;
+}
+
+const query = (text: string) => postgres.sql(database, text);
+const want = (id: string, hold?: string) =>
+  query(`INSERT INTO work (id, hold) VALUES ('${id}', ${hold === undefined ? "NULL" : `'${hold}'`})
+    ON CONFLICT (id) DO UPDATE SET version = work.version + 1`);
+const release = (id: string) => query(`UPDATE work SET hold = NULL WHERE id = '${id}'`);
+const isDone = async (id: string) => (await query(`SELECT done = version FROM work WHERE id = '${id}'`)) === "t";
+const runsOf = async (id: string) => Number(await query(`SELECT count(*) FROM run WHERE id = '${id}'`));
+/** Asks for a run once the app, just started, has reached the queue. */
+const ask = (app: { enqueue: (id: string) => Promise<void> }, id: string) =>
+  until(() =>
+    app.enqueue(id).then(
+      () => true,
+      () => false,
+    ),
+  );
+/** Pairs of runs for one id that were under way at the same moment. */
+const overlaps = async () =>
+  Number(
+    await query(`SELECT count(*) FROM run a JOIN run b ON a.id = b.id AND a.n < b.n
+      AND b.started < coalesce(a.ended, 'infinity') AND a.started < coalesce(b.ended, 'infinity')`),
+  );
+
+async function until(holds: () => Promise<boolean> | boolean, ms = SOON_MS) {
+  const end = performance.now() + ms;
+  while (!(await holds())) {
+    if (performance.now() > end) throw new Error(`not within ${ms} ms: ${holds.toString()}`);
+    await Bun.sleep(50);
+  }
+}
+
+test("a change saved while the queue is away is refused by the queue, and done once it is back", async () => {
+  await setUp();
+  const relay = await relayed();
+  await relay.down();
+  const app = here("a", { valkey: { ...VALKEY, url: relay.url }, restoreEveryMs: 60_000 });
+  await want("alice");
+  await expect(app.enqueue("alice")).rejects.toThrow();
+  expect(await app.exhausted()).toBeUndefined();
+  expect(await isDone("alice")).toBe(false);
+  await relay.up();
+  await until(() => isDone("alice"));
+  expect(app.logged("jobs.queue_away")).toHaveLength(1);
+  expect(app.logged("jobs.queue_back")).toHaveLength(1);
+}, 60_000);
+
+test("a silent queue refuses a request within the timeout, and work goes on when it answers", async () => {
+  await setUp();
+  const relay = await relayed();
+  const app = here("a", { valkey: { ...VALKEY, url: relay.url } });
+  await want("alice");
+  await ask(app, "alice");
+  await until(() => isDone("alice"));
+  relay.mode = "mute";
+  await want("alice");
+  const from = performance.now();
+  await expect(app.enqueue("alice")).rejects.toThrow();
+  expect(performance.now() - from).toBeLessThan(VALKEY.timeoutMs + 1_000);
+  relay.mode = "open";
+  await until(() => isDone("alice"));
+}, 60_000);
+
+test("a worker whose finished job was never acknowledged takes the next one", async () => {
+  await setUp();
+  const relay = await relayed();
+  const app = here("a", { valkey: { ...VALKEY, url: relay.url } });
+  await want("alice", "open");
+  await ask(app, "alice");
+  await until(async () => (await runsOf("alice")) === 1);
+  // Valkey hears the worker, and its answers are lost, as when a network drops a connection without a word.
+  relay.mode = "deaf";
+  await release("alice");
+  await until(() => isDone("alice"));
+  await Bun.sleep(1_000);
+  relay.mode = "open";
+  await want("bob");
+  await until(() => isDone("bob"), 45_000);
+}, 90_000);
+
+test("after an outage of over a minute the same process works on, with what was saved meanwhile", async () => {
+  await setUp();
+  const relay = await relayed();
+  const app = here("a", { valkey: { ...VALKEY, url: relay.url } });
+  await want("before");
+  await ask(app, "before");
+  await until(() => isDone("before"));
+  await relay.down();
+  await want("during");
+  await expect(app.enqueue("during")).rejects.toThrow();
+  await Bun.sleep(65_000);
+  await relay.up();
+  await until(() => isDone("during"));
+  await want("after");
+  await ask(app, "after");
+  await until(() => isDone("after"));
+}, 120_000);
+
+test("a job whose worker is killed is done by another, and the next request for it runs", async () => {
+  await setUp();
+  const first = apart("first");
+  await want("alice", "open");
+  await until(async () => (await runsOf("alice")) === 1);
+  first.kill("SIGKILL");
+  await first.exited;
+  const second = here("second");
+  // Asked again while the dead worker's job still holds the deduplication key.
+  await ask(second, "alice");
+  await release("alice");
+  await until(() => isDone("alice"));
+  const runs = await runsOf("alice");
+  await want("alice");
+  await second.enqueue("alice");
+  await until(() => isDone("alice"));
+  expect(await runsOf("alice")).toBeGreaterThan(runs);
+}, 60_000);
+
+test("a job that kills its workers stops after its attempts and is reported, and a later one settles it", async () => {
+  await setUp();
+  await want("alice", "die");
+  for (const copy of ["one", "two"]) await apart(copy, { attempts: 2 }).exited;
+  expect(await runsOf("alice")).toBe(2);
+  await release("alice");
+  const app = here("three", { attempts: 2 });
+  await until(() => app.logged("jobs.exhausted").length === 1);
+  expect(app.logged("jobs.exhausted")).toMatchObject([{ job: "work", attempt: 3 }]);
+  await until(() => isDone("alice"));
+  await until(async () => (await app.exhausted()) === 0);
+}, 60_000);
+
+test("a job that keeps failing is retried, then reported without its error's text", async () => {
+  await setUp();
+  const app = here("a", { attempts: 2 });
+  await want("alice", "fail");
+  await ask(app, "alice");
+  await until(() => app.logged("jobs.exhausted").length === 1);
+  expect(await runsOf("alice")).toBe(2);
+  expect(app.logged("jobs.failed")).toMatchObject([{ job: "work", phase: "run", attempt: 1, kind: "TypeError" }]);
+  expect(app.logged("jobs.exhausted")).toMatchObject([{ job: "work", attempt: 2, kind: "TypeError", level: "error" }]);
+  expect(JSON.stringify(app.lines)).not.toMatch(/secret|alice/);
+  expect(await app.exhausted()).toBe(1);
+}, 60_000);
+
+test("two copies run one job at a time, and a change made during a run gets one more run", async () => {
+  await setUp();
+  const [one, two] = [here("one"), here("two")];
+  await want("alice", "open");
+  await ask(one, "alice");
+  await until(async () => (await runsOf("alice")) === 1);
+  await want("alice");
+  await Promise.all(Array.from({ length: 20 }, (_, i) => (i % 2 === 0 ? one : two).enqueue("alice")));
+  await want("bob");
+  await ask(two, "bob");
+  await until(() => isDone("bob"));
+  expect(await runsOf("alice")).toBe(1);
+  await release("alice");
+  await until(() => isDone("alice"));
+  expect(await query("SELECT string_agg(version::text, ',' ORDER BY n) FROM run WHERE id = 'alice'")).toBe("1,2");
+  expect(await overlaps()).toBe(0);
+}, 60_000);
+
+test("scheduled runs and requests never overlap across two copies", async () => {
+  await setUp();
+  await want("alice", "open");
+  const everySecond = { cron: "* * * * * *", sweepId: "alice" };
+  const [one, two] = [here("one", everySecond), here("two", everySecond)];
+  await until(async () => (await runsOf("alice")) === 1);
+  await want("alice");
+  await Promise.all([one.enqueue("alice"), two.enqueue("alice")]);
+  // The schedule fires several times while the first run is held.
+  await Bun.sleep(3_000);
+  expect(await runsOf("alice")).toBe(1);
+  await release("alice");
+  await until(() => isDone("alice"));
+  expect(await overlaps()).toBe(0);
+}, 60_000);
+
+test("a restarted process finds what was saved and never asked for", async () => {
+  await setUp();
+  const first = apart("first");
+  await want("alice");
+  await until(() => isDone("alice"));
+  first.kill("SIGTERM");
+  expect(await first.exited).toBe(0);
+  await want("alice");
+  apart("second");
+  await until(() => isDone("alice"));
+}, 60_000);
+
+test("a queue that loses everything twice, once during a run, loses no work", async () => {
+  await setUp();
+  const app = here("a");
+  await want("alice", "open");
+  await ask(app, "alice");
+  await until(async () => (await runsOf("alice")) === 1);
+  await want("bob");
+  await ask(app, "bob");
+  expect(await wipe()).toBeGreaterThan(0);
+  await release("alice");
+  await until(async () => (await isDone("alice")) && (await isDone("bob")));
+  await want("alice");
+  expect(await wipe()).toBeGreaterThan(0);
+  await until(() => isDone("alice"));
+}, 60_000);
+
+test("stopping ends a running job by its signal, and another copy does it", async () => {
+  await setUp();
+  const first = here("first");
+  await want("alice", "open");
+  await ask(first, "alice");
+  await until(async () => (await runsOf("alice")) === 1);
+  const from = performance.now();
+  await first.stop();
+  expect(performance.now() - from).toBeLessThan(2_000);
+  here("second");
+  await release("alice");
+  await until(() => isDone("alice"));
+  expect(first.logged("jobs.stop_cut")).toEqual([]);
+}, 60_000);
+
+test("stopping does not wait for a job that ignores its signal, nor for a queue that is away", async () => {
+  await setUp();
+  const relay = await relayed();
+  const first = here("first", { valkey: { ...VALKEY, url: relay.url } });
+  await want("alice", "stuck");
+  await ask(first, "alice");
+  await until(async () => (await runsOf("alice")) === 1);
+  await relay.down();
+  const from = performance.now();
+  await first.stop();
+  expect(performance.now() - from).toBeLessThan(7_000);
+  expect(first.logged("jobs.stop_cut")).toHaveLength(1);
+  here("second");
+  await release("alice");
+  await until(() => isDone("alice"));
+}, 60_000);
