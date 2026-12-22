@@ -8,6 +8,7 @@ import type { SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
 import { IdentityError } from "../domains/identity/index.ts";
 import { did, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
+import type { PdsOperation } from "../libs/atproto/pds/repo-record.ts";
 import { createGroupGrantStores } from "../libs/postgres/group-grants.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
@@ -302,6 +303,80 @@ test("a call that finds a third sign-in when it goes on with the second one's cr
   expect(await calling).toEqual({ kind: "transient", code: "pds_unavailable" });
   expect((await b.sessionStore.get(did))?.tokenSet.access_token).toBe("at-3-0");
   expect(await browsers()).toEqual(["first", "second", "third"]);
+});
+
+test("an older call that waits for the renewal of a second sign-in's credentials is not handed them", async () => {
+  // Both run under one lock, as in an erasure, so the library would give the older one what the renewal brings.
+  const [a, b] = [await replica(), await replica()];
+  await b.signIn("first");
+  const older = Promise.withResolvers<Parameters<PdsOperation<void>>[0]>();
+  await a.pdsCall(null, did, async (xrpc) => older.resolve(xrpc), { idempotent: true });
+  const agent = await older.promise;
+  await b.signIn("second");
+  await expire(b);
+  const [renewing, goOn] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  server.refreshed = async () => {
+    renewing.resolve();
+    await goOn.promise;
+  };
+  const answers = await a.signInLock.exclusive(did, async () => {
+    const newer = a.callPds();
+    await renewing.promise;
+    const waiting = agent.com.atproto.server.getSession();
+    await Bun.sleep(50);
+    goOn.resolve();
+    return Promise.allSettled([newer, waiting]);
+  });
+  expect(answers).toMatchObject([
+    { status: "fulfilled", value: { kind: "ok" } },
+    { status: "fulfilled", value: { data: { did } } },
+  ]);
+  expect((await b.sessionStore.get(did))?.tokenSet.access_token).toBe("at-2-1");
+  expect(await browsers()).toEqual(["first", "second"]);
+});
+
+// A refresh token works once, and the server ends a grant whose spent token comes back.
+describe("a renewal whose answer is lost after the server spent the refresh token", () => {
+  const lostAnswer = async () => {
+    const [a, b] = [await replica(), await replica()];
+    await a.signIn("first");
+    await expire(a);
+    server.refreshed = async () => {
+      server.refreshed = async () => {};
+      throw new TypeError("fetch failed");
+    };
+    return { a, b };
+  };
+
+  test("asks to try again, and then ends the member's sessions, since no working credentials are left", async () => {
+    const { a } = await lostAnswer();
+    expect((await a.callPds()).kind).toBe("transient");
+    expect(await browsers()).toEqual(["first"]);
+    expect(await a.callPds()).toEqual({ kind: "auth_dead" });
+    expect(await browsers()).toEqual([]);
+  });
+
+  test("keeps every browser signed in when the member signs in again before the next try", async () => {
+    const { a, b } = await lostAnswer();
+    expect((await a.callPds()).kind).toBe("transient");
+    await b.signIn("second");
+    expect((await a.callPds()).kind).toBe("ok");
+    expect(await browsers()).toEqual(["first", "second"]);
+  });
+
+  test("leaves a sign-in alone that finishes while the next try is being refused", async () => {
+    const pause = pauseAt(1);
+    const [a, b] = [await replica(pause), (await lostAnswer()).a];
+    expect((await b.callPds()).kind).toBe("transient");
+    const refused = a.callPds();
+    await Promise.race([pause.reached, refused]);
+    await loseLocks();
+    await b.signIn("second");
+    pause.resume();
+    expect((await refused).kind).not.toBe("auth_dead");
+    expect(await browsers()).toEqual(["first", "second"]);
+    expect((await b.callPds()).kind).toBe("ok");
+  });
 });
 
 test("a request that has called the member's PDS before a second sign-in can call it after", async () => {

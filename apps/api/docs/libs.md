@@ -372,11 +372,20 @@ takes a token only with the key it was issued to. So each request on a session n
 of another key fails with `store.superseded` before anything is sent. The session neither spends nor deletes that set.
 `pds-call.ts` then does this for the older call:
 
-| When the second sign-in finished    | The older call                                                                              |
-| ----------------------------------- | ------------------------------------------------------------------------------------------- |
-| before its next request was sent    | restores the session once from the new set, and sends that request and later ones with it   |
-| while its request was on its way    | the PDS refuses it, since the sign-in revoked the older grant: the caller hears "try again" |
-| again, right after that new restore | the caller hears "try again"                                                                |
+| When the second sign-in finished    | The older call                                                                            |
+| ----------------------------------- | ----------------------------------------------------------------------------------------- |
+| before its next request was sent    | restores the session once from the new set, and sends that request and later ones with it |
+| while its request was on its way    | see below                                                                                 |
+| again, right after that new restore | the caller hears "try again"                                                              |
+
+A request that was already on its way can end in two ways. The sign-in asks the PDS to revoke the older grant, and the PDS
+then refuses the request: the caller hears "try again". But the request may have been carried out before that, and the
+library goes on with the sign-in when the revocation fails (`oauth-client.js`, `callback`), so the PDS may also still take
+it. A second sign-in is therefore no promise that an earlier write did not land. Whoever hears "try again" after a write
+reads first what is stored, unless `wroteNothing` says that nothing was sent or accepted.
+
+Inside one sign-in, sign-out or deletion the library's calls take turns, although they share the lock. It would otherwise
+answer a read with the result of another that is under way, and so hand an older session the new set.
 
 A grant that is really dead still ends: its own session, or the restore from the new set, is refused, and the set goes.
 A failure of the database is never a reason to delete: the stores and the lock turn an error they do not know into

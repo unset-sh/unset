@@ -192,6 +192,8 @@ describe("a second sign-in", () => {
   test(`loses no session in ${ROUNDS} of them while two processes call the PDS`, async () => {
     const [api, other, worker] = [await startProcess(), await startProcess(), await startProcess()];
     const lost: string[] = [];
+    /** Answers about another member than the one the call was for. */
+    const wrong: string[] = [];
     let signIns = 0;
     let calls = 0;
     const race = async () => {
@@ -201,10 +203,11 @@ describe("a second sign-in", () => {
       let racing = true;
       const work = async (on: Process) => {
         while (racing) {
-          await m.call(
+          const answer = await m.call(
             on,
             around(() => Bun.sleep(20)),
           );
+          if (answer.kind === "ok" && answer.value !== m.did) wrong.push(answer.value);
           calls += 1;
         }
       };
@@ -232,5 +235,6 @@ describe("a second sign-in", () => {
     await Promise.all(Array.from({ length: MEMBERS }, race));
     expect(calls).toBeGreaterThan(ROUNDS);
     expect(lost).toEqual([]);
+    expect(wrong).toEqual([]);
   }, 600_000);
 });

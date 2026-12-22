@@ -45,6 +45,8 @@ type Scope = {
   ends: boolean;
   /** The library runs under the account's lock now, so what it reads is what it will use. */
   locked: boolean;
+  /** Settles when the library's last call under the scope's lock has. */
+  turn: Promise<unknown>;
   held: Promise<Held> | null;
   deleteAtEnd: string | null;
   open: boolean;
@@ -183,7 +185,13 @@ export function createSignInLock<V>(options: {
     };
     if (!scope.open) return lock(name, underLock);
     await stillHold(scope, name);
-    return underLock();
+    // The scope's calls still take turns: the library answers a read that finds another under way with what that one
+    // brings, which would hand a session a set of another key.
+    const mine = scope.turn.then(underLock);
+    // Its failure reaches its own caller; the next in line only waits.
+    // ast-grep-ignore: no-silent-catch
+    scope.turn = mine.catch(() => undefined);
+    return mine;
   }
 
   const scopeOf = (options: Pick<Scope, "open" | "deferDelete" | "lock">): Scope => ({
@@ -191,6 +199,7 @@ export function createSignInLock<V>(options: {
     known: undefined,
     ends: false,
     locked: false,
+    turn: Promise.resolve(),
     held: null,
     deleteAtEnd: null,
     lost: new AbortController(),
