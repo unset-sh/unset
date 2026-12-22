@@ -31,7 +31,8 @@ export function wireCommunities(
   { pictureCheck, verdicts, avatarConverter }: Images,
   { notificationSettings }: GraphWiring,
 ) {
-  const { config, log, client, pdsCall, guard, serviceIdentity, groupGrants, memberUser, notificationStore } = stores;
+  const { config, log, client, pdsCall, guard, serviceIdentity, groupGrants, memberUser, notificationStore, identity } =
+    stores;
   const groupHostDid = config.GROUP_HOST_URL === undefined ? undefined : serviceDid(config.GROUP_HOST_URL);
   const foundCommunity =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
@@ -199,6 +200,7 @@ export function wireCommunities(
       communities: communityDirectory,
       listedCommunities: (limit: number) => groupGrants.newest(limit),
       membership: communityMembership,
+      memberHandle: identity.handleOf,
       tabs: communityTabs,
       tabStore: communityTabStore,
       joinForms: communityJoinForms,

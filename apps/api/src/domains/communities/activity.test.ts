@@ -36,20 +36,19 @@ describe("activityEntries", () => {
   const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
   const B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
 
-  test("names who joined by the member list's handle and keeps each request's message", () => {
+  test("holds who joined and who asks, with each request's message", () => {
     expect(
       activityEntries(
         [{ did: A, createdAt: "2026-12-01T00:00:00.000Z" }],
-        [{ did: A, handle: "a.test" }, { did: B }],
         [{ did: B, createdAt: "2026-12-02T01:02:03+01:00", message: "hi" }],
       ),
     ).toEqual([
-      { kind: "joined", did: A, at: "2026-12-01T00:00:00.000Z", handle: "a.test" },
+      { kind: "joined", did: A, at: "2026-12-01T00:00:00.000Z" },
       { kind: "asked", did: B, at: "2026-12-02T00:02:03.000Z", message: "hi" },
     ]);
   });
 
   test("leaves out a request whose time cannot be read", () => {
-    expect(activityEntries([], [], [{ did: B, createdAt: "yesterday" }])).toEqual([]);
+    expect(activityEntries([], [{ did: B, createdAt: "yesterday" }])).toEqual([]);
   });
 });

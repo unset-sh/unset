@@ -11,6 +11,7 @@
   import { NEW_TAB_NOTE } from "#lib/components/cards/bodies.ts";
   import { cardName } from "#lib/components/cards/registry.ts";
   import { pending } from "#lib/components/pending.ts";
+  import { profileName } from "#lib/profile/path.ts";
   import ProfileHeader from "#lib/profile/profile-header.svelte";
   import ShareButton from "#lib/profile/share-button.svelte";
   import IconButton from "#lib/components/icon-button.svelte";
@@ -171,10 +172,11 @@
       {:else}
         <ol class="m-0 flex list-none flex-col gap-3 p-0">
           {#each data.activity.entries as entry (`${entry.kind} ${entry.did} ${entry.at}`)}
-            {@const who = entry.handle ?? entry.did}
             <li class="flex flex-col gap-1 border-b pb-3 last:border-b-0">
               <span>
-                <a class="underline" href={resolve("/(app)/@[actor=actor]", { actor: who })}>@{who}</a>
+                <a class="underline" href={resolve("/(app)/@[actor=actor]", { actor: entry.did })}
+                  >{profileName(entry)}</a
+                >
                 {entry.kind === "joined" ? "joined" : "asked to join"}
                 <span class="text-sm text-muted-foreground">· <time datetime={entry.at}>{when(entry.at)}</time></span>
               </span>
@@ -267,10 +269,11 @@
         {:else}
           <ul class="flex flex-col gap-2">
             {#each requests as request (request.did)}
-              {@const who = request.handle ?? request.did}
+              {@const who = profileName(request)}
               <li class="flex flex-wrap items-center justify-between gap-3">
                 <span class="flex min-w-0 flex-col gap-1">
-                  <a class="truncate underline" href={resolve("/(app)/@[actor=actor]", { actor: who })}>@{who}</a>
+                  <a class="truncate underline" href={resolve("/(app)/@[actor=actor]", { actor: request.did })}>{who}</a
+                  >
                   {#if request.message !== undefined}
                     <span class="text-sm whitespace-pre-line text-muted-foreground">{request.message}</span>
                   {/if}
@@ -278,11 +281,11 @@
                 <span class="flex gap-2">
                   <form {@attach pending} method="POST" action={withQuery("/admit")}>
                     <input type="hidden" name="did" value={request.did} />
-                    <Button type="submit" size="sm" aria-label="Let @{who} in">Let in</Button>
+                    <Button type="submit" size="sm" aria-label="Let {who} in">Let in</Button>
                   </form>
                   <form {@attach pending} method="POST" action={withQuery("/decline")}>
                     <input type="hidden" name="did" value={request.did} />
-                    <Button type="submit" size="sm" variant="outline" aria-label="Decline @{who}">Decline</Button>
+                    <Button type="submit" size="sm" variant="outline" aria-label="Decline {who}">Decline</Button>
                   </form>
                 </span>
               </li>
@@ -317,10 +320,8 @@
           <ul class="flex flex-col gap-2">
             {#each data.members as member (member.did)}
               <li class="flex items-center justify-between gap-3">
-                <a
-                  class="truncate underline"
-                  href={resolve("/(app)/@[actor=actor]", { actor: member.handle ?? member.did })}
-                  >@{member.handle ?? member.did}</a
+                <a class="truncate underline" href={resolve("/(app)/@[actor=actor]", { actor: member.did })}
+                  >{profileName(member)}</a
                 >
                 {#if member.roles.includes("admin")}<Badge variant="outline">Admin</Badge>{/if}
               </li>
