@@ -28,6 +28,8 @@ rules:
         - /apps/api/src/main.ts
         # The disposable test database's PG* keys, read by tests and the migration check only.
         - /packages/db/src/test-database.ts
+        # The disposable test OpenFGA's address and key, read by tests only.
+        - /apps/api/src/libs/openfga/test-store.ts
         # A one-shot tool run by hand and in CI to write the OpenFGA model, outside any service.
         - /packages/authz/src/openfga/write-model.ts
         # A helper only tests import, for REQUIRE_IPV6 in CI.
