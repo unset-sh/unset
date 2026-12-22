@@ -27,6 +27,11 @@ import {
   type State,
 } from "./types.ts";
 
+const peerOf = (record: unknown) => {
+  const peerRequestId = field(record, "peerRequestId");
+  return typeof peerRequestId === "string" ? { peerRequestId } : {};
+};
+
 export function createFriendships({ ports, own, foreign, members, now, reader, tell }: Context, follows: Follows) {
   const { side } = follows;
 
@@ -415,12 +420,13 @@ export function createFriendships({ ports, own, foreign, members, now, reader, t
       (kind === "friend-accepted" || kind === "friend-ended")
     )
       matches = true;
-    // A peer may withdraw its original request before learning the canonical crossing identity.
+    // A peer may withdraw its original request before learning the canonical crossing identity. An ended record matches
+    // too: taking away the access may have failed after it was written.
     if (
       !matches &&
       kind === "friend-ended" &&
       requestId !== undefined &&
-      field(current, "state") === "accepted" &&
+      ["accepted", "ended"].includes(String(field(current, "state"))) &&
       field(current, "peerRequestId") === requestId
     )
       matches = true;
@@ -435,6 +441,7 @@ export function createFriendships({ ports, own, foreign, members, now, reader, t
         state: "ended",
         createdAt: at,
         ...version(idOf(current) ?? requestId),
+        ...peerOf(current),
       });
       if (!ended.ok) return fail(ended.failure);
       const dropped = await members.remove(me, "sh.unset.space.friends", [from]);
@@ -450,9 +457,7 @@ export function createFriendships({ ports, own, foreign, members, now, reader, t
       state: "accepted",
       createdAt: at,
       ...version(requestId),
-      ...(typeof field(current, "peerRequestId") === "string"
-        ? { peerRequestId: field(current, "peerRequestId") }
-        : {}),
+      ...peerOf(current),
     });
     if (!accepted.ok) return fail(accepted.failure);
     const added = await members.add(me, "sh.unset.space.friends", [from]);

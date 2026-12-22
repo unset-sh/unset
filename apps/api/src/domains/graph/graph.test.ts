@@ -1091,6 +1091,31 @@ describe("portable friendship lifecycle", () => {
     }
   });
 
+  test("a withdrawal of a crossed request ends the access on the next try when taking it away failed", async () => {
+    const { graph, ports, own, list } = world();
+    await graph.ask(A, B, "friend");
+    await graph.ask(B, A, "friend");
+    const theirs = friendOf(own, B, A).requestId;
+    await graph.answer(A, B, "friend", true);
+    expect(friendOf(own, A, B).requestId).not.toBe(theirs);
+    await graph.end(B, A, "friend");
+    const members = ports.members as { remove: GraphPorts["members"]["remove"] };
+    const remove = members.remove;
+    members.remove = async () => ({ ok: false, failure: "pds_unreachable" });
+    expect(await graph.sync(A, B)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect([...list(A, "sh.unset.space.friends")]).toEqual([B]);
+    members.remove = remove;
+    expect((await graph.sync(A, B)).ok).toBe(true);
+    expect([...list(A, "sh.unset.space.friends")]).toEqual([]);
+    expect(await graph.side(A, B, "friend")).toEqual({ ok: true, value: "none" });
+    // The same notice changes nothing in a friendship made since.
+    await graph.ask(A, B, "friend");
+    await graph.answer(B, A, "friend", true);
+    expect((await graph.sync(A, B)).ok).toBe(true);
+    expect(await graph.side(A, B, "friend")).toEqual({ ok: true, value: "accepted" });
+    expect([...list(A, "sh.unset.space.friends")]).toEqual([B]);
+  });
+
   test("replayed acceptance preserves the peer attempt needed to end crossed requests", async () => {
     const { graph, own, spaces, list } = world();
     await graph.ask(A, B, "friend");
