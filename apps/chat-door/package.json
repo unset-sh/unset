@@ -26,6 +26,7 @@
   "devDependencies": {
     "@swc/core": "catalog:",
     "@types/bun": "catalog:",
+    "@unset-sh/db": "workspace:*",
     "dependency-cruiser": "catalog:",
     "typescript": "catalog:ts7"
   }

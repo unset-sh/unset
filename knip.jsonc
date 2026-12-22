@@ -97,6 +97,7 @@
     "packages/avatar": { "entry": ["src/**/*.test.ts"] },
     "packages/card-grid": { "entry": ["src/**/*.test.ts"] },
     "packages/chat-envelope": { "entry": ["src/**/*.test.ts"] },
+    "packages/db": { "entry": ["src/**/*.test.ts"] },
     "packages/seal": { "entry": ["src/**/*.test.ts"] },
     "packages/server-kit": { "entry": ["src/**/*.test.ts"] },
     "packages/ui": {

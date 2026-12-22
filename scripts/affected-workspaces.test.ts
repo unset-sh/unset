@@ -131,9 +131,9 @@ describe("this repository", () => {
       ["brand", []],
       ["card-grid", []],
       ["chat", ["@unset-sh/brand", "@unset-sh/chat-door", "@unset-sh/picture-metadata", "@unset-sh/ui"]],
-      ["chat-door", ["@unset-sh/chat-envelope", "@unset-sh/seal", "@unset-sh/server-kit"]],
+      ["chat-door", ["@unset-sh/chat-envelope", "@unset-sh/db", "@unset-sh/seal", "@unset-sh/server-kit"]],
       ["chat-envelope", []],
-      ["db", []],
+      ["db", ["@unset-sh/server-kit"]],
       ["hello", ["@unset-sh/plugin-contract", "@unset-sh/plugin-runner", "@unset-sh/plugin-sdk"]],
       ["image-worker", ["@unset-sh/picture-metadata", "@unset-sh/server-kit"]],
       ["lexicons", []],
@@ -197,7 +197,13 @@ describe("this repository", () => {
     expect(sorted(affectedIds(["apps/api/src/main.ts"], workspaces))).toEqual(["api", "web"]);
     expect(sorted(affectedIds(["apps/api/package.json"], workspaces))).toEqual(["api", "web"]);
     expect(sorted(affectedIds(["packages/authz/model/auth.fga"], workspaces))).toEqual(["api", "authz", "web"]);
-    expect(sorted(affectedIds(["packages/db/src/index.ts"], workspaces))).toEqual(["api", "db", "web"]);
+    expect(sorted(affectedIds(["packages/db/src/index.ts"], workspaces))).toEqual([
+      "api",
+      "chat",
+      "chat-door",
+      "db",
+      "web",
+    ]);
     expect(sorted(affectedIds(["packages/card-grid/src/card-types.ts"], workspaces))).toEqual([
       "api",
       "card-grid",
