@@ -13,13 +13,33 @@ const joins = (service: Service, network: string): boolean =>
 describe.each(["compose.coolify.yaml"])("%s", (file) => {
   const compose = Bun.YAML.parse(readFileSync(join(staging, file), "utf8")) as Compose;
 
-  test("only_the_api_and_the_plugin_runner_join_the_internal_plugins_network", () => {
-    const members = Object.entries(compose.services)
-      .filter(([, service]) => joins(service, "plugins"))
+  const membersOf = (network: string): string[] =>
+    Object.entries(compose.services)
+      .filter(([, service]) => joins(service, network))
       .map(([name]) => name)
       .sort();
-    expect(members).toEqual(["api", "plugin-runner"]);
+
+  test("only_the_api_and_the_plugin_runner_join_the_internal_plugins_network", () => {
+    expect(membersOf("plugins")).toEqual(["api", "plugin-runner"]);
     expect(compose.networks.plugins?.internal).toBe(true);
+  });
+
+  test("tap_shares_a_network_with_the_pds_and_the_indexer_only", () => {
+    const networks = Object.keys(compose.networks).filter((network) => membersOf(network).includes("tap"));
+    expect(Object.fromEntries(networks.map((network) => [network, membersOf(network)]))).toEqual({
+      index: ["indexer", "tap"],
+      "pds-tap": ["pds", "tap"],
+      "tap-egress": ["tap"],
+    });
+    expect(compose.networks.index?.internal).toBe(true);
+    expect(compose.networks["pds-tap"]?.internal).toBe(true);
+  });
+
+  test("the_pds_is_reached_by_traefik_ozone_tap_and_the_testers'_enrolment_only", () => {
+    const testers = ["amara", "jordan", "kenji", "maya"].map((id) => `personas-${id}-enroll`);
+    expect(membersOf("pds")).toEqual(["ozone", "pds", ...testers, "traefik"]);
+    expect(membersOf("pds-egress")).toEqual(["pds"]);
+    expect(compose.networks.pds?.internal).toBe(true);
   });
 
   test("no_service_shares_another's_network_or_the_host's", () => {

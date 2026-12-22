@@ -393,7 +393,8 @@ services:
       PG_USER: indexer
       PG_PASSWORD_FILE: /run/secrets/pg_indexer_password
       TAP_URL: http://tap:2480
-    secrets: [pg_indexer_password]
+      TAP_ADMIN_PASSWORD_FILE: /run/secrets/tap_admin_password
+    secrets: [pg_indexer_password, tap_admin_password]
     networks: [index, data]
     depends_on:
       migrate:
