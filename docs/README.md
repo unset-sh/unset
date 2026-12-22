@@ -1,6 +1,6 @@
 # How Unset fits together
 
-Unset combines a personal site and profile with private, encrypted direct messages. This overview helps contributors locate a change across all nine app folders, their shared packages and external services. AT Protocol holds members’ identity and records; Matrix carries conversations on a separate chat origin.
+Unset combines a personal site and profile with private, encrypted direct messages. This overview helps contributors locate a change across all eight app folders, their shared packages and external services. AT Protocol holds members’ identity and records; Matrix carries conversations on a separate chat origin.
 
 Source and deployment definitions establish what exists, not which revision a running environment currently uses. See the [deployment guide](../deploy/README.md) for environment setup and the [roadmap](roadmap.md) for planned work, including broader messaging and communities.
 
@@ -14,7 +14,7 @@ For a feature-by-feature view of the current implementation and its limitations,
 
 ## The apps and their boundaries
 
-Eight of the nine app folders are Bun workspaces. `chat-server-policy`, with no `package.json`, is a Python module built into the Synapse image; `chat` builds static browser assets served by `chat-door`, rather than running its own server.
+Seven of the eight app folders are Bun workspaces. `chat-server-policy`, with no `package.json`, is a Python module built into the Synapse image; `chat` builds static browser assets served by `chat-door`, rather than running its own server.
 
 | App                                              | Responsibility and entry point                                                                                                                                                                                                                                                    |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
