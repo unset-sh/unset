@@ -1,7 +1,8 @@
-// What the permission decision answers today, as data: each case gives what happened to one member, in order, who asks
-// for what, and the answer. It names no engine, so any implementation of `Authorizer` can run the same table;
-// libs/openfga/permissions.integration.test.ts runs it on OpenFGA. A case that has to change is a behaviour change:
-// say so where it is changed, never adjust it to make an implementation pass.
+// The permission decision as data: each case gives what happened to one member, in order, who asks for what, and the
+// answer the rules require. It names no engine, so any implementation of `Authorizer` can run the same table;
+// libs/openfga/permissions.integration.test.ts runs it on OpenFGA. Where OpenFGA answers something else today, the case
+// says so in `defect`: that answer is never the rule, and no other implementation may give it. A case that has to change
+// is a behaviour change: say so where it is changed, never adjust it to make an implementation pass.
 import { GRANTS } from "@unset-sh/plugin-contract";
 import { VISIBILITIES } from "@unset-sh/authz/visibility";
 import type { Decision, PluginOperation, ResourceKind, Resources } from "./index.ts";
@@ -37,8 +38,12 @@ export type PermissionCase = {
   readonly given: readonly Happened[];
   readonly asker: Asker;
   readonly asked: Asked;
-  readonly expected: Extract<Decision, "allow" | "deny">;
+  /** What the rules require, whatever is answered today. */
+  readonly expected: Answer;
+  /** A known defect: OpenFGA gives `today` instead of `expected`, until the plan rows in `fixedIn` land. */
+  readonly defect?: { readonly today: Answer; readonly fixedIn: string };
 };
+type Answer = Extract<Decision, "allow" | "deny">;
 
 const ASKERS: readonly Asker[] = ["owner", "member", "visitor"];
 
@@ -56,6 +61,18 @@ const forEachAsker = (
     asked,
     expected: allowed.includes(asker) ? "allow" : "deny",
   }));
+
+/** The same cases, of which OpenFGA allows `today` to more than the rules do. */
+const wronglyAllowed = (
+  fixedIn: string,
+  today: readonly Asker[],
+  cases: readonly PermissionCase[],
+): readonly PermissionCase[] =>
+  cases.map((each) =>
+    each.expected === "deny" && today.includes(each.asker)
+      ? { ...each, defect: { today: "allow" as const, fixedIn } }
+      : each,
+  );
 
 const read = { kind: "profile", action: "read" } as const;
 const readSignedIn = { kind: "profile", action: "read_signed_in" } as const;
@@ -90,6 +107,13 @@ const profileAt = (
   ...forEachAsker(name, given, update, who.update),
 ];
 
+/** A page nobody may read or change, which OpenFGA opens today to everyone a public page is open to. */
+const openToReadersToday = (fixedIn: string, name: string, given: readonly Happened[]) => [
+  ...wronglyAllowed(fixedIn, EVERYONE, forEachAsker(name, given, read, NOBODY)),
+  ...wronglyAllowed(fixedIn, MEMBERS, forEachAsker(name, given, readSignedIn, NOBODY)),
+  ...forEachAsker(name, given, update, NOBODY),
+];
+
 const pages: PermissionCase[] = [
   ...VISIBILITIES.flatMap((level) =>
     profileAt(`a page for ${level}`, ["signed in", { page: level }], { ...LEVELS[level], update: OWNER }),
@@ -107,12 +131,15 @@ const pages: PermissionCase[] = [
   }),
   ...profileAt("no level recorded yet", ["signed in"], { read: OWNER, readSignedIn: OWNER, update: OWNER }),
   ...profileAt("nothing recorded at all", [], { read: NOBODY, readSignedIn: NOBODY, update: NOBODY }),
-  // The level alone opens a page to its readers, whoever owns it, so an erasure has to take it back too.
-  ...profileAt("a public page with no owner recorded", [{ page: "public" }], {
-    read: EVERYONE,
-    readSignedIn: MEMBERS,
-    update: NOBODY,
-  }),
+  // Missing ownership denies, but in OpenFGA the level alone opens a page to its readers, whoever owns it.
+  ...openToReadersToday("N13", "a public page with no owner recorded", [{ page: "public" }]),
+  // So a level written late, by work that began before the erasure, opens the erased member's page again.
+  ...openToReadersToday("N13, N14 and N29", "an erased member's page whose level is recorded after the erasure", [
+    "signed in",
+    { page: "public" },
+    "erased",
+    { page: "public" },
+  ]),
   ...profileAt("an erased member's public page", ["signed in", { page: "public" }, "erased"], {
     read: NOBODY,
     readSignedIn: NOBODY,

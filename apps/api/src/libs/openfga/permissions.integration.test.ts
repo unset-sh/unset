@@ -1,6 +1,6 @@
 // The permission table (domains/authz/test-permission-cases.ts) on OpenFGA. Another implementation of the decision
-// joins `IMPLEMENTATIONS` with its own `record` and `authorizer`, and answers the same cases. Fails, never skips,
-// without a server (FGA_URL, FGA_KEY).
+// joins `IMPLEMENTATIONS` with its own `record` and `authorizer`, and answers the same cases: as the rules require, since
+// only OpenFGA is let off its known defects. Fails, never skips, without a server (FGA_URL, FGA_KEY).
 import { beforeAll, describe, expect, test } from "bun:test";
 import { grantOf, OPERATION_NAMES } from "@unset-sh/plugin-contract";
 import { type Authorizer, type Principal, principalOf, type Resource } from "../../domains/authz/index.ts";
@@ -44,7 +44,8 @@ async function onOpenFga(): Promise<Implementation> {
   };
 }
 
-const IMPLEMENTATIONS = { OpenFGA: onOpenFga };
+/** `hasKnownDefects`: gives today's wrong answer where a case names one. Only OpenFGA does; it leaves with them. */
+const IMPLEMENTATIONS = { OpenFGA: { start: onOpenFga, hasKnownDefects: true } };
 
 const MEMBER = parseDid("did:plc:zzzzzzzzzzzzzzzzzzzzzzzz") as Did;
 let made = 0;
@@ -65,16 +66,22 @@ const resource = (owner: Did, { kind, plugin }: PermissionCase["asked"]): Resour
   id: plugin === undefined ? owner : `${owner}/${plugin}`,
 });
 
-describe.each(Object.entries(IMPLEMENTATIONS))("permissions decided by %s", (_name, start) => {
+describe.each(Object.entries(IMPLEMENTATIONS))("permissions decided by %s", (_name, { start, hasKnownDefects }) => {
   let on: Implementation;
   beforeAll(async () => {
     on = await start();
     await on.record(MEMBER, "signed in");
   });
 
-  test.each(PERMISSION_CASES.map((each) => [`${each.name}: ${each.expected}`, each] as const))(
+  const titled = (each: PermissionCase) =>
+    hasKnownDefects && each.defect !== undefined
+      ? `KNOWN DEFECT until ${each.defect.fixedIn}: ${each.name}: must ${each.expected}, answers ${each.defect.today}`
+      : `${each.name}: ${each.expected}`;
+
+  test.each(PERMISSION_CASES.map((each) => [titled(each), each] as const))(
     "%s",
-    async (_title, { given, asker, asked, expected }) => {
+    async (_title, { given, asker, asked, defect, ...rule }) => {
+      const expected = hasKnownDefects && defect !== undefined ? defect.today : rule.expected;
       const owner = newMember();
       for (const happened of given) await on.record(owner, happened);
       expect(await on.authorizer.may(principal(asker, owner), asked.action, resource(owner, asked))).toBe(expected);
