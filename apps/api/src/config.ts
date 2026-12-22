@@ -14,6 +14,7 @@ import {
   int,
   isDevOrTest,
   list,
+  oneOf,
   optionalSecretFile,
   optionalStr,
   optionalUrl,
@@ -256,6 +257,11 @@ export const backendConfig = defineEntrypointConfig("backend", {
   LOCK_POOL_MAX: int({ min: 1, max: 20, default: 4 }),
   ...sealFields,
   ...openFgaFields,
+  /**
+   * Who decides who may do what: `openfga`; `compare`, where OpenFGA still decides and the answers Postgres would give
+   * are counted beside it (`authz.differs`); or `postgres`. Both keep getting their facts whatever this says.
+   */
+  AUTHZ_MODE: oneOf(["openfga", "compare", "postgres"], { default: "openfga" }),
   /**
    * Better Auth's versioned secrets, current first (libs/auth/secrets.ts): the current signs session tokens and
    * encrypts, the rest still decrypt. A new current version signs every member out.

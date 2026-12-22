@@ -1,4 +1,5 @@
-// Who may do what: the port every operation asks before it acts. OpenFGA decides, on the model in packages/authz;
+// Who may do what: the port every operation asks before it acts. OpenFGA decides, on the model in packages/authz
+// (or Postgres, wiring/authz.ts);
 // src/libs/openfga/index.ts `PortsAgree` fails the type check when the two sets of types differ.
 import type { Grant } from "@unset-sh/plugin-contract";
 import type { Did } from "../identity/index.ts";

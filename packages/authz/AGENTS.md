@@ -27,6 +27,8 @@ Load the matching guidance before the relevant work.
   the record at each sign-in and whenever the indexer sees the page's visibility change on the network, whichever app
   changed it: the indexer queues the member in `appview.page_change` and the graph worker runs `sync`
   (`domains/profile/operations.ts`), retrying with backoff. A daily sweep queues every signed-in member again.
+- Until OpenFGA goes, the API writes each page level to `app.profile_level` as well, for the Postgres decision (apps/api
+  `libs/postgres/authorizer.ts`, `wiring/authz.ts`). Both answer the same cases; a rule changed here changes there.
 - The application database remains authoritative. Relationship projections need explicit permitted writers, reconciliation and partial-failure handling; cross-system writes are not atomic.
 - Model and tuple writes target an explicitly authorized environment with scoped store/model identifiers. Use disposable data for experiments.
 - Production authorization changes require reviewed rollout, compatibility and recovery. Preserve the model's security boundaries when tests fail.

@@ -12,9 +12,9 @@ import { oauthSessionExists } from "./libs/postgres/oauth-stores.ts";
 import { createAuthDatabase } from "./libs/auth/database.ts";
 import { createMemberUser } from "./libs/auth/member-user.ts";
 import { createNotificationStore } from "./libs/postgres/notification-store.ts";
-import { createOpenFgaAuthz } from "./libs/openfga/index.ts";
 import { createHandleVerifier } from "./domains/identity/index.ts";
 import { reportPageSync, runPageSync, syncPage } from "./server/jobs/page-sync.ts";
+import { wireAuthz } from "./wiring/authz.ts";
 import { wireGraph } from "./wiring/graph.ts";
 import { wireImages } from "./wiring/images.ts";
 import { wirePageCards } from "./wiring/page-cards.ts";
@@ -81,14 +81,7 @@ const { graph, graphDue, spaceNotify } = wireGraph({
     onUnexpected: (error) => log.logError(error),
   }),
 });
-const { facts } = createOpenFgaAuthz({
-  url: config.OPENFGA_URL,
-  storeId: config.OPENFGA_STORE_ID,
-  modelId: config.OPENFGA_MODEL_ID,
-  key: config.OPENFGA_KEY,
-  timeoutMs: config.OPENFGA_TIMEOUT_MS,
-  log,
-});
+const { facts } = wireAuthz(config, log, pool);
 // Moving a page's cards with the API's own pieces: the same guarded stores, page lock and checked picture reads, so a
 // picture Ozone refused stays where it is and the change is tried again.
 const { pages, pageLease, pageChanges, moveCards } = wirePageCards(

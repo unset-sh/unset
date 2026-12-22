@@ -105,6 +105,11 @@ const EVENTS = [
   "authz.fact_changed",
   // Recording an owner fact failed. `kind` is the error class. No DID, URL or store id.
   "openfga.fact_failed",
+  // OpenFGA and Postgres compared (wiring/authz.ts, AUTHZ_MODE=compare): decisions both answered, those only OpenFGA
+  // was asked, and each difference with the action as kind and the two answers, OpenFGA's first, as reason. Counts only.
+  "authz.compared",
+  "authz.compare_skipped",
+  "authz.differs",
   // One call from the plugin runner (server/http/serve.ts servePluginCalls): status and ms only. No token, operation or DID.
   "plugin.call",
   // A plugin package's manifest that Core refused (domains/plugins parseManifest): which field, as reason. No name.
