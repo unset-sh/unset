@@ -22,6 +22,7 @@ import {
   openedDrafts,
   shown,
 } from "./drafts.ts";
+import type { Press } from "./press.ts";
 import { type Problem, placeOf } from "./refusals.ts";
 
 const whereOf = (problem: Problem) => {
@@ -102,7 +103,10 @@ export class BoardState {
   /** The control a card's menu hands focus to when it closes, by id; null leaves it to the menu. */
   #focusAfterMenu: string | null = null;
 
-  constructor(cards: () => readonly OwnedCard[], pageLevel: () => Visibility | null) {
+  #press: Press;
+
+  constructor(cards: () => readonly OwnedCard[], pageLevel: () => Visibility | null, press: Press) {
+    this.#press = press;
     this.readers = new CardReaders(pageLevel);
     this.documents = untrack(() => this.opened(cards()));
   }
@@ -227,9 +231,12 @@ export class BoardState {
 
   /**
    * Once focus leaves a saved text card whose words were all cleared, takes it off the page as a delete would. Undo
-   * brings it back with the words it was saved with.
+   * brings it back with the words it was saved with. Focus often leaves on the press of a button the card's going would
+   * move.
    */
-  dropIfCleared = (draft: Draft) => {
+  dropIfCleared = (draft: Draft) => this.#press.after(() => this.#dropIfCleared(draft));
+
+  #dropIfCleared = (draft: Draft) => {
     if (!cleared(draft)) return;
     const now = $state.snapshot(this.documents);
     const result = draftsAfterDelete(now, draft.id);
@@ -239,8 +246,7 @@ export class BoardState {
     this.undoable = { what, before, after: JSON.stringify(result), focus: cellId(draft) };
     if (this.selected === draft.id) this.selected = null;
     void this.announce(`${what}. Not saved yet. Undo brings its words back.`);
-    // At once, not in a view transition: focus leaves on the press of a button, often Save, and a transition that starts
-    // under the pointer takes its release, so the button would never be clicked.
+    // Not in a view transition: it would cover the button for the click that ends the press.
     this.documents = result;
   };
 
