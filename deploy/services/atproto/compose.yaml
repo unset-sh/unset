@@ -3,7 +3,7 @@
 # (deploy/README.md), which gives the names, addresses, secrets and limits that differ, and resets a service it does not
 # run. The environment declares the networks, volumes and secrets named here.
 #
-# Neither the PDS nor the PLC server has *_FILE settings, so their entrypoints read secrets from /run/secrets into
+# The PDS, the PLC server and Tap have no *_FILE settings, so their entrypoints read secrets from /run/secrets into
 # their own environment: never in a file Compose records, a command line or `docker inspect`.
 services:
   # pds: ghcr.io/bluesky-social/pds:0.4 by digest (read 2026-12-02): pds v0.4.6000, @atproto/pds 0.6.0, the first
@@ -25,6 +25,9 @@ services:
       PDS_DATA_DIRECTORY: /home/node
       PDS_BLOBSTORE_DISK_LOCATION: /home/node/blocks
       PDS_INVITE_REQUIRED: "true"
+      # Every commit is synced to disk before it is acknowledged. Unset, SQLite's WAL runs with synchronous=NORMAL, which
+      # can lose the last commits in a power cut (@atproto/pds 0.6.0 dist/config/env.js; https://sqlite.org/pragma.html).
+      PDS_SQLITE_SYNCHRONOUS_FULL: "true"
       # No relay crawls it and no Bluesky app view sits behind it.
       PDS_CRAWLERS: ""
     # The image's `node` user. The volume sits on its empty home, whose ownership Docker copies into a new volume.
@@ -110,8 +113,33 @@ services:
     volumes: &tap-data
       - { type: volume, source: tap-data, target: /data, volume: { nocopy: true } }
 
+  # Without TAP_ADMIN_PASSWORD Tap answers anyone (indigo 4f47add4 cmd/tap/server.go), so it does not start without one.
+  # The password covers every route, /health and /channel included. The health check hands it over through a shell
+  # builtin and pipes, never on a command line.
   tap:
     image: *tap-image
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        TAP_ADMIN_PASSWORD="$$(cat /run/secrets/tap_admin_password)" || exit 1
+        if [ "$${#TAP_ADMIN_PASSWORD}" -lt 16 ]; then
+          echo "tap_admin_password needs at least 16 characters" >&2
+          exit 1
+        fi
+        export TAP_ADMIN_PASSWORD
+        exec dumb-init -- /tap run
+    secrets: [tap_admin_password]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - |
+          basic="$$(printf 'admin:%s' "$$(cat /run/secrets/tap_admin_password)" | base64 | tr -d '\n')"
+          printf 'GET /health HTTP/1.0\r\nAuthorization: Basic %s\r\n\r\n' "$$basic" |
+            nc 127.0.0.1 2480 | head -n 1 | grep -q ' 200 '
+      interval: 10s
+      timeout: 5s
+      retries: 6
     restart: unless-stopped
     user: "65532:65532"
     read_only: true

@@ -164,6 +164,7 @@ Chat and PDS additionally require these files in the same restricted directory:
 | `plugin-packages-publisher-access-key`, `plugin-packages-publisher-secret-key`                                 | Publishers' put-and-get key to the plugin package store, for the one-shot plugin services                                             |
 | `plugin-data-api-access-key`, `plugin-data-api-secret-key`                                                     | API key to plugins' stored values (bucket `plugin-data`); `plugin-store-account` applies its policy                                   |
 | `pds-jwt-secret`, `pds-admin-password`                                                                         | Independent random 32-byte hex secrets                                                                                                |
+| `tap-admin-password`                                                                                           | Tap's admin password: at least 32 random bytes as text (Tap refuses to start under 16), readable by UID 65532; Tap and the indexer    |
 | `plc-db-password`                                                                                              | Password of the test PLC directory's own Postgres (`plc-db`, role `plc`); the directory reads it too                                  |
 | `pds-plc-rotation-key`                                                                                         | Valid secp256k1 private scalar, 64 hex characters; PDS only                                                                           |
 | `ozone-signing-key`                                                                                            | Ozone's labeler key: a secp256k1 private scalar, 64 hex characters; Ozone only (UID 1000)                                             |
@@ -380,6 +381,10 @@ services start; a successful exited migration container is expected. Provision `
 deploying: the product migration synchronizes every role in its roster, and the `indexer` service (the API image
 with `src/indexer.ts`, reading Tap) connects as that role.
 
+Provision `tap-admin-password` before the first deploy that mounts it. Without the file neither Tap nor the indexer
+starts. The same deploy adds the `pds-tap` network on 10.250.38.144/28: check first that no other Docker network on the
+VM uses that range.
+
 Complete these prerequisites:
 
 - **Variables in Coolify:** `UNSET_COMMIT`, all seven image digests, `CHAT_TICKET_PUBLIC_KEY`,
@@ -524,7 +529,7 @@ Every long-running app container has a Docker health check: the image's `HEALTHC
 `127.0.0.1:${PROBE_PORT:-8081}/health` inside the container. The API answers 503 when a Postgres pool, OpenFGA or the
 queue Valkey does not answer. The graph worker, plugin worker and indexer answer 503 when their loop has not turned
 for 3 minutes (6 for the graph loop, above its 5-minute backoff); the indexer also needs Postgres and stops beating
-while Tap's channel is closed. `docker inspect --format '{{.State.Health.Status}}' <container>` shows the state.
+while Tap's channel is closed. Tap's own check asks its `/health` with the admin password. `docker inspect --format '{{.State.Health.Status}}' <container>` shows the state.
 Compose does not restart an unhealthy container; it only marks it.
 
 The API, plugin worker and image worker also put `certDaysLeft` in that answer: whole days until their
@@ -626,6 +631,11 @@ needs doing by hand, with one exception: keys made before rotation was configure
 rotate. Start their rotation once with `UPDATE auth.jwks SET "expiresAt" = now() WHERE "expiresAt" IS NULL;` as the
 migrator. Two API replicas can each mint a key at the same moment; both are published, so tokens from either verify.
 A token held past the grace period stops working and the agent authorizes again.
+
+### Tap admin password
+
+`tap-admin-password` is one value with no overlap: replace the file, then recreate `tap` and `indexer` together. The
+indexer reopens Tap's channel by itself, and Tap keeps what it has not acknowledged, so records arrive late, not never.
 
 ### Better Auth secret
 

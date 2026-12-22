@@ -67,7 +67,8 @@ agents' client metadata, whose addresses a member or an agent picks, use a guard
 exception, so they never reach unset's own PDS.
 
 **PDS to indexer.** Tap delivers public record events; the indexer writes only the AppView projection, and the PDS
-stays authoritative.
+stays authoritative. Tap answers only requests that carry its admin password, and shares a network with the PDS and
+the indexer alone.
 
 **Services to data stores.** Postgres gives each process its own role (`migrator`, `backend`, `door`, `indexer`);
 the queue Valkey gives each its own ACL user; the API reaches OpenFGA with a key file.
