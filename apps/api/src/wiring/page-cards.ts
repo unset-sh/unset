@@ -29,7 +29,12 @@ export function wirePageCards(
   return {
     pages: createProfileVisibility({
       store: createPageStore(pdsCall),
-      facts,
+      facts: {
+        ...facts,
+        recordProfileVisibility: pageLease.only((...level: Parameters<typeof facts.recordProfileVisibility>) =>
+          facts.recordProfileVisibility(...level),
+        ),
+      },
       now: () => new Date().toISOString(),
     }),
     pageLease,

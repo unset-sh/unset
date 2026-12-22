@@ -5,7 +5,14 @@
 // too long is `unavailable`. Nothing here opens a page to followers, friends or chosen people: their spaces do.
 import { grantOf, OPERATION_NAMES } from "@unset-sh/plugin-contract";
 import type { SecondAnswer } from "../../domains/authz/comparison.ts";
-import type { AuthzFacts, Authorizer, Principal, ReadAt, Resource } from "../../domains/authz/index.ts";
+import type {
+  AuthzFacts,
+  Authorizer,
+  Principal,
+  ProfileVisibility,
+  ReadAt,
+  Resource,
+} from "../../domains/authz/index.ts";
 import type { Standing } from "../../domains/authz/public-page.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
@@ -138,13 +145,17 @@ export const createStandings =
     return new Map(rows.map(({ did, standing }) => [did, standing]));
   };
 
+/** What an erased member's level says in place of when it was read. */
+export const ERASED = "erased";
+/** A level as it is held, with what tells it from any other: when it was read, or ERASED. */
+export type HeldLevel = { readonly visibility: ProfileVisibility; readonly from: string };
+
 /** The level each page is held to, and its removal as the member is erased. */
-export function createProfileLevels(pool: Pool): Pick<
-  AuthzFacts,
-  "readingNow" | "recordProfileVisibility" | "forgetMember"
-> & {
-  /** Whether a level read at `readAt` is still theirs: no erasure is on record, and none ended since. */
-  stillStands(did: Did, readAt: ReadAt): Promise<boolean>;
+export function createProfileLevels(pool: Pool): Pick<AuthzFacts, "readingNow" | "forgetMember"> & {
+  /** Holds the page to `visibility` unless a level read later is held already, or the member is erased. */
+  record(did: Did, visibility: ProfileVisibility, readAt: ReadAt): Promise<void>;
+  /** What the page is held to now: the owner's alone while the member is erased, null when no level was ever read. */
+  held(did: Did): Promise<HeldLevel | null>;
 } {
   return {
     async readingNow() {
@@ -153,27 +164,26 @@ export function createProfileLevels(pool: Pool): Pick<
       return row.now;
     },
     /**
-     * Writes nothing for an erased member. As one comes back their row is made again with the moment (erased-members.ts),
-     * so a level read before it is refused however late it arrives.
+     * The later read wins, however late the other arrives; the same one may be written again. As an erased member comes
+     * back their row is made again with that moment (erased-members.ts), so a level read before it is refused too.
      */
-    async recordProfileVisibility(did, visibility, readAt) {
-      const [row] = (await pool`
-        WITH erased AS (SELECT did FROM app.erased_member WHERE did = ${did}),
-        written AS (
-          INSERT INTO app.profile_level AS l (did, visibility, verified)
-          SELECT ${did}::text, ${visibility}::text, true WHERE NOT EXISTS (SELECT 1 FROM erased)
-          ON CONFLICT (did) DO UPDATE SET visibility = excluded.visibility, verified = true
-            WHERE l.not_before <= ${readAt}::timestamptz
-          RETURNING did)
-        SELECT EXISTS (SELECT 1 FROM written) OR EXISTS (SELECT 1 FROM erased) AS settled`) as { settled: boolean }[];
-      if (row?.settled !== true) throw new Error("profile level: read before the member came back");
+    async record(did, visibility, readAt) {
+      await pool`
+        INSERT INTO app.profile_level AS l (did, visibility, verified, read_at)
+        SELECT ${did}::text, ${visibility}::text, true, ${readAt}::timestamptz
+         WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
+        ON CONFLICT (did) DO UPDATE SET visibility = excluded.visibility, verified = true, read_at = excluded.read_at
+          WHERE l.read_at <= excluded.read_at`;
     },
-    async stillStands(did, readAt) {
+    async held(did) {
       const [row] = (await pool`
-        SELECT NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
-           AND NOT EXISTS (SELECT 1 FROM app.profile_level WHERE did = ${did} AND not_before > ${readAt}::timestamptz)
-            AS stands`) as { stands: boolean }[];
-      return row?.stands === true;
+        SELECT CASE WHEN e.did IS NULL THEN l.visibility ELSE 'owner-only' END AS visibility,
+               CASE WHEN e.did IS NULL THEN l.read_at::text ELSE ${ERASED}::text END AS "from"
+          FROM (VALUES (${did}::text)) AS one (did)
+          LEFT JOIN app.erased_member e ON e.did = one.did
+          LEFT JOIN app.profile_level l ON l.did = one.did AND l.read_at > '-infinity'
+         WHERE e.did IS NOT NULL OR l.did IS NOT NULL`) as HeldLevel[];
+      return row ?? null;
     },
     /** Only while the erasure is on record: once they are back, their row is the new account's. */
     async forgetMember(did) {

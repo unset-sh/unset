@@ -22,6 +22,13 @@ export function createPageLease(hold: HoldLock) {
       applyWrites: (...args) =>
         held() ? repo.applyWrites(...args) : Promise.resolve({ ok: false, failure: "pds_unreachable" }),
     }),
+    /** `write`, throwing instead once the lock is lost. */
+    only:
+      <A extends readonly unknown[], R>(write: (...args: A) => Promise<R>) =>
+      async (...args: A): Promise<R> => {
+        if (!held()) throw new Error("page lock lost");
+        return write(...args);
+      },
     /** Runs a change to `did`'s page under its lease. */
     run: <T>(did: Did, operation: () => Promise<T>): Promise<T> => {
       const state = { active: true };

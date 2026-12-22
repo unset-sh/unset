@@ -21,6 +21,7 @@ const ports = (overrides: Partial<PageSyncPorts>): PageSyncPorts => ({
   done: async () => undefined,
   later: async () => undefined,
   sweep: async () => undefined,
+  repair: async () => "level",
   sync: async () => true,
   report: () => undefined,
   ...overrides,
@@ -46,7 +47,7 @@ describe("page sync", () => {
       [B, PAGE_SYNC_ATTEMPTS - 1],
     ]);
     expect(later).toEqual([[B, 2, 120_000]]);
-    expect(reports).toEqual([{ count: 3, failed: 2, dropped: 1 }]);
+    expect(reports).toEqual([{ count: 3, failed: 2, dropped: 1, unsettled: 0 }]);
   });
 
   test("a sync that throws counts as failed and is not finished", async () => {
@@ -64,7 +65,7 @@ describe("page sync", () => {
     expect(later).toEqual([A]);
   });
 
-  test("the report logs dropped changes as an error, by count only", () => {
+  test("the report logs dropped changes and unsettled levels as errors, by count only", () => {
     const records: Record<string, unknown>[] = [];
     const log = createLogger({
       service: "graph-worker",
@@ -72,11 +73,12 @@ describe("page sync", () => {
       env: "test",
       write: (line) => records.push(JSON.parse(line) as Record<string, unknown>),
     });
-    reportPageSync(log)({ count: 3, failed: 2, dropped: 1 });
+    reportPageSync(log)({ count: 5, failed: 4, dropped: 1, unsettled: 2 });
     expect(records.map(({ level, event, count }) => ({ level, event, count }))).toEqual([
-      { level: "info", event: "page.sync_done", count: 3 },
-      { level: "warn", event: "page.sync_failed", count: 2 },
+      { level: "info", event: "page.sync_done", count: 5 },
+      { level: "warn", event: "page.sync_failed", count: 4 },
       { level: "error", event: "page.sync_dropped", count: 1 },
+      { level: "error", event: "page.level_unsettled", count: 2 },
     ]);
     expect(JSON.stringify(records)).not.toContain("did:");
   });
@@ -146,10 +148,10 @@ describe("a page's sync in the worker", () => {
       failed: () => void (failures += 1),
     });
 
-  test("syncs the level, then moves the cards under the page's lock", async () => {
+  test("syncs the level and then moves the cards, both under the page's lock", async () => {
     steps.length = 0;
     expect(await page({})(A)).toBe(true);
-    expect(steps).toEqual([`sync ${A}`, `lock ${A}`, `rehome ${A}`, `unlock ${A}`]);
+    expect(steps).toEqual([`lock ${A}`, `sync ${A}`, `rehome ${A}`, `unlock ${A}`]);
   });
 
   test("is not done while a card stays where it was, the lock is not held, or the level did not sync", async () => {
@@ -161,7 +163,7 @@ describe("a page's sync in the worker", () => {
     expect(failures).toBe(1);
     steps.length = 0;
     expect(await page({ synced: false })(A)).toBe(false);
-    expect(steps).toEqual([`sync ${A}`]);
+    expect(steps).toEqual([`lock ${A}`, `sync ${A}`, `unlock ${A}`]);
   });
 
   test("a lock lost while the cards moved is not done, and is reported", async () => {

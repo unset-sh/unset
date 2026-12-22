@@ -9,13 +9,16 @@ export type PageSyncPorts = {
   readonly done: (change: Change) => Promise<void>;
   readonly later: (change: Change, delayMs: number) => Promise<void>;
   readonly sweep: () => Promise<void>;
+  /** Brings OpenFGA to the level Postgres holds, which needs no answer from the member's PDS (wiring/authz.ts). */
+  readonly repair: (did: Did) => Promise<"level" | "erased">;
   readonly sync: (did: Did) => Promise<boolean>;
   readonly report: (counts: PageSyncCounts) => void;
   /** Called at the start of each pass and after each change, so a stuck loop stops beating. */
   readonly beat?: () => void;
 };
 
-type PageSyncCounts = { count: number; failed: number; dropped: number };
+/** `unsettled`: out of tries, and kept all the same because a level may still stand wrong in OpenFGA. */
+type PageSyncCounts = { count: number; failed: number; dropped: number; unsettled: number };
 
 export const PAGE_SYNC_ATTEMPTS = 8;
 const IDLE_MS = 5_000;
@@ -23,16 +26,17 @@ const RETRY_FIRST_MS = 30_000;
 
 export const reportPageSync =
   (log: Logger) =>
-  ({ count, failed, dropped }: PageSyncCounts): void => {
+  ({ count, failed, dropped, unsettled }: PageSyncCounts): void => {
     log.info("page.sync_done", { count });
     if (failed > 0) log.warn("page.sync_failed", { count: failed });
     if (dropped > 0) log.error("page.sync_dropped", { count: dropped });
+    if (unsettled > 0) log.error("page.level_unsettled", { count: unsettled });
   };
 
 /**
  * One page's sync for the graph worker: the authorizer's copy of its level, then its cards moved to match, under the
  * page's own lock. False when either is not done, a card stayed where it was or the lock could not be held or was
- * lost, so the change is tried again; a move that threw is also `failed`.
+ * lost, so the change is tried again; one that threw is also `failed`.
  */
 export const syncPage =
   ({
@@ -47,9 +51,8 @@ export const syncPage =
     readonly failed: () => void;
   }) =>
   async (did: Did): Promise<boolean> => {
-    if (!(await sync(did))) return false;
     try {
-      return (await locked(did, () => rehome(did))) === 0;
+      return await locked(did, async () => (await sync(did)) && (await rehome(did)) === 0);
     } catch {
       failed();
       return false;
@@ -60,19 +63,28 @@ export async function syncPageChanges(ports: PageSyncPorts, limit = 50): Promise
   const changes = await ports.take(limit);
   let failed = 0;
   let dropped = 0;
+  let unsettled = 0;
   for (const change of changes) {
-    const synced = await ports.sync(change.did).catch(() => false);
+    const repaired = () => ports.repair(change.did).catch(() => null);
+    const level = await repaired();
+    // An erased member has no page to sync, only a level that must not be left behind.
+    const synced = level === "erased" || (level === "level" && (await ports.sync(change.did).catch(() => false)));
     if (synced) await ports.done(change);
     else {
       failed++;
-      if (change.attempts + 1 >= PAGE_SYNC_ATTEMPTS) {
+      const last = change.attempts + 1 >= PAGE_SYNC_ATTEMPTS;
+      // The sync that failed may have left OpenFGA behind, so it is brought up to date before the change is let go.
+      if (last && (await repaired()) !== null) {
         dropped++;
         await ports.done(change);
-      } else await ports.later(change, RETRY_FIRST_MS * 2 ** change.attempts);
+      } else {
+        if (last) unsettled++;
+        await ports.later(change, RETRY_FIRST_MS * 2 ** Math.min(change.attempts, PAGE_SYNC_ATTEMPTS - 1));
+      }
     }
     ports.beat?.();
   }
-  if (changes.length > 0) ports.report({ count: changes.length, failed, dropped });
+  if (changes.length > 0) ports.report({ count: changes.length, failed, dropped, unsettled });
   return changes.length;
 }
 

@@ -16,6 +16,8 @@ const EVENTS = [
   "page.sync_done",
   "page.sync_failed",
   "page.sync_dropped",
+  // Out of tries, but kept in the queue: OpenFGA could not be brought to the level Postgres holds. A count only.
+  "page.level_unsettled",
   // Queuing a page whose cards a level change left in the wrong place for the graph worker failed (wiring/pages.ts). No DID.
   "page.retry_unqueued",
   // The graph worker's move of a page's cards threw or lost the page lock (server/jobs/page-sync.ts syncPage). No DID.

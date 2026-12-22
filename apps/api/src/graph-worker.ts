@@ -82,11 +82,11 @@ const { graph, graphDue, spaceNotify } = wireGraph({
     onUnexpected: (error) => log.logError(error),
   }),
 });
-const { facts } = wireAuthz(config, log, pool);
+const { queued } = wireAuthz(config, log, pool);
 // Moving a page's cards with the API's own pieces: the same guarded stores, page lock and checked picture reads, so a
 // picture Ozone refused stays where it is and the change is tried again.
 const { pages, pageLease, pageChanges, moveCards } = wirePageCards(
-  { log, pool, lockPool, pdsCall, facts },
+  { log, pool, lockPool, pdsCall, facts: queued.facts },
   wireImages({ config, log, guard, plcUrl, pdsCall, valkey }),
 );
 const syncPageChange = syncPage({
@@ -145,6 +145,7 @@ const running = (async () => {
             await pageChanges.sweep();
             await reportLevels();
           },
+          repair: queued.repair,
           sync: syncPageChange,
           report: reportPageSync(log),
           beat: pagePulse.beat,

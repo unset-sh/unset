@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "10",
   "dialect": "postgres",
-  "id": "f46dcd24-24eb-49db-b15a-c7a9e12e1f77",
+  "id": "93ffdd28-6dd6-4f2e-b456-bd4dd2b59a73",
   "prevIds": [
     "639441e9-6b8c-47d0-aaed-66bdda7ca4da"
   ],
@@ -108,7 +108,7 @@
       "row": {
         "schema": "app",
         "table": "profile_level",
-        "name": "not_before",
+        "name": "read_at",
         "type": "timestamp with time zone",
         "typeSchema": null,
         "notNull": true,

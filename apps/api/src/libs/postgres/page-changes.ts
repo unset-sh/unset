@@ -4,6 +4,11 @@ import { parseDid, type Did } from "../../domains/identity/index.ts";
 export type PageChange = { readonly did: Did; readonly attempts: number; readonly lease: string };
 
 const PAGE_CHANGE_LEASE_MS = 5 * 60_000;
+/** Longer than one level takes to reach both stores (wiring/authz.ts), every timeout run out. */
+const RECORDING_MS = 60_000;
+
+/** A change queued before the work that would need it. `alone`: nothing else had queued the page. */
+export type QueuedAhead = { readonly did: Did; readonly lease: string; readonly alone: boolean };
 
 export function createPageChanges(pool: Pool, { leaseMs = PAGE_CHANGE_LEASE_MS }: { leaseMs?: number } = {}) {
   return {
@@ -32,6 +37,24 @@ export function createPageChanges(pool: Pool, { leaseMs = PAGE_CHANGE_LEASE_MS }
       await pool`
         INSERT INTO appview.page_change (did) VALUES (${did})
         ON CONFLICT (did) DO UPDATE SET due_at = now()`;
+    },
+    /**
+     * Queues the page for once the caller must have finished, in case it does not. Always moves `due_at`, so whoever
+     * queued the page before no longer matches it, and neither takes the change from the other.
+     */
+    ahead: async (did: Did): Promise<QueuedAhead> => {
+      const [row] = (await pool`
+        INSERT INTO appview.page_change AS c (did, due_at)
+        VALUES (${did}, clock_timestamp() + ${RECORDING_MS} * interval '1 millisecond')
+        ON CONFLICT (did) DO UPDATE
+          SET due_at = excluded.due_at + CASE WHEN c.due_at = excluded.due_at THEN interval '1 microsecond' ELSE '0' END
+        RETURNING due_at::text AS lease, old.did IS NULL AS alone`) as { lease: string; alone: boolean }[];
+      if (row === undefined) throw new Error("postgres: page change not queued");
+      return { did, ...row };
+    },
+    /** Takes back what `ahead` queued, unless someone else needs the page looked at, before or since. */
+    finished: async ({ did, lease, alone }: QueuedAhead): Promise<void> => {
+      if (alone) await pool`DELETE FROM appview.page_change WHERE did = ${did} AND due_at = ${lease}::timestamptz`;
     },
     sweep: async (): Promise<void> => {
       await pool`

@@ -23,10 +23,10 @@ const comeBack = (tx: Pool, did: Did) => tx`
     DELETE FROM app.erased_member
      WHERE did = ${did} AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})
     RETURNING did)
-  INSERT INTO app.profile_level (did, visibility, verified, not_before)
+  INSERT INTO app.profile_level (did, visibility, verified, read_at)
   SELECT did, 'owner-only', false, clock_timestamp() FROM back
   ON CONFLICT (did) DO UPDATE
-    SET visibility = excluded.visibility, verified = excluded.verified, not_before = excluded.not_before`;
+    SET visibility = excluded.visibility, verified = excluded.verified, read_at = excluded.read_at`;
 
 /** Runs `work` holding the account's sign-in lock (the OAuth sign-in lock's `exclusive`). */
 export type SignInExclusive = <T>(did: Did, work: (lost: AbortSignal) => Promise<T>) => Promise<T>;

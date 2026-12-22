@@ -33,8 +33,7 @@ const admin = (text: string) => postgres.sql(database, text);
 const VISITOR = principalOf(null);
 let made = 0;
 const newDid = () => parseDid(`did:plc:${"abcdefghijklmnopqrstuvwxyz"[made++] ?? ""}${"a".repeat(23)}`) as Did;
-const record = async (did: Did, level: ProfileVisibility, on = levels) =>
-  on.recordProfileVisibility(did, level, await on.readingNow());
+const record = async (did: Did, level: ProfileVisibility, on = levels) => on.record(did, level, await on.readingNow());
 const forget = (did: Did) => createMemberRows(pool).forget({ did, userId: crypto.randomUUID(), sessionIds: [] });
 /** A member who signed in and whose page is recorded at `level`. */
 async function member(level?: "public" | "signed-in" | "owner-only"): Promise<Did> {
@@ -185,7 +184,7 @@ describe("a member being erased", () => {
         },
         save: async () => ({ ok: false, failure: "pds_unreachable" }),
       },
-      facts: levels,
+      facts: { readingNow: () => levels.readingNow(), recordProfileVisibility: (...level) => levels.record(...level) },
       now: () => "2026-12-22T12:00:00.000Z",
       pause: async () => undefined,
     });
@@ -199,7 +198,7 @@ describe("a member being erased", () => {
     }
     await erasures().returned(did, signedUp);
     resume.resolve(undefined);
-    expect(await syncing).toBe(false);
+    await syncing;
     expect(await read(did)).toBe("deny");
     // Read again since they came back, the same level is theirs to have.
     expect(await pages.sync(did)).toBe(true);

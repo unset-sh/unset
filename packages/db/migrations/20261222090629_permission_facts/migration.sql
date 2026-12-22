@@ -6,12 +6,12 @@ CREATE TABLE "app"."profile_level" (
 	"did" types.did PRIMARY KEY,
 	"visibility" text NOT NULL,
 	"verified" boolean NOT NULL,
-	"not_before" timestamp with time zone DEFAULT '-infinity' NOT NULL,
+	"read_at" timestamp with time zone DEFAULT '-infinity' NOT NULL,
 	CONSTRAINT "profile_level_visibility" CHECK ("visibility" IN ('public', 'signed-in', 'owner-only'))
 );
 --> statement-breakpoint
 -- backend records, replaces and deletes a level, and reads it to decide. No other role reads it.
-GRANT SELECT, INSERT, UPDATE (visibility, verified, not_before) ON app.profile_level TO backend;
+GRANT SELECT, INSERT, UPDATE (visibility, verified, read_at) ON app.profile_level TO backend;
 --> statement-breakpoint
 GRANT DELETE ON app.profile_level TO backend;
 --> statement-breakpoint

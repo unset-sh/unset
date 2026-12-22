@@ -62,7 +62,7 @@ export type AuthzFacts = {
   readingNow(): Promise<ReadAt>;
   /**
    * Who sees the profile from now on, as the member's page said at `readAt`; replaces the level recorded before, in one
-   * write. Throws, recording nothing, when the member's account was erased and came back since: read the page again.
+   * write. Throws when it did not come to hold: something newer does, or it could not be told. Read the page again.
    */
   recordProfileVisibility(did: Did, visibility: ProfileVisibility, readAt: ReadAt): Promise<void>;
   /**

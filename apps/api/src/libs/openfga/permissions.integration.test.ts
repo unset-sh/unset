@@ -87,11 +87,7 @@ async function onPostgres(): Promise<Implementation> {
            DELETE FROM auth."user" WHERE id IN (SELECT "userId" FROM auth.account WHERE "accountId" = '${did}')`,
         );
       } else if ("page" in happened)
-        await levels.recordProfileVisibility(
-          did,
-          authzLevel(readVisibility({ visibility: happened.page })),
-          await levels.readingNow(),
-        );
+        await levels.record(did, authzLevel(readVisibility({ visibility: happened.page })), await levels.readingNow());
       else if (happened.may === null) await installations.remove(did, happened.plugin);
       else {
         const { enabled, operations: granted } = happened.may;

@@ -431,7 +431,7 @@ beforeAll(async () => {
     ...fga.access.facts,
     readingNow: () => levels.readingNow(),
     async recordProfileVisibility(owner, level, readAt) {
-      await levels.recordProfileVisibility(owner, level, readAt);
+      await levels.record(owner, level, readAt);
       await fga.access.facts.recordProfileVisibility(owner, level);
     },
     async forgetMember(owner) {
