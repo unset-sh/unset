@@ -2,7 +2,6 @@
 // template, never the raw path, so a handle or DID in a URL never reaches the log (shared/log).
 import { onProcessEvents, requestIdOf, probeAnswer, watchCertificate, withRequestId } from "@unset-sh/server-kit";
 import { type AnyElysia, Elysia } from "elysia";
-import { STOP_WITHIN_MS } from "../../libs/atproto/oauth/renewals.ts";
 import { SPACE_COPY_FILE_LENGTH } from "../../modules/chat/model.ts";
 import { MAX_UPLOAD_BYTES } from "../../modules/image/model.ts";
 import { MAX_PREFERENCES_BODY_BYTES } from "../../modules/preferences/model.ts";
@@ -154,7 +153,8 @@ export function apiListen(port: number, tls?: InternalTls) {
 
 /**
  * Listens on `port`, over mutual TLS when `tls` is given (plain HTTP only in dev and test, config.ts), and stops
- * taking requests on SIGTERM or SIGINT, letting those in flight finish.
+ * taking requests on SIGTERM or SIGINT, letting those in flight finish. `onShutdown` ends the process's own work
+ * then, and `stopWithinMs` is how long the whole stop may take (default: server-kit's).
  */
 export function serve(
   app: AnyElysia,
@@ -163,6 +163,7 @@ export function serve(
   ports: { readonly api: number; readonly probe: number },
   tls?: InternalTls,
   onShutdown?: () => Promise<void>,
+  stopWithinMs?: number,
 ) {
   let probe: Bun.Server<undefined> | undefined;
   try {
@@ -187,6 +188,6 @@ export function serve(
     for (const result of failed) log.logError(result.reason);
     return failed.length > 0 ? 1 : 0;
   };
-  onProcessEvents(log, stop, { graceMs: STOP_WITHIN_MS });
+  onProcessEvents(log, stop, stopWithinMs === undefined ? {} : { graceMs: stopWithinMs });
   return app;
 }

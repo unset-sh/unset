@@ -3,13 +3,13 @@
 // about to send, the new sign-in finishes, and the delete goes on. Only the authorization server, the PDS and the PLC
 // directory are stand-ins; the OAuth library, the stores, the locks and the cascade to browser sessions are real.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { OAuthSession } from "@atproto/oauth-client";
 import { createGrant } from "../libs/atproto/oauth/grant.ts";
 import type { SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
+import { did, PDS, standInServer } from "../libs/atproto/oauth/stand-in-server.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import { did, memberGrants, PDS, silent, standInServer } from "./member-grants.fixture.ts";
+import { memberGrants, silent } from "./member-grants.fixture.ts";
 
 const PAST = "2026-01-01T00:00:00.000Z";
 
@@ -206,7 +206,7 @@ test("the chat key copy can still read which permissions the member's token hold
   const read = await a.pdsCall(
     null,
     did,
-    (agent) => (agent.sessionManager as unknown as OAuthSession).getTokenInfo(false),
+    (agent) => (agent.sessionManager as unknown as Awaited<ReturnType<typeof a.client.restore>>).getTokenInfo(false),
     { idempotent: true },
   );
   expect(read).toMatchObject({ kind: "ok", value: { scope: SCOPE } });
