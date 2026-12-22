@@ -67,13 +67,15 @@ const ignoreFlags = [...bunfigIgnores(), ...filesOf(unavailableServices)].flatMa
   "--path-ignore-patterns",
   pattern,
 ]);
+await run("generate", ["bun", "run", "generate"]);
 await run("bun test (every workspace and the root scripts)", ["bun", "test", ...ignoreFlags]);
 
-await run("web (Vitest)", ["bun", "run", "--filter", "@unset-sh/web", "test"]);
+await run("web build", ["bun", "run", "--filter", "@unset-sh/web", "build"]);
+await run("web (Vitest)", ["bun", "run", "--filter", "@unset-sh/web", "test:prepared"]);
 const webIgnoreFlags = filesOf(unavailableServices)
   .filter((pattern) => pattern.startsWith("apps/web/"))
   .flatMap((pattern) => ["--path-ignore-patterns", pattern.slice("apps/web/".length)]);
-await run("web (bun test)", ["bun", "run", "--filter", "@unset-sh/web", "test:bun", ...webIgnoreFlags]);
+await run("web (bun test)", ["bun", "run", "--filter", "@unset-sh/web", "test:bun:prepared", ...webIgnoreFlags]);
 
 const pythonTests = findFiles(".agents/tools", (name) => /(^test_.*|.*_test)\.py$/.test(name));
 for (const file of pythonTests) await run(`agent tool: ${file}`, ["python3", file]);

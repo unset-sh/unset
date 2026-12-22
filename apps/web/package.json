@@ -19,14 +19,20 @@
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
+    "compile": "bun run build",
     "generate": "svelte-kit sync",
     "start": "bun server.ts",
-    "typecheck": "bun run --cwd ../api app-types && svelte-kit sync && svelte-check --tsgo --tsconfig ./tsconfig.json --threshold warning --fail-on-warnings",
-    "test": "bun run --cwd ../api app-types && vitest run --coverage",
-    "test:bun": "bun test --randomize .bun.test.ts",
+    "prerequisites": "bun run --filter '@unset-sh/web...' generate",
+    "typecheck": "bun run prerequisites && bun run typecheck:prepared",
+    "typecheck:prepared": "svelte-kit sync && svelte-check --tsgo --tsconfig ./tsconfig.json --threshold warning --fail-on-warnings",
+    "test": "bun run prerequisites && bun run build && bun run test:prepared",
+    "test:prepared": "vitest run --coverage",
+    "test:bun": "bun run prerequisites && bun run test:bun:prepared",
+    "test:bun:prepared": "bun test --randomize .bun.test.ts",
     "e2e": "playwright test",
     "boundaries": "bun --bun depcruise --config .dependency-cruiser.cjs src scripts",
-    "check": "bun run typecheck && bun run boundaries && bun run build"
+    "check": "bun run prerequisites && bun run check:prepared",
+    "check:prepared": "bun run typecheck:prepared && bun run boundaries && bun run build"
   },
   "devDependencies": {
     "@axe-core/playwright": "catalog:",

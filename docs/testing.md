@@ -17,7 +17,7 @@ an error for any test whose service is not running. `bun run check` calls `bun r
 Test support that several files share lives in a folder beside the code: the API's fakes are in
 `apps/api/src/server/http/test-deps/`, and Rendering's test pictures in `packages/rendering/src/test-pictures.ts`.
 
-`bun run test` runs, in order:
+`bun run test` runs `bun run generate` and web's build, then, in order:
 
 1. `bun test` across every workspace and the root `scripts/`.
 2. Web's Vitest suite (`bun run --filter @unset-sh/web test`), which Bun's runner cannot run because Vite compiles the
@@ -39,8 +39,12 @@ any `NOT RUN` into a failing exit code, so a run that skipped a service cannot p
 Build first. `bun run generate` at the root runs every workspace's `generate` script, which writes what another
 workspace reads: lexicons' `src/gen/` and `types/`, brand's, rendering's and ui's `dist/`, the API's
 `internal/app.d.ts` and web's `.svelte-kit/`, none of them committed. Bun orders the scripts by the dependencies in each
-`package.json` (`scripts/build-order.test.ts`). Web's tests also need `bun run --filter @unset-sh/web build`
-(`bun run --filter @unset-sh/web check` does it). Without these the tests fail rather than skip.
+`package.json` (`scripts/build-order.test.ts`). `bun run build` compiles every workspace that builds.
+
+Web's `check`, `typecheck`, `test` and `test:bun` each prepare a clean checkout: they generate what web depends on, and
+`test` also builds the server some tests read. Their `:prepared` forms skip that, for CI and `bun run test`, which have
+done it. Run `bun run --filter @unset-sh/web check` by itself, not beside other workspaces' checks: it regenerates what
+they read. Other workspaces need `bun run generate` first, or their tests fail rather than skip.
 
 ## Random order
 

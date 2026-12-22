@@ -13,7 +13,8 @@
     }
   },
   "scripts": {
-    "build": "bun run generate && rm -rf dist && tsc -p tsconfig.build.json && bun ../../scripts/stage-package.ts",
+    "build": "bun run --filter '@unset-sh/lexicons...' compile",
+    "compile": "bun run generate && rm -rf dist && tsc -p tsconfig.build.json && bun ../../scripts/stage-package.ts",
     "pack:check": "bun run build && cd dist && bun pm pack --dry-run",
     "check": "bun run generate && tsc -p .",
     "generate": "lex build --lexicons lexicons --out src/gen --clear --pretty --lib @atproto/lex-schema --import-ext .ts --file-ext .ts --no-default-export && bun scripts/sort-exports.ts && rm -rf types && tsc -p tsconfig.types.json",

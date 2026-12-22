@@ -13,8 +13,15 @@ const byName = new Map(workspaces.map((workspace) => [workspace.name, workspace]
 const scripts = (dir: string): Record<string, string> =>
   (JSON.parse(readFileSync(join(ROOT, dir, "package.json"), "utf8")) as { scripts?: Record<string, string> }).scripts ??
   {};
-const generates = (workspace: Workspace): boolean => scripts(workspace.dir).generate !== undefined;
-
+const has =
+  (script: string) =>
+  (workspace: Workspace): boolean =>
+    scripts(workspace.dir)[script] !== undefined;
+const ids = (script: string) =>
+  workspaces
+    .filter(has(script))
+    .map((workspace) => workspace.id)
+    .sort();
 /** Every workspace dependency of `start`, following only those `through` accepts. */
 function reach(start: Workspace, through: (workspace: Workspace) => boolean): Set<string> {
   const found = new Set<string>();
@@ -30,33 +37,59 @@ function reach(start: Workspace, through: (workspace: Workspace) => boolean): Se
   return found;
 }
 
-describe("the generate graph", () => {
-  test("has these producers", () => {
-    expect(
-      workspaces
-        .filter(generates)
-        .map((workspace) => workspace.id)
-        .sort(),
-    ).toEqual(["api", "brand", "lexicons", "rendering", "ui", "web"]);
-  });
+const PRODUCERS = ["generate", "compile"] as const;
 
-  test.each(workspaces.filter(generates).map((workspace) => [workspace.id, workspace] as const))(
+describe.each(PRODUCERS)("the %s graph", (script) => {
+  test.each(workspaces.filter(has(script)).map((workspace) => [workspace.id, workspace] as const))(
     "orders %s after every producer it depends on, with no cycle",
     (_id, workspace) => {
-      const all = [...reach(workspace, () => true)].filter((name) => generates(byName.get(name) as Workspace));
-      const ordered = reach(workspace, generates);
+      // Web takes only types from the API, so its build reads nothing the API's dependencies compile.
+      const reads = (dependency: Workspace) => !(script === "compile" && dependency.id === "api");
+      const all = [...reach(workspace, reads)].filter((name) => has(script)(byName.get(name) as Workspace));
+      const ordered = reach(workspace, has(script));
       expect(all.filter((name) => !ordered.has(name))).toEqual([]);
       expect(ordered.has(workspace.name)).toBe(false);
     },
   );
+});
 
-  test("is what the root generate script runs", () => {
+describe("the root scripts", () => {
+  test("generate runs every generate script", () => {
+    expect(ids("generate")).toEqual(["api", "brand", "lexicons", "rendering", "ui", "web"]);
     expect(scripts(".").generate).toBe("bun run --filter '*' generate");
+  });
+
+  test("build runs one compile script for every workspace that builds", () => {
+    expect(ids("compile")).toEqual(ids("build"));
+    expect(scripts(".").build).toBe("bun run --filter '*' compile");
+  });
+
+  test("check runs web's alone, since it generates what others are reading", () => {
+    expect(scripts(".").check).toContain(
+      "bun run --filter '*' --filter '!@unset-sh/web' check && bun run --filter @unset-sh/web check &&",
+    );
   });
 });
 
-test.each(["plugin-contract", "plugin-sdk"])("%s's publish build leaves its dependencies' builds to Bun", (id) => {
-  const { build, "pack:check": packCheck } = scripts(`packages/${id}`);
-  expect(build).not.toContain("--filter");
-  expect(packCheck).toStartWith(`bun run --filter '@unset-sh/${id}...' build && `);
+test.each(["lexicons", "plugin-contract", "plugin-sdk"])("%s's build compiles its dependencies first", (id) => {
+  const { build, compile, "pack:check": packCheck } = scripts(`packages/${id}`);
+  expect(build).toBe(`bun run --filter '@unset-sh/${id}...' compile`);
+  expect(compile).not.toContain("--filter");
+  expect(packCheck).toStartWith("bun run build && ");
+});
+
+test.each(["check", "typecheck", "test", "test:bun"])("web's %s prepares a clean checkout itself", (name) => {
+  const web = scripts("apps/web");
+  expect(web.prerequisites).toBe("bun run --filter '@unset-sh/web...' generate");
+  expect(web[name]).toStartWith("bun run prerequisites && ");
+  expect(web[`${name}:prepared`]).not.toContain("prerequisites");
+});
+
+test("CI generates once for web, then runs its prepared scripts", () => {
+  const config = JSON.parse(readFileSync(join(ROOT, ".github/ci-workspaces.json"), "utf8")) as {
+    workspaces: { web: { command: string } };
+  };
+  expect(config.workspaces.web.command).toBe(
+    ["check", "test", "test:bun"].map((name) => `bun run --filter @unset-sh/web ${name}:prepared`).join(" && "),
+  );
 });

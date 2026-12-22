@@ -137,7 +137,7 @@
     },
     "web": {
       "services": ["valkey"],
-      "command": "bun run --filter @unset-sh/web check && bun run --filter @unset-sh/web test && bun run --filter @unset-sh/web test:bun",
+      "command": "bun run --filter @unset-sh/web check:prepared && bun run --filter @unset-sh/web test:prepared && bun run --filter @unset-sh/web test:bun:prepared",
       "set": {
         "REQUIRE_IPV6": "1"
       },

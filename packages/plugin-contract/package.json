@@ -7,8 +7,9 @@
     "./check": "./check-plugin.ts"
   },
   "scripts": {
-    "build": "rm -rf dist && tsc -p tsconfig.build.json && bun ../../scripts/stage-package.ts",
-    "pack:check": "bun run --filter '@unset-sh/plugin-contract...' build && cd dist && bun pm pack --dry-run",
+    "build": "bun run --filter '@unset-sh/plugin-contract...' compile",
+    "compile": "rm -rf dist && tsc -p tsconfig.build.json && bun ../../scripts/stage-package.ts",
+    "pack:check": "bun run build && cd dist && bun pm pack --dry-run",
     "contract:generate": "bun generate.ts",
     "check": "tsc -p . && bun test --randomize --coverage --coverage-reporter=text --coverage-reporter=lcov"
   },
