@@ -41,6 +41,7 @@ import { createSessionEnds, endingChatDevices } from "../../domains/chat/session
 import { sessionRef } from "../../domains/chat/ticket.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { createServer } from "./serve.ts";
+import { type Attest, cbor, der, none, selfPacked, withCertificates } from "./test-deps/attestations.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
 
 const DID_A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
@@ -403,30 +404,21 @@ async function signOutEverywhere(did: Did): Promise<void> {
   }
 }
 
-/** CBOR (RFC 8949) for the few shapes an attestation needs: unsigned and negative integers, bytes, text and maps. */
-function cbor(value: number | string | Uint8Array | Map<number | string, unknown>): Uint8Array {
-  const head = (major: number, n: number): number[] =>
-    n < 24 ? [(major << 5) | n] : n < 256 ? [(major << 5) | 24, n] : [(major << 5) | 25, n >> 8, n & 255];
-  if (typeof value === "number") return Uint8Array.from(value >= 0 ? head(0, value) : head(1, -1 - value));
-  if (typeof value === "string") {
-    const text = new TextEncoder().encode(value);
-    return Uint8Array.from([...head(3, text.length), ...text]);
-  }
-  if (value instanceof Uint8Array) return Uint8Array.from([...head(2, value.length), ...value]);
-  const parts = [...value].flatMap(([k, v]) => [cbor(k), cbor(v as never)]);
-  return Uint8Array.from([...head(5, value.size), ...parts.flatMap((part) => [...part])]);
-}
 const b64url = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
 
 /**
- * A software authenticator's answer to `navigator.credentials.create` ("none" attestation), built here from the spec so the plugin's checks meet a real P-256 key. `verified`: whether it
+ * A software authenticator's answer to `navigator.credentials.create`, attested by `attest`, built here from the spec so the plugin's checks meet a real P-256 key. `verified`: whether it
  * verified its user (flag UV); `origin`: where the browser says the ceremony ran.
  */
 async function authenticatorAnswer(
   options: { challenge: string; rp: { id: string } },
-  { verified = true, origin = WEB_ORIGIN }: { verified?: boolean; origin?: string } = {},
+  {
+    verified = true,
+    origin = WEB_ORIGIN,
+    attest = none,
+  }: { verified?: boolean; origin?: string; attest?: Attest } = {},
 ) {
-  const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
+  const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
   const jwk = await crypto.subtle.exportKey("jwk", keys.publicKey);
   const coseKey = cbor(
     new Map<number, unknown>([
@@ -455,11 +447,14 @@ async function authenticatorAnswer(
     ...credentialId,
     ...coseKey,
   ]);
-  const clientData = { type: "webauthn.create", challenge: options.challenge, origin, crossOrigin: false };
+  const clientData = new TextEncoder().encode(
+    JSON.stringify({ type: "webauthn.create", challenge: options.challenge, origin, crossOrigin: false }),
+  );
+  const { fmt, attStmt } = await attest({ keys, authData, clientData, credentialId });
   const attestation = cbor(
     new Map<string, unknown>([
-      ["fmt", "none"],
-      ["attStmt", new Map()],
+      ["fmt", fmt],
+      ["attStmt", attStmt],
       ["authData", authData],
     ]),
   );
@@ -468,7 +463,7 @@ async function authenticatorAnswer(
     rawId: b64url(credentialId),
     type: "public-key",
     response: {
-      clientDataJSON: b64url(new TextEncoder().encode(JSON.stringify(clientData))),
+      clientDataJSON: b64url(clientData),
       attestationObject: b64url(attestation),
       transports: ["internal"],
     },
@@ -479,19 +474,6 @@ async function authenticatorAnswer(
 
 /** Each software credential's private key, by its id, for the assertions it later makes. */
 const credentials = new Map<string, CryptoKey>();
-
-/** An ECDSA signature as WebAuthn carries it: ASN.1 DER (RFC 3279), from WebCrypto's raw r and s. */
-function der(raw: Uint8Array): Uint8Array {
-  const integer = (half: Uint8Array) => {
-    let start = 0;
-    while (start < half.length - 1 && half[start] === 0) start += 1;
-    const bytes = half.slice(start);
-    const value = (bytes[0] ?? 0) & 0x80 ? Uint8Array.from([0, ...bytes]) : bytes;
-    return [0x02, value.length, ...value];
-  };
-  const body = [...integer(raw.slice(0, 32)), ...integer(raw.slice(32))];
-  return Uint8Array.from([0x30, body.length, ...body]);
-}
 
 /**
  * The same authenticator's answer to `navigator.credentials.get`: user present and
@@ -617,13 +599,65 @@ describe("passkeys", () => {
       const refused = await addPasskey(token, started, await authenticatorAnswer(started.options, how));
       expect([refused.status, ((await refused.json()) as { code: string }).code]).toEqual([400, "passkey_refused"]);
     }
+    const unstarted = { challenge: "x", rp: { id: "127.0.0.1", name: "" }, user: {} };
     const unknown = await addPasskey(
       token,
-      { options: { challenge: "x", rp: { id: "127.0.0.1", name: "" }, user: {} }, ceremony: "nope" },
-      {},
+      { options: unstarted, ceremony: "nope" },
+      await authenticatorAnswer(unstarted),
     );
     expect([unknown.status, ((await unknown.json()) as { code: string }).code]).toEqual([400, "ceremony_expired"]);
     expect(await passkeysOf(token)).toEqual([]);
+    await signOutEverywhere(DID_A);
+  });
+
+  test("a passkey that attests nothing, or by its own key, is added", async () => {
+    const token = await signIn(DID_A);
+    for (const attest of [none, selfPacked]) {
+      const { body: started } = await startRegistration(token);
+      expect((await addPasskey(token, started, await authenticatorAnswer(started.options, { attest }))).status).toBe(
+        201,
+      );
+      await admin(`DELETE FROM auth.passkey`);
+    }
+    await signOutEverywhere(DID_A);
+  });
+
+  // The library asks a certificate's own address for its revocation list before it knows who signed it.
+  test("an attestation with certificates is refused, and no address in one is asked", async () => {
+    const token = await signIn(DID_A);
+    const asked: string[] = [];
+    const listener = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (request) => {
+        asked.push(new URL(request.url).pathname.slice(1));
+        return new Response(null, { status: 404 });
+      },
+    });
+    const outcomes: Record<string, unknown> = {};
+    try {
+      for (const format of Object.keys(withCertificates(""))) {
+        const attest = withCertificates(`http://127.0.0.1:${listener.port}/${format}`)[format] as Attest;
+        const { body: started } = await startRegistration(token);
+        const answer = await addPasskey(token, started, await authenticatorAnswer(started.options, { attest }));
+        outcomes[format] = [answer.status, ((await answer.json()) as { code?: string }).code];
+        await admin(`DELETE FROM auth.passkey`);
+      }
+    } finally {
+      await listener.stop(true);
+    }
+    const refused = [400, "passkey_refused"];
+    expect({ asked, outcomes }).toEqual({
+      asked: [],
+      outcomes: {
+        packed: refused,
+        "fido-u2f": refused,
+        "android-key": refused,
+        "android-safetynet": refused,
+        apple: refused,
+        tpm: refused,
+      },
+    });
     await signOutEverywhere(DID_A);
   });
 

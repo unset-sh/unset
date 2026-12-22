@@ -152,8 +152,9 @@ stay hidden. A failure or a retry never opens anything, and only the member aski
 PDS answers anyone directly until the public copy is deleted.
 
 **PDS to indexer.** Tap delivers public record events; the indexer writes only the AppView projection, and the PDS
-stays authoritative. Tap answers only requests that carry its admin password, and shares a network with the PDS and
-the indexer alone.
+stays authoritative. Tap answers only requests that carry its admin password, and shares a network with the PDS,
+the indexer and its proxy alone. It has no route out: it reaches plc.directory and members' servers through
+Smokescreen, which refuses private addresses.
 
 **Services to data stores.** Postgres gives each process its own role: `migrator`, `backend`, `door` and `indexer`. The
 API has a second one, `backend_auth`, for Better Auth's tables, and `backend` has no access to those. Only `migrator` can change the schema;

@@ -3,6 +3,7 @@
 // reachable. Web keeps the session token in its own cookie and sends it as `Authorization: Bearer`.
 // Options that have a default are set anyway, so an upgrade or an environment variable cannot change them.
 import { createHash } from "node:crypto";
+import { domainToASCII } from "node:url";
 import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
 import { APIError, getSessionFromCtx } from "better-auth/api";
@@ -70,12 +71,18 @@ export const emailCodeKey = (sessionId: string) => `email-code:${sessionId}`;
 export const codeMailKey = (feature: string, email: string) =>
   `code-mail:${feature}:${createHash("sha256").update(inbox(email)).digest("hex")}`;
 
-/** The inbox an address delivers to: Gmail ignores dots and a `+tag` in the local part, and googlemail.com is gmail.com. */
+/**
+ * The inbox an address delivers to, whatever its spelling: letter case, compatibility forms and the domain's Unicode or
+ * `xn--` form do not matter, Gmail ignores dots and a `+tag` in the local part, and googlemail.com is gmail.com. The
+ * domain is mapped as the mailer maps it (UTS 46), so both mean the same host.
+ */
 function inbox(email: string): string {
-  const address = email.trim().toLowerCase();
+  const address = email.trim();
   const at = address.lastIndexOf("@");
-  const [local, domain] = [address.slice(0, at), address.slice(at + 1)];
-  if (domain !== "gmail.com" && domain !== "googlemail.com") return address;
+  const local = address.slice(0, at).normalize("NFKC").toLowerCase();
+  const written = address.slice(at + 1);
+  const domain = (domainToASCII(written) || written.toLowerCase()).replace(/\.$/, "");
+  if (domain !== "gmail.com" && domain !== "googlemail.com") return `${local}@${domain}`;
   return `${local.split("+")[0]?.replaceAll(".", "")}@gmail.com`;
 }
 /** A member's failed code tries across every code method, for the lockout (confirmations.ts). */

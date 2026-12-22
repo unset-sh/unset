@@ -21,6 +21,7 @@ export const SERVICES: Record<Service, ServiceInfo> = {
       "apps/api/src/server/http/plugin-permissions.integration.test.ts",
       "apps/api/src/server/http/profile-permissions.integration.test.ts",
       "apps/api/src/server/http/profile-visibility.integration.test.ts",
+      "apps/api/src/server/http/security-email.integration.test.ts",
       "apps/api/src/server/http/sign-in.integration.test.ts",
       "apps/api/src/server/http/unfinished-narrowing.integration.test.ts",
       "apps/api/src/server/http/uploads.integration.test.ts",
@@ -65,7 +66,11 @@ export const SERVICES: Record<Service, ServiceInfo> = {
   docker: {
     env: ["HEALTH_STACK"],
     start: "HEALTH_STACK=1 (each test starts the compose.yaml beside it itself; it needs only Docker)",
-    files: ["deploy/test/health/health.test.ts", "deploy/test/atproto/atproto.test.ts"],
+    files: [
+      "deploy/test/health/health.test.ts",
+      "deploy/test/atproto/atproto.test.ts",
+      "deploy/test/edge/edge.test.ts",
+    ],
   },
 };
 

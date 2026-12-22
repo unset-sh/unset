@@ -1,0 +1,484 @@
+{
+  "note": "What scripts/repository-advisories.ts asks GitHub about, most exposed first: without a token GitHub answers 60 requests an hour. `known` are versions we know to be affected and who decides; they stay findings whatever range the advisory names. `exceptions` say why a finding does not count, for the version in `of` alone and for at most 60 days; a new version needs its own. Package versions come from bun.lock, and an image's from its tag. An image without a version in its tag is listed with its digest and the version that digest holds, so a new digest needs a new line here.",
+  "packages": [
+    {
+      "repository": "better-auth/better-auth",
+      "names": [
+        "better-auth",
+        "@better-auth/cimd",
+        "@better-auth/drizzle-adapter",
+        "@better-auth/mcp",
+        "@better-auth/oauth-provider",
+        "@better-auth/passkey"
+      ]
+    },
+    {
+      "repository": "MasterKale/SimpleWebAuthn",
+      "names": ["@simplewebauthn/server"]
+    },
+    {
+      "repository": "sveltejs/kit",
+      "names": ["@sveltejs/kit", "@sveltejs/adapter-node"]
+    },
+    {
+      "repository": "sveltejs/svelte",
+      "names": ["svelte"]
+    },
+    {
+      "repository": "elysiajs/elysia",
+      "names": ["elysia"]
+    },
+    {
+      "repository": "elysiajs/elysia-openapi",
+      "names": ["@elysia/openapi"]
+    },
+    {
+      "repository": "bluesky-social/atproto",
+      "names": [
+        "@atproto/api",
+        "@atproto/oauth-client",
+        "@atproto/oauth-types",
+        "@atproto/oauth-scopes",
+        "@atproto/jwk-jose",
+        "@atproto/crypto",
+        "@atproto/common-web",
+        "@atproto/syntax",
+        "@atproto/xrpc",
+        "@atproto-labs/did-resolver",
+        "@atproto-labs/handle-resolver",
+        "@atproto-labs/identity-resolver"
+      ]
+    },
+    {
+      "repository": "nodemailer/nodemailer",
+      "names": ["nodemailer"]
+    },
+    {
+      "repository": "openfga/js-sdk",
+      "names": ["@openfga/sdk"]
+    },
+    {
+      "repository": "drizzle-team/drizzle-orm",
+      "names": ["drizzle-orm"]
+    },
+    {
+      "repository": "modelcontextprotocol/typescript-sdk",
+      "names": ["@modelcontextprotocol/server"]
+    },
+    {
+      "repository": "panva/jose",
+      "names": ["jose"]
+    },
+    {
+      "repository": "paulmillr/noble-hashes",
+      "names": ["@noble/hashes"]
+    },
+    {
+      "repository": "colinhacks/zod",
+      "names": ["zod"]
+    },
+    {
+      "repository": "lovell/sharp",
+      "names": ["sharp"]
+    },
+    {
+      "repository": "kane50613/takumi",
+      "names": ["@takumi-rs/core"]
+    },
+    {
+      "repository": "cloudflare/workerd",
+      "names": ["workerd"]
+    },
+    {
+      "repository": "matrix-org/matrix-js-sdk",
+      "names": ["matrix-js-sdk"]
+    },
+    {
+      "repository": "matrix-org/matrix-sdk-crypto-wasm",
+      "names": ["@matrix-org/matrix-sdk-crypto-wasm"]
+    },
+    {
+      "repository": "cure53/DOMPurify",
+      "names": ["dompurify"]
+    },
+    {
+      "repository": "sveltejs/devalue",
+      "names": ["devalue"]
+    },
+    {
+      "repository": "KaTeX/KaTeX",
+      "names": ["katex"]
+    },
+    {
+      "repository": "Milkdown/milkdown",
+      "names": ["@milkdown/crepe", "@milkdown/kit"]
+    },
+    {
+      "repository": "beynar/svelte-streamdown",
+      "names": ["svelte-streamdown"]
+    },
+    {
+      "repository": "shikijs/shiki",
+      "names": ["shiki"]
+    },
+    {
+      "repository": "huntabyte/bits-ui",
+      "names": ["bits-ui"]
+    },
+    {
+      "repository": "vitejs/vite",
+      "names": ["vite"]
+    }
+  ],
+  "images": [
+    {
+      "repository": "traefik/traefik",
+      "image": "traefik",
+      "digest": "sha256:b6dce0b5902ca369f049d44a97f4932856472682764e2572f760694a9e61c968",
+      "version": "3.7.23"
+    },
+    {
+      "repository": "oven-sh/bun",
+      "image": "oven/bun"
+    },
+    {
+      "repository": "bluesky-social/pds",
+      "image": "ghcr.io/bluesky-social/pds",
+      "digest": "sha256:56a265473c54e76aa69902f73a6ec6eb44d90b49a40526a725bcf69ec3e22f93",
+      "version": "0.4.6000"
+    },
+    {
+      "repository": "bluesky-social/atproto",
+      "image": "ghcr.io/bluesky-social/pds",
+      "digest": "sha256:56a265473c54e76aa69902f73a6ec6eb44d90b49a40526a725bcf69ec3e22f93",
+      "package": "@atproto/pds",
+      "version": "0.6.0"
+    },
+    {
+      "repository": "element-hq/synapse",
+      "image": "unset-local-synapse"
+    },
+    {
+      "repository": "openfga/openfga",
+      "image": "openfga/openfga"
+    },
+    {
+      "repository": "valkey-io/valkey",
+      "image": "valkey/valkey"
+    },
+    {
+      "repository": "rustfs/rustfs",
+      "image": "rustfs/rustfs"
+    },
+    {
+      "repository": "bluesky-social/group-host",
+      "image": "ghcr.io/bluesky-social/group-host",
+      "digest": "sha256:9d16c0e1245e305000f61be137b8e4901bf24ce0079f7ecf930491494f2b5e5b",
+      "version": "0.13.0"
+    },
+    {
+      "repository": "bluesky-social/ozone",
+      "image": "ghcr.io/bluesky-social/ozone",
+      "digest": "sha256:4d88c2f12c0e48125411d1647c30a19a4211f89ee0e44f102cabb990829b3fc4"
+    },
+    {
+      "repository": "bluesky-social/indigo",
+      "image": "ghcr.io/bluesky-social/indigo/tap",
+      "digest": "sha256:5e20bfe416d29fcd215ed8bf99f10b2ab825a6de4e5599846dd33967ade2abeb",
+      "version": "0.1.10"
+    },
+    {
+      "repository": "stripe/smokescreen",
+      "image": "ghcr.io/stripe/smokescreen"
+    },
+    {
+      "repository": "searxng/searxng",
+      "image": "searxng/searxng"
+    },
+    {
+      "repository": "axllent/mailpit",
+      "image": "axllent/mailpit"
+    }
+  ],
+  "elsewhere": [
+    {
+      "image": "postgres",
+      "where": "https://www.postgresql.org/support/security/"
+    },
+    {
+      "image": "node",
+      "where": "https://nodejs.org/en/blog/vulnerability"
+    },
+    {
+      "image": "python",
+      "where": "https://www.python.org/dev/security/"
+    },
+    {
+      "image": "gcr.io/distroless/python3-debian13",
+      "where": "https://www.debian.org/security/"
+    }
+  ],
+  "known": [
+    {
+      "id": "GHSA-5932-7xvf-gh5q",
+      "of": "unset-local-synapse 1.165.0",
+      "says": "chat, waiting for Alex"
+    },
+    {
+      "id": "GHSA-85qm-j8xp-c5c8",
+      "of": "unset-local-synapse 1.165.0",
+      "says": "chat, waiting for Alex"
+    },
+    {
+      "id": "GHSA-x5rg-w87j-96q7",
+      "of": "unset-local-synapse 1.165.0",
+      "says": "chat, waiting for Alex"
+    },
+    {
+      "id": "GHSA-8rmq-64fp-85fp",
+      "of": "unset-local-synapse 1.165.0",
+      "says": "chat, waiting for Alex"
+    },
+    {
+      "id": "GHSA-gww6-985p-v6q7",
+      "of": "unset-local-synapse 1.165.0",
+      "says": "chat, waiting for Alex"
+    },
+    {
+      "id": "GHSA-g6m5-2jr6-xcjx",
+      "of": "unset-local-synapse 1.165.0",
+      "says": "chat, waiting for Alex"
+    },
+    {
+      "id": "GHSA-5ccj-452h-mpmh",
+      "of": "matrix-js-sdk 43.0.0",
+      "says": "chat, waiting for Alex"
+    },
+    {
+      "id": "GHSA-jx97-gwvc-pfxx",
+      "of": "matrix-js-sdk 43.0.0",
+      "says": "chat, waiting for Alex"
+    },
+    {
+      "id": "GHSA-hvv8-5v86-r45x",
+      "of": "matrix-js-sdk 43.0.0",
+      "says": "chat, waiting for Alex"
+    },
+    {
+      "id": "GHSA-j3h4-m3m2-7p7j",
+      "of": "@simplewebauthn/server 13.3.3",
+      "says": "chat, waiting for Alex: apps/chat-door registers passkeys without the API's refusal"
+    },
+    {
+      "id": "GHSA-2g3p-m8c9-hhwh",
+      "of": "@simplewebauthn/server 13.3.3",
+      "says": "chat, waiting for Alex: apps/chat-door registers passkeys without the API's refusal"
+    }
+  ],
+  "exceptions": [
+    {
+      "id": "GHSA-3cf8-frp8-89wv",
+      "of": "valkey/valkey 9.0.9",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The advisory names no fixed version, but 9.0.9 has the fix (release notes, CVE-2026-125947: CLUSTER REPLICATE carries NOSCRIPT). It also needs a cluster replica, and ours are standalone."
+    },
+    {
+      "id": "GHSA-5743-mfmx-4p8g",
+      "of": "valkey/valkey 9.0.9",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The advisory names no fixed version, but 9.0.9 has the fix (release notes, CVE-2026-125946). No code of ours sends HSETEX."
+    },
+    {
+      "id": "GHSA-3w5p-w7w2-4553",
+      "of": "valkey/valkey 9.0.9",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The advisory names no fixed version, but 9.0.9 has the fix (release notes, CVE-2026-125945). It is a fault of Sentinel, which we do not run."
+    },
+    {
+      "id": "GHSA-qmf5-f772-56r5",
+      "of": "valkey/valkey 9.0.9",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The advisory names no fixed version, but 9.0.9 has the fix (release notes, CVE-2026-125944). It is a fault of Sentinel, which we do not run."
+    },
+    {
+      "id": "GHSA-7vjv-4h8c-pg64",
+      "of": "valkey/valkey 9.0.9",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The advisory names no fixed version, but 9.0.9 has the fix (release notes, CVE-2026-125941). No code of ours sends FUNCTION."
+    },
+    {
+      "id": "GHSA-v7j2-rvg8-x4j5",
+      "of": "valkey/valkey 9.0.9",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The advisory names no fixed version, but 9.0.9 has the fix (release notes, CVE-2026-125940). No code of ours sends RESTORE, and the queue's plugin-worker user has -@dangerous (deploy/environments/staging/README.md)."
+    },
+    {
+      "id": "GHSA-p238-8569-w725",
+      "of": "valkey/valkey 9.0.9",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The advisory names no fixed version; its text limits it to 9.1 and 9.2, and 9.0.9 lists CVE-2026-125939 in its release notes. No code of ours sends SCRIPT DEBUG."
+    },
+    {
+      "id": "GHSA-fq2f-crmw-q97r",
+      "of": "valkey/valkey 9.0.9",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range <=9.1.1 is too wide: the fault is the command cache in src/modules/lua/debug_lua.c, which came with 9.1. In 9.0.9 the debugger is src/lua/debug_lua.c and has no such cache (read 2026-12-22). No code of ours sends SCRIPT DEBUG."
+    },
+    {
+      "id": "GHSA-24vm-hv6g-2mj5",
+      "of": "valkey/valkey 9.0.9",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range has no upper end, but it was fixed in 7.2.9, 8.0.3 and 8.1.1 in April 2025, before the first 9.0 (October 2025). Both Valkeys are on internal networks that only our own services join."
+    },
+    {
+      "id": "GHSA-3885-pq5f-788j",
+      "of": "valkey/valkey 9.0.9",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range has one end for each release line; ours was fixed in 9.0.8, as the advisory says and its release notes list (CVE-2026-130822)."
+    },
+    {
+      "id": "GHSA-f4q9-j22m-xqq9",
+      "of": "valkey/valkey 9.0.9",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range has one end for each release line; ours was fixed in 9.0.7, as the advisory says and its release notes list."
+    },
+    {
+      "id": "GHSA-jcj7-v34w-v9vv",
+      "of": "valkey/valkey 9.0.9",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range has one end for each release line; ours was fixed in 9.0.6, as the advisory says and its release notes list."
+    },
+    {
+      "id": "GHSA-mvcj-73cw-22m4",
+      "of": "valkey/valkey 9.0.9",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range has one end for each release line; ours was fixed in 9.0.5, as the advisory says and its release notes list (CVE-2026-63639)."
+    },
+    {
+      "id": "GHSA-53mc-f3m3-99vh",
+      "of": "valkey/valkey 9.0.9",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range has one end for each release line; ours was fixed in 9.0.5, as the advisory says and its release notes list (CVE-2026-56684)."
+    },
+    {
+      "id": "GHSA-93p9-5vc7-8wgr",
+      "of": "valkey/valkey 9.0.9",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range has one end for each release line; ours was fixed in 9.0.3, as the advisory says and its release notes list (CVE-2026-27623)."
+    },
+    {
+      "id": "GHSA-gw32-9rmw-qwww",
+      "of": "svelte 5.59.2",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range has no upper end, but it was fixed in 3.59.2. Rendered on the server with 5.59.2, a bound textarea value comes out escaped (2026-12-22)."
+    },
+    {
+      "id": "GHSA-r553-m4fv-5v97",
+      "of": "axllent/mailpit 1.35.1",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range has no upper end, but it was fixed in 1.30.5. Mailpit runs only in local development."
+    },
+    {
+      "id": "GHSA-j3fj-qppj-fmmc",
+      "of": "axllent/mailpit 1.35.1",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range has no upper end, but it was fixed in 1.30.0. Mailpit runs only in local development."
+    },
+    {
+      "id": "GHSA-qppr-rxr4-jjq2",
+      "of": "vite 8.3.8",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The advisory covers only the beta 8.4.0-beta.1, and only its development server."
+    },
+    {
+      "id": "GHSA-5w3q-7xwp-p66h",
+      "of": "rustfs/rustfs 1.0.7",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "It needs a bucket policy that grants what an identity policy denies. We set no bucket policy, public access is blocked (bootstrap/public-access-block.json), and our key policies hold only Allow. Fixed in 1.1.0 (2026-12-18), a new minor version; take it once a 1.1 patch release has settled."
+    },
+    {
+      "id": "GHSA-j5h3-x9gm-6wg3",
+      "of": "rustfs/rustfs 1.0.7",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "It needs the Swift API, which works only with Keystone: RUSTFS_KEYSTONE_ENABLE is false. Fixed in 1.1.0 (2026-12-18), a new minor version; take it once a 1.1 patch release has settled."
+    },
+    {
+      "id": "GHSA-f2x7-m8gh-p9q7",
+      "of": "rustfs/rustfs 1.0.7",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "It is about passing a bucket's quota, and we set none. The only writers are our own services with their own keys. Fixed in 1.1.0 (2026-12-18), a new minor version; take it once a 1.1 patch release has settled."
+    },
+    {
+      "id": "GHSA-552w-rwrw-7vcg",
+      "of": "rustfs/rustfs 1.0.7",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "It needs a principal who may configure remote storage tiers. We have no tier, and only the root key, which no service that serves visitors holds, may add one. Fixed in 1.1.0 (2026-12-18), a new minor version; take it once a 1.1 patch release has settled."
+    },
+    {
+      "id": "GHSA-273p-cwvc-x8f8",
+      "of": "rustfs/rustfs 1.0.7",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "It needs legal holds on objects. No bucket of ours has object lock, and no key policy allows changing a hold. Fixed in 1.1.0 (2026-12-18), a new minor version; take it once a 1.1 patch release has settled."
+    },
+    {
+      "id": "GHSA-8j3r-vh3g-cf53",
+      "of": "rustfs/rustfs 1.0.7",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "It needs policy variables such as ${aws:username}. Our key policies name fixed buckets and paths. Fixed in 1.1.0 (2026-12-18), a new minor version; take it once a 1.1 patch release has settled."
+    },
+    {
+      "id": "GHSA-6q2w-qq72-9qxc",
+      "of": "rustfs/rustfs 1.0.7",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "It needs the table catalog and its temporary credentials, which we do not use. Fixed in 1.1.0 (2026-12-18), a new minor version; take it once a 1.1 patch release has settled."
+    },
+    {
+      "id": "GHSA-q3g5-fj37-x2h4",
+      "of": "rustfs/rustfs 1.0.7",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "It can delay work on a key that has other objects below it, after an interrupted delete. No key we write is also the folder of another. Fixed in 1.1.0 (2026-12-18), a new minor version; take it once a 1.1 patch release has settled."
+    },
+    {
+      "id": "GHSA-qfcc-546r-4946",
+      "of": "rustfs/rustfs 1.0.7",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "It needs the web console: RUSTFS_CONSOLE_ENABLE is false. Fixed in 1.1.0 (2026-12-18), a new minor version; take it once a 1.1 patch release has settled."
+    },
+    {
+      "id": "GHSA-r54g-49rx-98cr",
+      "of": "rustfs/rustfs 1.0.7",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range alpha.13 to alpha.81 has no number the check can compare; fixed in 1.0.0-alpha.82, before 1.0.0."
+    },
+    {
+      "id": "GHSA-h956-rh7x-ppgj",
+      "of": "rustfs/rustfs 1.0.7",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range alpha.13 to alpha.77 has no number the check can compare; fixed in 1.0.0-alpha.78, before 1.0.0."
+    },
+    {
+      "id": "GHSA-pq29-69jg-9mxc",
+      "of": "rustfs/rustfs 1.0.7",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range alpha.13 to alpha.78 has no number the check can compare; fixed in 1.0.0-alpha.79, before 1.0.0."
+    },
+    {
+      "id": "GHSA-xgr5-qc6w-vcg9",
+      "of": "rustfs/rustfs 1.0.7",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range alpha.13 to alpha.78 has no number the check can compare; fixed in 1.0.0-alpha.79, before 1.0.0."
+    },
+    {
+      "id": "GHSA-vcwh-pff9-64cc",
+      "of": "rustfs/rustfs 1.0.7",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range says all versions, but it was fixed in 1.0.0-alpha.79: in 1.0.7 the import asks for ImportIAMAction (rustfs/src/admin/handlers/user.rs:927, read 2026-12-22)."
+    },
+    {
+      "id": "GHSA-238p-pmpm-9mq7",
+      "of": "katex 0.16.47",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "Through svelte-streamdown and micromark-extension-math in apps/web; bun audit does not report it. Control: the advisory is a read-side gadget that needs a separate prototype-pollution bug first, and the scan job's Semgrep and the code review look for those. Fixed in katex 0.18.2, outside the parents' ranges; take it when svelte-streamdown does."
+    }
+  ]
+}

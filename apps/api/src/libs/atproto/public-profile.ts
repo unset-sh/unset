@@ -65,6 +65,8 @@ export type PublicProfileOptions = {
   readonly fetch: Fetch;
   readonly plcUrl: URL;
   readonly dnsTimeoutMs: number;
+  /** The DNS lookup; the guarded one unless a test answers instead. */
+  readonly resolveTxt?: typeof resolveTxt;
   /** Members' public records as Tap delivered them; none reads every record from the PDS. */
   readonly index?: AppviewIndex;
   /** The member's unfinished changes to fewer people, which everyone else is held to; throws when they cannot be read. */
@@ -72,9 +74,9 @@ export type PublicProfileOptions = {
 };
 
 /** TXT as the handle resolver asks for it: null when the name has no record, throw when the lookup could not tell. */
-async function txtFor(hostname: string, timeoutMs: number): Promise<string[] | null> {
+async function txtFor(lookup: typeof resolveTxt, hostname: string, timeoutMs: number): Promise<string[] | null> {
   try {
-    const rows = await resolveTxt(hostname, { timeoutMs });
+    const rows = await lookup(hostname, { timeoutMs });
     return rows.map((chunks) => chunks.join(""));
   } catch (error) {
     if (error instanceof NetGuardError && error.code === "egress.dns_no_record") return null;
@@ -92,7 +94,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
   const handles = new CachedHandleResolver(
     new AtprotoHandleResolver({
       fetch,
-      resolveTxt: (hostname) => txtFor(hostname, options.dnsTimeoutMs),
+      resolveTxt: (hostname) => txtFor(options.resolveTxt ?? resolveTxt, hostname, options.dnsTimeoutMs),
     }),
   );
   const identity = new AtprotoIdentityResolver(dids, handles);

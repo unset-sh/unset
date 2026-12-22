@@ -291,7 +291,7 @@ adapter, with tests against RustFS (`deploy/services/rustfs`) or the provider ch
 
 This stays until N29 ([what changes](../../../docs/current-status.md#rules-that-are-changing)).
 
-Expired OAuth state, the notification sweep, the expired-session sweep, evidence retention, the erasure retry and the
-abandoned sign-up sweep run at API startup and hourly. They are the accepted narrow housekeeping exceptions to the
+Expired OAuth state, the notification sweep, the expired-session sweep, evidence retention, the erasure retry, the
+abandoned sign-up sweep and the sweep of agents' expired tokens run at API startup and hourly. They are the accepted narrow housekeeping exceptions to the
 worker boundary, and reads enforce each expiry without them. Other independent background work keeps the worker
 boundary, idempotency and partial-failure recovery.

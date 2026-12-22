@@ -168,6 +168,8 @@ const EVENTS = [
   // run or one removal that failed (the step as reason). No DID or user id.
   "account.signup_abandoned",
   "account.signup_sweep_failed",
+  "agents.token_sweep_done",
+  "agents.token_sweep_failed",
   // A chat key reset's or history deletion's email notice was not sent (wiring/chat.ts `tell`); the inbox has it. The
   // notice as reason only.
   "chat.notice_mail_failed",

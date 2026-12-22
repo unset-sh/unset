@@ -33,7 +33,7 @@
       "package": "minimatch",
       "version": "10.2.6",
       "dependencyPath": "typescript-eslint > @typescript-eslint/utils > @typescript-eslint/typescript-estree > minimatch@10.2.6; workspace:@unset-sh/lexicons > @atproto/lex-builder > ts-morph > @ts-morph/common > minimatch@10.2.6",
-      "reason": "The vulnerable copy is minimatch 10.2.6. typescript-estree depends on ^10.2.2 and @ts-morph/common depends on ^10.0.1, so 11.0.1 is outside those ranges. The advisory needs attacker-controlled patterns and the affected optimization mode, and production exposure is not established. minimatch 11.0.9 from ESLint is outside >=7.0.0 <11.0.1.",
+      "reason": "The vulnerable copy is minimatch 10.2.6. typescript-estree depends on ^10.2.2 and @ts-morph/common depends on ^10.0.1, so 11.0.1 is outside those ranges. The advisory needs attacker-controlled patterns and the affected optimization mode, and production exposure is not established. minimatch 11.0.10 from ESLint is outside >=7.0.0 <11.0.1.",
       "revisit": "when the parent releases a fix"
     },
     {
@@ -41,7 +41,7 @@
       "package": "minimatch",
       "version": "10.2.6",
       "dependencyPath": "typescript-eslint > @typescript-eslint/utils > @typescript-eslint/typescript-estree > minimatch@10.2.6; workspace:@unset-sh/lexicons > @atproto/lex-builder > ts-morph > @ts-morph/common > minimatch@10.2.6",
-      "reason": "The advisory is minimatch.escape() output not matching its literal input (>=7.4.0 <=11.0.7). Neither parent calls escape(): typescript-estree 8.72.2 only calls minimatch() on allowDefaultProject patterns, and @ts-morph/common 0.28.1 only calls minimatch() (their dist, read 2026-12-01). Both are development tools, and their ranges (^10.2.2, ^10.0.1) keep them on 10.x. minimatch 11.0.9 from ESLint is outside the range. Accepted by Alex on 2026-12-01.",
+      "reason": "The advisory is minimatch.escape() output not matching its literal input (>=7.4.0 <=11.0.7). Neither parent calls escape(): typescript-estree 8.72.2 only calls minimatch() on allowDefaultProject patterns, and @ts-morph/common 0.28.1 only calls minimatch() (their dist, read 2026-12-01). Both are development tools, and their ranges (^10.2.2, ^10.0.1) keep them on 10.x. minimatch 11.0.10 from ESLint is outside the range. Accepted by Alex on 2026-12-01.",
       "revisit": "when the parent releases a fix"
     },
     {
@@ -55,10 +55,10 @@
     {
       "advisory": "GHSA-238p-pmpm-9mq7",
       "package": "katex",
-      "version": "0.19.1",
-      "dependencyPath": "workspace:@unset-sh/web > @milkdown/crepe@7.23.0 > katex@0.19.1",
-      "reason": "bun audit (Bun 1.4.4) reports it, but the advisory's vulnerable range is >=0.11.0 <0.18.2 and bun.lock resolves katex 0.19.1, so the installed version is outside it. The editor also turns Crepe's Latex feature off. Kept until the registry stops reporting it.",
-      "revisit": "2027-02-28"
+      "version": "0.16.47",
+      "dependencyPath": "workspace:@unset-sh/web > svelte-streamdown@5.1.1 > katex@0.16.47; workspace:@unset-sh/web > @milkdown/crepe@7.23.0 > remark-math@6.0.0 > micromark-extension-math@3.1.0 > katex@0.16.47",
+      "reason": "The vulnerable copy is katex 0.16.47: the range is >=0.11.0 <0.18.2. svelte-streamdown asks for ^0.16.22 and micromark-extension-math for ^0.16.0, so the fix is outside their ranges. It needs another bug that already changes Object.prototype, and we never pass katex the trust option. Crepe's own katex 0.19.1 is outside the range, and the editor turns its Latex feature off. Take 0.18.2 or later when svelte-streamdown does, as scripts/scan/osv-scanner.toml says.",
+      "revisit": "when the parent releases a fix"
     }
   ]
 }

@@ -404,7 +404,7 @@ card and adds cards no draft holds. Edited drafts, new cards and drafts whose ca
 reload never drops typed words; a page holding only empty new cards takes the reloaded cards instead.
 
 `saveBytes` measures the request body as SvelteKit's `enhance` sends it, `application/x-www-form-urlencoded`
-(`new URLSearchParams(form_data)`, SvelteKit 3.2.0 `src/runtime/app/forms/client.js`), which the gate checks against
+(`new URLSearchParams(form_data)`, SvelteKit 3.5.3 `src/runtime/app/forms/client.js`), which the gate checks against
 the route's `maxBody`.
 
 ### Tests

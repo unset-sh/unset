@@ -31,7 +31,7 @@
       "jose": "6.2.17",
       "matrix-js-sdk": "43.0.0",
       "shiki": "3.20.0",
-      "svelte": "5.57.3",
+      "svelte": "5.59.2",
       "svelte-check": "4.7.8",
       "tailwind-variants": "3.3.1",
       "tailwindcss": "4.3.5",
