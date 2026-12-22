@@ -3378,3 +3378,22 @@ describe("a picture deleted while the member's PDS is away", () => {
     expect(await w.seen("visitor")).toEqual(without);
   });
 });
+
+describe("a card shown again while its deletion waits", () => {
+  test("is not called saved while the member's PDS is away, as the worker still deletes it", async () => {
+    const w = await world([
+      { rkey: SECRET, text: SECRET },
+      { rkey: OTHER, text: OTHER },
+    ]);
+    const cid = (await secretOf(w))?.cid;
+    w.gate.setAway(true);
+    await w.ask("/me/page/documents", "PATCH", { documents: [{ rkey: SECRET, cid, delete: true }] });
+    expect((await setCard(w, null, undefined, cid)).status).toBe(503);
+    expect((await setCard(w, "public", undefined, cid)).status).toBe(503);
+    w.gate.setAway(false);
+    // Asked again once it can be done, it is shown, and nothing deletes it.
+    expect((await setCard(w, null, undefined, cid)).status).toBe(200);
+    await settle(w);
+    expect(await w.seen("visitor")).toEqual([OTHER, SECRET]);
+  });
+});

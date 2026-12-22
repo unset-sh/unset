@@ -276,7 +276,12 @@ export function plugin({
           const { reason } = result;
           // Others are held to it already and the graph worker finishes it; a dead grant needs the member first.
           const left = heldFor(await narrowings.of(did), params.rkey);
-          const changing = left?.state === "moving" && left.ownLevel === body.visibility && result.unsure !== true;
+          // A deletion that still waits is not what was asked, though it names no level of its own either.
+          const changing =
+            left?.state === "moving" &&
+            left.deletes !== true &&
+            left.ownLevel === body.visibility &&
+            result.unsure !== true;
           if (changing && !NEEDS_SIGN_IN.has(reason)) {
             await pageChanges.enqueue(did);
             return { cid: body.cid, ...level, unfinished: "moving" as const };
