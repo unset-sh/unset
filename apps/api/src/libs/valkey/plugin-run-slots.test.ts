@@ -15,20 +15,41 @@ function member(): Did {
 }
 const slots = createRunSlots({ url, password, timeoutMs: 2_000 });
 
+/** Takes every place of `who`, and answers their leases. */
+const takeAll = async (who: Did, ttlMs: number) => {
+  const leases: (string | null)[] = [];
+  while (leases.length < MAX_RUNS_PER_MEMBER) leases.push(await slots.take(who, ttlMs));
+  return leases.map(String);
+};
+
 describe("running places on Valkey", () => {
   test(`a member holds at most ${MAX_RUNS_PER_MEMBER} places, and a given place is free again`, async () => {
     const alice = member();
-    for (let i = 0; i < MAX_RUNS_PER_MEMBER; i++) expect(await slots.take(alice, 10_000)).toBe(true);
-    expect(await slots.take(alice, 10_000)).toBe(false);
-    expect(await slots.take(member(), 10_000)).toBe(true);
-    await slots.give(alice);
-    expect(await slots.take(alice, 10_000)).toBe(true);
+    const [first = ""] = await takeAll(alice, 10_000);
+    expect(await slots.take(alice, 10_000)).toBeNull();
+    expect(await slots.take(member(), 10_000)).toBeString();
+    await slots.give(alice, first);
+    expect(await slots.take(alice, 10_000)).toBeString();
+    expect(await slots.take(alice, 10_000)).toBeNull();
   });
 
-  test("places left taken free themselves after their time", async () => {
+  test("a place left taken frees itself after its time, however often another is asked for meanwhile", async () => {
     const bob = member();
-    for (let i = 0; i < MAX_RUNS_PER_MEMBER; i++) await slots.take(bob, 50);
-    await Bun.sleep(120);
-    expect(await slots.take(bob, 50)).toBe(true);
+    await takeAll(bob, 400);
+    const until = Date.now() + 450;
+    while (Date.now() < until) {
+      await slots.give(bob, String(await slots.take(bob, 400)));
+      await Bun.sleep(20);
+    }
+    expect(await slots.take(bob, 400)).toBeString();
+  });
+
+  test("giving a place back frees that place alone, even twice or after another run took it", async () => {
+    const carol = member();
+    const [first = ""] = await takeAll(carol, 10_000);
+    await Promise.all([slots.give(carol, first), slots.give(carol, first)]);
+    expect(await slots.take(carol, 10_000)).toBeString();
+    await slots.give(carol, first);
+    expect(await slots.take(carol, 10_000)).toBeNull();
   });
 });

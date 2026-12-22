@@ -134,25 +134,27 @@ type Run = {
 
 /** Runs going at once per member (libs/valkey/plugin-run-slots.ts). Each method throws when the store cannot answer. */
 export type RunSlots = {
-  /** Takes one of the member's MAX_RUNS_PER_MEMBER places, or answers false when all are taken. */
-  take(member: Did, ttlMs: number): Promise<boolean>;
-  give(member: Did): Promise<void>;
+  /** Takes one of the member's MAX_RUNS_PER_MEMBER places for `ttlMs` at most; its lease, or null when all are taken. */
+  take(member: Did, ttlMs: number): Promise<string | null>;
+  /** Frees the place `lease` holds, and no other. */
+  give(member: Did, lease: string): Promise<void>;
 };
 
 /** Running places held in this process alone: for tests, and a Core with no Valkey. */
 export function createLocalSlots(): RunSlots {
-  const running = new Map<Did, number>();
+  const running = new Map<Did, Set<string>>();
   return {
     take(member) {
-      const mine = running.get(member) ?? 0;
-      if (mine >= MAX_RUNS_PER_MEMBER) return Promise.resolve(false);
-      running.set(member, mine + 1);
-      return Promise.resolve(true);
+      const mine = running.get(member) ?? new Set();
+      if (mine.size >= MAX_RUNS_PER_MEMBER) return Promise.resolve(null);
+      const lease = crypto.randomUUID();
+      running.set(member, mine.add(lease));
+      return Promise.resolve(lease);
     },
-    give(member) {
-      const left = (running.get(member) ?? 1) - 1;
-      if (left <= 0) running.delete(member);
-      else running.set(member, left);
+    give(member, lease) {
+      const mine = running.get(member);
+      mine?.delete(lease);
+      if (mine?.size === 0) running.delete(member);
       return Promise.resolve();
     },
   };
@@ -486,8 +488,8 @@ export function createPlugins(ports: PluginPorts) {
     input: unknown,
   ): Promise<RunOutcome> => {
     const deadline = ports.runner.timeoutMs + RUN_GRACE_MS;
-    const placed = await slots.take(did, deadline).catch(() => null);
-    if (placed !== true) return { ok: false, error: "unavailable" };
+    const place = await slots.take(did, deadline).catch(() => null);
+    if (place === null) return { ok: false, error: "unavailable" };
     let run: Run | undefined;
     try {
       const module = await ports.packages.file(found.backend);
@@ -510,7 +512,7 @@ export function createPlugins(ports: PluginPorts) {
       if (run !== undefined) run.ended = true;
       // A place the store could not release expires with the run.
       // ast-grep-ignore: no-silent-catch
-      await slots.give(did).catch(() => {});
+      await slots.give(did, place).catch(() => {});
     }
   };
   return {
