@@ -46,6 +46,27 @@ Every outbound request that a caller can influence names a policy. The guard res
 answer against the policy (public or private addresses, never a reserved range), and connects to the vetted address
 itself. A check followed by a second resolution would lose to DNS rebinding, so the name is never resolved again.
 
+`address-policy.ts` is the one place that decides which host names and addresses may be dialled. `ipaddr.js` reads
+the addresses; the ranges, from the IANA special-purpose registries, are ours. The rules:
+
+- One answer that is not allowed, or cannot be read, refuses the whole lookup.
+- When DNS leaves one address family unanswered, the addresses of the other are used, checked the same way. The missing
+  family has half the lookup's time to answer and is never dialled. When neither family gives an address, the request
+  is refused.
+- A public request reaches public addresses only. An internal one reaches private and loopback addresses only.
+- IPv6 outside `2000::/3` is refused, apart from unique-local and loopback addresses for internal requests and the two
+  forms below. 6to4, Teredo and IPv4-compatible addresses are refused whatever they hold.
+- An IPv4-mapped address counts as the IPv4 address in it. One behind the NAT64 prefix `64:ff9b::/96` is public when
+  the IPv4 address in it is, and otherwise refused, for internal requests too.
+- A host with a zone ID, an empty or overlong label, more than one trailing dot or a stray bracket is malformed, and
+  refused before any DNS question. One trailing dot is the DNS root and is dropped.
+
+`isPublicHost` applies the same rules to a URL that something else will fetch, such as a picture SearXNG proxies. It
+looks nothing up, so whatever fetches the URL has to check the answers itself.
+
+`apps/api/scripts/egress-socket-check.sh` checks on Linux, from the server's socket, that `fetch` connects to exactly
+the address the policy accepted. Run it with Docker after a Bun upgrade or a change to how the guard dials.
+
 On Bun the connection is `fetch` to the vetted address, with the original name kept for `Host`, SNI and the
 certificate check. An undici `Agent` with a pinned lookup is not used: Bun replaces undici with a shim whose connect
 hooks do nothing, so a guard built on them would stop guarding without any error.
