@@ -272,6 +272,12 @@ describe("this repository", () => {
     expect(sorted(affectedIds(["apps/api/src/libs/postgres/migrations-old.ts"], workspaces))).toEqual(["api", "web"]);
   });
 
+  test("the publish step the three published packages share rechecks each of them", () => {
+    const selected = sorted(affectedIds(["scripts/stage-package.ts"], loadWorkspaces(repo)));
+    for (const id of ["lexicons", "plugin-contract", "plugin-sdk"]) expect(selected).toContain(id);
+    expect(selected).not.toContain("brand");
+  });
+
   test("a file the chat job's Synapse tests read rechecks chat", () => {
     for (const file of [
       "apps/api/src/libs/chat-server/index.ts",
@@ -365,7 +371,7 @@ describe("script output", () => {
     expect(seal).toEqual({
       id: "seal",
       command:
-        "bun run --filter @unset-sh/seal check && bun test --coverage --coverage-dir packages/seal/coverage packages/seal && bun scripts/coverage-floor.ts seal",
+        "bun run --if-present --filter '@unset-sh/seal^...' generate && bun run --filter @unset-sh/seal check && bun test --coverage --coverage-dir packages/seal/coverage packages/seal && bun scripts/coverage-floor.ts seal",
       "timeout-minutes": 10,
       "postgres-image": "",
       "openfga-image": "",

@@ -17,7 +17,7 @@ an error for any test whose service is not running. `bun run check` calls `bun r
 Test support that several files share lives in a folder beside the code: the API's fakes are in
 `apps/api/src/server/http/test-deps/`, and Rendering's test pictures in `packages/rendering/src/test-pictures.ts`.
 
-`bun run test` runs, in order:
+`bun run test` runs `bun run generate` and web's build, then, in order:
 
 1. `bun test` across every workspace and the root `scripts/`.
 2. Web's Vitest suite (`bun run --filter @unset-sh/web test`), which Bun's runner cannot run because Vite compiles the
@@ -36,10 +36,15 @@ answers. The rest are listed under `NOT RUN` in the summary with the command tha
 any `NOT RUN` into a failing exit code, so a run that skipped a service cannot pass for a full one. Not every
 `NOT RUN` line is a service: the Node tests in `.agents/tools/` appear there too until the runtime is installed.
 
-Build first: lexicons' `src/gen/` and `types/` are generated, not committed (`bun run generate` at the root writes them), and brand's `dist/` is built, not committed, so start with `bun run --filter @unset-sh/brand build`. Web's tests
-need `bun run --filter @unset-sh/ui build` and `bun run --filter @unset-sh/web build`
-(`bun run --filter @unset-sh/web check` does the second), and the API's need `bun run --filter @unset-sh/rendering build`.
-Without them the tests fail rather than skip.
+Build first. `bun run generate` at the root runs every workspace's `generate` script, which writes what another
+workspace reads: lexicons' `src/gen/` and `types/`, brand's, rendering's and ui's `dist/`, the API's
+`internal/app.d.ts` and web's `.svelte-kit/`, none of them committed. Bun orders the scripts by the dependencies in each
+`package.json` (`scripts/build-order.test.ts`). `bun run build` compiles every workspace that builds.
+
+Web's `check`, `typecheck`, `test` and `test:bun` each prepare a clean checkout: they generate what web depends on, and
+`test` also builds the server some tests read. Their `:prepared` forms skip that, for CI and `bun run test`, which have
+done it. Run `bun run --filter @unset-sh/web check` by itself, not beside other workspaces' checks: it regenerates what
+they read. Other workspaces need `bun run generate` first, or their tests fail rather than skip.
 
 ## Random order
 
@@ -110,7 +115,7 @@ required). `scripts/testing-rules.test.ts` checks these settings and that no Bun
 | Valkey   | `apps/api/src/main.test.ts` (boot), `apps/api/src/libs/valkey/*.test.ts`, `apps/web/src/lib/server/valkey/buckets.bun.test.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | `VALKEY_URL` and `VALKEY_PASSWORD`                                                                                         | `docker compose up -d valkey`, then `VALKEY_URL=redis://127.0.0.1:6379 VALKEY_PASSWORD=local-only-valkey-password-for-tests`                                                                                                                                                               |
 | OpenFGA  | `apps/api/src/main.test.ts` (boot), `apps/api/src/libs/openfga/*.integration.test.ts`, `apps/api/src/libs/plugin-sandbox/runner.integration.test.ts`, `plugin-permissions` and `profile-permissions.integration.test.ts` in `apps/api/src/server/http/`, `packages/authz/src/openfga/model.test.ts`, `packages/authz/src/openfga/openfga.test.ts`                                                                                                                                                                                                                                                          | A server answering `/healthz` at `FGA_URL` (default `http://127.0.0.1:8080`); `FGA_KEY` (default `local-only-openfga-key`) | `docker compose up -d openfga`                                                                                                                                                                                                                                                             |
 | Synapse  | `apps/chat-server-policy/test/*.test.ts` and `apps/chat/test/*.test.ts`, black-box tests against the `chat` profile of the root `compose.yaml`, with RustFS for attachments and a second Synapse whose sessions end after 90 seconds                                                                                                                                                                                                                                                                                                                                                                       | `SYNAPSE_URL`, `SYNAPSE_EXPIRY_URL` and `RUSTFS_URL`; `SERVER_NAME` if not `unset.test`                                    | `docker compose -p unset-fulltest --profile chat up -d --build --wait synapse rustfs`, then `docker compose -f apps/chat-server-policy/test/compose.yaml up -d --wait`, then `SYNAPSE_URL=http://127.0.0.1:8008 SYNAPSE_EXPIRY_URL=http://127.0.0.1:8009 RUSTFS_URL=http://127.0.0.1:9100` |
-| Docker   | `deploy/test/health/health.test.ts`, black-box health checks: the indexer and plugin worker (both from the API image) turn healthy, then unhealthy when Postgres, Tap or the queue Valkey stops answering (about 5 minutes); OpenFGA metrics answer only inside its network                                                                                                                                                                                                                                                                                                                                | `HEALTH_STACK=1`                                                                                                           | Docker only: the test starts and removes `deploy/test/health/compose.yaml` itself, building the images when they are missing                                                                                                                                                               |
+| Docker   | `deploy/test/health/health.test.ts`, black-box health checks: the indexer and plugin worker (both from the API image) turn healthy, then unhealthy when Postgres, Tap or the queue Valkey stops answering (about 5 minutes); OpenFGA metrics answer only inside its network. `deploy/test/atproto/atproto.test.ts`: staging's PDS and Tap, their passwords, networks and SQLite mode, and a kill while records are written (about 1 minute)                                                                                                                                                                | `HEALTH_STACK=1`                                                                                                           | Docker only: each test starts and removes the `compose.yaml` beside it itself, building the images when they are missing                                                                                                                                                                   |
 
 The project name `unset-fulltest` is the one the Synapse tests expect for the database container they run commands in
 (`SYNAPSE_DB_CONTAINER`). Every other test needs no service. Postgres tests make their own databases and drop them, so a
@@ -149,36 +154,38 @@ test ./scripts`, a path; a bare `scripts` is a substring filter that also matche
 per workspace:
 
 Each workspace is one row of the `workspaces` matrix job in `ci.yml`, built from its entry in
-`.github/ci-workspaces.json`: the services it starts, the packages it builds before its command, its command, its time
+`.github/ci-workspaces.json`: the services it starts, its command, its time
 limit and its coverage floor. Services are named once there, each image pinned by digest, the same images
 `compose.yaml` runs, with the variables tooling's check sets for them (Postgres: `PGHOST`, `PGPORT`, `PGUSER`,
 `PGDATABASE`; OpenFGA: `FGA_URL`, `FGA_KEY`; Valkey: `VALKEY_URL`, `VALKEY_PASSWORD`). The `changes` job reads the
 changed files and prints the affected rows (`scripts/affected-workspaces.ts`); the `ci` gate requires `changes`, `root`,
-`scan` and `workspaces`. To match CI locally, start the same services and build the same packages first:
+`scan` and `workspaces`. A row first runs `generate` in the workspace's dependencies
+(`bun run --if-present --filter '<package name>^...' generate`), so it lists none. To match CI locally, start the same
+services and run that first:
 
-- `api`: services `openfga`, `postgres`, `valkey`; builds first `@unset-sh/lexicons`, `@unset-sh/brand`, `@unset-sh/rendering`
-- `authz`: services `openfga`; builds first `@unset-sh/lexicons`
-- `avatar`: services none; builds first none
-- `brand`: services none; builds first none
-- `card-grid`: services none; builds first none
-- `chat`: services none; builds first `@unset-sh/brand`, `@unset-sh/ui`
+- `api`: services `openfga`, `postgres`, `valkey`
+- `authz`: services `openfga`
+- `avatar`: services none
+- `brand`: services none
+- `card-grid`: services none
+- `chat`: services none
 - `chat-synapse` (beside `chat`): services `postgres`
-- `chat-door`: services `postgres`; builds first none
-- `chat-envelope`: services none; builds first none
-- `db`: services `postgres`; builds first none
-- `hello`: services none; builds first `@unset-sh/lexicons`
-- `image-worker`: services none; builds first none
-- `lexicons`: services none; builds first none
-- `personas`: services none; builds first none
-- `picture-metadata`: services none; builds first none
-- `plugin-contract`: services none; builds first `@unset-sh/lexicons`
-- `plugin-runner`: services none; builds first `@unset-sh/lexicons`
-- `plugin-sdk`: services none; builds first `@unset-sh/lexicons`
-- `rendering`: services none; builds first `@unset-sh/brand`
-- `seal`: services none; builds first none
-- `server-kit`: services none; builds first none
-- `ui`: services none; builds first none
-- `web`: services `valkey`; builds first `@unset-sh/lexicons`, `@unset-sh/brand`, `@unset-sh/ui`
+- `chat-door`: services `postgres`
+- `chat-envelope`: services none
+- `db`: services `postgres`
+- `hello`: services none
+- `image-worker`: services none
+- `lexicons`: services none
+- `personas`: services none
+- `picture-metadata`: services none
+- `plugin-contract`: services none
+- `plugin-runner`: services none
+- `plugin-sdk`: services none
+- `rendering`: services none
+- `seal`: services none
+- `server-kit`: services none
+- `ui`: services none
+- `web`: services `valkey`
 
 An entry's `alongside` jobs are rows of their own that run whenever that workspace's row runs, in parallel with it.
 `chat-synapse` runs the Synapse tests (40 minutes), so a pull request runs them only when it selects `chat`: a change in

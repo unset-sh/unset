@@ -29,6 +29,8 @@
   },
   "scripts": {
     "build": "bun scripts/build.mjs",
+    "compile": "bun run build",
+    "generate": "bun run build",
     "asset:link-card": "bun scripts/build-link-card.mjs",
     "check": "bun scripts/build.mjs --check && bun scripts/build.mjs && bun site/gallery/scripts/build-syntax.mjs --check && bun test --randomize checks/*.test.mjs site/gallery/checks/*.test.mjs",
     "query": "bun scripts/query.mjs",
