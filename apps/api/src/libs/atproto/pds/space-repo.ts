@@ -584,6 +584,9 @@ export const UNSET_RECORD_COLLECTIONS: readonly string[] = [
 /** How long the whole cleanup may take: a member with many cards and pictures needs many calls. */
 const CLEANUP_MS = 60_000;
 
+/** How long a try goes by what the tries before it cleared: the member may write to those people again. */
+const EARLIER_MS = 60 * 60_000;
+
 /** Deletes in one applyWrites call at most this many records (com.atproto.repo.applyWrites `writes.maxLength`). */
 const WRITES_PER_CALL = 200;
 
@@ -592,16 +595,47 @@ const chunks = <T>(items: readonly T[]): T[][] =>
     items.slice(at * WRITES_PER_CALL, (at + 1) * WRITES_PER_CALL),
   );
 
-/**
- * What one listing of an erasure may take: each page is deleted before the next is asked for, so none is held, and a
- * try that stops part-way leaves less for the next. A listing past this fails the try. Going on from a cursor after
- * its page is deleted misses nothing where the cursor is a record's key, as in the reference PDS.
- */
+/** What one listing that an erasure reads and keeps may take; no page of it is held. */
 const erasureAllowance = (): Allowance => ({ memory: Number.POSITIVE_INFINITY, records: 100_000 });
 
 /** Each page of the records the member wrote to `collection` in `space`. */
 const spacePages = (agent: Agent, did: Did, space: string, collection: string) =>
   listed(agent, "com.atproto.space.listRecords", "records", { space, repo: did, collection }, erasureAllowance());
+
+/** How many pages one collection is emptied by, at most. */
+const MOST_PAGES = 2_000;
+
+/**
+ * Empties a listing: deletes its first page and lists again from the start, until nothing is listed. A cursor would
+ * skip records on a server that pages by position, and miss those written during the pass, which this also finds. A
+ * delete that fails may still have been carried out, and sending it again is an error then, so the listing decides: a
+ * page that comes back whole fails the try.
+ */
+async function emptied(
+  pages: () => AsyncIterable<readonly Json[]>,
+  remove: (page: readonly Json[]) => Promise<void>,
+): Promise<void> {
+  let tried: ReadonlySet<unknown> = new Set();
+  let refusal: unknown = new Error("The server still lists what it deleted");
+  for (let asked = 0; asked < MOST_PAGES; asked += 1) {
+    const page = await firstOf(pages());
+    if (page.length === 0) return;
+    if (page.length >= tried.size && page.every(({ rkey }) => tried.has(rkey))) throw refusal;
+    tried = new Set(page.map(({ rkey }) => rkey));
+    try {
+      await remove(page);
+    } catch (error) {
+      refusal = error;
+    }
+  }
+  throw new Error("The collection has too many pages");
+}
+
+/** The first page that lists anything; an empty one may still lead to more. */
+async function firstOf(pages: AsyncIterable<readonly Json[]>): Promise<readonly Json[]> {
+  for await (const page of pages) if (page.length > 0) return page;
+  return [];
+}
 
 const keysOf = (page: readonly Json[]) => page.flatMap(({ rkey }) => (typeof rkey === "string" ? [rkey] : []));
 
@@ -640,26 +674,38 @@ const INBOXES_AT_ONCE = 8;
 /**
  * Deletes what the member wrote into other members' inboxes: of everyone their own graph records name, each such record
  * going once its inbox is clear, and of everyone on their list spaces (followers, friends, the people chosen, and the
- * inbox's barred accounts).
+ * inbox's barred accounts). Those lists stay as they are, so `before` keeps whose inbox an earlier try cleared: a long
+ * list is named again from its start, and only the inboxes left are read.
  */
-async function clearInboxes(agent: Agent, did: Did): Promise<void> {
+async function clearInboxes(agent: Agent, did: Did, before: Set<string>): Promise<void> {
   const cleared = new Set<string>([did]);
-  const clear = async (others: readonly string[]) => {
+  const clear = async (others: readonly string[], done: ReadonlySet<string> = cleared) => {
     // A key that names no account has no inbox, and must not stop the erasure for good.
-    const left = [...new Set(others)].filter((other) => parseDid(other) !== null && !cleared.has(other));
+    const left = [...new Set(others)].filter(
+      (other) => parseDid(other) !== null && !cleared.has(other) && !done.has(other),
+    );
     for (let at = 0; at < left.length; at += INBOXES_AT_ONCE) {
       const group = left.slice(at, at + INBOXES_AT_ONCE);
       await Promise.all(group.map((other) => clearInboxWrites(agent, did, other)));
-      for (const other of group) cleared.add(other);
+      for (const other of group) {
+        cleared.add(other);
+        before.add(other);
+      }
     }
   };
   const own = await findSpace(agent, did);
   if (own !== undefined) {
     for (const collection of GRAPH_SIDES) {
-      for await (const page of spacePages(agent, did, own, collection)) {
-        await clear(page.flatMap((record) => otherIn(collection, record)));
-        if (!KEPT_TO_THE_END.has(collection)) await deleteFromSpace(agent, did, own, collection, page);
+      const pages = () => spacePages(agent, did, own, collection);
+      const named = (page: readonly Json[]) => page.flatMap((record) => otherIn(collection, record));
+      if (KEPT_TO_THE_END.has(collection)) {
+        for await (const page of pages()) await clear(named(page), before);
+        continue;
       }
+      await emptied(pages, async (page) => {
+        await clear(named(page));
+        await deleteFromSpace(agent, did, own, collection, page);
+      });
     }
   }
   for (const type of Object.keys(SPACE_POLICIES) as SpaceType[]) {
@@ -668,7 +714,10 @@ async function clearInboxes(agent: Agent, did: Did): Promise<void> {
     if (space === undefined) continue;
     const pages = listed(agent, "com.atproto.memberspace.listMembers", "members", { space }, erasureAllowance());
     for await (const page of pages) {
-      await clear(page.flatMap((member) => (typeof member.did === "string" ? [member.did] : [])));
+      await clear(
+        page.flatMap((member) => (typeof member.did === "string" ? [member.did] : [])),
+        before,
+      );
     }
   }
 }
@@ -678,9 +727,12 @@ async function clearInboxWrites(agent: Agent, did: Did, other: string) {
   const space = spaceOf(other, INBOX);
   for (const collection of INBOX_WRITES) {
     try {
-      for await (const page of spacePages(agent, did, space, collection)) {
-        for (const rkey of keysOf(page)) await deleteInboxWrite(agent, did, space, collection, rkey);
-      }
+      await emptied(
+        () => spacePages(agent, did, space, collection),
+        async (page) => {
+          for (const rkey of keysOf(page)) await deleteInboxWrite(agent, did, space, collection, rkey);
+        },
+      );
     } catch (error) {
       if (isNotFound(error)) return;
       throw error;
@@ -700,42 +752,55 @@ async function deleteInboxWrite(agent: Agent, did: Did, space: string, collectio
  * Deletes every record Unset wrote on the member's PDS: the requests and notices they left in other members' inboxes
  * (found through their graph records and list spaces, so these go first), each sh.unset.* collection of their public
  * repo, and their own records in each space. Records others left in their inbox stay. Blobs no record names are the
- * PDS's to drop. Only a run that reached the end of every listing is `ok`; any other goes on where it stopped when run
- * again.
- * unverified: that the member's PDS lists their own records in another account's space (com.atproto.space.listRecords
- * with `repo` the member) has not been tried against a running PDS; space-repo.test.ts covers the calls made.
+ * PDS's to drop. Only a run that found every listing empty is `ok`; any other leaves less for the next.
+ * @atproto/pds 0.6.0 lists and deletes the member's records in the inbox of another account it hosts too; unverified
+ * when that account is on another server.
  */
 export function createMemberRecordsCleanup(pdsCall: PdsCall, timeoutMs = CLEANUP_MS) {
+  /** Whose inboxes a member's earlier tries cleared. In memory: after a restart, or an hour, a try reads them again. */
+  const earlier = new Map<Did, { readonly at: number; readonly cleared: Set<string> }>();
   return async (did: Did): Promise<"ok" | "session_ended" | "failed"> => {
+    for (const [member, { at }] of earlier) if (at < Date.now() - EARLIER_MS) earlier.delete(member);
+    const cleared = earlier.get(did)?.cleared ?? new Set<string>();
+    earlier.set(did, { at: Date.now(), cleared });
     const result = await pdsCall(
       context(timeoutMs),
       did,
       async (agent) => {
-        await clearInboxes(agent, did);
+        await clearInboxes(agent, did, cleared);
         const { data } = await agent.com.atproto.repo.describeRepo({ repo: did });
         for (const collection of data.collections.filter((name) => name.startsWith("sh.unset."))) {
-          for await (const page of publicRecords(agent, did, collection, erasureAllowance())) {
-            for (const records of chunks(page)) {
-              await agent.com.atproto.repo.applyWrites({
-                repo: did,
-                writes: records.map(({ rkey }) => ({ $type: "com.atproto.repo.applyWrites#delete", collection, rkey })),
-              });
-            }
-          }
+          await emptied(
+            () => publicRecords(agent, did, collection),
+            async (page) => {
+              for (const rkeys of chunks(keysOf(page))) {
+                const writes = rkeys.map((rkey) => ({
+                  $type: "com.atproto.repo.applyWrites#delete" as const,
+                  collection,
+                  rkey,
+                }));
+                await agent.com.atproto.repo.applyWrites({ repo: did, writes });
+              }
+            },
+          );
         }
         for (const type of Object.keys(SPACE_POLICIES) as SpaceType[]) {
           const space = await findSpace(agent, did, type);
           if (space === undefined) continue;
           for (const collection of UNSET_RECORD_COLLECTIONS) {
-            for await (const page of spacePages(agent, did, space, collection)) {
-              await deleteFromSpace(agent, did, space, collection, page);
-            }
+            await emptied(
+              () => spacePages(agent, did, space, collection),
+              (page) => deleteFromSpace(agent, did, space, collection, page),
+            );
           }
         }
       },
       { idempotent: true, timeoutMs },
     );
-    if (result.kind === "ok") return "ok";
+    if (result.kind === "ok") {
+      earlier.delete(did);
+      return "ok";
+    }
     return result.kind === "auth_dead" ? "session_ended" : "failed";
   };
 }

@@ -318,52 +318,112 @@ describe("erasing what a member wrote", () => {
     (_, at) => `did:plc:${at.toString(5).replaceAll("0", "a").replaceAll("1", "b").padStart(24, "f")}`,
   );
 
-  /** A PDS that keeps what it is given: follows of everyone, and a notice in each inbox. It fails past `calls` calls. */
-  function store() {
-    const own = `at:space/${ME}/sh.unset.space.private/self`;
-    const kept = new Map<string, string[]>([[`${own} sh.unset.graph.follow`, [...PEOPLE]]]);
-    for (const did of PEOPLE) kept.set(`at:space/${did}/sh.unset.space.inbox/self sh.unset.graph.notice`, ["n1"]);
-    const world = { calls: Number.POSITIVE_INFINITY, asked: 0 };
-    const drop = (at: string, rkeys: readonly string[]) =>
-      kept.set(
-        at,
-        (kept.get(at) ?? []).filter((rkey) => !rkeys.includes(rkey)),
-      );
+  type Behaviour = {
+    /** Which records a cursor leads to: those after a key, as in the reference PDS, or those after a position. */
+    readonly pages?: "key" | "position";
+    /** Answers a delete with 200 and keeps the record. */
+    readonly keeps?: boolean;
+    /** Carries out each first delete of a record and drops the connection before the answer. */
+    readonly loses?: boolean;
+    /** Runs once, after the first page of the public cards was answered. */
+    readonly meanwhile?: (kept: Map<string, string[]>) => void;
+  };
+  const OWN = `at:space/${ME}/sh.unset.space.private/self`;
+  const FOLLOWERS = `at:space/${ME}/sh.unset.space.followers/self`;
+  const CARDS = `${ME} sh.unset.card`;
+  const noticesTo = (did: string) => `at:space/${did}/sh.unset.space.inbox/self sh.unset.graph.notice`;
+
+  /**
+   * A PDS that keeps what it is given: `follows` of people and a notice in the inbox of each, and what `kept` adds, by
+   * repo or space and collection. It answers no more than `world.calls` calls.
+   */
+  function store(behaviour: Behaviour = {}, more: Readonly<Record<string, readonly string[]>> = {}, follows = PEOPLE) {
+    const kept = new Map<string, string[]>([[`${OWN} sh.unset.graph.follow`, [...follows]]]);
+    for (const did of PEOPLE) kept.set(noticesTo(did), ["n1"]);
+    for (const [at, rkeys] of Object.entries(more)) kept.set(at, [...rkeys]);
+    const world = { calls: Number.POSITIVE_INFINITY, asked: 0, inboxes: [] as string[] };
+    let { meanwhile } = behaviour;
+    const page = (at: string, query: URLSearchParams) => {
+      const all = (kept.get(at) ?? []).toSorted();
+      const after = query.get("cursor");
+      const from =
+        after === null
+          ? 0
+          : behaviour.pages === "position"
+            ? Number(after)
+            : all.filter((rkey) => rkey <= after).length;
+      const rkeys = all.slice(from, from + 100);
+      if (at === CARDS) {
+        meanwhile?.(kept);
+        meanwhile = undefined;
+      }
+      const cursor = behaviour.pages === "position" ? String(from + rkeys.length) : rkeys.at(-1);
+      return { rkeys, ...(rkeys.length === 0 ? {} : { cursor }) };
+    };
+    const drop = (at: string, rkeys: readonly string[], gone: () => Response) => {
+      const all = kept.get(at) ?? [];
+      if (!rkeys.every((rkey) => all.includes(rkey))) return gone();
+      if (behaviour.keeps !== true)
+        kept.set(
+          at,
+          all.filter((rkey) => !rkeys.includes(rkey)),
+        );
+      if (behaviour.loses === true) throw new TypeError("connection reset");
+      return Response.json({ results: [] });
+    };
+    const notFound = () => Response.json({ error: "RecordNotFound" }, { status: 400 });
     const fetchHandler = async (path: string, init: RequestInit) => {
       const url = new URL(path, "https://pds.test");
       const query = url.searchParams;
+      const sent = await new Response(init.body).text();
+      const body = (sent === "" ? {} : JSON.parse(sent)) as Record<string, unknown>;
+      const writes = (body.writes ?? []) as { collection: string; rkey: string }[];
       world.asked += 1;
       if (world.asked > world.calls) return Response.json({ error: "InternalServerError" }, { status: 500 });
       switch (url.pathname.slice("/xrpc/com.atproto.".length)) {
-        case "space.listSpaces":
-          return Response.json({
-            spaces: query.get("spaceType") === "sh.unset.space.private" ? [{ space: own }] : [],
-          });
+        case "space.listSpaces": {
+          const space = [OWN, FOLLOWERS].find((each) => each.includes(`/${query.get("spaceType")}/`));
+          return Response.json({ spaces: space === undefined ? [] : [{ space }] });
+        }
+        case "memberspace.listMembers": {
+          const { rkeys, ...rest } = page(`${query.get("space")} members`, query);
+          return Response.json({ members: rkeys.map((did) => ({ did, read: true })), ...rest });
+        }
         case "space.listRecords": {
-          // As the reference PDS pages: the last key is the cursor, and the page after it starts behind that key.
-          const all = (kept.get(`${query.get("space")} ${query.get("collection")}`) ?? []).toSorted();
-          const page = all.filter((rkey) => rkey > (query.get("cursor") ?? "")).slice(0, 100);
-          return Response.json({ records: page.map((rkey) => ({ rkey })), cursor: page.at(-1) });
+          const at = `${query.get("space")} ${query.get("collection")}`;
+          if (at.endsWith("/sh.unset.space.inbox/self sh.unset.graph.notice")) world.inboxes.push(at);
+          const { rkeys, ...rest } = page(at, query);
+          return Response.json({ records: rkeys.map((rkey) => ({ rkey })), ...rest });
         }
-        case "space.deleteRecord": {
-          const body = JSON.parse(init.body as string) as Record<string, string>;
-          drop(`${body.space} ${body.collection}`, [String(body.rkey)]);
-          return Response.json({});
+        case "repo.listRecords": {
+          const { rkeys, ...rest } = page(`${ME} ${query.get("collection")}`, query);
+          const records = rkeys.map((rkey) => ({
+            uri: `at://${ME}/${query.get("collection")}/${rkey}`,
+            cid: CID,
+            value: {},
+          }));
+          return Response.json({ records, ...rest });
         }
-        case "space.applyWrites": {
-          const { space, writes } = JSON.parse(init.body as string) as {
-            space: string;
-            writes: { collection: string; rkey: string }[];
-          };
-          for (const { collection, rkey } of writes) drop(`${space} ${collection}`, [rkey]);
-          return Response.json({ results: [] });
-        }
+        case "space.deleteRecord":
+          return drop(`${String(body.space)} ${String(body.collection)}`, [String(body.rkey)], notFound);
+        case "space.applyWrites":
+          return drop(
+            `${String(body.space)} ${writes[0]?.collection}`,
+            writes.map(({ rkey }) => rkey),
+            notFound,
+          );
+        case "repo.applyWrites":
+          return drop(
+            `${ME} ${writes[0]?.collection}`,
+            writes.map(({ rkey }) => rkey),
+            () => Response.json({ error: "InternalServerError" }, { status: 500 }),
+          );
         default:
           return Response.json({
             handle: "me.test",
             did: ME,
             didDoc: {},
-            collections: [],
+            collections: kept.has(CARDS) ? ["sh.unset.card"] : [],
             handleIsCorrect: true,
           });
       }
@@ -374,8 +434,55 @@ describe("erasing what a member wrote", () => {
       tokenSetRemains: async () => true,
       log: silent,
     });
-    return { world, pdsCall, left: () => [...kept.values()].flat().length };
+    const lists = new Set([`${FOLLOWERS} members`]);
+    return { world, pdsCall, left: () => [...kept].flatMap(([at, rkeys]) => (lists.has(at) ? [] : rkeys)).length };
   }
+  const keys = (count: number) => Array.from({ length: count }, (_, at) => `k${String(at).padStart(4, "0")}`);
+  const full250 = { [CARDS]: keys(250), [`${OWN} sh.unset.bookmark`]: keys(250) };
+
+  test("leaves nothing on a server that pages by position either", async () => {
+    const { pdsCall, left } = store({ pages: "position" }, full250);
+    expect(await createMemberRecordsCleanup(pdsCall)(ME)).toBe("ok");
+    expect(left()).toBe(0);
+  });
+
+  test("also deletes what was written while it ran", async () => {
+    const meanwhile = (kept: Map<string, string[]>) => kept.get(CARDS)?.unshift("a-written-before-the-first-page");
+    const { pdsCall, left } = store({ meanwhile }, full250);
+    expect(await createMemberRecordsCleanup(pdsCall)(ME)).toBe("ok");
+    expect(left()).toBe(0);
+  });
+
+  test("lists again after a delete whose answer was lost", async () => {
+    const { pdsCall, left } = store({ loses: true }, full250);
+    expect(await createMemberRecordsCleanup(pdsCall)(ME)).toBe("ok");
+    expect(left()).toBe(0);
+  });
+
+  test("fails on a server that still lists what it deleted", async () => {
+    const { world, pdsCall } = store({ keeps: true }, full250, []);
+    expect(await createMemberRecordsCleanup(pdsCall)(ME)).toBe("failed");
+    expect(world.asked).toBeLessThan(20);
+  });
+
+  test("tries that run out of time get through a long list of followers, none of whose inboxes is read twice", async () => {
+    const { world, pdsCall, left } = store({}, { [`${FOLLOWERS} members`]: PEOPLE }, []);
+    const erase = createMemberRecordsCleanup(pdsCall);
+    const tries: string[] = [];
+    while (tries.at(-1) !== "ok" && tries.length < 8) {
+      // Clearing 250 inboxes takes about 1,250 calls.
+      world.calls = world.asked + 450;
+      tries.push(await erase(ME));
+    }
+    expect(tries).toEqual(["failed", "failed", "ok"]);
+    // Each inbox is listed until it is empty, twice; those a try was cut off in are listed again.
+    expect(world.inboxes.length).toBeLessThan(2 * PEOPLE.length + 40);
+    expect(left()).toBe(0);
+    const again = world.inboxes.length;
+    world.calls = Number.POSITIVE_INFINITY;
+    expect(await erase(ME)).toBe("ok");
+    expect(world.inboxes.length).toBeGreaterThan(again);
+  });
 
   test("goes on where it stopped, and is done only when nothing is left", async () => {
     const { world, pdsCall, left } = store();

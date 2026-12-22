@@ -363,7 +363,23 @@ describe("erasing a member's records", () => {
       [`${inbox(BOB)} sh.unset.graph.notice`, ["3n1", "3n2"]],
       [`${inbox(CAT)} sh.unset.graph.notice`, ["3n3"]],
       [`${inbox(PENDING)} sh.unset.graph.notice`, ["3n4"]],
+      // A record the data model cannot read is skipped, never the end of the erasure.
+      [`${own("sh.unset.space.private")} sh.unset.graph.delivery`, ["attempt", "unreadable"]],
     ]);
+    const values: Record<string, unknown> = {
+      attempt: {
+        $type: "sh.unset.graph.delivery",
+        subject: PENDING,
+        kind: "friendEnded",
+        createdAt: "2026-12-05T12:00:00.000Z",
+      },
+      unreadable: JSON.parse('{"__proto__": {}}'),
+    };
+    const drop = (at: string, rkey: string) =>
+      written.set(
+        at,
+        (written.get(at) ?? []).filter((key) => key !== rkey),
+      );
     const deleted: string[] = [];
     const json = (body: unknown, status = 200) => Response.json(body, { status });
     const fetchHandler = async (path: string, init: RequestInit) => {
@@ -379,36 +395,26 @@ describe("erasing a member's records", () => {
           });
         case "com.atproto.space.listRecords": {
           if (query("space") === inbox(GONE)) return json({ error: "RepoNotFound", message: "gone" }, 400);
-          if (query("space") === own("sh.unset.space.private") && query("collection") === "sh.unset.graph.delivery")
-            return json({
-              records:
-                query("cursor") === ""
-                  ? [
-                      {
-                        rkey: "attempt",
-                        value: {
-                          $type: "sh.unset.graph.delivery",
-                          subject: PENDING,
-                          kind: "friendEnded",
-                          createdAt: "2026-12-05T12:00:00.000Z",
-                        },
-                      },
-                      // A record the data model cannot read is skipped, never the end of the erasure.
-                      { rkey: "unreadable", value: JSON.parse('{"__proto__": {}}') as unknown },
-                    ]
-                  : [],
-              cursor: "end",
-            });
           const keys = written.get(`${query("space")} ${query("collection")}`) ?? [];
-          return json({ records: query("cursor") === "" ? keys.map((rkey) => ({ rkey })) : [], cursor: "end" });
+          return json({
+            records: query("cursor") === "" ? keys.map((rkey) => ({ rkey, value: values[rkey] })) : [],
+            cursor: "end",
+          });
         }
         case "com.atproto.space.deleteRecord": {
           const body = JSON.parse(init.body as string) as Record<string, string>;
           deleted.push(`${body.space} ${body.collection}/${body.rkey}`);
+          drop(`${body.space} ${body.collection}`, String(body.rkey));
           return json({});
         }
-        case "com.atproto.space.applyWrites":
+        case "com.atproto.space.applyWrites": {
+          const body = JSON.parse(init.body as string) as {
+            space: string;
+            writes: { collection: string; rkey: string }[];
+          };
+          for (const { collection, rkey } of body.writes) drop(`${body.space} ${collection}`, rkey);
           return json({ results: [] });
+        }
         default:
           return json({ error: "MethodNotImplemented" }, 501);
       }
@@ -422,6 +428,7 @@ describe("erasing a member's records", () => {
       value: await op(agent),
     })) as never;
     expect(await createMemberRecordsCleanup(pdsCall)(DID)).toBe("ok");
+    expect([...written.values()].flat()).toEqual([]);
     expect(deleted.sort()).toEqual(
       [
         `${inbox(BOB)} sh.unset.graph.followRequest/self`,

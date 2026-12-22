@@ -278,6 +278,11 @@ stays on their sign-in server. Its records, the private space on their PDS inclu
 asks for `DELETE /me/account?records=delete`: then every record unset.sh wrote on their PDS is deleted first, while the
 grant still allows it, and if that does not finish nothing on unset.sh is deleted.
 
+Each collection is emptied from its first page until nothing is listed, so no way of paging hides a record and those
+written meanwhile go too. A server that still lists what it deleted fails the try. One try takes at most 60 seconds and
+the next has less to do. The inboxes of the people on the member's lists count as cleared for an hour, in the API
+process's memory, so a long list of followers is not read again from its start.
+
 A member who has a way to confirm must use it to delete. One who can no longer use it asks instead
 (`POST /me/account/deletion-request`, from a session signed in within ten minutes). The request is one verification row,
 `account-delete-request:<userId>`, holding when it was made. It can be used by `DELETE /me/account` from a session
