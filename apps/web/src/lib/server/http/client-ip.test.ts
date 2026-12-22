@@ -55,15 +55,20 @@ describe("ClientIp", () => {
     const allowed = new Set(["BlockList", "isIPv4", "isIPv6"]);
     const dir = new URL(".", import.meta.url);
     const sources = readdirSync(dir).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"));
-    const names: string[] = [];
-    for (const file of sources) {
-      const source = readFileSync(new URL(file, dir), "utf8");
+    /** The names a source takes from node:net; `other` for each mention that is not a plain named import. */
+    const taken = (source: string) => {
       const uses = source.match(/["']node:net["']|["']net["']/g) ?? [];
       const named = [...source.matchAll(/^import \{([^}]*)\} from "node:net";/gm)];
-      expect(uses.length, file).toBe(named.length);
-      for (const m of named) names.push(...(m[1] ?? "").split(",").map((n) => n.trim()));
-    }
+      return [
+        ...named.flatMap((m) => (m[1] ?? "").split(",").map((n) => n.trim())),
+        ...Array.from({ length: uses.length - named.length }, () => "other"),
+      ];
+    };
+    const names = sources.flatMap((file) => taken(readFileSync(new URL(file, dir), "utf8")));
     expect(names.length).toBeGreaterThan(0);
     expect(names.filter((n) => !allowed.has(n))).toEqual([]);
+    expect(taken('import { isIPv4, Socket } from "node:net";').filter((n) => !allowed.has(n))).toEqual(["Socket"]);
+    for (const planted of ['import * as net from "node:net";', 'const net = require("net");'])
+      expect(taken(planted)).toEqual(["other"]);
   });
 });

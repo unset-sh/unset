@@ -11,6 +11,7 @@
 <script lang="ts">
   import { focusReturn } from "#lib/components/confirm/focus-return.ts";
   import IconButton from "#lib/components/icon-button.svelte";
+  import Logo from "#lib/components/logo.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -280,8 +281,8 @@
       </Button>
       <a
         href={resolve("/(app)/home")}
-        class="inline-flex min-h-6 items-center font-heading text-xl font-semibold pointer-coarse:min-h-11 tracking-[-0.04em] whitespace-nowrap text-foreground max-sm:text-lg"
-        data-role="nav-link">{T.brandName}<span class="font-normal text-muted-foreground">{T.brandSuffix}</span></a
+        class="inline-flex min-h-6 items-center pointer-coarse:min-h-11 max-sm:min-h-11 max-sm:min-w-11 max-sm:justify-center"
+        data-role="nav-link"><Logo /></a
       >
     </div>
     <SearchPalette variant="bar" signedIn={shell.signedIn} shortcut={modifier} />

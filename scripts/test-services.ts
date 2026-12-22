@@ -14,13 +14,17 @@ export const SERVICES: Record<Service, ServiceInfo> = {
       "apps/api/src/main.test.ts",
       "apps/api/src/libs/auth/*.integration.test.ts",
       "apps/api/src/libs/postgres/*.integration.test.ts",
-      "apps/api/src/libs/postgres/migrate.test.ts",
-      "apps/api/src/libs/postgres/roles.test.ts",
       "apps/api/src/libs/postgres/schema.test.ts",
       "apps/api/src/server/http/chat-contact.integration.test.ts",
+      "apps/api/src/server/http/plugin-permissions.integration.test.ts",
+      "apps/api/src/server/http/profile-permissions.integration.test.ts",
       "apps/api/src/server/http/sign-in.integration.test.ts",
+      "apps/api/src/server/http/uploads.integration.test.ts",
       "apps/chat-door/test/*.integration.test.ts",
       "apps/chat/test/passkey-unlock.test.ts",
+      "packages/db/src/migrate.test.ts",
+      "packages/db/src/roles.test.ts",
+      "packages/db/src/*.integration.test.ts",
     ],
   },
   valkey: {
@@ -37,8 +41,10 @@ export const SERVICES: Record<Service, ServiceInfo> = {
     start: "docker compose up -d openfga",
     files: [
       "apps/api/src/main.test.ts",
-      "apps/api/src/libs/openfga/authz.integration.test.ts",
+      "apps/api/src/libs/openfga/*.integration.test.ts",
       "apps/api/src/libs/plugin-sandbox/runner.integration.test.ts",
+      "apps/api/src/server/http/plugin-permissions.integration.test.ts",
+      "apps/api/src/server/http/profile-permissions.integration.test.ts",
       "packages/authz/src/openfga/model.test.ts",
       "packages/authz/src/openfga/openfga.test.ts",
     ],
@@ -51,8 +57,8 @@ export const SERVICES: Record<Service, ServiceInfo> = {
   },
   docker: {
     env: ["HEALTH_STACK"],
-    start: "HEALTH_STACK=1 (the test starts deploy/test/health/compose.yaml itself; it needs only Docker)",
-    files: ["deploy/test/health/health.test.ts"],
+    start: "HEALTH_STACK=1 (each test starts the compose.yaml beside it itself; it needs only Docker)",
+    files: ["deploy/test/health/health.test.ts", "deploy/test/atproto/atproto.test.ts"],
   },
 };
 

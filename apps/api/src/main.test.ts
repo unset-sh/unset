@@ -1,6 +1,7 @@
 // The composition root: it refuses to start while Better Auth's telemetry variables are set, whatever else is
 // configured (better-auth.ts TELEMETRY_VARIABLES), and with its required configuration on real Postgres, OpenFGA and
-// Valkey it starts, answers its probe and exits cleanly on SIGTERM. Fails, never skips, without those services.
+// Valkey it starts, answers its probe and exits cleanly on SIGTERM. The three processes that use Postgres refuse to
+// start on a database that lacks one of their migrations. Fails, never skips, without those services.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -40,6 +41,7 @@ let postgres: TestPostgres;
 let secrets: string;
 let env: Record<string, string>;
 let probePort: number;
+let indexerEnv: Record<string, string>;
 
 const secretFile = async (name: string, value: string): Promise<string> => {
   const path = join(secrets, name);
@@ -110,6 +112,22 @@ beforeAll(async () => {
     VALKEY_QUEUE_PASSWORD_FILE: await secretFile("valkey-queue-password", valkeyPassword),
     IMAGE_WORKER_URL: "http://127.0.0.1:9",
   };
+  const indexer = await postgres.connectionAs(database, "indexer");
+  indexerEnv = {
+    PATH: process.env.PATH ?? "",
+    UNSET_ENV: "test",
+    UNSET_SERVICE: "indexer",
+    LISTEN_PORT: String(freePort()),
+    UNSET_COMMIT: "1".repeat(40),
+    PROBE_PORT: String(freePort()),
+    PG_HOST: indexer.hostname,
+    PG_PORT: String(indexer.port),
+    PG_USER: indexer.username,
+    PG_PASSWORD_FILE: await secretFile("pg-indexer-password", indexer.password),
+    PG_SSLMODE: "disable",
+    TAP_URL: "http://127.0.0.1:9",
+    TAP_ADMIN_PASSWORD_FILE: await secretFile("tap-admin-password", "0".repeat(64)),
+  };
 });
 
 afterAll(async () => {
@@ -146,4 +164,32 @@ describe("boot with its services", () => {
     const logs = health === 200 && code === 0 ? "" : (await output).join("\n");
     expect({ health, code, logs }).toEqual({ health: 200, code: 0, logs: "" });
   }, 60_000);
+
+  test.each([
+    ["main.ts", () => env],
+    ["graph-worker.ts", () => env],
+    ["indexer.ts", () => indexerEnv],
+  ])(
+    "%s exits 1 on a database missing a migration",
+    async (entry, processEnv) => {
+      const database = await postgres.migratedDatabase();
+      const ledger = "drizzle.__drizzle_migrations";
+      await postgres.sql(database, `DELETE FROM ${ledger} WHERE name = (SELECT max(name) FROM ${ledger})`);
+      const child = Bun.spawn(["bun", `src/${entry}`], {
+        cwd: apiDir,
+        env: { ...processEnv(), PG_DATABASE: database },
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: 20_000,
+      });
+      const [code, stdout, stderr] = await Promise.all([
+        child.exited,
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+      ]);
+      expect(code).toBe(1);
+      expect(stdout + stderr).toContain(`"event":"database.schema_refused","reason":"behind","count":1`);
+    },
+    60_000,
+  );
 });

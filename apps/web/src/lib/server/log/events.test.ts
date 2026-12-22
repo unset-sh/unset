@@ -23,9 +23,16 @@ const sources = readdirSync(join(here, "../../../.."), { recursive: true, encodi
   // The shared config loader writes events from this catalog too.
   .concat(readFileSync(join(dirname(fileURLToPath(import.meta.resolve("@unset-sh/server-kit"))), "load.ts"), "utf8"));
 
+const unwritten = (names: readonly string[]) => names.filter((event) => !sources.includes(`"${event}"`));
+
 describe("the log catalog", () => {
   test("names only events the app writes", () => {
     expect(events.length).toBeGreaterThan(5);
-    expect(events.filter((event) => !sources.includes(`"${event}"`))).toEqual([]);
+    expect(unwritten(events)).toEqual([]);
+  });
+
+  test("an event no code writes is found", () => {
+    const planted = ["planted", "never_written"].join(".");
+    expect(unwritten([...events, planted])).toEqual([planted]);
   });
 });

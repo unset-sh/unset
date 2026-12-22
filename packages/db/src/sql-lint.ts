@@ -11,7 +11,7 @@ export type LintProblem = { readonly line: number; readonly rule: string };
 
 /**
  * Where an index's `-- query:` file is looked up. Repository callers check it against the checkout; the migrate
- * image's CLI passes `checkQueryFiles: false`, since the image holds only the API's sources.
+ * command passes `checkQueryFiles: false`, since the image it runs in holds only the API's sources.
  */
 export type QueryFiles = { readonly root: string; readonly checkQueryFiles: boolean };
 
@@ -113,8 +113,7 @@ const lineAt = (sql: string, offset: number): number => sql.slice(0, offset).spl
 /**
  * Refused constructs, in line order. Expand files may only add, and no file may use `CONCURRENTLY`; every file's `CREATE INDEX` carries `-- query:` and
  * `-- why:` on the two lines just above it, and, when `checkQueryFiles` is set, `query:` names a file under `root`
- * (`path` or `path:symbol`), or from `../` one in another app of the workspace (the chat door's store, whose `door`
- * schema the API migrates).
+ * (`path` or `path:symbol`), or from `../` one in another app of the workspace (the chat door's store).
  */
 export function lintMigration(
   sql: string,

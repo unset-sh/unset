@@ -41,12 +41,12 @@
       <Card.Content class="flex flex-col gap-3">
         <p role="status">Thanks. Your report was sent to unset's moderators.</p>
         <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the checked path the reporter came from -->
-        <p><a href={data.back}>Go back</a></p>
+        <p><a data-role="text-link" href={data.back}>Go back</a></p>
         {#if form.childSafety}
           <p class="text-sm">
             If a child is in danger right now, call 911. You can also report to
             <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- Cybertip.ca, another site -->
-            <a href={CYBERTIP} target="_blank" rel="noopener noreferrer">Cybertip.ca</a>.
+            <a class="underline" href={CYBERTIP} target="_blank" rel="noopener noreferrer">Cybertip.ca</a>.
           </p>
         {/if}
       </Card.Content>

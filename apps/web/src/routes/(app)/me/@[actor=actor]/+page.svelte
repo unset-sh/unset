@@ -24,7 +24,11 @@
 {#if shown === null && data.profile === null}
   <LoadProblem title={data.asPublic ? "This view of your page couldn't be loaded" : "Your page couldn't be loaded"} />
   {#if data.asPublic && page.params.actor !== undefined}
-    <p><a href={resolve("/(app)/me/@[actor=actor]", { actor: page.params.actor })}>Back to editing</a></p>
+    <p>
+      <a data-role="text-link" href={resolve("/(app)/me/@[actor=actor]", { actor: page.params.actor })}
+        >Back to editing</a
+      >
+    </p>
   {/if}
 {:else if shown === null}
   <LoadProblem title="Your page's cards couldn't be loaded" />
@@ -57,7 +61,9 @@
       <PublicPreview data={shown} {owner} />
     {/snippet}
     {#snippet publicLink()}
-      <a href={resolve("/(app)/@[actor=actor]", { actor: owner })}>{page.url.host}/@{page.params.actor}</a>
+      <a data-role="text-link" href={resolve("/(app)/@[actor=actor]", { actor: owner })}
+        >{page.url.host}/@{page.params.actor}</a
+      >
     {/snippet}
   </PageEditor>
 {/if}

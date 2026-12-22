@@ -42,8 +42,8 @@ renderer and supported language; the retained font slices are not expanded.
 5. Check both themes, visited links, feedback, keyboard/focus, text resizing and
    small screens before rebuilding and deploying.
 
-Pacific/lavender belong to unvisited/visited content links only. Primary actions,
-information, selection and focus stay neutral. Success, warning and danger use
+Links take the text colour and keep their underline (brand kit 2026-12-18).
+Primary actions, information, selection and focus stay neutral. Success, warning and danger use
 separate semantic families. Inspect old generic cyan info/plum error usages.
 
 ## Release and rollout

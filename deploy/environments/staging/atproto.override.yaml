@@ -24,7 +24,7 @@ services:
       # Our Ozone: the PDS accepts its takedowns. Reports reach it at the labeler endpoint in its DID document.
       PDS_MOD_SERVICE_DID: did:web:ozone.staging.unset.ac
       PDS_MOD_SERVICE_URL: http://ozone:3000
-    networks: [pds, pds-egress]
+    networks: [pds, pds-tap, pds-egress]
     healthcheck:
       test:
         - CMD
@@ -192,7 +192,7 @@ services:
       TAP_COLLECTION_FILTERS: sh.unset.*
       # The relay is the one PDS, which has no listReposByCollection, so enumerate every repo it hosts.
       TAP_FULL_NETWORK: "true"
-    networks: [index, pds, tap-egress]
+    networks: [index, pds-tap, tap-egress]
     depends_on:
       tap-data-owner:
         condition: service_completed_successfully

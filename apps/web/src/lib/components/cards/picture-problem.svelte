@@ -11,7 +11,7 @@
 
 <Field.Error {id}>
   {#if signIn}
-    That sign-in ended. <a href={resolve("/login")}>Sign in</a> again, then add the picture.
+    That sign-in ended. <a class="underline" href={resolve("/login")}>Sign in</a> again, then add the picture.
   {:else}
     {message}
   {/if}

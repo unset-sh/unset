@@ -631,14 +631,14 @@ describe("policies and logs", () => {
     // The gate refuses a POST to a route whose policy has no maxBody (hooks.server.ts requestProblem), so a form there
     // could never be sent.
     const routes = join(WEB, "src", "routes");
-    const missing: string[] = [];
-    for (const file of readdirSync(routes, { recursive: true, encoding: "utf8" })) {
-      if (!file.endsWith("+page.server.ts")) continue;
-      if (!/export const actions\b/.test(readFileSync(join(routes, file), "utf8"))) continue;
-      const folder = file.slice(0, -"+page.server.ts".length);
-      if (policyOf(routeIdOfFolder(folder))?.maxBody === undefined) missing.push(folder);
-    }
-    expect(missing).toEqual([]);
+    const withActions = readdirSync(routes, { recursive: true, encoding: "utf8" })
+      .filter((file) => file.endsWith("+page.server.ts"))
+      .filter((file) => /export const actions\b/.test(readFileSync(join(routes, file), "utf8")))
+      .map((file) => file.slice(0, -"+page.server.ts".length));
+    const takesNoBody = (folder: string) => policyOf(routeIdOfFolder(folder))?.maxBody === undefined;
+    expect(withActions).toContain("(app)/settings/search/");
+    expect(withActions.filter(takesNoBody)).toEqual([]);
+    expect(takesNoBody("planted/")).toBe(true);
   });
 
   test("every_response_is_logged_by_route_id_without_address_or_path", async () => {

@@ -7,8 +7,7 @@
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { SQL } from "bun";
-import { defineConfig, loadConfig, type Secret, secretFile } from "@unset-sh/server-kit";
-import type { Connection } from "./config.ts";
+import { type Connection, defineConfig, loadConfig, type Secret, secretFile } from "@unset-sh/server-kit";
 
 /** PostgreSQL 18's default scram_iterations. */
 const ITERATIONS = 4096;
