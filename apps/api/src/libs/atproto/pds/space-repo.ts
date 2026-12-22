@@ -747,7 +747,8 @@ async function clearInboxWrites(agent: Agent, did: Did, other: string) {
  * Deletes every record Unset wrote on the member's PDS: the requests and notices they left in other members' inboxes
  * (found through their graph records and list spaces, so these go first), each sh.unset.* collection of their public
  * repo, and their own records in each space. Records others left in their inbox stay. Blobs no record names are the
- * PDS's to drop. Safe to run again.
+ * PDS's to drop. Safe to run again. Once `stop` aborts, as when the sign-in lock is lost, or the time is up, no further
+ * call is sent, whichever step it had reached (pds-call.ts `stop`); one already sent may still be carried out.
  * unverified: that the member's PDS lists their own records in another account's space (com.atproto.space.listRecords
  * with `repo` the member) has not been tried against a running PDS; space-repo.test.ts covers the calls made.
  */
@@ -759,14 +760,10 @@ export function createMemberRecordsCleanup(pdsCall: PdsCall) {
       { ...ctx, deadline },
       did,
       async (agent) => {
-        for (const other of await correspondents(agent, did)) {
-          deadline.throwIfAborted();
-          await clearInboxWrites(agent, did, other);
-        }
+        for (const other of await correspondents(agent, did)) await clearInboxWrites(agent, did, other);
         const { data } = await agent.com.atproto.repo.describeRepo({ repo: did });
         for (const collection of data.collections.filter((name) => name.startsWith("sh.unset."))) {
           for (const keys of chunks(await repoKeys(agent, did, collection))) {
-            deadline.throwIfAborted();
             await agent.com.atproto.repo.applyWrites({
               repo: did,
               writes: keys.map((rkey) => ({ $type: "com.atproto.repo.applyWrites#delete", collection, rkey })),
@@ -778,7 +775,6 @@ export function createMemberRecordsCleanup(pdsCall: PdsCall) {
           if (space === undefined) continue;
           for (const collection of UNSET_RECORD_COLLECTIONS) {
             for (const keys of chunks(await spaceKeys(agent, did, space, collection))) {
-              deadline.throwIfAborted();
               await xrpc(agent, "com.atproto.space.applyWrites", {
                 body: {
                   space,
@@ -790,7 +786,7 @@ export function createMemberRecordsCleanup(pdsCall: PdsCall) {
           }
         }
       },
-      { idempotent: true, timeoutMs: CLEANUP_MS },
+      { idempotent: true, timeoutMs: CLEANUP_MS, stop: deadline },
     );
     if (result.kind === "ok") return "ok";
     return result.kind === "auth_dead" ? "session_ended" : "failed";
