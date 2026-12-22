@@ -157,23 +157,12 @@ function showsOwnImages(did: string, body: CardBody): boolean {
   return imagesOf(body).every((use) => use.image.uri.startsWith(own));
 }
 
-/**
- * What a reader shows for the named cards, in that order; unknown kinds, broken or empty cards and missing values are
- * skipped.
- */
-function publicCards(
-  did: string,
-  refs: readonly CardRef[],
-  cards: ReadonlyMap<string, unknown>,
-): readonly PublicCard[] {
-  const shown: PublicCard[] = [];
-  for (const ref of refs) {
-    const record = parsedCard(cards.get(ref.uri));
-    const body = record === undefined ? undefined : cardBody(record);
-    if (body === undefined || !showsOwnImages(did, body)) continue;
-    shown.push({ ...body, sourceUri: ref.uri, ...(ref.layout === undefined ? {} : { layout: ref.layout }) });
-  }
-  return shown;
+/** What a reader shows for one card; undefined for an unknown kind, and for a broken, empty or missing card. */
+function publicCard(did: string, ref: CardRef, stored: unknown): PublicCard | undefined {
+  const record = parsedCard(stored);
+  const body = record === undefined ? undefined : cardBody(record);
+  if (body === undefined || !showsOwnImages(did, body)) return undefined;
+  return { ...body, sourceUri: ref.uri, ...(ref.layout === undefined ? {} : { layout: ref.layout }) };
 }
 
 /**
@@ -212,30 +201,31 @@ export async function publicPage(
     }
   }
   const refs = cardRefs(did, stored.value).filter(keep);
-  const cards = new Map<string, unknown>();
-  // A full page is up to 100 reads: too slow in sequence, too many at once, so they go in groups of READS_AT_ONCE.
-  const records: PublicRecordRead[] = [];
+  const cards: PublicCard[] = [];
+  // A full page is up to 100 reads: too slow in sequence, too many at once, so they go in groups of READS_AT_ONCE. A
+  // stored record can be 1 MiB of anything, so only the card read from it is kept.
   for (let start = 0; start < refs.length; start += READS_AT_ONCE) {
     const group = refs.slice(start, start + READS_AT_ONCE);
-    records.push(...(await Promise.all(group.map((ref) => read(CARD_COLLECTION, ref.rkey)))));
-  }
-  for (const [index, ref] of refs.entries()) {
-    const record = records[index] as PublicRecordRead;
-    if (!record.ok) {
-      switch (record.reason) {
-        case "not_found":
-          continue;
-        case "unavailable":
-          return { ok: false, reason: "unavailable" };
-        case "failed":
-          return { ok: false, reason: "failed" };
-        default:
-          return record.reason satisfies never;
+    const records = await Promise.all(group.map((ref) => read(CARD_COLLECTION, ref.rkey)));
+    for (const [index, ref] of group.entries()) {
+      const record = records[index] as PublicRecordRead;
+      if (!record.ok) {
+        switch (record.reason) {
+          case "not_found":
+            continue;
+          case "unavailable":
+            return { ok: false, reason: "unavailable" };
+          case "failed":
+            return { ok: false, reason: "failed" };
+          default:
+            return record.reason satisfies never;
+        }
       }
+      const card = publicCard(did, ref, record.value);
+      if (card !== undefined) cards.push(card);
     }
-    cards.set(ref.uri, record.value);
   }
-  return { ok: true, cards: publicCards(did, refs, cards), visibility: readVisibility(stored.value) };
+  return { ok: true, cards, visibility: readVisibility(stored.value) };
 }
 
 /**
