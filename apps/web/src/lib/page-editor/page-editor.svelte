@@ -19,6 +19,7 @@
   import { setLibraries } from "#lib/image-library/libraries.ts";
   import { ItemForms } from "#lib/page-editor/item-forms.svelte.ts";
   import { cardTextRefusal, MAX_TEXT_GRAPHEMES } from "#lib/page-editor/limits.ts";
+  import { Press } from "#lib/page-editor/press.ts";
   import { SaveFlow, saveKeys } from "#lib/page-editor/save-flow.svelte.ts";
   import type { EditorTarget } from "#lib/page-editor/target.ts";
   import type { EditorView } from "#lib/page-editor/view.ts";
@@ -53,9 +54,11 @@
   const member = untrack(() => target.member);
   setLibraries(() => target.libraries);
 
+  const press = new Press();
   const board = new BoardState(
     () => data.cards,
     () => (isVisibility(data.pageLevel) ? data.pageLevel : null),
+    press,
   );
   const dialogs = new EditorDialogs(board);
   const drag = new BoardDrag(board);
@@ -73,8 +76,9 @@
     board,
     () => confirmingDiscard || add.adding || dialogs.editingMarkdown || dialogs.editingCode,
     (from, to) => target.keepsEditor(from, to),
+    press,
   );
-  const forms = new ItemForms(board, () => (flow.showNotice ? flow.barHeight : 0), member);
+  const forms = new ItemForms(board, () => (flow.barShown ? flow.barHeight : 0), member);
   const add = new AddFlow(view, board, drag, forms, dialogs);
   const keys = new BoardKeys(view, board, drag, dialogs);
 
@@ -126,7 +130,7 @@
     {/if}
     <EditorBoard {data} {target} {member} {board} {drag} {forms} {dialogs} addFlow={add} {flow} {keys} />
   {/if}
-  {#if flow.showNotice}
+  {#if flow.barShown}
     <EditorSaveBar
       status={{
         tooLarge: flow.tooLarge,
@@ -159,6 +163,11 @@
 
 <svelte:document onpointerdown={keys.deselectOutside} />
 <svelte:window
+  onpointerdowncapture={press.start}
+  onmousedowncapture={press.start}
+  onpointerupcapture={press.lift}
+  onmouseupcapture={press.end}
+  onpointercancelcapture={press.end}
   onfocusin={flow.revealFocus}
   onclickcapture={keys.inertLink}
   onauxclickcapture={keys.inertLink}
