@@ -103,8 +103,8 @@ services:
       OPENFGA_STORE_ID: ${OPENFGA_STORE_ID:-}
       OPENFGA_MODEL_ID: ${OPENFGA_MODEL_ID:-}
       OPENFGA_KEY_FILE: /run/secrets/openfga_key
-      # OpenFGA decides unless this is set to compare or postgres (docs/env/api.md).
-      AUTHZ_MODE: ${AUTHZ_MODE:-openfga}
+      # Postgres decides unless this is set to compare or openfga (README.md, "Who decides permissions").
+      AUTHZ_MODE: ${AUTHZ_MODE:-postgres}
       NODE_EXTRA_CA_CERTS: /run/secrets/openfga_tls_ca
       INTERNAL_TLS_CERT_FILE: /run/secrets/api_tls_cert
       INTERNAL_TLS_KEY_FILE: /run/secrets/api_tls_key
@@ -193,14 +193,6 @@ services:
         condition: service_completed_successfully
       openfga:
         condition: service_healthy
-
-  # Same image, configuration and roles as the API; it reaches Postgres, the cache Valkey, members' PDSes and Ozone,
-  # whose labels decide whether a moved card's picture may be read.
-  graph-worker:
-    <<: *api
-    networks: !override [data, egress, plc-clients, pds-api, moderation]
-    mem_limit: 512m
-    cpus: 0.5
 
   plugin-worker:
     image: *api-image

@@ -12,6 +12,7 @@ import { createProfiles } from "../domains/profile/operations.ts";
 import { createStyles, STYLE_COLLECTION, STYLE_KEY } from "../domains/profile/style.ts";
 import type { Images } from "./images.ts";
 import type { PageCards } from "./page-cards.ts";
+import type { PageJob } from "./page-job.ts";
 import type { PluginWiring } from "./plugins.ts";
 import type { Stores } from "./stores.ts";
 import type { Uploads } from "./uploads.ts";
@@ -20,18 +21,9 @@ export function wirePages(
   { config, log, pool, pdsCall, identity, publicProfiles, publicPages }: Stores,
   { libraryImages, privateImages }: Images,
   { images }: Uploads,
-  {
-    pages,
-    narrowings,
-    pageLease,
-    pageCards,
-    pageChanges,
-    finishPage,
-    withdrawAudiences,
-    publishAudiences,
-    dropAvatar,
-  }: PageCards,
+  { pages, narrowings, pageLease, pageCards, pageChanges, finishPage, copies, dropAvatar }: PageCards,
   { raisePluginEvent }: PluginWiring,
+  pageJob: Pick<PageJob, "prompt">,
 ) {
   const profiles = createProfiles({
     store: createProfileStore(pdsCall),
@@ -65,9 +57,18 @@ export function wirePages(
     const at = new Date().toISOString();
     raisePluginEvent(did, "sh.unset.plugin.event.profileChanged", { at }, at);
   };
-  /** Has the graph worker move again the cards a level change left in the wrong place. */
+  /** Leaves what a request could not finish to the page job: the row first, then the prompt. */
   const queuePageChange = (did: Did): Promise<void> =>
-    pageChanges.enqueue(did).catch(() => log.warn("page.retry_unqueued"));
+    pageChanges.enqueue(did).then(
+      () => pageJob.prompt(did),
+      () => log.warn("page.retry_unqueued"),
+    );
+  /** What fails here stays owed to the audiences, and the page job publishes it. */
+  const publishAudiences = async (did: Did): Promise<boolean> => {
+    const published = await copies.publish(did);
+    if (!published) await queuePageChange(did);
+    return published;
+  };
   /** Caller holds the page's lock: brings the authorizer, each card's place and the unfinished changes up to date. */
   const settlePage = async (did: Did): Promise<void> => {
     if ((await finishPage(did)) !== "done" || !pageLease.held()) await queuePageChange(did);
@@ -95,7 +96,8 @@ export function wirePages(
       publicProfiles,
       audiences: {
         publish: publishAudiences,
-        withdraw: withdrawAudiences,
+        withdraw: copies.withdraw,
+        expect: copies.expect,
         run: pageLease.run,
       },
       styles: createStyles(

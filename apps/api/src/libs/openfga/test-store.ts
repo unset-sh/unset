@@ -15,6 +15,8 @@ const WRITE_MODEL = join(import.meta.dirname, "../../../../../packages/authz/src
 export async function startTestOpenFga(send: typeof fetch): Promise<{
   readonly access: ReturnType<typeof createOpenFgaAuthz>;
   readonly down: ReturnType<typeof createOpenFgaAuthz>;
+  /** What a process of its own is configured with to ask the same store. */
+  readonly store: { readonly url: string; readonly storeId: string; readonly modelId: string; readonly key: string };
 }> {
   const url = process.env.FGA_URL ?? "http://127.0.0.1:8080";
   const key = process.env.FGA_KEY ?? "local-only-openfga-key";
@@ -33,5 +35,5 @@ export async function startTestOpenFga(send: typeof fetch): Promise<{
   const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
   const on = (server: string) =>
     createOpenFgaAuthz({ url: server, storeId, modelId, key: new Secret(key), timeoutMs: 2_000, log });
-  return { access: on(url), down: on("http://127.0.0.1:9") };
+  return { access: on(url), down: on("http://127.0.0.1:9"), store: { url, storeId, modelId, key } };
 }

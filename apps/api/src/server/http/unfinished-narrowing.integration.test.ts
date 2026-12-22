@@ -1,5 +1,5 @@
 // A change to fewer people, stopped at every single write it makes. The member asks through their own routes, everyone
-// else looks through theirs, and the graph worker's pass runs in between, with the recorded changes and the index in
+// else looks through theirs, and the page job's pass runs in between, with the recorded changes and the index in
 // Postgres. The member's repo and spaces and OpenFGA stand in, naming records by their content as a PDS does. A write
 // is refused, or lands with its answer lost, or is the last thing the process does. After each, nobody sees more than
 // before, nothing the member wrote is gone, and the change ends clean or asks them. Fails, never skips, without Postgres, and
@@ -17,11 +17,12 @@ import {
 import type { CardRepo } from "../../domains/page/card-repo.ts";
 import { pictureFiles } from "../../domains/page/card-visibility.ts";
 import { finishPage } from "../../domains/page/finish-narrowings.ts";
-import type { Narrowings } from "../../domains/page/narrowing.ts";
+import { LATE_COPIES, type Narrowings } from "../../domains/page/narrowing.ts";
 import { createPageLease } from "../../domains/page/page-lease.ts";
 import { CARD_COLLECTION, type PublicRecordRead } from "../../domains/page/public-page.ts";
 import { PAGE_COLLECTION } from "../../domains/page/visibility.ts";
 import { type Audience, publishPage, withdrawAudience } from "../../domains/profile/audience.ts";
+import { recordedCopies } from "../../domains/profile/copies.ts";
 import { createProfileVisibility, type ProfileStore } from "../../domains/profile/operations.ts";
 import { dropAvatarIn } from "../../domains/profile/picture-deletion.ts";
 import { chosenAvatar } from "../../domains/profile/profile.ts";
@@ -39,7 +40,9 @@ import { createIndexWriter } from "../../libs/postgres/appview-ingest.ts";
 import { LockNamespace, withAdvisoryLock } from "../../libs/postgres/lock.ts";
 import { createStandings } from "../../libs/postgres/authorizer.ts";
 import { createMemberRows } from "../../libs/postgres/member-rows.ts";
+import { createPageChanges } from "../../libs/postgres/page-changes.ts";
 import { createPageNarrowings } from "../../libs/postgres/page-narrowings.ts";
+import { createPageUnpublished } from "../../libs/postgres/page-unpublished.ts";
 import type { Pool } from "../../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
 import { internalApi } from "./internal-api.ts";
@@ -88,7 +91,7 @@ class Gone extends Error {}
 let postgres: TestPostgres;
 let pool: Pool;
 let lockPool: Pool;
-/** The graph worker is another process, with connections of its own. */
+/** The page job has lock connections of its own. */
 let workerLockPool: Pool;
 let indexer: Pool;
 let sql: (text: string) => Promise<unknown>;
@@ -222,6 +225,7 @@ function memoryStore(gate: Faults, name: string) {
   let keys = 0;
   let down = false;
   let missedPages = 0;
+  let uploads = 0;
   let closedTo = false;
   let unreadable = false;
   let keepsCards = false;
@@ -276,7 +280,10 @@ function memoryStore(gate: Faults, name: string) {
       };
     },
     allocateRkey: () => `${name}${String((keys += 1))}`,
-    uploadPicture: async (_did, bytes) => ({ ok: true, file: bytes[0] === OTHER_BYTES[0] ? OTHER_BLOB : BLOB }),
+    uploadPicture: async (_did, bytes) => {
+      uploads += 1;
+      return { ok: true, file: bytes[0] === OTHER_BYTES[0] ? OTHER_BLOB : BLOB };
+    },
     recordCid,
     applyWrites: async (_did, writes, swap) => {
       const refused = { ok: false, failure: "pds_unreachable" } as const;
@@ -420,6 +427,8 @@ function memoryStore(gate: Faults, name: string) {
     /** Calls to the PDS for this space, as its adapters make them. */
     call,
     records,
+    /** How many picture files were sent here, whether a record uses them or not. */
+    uploads: () => uploads,
     cid,
     put(path: string, value: Record<string, unknown>) {
       head += 1;
@@ -595,7 +604,7 @@ function lastLook(mayOpen: PublicPages["mayOpen"], changes: Narrowings["of"]) {
   };
 }
 
-/** One member with a public page of `cards`, behind the internal API and the graph worker's pass. */
+/** One member with a public page of `cards`, behind the internal API and the page job's pass. */
 async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
   members += 1;
   const LETTERS = "bcdefghijklmnopqrstuvwxyz234567";
@@ -690,8 +699,17 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     now: () => NOW,
     pause: async () => undefined,
   });
-  const publish = (member: Did) => publishPage(member, { pages, narrowings, private: closed.repo, audiences });
-  const withdraw = (member: Did) => withdrawAudience(member, audiences);
+  const unpublished = createPageUnpublished(pool);
+  const copies = recordedCopies({
+    unpublished: {
+      ...unpublished,
+      expect: (member) => ours(() => unpublished.expect(member)),
+      clear: (...args) => ours(() => unpublished.clear(...args)),
+    },
+    publish: (member) => publishPage(member, { pages, narrowings, private: closed.repo, audiences }),
+    withdraw: (member) => withdrawAudience(member, audiences),
+  });
+  const { publish, withdraw } = copies;
   if (!(await publish(owner))) throw new Error("not published");
 
   const meanwhile = interruptions();
@@ -786,7 +804,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
       pages,
       cards: cardStores.public,
       privateCards: cardStores.private,
-      audiences: { publish, withdraw, run: lease.run },
+      audiences: { ...copies, run: lease.run },
       pageChanges: { enqueue: async () => undefined },
       libraryImages: {
         read: meanwhile.at("the picture's file", open.image),
@@ -798,6 +816,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
         }),
       },
       privateImages: { read: meanwhile.at("the picture's file", closed.image) },
+      images: { ...testDeps().images, draft: async () => ({ webp: BYTES, width: 4, height: 3 }) },
       members: { has: async () => true, standing: () => standing() },
       discoverability: {
         get: async () => ({ searchEngines: true, aiSearch: false, title: "Found by this", description: "" }),
@@ -844,6 +863,29 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     const { status, body } = await ask(as, `/users/${owner}/profile${query}`);
     if (status !== 200) throw new Error(`the page answered ${status} ${JSON.stringify(body)}`);
     return (body.cards as Shown[]).map(textOf).toSorted();
+  };
+  /** One pass of the page job. */
+  const finish = () => {
+    locks = workerLockPool;
+    const pass = lease.run(owner, () =>
+      finishPage(
+        {
+          moves: {
+            stores: cardStores,
+            files: pictureFiles({ public: open.image, private: closed.image }),
+            narrowings,
+            withdraw,
+            now: () => NOW,
+          },
+          pages,
+          ...copies,
+          dropAvatar: dropAvatarIn(avatarStore),
+        },
+        owner,
+      ),
+    );
+    locks = lockPool;
+    return pass;
   };
   return {
     owner,
@@ -892,28 +934,18 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     },
     /** The changes on record, each as its card and the level it holds others to. */
     recorded: async () => (await stored.of(owner)).map((each) => [each.card, each.level, each.state]),
-    /** One pass of the graph worker. */
-    finish: () => {
-      locks = workerLockPool;
-      const pass = lease.run(owner, () =>
-        finishPage(
-          {
-            moves: {
-              stores: cardStores,
-              files: pictureFiles({ public: open.image, private: closed.image }),
-              narrowings,
-              withdraw,
-              now: () => NOW,
-            },
-            pages,
-            publish,
-            dropAvatar: dropAvatarIn(avatarStore),
-          },
-          owner,
-        ),
-      );
-      locks = lockPool;
-      return pass;
+    finish,
+    /** The page job some hours on: it looks for what was left undone, and works only on a page it finds. */
+    look: async () => {
+      await sql(`UPDATE app.page_unpublished SET since = since - interval '2 hours';
+        UPDATE app.page_narrowing SET due_at = due_at - interval '2 hours';
+        UPDATE appview.page_change SET due_at = due_at - interval '2 hours'`);
+      await stored.wake();
+      await unpublished.wake();
+      const queue = createPageChanges(pool);
+      const change = await queue.begin(owner);
+      if (change !== null && (await finish()) === "done") await queue.done(change);
+      return change !== null;
     },
     /** Tap's events for `records`, taken by the indexer; `resynced`: each at the repo's revision now, as a resync sends them. */
     deliver: async (records: Events, resynced?: "resynced") => {
@@ -1200,7 +1232,7 @@ describe.each(CHANGES)("$name", ({ cards, ask, holds, after }) => {
         async (w) => {
           const held = await holds(w);
           const card = await secretOf(w);
-          const edit = picture ? { restyle: true, surface: "plain" } : { text: edited };
+          const edit = picture ? { restyle: true, surface: "plain" } : { text: edited, audience: "public" };
           const saved = await w.ask("/me/page/documents", "PATCH", {
             documents: [{ rkey: SECRET, cid: card?.cid, ...edit }],
           });
@@ -1230,6 +1262,72 @@ describe.each(CHANGES)("$name", ({ cards, ask, holds, after }) => {
           await shut(w, onlyOther);
         },
       );
+    },
+    60_000,
+  );
+});
+
+/** Who the member's own page says may read each card, and as what. */
+const promised = async (w: World): Promise<Views> => {
+  const { cards } = await w.own();
+  const levels: Record<Viewer, readonly (string | undefined)[]> = {
+    visitor: [undefined],
+    stranger: [undefined],
+    follower: [undefined, "followers"],
+    // A friend is let see what a follower may.
+    friend: [undefined, "friends", "followers"],
+  };
+  return Object.fromEntries(
+    (Object.keys(VIEWERS) as Viewer[]).map((viewer) => [
+      viewer,
+      cards
+        .filter((card) => levels[viewer].includes(card.visibility))
+        .map(textOf)
+        .toSorted(),
+    ]),
+  ) as unknown as Views;
+};
+
+describe.each([
+  {
+    name: "the words of a card for friends",
+    save: async (w: World) =>
+      w.ask("/me/page/documents", "PATCH", {
+        documents: [{ rkey: SECRET, cid: (await secretOf(w))?.cid, text: "new words" }],
+      }),
+    level: "friends",
+  },
+  { name: "a card for friends, now for followers", save: (w: World) => setCard(w, "followers"), level: "friends" },
+  { name: "a private card, now for friends", save: (w: World) => setCard(w, "friends"), level: "only-me" },
+])("a save of $name that ends half way", ({ save, level }) => {
+  const CARDS: readonly Card[] = [
+    { rkey: SECRET, text: SECRET, level },
+    { rkey: OTHER, text: OTHER },
+  ];
+
+  test.each(FAULTS)(
+    "because a write %s: each audience gets what the page says, without the member",
+    async (fault) => {
+      let behind = 0;
+      let at = 1;
+      for (; at < 60; at += 1) {
+        const w = await world(CARDS);
+        w.gate.plan(at, fault);
+        await save(w).catch(() => undefined);
+        w.gate.clear();
+        if (!w.gate.hit()) break;
+        await w.index();
+        if (!isDeepStrictEqual(await w.everyone(), await promised(w))) behind += 1;
+        for (let pass = 0; pass < 3; pass += 1) {
+          await w.look();
+          await w.index();
+        }
+        expect([at, await w.everyone()]).toEqual([at, await promised(w)]);
+        expect([at, await w.look()]).toEqual([at, false]);
+      }
+      expect(at).toBeLessThan(60);
+      // The save did stop between the page and its copies.
+      expect(behind).toBeGreaterThan(0);
     },
     60_000,
   );
@@ -1875,7 +1973,7 @@ describe("a card deleted, or closed, while the member's PDS is away or slow", ()
       w.ask("/me/page/documents", "PATCH", {
         documents: [
           { rkey: SECRET, cid: cidOf(SECRET), delete: true },
-          { rkey: OTHER, cid: cidOf(OTHER), text: "new words" },
+          { rkey: OTHER, cid: cidOf(OTHER), audience: "public", text: "new words" },
         ],
       });
     const { answer } = await whileAway(w, save);
@@ -2091,7 +2189,10 @@ describe("a change to more people whose copies for an audience are late", () => 
         await w.index();
         // A card the PDS did not take yet is counted in the answer (`unmoved`), and its own notice asks the member.
         if (answer?.status === 200 && answer.body.unmoved === undefined) {
-          if (answer.body.late === true) late += 1;
+          if (answer.body.late === true) {
+            late += 1;
+            expect([at, await w.look()]).toEqual([at, true]);
+          }
           await settle(w);
           expect([at, await w.everyone()]).toEqual([at, ALL]);
           expect(await unfinished(w)).toEqual([]);
@@ -2109,13 +2210,29 @@ describe("a change to more people whose copies for an audience are late", () => 
     },
     60_000,
   );
+
+  test("a row an earlier release left for them is found and ended", async () => {
+    const w = await world(FRIENDS);
+    await createPageNarrowings(pool).begin(w.owner, {
+      card: LATE_COPIES,
+      level: "public",
+      ownLevel: null,
+      withPage: false,
+      sourceCid: null,
+    });
+    expect(await w.look()).toBe(true);
+    expect(await w.everyone()).toEqual(ALL);
+    expect((await w.recorded()).map(([row]) => row)).not.toContain(LATE_COPIES);
+  });
 });
 
 describe("a new card on a page that is not public", () => {
   const CARDS: readonly Card[] = [{ rkey: OTHER, text: OTHER }];
   const write = (w: World) =>
     w.ask("/me/page/documents", "PATCH", {
-      documents: [{ rkey: "", cid: "", text: "my secret note", layout: { x: 0, y: 4, w: 2, h: 2 } }],
+      documents: [
+        { rkey: "", cid: "", audience: "public", text: "my secret note", layout: { x: 0, y: 4, w: 2, h: 2 } },
+      ],
     });
   const inRepo = (w: World) => JSON.stringify([...w.open.records]).includes("my secret note");
 
@@ -2152,7 +2269,9 @@ describe("new words for a card that is still in the public repo", () => {
     { rkey: OTHER, text: OTHER },
   ];
   const edit = (w: World, cid: string | undefined) =>
-    w.ask("/me/page/documents", "PATCH", { documents: [{ rkey: SECRET, cid, text: "my secret note" }] });
+    w.ask("/me/page/documents", "PATCH", {
+      documents: [{ rkey: SECRET, cid, audience: "public", text: "my secret note" }],
+    });
   const inRepo = (w: World) => JSON.stringify([...w.open.records]).includes("my secret note");
 
   test.each([
@@ -2199,7 +2318,7 @@ describe("what a save sends to the public repo", () => {
     { rkey: OTHER, text: OTHER },
   ];
   const page = `${PAGE_COLLECTION}/self`;
-  const NEW = { rkey: "", cid: "", text: "my secret note" };
+  const NEW = { rkey: "", cid: "", audience: "public", text: "my secret note" };
   const save = (w: World, draft: object) => w.ask("/me/page/documents", "PATCH", { documents: [draft] });
   const inRepo = (w: World) => JSON.stringify([...w.open.records]).includes("my secret note");
   /** Another app gives the page, or the card on it, to the member only. */
@@ -2239,7 +2358,7 @@ describe("what a save sends to the public repo", () => {
     const [secret, other] = [await secretOf(w), (await w.own()).cards.find((card) => card.rkey === OTHER)];
     const documents = [
       { ...NEW, rkey: SECRET, cid: secret?.cid },
-      { rkey: OTHER, cid: other?.cid, text: "for everyone" },
+      { rkey: OTHER, cid: other?.cid, audience: "public", text: "for everyone" },
     ];
     const { body } = await w.ask("/me/page/documents", "PATCH", { documents });
     expect((body.saved as { index: number }[]).map((each) => each.index).toSorted()).toEqual([0, 1]);
@@ -2262,6 +2381,143 @@ describe("what a save sends to the public repo", () => {
         expect(inRepo(w)).toBe(false);
       }
     }
+  });
+});
+
+describe("words an editor showed as being for fewer people than would read them now", () => {
+  const CARDS: readonly Card[] = [
+    { rkey: SECRET, text: SECRET },
+    { rkey: OTHER, text: OTHER },
+  ];
+  const WORDS = "my secret note";
+  const save = (w: World, draft: object) => w.ask("/me/page/documents", "PATCH", { documents: [draft] });
+  const everywhere = (w: World) =>
+    JSON.stringify([w.open, ...Object.values(w.spaces)].map((store) => [...store.records])).includes(WORDS);
+  const newCard = async () => ({ rkey: "", cid: "", key: "3jzfcijpj2z2k", text: WORDS });
+  const newContent = async () => ({
+    rkey: "",
+    cid: "",
+    key: "3jzfcijpj2z2k",
+    content: { kind: "skills", items: [WORDS] },
+  });
+  const edit = async (w: World) => ({ rkey: SECRET, cid: (await secretOf(w))?.cid, text: WORDS });
+  /** The editor opened while the page, or the card, was for the member only; then it was opened up elsewhere. */
+  const widened = {
+    page: async (w: World, now = "public") => {
+      expect((await setPage(w, now)).status).toBe(200);
+    },
+    card: async (w: World) => {
+      expect((await setCard(w, null)).status).toBe(200);
+    },
+  };
+
+  test.each([
+    { name: "a new card, on a page public by now", of: "page", draft: newCard, now: "public" },
+    { name: "a new card of another kind, on a page public by now", of: "page", draft: newContent, now: "public" },
+    { name: "a new card, on a page for followers by now", of: "page", draft: newCard, now: "followers" },
+    { name: "an edit of a card, on a page public by now", of: "page", draft: edit, now: "public" },
+    { name: "an edit of a card, on a page for followers by now", of: "page", draft: edit, now: "followers" },
+    { name: "an edit of a card public by now", of: "card", draft: edit, now: "public" },
+  ] as const)("are not written, and are once sent for that: $name", async ({ of, draft, now }) => {
+    const w = await world(CARDS);
+    await (of === "page" ? setPage(w, "only-me") : setCard(w, "only-me"));
+    await settle(w);
+    const sent = await draft(w);
+    await (of === "page" ? widened.page(w, now) : widened.card(w));
+    await settle(w);
+    const { body } = await save(w, { ...sent, audience: "only-me" });
+    expect(body).toMatchObject({ saved: [], refused: [{ rkey: sent.rkey, index: 0, code: "audience_widened" }] });
+    expect(everywhere(w)).toBe(false);
+    expect(await texts(w)).not.toContain(WORDS);
+    // The version is the one the editor holds: only the audience was in the way.
+    expect((await save(w, { ...sent, audience: now })).body.saved).toHaveLength(1);
+    expect(everywhere(w)).toBe(true);
+  });
+
+  test("a picture added for them is not sent to the member's server either, on a new card or one there", async () => {
+    const w = await world([{ rkey: SECRET, text: SECRET, picture: true }]);
+    await setPage(w, "only-me");
+    await settle(w);
+    const cid = (await secretOf(w))?.cid;
+    await widened.page(w);
+    await settle(w);
+    const pictures = [...w.open.records.keys(), ...w.closed.records.keys()].toSorted();
+    const [inRepo, inSpace] = [w.open.uploads(), w.closed.uploads()];
+    const content = { kind: "pictures", images: [{ draft: "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f", alt: WORDS }] };
+    for (const card of [
+      { rkey: "", cid: "", key: "3jzfcijpj2z2k" },
+      { rkey: SECRET, cid },
+    ]) {
+      const { body } = await save(w, { ...card, content, audience: "only-me" });
+      expect(body).toMatchObject({ saved: [], refused: [{ rkey: card.rkey, index: 0, code: "audience_widened" }] });
+    }
+    expect([...w.open.records.keys(), ...w.closed.records.keys()].toSorted()).toEqual(pictures);
+    expect([w.open.uploads(), w.closed.uploads()]).toEqual([inRepo, inSpace]);
+    // Sent for everyone, as the page is now, the same picture is uploaded and published.
+    const known = { rkey: "", cid: "", key: "3jzfcijpj2z2k", content, audience: "public" };
+    expect((await save(w, known)).body.saved).toHaveLength(1);
+    expect([w.open.uploads(), w.closed.uploads()]).toEqual([inRepo + 1, inSpace]);
+  });
+
+  test("are not written when another app opens the card up between the save's look at it and its commit", async () => {
+    const w = await world([
+      { rkey: SECRET, text: SECRET, level: "only-me" },
+      { rkey: OTHER, text: OTHER },
+    ]);
+    const page = `${PAGE_COLLECTION}/self`;
+    const sent = { ...(await edit(w)), audience: "only-me" };
+    w.closed.afterNextPage(() => {
+      const record = w.closed.records.get(page) as { cards: { uri: string }[] };
+      w.closed.put(page, { ...record, cards: record.cards.map((entry) => ({ ...entry, visibility: "followers" })) });
+    });
+    expect((await save(w, sent)).body).toMatchObject({ saved: [], conflicts: [{ rkey: SECRET, index: 0 }] });
+    expect(everywhere(w)).toBe(false);
+    expect(await w.seen("follower")).toEqual([OTHER, SECRET]);
+    // Asked again, the save sees whom the card is for now.
+    expect((await save(w, sent)).body).toMatchObject({ saved: [], refused: [{ code: "audience_widened" }] });
+    expect(everywhere(w)).toBe(false);
+  });
+
+  test("are not written when the card is opened up while the same save moves another one into the space", async () => {
+    const MINE = "mine";
+    const w = await world([
+      { rkey: SECRET, text: SECRET },
+      { rkey: MINE, text: MINE, level: "only-me" },
+    ]);
+    const page = `${PAGE_COLLECTION}/self`;
+    const level = (store: Store, visibility: string) => {
+      const record = store.records.get(page) as { cards: { uri: string }[] };
+      store.put(page, { ...record, cards: record.cards.map((entry) => ({ ...entry, visibility })) });
+    };
+    const mine = (await w.own()).cards.find((card) => card.rkey === MINE);
+    const moved = { rkey: SECRET, cid: (await secretOf(w))?.cid, audience: "only-me", text: "moved words" };
+    level(w.open, "only-me");
+    w.closed.afterNextPage(() => level(w.closed, "followers"));
+    const documents = [moved, { rkey: MINE, cid: mine?.cid, audience: "only-me", text: WORDS }];
+    const { body } = await w.ask("/me/page/documents", "PATCH", { documents });
+    expect(body).toMatchObject({ saved: [{ rkey: SECRET, index: 0 }], conflicts: [{ rkey: MINE, index: 1 }] });
+    expect(everywhere(w)).toBe(false);
+  });
+
+  test("are not written on a public page when the editor does not say who it showed them to", async () => {
+    const w = await world(CARDS);
+    for (const draft of [await newCard(), await newContent(), await edit(w)]) {
+      const { body } = await save(w, draft);
+      expect(body).toMatchObject({ saved: [], refused: [{ index: 0, code: "audience_widened" }] });
+    }
+    expect(everywhere(w)).toBe(false);
+  });
+
+  test("are written when it is fewer people still, or the card itself is kept for fewer", async () => {
+    const w = await world(CARDS);
+    await setCard(w, "only-me");
+    await settle(w);
+    expect((await save(w, { ...(await edit(w)), audience: "only-me" })).body.saved).toHaveLength(1);
+    await setPage(w, "only-me");
+    await settle(w);
+    expect((await save(w, { ...(await newCard()), audience: "public" })).body.saved).toHaveLength(1);
+    expect(everywhere(w)).toBe(false);
+    expect((await texts(w)).filter((text) => text === WORDS)).toHaveLength(2);
   });
 });
 
@@ -2368,7 +2624,7 @@ describe("a reader whose request is already on its way", () => {
         w.closed.beforeNextRead(collection, async () => {
           expect((await close(w)).status).toBe(200);
           if (finished) await settle(w);
-          const draft = { rkey: SECRET, cid: (await secretOf(w))?.cid, text: NEW };
+          const draft = { rkey: SECRET, cid: (await secretOf(w))?.cid, audience: "public", text: NEW };
           const { body } = await w.ask("/me/page/documents", "PATCH", { documents: [draft] });
           expect(body.saved).toHaveLength(1);
         });
@@ -2589,7 +2845,7 @@ test("a member who signed in before the space had a fence still closes, edits an
   await settle(w);
   expect(await unfinished(w)).toEqual([]);
   expect((await w.seen("stranger")).toSorted()).toEqual([OTHER]);
-  const documents = [{ rkey: SECRET, cid: (await secretOf(w))?.cid, text: "new words" }];
+  const documents = [{ rkey: SECRET, cid: (await secretOf(w))?.cid, audience: "public", text: "new words" }];
   expect((await w.ask("/me/page/documents", "PATCH", { documents })).body.saved).toHaveLength(1);
   expect((await setCard(w, null)).status).toBe(200);
   await settle(w);
@@ -2609,7 +2865,7 @@ describe("a reader who already has words the member wrote for themselves", () =>
     await setCard(w, "signed-in");
     await settle(w);
     const write = async (text: string) => {
-      const documents = [{ rkey: SECRET, cid: (await secretOf(w))?.cid, text }];
+      const documents = [{ rkey: SECRET, cid: (await secretOf(w))?.cid, audience: "public", text }];
       const { body } = await w.ask("/me/page/documents", "PATCH", { documents });
       expect(body.saved).toHaveLength(1);
     };
@@ -2741,7 +2997,7 @@ describe("while the index gets no events at all", () => {
       { rkey: OTHER, text: OTHER },
     ]);
     const card = await secretOf(w);
-    const edit = { documents: [{ rkey: SECRET, cid: card?.cid, text: "new words" }] };
+    const edit = { documents: [{ rkey: SECRET, cid: card?.cid, audience: "public", text: "new words" }] };
     expect((await w.ask("/me/page/documents", "PATCH", edit)).body.saved).toHaveLength(1);
     expect(await w.seen("visitor")).toEqual([OTHER, SECRET]);
     await w.deliver(w.open.events());
@@ -3146,7 +3402,9 @@ describe("when a process loses the page's lock and another takes it", () => {
     ]);
     const cid = (await secretOf(w))?.cid;
     const save = (text: string) =>
-      w.ask("/me/page/documents", "PATCH", { documents: [{ rkey: SECRET, cid, text }] }).catch(() => undefined);
+      w
+        .ask("/me/page/documents", "PATCH", { documents: [{ rkey: SECRET, cid, audience: "public", text }] })
+        .catch(() => undefined);
     const stop = w.gate.stopAt("a write to a space", 1);
     const late = save("older words");
     await stop.reached;

@@ -10,7 +10,6 @@ import {
   landed,
   moveInside,
   pictureFiles,
-  publishLater,
   rehomeCards,
   chooseCardVisibility,
 } from "../../domains/page/card-visibility.ts";
@@ -49,7 +48,12 @@ import {
   WriteConflict,
   WriteFailed,
 } from "./model.ts";
-import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/http/document-schema.ts";
+import {
+  DocumentEditBody,
+  namesEachCardOnce,
+  OwnedDocumentsBody,
+  SavedDocumentsBody,
+} from "../../server/http/document-schema.ts";
 import type { PagesPort } from "./contracts.ts";
 import { OPEN_SCREEN, type TextScreen, type Where } from "../../domains/text-safety/screen.ts";
 
@@ -73,6 +77,8 @@ export type PageDeps = {
   readonly audiences: {
     readonly publish: (did: Did) => Promise<boolean>;
     readonly withdraw: (did: Did) => Promise<boolean>;
+    /** Records that a change needing no withdrawal owes them a publication; false when it must not be made. */
+    readonly expect: (did: Did) => Promise<boolean>;
     /** Same owner lock as sign-in backfill; held across withdrawal, source mutation and publication. */
     run<T>(did: Did, operation: () => Promise<T>): Promise<T>;
   };
@@ -81,7 +87,7 @@ export type PageDeps = {
   readonly privateImages: PrivateImagesPort;
   /** A picture deleted while it is the avatar takes the avatar back to the generated one first. */
   readonly dropAvatar: PictureDeletion["dropAvatar"];
-  /** Queues the page for the graph worker, which moves again the cards a level change left in the wrong place. */
+  /** Queues the page for the page job, which moves again the cards a level change left in the wrong place. */
   readonly pageChanges: { enqueue(did: Did): Promise<void> };
   /** The automatic text checks on what a save writes (domains/text-safety). Left out, nothing is checked. */
   readonly textScreens?: (where: Where) => TextScreen;
@@ -268,12 +274,12 @@ export function plugin({
               return { cid: result.cid, ...level };
             }
             const late = result.narrowing === undefined;
-            if (late && !(await publishLater(narrowings, did))) return status(503, problem(503, "pds_unreachable"));
+            if (late && !(await audiences.expect(did))) return status(503, problem(503, "pds_unreachable"));
             await pageChanges.enqueue(did);
             return { cid: result.cid, ...level, ...(late ? { late } : { unfinished: "moving" as const }) };
           }
           const { reason } = result;
-          // Others are held to it already and the graph worker finishes it; a dead grant needs the member first.
+          // Others are held to it already and the page job finishes it; a dead grant needs the member first.
           const left = heldFor(await narrowings.of(did), params.rkey);
           // A deletion that still waits is not what was asked, though it names no level of its own either.
           const changing =
@@ -356,34 +362,33 @@ export function plugin({
             "writes nothing. A layout the save " +
             "changes must fit the board at that card's kind's sizes " +
             "(`layout_invalid`). An empty rkey, with an empty CID, creates a card and adds it to the page in that same " +
-            "commit; a page that cannot list it refuses it (`page_full`, `page_invalid`). The page is rewritten only " +
+            "commit; a page that cannot list it refuses it (`page_full`, `page_invalid`). Its `key`, a TID the editor " +
+            "chose, is the new record's key, so a create sent again after a lost answer cannot make the card twice: a " +
+            "key that already holds a card, in the repo or the personal space, is a conflict and that card is left as " +
+            "it is. Without one the API picks the key. An entry with `text` or `content` says in `audience` whom its " +
+            "editor showed as reading it: the card's own level, else the page's. When more people would read it now, " +
+            "nothing of that entry is written, its pictures included, and it is `audience_widened`; fewer is no " +
+            "refusal, and no `audience` counts as only the caller. The page is rewritten only " +
             "when its entries change: the named cards fill, in the request's order, the places they held (new cards " +
             "go last), `layout` replaces an entry's layout (`null` removes it, absent keeps it), and every entry the " +
-            "request does not name keeps its place and fields. A card both edited and deleted, or named twice, is a " +
+            "request does not name keeps its place and fields. A card both edited and deleted, or named twice, or a `key` on a stored one, is a " +
             "400. Empty text is refused and omitted. A missing card is a conflict and is not created. Every entry " +
             "carries the draft's index, and a new card's rkey stays empty until saved. A " +
             "commit that may have landed (a timeout, a server error, an unreadable answer) is reported as conflicts, so the editor " +
-            "reloads rather than creating cards twice. The commit is not retried. Incomplete audience publication " +
+            "reloads rather than creating cards twice; when a new card's `key` is then read and holds no card, none of " +
+            "it landed, and it is reported as unsaved. The commit is not retried. Incomplete audience publication " +
             "preserves the saved keys and CIDs and sets `stopped: pds_unreachable`; retry from those identities.",
           tags: ["page"],
         },
       },
       async ({ session, body, status }) =>
         audiences.run(session.did, async () => {
-          const seen = new Set<string>();
-          // A new card (empty rkey) has no CID yet; a known card names the CID the editor opened, once, so a card is
-          // never both edited and deleted.
-          for (const { rkey, cid } of body.documents) {
-            if ((rkey === "") !== (cid === "") || (rkey !== "" && seen.has(rkey))) {
-              return status(400, problem(400, "invalid_request"));
-            }
-            seen.add(rkey);
-          }
+          if (!namesEachCardOnce(body.documents)) return status(400, problem(400, "invalid_request"));
           // A card the member deletes is gone for everyone else from here on, whatever the PDS answers and when.
           const deletes = await holdDeletes(narrowings, session.did, body.documents);
           // Existing content and deletions can revoke readable data; layout-only saves need no withdrawal.
           const changesContent = body.documents.some((document) => document.rkey !== "" && !("place" in document));
-          if (changesContent && !(await audiences.withdraw(session.did))) {
+          if (!(await (changesContent ? audiences.withdraw : audiences.expect)(session.did))) {
             if (deletes.size === 0) return status(503, problem(503, "pds_unreachable"));
             const unsaved = body.documents.map(({ rkey }, index) => ({ rkey, index }));
             const undeleted = unsaved.filter(({ rkey }) => deletes.has(rkey)).map((each) => ({ ...each, again: true }));
@@ -397,7 +402,7 @@ export function plugin({
               private: privateCards,
               narrowings,
               moveInside: async (did, rkey, cid) => {
-                // The graph worker ends the change once the audiences have it too.
+                // The page job ends the change once the audiences have it too.
                 await pageChanges.enqueue(did);
                 return moveInside(moves, did, rkey, cid);
               },
@@ -527,7 +532,7 @@ export function plugin({
               ]);
             const unfinished = narrowing !== undefined && (unmoved > 0 || !published);
             const late = !published && !unfinished;
-            if (late && !(await publishLater(narrowings, did))) return status(503, problem(503, "pds_unreachable"));
+            if (late && !(await audiences.expect(did))) return status(503, problem(503, "pds_unreachable"));
             if (unmoved > 0 || !published) await pageChanges.enqueue(did);
             return {
               visibility: result.visibility,
@@ -711,7 +716,7 @@ export function plugin({
           );
           if (typeof tried === "object" && tried.again) return status(202, tried);
           // The picture's own outcome is certain by now; copies that could not be published come later.
-          if (!(await audiences.publish(did)) && !(await publishLater(narrowings, did)))
+          if (!(await audiences.publish(did)) && !(await audiences.expect(did)))
             return status(503, problem(503, "pds_unreachable"));
           if (typeof tried === "object") return status(202, tried);
           // Deleted by an earlier try, though the caller's page still showed it.
@@ -746,9 +751,10 @@ export function plugin({
       async ({ session, params, status }) =>
         audiences.run(session.did, async () => {
           const { did } = session;
+          // The audiences' copies were made without it: owed before it is shown again, so they get it whatever stops this.
+          if (!(await audiences.expect(did))) return status(503, problem(503, "pds_unreachable"));
           if (!(await keepPicture(narrowings, did, params.file))) return status(404, problem(404, "not_found"));
-          // The audiences' copies were made without it.
-          if (!(await audiences.publish(did)) && !(await publishLater(narrowings, did)))
+          if (!(await audiences.publish(did)) && !(await audiences.expect(did)))
             return status(503, problem(503, "pds_unreachable"));
           return status(204, undefined);
         }),

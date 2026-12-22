@@ -259,10 +259,10 @@ export const backendConfig = defineEntrypointConfig("backend", {
   ...sealFields,
   ...openFgaFields,
   /**
-   * Who decides who may do what: `openfga`; `compare`, where OpenFGA still decides and the answers Postgres would give
-   * are counted beside it (`authz.differs`); or `postgres`. Both keep getting their facts whatever this says.
+   * Who decides who may do what: `postgres`; `openfga`, to go back; or `compare`, where OpenFGA decides and the answers
+   * Postgres would give are counted beside it (`authz.differs`). Both keep getting their facts whatever this says.
    */
-  AUTHZ_MODE: oneOf(["openfga", "compare", "postgres"], { default: "openfga" }),
+  AUTHZ_MODE: oneOf(["openfga", "compare", "postgres"], { default: "postgres" }),
   /**
    * Better Auth's versioned secrets, current first (libs/auth/secrets.ts): the current signs session tokens and
    * encrypts, the rest still decrypt. A new current version signs every member out.

@@ -1,5 +1,5 @@
 // Recorded changes to fewer people (page-narrowings.ts) against real Postgres, as `backend`: a late answer never
-// touches a newer ask, and an unfinished change keeps coming back to the graph worker, less and less often.
+// touches a newer ask, and an unfinished change keeps coming back to the page job, less and less often.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
 import type { Ask } from "../../domains/page/narrowing.ts";
@@ -32,13 +32,16 @@ beforeEach(() => postgres.empty(database));
 /** Moves the clock on by moving every recorded time back. */
 const pass = (time: string) =>
   postgres.sql(database, `UPDATE app.page_narrowing SET due_at = due_at - interval '${time}'`);
-/** The members whose pages the graph worker is given now, each taken as done. */
+/** The members whose pages the page job is given now, each taken as done. */
 const given = async () => {
   await createPageNarrowings(pool).wake();
   const changes = createPageChanges(pool);
-  const taken = await changes.take(10);
-  for (const change of taken) await changes.done(change);
-  return taken.map((change) => change.did).toSorted();
+  const due = await changes.due(10);
+  for (const did of due) {
+    const change = await changes.begin(did);
+    if (change !== null) await changes.done(change);
+  }
+  return due.toSorted();
 };
 
 describe("a recorded change", () => {

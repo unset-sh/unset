@@ -3,7 +3,7 @@
   import { onMount } from "svelte";
   import { resolve } from "$app/paths";
   import { enhance, type SubmitFunction } from "$app/forms";
-  import { isTheme, THEMES, type Theme } from "#lib/theme.ts";
+  import { isTheme, THEMES, type Theme, wearTheme } from "#lib/theme.ts";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import IconButton from "#lib/components/icon-button.svelte";
   import Logo from "#lib/components/logo.svelte";
@@ -34,10 +34,7 @@
       if (result.type === "success" && isTheme(result.data?.saved)) {
         const saved = result.data.saved;
         savedChoice = saved;
-        document.documentElement.dataset.theme = saved;
-        document
-          .querySelector('meta[name="color-scheme"]')
-          ?.setAttribute("content", saved === "system" ? "light dark" : saved);
+        wearTheme(saved);
         announcement = "Appearance saved.";
       } else {
         themeFeedback =

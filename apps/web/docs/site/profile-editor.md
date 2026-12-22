@@ -14,7 +14,9 @@ The editor is the page at `/me/@<actor>`, in
 `apps/web/src/routes/(app)/me/@[actor=actor]/+page.svelte`. A community's tabs use the same editor
 (`src/lib/page-editor/page-editor.svelte`); its target (`src/lib/page-editor/target.ts`) says where it saves,
 whose pictures it draws, which kinds it adds, and whether cards have their own audience or the page offers a
-preview. The member's page has everything on. A picture added on a community tab is the admin's own upload until the save
+preview. An editor belongs to one member's page, or to one tab of one community, and never takes its drafts to another.
+A tab's save names the community it was opened for, and is refused if the page's handle belongs to another one by then.
+The member's page has everything on. A picture added on a community tab is the admin's own upload until the save
 sends it to the community as the group.
 
 ## Edit mode and previews
@@ -53,9 +55,11 @@ The public-list settings are separate preferences about publishing your follow o
 
 ## How the cards arrange themselves
 
-The board has five columns on a desktop, three on a tablet and two on a phone. In the editor, your saved desktop positions remain in place. On a tablet or phone, cards pack into the available width and move only up or down while editing.
+The board has five columns on a desktop, three on a tablet and two on a phone. In the editor, your saved desktop positions remain in place. On a tablet or phone, cards pack into the available width in the same order and move only earlier or later while editing. A card may be shown smaller there than the size you chose; its name and its Size menu keep your size, and the name says how it is shown.
 
-Visitor views and audience previews pack the visible cards on desktop too. A hidden card reserves no space, and the remaining cards fill the first positions where their sizes fit. The packing respects each card kind's size limits, so some shapes can still leave small gaps. This display arrangement does not change the saved layout.
+The order never changes by itself. A resized card, and the cards after a deleted one, keep their places in the order: a card that no longer fits where it was takes the next free cells.
+
+Visitor views and audience previews pack the visible cards on desktop too. A hidden card reserves no space, and the remaining cards close up in the order of your page: one that does not fit beside the card before it starts further down, which can leave a gap. This display arrangement does not change the saved layout.
 
 ## Selecting a card
 
@@ -72,7 +76,8 @@ These keys work when focus is on the card itself, not on a field or button insid
 | Key                                     | What it does                                                                                                |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | **N**                                   | Opens "Add a card". Works anywhere on the board except in a field or the words.                             |
-| **Alt + arrow**                         | Moves the card one step. On a tablet or phone only Up and Down work.                                        |
+| **Alt + Up / Down**                     | Moves the card one place earlier or later on the page.                                                      |
+| **Alt + Left / Right**                  | Moves the card one column across. Desktop board only.                                                       |
 | **Shift + Left / Right**                | Makes the card narrower or wider.                                                                           |
 | **Shift + Up / Down**                   | Makes the card shorter or taller.                                                                           |
 | **Enter**                               | Text card: writes in it. Code card: opens its form. Other cards: goes to the first item, or to its add row. |
@@ -98,9 +103,10 @@ spelling suggestions.
 - First row: the card's form or add row (for example "Add link", "Edit code…"). Text cards have **Edit as
   Markdown…** and **Import Markdown file…** instead. Both show the Markdown for review before it replaces the words.
   A file over 256 KB is refused.
-- **Move**: Move left, right, up and down, each with its shortcut. Left and right appear only on the desktop board. A
-  move that changes nothing is disabled.
-- **Size**: a grid of every size the card's kind allows (width × height).
+- **Move**: Move left, right, earlier and later, each with its shortcut. Earlier and later change places with the card
+  before or after it, so only the first and the last card have one of them disabled. Left and right appear only on the
+  desktop board, disabled where they change nothing.
+- **Size**: a grid of every size the card's kind allows (width × height), with the size you chose checked.
 - **Show**: only for cards that show their items in more than one way. Links: List or Icons. Projects: With
   descriptions or Titles only. Pictures: One picture, Carousel or Mosaic.
 - **Style**: Filled, Outlined or Plain, limited to the styles that kind of card offers.
@@ -109,7 +115,8 @@ spelling suggestions.
 - **Delete card**.
 
 Right-clicking an item inside a card (a link, a button, a skill, a project, a picture) puts that item's rows first:
-**Edit**, **Move up**, **Move down** and **Remove**.
+**Edit**, **Move up**, **Move down** and **Remove**. The form an item opens has a **Remove** button too, so removing one
+needs no right-click.
 
 ## Adding a card
 
@@ -154,8 +161,8 @@ can move, resize or delete it, but not change what it holds.
 ### Editing pictures
 
 A pictures card is drawn in the editor as readers see it: one picture, a carousel or a mosaic. Each picture it shows is
-a button: click it, or press Enter or Space, to edit its description, or right-click it (Shift+F10) to move or remove
-it. A picture with no description says "No description". The pictures the display leaves out stay in reach: a carousel,
+a button: click it, or press Enter or Space, to edit its description or take it off the card with **Remove picture**, or
+right-click it (Shift+F10) to move or remove it. A removed picture stays in your library. A picture with no description says "No description". The pictures the display leaves out stay in reach: a carousel,
 or one picture of several, keeps its count and arrows, and a mosaic's **+N** tile turns its second tile to the next
 picture. A picture you add, move or keep after a removal is turned to, so it shows. While the card is selected, its
 **Add picture** button sits along the bottom with the arrows.
@@ -203,6 +210,9 @@ A save can fail or finish only partly. Your unsaved changes stay on the page.
   save again. The wording is in `src/lib/page-editor/refusals.ts`.
 - **Conflict.** The card changed somewhere else since you opened it. Copy your words, reload the page, then make the
   change again on the new version.
+- **More people could read it now.** Your page, or the card, was opened up in another window after you wrote the words.
+  Nothing of that card is saved, and its message says who could read it. Press **Save** again to save it for them. A
+  page made for fewer people since stops nothing.
 - **Signed out.** The bar links to sign-in. Your words are still on the page.
 - **Sign in again for pictures.** Your sign-in is older than picture saving. The bar links to sign-in.
 - **Save incomplete.** Some cards may already be saved while their audience copies still need updating. Choose **Retry** to finish, even if no cards remain marked as changed. The editor keeps saved card identities so the retry does not create those cards again.
@@ -233,11 +243,11 @@ A save can fail or finish only partly. Your unsaved changes stay on the page.
 
 The shared `@unset-sh/authz/visibility` policy defines the audience order used by the editor, API and owner previews. **Close friends** keeps the stored identifier `chosen`. The API copies follower cards into follower, friend and chosen spaces, friend cards into friend and chosen spaces, and chosen cards into the chosen space. Public cards remain in the public repository; **Only me** cards are never copied to an audience space. Existing space membership still decides who may read each copy with their own credentials.
 
-In `apps/api/src/domains/profile/audience.ts`, withdrawal removes existing audience copies before a change can narrow access or remove content. If withdrawal fails, content is not changed. Publication then reads the current canonical records and page visibility, removing forbidden copies before adding permitted ones. A later failure can leave fewer cards visible until the graph worker publishes again. After a change to more people the API answers `late: true` then, and the privacy form and the editor say that the choice is saved and that some people get the cards a little later. A document-save response retains saved keys and CIDs with `stopped: pds_unreachable`, which the editor presents as **Save incomplete**.
+In `apps/api/src/domains/profile/audience.ts`, withdrawal removes existing audience copies before a change can narrow access or remove content. If withdrawal fails, content is not changed. Publication then reads the current canonical records and page visibility, removing forbidden copies before adding permitted ones. A later failure can leave an audience without its cards, or with older words, until the page job publishes the page again, usually within a minute or two ([copies the audiences are owed](../../../api/docs/domains.md#copies-the-audiences-are-owed)). After a change to more people the API answers `late: true` then, and the privacy form and the editor say that the choice is saved and that some people get the cards a little later. A document-save response retains saved keys and CIDs with `stopped: pds_unreachable`, which the editor presents as **Save incomplete**.
 
-A change to fewer people that fails part way, or is made while the member's PDS is away, is in effect all the same, and the graph worker finishes it ([how a card moves](../../../api/docs/domains.md#changes-to-fewer-people)). The editor marks such a card (`src/lib/page-editor/unfinished-notice.svelte`) and asks the member to choose only when the two copies differ, the card was opened again from outside unset, or its deletion was refused. Nobody else sees a card once its deletion was asked for. While a deletion is still tried the notice says so and offers **Show it again**; after a refusal it also offers **Delete it again**. The save bar says the same right after the save (`undeleted` in the answer). The pictures page (`/me/pictures`) does the same for a picture deleted there, and sends the keys of its records with the request, since the PDS that knows them may be away.
+A change to fewer people that fails part way, or is made while the member's PDS is away, is in effect all the same, and the API's page job finishes it ([how a card moves](../../../api/docs/domains.md#changes-to-fewer-people)). The editor marks such a card (`src/lib/page-editor/unfinished-notice.svelte`) and asks the member to choose only when the two copies differ, the card was opened again from outside unset, or its deletion was refused. Nobody else sees a card once its deletion was asked for. While a deletion is still tried the notice says so and offers **Show it again**; after a refusal it also offers **Delete it again**. The save bar says the same right after the save (`undeleted` in the answer). The pictures page (`/me/pictures`) does the same for a picture deleted there, and sends the keys of its records with the request, since the PDS that knows them may be away.
 
-App saves, the graph worker and sign-in republication use the same per-owner PostgreSQL transaction lock, wired in `apps/api/src/wiring/page-cards.ts`. The lock disables its transaction's idle timeout while the operation runs and logs long holds. Each write asks first whether the lock is still held, which cannot cancel a PDS request already in flight. Writes from other apps remain outside this lock, and space writes have no server-side compare-and-swap: these operations are not atomic across stores.
+App saves, the page job and sign-in republication use the same per-owner PostgreSQL transaction lock, wired in `apps/api/src/wiring/page-cards.ts`. The lock disables its transaction's idle timeout while the operation runs and logs long holds. Each write asks first whether the lock is still held, which cannot cancel a PDS request already in flight. Writes from other apps remain outside this lock, and space writes have no server-side compare-and-swap: these operations are not atomic across stores.
 
 Existing audience copies need republication after changing the audience policy. A save or sign-in retries from current canonical state; sign-in does not wait for this work. There is no automatic backfill for inactive owners. Verify their audience copies before declaring the new policy available for every account; this guide does not establish that a deployment or backfill has run.
 
@@ -281,7 +291,8 @@ since. The API refuses the whole save (422) for a value it does not know or a st
 
 `layout.ts` reads a page's places as `sh.unset.actor.page#gridPlace` describes: five columns, sizes clamped to the
 card's type limits, and a card that overlaps an earlier one takes the next free full-width row in reading order. A
-tablet and a phone pack the cards in the desktop's display order (`packing.ts`) and never store the result;
+move, a resize or a gap closing up never takes a card past another, apart from a drag and Alt + Left or Right, which
+choose a cell. A tablet and a phone pack the cards in the desktop's order (`packing.ts`) and never store the result;
 `placement.ts` holds the classes that place a cell in all three, which are classes rather than style attributes
 because the page's CSP refuses inline styles.
 
@@ -323,12 +334,14 @@ the entry for each card:
 | `delete`  | A saved card was deleted.                                    | Nothing else.                                              |
 
 A new card has an empty `rkey` and `cid`, which tells the API to create it: an `edit` for a text card, a `content`
-entry with the card's layout and surface for any other kind. A new article goes only once its form has an address and
+entry with the card's layout and surface for any other kind. Its `key` is the record key it is made with, a TID the
+editor chose when the card was added (`record-key.ts`); the field is empty on every other entry. An `edit` or `content`
+entry of the member's own page also names its `audience`: whom the editor showed as reading the card, by the card's own
+level and the page's, the stricter of the two. A new article goes only once its form has an address and
 a title.
 
 The API takes one entry per card. An answer lists `conflicts` and `refused` entries by index, which `problemsOf` in
-`refusals.ts` maps back to the card. Its `saved` entries give each new card its `rkey` and `cid` by the same index;
-`draftsAfterSave` in `drafts.ts` takes them only when the card at that `rkey` holds what was sent.
+`refusals.ts` maps back to the card. Its `saved` entries give each new card its `rkey` and `cid` by the same index.
 
 An image use is either a library image already on the card (`{image: {uri, cid}, alt, crop?}`) or a picture added
 since (`{draft, alt, crop?}`), in a pictures card's `images`, a project's `image` or an article's `cover`. The save
@@ -391,13 +404,57 @@ them, so it is not sent, and closing its form takes it away. A new pictures card
   sent. A card still on the opened CID was not written; one with other words was changed elsewhere, so the draft keeps
   its CID and its next save reports the conflict. Its layout is taken once the card sits where it was sent. The API
   stores the text it is sent unchanged (`apps/api/src/domains/profile/save-document.ts`).
-- A new card takes the `rkey` that `saved` gives its entry, and only when the card there is a new one of its kind
-  holding what was sent: two new empty cards of one kind hold the same, so only the answer tells them apart. When the
-  answer names none (a conflict, or a commit that may have landed), a card that came back is taken only if it is the one
-  new card holding what the draft sent and that draft was the only sender of it; else the draft stays new, so its next
-  save never makes a second card from one draft.
+- A new card is found by its `key`, whether the answer names it, says it is a conflict or never came; two cards that
+  hold the same are never confused. The draft takes the card's `cid` only when the card is still as it was sent. One
+  changed in another window, or made by another app at that key, is not written over: the draft stays new, and each save
+  of it is a conflict the member is told about.
 - A confirmed create keeps the answer's `rkey` and `cid` even if the reload is missing or differs. Its fields stay
   dirty, so a retry updates that identity or conflicts instead of creating another card.
+
+- An edit made while the save is out stays. A draft put back to how it opened (an Undo, words typed back) holds no edit
+  of the card it opened, but it differs from what the save writes: `putBack` finds it, it counts as unsaved from then
+  on, and once the save lands it is an edit of the saved card. After a conflict it is kept over the other version, on
+  the CID it opened, so saving it reports the conflict again and overwrites nothing. A new card deleted while the save
+  made it is deleted by the next save, unless it was changed elsewhere since: then it stays on the page.
+- When the answer names a version the reload does not show (the page could not be read again), what was sent is taken as
+  opened under that version.
+- Undo of a change made since the submit stays on offer and undoes only that change. An Undo from before the submit goes
+  with the save.
+
+A save that gets no answer, or the server's own failure with no list of what was written, may have landed.
+`save-flow.svelte.ts` keeps what it sent until the page is next read, sends again whatever was put back since, and on
+that read takes what did land as opened. The next Save sends every card again, a new one under the same key. What the
+lost save wrote comes back as a conflict, and the page read with that answer shows it is the member's own: it is not
+reported, and Save goes on once by itself with what is left, now on the right `cid`. It does so only if nothing was
+changed since the press of Save. A new card deleted, or a new text card emptied, after a lost answer counts as unsaved
+until the page is read, and Save then deletes it if it was made.
+
+That one save without a press needs an answered save whose own page read succeeded and settled the lost one, with
+nothing changed since the press and nothing refused. After a page read that failed, nothing is sent: the words stay and
+Save is offered.
+
+#### Who a save is for
+
+`card-readers.svelte.ts` keeps, for each card, the fewest people the editor has shown as reading it since its unsaved
+words began, and the save names them (`audience`). A new read of the page moves that only to fewer people. It starts
+anew once the card holds nothing unsaved. The API answers `audience_widened` when more people would read the card now,
+and the editor then warns about that card and says who. The warning is about the card's readers, not its words, so
+typing on does not take it away, and it says nothing of any other card. Only a press of Save made while the save bar
+shows it names the wider level, for that card alone. Sign out's save is not that press: it sends nothing while a warning
+is shown. A page level that cannot be read counts as the member alone.
+
+What happens to one card, by what it is and what comes next (a page has one save out at a time):
+
+| The card is                 | Typing                            | Save                                  | The page is read                    | The page cannot be read |
+| --------------------------- | --------------------------------- | ------------------------------------- | ----------------------------------- | ----------------------- |
+| saved                       | unsaved, for the people shown now | –                                     | follows the page                    | stays                   |
+| unsaved                     | stays                             | sent, naming the fewest shown         | words stay; only fewer people count | stays                   |
+| sent                        | waits for its own Save            | ignored                               | waits for the answer                | waits                   |
+| without an answer           | goes with the next Save           | sent again, same key, same people     | settled: saved, or unsaved          | stays; nothing is sent  |
+| refused: more would read it | warning stays                     | sent for the people the warning names | warning names them anew, or goes    | stays; says to reload   |
+| in conflict                 | stays on the version it opened    | conflict again                        | stays                               | stays                   |
+
+An answer makes a sent card saved, or unsaved if it was typed on; refused; in conflict; or without an answer.
 
 A reload that is not a save's (a theme change, the way back from the public view) lets unedited drafts follow their
 card and adds cards no draft holds. Edited drafts, new cards and drafts whose card is missing stay as they are, so a

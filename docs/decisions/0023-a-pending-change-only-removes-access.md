@@ -22,7 +22,7 @@ unfinished, the CID of the public version it started from. It never holds conten
   records say. No row, state or retry ever opens anything.
 - **It does not wait for the member's PDS.** When the page or card cannot be read, the level asked for is compared with
   what others are shown: the index and the rows already here. A level for fewer people is recorded and in effect, and the
-  graph worker writes it once the PDS answers. A level for more people records nothing, leaves a row already here as it
+  page job writes it once the PDS answers. A level for more people records nothing, leaves a row already here as it
   is, and is refused as not saved. When what others are shown cannot be told either, the level is recorded as a limit,
   and the member is still told that it was not saved: the page may already say something stricter, which then stands.
 - **A failure keeps the stricter level.** Only the member asking again, through unset, lifts it.

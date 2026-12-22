@@ -1,12 +1,17 @@
 import { render, screen } from "@testing-library/svelte";
 import { beforeEach, expect, test, vi } from "vitest";
 import { messageOf } from "#lib/errors/index.ts";
+import { openedForOf } from "#lib/server/http/policy.ts";
 import Page from "./+page.svelte";
 
-const state = vi.hoisted(() => ({ url: new URL("https://unset.test/me/pictures?shown=48") }));
+const state = vi.hoisted((): { url: URL; data: { openedFor?: string } } => ({
+  url: new URL("https://unset.test/me/pictures?shown=48"),
+  data: {},
+}));
 vi.mock("$app/state", () => ({ page: state }));
 beforeEach(() => {
   state.url = new URL("https://unset.test/me/pictures?shown=48");
+  state.data = {};
 });
 
 type Props = Parameters<typeof Page>[1];
@@ -67,4 +72,18 @@ test.each([
   expect(screen.getByText(/Nobody else sees this picture any more/)).toHaveTextContent(says);
   expect(screen.queryByText(/The picture is deleted/)).toBeNull();
   expect(screen.getByRole("button", { name: "Show it again" })).toBeEnabled();
+});
+
+test.each([
+  ["waiting", { pictures: [{ ...PICTURE, deleting: "asks" }] }, null],
+  ["just answered", {}, { held: { again: true, reason: "pds_unreachable" }, file: FILE }],
+])("a %s deletion's forms name the member the page was drawn for, as the request gate asks", (_when, more, form) => {
+  state.url = new URL(`https://unset.test/me/pictures?open=${FILE}`);
+  state.data = { openedFor: data.did };
+  const { container } = render(Page, { props: { data: { ...data, ...more }, form } as unknown as Props });
+  const forms = [...container.querySelectorAll('form[action^="?/keep"], form[action^="?/delete"]')];
+  expect(forms).toHaveLength(form === null ? 2 : 1);
+  for (const each of forms) {
+    expect(openedForOf(new URL(each.getAttribute("action") ?? "", state.url))).toBe(data.did);
+  }
 });

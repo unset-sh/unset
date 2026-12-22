@@ -3,6 +3,7 @@
   (#lib/server/bookmarks.ts). `saved` is the bookmark's key, "" when not saved.
 -->
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { enhance } from "$app/forms";
   import type { SubmitFunction } from "$app/forms";
   import IconButton from "#lib/components/icon-button.svelte";
@@ -37,7 +38,7 @@
 </script>
 
 <div role="status" class="sr-only">{said}</div>
-<form method="POST" action="?/bookmark" use:enhance={sending} class={className ?? "contents"}>
+<form method="POST" action={asOpened("?/bookmark")} use:enhance={sending} class={className ?? "contents"}>
   <input type="hidden" name="subject" value={subject} />
   {#if current !== ""}<input type="hidden" name="key" value={current} />{/if}
   <IconButton

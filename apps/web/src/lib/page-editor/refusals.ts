@@ -39,6 +39,9 @@ const REASONS: Readonly<Record<string, string>> = {
     "This picture couldn't be stored: the community has added as many pictures as it can today, or the file is too large. Try again tomorrow, or remove it.",
   image_draft_missing:
     "A picture you added here has expired: pictures not saved within a day are dropped. Remove it, add it again, then save.",
+  // The editor says who could read it (`widenedReason`) once it has read the page's level.
+  audience_widened:
+    "More people could read this card now than when you opened the page, so it wasn't saved. Copy your words, reload the page, then save again.",
   page_full: "Your page is full. Delete a card to make room, then save again.",
   surface_invalid: "This card doesn't come in that style. Pick another style from its menu, then save again.",
   layout_invalid: "This card can't be that size. Pick another size from its menu, then save again.",
@@ -49,6 +52,25 @@ const OTHER = "This card couldn't be saved. Reload the page and try again.";
 
 /** What to tell the member about a refusal `code`; `words` when the card sent words, which they may want to keep. */
 export const reasonOf = (code: string, words: boolean): string => REASONS[code] ?? (words ? OTHER_WORDS : OTHER);
+
+const OPEN_TO: Readonly<Record<string, readonly [string, string]>> = {
+  public: ["public", "anyone could read it"],
+  "signed-in": ["open to everyone signed in", "they could read it"],
+  followers: ["open to your followers", "they could read it"],
+  friends: ["open to your friends", "they could read it"],
+  chosen: ["open to your close friends", "they could read it"],
+};
+
+/**
+ * Why a card was not saved that `level` lets more people read than the editor showed: the page was opened up since
+ * (`byPage`), or the card itself.
+ */
+export function widenedReason(level: string, byPage: boolean): string {
+  const [open, reader] = OPEN_TO[level] ?? [];
+  if (open === undefined || reader === undefined) return reasonOf("audience_widened", true);
+  const what = byPage ? `Your page is ${open} now` : `This card would be ${open} now`;
+  return `${what}, so this wasn't saved: ${reader}. To save it all the same, press Save again.`;
+}
 
 const PLACES: Readonly<Record<string, string>> = { items: "Item", buttons: "Button", images: "Picture" };
 const PARTS: Readonly<Record<string, string>> = { uri: "address", address: "email address", alt: "description" };

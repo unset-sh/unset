@@ -15,8 +15,8 @@ export const WHOLE_PAGE = "";
  */
 export const REOPENED = "/";
 /**
- * The `card` of the row that says the audiences' copies are still to be published after a change to more people, so the
- * graph worker does it. Like REOPENED it holds nobody to anything.
+ * The `card` of the row an earlier release left when the audiences' copies were still to be published. What is owed to
+ * them is recorded apart now (profile/copies.ts), and the page job only ends such a row. It holds nobody to anything.
  */
 export const LATE_COPIES = "//";
 
@@ -78,7 +78,7 @@ export type Narrowing = {
    */
   readonly rev: string | null;
   /**
-   * The member deleted the card. `moving`: the worker deletes it, while it is still version `sourceCid`; with none, its
+   * The member deleted the card. `moving`: the page job deletes it, while it is still version `sourceCid`; with none, its
    * own try was the last. `conflict`: it could not be deleted, and the member says what now.
    */
   readonly deletes?: true;

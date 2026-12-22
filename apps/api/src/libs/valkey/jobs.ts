@@ -15,11 +15,13 @@ export type Job = {
    */
   readonly run: (id: string, signal: AbortSignal) => Promise<void>;
   /**
-   * A run that finds what Postgres still holds: at start, soon after a request was refused or the queue lost its data,
-   * and on `cron` in UTC.
+   * Runs that find what Postgres still holds: each at start, soon after a request was refused or the queue lost its
+   * data, and on its `cron` in UTC, whose first field may be seconds.
    */
-  readonly sweep?: { readonly id: string; readonly cron: string };
+  readonly sweeps?: readonly { readonly id: string; readonly cron: string }[];
   readonly timeoutMs: number;
+  /** How many runs, each for another id, one copy of the API has under way at once: one unless given. */
+  readonly concurrency?: number;
   /** How often one job may start, a start that killed its process included. */
   readonly attempts?: number;
 };
@@ -60,7 +62,7 @@ const KEEP_FAILED = { count: 100 };
 const STOP_WITHIN_MS = 5_000;
 /** Longer than BullMQ's longest wait for a job (10 s), so only a connection that went silent is cut. */
 const SILENT_MS = 15_000;
-/** The scheduler's id, and the name of the job it makes. */
+/** The name of the jobs a scheduler makes. */
 const TICK = "tick";
 
 type Data = { readonly id: string };
@@ -132,7 +134,7 @@ export function createJobs(options: Options): Jobs {
   const timer = setInterval(() => void restoreAll(), restoreEveryMs);
   timer.unref();
 
-  const start = ({ name, run, sweep, timeoutMs, attempts = ATTEMPTS }: Job) => {
+  const start = ({ name, run, sweeps = [], timeoutMs, concurrency = 1, attempts = ATTEMPTS }: Job) => {
     const failed = (phase: string) => (error: unknown) => {
       // During an outage BullMQ repeats the same error for every command.
       if (!away) log.warn("jobs.failed", { job: name, phase, kind: kindOf(error) });
@@ -164,15 +166,19 @@ export function createJobs(options: Options): Jobs {
     };
 
     const restore = async () => {
-      if (sweep === undefined || producer.status !== "ready") return;
+      if (sweeps.length === 0 || producer.status !== "ready") return;
       try {
-        if (!missed && (await queue.getJobScheduler(TICK)) !== undefined) return;
+        if (!missed) {
+          const schedulers = await Promise.all(sweeps.map(({ id }) => queue.getJobScheduler(id)));
+          if (!schedulers.includes(undefined)) return;
+        }
         missed = false;
-        await enqueue(sweep.id);
-        await queue.upsertJobScheduler(
-          TICK,
-          { pattern: sweep.cron, tz: "UTC" },
-          { name: TICK, data: { id: sweep.id } },
+        // At once, without a question first: Valkey may take a request whose answer comes too late.
+        await Promise.all(
+          sweeps.map(async ({ id, cron }) => {
+            await enqueue(id);
+            await queue.upsertJobScheduler(id, { pattern: cron, tz: "UTC" }, { name: TICK, data: { id } });
+          }),
         );
       } catch (error) {
         missed = true;
@@ -195,6 +201,7 @@ export function createJobs(options: Options): Jobs {
       {
         ...shared,
         connection: consumer,
+        concurrency,
         lockDuration: lockMs,
         stalledInterval: lockMs,
         // Stalls count as starts: a scheduler's job has no limit of its own, and would kill its worker for ever.

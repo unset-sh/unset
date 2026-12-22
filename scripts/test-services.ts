@@ -15,7 +15,7 @@ export const SERVICES: Record<Service, ServiceInfo> = {
       "apps/api/src/main.test.ts",
       "apps/api/src/libs/auth/*.integration.test.ts",
       "apps/api/src/libs/postgres/*.integration.test.ts",
-      "apps/api/src/libs/openfga/permissions.integration.test.ts",
+      "apps/api/src/libs/openfga/*.integration.test.ts",
       "apps/api/src/libs/postgres/schema.test.ts",
       "apps/api/src/libs/valkey/jobs.integration.test.ts",
       "apps/api/src/server/http/card-visibility.integration.test.ts",
@@ -41,6 +41,7 @@ export const SERVICES: Record<Service, ServiceInfo> = {
     files: [
       "apps/api/src/main.test.ts",
       "apps/api/src/libs/valkey/*.test.ts",
+      "apps/api/src/wiring/{graph,page}-job.integration.test.ts",
       "apps/api/src/server/http/uploads.integration.test.ts",
       "apps/web/src/lib/server/valkey/buckets.bun.test.ts",
     ],

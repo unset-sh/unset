@@ -14,9 +14,8 @@ lands ([what changes, and when](../../docs/current-status.md#rules-that-are-chan
 
 The server is the product's operations, shared by web and future clients. Private implementations stay behind
 ports. `src/main.ts` is the composition root: it calls each area's wiring in `src/wiring/` in dependency order, and
-hands what they built to the server. The graph worker (`src/graph-worker.ts`) builds its graph and page moves from the
-same wiring. The indexer (`src/indexer.ts`, [libs](docs/libs.md#appview-indexer-libstap)) is a third process of
-this image: it writes Tap's events into the AppView index and builds nothing else.
+hands what they built to the server. The indexer (`src/indexer.ts`, [libs](docs/libs.md#appview-indexer-libstap)) and
+the plugin worker (`src/plugin-worker.ts`) are other processes of this image. The indexer writes Tap's events into the AppView index and builds nothing else.
 
 | Layer              | Folders | Holds                                                                        |
 | ------------------ | ------- | ---------------------------------------------------------------------------- |
@@ -24,7 +23,7 @@ this image: it writes Tap's events into the AppView index and builds nothing els
 | `src/modules/`     | 27      | HTTP routes (`index.ts`), their schemas (`model.ts`) and contracts           |
 | `src/libs/`        | 23      | Vendor SDKs, Postgres, Valkey, the PDS and other outside systems             |
 | `src/server/http/` |         | The HTTP shell: the Elysia app, its listeners, schemas and problem documents |
-| `src/server/jobs/` |         | The background jobs' loops: graph, page sync, plugin worker and cleanup      |
+| `src/server/jobs/` |         | What the background jobs do: pages, graph, plugin worker and cleanup         |
 | `src/wiring/`      |         | One `wire<Area>` per area: stores, images, uploads, pages, graph, chat, ...  |
 
 | Belongs here                                                    | Boundary                                                 |

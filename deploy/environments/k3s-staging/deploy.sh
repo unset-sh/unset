@@ -109,6 +109,11 @@ locked=yes
 kubectl create namespace unset-edge --dry-run=client -o yaml | kubectl apply --server-side --field-manager=deploy.sh -f -
 ./secrets.sh
 render
+# Applying a release removes nothing. A release without the graph worker, whose work its API does, must not run beside one.
+if ! grep -q "name: graph-worker$" "$tree/app.yaml"; then
+  k delete deployment/graph-worker --ignore-not-found --cascade=foreground --wait
+  k delete networkpolicy/graph-worker --ignore-not-found
+fi
 phase config
 phase data
 k wait --for=condition=Ready cluster.postgresql.cnpg.io/postgres cluster.postgresql.cnpg.io/plc-db --timeout=900s
@@ -151,7 +156,7 @@ job migrate
 render
 phase config
 phase app
-rolled_out deployment/api deployment/web deployment/graph-worker deployment/image-worker deployment/plugin-worker \
+rolled_out deployment/api deployment/web deployment/image-worker deployment/plugin-worker \
   deployment/plugin-runner statefulset/tap deployment/indexer
 cp "$tree/app.yaml" "$tree/edge.yaml" local/ # to read afterwards
 echo "Deployed $commit"

@@ -3,7 +3,9 @@
   form that posts to the target's save action. The page draws its header, and its audience preview when it has one.
 -->
 <script lang="ts">
-  import { tick, type Snippet } from "svelte";
+  import { isVisibility } from "@unset-sh/authz/visibility";
+  import { naming } from "#lib/shell/opened-for.ts";
+  import { tick, type Snippet, untrack } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
   import { enhance } from "$app/forms";
   import { resolve } from "$app/paths";
@@ -47,9 +49,14 @@
     publicLink: Snippet;
   } = $props();
   const view = () => ({ data, form });
+  // Once: the root layout, or the page, may be read again for another member while the words here stay.
+  const member = untrack(() => target.member);
   setLibraries(() => target.libraries);
 
-  const board = new BoardState(() => data.cards);
+  const board = new BoardState(
+    () => data.cards,
+    () => (isVisibility(data.pageLevel) ? data.pageLevel : null),
+  );
   const dialogs = new EditorDialogs(board);
   const drag = new BoardDrag(board);
   /** From the notice, whose button goes with it: the next card takes the focus. */
@@ -67,7 +74,7 @@
     () => confirmingDiscard || add.adding || dialogs.editingMarkdown || dialogs.editingCode,
     (from, to) => target.keepsEditor(from, to),
   );
-  const forms = new ItemForms(board, () => (flow.showNotice ? flow.barHeight + 20 : 0));
+  const forms = new ItemForms(board, () => (flow.showNotice ? flow.barHeight + 20 : 0), member);
   const add = new AddFlow(view, board, drag, forms, dialogs);
   const keys = new BoardKeys(view, board, drag, dialogs);
 
@@ -95,7 +102,7 @@
 
 <form
   method="POST"
-  action={target.action}
+  action={naming(target.action, member)}
   class="flex flex-col gap-4"
   bind:this={flow.saveForm}
   use:enhance={flow.save}
@@ -104,7 +111,7 @@
   {#if data.asPublic && target.viewAs}
     {@render preview?.()}
   {:else}
-    <SaveFields changed={flow.changed} />
+    <SaveFields changed={flow.changed} audienceOf={target.cardPrivacy ? flow.audienceOf : undefined} />
     <p class="sr-only" role="status">{board.announcement}</p>
     <p class="sr-only" role="status">{flow.noticeText}</p>
     {#if target.cardPrivacy}
@@ -112,11 +119,12 @@
         drafts={board.documents}
         versions={data.versions ?? []}
         owner={target.owner}
+        {member}
         announce={board.announce}
         ondelete={deleteAgain}
       />
     {/if}
-    <EditorBoard {data} {target} {board} {drag} {forms} {dialogs} addFlow={add} {flow} {keys} />
+    <EditorBoard {data} {target} {member} {board} {drag} {forms} {dialogs} addFlow={add} {flow} {keys} />
   {/if}
   {#if flow.showNotice}
     <EditorSaveBar
@@ -124,7 +132,7 @@
         tooLarge: flow.tooLarge,
         sessionEnded: flow.sessionEnded,
         signInAgain: flow.signInAgain,
-        saveIncomplete: flow.saveIncomplete,
+        saveIncomplete: flow.offersRetry,
         undeleted: flow.undeleted,
         canUndo: board.canUndo,
         unsaved: flow.unsaved,

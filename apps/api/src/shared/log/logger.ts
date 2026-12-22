@@ -10,22 +10,26 @@ const EVENTS = [
   "index.store_failed",
   "index.channel_open",
   "index.channel_closed",
-  // Background graph reconciliation: aggregate counts only, never account IDs or private record contents.
+  // Background graph reconciliation: counts and the number of a try only, never account IDs or private record contents.
+  "graph.look_failed",
   "graph.sync_done",
   "graph.sync_failed",
-  // The graph worker asking the PDS of accounts reported active again (server/jobs/account-checks.ts). Counts only.
+  // The page job asking the PDS of accounts reported active again (server/jobs/account-checks.ts). Counts only.
   "account.checked",
   "account.check_failed",
+  // One try of the page job (server/jobs/page-job.ts), by its number as attempt and how it ended as reason: cards, unread,
+  // closed or unsettled. `stuck` from the eighth on: the page stays queued, and someone has to look. `look_failed`: the
+  // pages that are due could not be read; the next look is seconds away. No DID.
+  "page.look_failed",
   "page.sync_done",
   "page.sync_failed",
-  "page.sync_dropped",
-  // Out of tries, but kept in the queue: the page was not read, or OpenFGA not brought to its level. A count only.
-  "page.level_unsettled",
+  "page.sync_waits",
+  "page.stuck",
   // Pages nobody could read for a day, closed until they can be.
   "page.closed_unread",
-  // Queuing a page whose cards a level change left in the wrong place for the graph worker failed (wiring/pages.ts). No DID.
+  // Queuing a page whose cards a level change left in the wrong place for the page job failed (wiring/pages.ts). No DID.
   "page.retry_unqueued",
-  // The graph worker's move of a page's cards threw or lost the page lock (server/jobs/page-sync.ts syncPage). No DID.
+  // The page job's move of a page's cards threw or lost the page lock (server/jobs/page-job.ts syncPage). No DID.
   "page.rehome_failed",
   // The HTTP server kit: one line per response, a failed listen, and the shutdown drain.
   "http.request",
@@ -132,7 +136,7 @@ const EVENTS = [
   "authz.compare_unverified",
   // Postgres would allow what OpenFGA just denied: the action as kind, at most once a minute each.
   "authz.wider",
-  // Members' page levels in Postgres at each page sweep (graph-worker.ts), by kind: verified, unverified or missing.
+  // Members' page levels in Postgres at each daily page sweep (wiring/page-job.ts), by kind: verified, unverified or missing.
   "authz.levels",
   "authz.levels_uncounted",
   // One call a running plugin made to Core (libs/plugin-sandbox): how it was answered as reason, and ms. No operation

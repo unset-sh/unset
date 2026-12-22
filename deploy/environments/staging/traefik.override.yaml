@@ -29,7 +29,7 @@ services:
       - --entrypoints.pdsapex.http.tls=true
       - --entrypoints.pdsapex.http.aliasheadersstrategy=delete
       - --entrypoints.pdsapex.forwardedheaders.trustedips=127.0.0.1/32
-      # The PDS for the API and graph worker on `pds-api`, at the port its URL names (traefik/pds.yaml).
+      # The PDS for the API on `pds-api`, at the port its URL names (traefik/pds.yaml).
       - --entrypoints.pdsinternal.address=:443
       - --entrypoints.pdsinternal.http.tls=true
       - --entrypoints.pdsinternal.http.aliasheadersstrategy=delete

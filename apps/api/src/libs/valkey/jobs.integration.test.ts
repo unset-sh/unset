@@ -2,10 +2,12 @@
 // the queue, a worker or the process. Fails, never skips, without them (PGHOST, PGUSER, VALKEY_URL, VALKEY_PASSWORD).
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { type Connection, probeAnswer } from "@unset-sh/server-kit";
+import { Queue } from "bullmq";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { clientOf } from "./client.ts";
 import { type AppOptions, startApp, TABLES } from "./test-jobs-app.ts";
 import { Relay } from "./test-relay.ts";
+import { wipeQueue } from "./test-wipe.ts";
 
 const url = process.env.VALKEY_URL;
 const password = process.env.VALKEY_PASSWORD;
@@ -28,8 +30,9 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   valkey.close();
+  // Drops the database of every test.
   await postgres.stop();
-});
+}, 30_000);
 // An app whose queue is silent takes up to its 5 s to stop, which is also the default limit here.
 afterEach(async () => {
   for (const end of ends.splice(0).toReversed()) await end();
@@ -52,11 +55,25 @@ async function setUp() {
 }
 
 /** Every key the queue has, gone, as after a lost volume. */
-async function wipe() {
-  const keys = (await valkey.send("KEYS", [`${prefix}:*`])) as string[];
-  if (keys.length > 0) await valkey.send("DEL", keys);
-  return keys.length;
+const wipe = () => wipeQueue(valkey, prefix);
+
+/** Asks BullMQ about the app's queue, as another client of it. */
+async function inQueue<T>(ask: (queue: Queue) => Promise<T>) {
+  const { hostname, port } = new URL(VALKEY.url);
+  const queue = new Queue("work", {
+    connection: { host: hostname, port: Number(port), password: VALKEY.password },
+    prefix,
+  });
+  try {
+    return await ask(queue);
+  } finally {
+    await queue.close();
+  }
 }
+const schedules = async () =>
+  (await inQueue((queue) => queue.getJobSchedulers()))
+    .map(({ key, pattern }) => ({ key, pattern }))
+    .toSorted((a, b) => a.key.localeCompare(b.key));
 
 /** Every value the queue has stored, as text. */
 async function stored() {
@@ -310,9 +327,8 @@ test("two copies share one schedule", async () => {
   await Promise.all([ask(one, "alice"), ask(two, "alice")]);
   // The schedule has run a few times, so both copies have registered it.
   await until(async () => (await runsOf("alice")) >= 5);
-  // Read where BullMQ keeps its schedules: a second one's runs are merged with the first one's, so counting runs shows
-  // nothing.
-  expect(await valkey.send("ZCARD", [`${prefix}:work:repeat`])).toBe(1);
+  // Asked of BullMQ: a second one's runs are merged with the first one's, so counting runs shows nothing.
+  expect(await schedules()).toEqual([{ key: "alice", pattern: "* * * * * *" }]);
 }, 60_000);
 
 test("two copies run one job at a time, and a change made during a run gets one more run", async () => {
@@ -343,6 +359,43 @@ test("scheduled runs and requests never overlap across two copies", async () => 
   await Promise.all([one.enqueue("alice"), two.enqueue("alice")]);
   // The schedule fires several times while the first run is held.
   await Bun.sleep(3_000);
+  expect(await runsOf("alice")).toBe(1);
+  await release("alice");
+  await until(() => isDone("alice"));
+  expect(await overlaps()).toBe(0);
+}, 60_000);
+
+test("a job with several schedules keeps each at its own times, and restores one that was lost", async () => {
+  await setUp();
+  await want("alice");
+  await want("bob");
+  here("a", { cron: "* * * * * *", sweepId: "alice", others: [{ id: "bob", cron: "*/4 * * * * *" }] });
+  await until(async () => (await runsOf("bob")) >= 3);
+  // Each ran once at the start too.
+  expect(await runsOf("alice")).toBeGreaterThan(2 * (await runsOf("bob")) - 2);
+  const both = [
+    { key: "alice", pattern: "* * * * * *" },
+    { key: "bob", pattern: "*/4 * * * * *" },
+  ];
+  expect(await schedules()).toEqual(both);
+  await inQueue((queue) => queue.removeJobScheduler("bob"));
+  await until(async () => (await schedules()).length === 2);
+  expect(await schedules()).toEqual(both);
+  const before = await runsOf("bob");
+  await until(async () => (await runsOf("bob")) >= before + 2);
+}, 60_000);
+
+test("a copy that may run two at once does another id's work during a long run, and still one run per id", async () => {
+  await setUp();
+  const app = here("a", { concurrency: 2 });
+  await want("alice", "open");
+  await ask(app, "alice");
+  await until(async () => (await runsOf("alice")) === 1);
+  await want("alice");
+  await app.enqueue("alice");
+  await want("bob");
+  await app.enqueue("bob");
+  await until(() => isDone("bob"));
   expect(await runsOf("alice")).toBe(1);
   await release("alice");
   await until(() => isDone("alice"));

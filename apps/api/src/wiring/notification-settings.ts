@@ -1,4 +1,4 @@
-// Each member's notification settings as the API and the graph worker both read them: the record in their private
+// Each member's notification settings as every copy of the API reads them: the record in their private
 // space, delivery's copy in the cache Valkey (or this process without one), and one change at a time per member.
 import { PRIVATE_SPACE } from "../libs/atproto/oauth/scopes.ts";
 import { createPrivateRecord } from "../libs/atproto/pds/space-repo.ts";

@@ -6,7 +6,7 @@ services:
   # Unset's own moderation service (deploy/services/ozone): the moderators' queue for members' reports, and the labels
   # the picture check reads. Its identity is did:web:ozone.staging.unset.ac, whose DID document (labeler key and
   # endpoint) Ozone serves itself, so it needs no PLC account. Members' PDSes reach it at that public name through
-  # Traefik's pdssecure listener (traefik/pds.yaml); the API and graph worker read labels on `moderation`. Moderators
+  # Traefik's pdssecure listener (traefik/pds.yaml); the API reads labels on `moderation`. Moderators
   # sign in to its web UI with their own staging account, if its DID is in OZONE_ADMIN_DIDS.
   # shortcut: no Bluesky app view here, so the PDS stands in for it and Ozone's record and profile views fail, as in
   # the local stack.

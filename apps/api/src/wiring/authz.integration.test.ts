@@ -1,12 +1,13 @@
 // What a member's page level and erasure leave in both stores a decision can be made from, so either can take over from
 // the other, whatever fails, stops or arrives late on the way. The stores, the page's lock and the queue are real; the
-// member's PDS is a map, and a failure is a store nothing answers for. The worker is the graph worker's own page sync
-// (page-sync.ts), whose waits are counted and not sat out. Fails, never skips, without Postgres and OpenFGA.
+// member's PDS is a map, and a failure is a store nothing answers for. The worker is the page job's own try
+// (page-job.ts), whose waits are counted and not sat out. Fails, never skips, without Postgres and OpenFGA.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { type AuthzFacts, type Authorizer, ownProfile, principalOf, type ReadAt } from "../domains/authz/index.ts";
+import { createPublicPages } from "../domains/authz/public-page.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
 import type { CardRepo } from "../domains/page/card-repo.ts";
-import { finishPage } from "../domains/page/finish-narrowings.ts";
+import { confirmPage, finishPage } from "../domains/page/finish-narrowings.ts";
 import { createPageLease } from "../domains/page/page-lease.ts";
 import { PAGE_COLLECTION, readVisibility, type Visibility } from "../domains/page/visibility.ts";
 import { createProfileVisibility, type PageStore } from "../domains/profile/operations.ts";
@@ -17,16 +18,16 @@ import { createPostgresAuthorizer, createProfileLevels, createStandings } from "
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
-import { createPageChanges } from "../libs/postgres/page-changes.ts";
+import { createPageChanges, STUCK_TRIES } from "../libs/postgres/page-changes.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
+import { createPageUnpublished } from "../libs/postgres/page-unpublished.ts";
 import { createPool, type Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { testDeps } from "../server/http/test-deps/index.ts";
-import { PAGE_SYNC_ATTEMPTS, syncPageChanges } from "../server/jobs/page-sync.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { recordInBoth, repairLevel } from "./authz.ts";
 import { leasedFacts } from "./page-cards.ts";
-import { wirePageSync } from "./page-sync.ts";
+import { wirePageTry } from "./page-job.ts";
 
 type OpenFga = Awaited<ReturnType<typeof startTestOpenFga>>["access"]["facts"];
 type Levels = ReturnType<typeof createProfileLevels>;
@@ -167,23 +168,25 @@ function backend(over: { store?: Partial<PageStore>; facts?: AuthzFacts; locks?:
     now: () => new Date().toISOString(),
     pause: async () => undefined,
   });
-  const finish = (did: Did) =>
-    finishPage(
-      {
-        moves: {
-          stores: { public: { ...NO_CARDS, ...store }, private: NO_CARDS },
-          files: { read: async () => undefined },
-          narrowings,
-          withdraw: async () => true,
-          now: () => new Date().toISOString(),
-        },
-        pages: operations,
-        publish: async () => true,
-        dropAvatar: async () => ({ ok: true, dropped: false }),
-      },
-      did,
-    );
-  return { lease, operations, finish };
+  const work = {
+    moves: {
+      stores: { public: { ...NO_CARDS, ...store }, private: NO_CARDS },
+      files: { read: async () => undefined },
+      narrowings,
+      withdraw: async () => true,
+      now: () => new Date().toISOString(),
+    },
+    pages: operations,
+    publish: async () => true,
+    owed: async () => false,
+    dropAvatar: async () => ({ ok: true, dropped: false }) as const,
+  };
+  return {
+    lease,
+    operations,
+    finish: (did: Did) => finishPage(work, did),
+    confirm: (did: Did) => confirmPage(work, did),
+  };
 }
 
 /** How long the worker would have waited between its tries, in milliseconds. */
@@ -198,27 +201,19 @@ type Pass = {
   /** How many cards stayed where they were. */
   cards?: () => Promise<number>;
 };
-/** The graph worker's next pass, once every change is due. Answers how many it took. */
+/** The page job's next try at every page that is queued. Answers how many it took. */
 async function workerPass(over: Pass = {}): Promise<number> {
   // The minutes until a change left behind by a lost process is due, which nothing but the database's clock can pass.
   await sql("UPDATE appview.page_change SET due_at = now()");
   const openFga = over.openFga ?? fga.access.facts;
-  const { lease, finish } = backend({ facts: recordInBoth(levels, openFga), ...over });
-  const pageSync = wirePageSync({
+  const { lease, finish, confirm } = backend({ facts: recordInBoth(levels, openFga), ...over });
+  const page = wirePageTry({
     log,
     pool,
-    pageChanges: {
-      ...changes,
-      later: async (change, delayMs) => {
-        waited += delayMs;
-        await changes.later(change, delayMs);
-        // The wait itself: whatever was so before it, was so that much longer ago.
-        const wait = `interval '${delayMs} milliseconds'`;
-        await sql(`UPDATE appview.page_change SET unread_since = unread_since - ${wait} WHERE did = '${change.did}';
-          UPDATE app.profile_level SET read_at = read_at - ${wait} WHERE did = '${change.did}'`);
-      },
-    },
+    pageChanges: changes,
+    unpublished: createPageUnpublished(pool),
     pageLease: lease,
+    confirmPage: confirm,
     finishPage: async (did) => {
       const finished = await finish(did);
       if (finished === "unread" || over.cards === undefined) return finished;
@@ -228,8 +223,25 @@ async function workerPass(over: Pass = {}): Promise<number> {
       await repairLevel(levels, openFga, fga.access.authorizer)(did);
       await over.repaired?.();
     },
+    pdsOf: () => Promise.resolve(new URL("https://pds.test")),
   });
-  return syncPageChanges({ ...pageSync, report: () => undefined });
+  const due = await changes.due(100);
+  for (const did of due) {
+    await page(did, new AbortController().signal);
+    await wait(did);
+  }
+  return due.length;
+}
+/** Passes the time until the page's next try: whatever was so before it, was so that much longer ago. */
+async function wait(did: Did) {
+  const left = Number(
+    await sql(`SELECT coalesce(sum(extract(epoch FROM due_at - now()) * 1000), 0)::bigint FROM appview.page_change
+      WHERE did = '${did}' AND due_at > now()`),
+  );
+  waited += left;
+  const time = `interval '${left} milliseconds'`;
+  await sql(`UPDATE appview.page_change SET unread_since = unread_since - ${time} WHERE did = '${did}';
+    UPDATE app.profile_level SET read_at = read_at - ${time} WHERE did = '${did}'`);
 }
 
 /** Something to stop a call at: `reached` once it is there, going on at `release`. */
@@ -373,7 +385,7 @@ describe.each(OVERTAKING)("a public level overtaken on its way to OpenFGA by %s"
     void record(did, "public", facts({ openFga: overtaken(overtake, died.pass) }));
     await died.reached;
     const store: Partial<PageStore> = { loadPage: async () => ({ ok: false, failure: "session_ended" }) };
-    for (let pass = 0; pass < PAGE_SYNC_ATTEMPTS + 2; pass++)
+    for (let pass = 0; pass < STUCK_TRIES + 2; pass++)
       expect(await workerPass({ openFga: fga.down.facts, store })).toBe(1);
     expect(await workerPass({ store })).toBe(1);
     expect(await open(did)).toEqual(CLOSED);
@@ -751,13 +763,16 @@ describe("a page nobody can read", () => {
   });
 });
 
-test("a card that stays where it is has its page tried again eight times, and the page keeps its level", async () => {
+test("a card that stays where it is keeps its page queued until it has moved, and the page keeps its level", async () => {
   const did = await member();
   putPage(did, "public");
   await changes.enqueue(did);
-  for (let pass = 0; pass < PAGE_SYNC_ATTEMPTS; pass++) expect(await workerPass({ cards: async () => 1 })).toBe(1);
-  expect(await workerPass()).toBe(0);
+  for (let pass = 0; pass < STUCK_TRIES + 2; pass++) expect(await workerPass({ cards: async () => 1 })).toBe(1);
+  expect((await changes.waiting()).stuck).toBe(1);
   expect(await open(did)).toEqual(OPEN);
+  expect(await workerPass()).toBe(1);
+  expect(await workerPass()).toBe(0);
+  expect((await changes.waiting()).stuck).toBe(0);
 });
 
 test("a try that throws, or whose lock went with its connection, is made again", async () => {
@@ -775,7 +790,7 @@ test("a try that throws, or whose lock went with its connection, is made again",
   expect(await workerPass()).toBe(0);
 });
 
-test.each([0, PAGE_SYNC_ATTEMPTS - 1])(
+test.each([0, STUCK_TRIES - 1])(
   "a worker that dies late in try %i, its old level only then in OpenFGA, leaves the page to be put right",
   async (before) => {
     const did = await member();
@@ -810,3 +825,123 @@ test.each([0, PAGE_SYNC_ATTEMPTS - 1])(
     expect(await open(did)).toEqual(CLOSED);
   },
 );
+
+describe("whoever decides, everybody gets the same answer", () => {
+  /** What can happen to one member, in any order. */
+  const EVENTS = {
+    "signs in": async (did: Did) => {
+      if ((await sql(`SELECT count(*) FROM app.member WHERE did = '${did}'`)) === "0") await members.signIn(did);
+      await facts().recordProfileOwner(did);
+      await facts().recordAccountOwner(did);
+      await comeBack(did);
+    },
+    "makes the page public": (did: Did) => sets(did, "public"),
+    "shows it to signed-in members": (did: Did) => sets(did, "signed-in"),
+    "keeps it to themselves": (did: Did) => sets(did, "owner-only"),
+    "keeps it to themselves while OpenFGA is away": (did: Did) =>
+      sets(did, "owner-only", facts({ openFga: fga.down.facts })),
+    "an old public level arrives": async (did: Did, began: ReadAt) => {
+      await outcome(facts().recordProfileVisibility(did, "public", began));
+    },
+    "is erased": async (did: Did) => {
+      await erase(did);
+      await sql(`DELETE FROM app.oauth_session WHERE did = '${did}';
+        DELETE FROM auth."user" WHERE id IN (SELECT "userId" FROM auth.account WHERE "accountId" = '${did}')`);
+    },
+  } as const;
+  type Event = keyof typeof EVENTS;
+  const AWAY: Event = "keeps it to themselves while OpenFGA is away";
+  const sets = async (did: Did, level: Visibility & ("public" | "signed-in" | "owner-only"), by = facts()) => {
+    putPage(did, level);
+    await outcome(by.recordProfileVisibility(did, level, await by.readingNow()));
+  };
+  const names = Object.keys(EVENTS) as Event[];
+  const stories = (length: number): Event[][] =>
+    length === 0 ? [[]] : stories(length - 1).flatMap((story) => [story, ...names.map((next) => [...story, next])]);
+  const didOf = (n: number) =>
+    parseDid(
+      `did:plc:${n
+        .toString(8)
+        .replace(/./g, (d) => "abcdefgh"[Number(d)] ?? "")
+        .padStart(24, "s")}`,
+    ) as Did;
+
+  /** Every question about the member's page and account, answered as wiring/authz.ts has it with `authorizer` deciding. */
+  const answers = async (did: Did, authorizer: Authorizer) => {
+    const pages = createPublicPages({
+      authorizer,
+      standings: createStandings(pool, 5_000),
+      recorded: fga.access.authorizer,
+    });
+    const [owner, visitor, reader] = [principalOf({ did }), principalOf(null), principalOf({ did: READER })];
+    return {
+      visitorReads: await pages.mayRead(visitor, did, "public"),
+      memberReads: await pages.mayRead(reader, did, "public"),
+      memberReadsSignedIn: await pages.mayRead(reader, did, "signed-in"),
+      ownerUpdates: await authorizer.may(owner, "update", ownProfile(did)),
+      ownerDeletesAccount: await authorizer.may(owner, "delete", { kind: "account", id: did }),
+      memberUpdates: await authorizer.may(reader, "update", ownProfile(did)),
+    };
+  };
+  const difference = async (did: Did) => {
+    const [openFga, postgres] = [await answers(did, fga.access.authorizer), await answers(did, onPostgres)];
+    const asked = Object.keys(openFga) as (keyof typeof openFga)[];
+    return asked.filter((each) => openFga[each] !== postgres[each]).map((each) => `${postgres[each]} ${each}`);
+  };
+  const workerFinishes = async () => {
+    for (let pass = 0; (await workerPass()) > 0; pass++) if (pass === 50) throw new Error("work is left");
+  };
+
+  test("whatever happens to a member in three steps: at once, or once OpenFGA is back and the page was looked at", async () => {
+    const told = stories(3)
+      .filter((story, at, all) => all.findIndex((each) => each.join() === story.join()) === at)
+      .map((story, n) => ({ story, did: didOf(n) }));
+    const left = [...told];
+    const tell = async () => {
+      for (let next = left.pop(); next !== undefined; next = left.pop()) {
+        const began = await levels.readingNow();
+        for (const event of next.story) await EVENTS[event](next.did, began);
+      }
+    };
+    await Promise.all(Array.from({ length: 8 }, tell));
+
+    let differing = 0;
+    for (const { story, did } of told) {
+      const differs = await difference(did);
+      if (differs.length > 0) differing++;
+      // A narrowing OpenFGA did not take is in force in Postgres already. Nothing else tells the two apart.
+      const explained = story.includes(AWAY) && differs.every((each) => each.startsWith("deny "));
+      expect({ story, differs: explained ? [] : differs }).toEqual({ story, differs: [] });
+    }
+    expect(differing).toBeGreaterThan(0);
+
+    await workerFinishes();
+    for (const { story, did } of told)
+      expect({ story, differs: await difference(did) }).toEqual({ story, differs: [] });
+  }, 120_000);
+
+  test("members from before Postgres held levels, signed in nowhere, once everyone was looked at", async () => {
+    const [copied, missing, closed, away] = [await member(), await member(), await member(), await member()];
+    for (const did of [copied, missing, away]) await fga.access.facts.recordProfileVisibility(did, "public");
+    for (const did of [copied, missing]) putPage(did, "public");
+    putPage(closed, "owner-only");
+    // What the migration left: a level copied from the index, which nobody has confirmed, or none.
+    await sql(`DELETE FROM app.oauth_session;
+      INSERT INTO app.profile_level (did, visibility, verified, read_at)
+        SELECT unnest(ARRAY['${copied}', '${closed}', '${away}']), 'public', false, '-infinity'`);
+    for (const did of [copied, missing, closed, away]) expect((await open(did)).postgres).toBe("deny");
+
+    await changes.sweep();
+    await workerPass({
+      store: {
+        loadPage: async (did) =>
+          did === away ? { ok: false, failure: "pds_unreachable" } : { ok: true, value: pages.get(did) ?? null },
+      },
+    });
+    expect(await open(copied)).toEqual(OPEN);
+    expect(await open(missing)).toEqual(OPEN);
+    expect(await open(closed)).toEqual(CLOSED);
+    // Nothing is guessed about a page nobody could read.
+    expect((await open(away)).postgres).toBe("deny");
+  });
+});

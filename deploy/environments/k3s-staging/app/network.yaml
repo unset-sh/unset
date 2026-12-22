@@ -7,7 +7,7 @@
 #   plugin-store api and two Jobs to rustfs
 #   index, pds   indexer to tap; tap, handle-dns, a Job and the edge to pds
 #   web-edge     the edge alone to web
-#   pds-api      api, graph-worker, pds and tap to the edge's internal listener
+#   pds-api      api, pds and tap to the edge's internal listener
 #   egress       none
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -48,42 +48,6 @@ spec:
       to: [{ podSelector: { matchLabels: { app: plugin-runner } } }]
     - ports: [{ port: 8090 }]
       to: [{ podSelector: { matchLabels: { app: image-worker } } }]
-    - ports: [{ port: 8444 }]
-      to:
-        [
-          {
-            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset-edge } },
-            podSelector: { matchLabels: { app: traefik } },
-          },
-        ]
-    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
-      to:
-        [
-          {
-            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
-            podSelector: { matchLabels: { k8s-app: kube-dns } },
-          },
-        ]
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: graph-worker
-  labels: { unset.sh/phase: config }
-spec:
-  podSelector: { matchLabels: { app: graph-worker } }
-  policyTypes: [Ingress, Egress]
-  egress:
-    - ports: [{ port: 5432 }]
-      to: [{ podSelector: { matchLabels: { cnpg.io/cluster: postgres } } }]
-    - ports: [{ port: 6379 }]
-      to: [{ podSelector: { matchLabels: { app: valkey } } }]
-    - ports: [{ port: 6379 }]
-      to: [{ podSelector: { matchLabels: { app: valkey-queue } } }]
-    - ports: [{ port: 8080 }]
-      to: [{ podSelector: { matchLabels: { app: openfga } } }]
-    - ports: [{ port: 2582 }]
-      to: [{ podSelector: { matchLabels: { app: plc } } }]
     - ports: [{ port: 8444 }]
       to:
         [
@@ -210,7 +174,6 @@ spec:
     - ports: [{ port: 8080 }]
       from:
         - podSelector: { matchLabels: { app: api } }
-        - podSelector: { matchLabels: { app: graph-worker } }
         - podSelector: { matchLabels: { app: openfga-setup } }
   egress:
     - ports: [{ port: 5432 }]
@@ -338,7 +301,6 @@ spec:
     - ports: [{ port: 2582 }]
       from:
         - podSelector: { matchLabels: { app: api } }
-        - podSelector: { matchLabels: { app: graph-worker } }
         - podSelector: { matchLabels: { app: tap } }
     - ports: [{ port: 2582 }]
       from:
@@ -478,7 +440,6 @@ spec:
     - ports: [{ port: 5432 }]
       from:
         - podSelector: { matchLabels: { app: api } }
-        - podSelector: { matchLabels: { app: graph-worker } }
         - podSelector: { matchLabels: { app: indexer } }
         - podSelector: { matchLabels: { app: openfga } }
         - podSelector: { matchLabels: { app: openfga-migrate } }
@@ -561,7 +522,6 @@ spec:
     - ports: [{ port: 6379 }]
       from:
         - podSelector: { matchLabels: { app: api } }
-        - podSelector: { matchLabels: { app: graph-worker } }
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -575,7 +535,6 @@ spec:
     - ports: [{ port: 6379 }]
       from:
         - podSelector: { matchLabels: { app: api } }
-        - podSelector: { matchLabels: { app: graph-worker } }
         - podSelector: { matchLabels: { app: plugin-worker } }
         - podSelector: { matchLabels: { app: web } }
 ---

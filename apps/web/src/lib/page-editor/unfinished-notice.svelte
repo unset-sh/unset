@@ -18,6 +18,7 @@
     drafts,
     versions,
     owner,
+    member,
     announce,
     ondelete,
   }: {
@@ -25,6 +26,8 @@
     /** The public copy of each card whose private one is on the board. */
     versions: readonly OwnedCard[];
     owner: string;
+    /** Whom the editor was opened by. */
+    member: string | null;
     announce: (message: string) => unknown;
     /** Deletes the card with the next save. */
     ondelete: (draft: Draft) => unknown;
@@ -45,7 +48,7 @@
 
   async function keep(draft: Draft, cid: string) {
     busy = true;
-    const done = await setPrivacy(draft, levelOf(draft), cardName(draft.card.kind), announce, cid);
+    const done = await setPrivacy(member, draft, levelOf(draft), cardName(draft.card.kind), announce, cid);
     if (done) await refreshAll();
     busy = false;
   }

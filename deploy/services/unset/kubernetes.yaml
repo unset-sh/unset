@@ -136,67 +136,6 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: graph-worker
-  namespace: unset
-  labels: { unset.sh/phase: app }
-spec:
-  replicas: 1
-  strategy: { type: Recreate }
-  selector: { matchLabels: { app: graph-worker } }
-  template:
-    metadata:
-      labels: { app: graph-worker }
-    spec:
-      automountServiceAccountToken: false
-      enableServiceLinks: false
-      securityContext:
-        {
-          runAsNonRoot: true,
-          runAsUser: 65532,
-          runAsGroup: 65532,
-          fsGroup: 65532,
-          seccompProfile: { type: RuntimeDefault },
-        }
-      containers:
-        - name: graph-worker
-          image: unset/api:release
-          securityContext:
-            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
-          args: [src/graph-worker.ts]
-          envFrom:
-            [
-              { configMapRef: { name: release } },
-              { configMapRef: { name: postgres-client } },
-              { configMapRef: { name: api } },
-            ]
-          env: [{ name: UNSET_SERVICE, value: backend }]
-          readinessProbe: &probe
-            exec:
-              {
-                command:
-                  [
-                    bun,
-                    --no-env-file,
-                    -e,
-                    "fetch('http://127.0.0.1:8081/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
-                  ],
-              }
-            timeoutSeconds: 5
-            periodSeconds: 15
-          livenessProbe: { <<: *probe, periodSeconds: 60, failureThreshold: 5 }
-          resources: { requests: { cpu: 100m, memory: 192Mi }, limits: { cpu: 500m, memory: 512Mi } }
-          volumeMounts:
-            - { name: secrets, mountPath: /run/secrets, readOnly: true }
-            - { name: hashes, mountPath: /config, readOnly: true }
-            - { name: tmp, mountPath: /tmp }
-      volumes:
-        - { name: secrets, secret: { secretName: api, defaultMode: 0440 } }
-        - { name: hashes, configMap: { name: picture-hash-list } }
-        - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
   name: indexer
   namespace: unset
   labels: { unset.sh/phase: app }

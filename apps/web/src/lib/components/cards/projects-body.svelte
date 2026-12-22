@@ -74,6 +74,12 @@
     edit.onopen(null);
   }
 
+  function remove(edit: ItemEditor<ProjectsContent>, index: number) {
+    const next = edit.content.items.toSpliced(index, 1);
+    const focus = next.length === 0 ? edit.cell : itemId(edit, Math.min(index, next.length - 1));
+    edit.onchange({ ...edit.content, items: next }, { message: "Project removed", undo: itemId(edit, index), focus });
+  }
+
   function rowsOf(edit: ItemEditor<ProjectsContent>, index: number) {
     const list = edit.content.items;
     return {
@@ -90,14 +96,7 @@
             { message: `Project moved, now ${to + 1} of ${next.length}`, focus: itemId(edit, to) },
           );
         },
-        onremove: () => {
-          const next = list.toSpliced(index, 1);
-          const focus = next.length === 0 ? edit.cell : itemId(edit, Math.min(index, next.length - 1));
-          edit.onchange(
-            { ...edit.content, items: next },
-            { message: "Project removed", undo: itemId(edit, index), focus },
-          );
-        },
+        onremove: () => remove(edit, index),
       }),
       closeFocus: edit.closeFocus,
       links: false,
@@ -183,6 +182,7 @@
               onopen={(open) => edit.onopen(open ? index : null)}
               label="Edit project"
               padding={edit.padding}
+              closeFocus={edit.closeFocus}
             >
               {#snippet trigger(props)}
                 <button
@@ -203,6 +203,10 @@
                   ? { key: refused.key, reason: edit.problem.reason }
                   : undefined}
                 onapply={(next) => apply(edit, index, next)}
+                onremove={() => {
+                  edit.onopen(null);
+                  remove(edit, index);
+                }}
                 {owner}
                 upload={edit.upload}
                 uploaded={edit.uploaded}

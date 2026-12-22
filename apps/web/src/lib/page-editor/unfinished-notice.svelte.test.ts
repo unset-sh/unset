@@ -2,6 +2,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { OwnedCard } from "#lib/card-board/cards.ts";
+import { naming } from "#lib/shell/opened-for.ts";
 import { type Draft, openedDraft } from "./drafts.ts";
 import UnfinishedNotice from "./unfinished-notice.svelte";
 
@@ -45,6 +46,7 @@ const show = (cards: readonly OwnedCard[], versions: readonly OwnedCard[]) =>
       drafts: cards.map(openedDraft),
       versions,
       owner: OWNER,
+      member: OWNER,
       announce: (message: string) => said.push(message),
       ondelete: (draft: Draft) => deleted.push(draft.rkey),
     },
@@ -58,7 +60,8 @@ test.each([
   expect(screen.getByText("Theirs")).toBeInTheDocument();
   await fireEvent.click(screen.getByRole("button", { name: button }));
   await waitFor(() => expect(said).toEqual(["Text card: seen by friends. Saved."]));
-  expect(asked).toEqual([{ url: "/me/cards/card/visibility", form: { cid, visibility: "friends", keep: "yes" } }]);
+  const url = naming("/me/cards/card/visibility", OWNER);
+  expect(asked).toEqual([{ url, form: { cid, visibility: "friends", keep: "yes" } }]);
 });
 
 test("a card opened to more people whose copies are late says it is saved, and when they get it", async () => {
@@ -95,7 +98,7 @@ test("a card whose deletion is still tried says it is hidden and not deleted, an
   await fireEvent.click(screen.getByRole("button", { name: "Show it again" }));
   await waitFor(() => expect(said).toEqual(["Text card: seen by friends. Saved."]));
   expect(asked).toEqual([
-    { url: "/me/cards/card/visibility", form: { cid: "bafymine", visibility: "friends", keep: "yes" } },
+    { url: naming("/me/cards/card/visibility", OWNER), form: { cid: "bafymine", visibility: "friends", keep: "yes" } },
   ]);
 });
 

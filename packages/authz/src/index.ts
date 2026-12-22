@@ -34,7 +34,7 @@ export type Authorizer = {
 
 /**
  * Who a member lets see their profile: sh.unset.actor.page `visibility` on their main page, as a reader takes it.
- * The API's profile reads hold a page to the stricter of the record and these tuples, and the graph worker's page
+ * The API's profile reads hold a page to the stricter of the record and these tuples, and the page job's
  * sync brings the tuples in line with each record whose visibility the index saw change.
  */
 export type Visibility = "public" | "signed-in" | "owner-only";

@@ -114,6 +114,7 @@ export const ERROR_CODES = {
   "community.card_invalid": { status: 400, public: true },
   "community.picture_limit": { status: 429, public: true },
   "community.changed": { status: 409, public: true },
+  "community.moved": { status: 409, public: true },
   "community.unreachable": { status: 503, public: true },
   // Passkeys and security keys (Settings › Security).
   "security.sign_in_again": { status: 403, public: true },
@@ -168,6 +169,7 @@ export const ERROR_CODES = {
   "plugins.settings_full": { status: 400, public: true },
   "plugins.settings_unavailable": { status: 503, public: true },
   // Deleting the unset.sh account (Settings › Account).
+  "account.changed": { status: 409, public: true },
   "account.confirm_mismatch": { status: 400, public: true },
   "account.sign_in_again": { status: 403, public: true },
   "account.forbidden": { status: 403, public: true },

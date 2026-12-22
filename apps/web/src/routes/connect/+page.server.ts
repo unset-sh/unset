@@ -14,7 +14,9 @@ const MAX_STORED = 2800;
 export const load: PageServerLoad = async ({ url, locals, cookies, request, setHeaders }) => {
   setHeaders({ "cache-control": "private, no-store", vary: "Cookie" });
   const stored = cookieValue(request.headers.get("cookie"), "agent");
-  const query = url.search.length > 1 ? url.search.slice(1) : stored === null ? "" : decodeTarget(stored);
+  // The form's address is the signed request with the member it was drawn for after it, which is not part of the request.
+  const asked = url.search.slice(1).replace(/&member=[^&]*$/, "");
+  const query = asked !== "" ? asked : stored === null ? "" : decodeTarget(stored);
   if (query === "" || query.length > MAX_QUERY) error(400, "agents.expired");
   if (locals.member === undefined) {
     if (query.length > MAX_STORED) error(400, "agents.expired");
@@ -22,9 +24,9 @@ export const load: PageServerLoad = async ({ url, locals, cookies, request, setH
     putCookie(cookies, "next", "/connect");
     redirect(303, "/login");
   }
-  const asked = await services().accounts.agentRequest(locals.member.token, locals.deadline, query);
-  if (!asked.ok) error(ERROR_CODES[asked.code].status, asked.code);
-  const { client, scopes, returnTo } = asked.request;
+  const found = await services().accounts.agentRequest(locals.member.token, locals.deadline, query);
+  if (!found.ok) error(ERROR_CODES[found.code].status, found.code);
+  const { client, scopes, returnTo } = found.request;
   const returnsTo = returnPlace(returnTo);
   if (returnsTo === null) error(400, "agents.expired");
   return {

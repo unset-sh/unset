@@ -4,6 +4,7 @@
   cancel button, on every browser the member is signed in on.
 -->
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { enhance } from "$app/forms";
   import type { DeletionState } from "#lib/server/accounts/index.ts";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -50,7 +51,7 @@
         sign in again and delete it below within ten minutes. After {until} the request lapses and nothing is deleted.
       </p>
       <p class="m-0">If you didn't ask for this, cancel it now. Any browser signed in to your account can.</p>
-      <form method="POST" action="?/cancelDeletion" use:enhance>
+      <form method="POST" action={asOpened("?/cancelDeletion")} use:enhance>
         <Button type="submit" variant="outline"><Icon name="close" size={16} />Cancel the deletion request</Button>
       </form>
     </Alert.Description>
@@ -64,7 +65,7 @@
       {until}. Then sign in again and delete it here. Every other browser signed in to your account is told, and any of
       them can cancel. After {until} the request lapses.
     </p>
-    <form method="POST" action="?/requestDeletion" use:enhance>
+    <form method="POST" action={asOpened("?/requestDeletion")} use:enhance>
       <Button type="submit" variant="outline"><Icon name="tabler:clock" size={16} />Request deletion</Button>
     </form>
   </section>

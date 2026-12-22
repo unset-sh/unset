@@ -5,6 +5,7 @@
   asked through its address still asks after them.
 -->
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
@@ -58,12 +59,12 @@
       </p>
     {/if}
     {#if methods?.email}
-      <form method="POST" action="?/confirmCodeSend{kept}">
+      <form method="POST" action={asOpened(`?/confirmCodeSend${kept}`)}>
         <Button type="submit" variant="outline">Email me a code</Button>
       </form>
     {/if}
     {#each ways as method (method)}
-      <form method="POST" action="?/codeCheck{kept}" class="flex flex-col gap-2 sm:flex-row sm:items-end">
+      <form method="POST" action={asOpened(`?/codeCheck${kept}`)} class="flex flex-col gap-2 sm:flex-row sm:items-end">
         <input type="hidden" name="method" value={method} />
         <Field.Field class="grow">
           <Field.Label for="confirm-plain-{method}">{LABELS[method]}</Field.Label>

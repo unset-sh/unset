@@ -24,6 +24,7 @@ function world() {
             events.push("unlock");
           }
         },
+        expect: async () => true,
         withdraw: async () => {
           events.push("withdraw");
           return controls.withdrawal;
@@ -72,7 +73,13 @@ describe("audience publication around page mutations", () => {
   test.each([
     // The deleted card is hidden from everyone else before anything can fail.
     ["/me/page/documents", "PATCH", { documents: [{ rkey: RKEY, cid: CID, delete: true }] }, ["hold"], 200],
-    ["/me/page/documents", "PATCH", { documents: [{ rkey: RKEY, cid: CID, text: "Replacement" }] }, [], 503],
+    [
+      "/me/page/documents",
+      "PATCH",
+      { documents: [{ rkey: RKEY, cid: CID, audience: "public", text: "Replacement" }] },
+      [],
+      503,
+    ],
     [`/me/pictures/${CID}?records=${RKEY}`, "DELETE", undefined, ["hold"], 202],
   ])("%s %s also refuses destructive edits until withdrawal succeeds", async (path, method, body, first, status) => {
     const w = world();

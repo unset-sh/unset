@@ -61,7 +61,7 @@ export function createIndexWriter(pool: SQL) {
         if (changed && (prior === undefined || !Bun.deepEquals(prior.visibility ?? undefined, next)))
           await tx`
             INSERT INTO appview.page_change (did) VALUES (${did})
-            ON CONFLICT (did) DO UPDATE SET due_at = now(), attempts = 0`;
+            ON CONFLICT (did) DO UPDATE SET due_at = now(), attempts = 0, version = pg_catalog.gen_random_uuid()`;
       });
     },
   };

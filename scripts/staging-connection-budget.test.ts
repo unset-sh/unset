@@ -26,15 +26,12 @@ function setting<F extends Fields>(service: string, schema: Schema<F>, key: stri
 /** Most connections a process opens as `backend`: its main and lock pools and `others`, its pools of a fixed size. */
 const asBackend = (service: string, others: number) =>
   setting(service, backendConfig, "PG_POOL_MAX") + setting(service, backendConfig, "LOCK_POOL_MAX") + others;
-/** apps/api libs/postgres/create.ts: page 4, and seven others, each for one kind of lock, 2 each. */
-const apiAsBackend = () => asBackend("api", 4 + 7 * 2);
-/** apps/api graph-worker.ts: page 1 and graph 2. */
-const workerAsBackend = () => asBackend("graph-worker", 1 + 2);
+/** apps/api libs/postgres/create.ts: page 4, and nine others, each for one kind of lock, 2 each. */
+const apiAsBackend = () => asBackend("api", 4 + 9 * 2);
 
 /** Most connections each service on the app Postgres can hold; `backend_auth` has its own pool, and other services one. */
 const POOLS: Record<string, () => number> = {
   api: () => apiAsBackend() + setting("api", backendConfig, "PG_AUTH_POOL_MAX"),
-  "graph-worker": () => workerAsBackend() + setting("graph-worker", backendConfig, "PG_AUTH_POOL_MAX"),
   indexer: () => setting("indexer", indexerConfig, "PG_POOL_MAX"),
   "chat-door": () => setting("chat-door", chatDoorConfig, "PG_POOL_MAX"),
   migrate: () => 2,
@@ -52,14 +49,14 @@ test("every pool, plus a second API mid-restart and superuser slots, fits under 
   expect(total).toBeLessThanOrEqual(max);
 });
 
-test("the backend role admits every pool of the API, a second API mid-restart and the graph worker", async () => {
+test("the backend role admits every pool of the API and of a second API mid-restart", async () => {
   const migrations = join(import.meta.dir, "..", "packages", "db", "migrations");
   const limits: number[] = [];
   for (const file of [...new Bun.Glob("*/migration.sql").scanSync(migrations)].sort()) {
     const sql = await Bun.file(join(migrations, file)).text();
     for (const [, limit] of sql.matchAll(/^ALTER ROLE backend CONNECTION LIMIT (\d+);$/gm)) limits.push(Number(limit));
   }
-  expect(2 * apiAsBackend() + workerAsBackend()).toBeLessThanOrEqual(limits.at(-1) ?? 0);
+  expect(2 * apiAsBackend()).toBeLessThanOrEqual(limits.at(-1) ?? 0);
 });
 
 test("every service that reaches the app Postgres is counted", () => {

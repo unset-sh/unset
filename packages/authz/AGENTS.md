@@ -24,8 +24,8 @@ Load the matching guidance before the relevant work.
 - The page record on the member's PDS decides who sees a page; the tuples (`signed_in_viewer`, `public_viewer`) never
   grant more. The API holds a page to the stricter of the two, and to `app.page_narrowing`, which only removes access
   (decision 0023). [How a level is written, repaired and closed](../../docs/trust-boundaries.md#who-decides-who-may-read-a-page).
-- Until OpenFGA goes, Postgres (`app.profile_level`, apps/api `libs/postgres/authorizer.ts`) answers the same cases; a
-  rule changed here changes there. OpenFGA gets the level Postgres holds, never one straight from a caller.
+- Postgres decides (`app.profile_level`, apps/api `libs/postgres/authorizer.ts`). Until OpenFGA goes, it answers the same
+  cases, to go back to; a rule changed here changes there. It gets the level Postgres holds, never one from a caller.
 - Writing a level: take the page's lock, ask `readingNow` before reading the page, and queue the page before the first
   write. A check afterwards does not help when the process dies first.
 - Who may read a page whose record says public or signed-in is decided in apps/api `domains/authz/public-page.ts` alone, also for
