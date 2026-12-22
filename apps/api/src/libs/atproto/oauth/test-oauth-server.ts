@@ -15,9 +15,22 @@ export const did = `did:plc:${"a".repeat(24)}` as Did;
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
 
-/** The member's PDS and authorization server. Sign-in n is granted `at-n-0`; each refresh raises the last number. */
+/** The public key a request proves it holds (RFC 9449 section 4.2). The stand-in checks no signature. */
+function proofKey(request: Request): string {
+  const [header = ""] = (request.headers.get("dpop") ?? "").split(".");
+  if (header === "") return "";
+  const { jwk } = JSON.parse(Buffer.from(header, "base64url").toString()) as { jwk: { x: string; y: string } };
+  return `${jwk.x}.${jwk.y}`;
+}
+
+/**
+ * The member's PDS and authorization server. Sign-in n is granted `at-n-0`; each refresh raises the last number. As
+ * @atproto/pds 0.6.0 does, it takes a token only with the key it was issued to, and none of a grant once one of its
+ * tokens was revoked (wiring/second-sign-in.check.ts asks the real one).
+ */
 export function standInServer() {
   let signIns = 0;
+  const keys = new Map<string, string>();
   const state = {
     lastState: "",
     refuseRefresh: false,
@@ -28,6 +41,8 @@ export function standInServer() {
     revoked: [] as string[],
     /** Runs once the server has spent a refresh token, before it answers with the new one. */
     refreshed: async () => {},
+    /** Runs when a call for the member arrives, before its token is looked at. */
+    called: async () => {},
   };
   const tokens = (signIn: string, turn: number) =>
     json({
@@ -67,7 +82,11 @@ export function standInServer() {
     }
     if (pathname === "/oauth/token") {
       const spent = /^rt-(\d+)-(\d+)$/.exec(body.get("refresh_token") ?? "");
-      if (spent === null) return tokens(String((signIns += 1)), 0);
+      if (spent === null) {
+        signIns += 1;
+        keys.set(String(signIns), proofKey(request));
+        return tokens(String(signIns), 0);
+      }
       if (state.refuseRefresh) return json({ error: "invalid_grant" }, 400);
       await state.refreshed();
       return tokens(String(spent[1]), Number(spent[2]) + 1);
@@ -77,8 +96,10 @@ export function standInServer() {
       await state.revoking;
       return new Response(null, { status: 200 });
     }
+    await state.called();
     const signIn = /^DPoP at-(\d+)-/.exec(request.headers.get("authorization") ?? "")?.[1] ?? "";
-    return state.refused.has(signIn)
+    const revoked = state.revoked.some((token) => token.split("-")[1] === signIn);
+    return state.refused.has(signIn) || revoked || keys.get(signIn) !== proofKey(request)
       ? json({ error: "InvalidToken" }, 401, { "www-authenticate": 'DPoP error="invalid_token"' })
       : json({ did, handle: "alice.pds-test.dev", active: true });
   };

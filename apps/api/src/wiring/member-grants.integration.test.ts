@@ -204,6 +204,118 @@ test("a member who signed in again meanwhile is not told their session ended", a
   expect(await browsers()).toEqual(["old", "new"]);
 });
 
+/** One call of two requests, with `between` them, as a page's save or a background job makes. */
+const callAround = (on: Replica, between: () => Promise<unknown>) =>
+  on.pdsCall(
+    null,
+    did,
+    async (xrpc) => {
+      await xrpc.com.atproto.server.getSession();
+      await between();
+      return (await xrpc.com.atproto.server.getSession()).data.did;
+    },
+    { idempotent: false },
+  );
+
+// A session signs with the key it was restored with, and the credentials stored for the member are read anew for each
+// request. After a second sign-in they belong to another key, and must neither be used nor deleted by the older session.
+for (const where of ["the same process", "another process"] as const) {
+  describe(`a call that began before the member signed in on a second browser, in ${where}`, () => {
+    const pair = async () => {
+      const a = await replica();
+      await a.signIn("first");
+      return { a, b: where === "the same process" ? a : await replica() };
+    };
+    const access = async (on: Replica) => (await on.sessionStore.get(did))?.tokenSet.access_token;
+    test("goes on with the new credentials, and both browsers stay signed in", async () => {
+      const { a, b } = await pair();
+      expect(await callAround(a, () => b.signIn("second"))).toEqual({ kind: "ok", value: did });
+      expect(await access(b)).toBe("at-2-0");
+      expect(await browsers()).toEqual(["first", "second"]);
+      expect((await b.callPds()).kind).toBe("ok");
+    });
+
+    test("renews the new credentials when they have expired, for their own key", async () => {
+      const { a, b } = await pair();
+      const signInThenWait = async () => {
+        await b.signIn("second");
+        await expire(b);
+      };
+      expect(await callAround(a, signInThenWait)).toEqual({ kind: "ok", value: did });
+      expect(await access(b)).toBe("at-2-1");
+      expect(await browsers()).toEqual(["first", "second"]);
+    });
+
+    test("asks to try again when its request was on its way, and both browsers stay signed in", async () => {
+      const { a, b } = await pair();
+      const [arrived, goOn] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      server.called = async () => {
+        server.called = async () => {};
+        arrived.resolve();
+        await goOn.promise;
+      };
+      const calling = a.callPds();
+      await arrived.promise;
+      await b.signIn("second");
+      goOn.resolve();
+      expect(await calling).toEqual({ kind: "transient", code: "pds_unavailable" });
+      expect(await access(b)).toBe("at-2-0");
+      expect(await browsers()).toEqual(["first", "second"]);
+      expect((await a.callPds()).kind).toBe("ok");
+    });
+
+    test("ends every session when the new credentials are dead too", async () => {
+      const { a, b } = await pair();
+      const signInThenRevoke = async () => {
+        await b.signIn("second");
+        server.refused.add("2");
+        server.refuseRefresh = true;
+      };
+      expect(await callAround(a, signInThenRevoke)).toEqual({ kind: "auth_dead" });
+      expect(await access(b)).toBeUndefined();
+      expect(await browsers()).toEqual([]);
+    });
+
+    test("gets no further once the member has signed out everywhere", async () => {
+      const { a, b } = await pair();
+      const signInThenOut = async () => {
+        await b.signIn("second");
+        await grantOf(b).endIfLast(did, async () => 0, AbortSignal.timeout(5_000));
+      };
+      expect((await callAround(a, signInThenOut)).kind).not.toBe("ok");
+      expect(await browsers()).toEqual([]);
+      expect(await a.callPds()).toEqual({ kind: "auth_dead" });
+    });
+  });
+}
+
+test("a call that finds a third sign-in when it goes on with the second one's credentials asks to try again", async () => {
+  // The credentials are read for the restore, the first request, the second, a new restore, and the second once more.
+  const pause = pauseAt(5, /^\s*select .*"oauth_session"/i);
+  const [a, b] = [await replica(pause), await replica()];
+  await b.signIn("first");
+  const calling = callAround(a, () => b.signIn("second"));
+  await Promise.race([pause.reached, calling]);
+  await loseLocks();
+  await b.signIn("third");
+  pause.resume();
+  expect(await calling).toEqual({ kind: "transient", code: "pds_unavailable" });
+  expect((await b.sessionStore.get(did))?.tokenSet.access_token).toBe("at-3-0");
+  expect(await browsers()).toEqual(["first", "second", "third"]);
+});
+
+test("a request that has called the member's PDS before a second sign-in can call it after", async () => {
+  const [a, b] = [await replica(), await replica()];
+  await a.signIn("first");
+  const request = { memo: new Map(), deadline: AbortSignal.timeout(20_000), deadlineAt: performance.now() + 20_000 };
+  const call = () => a.pdsCall(request, did, (xrpc) => xrpc.com.atproto.server.getSession(), { idempotent: true });
+  expect((await call()).kind).toBe("ok");
+  await b.signIn("second");
+  expect((await call()).kind).toBe("ok");
+  expect((await call()).kind).toBe("ok");
+  expect(await browsers()).toEqual(["first", "second"]);
+});
+
 test("the chat key copy can still read which permissions the member's token holds", async () => {
   const a = await replica();
   await a.signIn("only");

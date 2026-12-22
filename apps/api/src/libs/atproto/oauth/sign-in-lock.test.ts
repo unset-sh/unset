@@ -26,6 +26,7 @@ function world(options: { failSet?: boolean; exclusiveLock?: NamedLock } = {}) {
       rows.delete(did);
     },
     versionOf: (value: string) => value,
+    keyOf: (value: string) => value,
     current: async (did: string) => rows.get(did),
     setOver: async (did: string, known: readonly string[], value: string) => {
       if (options.failSet) throw new Error("write timed out");
@@ -206,6 +207,19 @@ describe("signInLock", () => {
     );
     rows.set(DID, "newer");
     await expect(late).rejects.toThrow(/another token set/);
+    expect(rows.get(DID)).toBe("newer");
+  });
+
+  test("a_session_from_before_a_newer_sign_in_is_not_handed_its_token_set_under_the_lock_either", async () => {
+    // An erasure holds the lock while it calls the PDS, perhaps on a session restored before it had it.
+    const { rows, tokenSets, requestLock, exclusive, attempt } = world();
+    rows.set(DID, "newer");
+    const read = () => requestLock(NAME, () => tokenSets.get(DID));
+    await exclusive(DID, async () => {
+      await expect(attempt(read, "old")).rejects.toMatchObject({ code: "store.superseded" });
+      expect(await attempt(read, "newer")).toBe("newer");
+      expect(await attempt(read)).toBe("newer");
+    });
     expect(rows.get(DID)).toBe("newer");
   });
 

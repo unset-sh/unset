@@ -365,6 +365,20 @@ sequenceDiagram
 ```
 
 When nobody signed in meanwhile, the same delete removes the set and every session on it, and the member signs in again.
+
+A version alone does not tell whose set it is. A restored session signs every request with the DPoP key it was restored
+with, while the library reads the stored token set anew for each one. Each sign-in makes a key of its own, and the PDS
+takes a token only with the key it was issued to. So each request on a session names the session's key, and reading a set
+of another key fails with `store.superseded` before anything is sent. The session neither spends nor deletes that set.
+`pds-call.ts` then does this for the older call:
+
+| When the second sign-in finished    | The older call                                                                              |
+| ----------------------------------- | ------------------------------------------------------------------------------------------- |
+| before its next request was sent    | restores the session once from the new set, and sends that request and later ones with it   |
+| while its request was on its way    | the PDS refuses it, since the sign-in revoked the older grant: the caller hears "try again" |
+| again, right after that new restore | the caller hears "try again"                                                                |
+
+A grant that is really dead still ends: its own session, or the restore from the new set, is refused, and the set goes.
 A failure of the database is never a reason to delete: the stores and the lock turn an error they do not know into
 `store.unavailable` or `lock.unavailable`, because the library reads a bare `TypeError` as credentials it cannot use. A
 stored key that does not load counts as such a failure too.
@@ -400,6 +414,7 @@ already exists by then, and is refused while the founder's account is being dele
 
 Tests: [`member-grants.integration.test.ts`](../src/wiring/member-grants.integration.test.ts) with two processes' wiring on
 one database, and [`outage.integration.test.ts`](../src/libs/postgres/outage.integration.test.ts) for the errors.
+[`second-sign-in.check.ts`](../src/wiring/second-sign-in.check.ts) runs second sign-ins against a real PDS, by hand.
 Specification: [OAuth for AT Protocol](https://atproto.com/specs/oauth).
 
 ## Founding a community (`libs/atproto/group-host/provision.ts`)

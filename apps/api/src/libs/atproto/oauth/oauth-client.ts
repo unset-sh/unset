@@ -9,6 +9,7 @@ import {
   Keyset,
   OAuthClient,
   type OAuthClientMetadataInput,
+  type OAuthSession,
   type RuntimeImplementation,
   type RuntimeLock,
   type Session,
@@ -47,6 +48,15 @@ function privateJwkOf(key: Key): PrivateJwk {
   if (jwk === undefined) throw new TypeError("DPoP key has no private part");
   return jwk;
 }
+
+/** Names a key by the public members of its JWK, the ones RFC 7638 (section 3.2) tells keys apart by. */
+const publicPart = (jwk: PrivateJwk | undefined): string =>
+  JSON.stringify(["kty", "crv", "x", "y", "n", "e"].map((member) => jwk?.[member] ?? null));
+/** The key a stored token set is bound to. Never throws: a set without a readable key is refused where it is loaded. */
+export const keyOfSet = (saved: SavedSession): string => publicPart(saved.dpopJwk);
+/** The key a restored session signs with, for as long as it lives. */
+export const keyOfSession = (session: Pick<OAuthSession, "server">): string =>
+  publicPart(session.server.dpopKey.bareJwk);
 
 /** A session the library made outside a sign-in (a member's grant on a community), as the stores keep one. */
 export function savedSession(session: Session): SavedSession {
