@@ -3,15 +3,14 @@
 // was paused, or whose connection was cut, stops there. A request already on its way cannot be called back: the public
 // repo refuses it if its head moved meanwhile, the private and audience spaces by their fence (decision 0024).
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
 
 /**
- * Runs `work` holding the lock named by `did`, calling `onLost` if the lock goes before `work` ends. `ask` says whether
+ * Runs `work` holding the lock named by `name` (a member's DID, or a community's tab), calling `onLost` if the lock goes before `work` ends. `ask` says whether
  * it is held at that moment.
  */
 export type HoldLock = <T>(
-  did: Did,
+  name: string,
   work: (ask: () => Promise<boolean>) => Promise<T>,
   onLost: () => void,
 ) => Promise<T>;
@@ -42,11 +41,11 @@ export function createPageLease(hold: HoldLock) {
         if (!(await stillHeld())) throw new Error("page lock lost");
         return write(...args);
       },
-    /** Runs a change to `did`'s page under its lease. */
-    run: <T>(did: Did, operation: () => Promise<T>): Promise<T> => {
+    /** Runs a change to the page `name` names under its lease. */
+    run: <T>(name: string, operation: () => Promise<T>): Promise<T> => {
       let lost = () => {};
       return hold(
-        did,
+        name,
         (ask) => {
           const state = { active: true, ask };
           lost = () => {

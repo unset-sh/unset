@@ -3,6 +3,7 @@
 import { Elysia, t } from "elysia";
 import type { StoreFailure } from "../../domains/profile/store.ts";
 import { type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "../../domains/page/own-documents.ts";
+import type { createPageLease } from "../../domains/page/page-lease.ts";
 import { OPEN_SCREEN, type TextScreen, type Where } from "../../domains/text-safety/screen.ts";
 import { presentCards } from "../../domains/page/public-page.ts";
 import { IMAGE_COLLECTION } from "../../domains/page/page-commit.ts";
@@ -77,6 +78,8 @@ export type CommunityDeps = AuthzDeps & {
   readonly memberHandle: (did: Did) => Promise<HandleVerdict>;
   readonly tabs: CommunityTabsPort;
   readonly tabStore: TabStorePort;
+  /** One save of a tab at a time (domains/page/page-lease.ts): each is built from the page the one before it left. */
+  readonly tabLease: Pick<ReturnType<typeof createPageLease>, "run" | "guard">;
   /** The caller's uploaded picture drafts (domains/image/upload.ts), which a tab save publishes as the group. */
   readonly images?: DraftPictures;
   readonly joinForms: JoinFormPort;
@@ -132,6 +135,7 @@ export function plugin({
   memberHandle,
   tabs,
   tabStore,
+  tabLease,
   images,
   joinForms,
   trust,
@@ -894,25 +898,28 @@ export function plugin({
           return !group.ok && group.failure !== "unavailable"
             ? refuseMember(status, group.failure)
             : status(503, problem(503, "communities_unavailable"));
-        const store = await tabStore(session.did, group.did, params.tab);
-        if (!store.ok) return refuseMember(status, store.failure);
-        const result = await saveOwnedDocuments(
-          store.value,
-          group.did,
-          body.documents,
-          new Date().toISOString(),
-          // A draft is the admin's own upload, kept under their DID; it is published as the group's.
-          images === undefined ? undefined : { draft: (_group, id) => images.draft(session.did, id) },
-          textScreens({ author: session.did, space: `community ${group.did}, tab ${params.tab}` }),
-        );
-        return {
-          saved: result.saved.map((document) => ({ ...document })),
-          deleted: result.deleted.map((document) => ({ ...document })),
-          conflicts: result.conflicts.map((document) => ({ ...document })),
-          refused: result.refused.map((document) => ({ ...document })),
-          unsaved: result.unsaved.map((document) => ({ ...document })),
-          ...(result.stopped === undefined ? {} : { stopped: result.stopped }),
-        };
+        // The store reads the tab as it is made, so that is inside the turn too.
+        return tabLease.run(`${group.did} ${params.tab}`, async () => {
+          const store = await tabStore(session.did, group.did, params.tab);
+          if (!store.ok) return refuseMember(status, store.failure);
+          const result = await saveOwnedDocuments(
+            tabLease.guard(store.value),
+            group.did,
+            body.documents,
+            new Date().toISOString(),
+            // A draft is the admin's own upload, kept under their DID; it is published as the group's.
+            images === undefined ? undefined : { draft: (_group, id) => images.draft(session.did, id) },
+            textScreens({ author: session.did, space: `community ${group.did}, tab ${params.tab}` }),
+          );
+          return {
+            saved: result.saved.map((document) => ({ ...document })),
+            deleted: result.deleted.map((document) => ({ ...document })),
+            conflicts: result.conflicts.map((document) => ({ ...document })),
+            refused: result.refused.map((document) => ({ ...document })),
+            unsaved: result.unsaved.map((document) => ({ ...document })),
+            ...(result.stopped === undefined ? {} : { stopped: result.stopped }),
+          };
+        });
       },
     );
 }

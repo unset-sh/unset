@@ -24,6 +24,7 @@ import { IMAGE_COLLECTION } from "../domains/page/page-commit.ts";
 import { warnOnFailure } from "../shared/log/index.ts";
 import type { GraphWiring } from "./graph.ts";
 import type { Images } from "./images.ts";
+import { wirePageLease } from "./page-cards.ts";
 import type { Stores } from "./stores.ts";
 
 export function wireCommunities(
@@ -97,6 +98,7 @@ export function wireCommunities(
           fetch: libraryFetch(guard),
           asGroup: actAsGroup,
         });
+  const tabLease = wirePageLease(stores);
   const communityJoinForms =
     config.GROUP_HOST_URL === undefined ||
     groupHostDid === undefined ||
@@ -203,6 +205,7 @@ export function wireCommunities(
       memberHandle: identity.handleOf,
       tabs: communityTabs,
       tabStore: communityTabStore,
+      tabLease,
       joinForms: communityJoinForms,
       ...(communityNotices === undefined ? {} : { notices: communityNotices }),
     },

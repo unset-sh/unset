@@ -33,13 +33,17 @@ export const leasedFacts = <F extends Pick<AuthzFacts, "readingNow" | "recordPro
   ),
 });
 
+/** One writer at a time for a page, in every process: a member's, by their DID, or a community's tab. */
+export const wirePageLease = ({ log, pageLockPool }: Pick<Stores, "log" | "pageLockPool">) =>
+  createPageLease((name, work, onLost) =>
+    withAdvisoryLock({ pool: pageLockPool, log }, LockNamespace.pageAudience, name, work, { keepAlive: true, onLost }),
+  );
+
 export function wirePageCards(
   { log, pool, pageLockPool, pdsCall, facts, publicRepos }: PageCardDeps,
   { libraryImages, privateImages }: Pick<Images, "libraryImages" | "privateImages">,
 ) {
-  const pageLease = createPageLease((did, work, onLost) =>
-    withAdvisoryLock({ pool: pageLockPool, log }, LockNamespace.pageAudience, did, work, { keepAlive: true, onLost }),
-  );
+  const pageLease = wirePageLease({ log, pageLockPool });
   const guardedSpace = (type: SpaceType) =>
     pageLease.guard(createSpaceCardRepo(pdsCall, type, () => log.warn("pds.space_unfenced")));
   const pageCards = { public: pageLease.guard(createCardRepo(pdsCall)), private: guardedSpace(PRIVATE_SPACE) };

@@ -153,7 +153,9 @@ save takes. unset asks `org.atgrp.internal.getGroupAuth` with the admin's servic
 for that one token, and writes as the group with the 15-minute token the host answers, scoped to what the admin's roles
 may write there. The first save makes the space, under a policy that gives `admin` the page and card writes there, and
 gives read to each role that reads the tab; a fresh token then holds those writes. A member the host gives no write there is
-`forbidden`. Reads for the editor come from the space index, as the admin.
+`forbidden`. Reads for the editor come from the space index, as the admin. One save of a tab runs at a time, under the
+Postgres lock a member's own page takes, named by the group and the tab: the host takes no swap, so each save reads the
+tab after the one before it is written, and two admins' new cards both stay on its page.
 
 A picture on a tab starts as the admin's own upload (`POST /me/images`: stripped on the device, re-encoded to WebP by the
 image worker and scanned), then goes to the host as the group with `com.atproto.repo.uploadBlob`, and an
