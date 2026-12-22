@@ -290,6 +290,19 @@ const coveredControls = (on: Page) =>
     );
   });
 
+/** Whether the page is drawn on a light ground or a dark one, by the colour behind its content. */
+const groundOf = (on: Page) =>
+  on.evaluate(() => {
+    const context = new OffscreenCanvas(1, 1).getContext("2d");
+    if (context === null) throw new Error("no canvas");
+    for (const element of [document.documentElement, document.body]) {
+      context.fillStyle = getComputedStyle(element).backgroundColor;
+      context.fillRect(0, 0, 1, 1);
+    }
+    const [red = 0, green = 0, blue = 0, alpha = 0] = context.getImageData(0, 0, 1, 1).data;
+    return alpha < 255 ? "no ground" : red + green + blue > 382 ? "light" : "dark";
+  });
+
 /**
  * The picture arrows too faint to see whatever picture lies under them. An opaque ground makes the drawing on it and
  * the edge around it independent of the picture; ground or edge then has to stand out from black and from white.
@@ -430,8 +443,10 @@ test("7. Moved cards and removed pictures are the same once saved, for the membe
   await everyoneSees(removed, removed);
   for (const visitor of [phoneVisitor, deskVisitor]) {
     expect(await coveredControls(visitor), "controls under another control").toEqual([]);
+    await expect(visitor.locator("[data-carousel-arrows] button")).toHaveCount(2);
     for (const colorScheme of ["light", "dark"] as const) {
       await visitor.emulateMedia({ colorScheme });
+      await expect.poll(() => groundOf(visitor)).toBe(colorScheme);
       // The buttons fade from one theme's colours to the other's.
       await expect.poll(() => faintArrows(visitor), colorScheme).toEqual([]);
     }

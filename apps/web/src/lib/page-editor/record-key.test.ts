@@ -1,3 +1,4 @@
+import { ensureValidTid } from "@atproto/syntax";
 import { expect, test, vi } from "vitest";
 import { newCardKey } from "./record-key.ts";
 
@@ -5,8 +6,7 @@ test("every key is a TID, later than the one before even within one millisecond"
   vi.useFakeTimers({ now: new Date("2026-12-22T00:00:00.000Z") });
   const keys = Array.from({ length: 100 }, newCardKey);
   vi.useRealTimers();
-  // The syntax atproto.com/specs/tid gives.
-  for (const key of keys) expect(key).toMatch(/^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$/);
+  for (const key of keys) ensureValidTid(key);
   expect(new Set(keys).size).toBe(100);
   expect([...keys].sort()).toEqual(keys);
 });
