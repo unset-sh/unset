@@ -8,7 +8,8 @@ config does not read.
 
 Every app's full variable list, with required, default and accepted values, is generated from its config into [docs/env](env/) (`bun scripts/env-tables.ts`; `--check` runs in `bun run check`).
 
-These are the settings that nothing else documents. Ranges are in `config.ts`.
+These are the settings that nothing else documents. Ranges are in `config.ts`. They cover today's processes;
+[rules that are changing](current-status.md#rules-that-are-changing) says when one goes.
 
 | Setting                                                | App                                       | Default               | What it does                                                     |
 | ------------------------------------------------------ | ----------------------------------------- | --------------------- | ---------------------------------------------------------------- |

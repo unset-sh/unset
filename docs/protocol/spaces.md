@@ -15,7 +15,15 @@ Alex decided on 2026-12-08 (morning report, decision 13) that spaces have no fal
 
 Postgres holds only what Unset itself decides or needs to run, such as sessions, grants, notification pointers and the AppView's index of public records. The graph worker and the space reader cache nothing private between requests. The reader's space credential lasts 10 seconds.
 
+Reads go straight to the member's PDS, and that stays the baseline. One pilot, after the refactor's bookmark work, may keep a private projection of the owner's bookmarks in Postgres, each row readable only by its owner. No other private data joins it without a recorded decision, and nothing waits for it.
+
+## Spaces and membership
+
+At launch, being a member needs a PDS that supports the space operations Unset uses. Browsing public pages stays open to everyone. There is no public-only membership and no other private store. Setup will confirm support before it publishes a new profile, and tell an unsupported host apart from a missing permission and an outage. A member whose PDS loses support keeps their profile, recovery, export and deletion. Today's setup doesn't check this yet (until N33, [what changes](../current-status.md#rules-that-are-changing)).
+
 ## How the graph worker learns of changes
+
+This is today's worker; its work moves into the API with N14, and the callbacks stay.
 
 The graph worker reads a member's inbox only when that inbox changed. It doesn't re-read every member's PDS on a timer.
 
@@ -59,5 +67,5 @@ It creates throwaway accounts and fails, rather than skips, when the PDS cannot 
 ## Risks we accept
 
 - **Spaces are pre-1.0.** `@atproto/pds` 0.6 and `@atproto/space` 0.1 can change names or semantics. The check is the early warning. A change that breaks it blocks the PDS update until the adapters follow.
-- **Another PDS may lack spaces.** A member whose PDS has no spaces cannot use private cards, friendships or the inbox. Their public page still works.
+- **Another PDS may lack spaces.** A member whose PDS has no spaces cannot use private cards, friendships or the inbox. Until N33 their public page still works; after it, membership needs spaces.
 - **Moving PDS is unverified.** Nothing here yet shows that a member's spaces survive an account migration to another PDS. Until a check covers it, treat moving as losing the private graph. The roadmap's "move your PDS" depends on this being solved.

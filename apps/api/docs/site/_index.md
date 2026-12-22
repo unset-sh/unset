@@ -24,6 +24,9 @@ read-only.
 
 ## How it is shaped
 
+This is today's shape. The folders, OpenFGA and hourly cleanup change step by step, and each stays until its row lands
+([what changes, and when](https://github.com/unset-sh/unset/blob/staging/docs/current-status.md#rules-that-are-changing)).
+
 `src/main.ts` builds each dependency once, through the area wiring in `src/wiring/`, and passes it in. Domain code depends on ports it defines. Postgres,
 OpenFGA, Better Auth and AT Protocol stay in `src/libs/`.
 

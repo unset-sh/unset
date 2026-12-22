@@ -1,7 +1,9 @@
 # Trust boundaries
 
 Who talks to whom in Unset, what crosses each boundary and what checks it today. Deployment wiring is in
-`deploy/environments/staging/compose.yaml`; the [docs index](README.md) has the app map.
+`deploy/environments/staging/compose.yaml`; the [docs index](README.md) has the app map. This is today's picture: OpenFGA,
+the workers, the indexer and the plugin callbacks are [changing](current-status.md#rules-that-are-changing), and each
+boundary holds until its row lands.
 
 ## Actors
 
@@ -27,7 +29,8 @@ Who talks to whom in Unset, what crosses each boundary and what checks it today.
 
 **Browser to web.** Sessions ride `__Host-` cookies; forms pass SvelteKit's origin check; the page's CSP limits
 scripts and images to the app's own origin. A hidden button is never permission: every action is checked again by the
-API.
+API. Until N31 a browser session ends with the member's AT Protocol grant. After it, browser sessions and PDS
+credentials are separate: losing the grant asks the member to reconnect, and erasure ends both at once.
 
 **Web to API.** Mutual TLS from one internal CA (`apps/api/src/config.ts`), then the member's session token as a
 bearer credential. Every product route names its resource and action, and `may()` in `packages/authz` decides,

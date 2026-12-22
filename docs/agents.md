@@ -29,6 +29,8 @@ protocol calls (`/mcp`, token, revoke and the metadata) carry no cookie, and a t
 `apps/web/src/lib/server/agents/lane.ts`, outside SvelteKit: each path's methods, a 64 KiB body cap and the `agents`
 rate limit apply, cookies are dropped, and the rest goes to the API. Every page keeps SvelteKit's Origin check.
 
+Whether the edge should send these paths to the API directly is still open. This boundary stays until Alex decides.
+
 ## Tools and permissions
 
 Each tool in `apps/api/src/modules/agents/tools.ts` names the one scope it needs. A token lists only the tools its
@@ -42,7 +44,7 @@ each call, never cached.
 | `profile_read` | `profile.read` | The member's own profile and page as a signed-out visitor sees them. |
 
 A later tool that reads more, such as cards for friends or data in the member's private space, comes with its own
-scope and an OpenFGA grant for the agent that is checked together with the member's own permission, the same way
+scope and an OpenFGA grant (until N13, [what changes](current-status.md#rules-that-are-changing)) for the agent that is checked together with the member's own permission, the same way
 plugin installations work. `apps/api/src/libs/auth/agents.integration.test.ts` holds the boundary tests every
 new tool extends.
 

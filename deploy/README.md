@@ -1,5 +1,8 @@
 # deploy
 
+This page describes what runs today. OpenFGA, the workers, the indexer and the plugin store go away step by step, and
+each stays until its row lands ([what changes, and when](../docs/current-status.md#rules-that-are-changing)).
+
 How the Unset stack is put up (agent-kit org-0023). This folder started clean on 2026-11-25. Nothing in it comes
 from `unset-sh/deployment`.
 

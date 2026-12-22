@@ -21,7 +21,7 @@ with the API through the [specialist guide](../../.agents/specialists/README.md)
 - Preserve separate application, auth and migrator roles and existing adapter boundaries.
 - ORM/Kit stay on the root's pinned release candidate. Preserve applied SQL bytes and the original millisecond identities in `legacy-journal.json`; further upgrades need their own scope.
 - Follow the [migration workflow](../../apps/api/docs/drizzle-migrations.md): generate and review separately from applying through `bun run migrate`. Never use `drizzle-kit push` or `drizzle-kit migrate`, or introduce another migration system here.
-- Use parameterized queries, constraints and explicit transactions. A database transaction does not make PDS or OpenFGA writes atomic.
+- Use parameterized queries, constraints and explicit transactions. A database transaction does not make PDS or OpenFGA (until N13) writes atomic.
 - Plan around actual callers, existing data, deployment order and recovery. Destructive changes, irreversible migrations and production data access require explicit approval; MCP availability grants none.
 - Use synthetic fixtures and concrete workloads for plan/index analysis. Preserve public/private ownership and keep internal member UUIDs out of public contracts.
 
