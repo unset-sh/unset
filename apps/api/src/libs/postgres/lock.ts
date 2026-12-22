@@ -235,11 +235,11 @@ function settle<T>(outcome: Outcome<T>): T {
 }
 
 /** The namespace's name for a log line; the key is never logged, since it is usually a DID (SE-7). */
-function namespaceName(namespace: LockNamespace): string {
+export function namespaceName(namespace: LockNamespace): string {
   return Object.entries(LockNamespace).find(([, value]) => value === namespace)?.[0] ?? "unknown";
 }
 
-function milliseconds(value: number): number {
+export function milliseconds(value: number): number {
   if (!Number.isSafeInteger(value) || value < 1 || value > 600_000) throw new RangeError("lock: ms out of range");
   return value;
 }

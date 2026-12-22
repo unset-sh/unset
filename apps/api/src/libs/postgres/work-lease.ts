@@ -1,0 +1,189 @@
+// Leases: one piece of work at a time on one thing, in every replica, for work that waits on other servers. A lease is a
+// row in `app.work_lease` with an end by Postgres's clock, renewed while the work runs, so no connection is held
+// meanwhile. Two rules keep it safe: only a clear answer from Postgres that came in time counts, and a finished row stays
+// for a while. A lease cannot call back a request that has left, so what the work writes elsewhere keeps its own guard.
+import { type LockNamespace, type LockPool, milliseconds, namespaceName } from "./lock.ts";
+import type { Pool } from "./pool.ts";
+
+/**
+ * `lease.busy`: the wait is over; `lease.unavailable`: Postgres gave no clear answer in time. In both the work has not run
+ * and never will. `lease.lost` and `lease.over` are why the work's signal aborts: the lease went, or its time is over.
+ */
+export type LeaseErrorCode = "lease.busy" | "lease.unavailable" | "lease.lost" | "lease.over";
+
+export class LeaseError extends Error {
+  readonly code: LeaseErrorCode;
+
+  constructor(code: LeaseErrorCode, options: { cause?: unknown } = {}) {
+    super(code, options);
+    this.name = "LeaseError";
+    this.code = code;
+  }
+}
+
+export type Lease = {
+  /** Aborts, with a `LeaseError` as its reason, once the lease is lost or its total time is over. */
+  readonly signal: AbortSignal;
+  /** Asks Postgres, and on a yes the lease starts anew: for right before each write to another server. */
+  readonly stillHeld: () => Promise<boolean>;
+};
+
+type Claim = {
+  readonly pool: Pool;
+  readonly namespace: LockNamespace;
+  readonly key: string;
+  readonly holder: string;
+  readonly leaseMs: number;
+  /** How long Postgres has to answer: with a renewal each third of the lease, a loss is known before the lease ends. */
+  readonly answerMs: number;
+};
+
+const MAX_ANSWER_MS = 2_000;
+const FIRST_PAUSE_MS = 20;
+const LAST_PAUSE_MS = 250;
+
+/**
+ * Runs `work` while no other `withLease` on (`namespace`, `key`) runs, here or in another replica. Waits at most `waitMs`
+ * for its turn. The lease lasts `leaseMs` at a time and is renewed for `totalMs`; work that goes on after its signal
+ * aborted may overlap with the next. Once `work` has started, its own outcome is the outcome.
+ */
+export async function withLease<T>(
+  { pool, log }: LockPool,
+  namespace: LockNamespace,
+  key: string,
+  work: (lease: Lease) => Promise<T>,
+  options: { waitMs?: number; leaseMs?: number; totalMs?: number } = {},
+): Promise<T> {
+  const until = performance.now() + milliseconds(options.waitMs ?? 5_000);
+  const leaseMs = milliseconds(options.leaseMs ?? 15_000);
+  const totalMs = milliseconds(options.totalMs ?? 60_000);
+  const answerMs = Math.min(MAX_ANSWER_MS, Math.floor(leaseMs / 3));
+  const claim: Claim = { pool, namespace, key, holder: crypto.randomUUID(), leaseMs, answerMs };
+
+  const endTurn = await takeTurn(pool, `${namespace}:${key}`, until);
+  try {
+    const generation = await take(claim, until);
+    const ended = new AbortController();
+    let done = false;
+    const end = (why: "lost" | "over") => {
+      if (done || ended.signal.aborted) return;
+      log.warn("lease.lost", { kind: namespaceName(namespace), reason: why });
+      ended.abort(new LeaseError(`lease.${why}`));
+    };
+    const stillHeld = async () => {
+      if (done || ended.signal.aborted) return false;
+      const renewed = await inTime(renew(claim, generation), answerMs).then(
+        (rows) => rows.length === 1,
+        () => false,
+      );
+      if (!renewed) end("lost");
+      return !done && !ended.signal.aborted;
+    };
+    const renewal = setInterval(() => void stillHeld(), Math.floor(leaseMs / 3));
+    const total = setTimeout(() => end("over"), totalMs);
+    try {
+      return await work({ signal: ended.signal, stillHeld });
+    } finally {
+      done = true;
+      clearInterval(renewal);
+      clearTimeout(total);
+      // A lease that could not be given back ends by itself.
+      // ast-grep-ignore: no-silent-catch
+      await inTime(finish(claim), answerMs).catch(() => undefined);
+    }
+  } finally {
+    endTurn();
+  }
+}
+
+const lines = new WeakMap<Pool, Map<string, Promise<void>>>();
+
+/** Waits behind this process's earlier work on `name`, so that only the first in line asks Postgres. */
+async function takeTurn(pool: Pool, name: string, until: number): Promise<() => void> {
+  const line = lines.get(pool) ?? new Map<string, Promise<void>>();
+  lines.set(pool, line);
+  const before = line.get(name) ?? Promise.resolve();
+  const turn = Promise.withResolvers<void>();
+  const last = before.then(() => turn.promise);
+  line.set(name, last);
+  void last.then(() => {
+    if (line.get(name) === last) line.delete(name);
+  });
+  try {
+    await inTime(before, until - performance.now());
+  } catch {
+    turn.resolve();
+    throw new LeaseError("lease.busy");
+  }
+  return turn.resolve;
+}
+
+/** Asks for the lease until it is free, and returns its generation. */
+async function take(claim: Claim, until: number): Promise<string> {
+  for (let pause = FIRST_PAUSE_MS; ; pause = Math.min(pause * 2, LAST_PAUSE_MS)) {
+    // Whole milliseconds, since a timer drops the rest and would say the wait is over before it is.
+    const left = Math.ceil(until - performance.now());
+    if (left <= 0) throw new LeaseError("lease.busy");
+    const asked = ask(claim);
+    try {
+      const [row] = await inTime(asked, Math.min(claim.answerMs, left));
+      if (row !== undefined) return row.generation;
+    } catch (cause) {
+      // It may have taken the lease all the same, or still do so.
+      const giveBack = () => finish(claim);
+      // The lease ends by itself when this fails too.
+      // ast-grep-ignore: no-silent-catch
+      void asked.then(giveBack, giveBack).catch(() => undefined);
+      throw new LeaseError(performance.now() < until ? "lease.unavailable" : "lease.busy", { cause });
+    }
+    await Bun.sleep(Math.min(pause * (0.5 + Math.random() / 2), left));
+  }
+}
+
+/** One row when the lease was free. `DEFAULT` draws the generation once the row is locked, so later holders have higher ones. */
+const ask = ({ pool, namespace, key, holder, leaseMs }: Claim) => pool<{ generation: string }[]>`
+  INSERT INTO app.work_lease AS held (namespace, key, holder, expires_at)
+  VALUES (${namespace}::int4, ${key}, ${holder}::uuid, clock_timestamp() + ${leaseMs} * interval '1 millisecond')
+  ON CONFLICT (namespace, key) DO UPDATE
+    SET holder = EXCLUDED.holder, generation = DEFAULT,
+        expires_at = clock_timestamp() + ${leaseMs} * interval '1 millisecond'
+    WHERE held.expires_at <= clock_timestamp()
+  RETURNING generation`;
+
+/** One row when the lease was still this holder's; one that has ended stays ended. */
+const renew = ({ pool, namespace, key, holder, leaseMs }: Claim, generation: string) => pool<unknown[]>`
+  UPDATE app.work_lease SET expires_at = clock_timestamp() + ${leaseMs} * interval '1 millisecond'
+  WHERE namespace = ${namespace}::int4 AND key = ${key} AND holder = ${holder}::uuid
+    AND generation = ${generation}::int8 AND expires_at > clock_timestamp()
+  RETURNING 1`;
+
+/**
+ * Ends the lease if it is still this holder's, and deletes a few rows nobody has used for an hour, so the table holds
+ * little more than an hour's keys. An ended row is not deleted at once: an `ask` already under way has drawn its number
+ * for a new row, and would then come after a holder with a higher one. Postgres cancels this role's statements after 2 seconds.
+ */
+const finish = async ({ pool, namespace, key, holder }: Claim): Promise<void> => {
+  await pool`
+    WITH ended AS (
+      UPDATE app.work_lease SET expires_at = clock_timestamp()
+      WHERE namespace = ${namespace}::int4 AND key = ${key} AND holder = ${holder}::uuid
+        AND expires_at > clock_timestamp()),
+    old AS (
+      SELECT namespace, key FROM app.work_lease WHERE expires_at < clock_timestamp() - interval '1 hour'
+      ORDER BY expires_at LIMIT 10 FOR UPDATE SKIP LOCKED)
+    DELETE FROM app.work_lease AS row USING old WHERE row.namespace = old.namespace AND row.key = old.key`;
+};
+
+/** What `answer` gives within `ms`. A later one is thrown away, also when this process was too busy to hear it in time. */
+async function inTime<T>(answer: PromiseLike<T>, ms: number): Promise<T> {
+  const asked = performance.now();
+  const late = Promise.withResolvers<never>();
+  const timer = setTimeout(() => late.reject(new Error("no answer in time")), ms);
+  try {
+    const value = await Promise.race([answer, late.promise]);
+    if (performance.now() - asked >= ms) throw new Error("answer came late");
+    return value;
+  } finally {
+    clearTimeout(timer);
+  }
+}

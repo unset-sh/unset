@@ -50,6 +50,9 @@ const EVENTS = [
   // with the namespace as kind, never the key, which is usually a DID).
   "lock.hold_exceeded",
   "lock.lost",
+  // A lease (libs/postgres/work-lease.ts) that ended while its work still ran: the namespace as kind, and as reason
+  // `lost`, or `over` when its total time passed. Never the key.
+  "lease.lost",
   // The OAuth stores: a stored state or token set whose seal did not open (a value moved to another row, or
   // damaged); the row is deleted. The kind is `state` or `session`, never the key.
   "oauth.unseal_failed",
