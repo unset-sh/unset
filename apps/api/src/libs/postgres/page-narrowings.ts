@@ -1,6 +1,6 @@
 // Changes to fewer people that have not finished (domains/page/narrowing.ts), in app.page_narrowing as `backend`. Every
 // change to a row names the version it read, so an answer that comes late never touches a newer ask. A row still to
-// finish has its own due time: `wake` queues its page for the graph worker, waiting longer after each try and never
+// finish has its own due time: `wake` queues its page for the page job, waiting longer after each try and never
 // giving up.
 import {
   levelOf,
@@ -22,7 +22,7 @@ type Row = {
   rev: string | null;
 };
 
-/** The first wait before the worker looks at a row, and each later one: doubled up to about an hour. */
+/** The first wait before the job looks at a row, and each later one: doubled up to about an hour. */
 const FIRST_WAIT = "30 seconds";
 const DOUBLINGS = 7;
 
@@ -93,7 +93,7 @@ export function createPageNarrowings(pool: Pool): Narrowings & {
              ORDER BY due_at LIMIT ${limit} FOR UPDATE SKIP LOCKED)
           RETURNING did)
         INSERT INTO appview.page_change (did) SELECT DISTINCT did FROM due
-        ON CONFLICT (did) DO UPDATE SET due_at = now(), attempts = 0`;
+        ON CONFLICT (did) DO UPDATE SET due_at = now(), version = pg_catalog.gen_random_uuid()`;
     },
   };
 }

@@ -13,7 +13,7 @@ x-api: &api
 services:
   api:
     <<: *api
-    # Longer than the API and the graph worker take to stop (apps/api src/libs/atproto/oauth/renewals.ts): a login being
+    # Longer than the API takes to stop (apps/api src/libs/atproto/oauth/renewals.ts): a login being
     # renewed when they are killed is lost.
     stop_grace_period: 30s
 
@@ -27,12 +27,6 @@ services:
     # The API's image probe is not a probe for a one-shot command.
     healthcheck:
       disable: true
-
-  # The API's image (apps/api src/graph-worker.ts) with the API's configuration; the environment gives the networks.
-  graph-worker:
-    extends:
-      service: api
-    command: ["src/graph-worker.ts"]
 
   # The API's image (apps/api src/plugin-worker.ts) with its own configuration: takes the events plugins run for off the
   # queue Valkey and has the API raise and run them. It holds no secret shared with the API (decision 9): its own

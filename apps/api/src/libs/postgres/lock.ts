@@ -20,6 +20,8 @@ export const LockNamespace = {
   confirmationMethods: 10,
   pluginInstall: 11,
   deletionRequest: 12,
+  /** Taken inside a transaction: shared to write a row naming a member, alone to delete all of theirs. */
+  memberRows: 13,
 } as const;
 export type LockNamespace = (typeof LockNamespace)[keyof typeof LockNamespace];
 

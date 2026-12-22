@@ -18,7 +18,7 @@ const read = (path: string) => Bun.YAML.parse(readFileSync(path, "utf8")) as { s
 const services = read(join(staging, "compose.coolify.yaml")).services;
 
 test("the workers keep the image's health check", () => {
-  for (const name of ["graph-worker", "plugin-worker", "indexer"]) {
+  for (const name of ["plugin-worker", "indexer"]) {
     expect({ name, disabled: services[name]?.healthcheck?.disable === true }).toEqual({ name, disabled: false });
   }
 });

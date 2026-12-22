@@ -3,7 +3,7 @@
 // network stands in: the DID directory, the owner's PDS, and the space hosts, which admit whoever `ADMITTED` names.
 // Fails, never skips, without Postgres and OpenFGA.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { AuthzFacts, Authorizer, ProfileVisibility } from "../../domains/authz/index.ts";
+import { type AuthzFacts, type Authorizer, principalOf, type ProfileVisibility } from "../../domains/authz/index.ts";
 import { createPublicPages, type PublicPages } from "../../domains/authz/public-page.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import type { CardRepo } from "../../domains/page/card-repo.ts";
@@ -183,6 +183,8 @@ const REMADE = {
 const NO_LEVEL = did("nolevel");
 /** Has a session and a page for signed-in members, but nothing says who owns either. */
 const UNOWNED = did("unowned");
+/** Has a public page and a public level on record, but no account here to own them. */
+const UNCLAIMED = did("unclaimed");
 /** Never signed in to unset.sh; another app wrote their public page. */
 const OUTSIDER = did("outsider");
 /** Had a public page, then deleted their account. Their records are still on their PDS and in the index. */
@@ -319,7 +321,7 @@ async function indexRepo(owner: Did, records: ReadonlyMap<string, unknown>): Pro
 type Outage = { by?: Decider; authorizer?: boolean; viewerGrant?: boolean; blocks?: boolean };
 
 function api(outage: Outage = {}, ports: Parameters<typeof testDeps>[0] = {}) {
-  const { authorizer, publicPages } = deciders[outage.by ?? "OpenFGA"][outage.authorizer ? "down" : "up"];
+  const { authorizer, publicPages } = deciders[outage.by ?? "Postgres"][outage.authorizer ? "down" : "up"];
   const { sessions } = members;
   return internalApi(
     testDeps({
@@ -514,6 +516,8 @@ beforeAll(async () => {
   await sql.run(`DELETE FROM auth.account WHERE "accountId" = '${UNOWNED}'`);
   await savePage(UNOWNED, "signed-in");
   await savePage(OUTSIDER, "public");
+  await savePage(UNCLAIMED, "public");
+  await recordLevel(UNCLAIMED, "public");
   await savePage(NO_LEVEL, undefined);
   await recordLevel(NO_LEVEL, authzLevel(readVisibility({})));
   for (const erased of [ERASED, ERASED_LATE]) {
@@ -623,6 +627,19 @@ describe("a page with something missing", () => {
     for (const viewer of [null, VIEWERS.stranger, VIEWERS.blocked]) {
       expect(await seen(OUTSIDER, viewer)).toEqual(["public"]);
       expect(await seen(OUTSIDER, viewer, { authorizer: true })).toBe("503 authorization_unavailable");
+    }
+  });
+
+  test.each([
+    ["a public page nobody here owns", UNCLAIMED, NOTHING],
+    ["an erased member's page, its level recorded late", ERASED_LATE, "404 not_found"],
+  ] as const)("%s reaches nobody, though OpenFGA alone would open it", async (_what, owner, answer) => {
+    const resource = { kind: "profile", id: owner } as const;
+    for (const viewer of [null, ...Object.values(VIEWERS)]) {
+      const asker = principalOf(viewer === null ? null : { did: viewer });
+      expect(await deciders.OpenFGA.up.authorizer.may(asker, "read", resource)).toBe("allow");
+      expect(await deciders.Postgres.up.authorizer.may(asker, "read", resource)).toBe("deny");
+      expect(await seen(owner, viewer)).toBe(answer);
     }
   });
 

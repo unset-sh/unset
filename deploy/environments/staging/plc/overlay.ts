@@ -1,4 +1,4 @@
-// Staging's `plc`: the one PLC address the API, graph worker and group host use. Reads ask staging's own directory
+// Staging's `plc`: the one PLC address the API and group host use. Reads ask staging's own directory
 // (plc-directory, which holds community DIDs) first and fall through to the public one on a 404, so members' and older
 // DIDs still resolve. Writes (POST /<did>) go to staging's directory only and never reach the public one.
 // Run by the pinned Bun image (deploy/environments/staging/compose.yaml); nothing here is imported by the apps.

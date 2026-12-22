@@ -1,6 +1,11 @@
 // An API process's grants for one member, for member-grants.integration.test.ts and the process it starts.
 import { createSealer, parseKeyring } from "@unset-sh/seal";
-import { identity, signingKeyset, type standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
+import type { Identity } from "../libs/atproto/identity.ts";
+import {
+  identity as homeIdentity,
+  signingKeyset,
+  type standInServer,
+} from "../libs/atproto/oauth/test-oauth-server.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { createMemberGrants } from "./atproto-runtime.ts";
@@ -14,6 +19,7 @@ export const sealer = createSealer(keyring);
 export const memberGrants = (
   pools: { pool: Pool; lockPool: Pool },
   server: Pick<ReturnType<typeof standInServer>, "answer">,
+  identity: Pick<Identity, "oauth" | "knownPds"> = homeIdentity,
 ) =>
   createMemberGrants({
     ...pools,

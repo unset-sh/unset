@@ -28,7 +28,7 @@ export function wireHousekeeping(
 ) {
   jobs?.start({
     name: "oauth-state",
-    sweep: { id: "expired", cron: "0 * * * *" },
+    sweeps: [{ id: "expired", cron: "0 * * * *" }],
     timeoutMs: 5_000,
     run: async (_id, signal) => {
       const from = performance.now();
@@ -38,7 +38,7 @@ export function wireHousekeeping(
   });
   jobs?.start({
     name: "work-lease",
-    sweep: { id: "unused", cron: "0 * * * *" },
+    sweeps: [{ id: "unused", cron: "0 * * * *" }],
     timeoutMs: 10_000,
     run: async (_id, signal) => {
       const from = performance.now();

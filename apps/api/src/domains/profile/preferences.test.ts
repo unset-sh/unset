@@ -140,6 +140,7 @@ test("private defaults persist per member across fresh service instances", async
 });
 
 describe("locked preferences", () => {
+  const ahead = async () => async () => undefined;
   const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as never;
   const memory = (value: unknown = null) => {
     const saved: unknown[] = [];
@@ -161,16 +162,21 @@ describe("locked preferences", () => {
       locked++;
       return fn();
     };
-    const failing = lockedPreferences(preferences, serialize, async () => {
-      published++;
-      return { ok: false, failure: "pds_unreachable" };
-    });
+    const failing = lockedPreferences(
+      preferences,
+      serialize,
+      async () => {
+        published++;
+        return { ok: false, failure: "pds_unreachable" };
+      },
+      ahead,
+    );
     expect(await failing.edit(did, { followerCount: "friends" })).toMatchObject({ ok: true });
     expect(published).toBe(0);
     expect(await failing.edit(did, { publicFriends: false })).toEqual({ ok: false, reason: "pds_unreachable" });
     expect(published).toBe(1);
     expect(locked).toBe(2);
-    const working = lockedPreferences(preferences, serialize, async () => ({ ok: true }));
+    const working = lockedPreferences(preferences, serialize, async () => ({ ok: true }), ahead);
     expect(await working.edit(did, { publicFollows: false })).toMatchObject({ ok: true });
   });
 
@@ -182,7 +188,7 @@ describe("locked preferences", () => {
       ["scope_missing", "scope_missing"],
       ["failed", "pds_unreachable"],
     ] as const) {
-      const locked = lockedPreferences(preferences, serialize, async () => ({ ok: false, failure }));
+      const locked = lockedPreferences(preferences, serialize, async () => ({ ok: false, failure }), ahead);
       expect(await locked.edit(did, { publicFriends: true })).toEqual({ ok: false, reason });
     }
   });
@@ -195,9 +201,29 @@ describe("locked preferences", () => {
         throw new Error("lock.timeout");
       },
       async () => ({ ok: true }),
+      ahead,
     );
     expect(await locked.edit(did, { friendRequests: "nobody" })).toEqual({ ok: false, reason: "failed" });
     expect(saved).toHaveLength(0);
+  });
+
+  test("a list made private is taken down by a visit when this save is cut off, and none is asked for otherwise", async () => {
+    const serialize = async <T>(_: unknown, fn: () => Promise<T>) => fn();
+    const waiting = new Set<string>();
+    const asking = async (who: string) => {
+      waiting.add(who);
+      return async () => void waiting.delete(who);
+    };
+    const { preferences } = memory();
+    const save = (publish: Parameters<typeof lockedPreferences>[2], edit: Parameters<typeof preferences.edit>[1]) =>
+      lockedPreferences(preferences, serialize, publish, asking)
+        .edit(did, edit)
+        .catch(() => undefined);
+    await save(async () => ({ ok: true }), { publicFriends: false });
+    await save(() => Promise.reject(new Error("unused")), { friendRequests: "nobody" });
+    expect([...waiting]).toEqual([]);
+    await save(() => Promise.reject(new Error("killed")), { publicFriends: false });
+    expect([...waiting]).toEqual([did]);
   });
 
   test("an edit the lexicon refuses is not written", async () => {

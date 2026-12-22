@@ -11,8 +11,7 @@ boundary holds until its row lands.
 | --------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | Browser                           | Web pages on unset.sh, the chat page on unset.cc, plugin frames                          | Session cookies, chat device keys                                            |
 | Web (`apps/web`)                  | SvelteKit server rendering and the only caller of the API for pages                      | A client certificate for the API                                             |
-| API (`apps/api`)                  | Product operations, sessions, `may()`, AT Protocol access                                | The `backend` and `backend_auth` Postgres roles, the OpenFGA key, OAuth keys |
-| Graph worker                      | The API's image (`src/graph-worker.ts`): relationship sync and page visibility sync      | The API's configuration                                                      |
+| API (`apps/api`)                  | Product operations, sessions, `may()`, AT Protocol access, page and graph jobs           | The `backend` and `backend_auth` Postgres roles, the OpenFGA key, OAuth keys |
 | Plugin worker                     | The API's image (`src/plugin-worker.ts`): takes plugin events off the queue Valkey       | Its own signing key and client certificate, no shared secret                 |
 | Plugin runner                     | Each plugin run in a workerd process of its own                                          | Nothing secret: Core's public CA only                                        |
 | Chat door (`apps/chat-door`)      | Chat sign-in on unset.cc, browser devices, lock keys                                     | The `door` Postgres role, its envelope key, a client cert                    |
@@ -37,10 +36,10 @@ flowchart TB
   subgraph pg [Postgres]
     level["app.profile_level<br/>the level, and when it was read"]
     standing["app.member and app.erased_member<br/>who has an account, whose is erased"]
-    queue["appview.page_change<br/>pages the graph worker must look at"]
+    queue["appview.page_change<br/>pages the page job must look at"]
   end
   fga["OpenFGA tuples<br/>owner, public, signed-in"]
-  writer["API and graph worker<br/>wiring/authz.ts"]
+  writer["API: requests and page job<br/>wiring/authz.ts"]
   reader["Reading a page<br/>modules/profile/visible-cards.ts"]
 
   record -->|"1. read under the page's lock"| writer
@@ -50,13 +49,13 @@ flowchart TB
   writer -->|"5. copy that level"| fga
   record -->|"must allow"| reader
   standing -->|"must not be closed"| reader
-  fga -->|"decides today"| reader
-  level -.->|"decides only when AUTHZ_MODE=postgres"| reader
+  level -->|"decides"| reader
+  fga -.->|"decides only when AUTHZ_MODE=openfga"| reader
 ```
 
 _The cards of a public or signed-in page show only when its record, the account's standing and the deciding store all
 allow it. A page for followers, friends or chosen people needs the standing too; its space on the owner's PDS decides
-the rest. The dotted path is off by default; `AUTHZ_MODE=compare` asks it too and reports differences, and OpenFGA's answer still counts._
+the rest. The dotted path is off by default. With `AUTHZ_MODE=compare` OpenFGA decides, and Postgres is asked too to report differences._
 
 **Writing a level.** Postgres keeps the time each level was read from the page record and refuses one read earlier, so
 the order in which two writers finish does not matter there. OpenFGA has no such order, so a writer sends it whatever
@@ -71,25 +70,25 @@ of it still says.
 **A change made in another app.** The indexer queues the page when it sees its visibility change on the network, each
 sign-in reads the page again, and once a day every signed-in member's page is queued.
 
-**When something fails.** The member is told to try again, and the queued page stays. The graph worker takes it a minute
+**When something fails.** The member is told to try again, and the queued page stays. The API's page job takes it a minute
 later and, holding the page's lock, copies the level Postgres holds to OpenFGA if it is the narrower one, then reads the
 page record once more. Only that read can open a page. A level nobody has confirmed from the record is copied as
 owner-only. A member's page leaves the queue only once its record
-was read and both stores hold its level; after eight tries `page.level_unsettled` counts what is still queued. While a
+was read and both stores hold its level; after eight tries each further one logs `page.stuck`, and `pagesStuck` in `/health` counts such pages, but for one that was read and waits for its member to sign in. While a
 decision cannot be had, a reader gets an error, never the page.
 
 **When the page cannot be read**, because the member's PDS is down, both stores may agree on a level the member has
 since changed in another app. The page keeps that level for a day from the first try that failed, so an outage of some hours
 closes nothing. After a day it is closed to everyone but its owner (`page.closed_unread`), in Postgres even while
-OpenFGA does not answer, and the worker goes on looking. Only a read of the page starts a new day; a change that arrives
+OpenFGA does not answer, and the job goes on looking. Only a read of the page starts a new day; a change that arrives
 meanwhile does not. The copy in the AppView index does not keep the page open: it can be as old as the level.
 
 **Two standings are decided before either store or a space is asked**
-(`apps/api/src/domains/authz/public-page.ts`). A page is closed when its member was erased, when they came back and it
+(`apps/api/src/domains/authz/public-page.ts`). A page is closed when its member was erased or their erasure has begun, when they came back and it
 has not been read since, or when nobody could read it for a day: no one else sees a card of it, a private picture on one,
-or the member in people search. Unless they are erased, their name, picture and description stay readable, as they are on
+or the member in people search. Unless they are erased or being erased, their name, picture and description stay readable, as they are on
 every restricted page. Someone who never signed in to unset.sh has nothing to decide from: once a read shows that nothing is held about them, their
-public page's own record decides.
+public page's own record decides. OpenFGA is asked about them too, whoever decides, and has to hold nothing either.
 
 **What this does not cover.** A write to OpenFGA already on its way cannot be called back, so a process that stalls and
 then ends in the middle of one can leave an older level there until the page is next synced: at the member's next
@@ -108,8 +107,8 @@ credentials are separate: losing the grant asks the member to reconnect, and era
 
 **Web to API.** Mutual TLS from one internal CA (`apps/api/src/config.ts`), then the member's session token as a
 bearer credential. Every product route names its resource and action, and `may()` in `packages/authz` decides,
-refusing when OpenFGA cannot answer. Postgres can give the same decision from the `backend` role's own reads
-(`AUTHZ_MODE` in [the API's settings](env/api.md)); it is off, or only compared, until N13 ends. The cards
+from the `backend` role's own reads in Postgres, refusing when Postgres cannot answer. OpenFGA holds the same facts and can
+decide again (`AUTHZ_MODE` in [the API's settings](env/api.md)), until N13 ends. The cards
 of a public or signed-in page show to someone other than its owner only when its record and the decision both allow it, so
 while the decision cannot be had a visitor gets an error instead of the page. A page for followers, friends or chosen
 people is decided by its space on the owner's PDS, once Postgres says the page is not closed. [Who decides who may read a

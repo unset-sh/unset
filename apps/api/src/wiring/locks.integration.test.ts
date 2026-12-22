@@ -4,8 +4,9 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { createSealer, parseKeyring } from "@unset-sh/seal";
 import { Secret } from "@unset-sh/server-kit";
 import { type Did, parseDid } from "../domains/identity/index.ts";
-import type { SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
+import { keyOfSet, type SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
+import { createPdsCall } from "../libs/atproto/pds/pds-call.ts";
 import { createAuthDatabase } from "../libs/auth/index.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createNetGuard } from "../libs/egress/index.ts";
@@ -103,7 +104,7 @@ test("an erasure tried again deletes what plugins stored, with one connection fo
     const [member] = members as [Did];
     const lock = createRequestLock({ pool: pools.lockPool, log }, { keepAlive: true });
     const signIns = createSignInLock({
-      store: createOAuthSessionStore({ pool: pools.pool, sealer, log }),
+      store: { ...createOAuthSessionStore<SavedSession>({ pool: pools.pool, sealer, log }), keyOf: keyOfSet },
       lock,
     });
     const erased = createErasedMembers(pools.pool, { pool: pools.erasureLockPool, log }, signIns.exclusive);
@@ -171,7 +172,7 @@ test.each([
         config: { WEB_ORIGIN: webOrigin, BETTER_AUTH_SECRET: new Secret("s".repeat(48)), UNSET_ENV: "test" },
         client: { revoke: () => sessionStore.del(member) },
         sessionStore,
-        signInLock: createSignInLock({ store: sessionStore, lock }),
+        signInLock: createSignInLock({ store: { ...sessionStore, keyOf: keyOfSet }, lock }),
         groupGrants: { groupsOf: async () => [] },
         identity: { forget: () => undefined },
         facts: { forgetMember: async () => undefined },
@@ -208,3 +209,53 @@ test.each([
     await signedIn.close();
   }
 });
+
+test("a page save that finds its lock gone while it looks at the space writes nothing", async () => {
+  const pools = database(4);
+  const did = members[0] as Did;
+  const writes: string[] = [];
+  let held = true;
+  let loses = false;
+  const { pdsCall } = createPdsCall({
+    client: {
+      restore: async () => ({
+        fetchHandler: async (path: string, init: RequestInit) => {
+          const { pathname } = new URL(path, "https://pds.example");
+          if (init.method === "POST") {
+            writes.push(pathname);
+            return Response.json({ results: [] });
+          }
+          if (pathname.endsWith("listSpaces"))
+            return Response.json({ spaces: [{ space: `at:space/${did}/sh.unset.space.private/self` }] });
+          if (loses) held = false;
+          return Response.json({ error: "RepoNotFound", message: "no repo" }, { status: 400 });
+        },
+      }),
+    },
+    attempt: (use) => use(),
+    endSessions: async () => undefined,
+    tokenSetRemains: async () => true,
+    log,
+  });
+  const { pageLease, pageCards } = wirePageCards(
+    { ...pools, log, pdsCall, facts: {} } as never,
+    { libraryImages: {}, privateImages: {} } as never,
+  );
+  const record = { $type: "sh.unset.card", content: { $type: "sh.unset.md.defs#document", text: "Later" } };
+  const save = () =>
+    pageLease.run(
+      did,
+      () =>
+        pageCards.private.applyWrites(
+          did,
+          [{ op: "create", collection: "sh.unset.card", rkey: "3jzfcijpj2z2a", record }],
+          "none",
+        ),
+      async () => held,
+    );
+  await save();
+  expect(writes).toEqual(["/xrpc/com.atproto.space.applyWrites"]);
+  loses = true;
+  expect((await save()).ok).toBe(false);
+  expect(writes).toHaveLength(1);
+}, 15_000);

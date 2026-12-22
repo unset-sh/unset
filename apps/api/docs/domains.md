@@ -99,7 +99,7 @@ sequenceDiagram
     participant P as Postgres
     participant S as Member's spaces
     participant R as Public repo
-    participant W as Graph worker
+    participant W as Page job
     M->>A: Show this card to me only
     A->>P: Take the page's lock, record the change (moving)
     Note over A,P: From here nobody else is shown the card
@@ -126,23 +126,23 @@ sequenceDiagram
 The record hides the card before the first write that can fail, so a failure delays the clean-up and never the privacy.
 It moves through these states:
 
-| State      | Meaning                                                             | Ends when                                                   |
-| ---------- | ------------------------------------------------------------------- | ----------------------------------------------------------- |
-| `moving`   | Writes are left at the PDS or in an audience's space                | The graph worker, or the member asking again, finishes them |
-| `settling` | Every write landed; the public repo is still to be seen without it  | The worker has looked                                       |
-| `conflict` | The two copies differ, or the card was opened again elsewhere       | The member chooses a version or a level                     |
-| `finished` | Index versions up to one repo revision stay hidden; later ones show | The card is opened to everyone again here                   |
+| State      | Meaning                                                             | Ends when                                               |
+| ---------- | ------------------------------------------------------------------- | ------------------------------------------------------- |
+| `moving`   | Writes are left at the PDS or in an audience's space                | The page job, or the member asking again, finishes them |
+| `settling` | Every write landed; the public repo is still to be seen without it  | The job has looked                                      |
+| `conflict` | The two copies differ, or the card was opened again elsewhere       | The member chooses a version or a level                 |
+| `finished` | Index versions up to one repo revision stay hidden; later ones show | The card is opened to everyone again here               |
 
 For example, a member hides a card and the PDS stops answering before the public copy is deleted. The member gets
 `unfinished: "moving"` and sees the card as private. A visitor's next page has no such card, though the public repo
-still holds it. The worker tries again after 30 seconds, then waits longer each time, up to about an hour, and does not
+still holds it. The page job tries again after 30 seconds, then waits longer each time, up to about an hour, and does not
 give up.
 
 - A failure never puts the wider level back. The member's next choice does, once it has finished.
 - The copy left behind is deleted only while moving it again would make exactly the private copy
   (`card-visibility.ts` `sameCard`). Otherwise both stay, nobody else sees either, and the editor shows the member both.
 - `PATCH /me/page` and the card's own route answer 200 with `unfinished: "moving"` when the change is recorded but a
-  later step failed: it is in effect, and the worker finishes it (`finish-narrowings.ts`).
+  later step failed: it is in effect, and the page job finishes it (`finish-narrowings.ts`).
 - A finished change keeps the public repo's revision (`rev`), not a CID. The index stores the revision of each record,
   so an old event delivered again stays hidden whichever version it carries, and content published later shows.
 - A change is finished only when the repo answers that it has no record under that card's own key. A record that breaks
@@ -171,7 +171,8 @@ give up.
   reload.
 
 One process at a time changes a member's page, under a Postgres lock (`page-lease.ts`). Each write asks first whether
-the lock is still held. A public write also names the repo head it was built from, and every move changes that head, so
+the lock is still held, and so does each request it sends that writes, one sent again included (`pds-call.ts`
+`underLease`). A public write also names the repo head it was built from, and every move changes that head, so
 the public repo refuses a write from a process that lost the lock. A space has no such check. So each batch to the
 personal space or an audience's that changes the page there, its cards or their pictures also ends a fence record and
 makes the next (`libs/atproto/pds/space-fence.ts`,
@@ -194,6 +195,16 @@ The behaviour is tested by interrupting each step in
 [`unfinished-narrowing.integration.test.ts`](../src/server/http/unfinished-narrowing.integration.test.ts). To count
 cards stored twice, without printing content or changing anything, run `bun run duplicates:count <did>` or
 `bun run duplicates:count --all` in `apps/api`.
+
+#### Copies the audiences are owed
+
+A save writes the member's page first and the audiences' copies after it, in other spaces, so it can end between the
+two. `app.page_unpublished` therefore says that a publication is owed from before the first of these writes until one
+publication has finished (`domains/profile/copies.ts`). If it cannot be recorded, nothing is saved.
+
+For example, a member changes the words of a card for friends, and the API is stopped before it reaches the friends'
+space. The member's own page has the new words and their friends still see the old ones. The page job finds the row
+within about a minute and publishes the page as it stands now. The member does nothing.
 
 #### Pictures of a moved card
 
@@ -342,7 +353,7 @@ it agrees; and the member may do it on the resource. A write that waited its tur
 made, in the turn a removal's delete also takes; a notice is checked again right before it is delivered. A member with an erasure on record (`app.erasure_pending`) has no
 installation to these checks, so runs stop calling Core as soon as it begins. A run holds one of the member's places as
 a lease of its own on Valkey, which expires with the longest run. Installing writes the record first, so until the projection
-agrees every call is refused (with `AUTHZ_MODE=postgres` the record is all there is to agree). When the projection write fails, the earlier record (or none) is put back and its
+agrees every call is refused (unless Postgres decides, as it does by default: then the record is all there is to agree). When the projection write fails, the earlier record (or none) is put back and its
 tuples written again, so the sign-in sync never makes a failed install live. Installs and removals of one plugin for
 one member run one at a time, so that rollback never undoes another tab's change. That lock comes from its own pool,
 apart from the plugin-data locks a removal takes inside it. If the record cannot be put back
@@ -449,12 +460,15 @@ which leave the session and its permission in place; then the AT Protocol grant,
 the member with it (migration 0006); the authorization facts last. Better Auth deletes the user, accounts and passkeys
 after this returns (`libs/auth/user-erasure.ts`, run from `better-auth.ts` `beforeDelete`). The rows step also
 deletes other members' follow and friend notifications about the member, whatever handle they had then, and records the DID in
-`app.erased_member`; once every step is done, this process drops its cached DID document and handle (others
+`app.erased_member`. A follow or friend notification written at that moment lands before the deletion or not at all: both
+take the member's `LockNamespace.memberRows` in their transaction. Once every step is done, this process drops its cached DID document and handle (others
 stop using theirs within `IDENTITY_CACHE_TTL_S`, and drop them within the hour). Chat deletes every key backup version before the
 Matrix user is deactivated, since the deactivation ends the sign-in that needs.
 
 Every erasure is recorded in `app.erasure_pending` before its first step, so one that stops anywhere finishes without
-the member: an hourly retry (`createErasureRetry`, 60 s per run) takes up to 20 due DIDs, longest waiting first, finds
+the member. From then on nobody else sees them, even while a later step fails and waits: their page, pictures and plugins
+answer others as if they were gone, and people search and the index leave them out. They keep what they need to finish
+the deletion, or to sign in and stay. Page and graph work begins no write for them. An hourly retry (`createErasureRetry`, 60 s per run) takes up to 20 due DIDs, longest waiting first, finds
 each one's Better Auth user older than the erasure, runs the whole erasure again and deletes the user, whose foreign keys
 take its sessions, accounts, passkeys, two-factor rows and agent tokens and consents. A DID becomes due 15 minutes after
 its erasure began; a failed try waits an hour, doubling to a day. Once the user is gone the row is deleted, so finished
@@ -521,6 +535,7 @@ long we keep it" (`apps/web/src/lib/legal/privacy.md`). The backup column is set
 | `app.plugin_installation` and plugin data                                   | Plugins                                                          | Deleted (`forgetPlugins`)                                              | Until the plugin is removed                                                                                       | Set by P05    |
 | `app.profile_level`                                                         | Not exported (follows the page record)                           | Deleted with the rows; closed again at the next sign-in                | Until deletion                                                                                                    | Set by P05    |
 | `app.page_narrowing`                                                        | Not exported (work queue; the PDS holds the level and the card)  | Deleted                                                                | Unfinished: until done. Finished: the repo revision, until opened again                                           |
+| `app.page_unpublished`                                                      | Not exported (work queue)                                        | Deleted                                                                | Until the publication is done, minutes as a rule                                                                  | Set by P05    |
 | `app.graph_due`, `appview.page_change`                                      | Not exported (work queues)                                       | Deleted; a `page_change` not due yet when it is due                    | Cleared with the work, an inbox `place` (names nobody) included; a page nobody can read stays until it can        | Set by P05    |
 | `app.erasure_pending`                                                       | Not exported                                                     | Written: the DID, until the retry confirms the erasure finished        | Deleted when the erasure is done or at the next sign-in                                                           | Set by P05    |
 | `app.erased_member`                                                         | Not exported                                                     | Written: the DID alone                                                 | Deleted at the next sign-in                                                                                       | Set by P05    |

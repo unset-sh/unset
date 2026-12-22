@@ -8,8 +8,8 @@ import type { Did } from "../identity/index.ts";
 
 /**
  * What unset.sh holds about whoever a page belongs to. `member`: an account that signed in here. `outsider`: nothing at
- * all, which a read has established: no account, no erasure done or under way, no level recorded. `closed`: erased, back
- * from it with their page not read again yet, a page nobody could read for a day, or traces without the account they
+ * all, which a read has established: no account, no erasure done or under way, no level recorded. `closed`: erased or
+ * being erased, back from it with their page not read again yet, a page nobody could read for a day, or traces without the account they
  * belong to.
  */
 export type Standing = "member" | "outsider" | "closed";

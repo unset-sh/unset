@@ -1,4 +1,4 @@
-// A member's main page as the graph worker reads it when their grant does not.
+// A member's main page as the page job reads it when their grant does not.
 import { describe, expect, test } from "bun:test";
 import { type Did, IdentityError } from "../../../domains/identity/index.ts";
 import type { PdsResult } from "./pds-call.ts";
@@ -11,7 +11,7 @@ const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
 const PDS = new URL("https://pds.test");
 const PAGE = { $type: "sh.unset.actor.page", visibility: "owner-only" };
 
-/** The page as the graph worker reads it, with `grant` what a call on the member's grant comes to. */
+/** The page as the page job reads it, with `grant` what a call on the member's grant comes to. */
 const read = (grant: PdsResult<never>, answer: () => Response, pdsOf: () => Promise<URL> = async () => PDS) => {
   const asked: string[] = [];
   const fetch = async (input: Parameters<typeof globalThis.fetch>[0]) => {

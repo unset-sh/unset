@@ -677,7 +677,7 @@ export type OwnedStores = {
 
 /**
  * The public repo, recording each card a save deletes as closed to everyone else before the commit: the index others
- * read may hear of it much later. Once the repo is seen without the card the graph worker ends the record, which then
+ * read may hear of it much later. Once the repo is seen without the card the page job ends the record, which then
  * hides every version from before. A refused commit puts things back; one that may have landed leaves the card hidden,
  * and the worker asks the member if it is still there. A card already held to a change stays with that one.
  */

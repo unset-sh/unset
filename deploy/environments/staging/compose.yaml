@@ -64,7 +64,7 @@ networks:
       config:
         - subnet: 10.250.38.48/28
           ip_range: 10.250.38.56/29
-  # Traefik, the API and the graph worker only: staging.unset.ac answered inside the VM.
+  # Traefik and the API only: staging.unset.ac answered inside the VM.
   pds-api:
     internal: true
     # Docker's default address pools are used up on the VM, so this network names its own, beside chat's.
@@ -86,7 +86,7 @@ networks:
   # Ozone and its database only.
   ozone:
     internal: true
-  # The API, the graph worker and Ozone only: the picture check's label reads.
+  # The API and Ozone only: the picture check's label reads.
   moderation:
     internal: true
   # Ozone's own way out, to plc.directory for reporters' DIDs.
@@ -128,7 +128,7 @@ networks:
   # The PLC directory and its Postgres only.
   plc-db:
     internal: true
-  # The fall-through, the API and the graph worker: the readers of community DIDs (the group host uses `groups`).
+  # The fall-through and the API: the readers of community DIDs (the group host uses `groups`).
   plc-clients:
     internal: true
   # The fall-through's own way out, to plc.directory only for what the directory does not know.

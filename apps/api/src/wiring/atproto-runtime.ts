@@ -2,6 +2,8 @@ import { createIdentity } from "../libs/atproto/identity.ts";
 import { createIdentityNetwork } from "../libs/atproto/identity-network.ts";
 import {
   createOAuthClient,
+  keyOfSession,
+  keyOfSet,
   type OAuthClientOptions,
   type SavedSession,
   type SavedState,
@@ -26,7 +28,7 @@ import { oauthRedirectUri, type BackendConfig } from "../config.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { timedStep } from "../shared/log/steps.ts";
 
-/** The API and graph worker share token restoration, sealing, refresh locks, network policy and one identity resolver. */
+/** Token restoration, sealing, refresh locks, network policy and the one identity resolver. */
 export async function createAtprotoRuntime(
   config: BackendConfig,
   pool: Pool,
@@ -99,6 +101,7 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
       ...sessionStore,
       get: (did, read) => timedStep("token-read", () => sessionStore.get(did, read)),
       renew: (did, known, value) => sessionStore.renew(did, known, value, renewals.storeUntil()),
+      keyOf: keyOfSet,
     },
     lock: (name, fn, onLost) => timedStep("oauth-lock", () => requestLock(name, fn, onLost)),
     exclusiveLock: (name, fn, onLost) => timedStep("oauth-lock", () => exclusiveLock(name, fn, onLost)),
@@ -123,7 +126,7 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
   // the sessions on it with it (migration 0006), through the sign-in lock so a newer sign-in's stays.
   const { pdsCall: untimed, checkGrant } = createPdsCall({
     client,
-    attempt: signInLock.attempt,
+    attempt: (use, session) => signInLock.attempt(use, session === undefined ? undefined : keyOfSession(session)),
     endSessions: (did) => signInLock.tokenSets.del(did),
     tokenSetRemains: (did) => oauthSessionExists(pool, did),
     log,

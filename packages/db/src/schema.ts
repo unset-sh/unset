@@ -288,6 +288,20 @@ export const workLease = app.table(
 );
 
 /**
+ * A page whose audiences may hold other copies than it says (apps/api domains/profile/copies.ts), written before the
+ * copies or their source change. `version` changes with each write, and only the publication that wrote it last ends it.
+ */
+export const pageUnpublished = app.table("page_unpublished", {
+  did: did().primaryKey(),
+  version: uuid()
+    .notNull()
+    .default(sql`pg_catalog.gen_random_uuid()`),
+  since: timestamp({ withTimezone: true, mode: "date" })
+    .notNull()
+    .default(sql`now()`),
+});
+
+/**
  * A member's standing as a new account (apps/api domains/trust): limited, held by a report, restricted by a moderator,
  * or lifted. Only the resulting state is kept, never the ways that lifted it. `lifts_at` is seven days after they
  * joined; `checked_at` is when the ways were last looked at.
@@ -300,6 +314,16 @@ export const graphDue = app.table("graph_due", {
   attempts: integer().notNull().default(0),
   // Where the last visit stopped in the member's inbox (apps/api domains/graph/inbox.ts). It names nobody who wrote there.
   place: text(),
+  /** Since when the member is owed a visit, through every one that failed (apps/api graph-due.ts). */
+  owedSince: timestamp("owed_since", { withTimezone: true, mode: "date" })
+    .notNull()
+    .default(sql`now()`),
+  /** Changes with each ask and each visit, so a visit ends only the ask it began on. */
+  version: uuid()
+    .notNull()
+    .default(sql`pg_catalog.gen_random_uuid()`),
+  /** Visits begun since the last that got somewhere; `attempts` is above zero only while a failure is waited out. */
+  tries: integer().notNull().default(0),
 });
 
 export const memberTrust = app.table(
@@ -693,6 +717,19 @@ export const appviewPageChange = appview.table("page_change", {
   attempts: integer().notNull().default(0),
   /** The first of the tries in a row that could not read the page; null once one could. A new change leaves it. */
   unreadSince: timestamp("unread_since", { withTimezone: true, mode: "date" }),
+  /**
+   * `due_at` as it was when a try found that only the member's sign-in is missing. Any other time there, or none, means
+   * that something was asked for or tried since.
+   */
+  signInAwaited: timestamp("sign_in_awaited", { withTimezone: true, mode: "date" }),
+  /** Since when something is owed to the page, through every try (apps/api page-changes.ts). */
+  owedSince: timestamp("owed_since", { withTimezone: true, mode: "date" })
+    .notNull()
+    .default(sql`now()`),
+  /** Changes with each ask and each try, so a try ends only the change it began on. */
+  version: uuid()
+    .notNull()
+    .default(sql`pg_catalog.gen_random_uuid()`),
 });
 
 /**

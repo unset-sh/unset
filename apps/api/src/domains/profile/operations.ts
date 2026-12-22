@@ -164,7 +164,7 @@ const RETRY_MS = [100, 400] as const;
 /**
  * Who sees the member's profile: read from their main page, changed there and in the authorizer. A narrowing is
  * recorded (domains/page/narrowing.ts) before anything else and holds from then on: a failure after that leaves it to
- * the graph worker's `resume`, and nothing here goes back to the wider level. A widening reaches the page first, then
+ * the page job's `resume`, and nothing here goes back to the wider level. A widening reaches the page first, then
  * the authorizer. Each level is tried three times. Readers (modules/profile/visible-cards.ts) hold a page to the
  * stricter of its record, the unfinished change and the authorizer's tuples; `sync` reconciles the tuples. The page
  * record is public on the network, so another app may still show its cards. A save swaps on the repo head read before
