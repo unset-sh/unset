@@ -41,7 +41,7 @@ export class SaveFlow {
   justSaved = $state(false);
   /** The save bar's own form, which Ctrl+S (Command+S on a Mac) submits from anywhere on the page. */
   saveForm = $state<HTMLFormElement>();
-  /** The floating save bar's height, while it shows. */
+  /** The floating save bar's height with the space below it, while it shows. */
   barHeight = $state(0);
 
   #view: () => EditorView;
@@ -170,12 +170,12 @@ export class SaveFlow {
 
     $effect(() => (this.unsaved && !view().data.asPublic ? offerSave(this.saveNow) : undefined));
 
-    // The save bar's room (its height plus the 1.25rem it floats above the edge) keeps scrolled-to content clear of it
-    // (WCAG 2.2 SC 2.4.11). The CSP refuses style attributes, so it is set through the CSSOM.
+    // The save bar's room keeps scrolled-to content clear of it (WCAG 2.2 SC 2.4.11). The CSP refuses style attributes,
+    // so it is set through the CSSOM.
     $effect(() => {
       if (!this.showNotice || this.barHeight === 0) return;
       const root = document.documentElement.style;
-      root.setProperty("--save-bar-space", `calc(${this.barHeight}px + 1.25rem)`);
+      root.setProperty("--save-bar-space", `${this.barHeight}px`);
       root.setProperty("scroll-padding-bottom", "var(--save-bar-space)");
       return () => {
         root.removeProperty("scroll-padding-bottom");

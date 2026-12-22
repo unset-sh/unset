@@ -202,6 +202,8 @@ test("5. A card moves one place, and keeps the size chosen for it while the phon
   await expect(third).toHaveAccessibleName(/3 wide, 3 tall, shown 2 wide, 2 tall on this screen/);
   await choose("Move", /^Move earlier/);
   await expect(cards).toContainText(["First line", "Third card", "Second card"]);
+  // The save bar floats above the bottom navigation, which stays in reach.
+  await page.locator("[data-bottom-bar]").getByRole("link", { name: "Dashboard" }).tap({ trial: true, timeout: 5_000 });
   await page.getByRole("button", { name: "Discard changes" }).tap();
 });
 
