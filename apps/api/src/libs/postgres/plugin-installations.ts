@@ -1,8 +1,8 @@
 // Members' plugin installations (migration 20261207052731_plugin_installation), as `backend`: the authority the plugin
-// broker reads on every call. Each statement names one member's DID, the caller's own. `get` leaves out a member whose erasure began
+// broker reads on every call. Each statement names one member's DID, the caller's own. `get` and `held` leave out a member whose erasure began
 // (app.erasure_pending), so nothing starts or goes on for them; `list` keeps them, since the erasure deletes by it.
 import { isOperation } from "@unset-sh/plugin-contract";
-import type { InstallationState, InstallationStore } from "../../domains/plugins/index.ts";
+import type { HeldInstallations, InstallationState, InstallationStore } from "../../domains/plugins/index.ts";
 import type { Pool } from "./pool.ts";
 
 type Row = { plugin: string; enabled: boolean; operations: string[]; author: string | null };
@@ -14,7 +14,7 @@ const stateOf = (row: Row): InstallationState => ({
   ...(row.author === null ? {} : { author: row.author }),
 });
 
-export function createPluginInstallations(pool: Pool): InstallationStore {
+export function createPluginInstallations(pool: Pool): InstallationStore & HeldInstallations {
   return {
     async list(did) {
       const rows = (await pool`
@@ -27,6 +27,14 @@ export function createPluginInstallations(pool: Pool): InstallationStore {
          WHERE did = ${did} AND plugin = ${plugin}
            AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})`) as (Row & { version: string })[];
       return row === undefined ? null : { ...stateOf(row), version: row.version };
+    },
+    async held(did) {
+      const rows = (await pool`
+        SELECT plugin, enabled, operations, author, extract(epoch FROM updated_at)::text AS version FROM app.plugin_installation
+         WHERE did = ${did} AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})`) as (Row & {
+        version: string;
+      })[];
+      return new Map(rows.map((row) => [row.plugin, { ...stateOf(row), version: row.version }]));
     },
     async save(did, plugin, state) {
       await pool`

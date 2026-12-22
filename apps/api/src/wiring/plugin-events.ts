@@ -2,14 +2,14 @@
 import type { EventName } from "@unset-sh/plugin-contract";
 import type { Did } from "../domains/identity/index.ts";
 import { raiseFor } from "../domains/plugins/events.ts";
-import type { InstallationStore, Plugins } from "../domains/plugins/index.ts";
+import type { HeldInstallations, Plugins } from "../domains/plugins/index.ts";
 import { pluginEventRun } from "../server/jobs/plugin-events.ts";
 import type { Logger } from "../shared/log/index.ts";
 import type { JobsWiring } from "./jobs.ts";
 
 export type PluginEventsDeps = {
   readonly log: Logger;
-  readonly installations: Pick<InstallationStore, "list" | "get">;
+  readonly installations: HeldInstallations;
   readonly plugins: Pick<Plugins, "runEvent">;
 };
 

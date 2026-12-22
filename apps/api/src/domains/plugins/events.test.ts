@@ -15,7 +15,7 @@ test("an event about a member asks for one run for each enabled installation tha
   ]);
   const asked: string[] = [];
   const ports = {
-    installations: { list: async () => installed, get: async (_: Did, name: string) => installed.get(name) ?? null },
+    installations: { held: async () => installed },
     enqueue: async (id: string) => void asked.push(id),
   };
   await raiseFor(ports, ALICE, PROFILE, AT);

@@ -52,6 +52,9 @@ export type InstallationStore = {
   remove(did: Did, plugin: string): Promise<void>;
 };
 
+/** Every installation a member holds, each with its version, as one read; none once the member's erasure began. */
+export type HeldInstallations = { held(did: Did): Promise<ReadonlyMap<string, HeldInstallation>> };
+
 /** OpenFGA's copy of an installation; `null` deletes it. Throws when it could not write. */
 export type InstallationProjection = {
   project(did: Did, plugin: string, state: InstallationState | null): Promise<void>;

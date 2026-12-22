@@ -1,7 +1,7 @@
 // The events about a member that Core runs their plugins for, one background job each (server/jobs/plugin-events.ts).
 import { type EventName, isEvent } from "@unset-sh/plugin-contract";
 import { type Did, parseDid } from "../identity/index.ts";
-import type { InstallationStore } from "./index.ts";
+import type { HeldInstallations } from "./index.ts";
 
 /** One event of one member's for one of their plugins. */
 export type Occurrence = {
@@ -41,19 +41,17 @@ export function parseOccurrence(id: string): Occurrence | null {
  */
 export async function raiseFor(
   ports: {
-    readonly installations: Pick<InstallationStore, "list" | "get">;
+    readonly installations: HeldInstallations;
     readonly enqueue: (id: string) => Promise<void>;
   },
   did: Did,
   event: EventName,
   at: string,
 ): Promise<void> {
-  const installed = [...(await ports.installations.list(did)).keys()];
+  const holding = [...(await ports.installations.held(did))].filter(
+    ([, state]) => state.enabled && state.operations.includes(event),
+  );
   await Promise.all(
-    installed.map(async (plugin) => {
-      const held = await ports.installations.get(did, plugin);
-      if (held === null || !held.enabled || !held.operations.includes(event)) return;
-      await ports.enqueue(occurrenceId({ did, plugin, event, at, version: held.version }));
-    }),
+    holding.map(([plugin, { version }]) => ports.enqueue(occurrenceId({ did, plugin, event, at, version }))),
   );
 }
