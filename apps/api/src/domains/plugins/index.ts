@@ -609,12 +609,15 @@ export function createPlugins(ports: PluginPorts) {
     },
 
     /**
-     * Revokes the grants, deletes the plugin's stored values and the places in its page among the member's bookmarks,
-     * then the record. Records it bookmarked stay the member's. A failing step leaves the plugin installed, so removing
-     * again finishes the job.
+     * Switches the plugin off, revokes the grants, deletes its stored values and the places in its page among the
+     * member's bookmarks, then the record. Records it bookmarked stay the member's. Off comes first, so whichever step
+     * fails the plugin can do nothing more, whoever decides; it stays installed, and removing again finishes the job.
+     * Throws when the record cannot be read or written.
      */
     async remove(did: Did, name: string): Promise<"removed" | "authorization_unavailable" | "data_unavailable"> {
       return oneChange(did, name, async () => {
+        const installation = await ports.store.get(did, name);
+        if (installation !== null) await ports.store.save(did, name, { ...installation, enabled: false });
         try {
           await ports.projection.project(did, name, null);
         } catch {

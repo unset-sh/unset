@@ -191,8 +191,9 @@ tuples written again, so the sign-in sync never makes a failed install live. Ins
 one member run one at a time, so that rollback never undoes another tab's change. That lock comes from its own pool,
 apart from the plugin-data locks a removal takes inside it. If the record cannot be put back
 either, `plugin.install_rollback_failed` is logged and the new record stays: the next sign-in sync makes it live,
-although the member was told it failed. Removing revokes the grants, deletes the plugin's stored values, then the
-record; a step that fails leaves the plugin installed so removing again finishes the job.
+although the member was told it failed. Removing switches the plugin off in the
+record, revokes the grants, deletes the plugin's stored values, then the record; a step that fails leaves the plugin
+installed but off, whoever decides, and removing again finishes the job.
 
 ## Chat accounts and the door
 
@@ -350,7 +351,7 @@ long we keep it" (`apps/web/src/lib/legal/privacy.md`). The backup column is set
 | `app.chat_account`                                                          | Chat                                                             | Deleted after the chat server is erased                                | Until deletion                                                                                                    | Set by P05    |
 | `app.group_grant`                                                           | Communities                                                      | Revoked at each host, then deleted                                     | Until deletion                                                                                                    | Set by P05    |
 | `app.plugin_installation` and plugin data                                   | Plugins                                                          | Deleted (`forgetPlugins`)                                              | Until the plugin is removed                                                                                       | Set by P05    |
-| `app.profile_level`                                                         | Not exported (follows the page record)                           | Deleted with the rows, and at the next sign-in                         | Until deletion                                                                                                    | Set by P05    |
+| `app.profile_level`                                                         | Not exported (follows the page record)                           | Deleted with the rows; closed again at the next sign-in                | Until deletion                                                                                                    | Set by P05    |
 | `app.graph_due`, `appview.page_change`                                      | Not exported (work queues)                                       | Deleted                                                                | Cleared when the work runs                                                                                        | Set by P05    |
 | `app.erasure_pending`                                                       | Not exported                                                     | Written: the DID, until the retry confirms the erasure finished        | Deleted when the erasure is done or at the next sign-in                                                           | Set by P05    |
 | `app.erased_member`                                                         | Not exported                                                     | Written: the DID alone                                                 | Deleted at the next sign-in                                                                                       | Set by P05    |

@@ -66,6 +66,9 @@ let database: string;
 let members: Awaited<ReturnType<typeof startTestMembers>>;
 let fga: Awaited<ReturnType<typeof startTestOpenFga>>;
 let store: InstallationStore;
+let plugins: ReturnType<typeof createPlugins>;
+/** The step of a removal that fails. */
+let stopsAt: string | null = null;
 let app: ReturnType<typeof internalApi>;
 let listener: ReturnType<typeof servePluginCalls>;
 const tokens = new Map<Did, string>();
@@ -145,7 +148,10 @@ beforeAll(async () => {
     },
   };
   store = createPluginInstallations(pool);
-  const plugins = createPlugins({
+  const stopping = (at: string) => {
+    if (stopsAt === at) throw new Error(`stopped at ${at}`);
+  };
+  plugins = createPlugins({
     catalog: {
       list: async () =>
         ["one", "two"].map((name) => ({
@@ -156,8 +162,23 @@ beforeAll(async () => {
         })),
     },
     packages: { file: async () => "export default (input) => input;" },
-    store,
-    projection: fga.access.plugins,
+    store: {
+      ...store,
+      save: async (...saved) => {
+        stopping("switching it off");
+        await store.save(...saved);
+      },
+      remove: async (...gone) => {
+        stopping("the record");
+        await store.remove(...gone);
+      },
+    },
+    projection: {
+      project: async (...projected) => {
+        stopping("the grants");
+        await fga.access.plugins.project(...projected);
+      },
+    },
     runner: {
       timeoutMs: 1_000,
       run: async (_package, _module, _input, token) => ({ ok: true, value: await plugin(token) }),
@@ -170,11 +191,14 @@ beforeAll(async () => {
       saveBookmark: async () => ({ key: "a".repeat(32) }),
       listBookmarks: async () => [],
       removeBookmark: async () => "removed",
-      clearBookmarkPlaces: async () => undefined,
+      clearBookmarkPlaces: async () => stopping("the bookmark places"),
     },
     data: {
       read: async (member, name) => values.get(`${member}/${name}`) ?? {},
-      write: async (member, name, written) => void values.set(`${member}/${name}`, written),
+      write: async (member, name, written) => {
+        if (Object.keys(written).length === 0) stopping("the stored values");
+        values.set(`${member}/${name}`, written);
+      },
     },
     now: () => now(),
   });
@@ -215,6 +239,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   now = Date.now;
+  stopsAt = null;
   decides = fga.access.authorizer;
   plugin = async () => "ran";
   values.clear();
@@ -286,6 +311,46 @@ describe.each(DECIDERS)("decided by %s", (by) => {
       };
       expect(await run(ME)).toBe("denied");
     });
+  });
+
+  describe("a removal that stops part-way", () => {
+    const step = "sh.unset.plugin.settings.read";
+    const event = EVENTS[0] as EventName;
+    test.each(["the grants", "the stored values", "the bookmark places", "the record"] as const)(
+      "at %s leaves the plugin able to do nothing, and removing again finishes",
+      async (failing) => {
+        await install(ME, [step, event]);
+        const answers: unknown[] = [];
+        plugin = async (token) => {
+          answers.push(await callCore(token, step, INPUTS[step]));
+          stopsAt = failing;
+          const removal = await plugins.remove(ME, "one").catch(() => "failed");
+          answers.push(removal === "removed", await callCore(token, step, INPUTS[step]));
+        };
+        await run(ME);
+        expect(answers).toEqual(["ok", false, "denied"]);
+        // OpenFGA alone does not know yet that a grant it could not take back is gone; the record, asked first, does.
+        const unrevoked = by === "OpenFGA" && failing === "the grants";
+        expect(await authorizerSays(step)).toBe(unrevoked ? "allow" : "deny");
+        expect(await run(ME)).toBe("404 not_found");
+        expect(await plugins.runEvent(ME, "one", event, {})).toBeNull();
+        stopsAt = null;
+        expect(await plugins.remove(ME, "one")).toBe("removed");
+        expect(await store.get(ME, "one")).toBeNull();
+      },
+    );
+
+    test("before anything was changed leaves the plugin as it was", async () => {
+      await install(ME, [step]);
+      stopsAt = "switching it off";
+      expect(await plugins.remove(ME, "one").catch(() => "failed")).toBe("failed");
+      stopsAt = null;
+      plugin = (token) => callCore(token, step, INPUTS[step]);
+      expect(await run(ME)).toBe("ok");
+    });
+
+    const authorizerSays = (operation: OperationName) =>
+      decides.may({ kind: "member", did: ME }, grantOf(operation), { kind: "installation", id: `${ME}/one` });
   });
 
   describe.each(EVENTS)("a run for %s", (event) => {

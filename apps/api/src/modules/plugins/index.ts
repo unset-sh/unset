@@ -153,8 +153,8 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
         detail: {
           summary: "Remove a plugin",
           description:
-            "Revokes every grant the installation held, deletes what the plugin stored for the caller, then the " +
-            "installation. On a 503 the plugin stays installed with its grants revoked; removing again finishes. " +
+            "Switches the plugin off, revokes every grant it held, deletes what it stored for the caller, then the " +
+            "installation. On a 503 the plugin stays installed, switched off; removing again finishes. " +
             "Removing one not installed is harmless.",
           tags: ["plugins"],
         },
