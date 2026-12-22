@@ -547,7 +547,7 @@ export const doorPasskeyChallenge = door.table(
 );
 
 /**
- * The AppView's index (apps/indexer): a derived copy of members' public sh.unset records, as Tap delivered them from
+ * The AppView's index (the API's indexer process, `apps/api/src/indexer.ts`): a derived copy of members' public sh.unset records, as Tap delivered them from
  * their repos, written only by role `indexer` and read by `backend`. Never authoritative: the PDS is, and the index can
  * be dropped and filled again from Tap.
  */

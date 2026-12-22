@@ -1,6 +1,6 @@
 # How Unset fits together
 
-Unset combines a personal site and profile with private, encrypted direct messages. This overview helps contributors locate a change across all nine app folders, their shared packages and external services. AT Protocol holds members’ identity and records; Matrix carries conversations on a separate chat origin.
+Unset combines a personal site and profile with private, encrypted direct messages. This overview helps contributors locate a change across all eight app folders, their shared packages and external services. AT Protocol holds members’ identity and records; Matrix carries conversations on a separate chat origin.
 
 Source and deployment definitions establish what exists, not which revision a running environment currently uses. See the [deployment guide](../deploy/README.md) for environment setup and the [roadmap](roadmap.md) for planned work, including broader messaging and communities.
 
@@ -14,7 +14,7 @@ For a feature-by-feature view of the current implementation and its limitations,
 
 ## The apps and their boundaries
 
-Eight of the nine app folders are Bun workspaces. `chat-server-policy`, with no `package.json`, is a Python module built into the Synapse image; `chat` builds static browser assets served by `chat-door`, rather than running its own server.
+Seven of the eight app folders are Bun workspaces. `chat-server-policy`, with no `package.json`, is a Python module built into the Synapse image; `chat` builds static browser assets served by `chat-door`, rather than running its own server.
 
 | App                                              | Responsibility and entry point                                                                                                                                                                                                                                                    |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -26,7 +26,6 @@ Eight of the nine app folders are Bun workspaces. `chat-server-policy`, with no 
 | [image-worker](../apps/image-worker)             | Converts profile-library uploads into bounded, metadata-free WebP images. `src/main.ts` accepts API requests over mutual TLS. Each decoder job runs separately from API credentials and database access.                                                                          |
 | [plugin-runner](../apps/plugin-runner)           | Runs each plugin backend call the API asks for in its own workerd isolate. See [plugins.md](plugins.md).                                                                                                                                                                          |
 | [personas](../apps/personas)                     | Simulated members on staging only: one container per persona serves `/mcp` and `/health` for its Grok Bot and drives its own Chromium through unset's pages. Deployed as four `personas-<id>` services (`deploy/environments/staging/unset.override.yaml`).                       |
-| [indexer](../apps/indexer)                       | `src/main.ts` consumes Tap events and writes the public-record AppView projection in Postgres. The API reads that projection; the indexer serves no requests. The member’s Personal Data Server (PDS) remains authoritative.                                                      |
 
 The following runtime view labels requests, asset delivery and event delivery. The browser contacts both web and the separate chat origin. Infrastructure services are dependencies, not additional `apps/` folders.
 
