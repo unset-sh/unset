@@ -109,6 +109,10 @@ The device strips a picture's metadata before sending it (`@unset-sh/picture-met
 memory, so neither the check nor the worker sees a file that still carries it, and only the converted WebP is kept. A
 file that cannot be stripped is refused with the code the device would have given.
 
+One API process takes two uploads at a time, since a picture of up to 30 MB is held whole while it is stripped, checked
+and converted (`server/http/upload-places.ts`). A place is taken before any of the body is read; an upload that finds
+none waits up to 5 seconds and then gets `busy`. The place is given back once the request is over, however it ended.
+
 Every picture passes a check (`PictureCheck`: our Ozone's labels, `libs/ozone`) before the worker sees it. The
 check fails closed: no check mounted means no uploads, and a check that throws or cannot answer refuses. Without Ozone
 configured, the only check is `skipCheckForTestAccounts`, mounted only on the closed list of web origins whose
