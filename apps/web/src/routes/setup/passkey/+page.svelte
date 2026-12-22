@@ -2,6 +2,7 @@
   // Setup › Confirmations: add an unset passkey, used to confirm sensitive actions. The browser's own prompt runs it
   // (the same steps as Settings › Security); cancelling there keeps the member on this page with a note and focus on
   // it. "Use another method" offers an authenticator app or an email code instead (/setup/confirm).
+  import SignInAgain from "#lib/components/sign-in-again/sign-in-again.svelte";
   import SetupPage from "#lib/setup/setup-page.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -85,6 +86,7 @@
       <Alert.Description>{error}</Alert.Description>
     </Alert.Root>
   {/if}
+  {#if form?.signInAgain}<SignInAgain />{/if}
   <form method="POST" action="?/add" bind:this={addForm} use:enhance={finished} hidden>
     <input type="hidden" name="response" bind:this={answer} />
   </form>
