@@ -206,15 +206,15 @@ describe("who may read and write what the decision is made from", () => {
     "app.profile_level": {
       SELECT: "SELECT did, visibility FROM app.profile_level WHERE false",
       INSERT: "INSERT INTO app.profile_level (did, visibility) SELECT 'did:plc:x', 'public' WHERE false",
-      UPDATE: "UPDATE app.profile_level SET visibility = 'public' WHERE did = 'none'",
-      DELETE: "DELETE FROM app.profile_level WHERE did = 'none'",
+      UPDATE: "UPDATE app.profile_level SET visibility = 'public' WHERE false",
+      DELETE: "DELETE FROM app.profile_level WHERE false",
       TRUNCATE: "TRUNCATE app.profile_level",
     },
     "app.member": {
       SELECT: "SELECT did FROM app.member WHERE false",
       INSERT: "INSERT INTO app.member (did) SELECT 'did:plc:x' WHERE false",
-      UPDATE: "UPDATE app.member SET did = 'x' WHERE did = 'none'",
-      DELETE: "DELETE FROM app.member WHERE did = 'none'",
+      UPDATE: "UPDATE app.member SET did = 'x' WHERE false",
+      DELETE: "DELETE FROM app.member WHERE false",
     },
     "auth.account": {
       SELECT: `SELECT "accountId" FROM auth.account WHERE false`,

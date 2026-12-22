@@ -25,7 +25,11 @@ export function createPostgresAuthorizer({
   readonly log: Logger;
   readonly timeoutMs?: number;
 }): Authorizer {
-  /** One statement, so one snapshot: an erasure or a withdrawal is seen whole or not at all. */
+  /**
+   * One statement, so one snapshot: an erasure or a withdrawal is seen whole or not at all. `owned` is the one place that
+   * closes everything of a member's, and `level` the one that says who else reads their page: a further reason to close
+   * an account, or a restriction not yet carried out, joins the query there.
+   */
   const read = async (owner: string, plugin: string | null, operation: string | null): Promise<Facts> => {
     const [row] = (await untilAbort(
       pool`
