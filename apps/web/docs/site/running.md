@@ -11,9 +11,13 @@ The web process is SvelteKit's adapter-node build, served by `server.ts` on Bun.
 `bun install --frozen-lockfile` at the repository root and with the settings below supplied:
 
 ```sh
+bun run prerequisites
 bun run build
 bun server.ts
 ```
+
+`prerequisites` generates what web imports from the other workspace packages. Without it, a fresh checkout's build fails
+with `Could not resolve '@unset-sh/ui/...'`. Run it again when one of those packages changes.
 
 Settings come from the environment. They are declared to SvelteKit in `src/env.ts`
 ([environment variables](https://svelte.dev/docs/kit/environment-variables)) from the fields in
