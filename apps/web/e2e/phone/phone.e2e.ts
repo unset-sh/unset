@@ -359,11 +359,16 @@ test("7. Moved cards and removed pictures are the same once saved, for the membe
     await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   };
   const cards = page.getByRole("article", { name: /^Pictures card/ });
-  const describe = async (words: string) => {
-    const form = page.getByRole("dialog", { name: "Edit picture" });
-    await form.getByLabel("Description").fill(words);
-    await form.getByRole("button", { name: "Done" }).click();
+  const form = page.getByRole("dialog", { name: "Edit picture" });
+  // The form's buttons are in view as it opens. Playwright scrolls the page when it finds one still moving with the
+  // opening form, which moves the form from under the tap; a finger does not.
+  const inForm = async (button: string) => {
+    await form.getByRole("button", { name: button }).tap({ scroll: "none" });
     await expect(form).toBeHidden();
+  };
+  const describe = async (words: string) => {
+    await form.getByLabel("Description").fill(words);
+    await inForm("Done");
   };
   const addCard = async () => {
     await page.getByRole("button", { name: "Add a card" }).click();
@@ -371,7 +376,7 @@ test("7. Moved cards and removed pictures are the same once saved, for the membe
   };
   const remove = async (card: Locator, name: string) => {
     await card.getByRole("button", { name }).tap();
-    await page.getByRole("button", { name: "Remove picture" }).tap();
+    await inForm("Remove picture");
   };
 
   await page.goto(mine);
