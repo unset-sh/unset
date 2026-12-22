@@ -74,7 +74,7 @@ sign-in reads the page again, and once a day every signed-in member's page is qu
 later and, holding the page's lock, copies the level Postgres holds to OpenFGA if it is the narrower one, then reads the
 page record once more. Only that read can open a page. A level nobody has confirmed from the record is copied as
 owner-only. A member's page leaves the queue only once its record
-was read and both stores hold its level; after eight tries each further one logs `page.stuck`, and `pagesStuck` in `/health` counts such pages. While a
+was read and both stores hold its level; after eight tries each further one logs `page.stuck`, and `pagesStuck` in `/health` counts such pages, but for one that was read and waits for its member to sign in. While a
 decision cannot be had, a reader gets an error, never the page.
 
 **When the page cannot be read**, because the member's PDS is down, both stores may agree on a level the member has
@@ -84,9 +84,9 @@ OpenFGA does not answer, and the job goes on looking. Only a read of the page st
 meanwhile does not. The copy in the AppView index does not keep the page open: it can be as old as the level.
 
 **Two standings are decided before either store or a space is asked**
-(`apps/api/src/domains/authz/public-page.ts`). A page is closed when its member was erased, when they came back and it
+(`apps/api/src/domains/authz/public-page.ts`). A page is closed when its member was erased or their erasure has begun, when they came back and it
 has not been read since, or when nobody could read it for a day: no one else sees a card of it, a private picture on one,
-or the member in people search. Unless they are erased, their name, picture and description stay readable, as they are on
+or the member in people search. Unless they are erased or being erased, their name, picture and description stay readable, as they are on
 every restricted page. Someone who never signed in to unset.sh has nothing to decide from: once a read shows that nothing is held about them, their
 public page's own record decides. OpenFGA is asked about them too, whoever decides, and has to hold nothing either.
 

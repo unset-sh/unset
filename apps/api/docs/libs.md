@@ -423,7 +423,14 @@ flowchart TD
 - **A finished try deletes only the row it began with.** Each ask and each try gives the row a new `version`. An indexer
   or API from before that column changes only `due_at`, so that is compared too.
 - **Nothing is let go.** From the eighth try `page.stuck` is logged as an error at each one, and `pagesStuck` in `/health`
-  counts the pages that have come that far. The page is done as soon as what stood in its way is gone.
+  counts the pages that have come that far. The page is done as soon as what stood in its way is gone. `owed_since` says
+  since when it is owed something, and `pagesOldestS` is the age of the oldest, so looks that fail show too.
+- **A member with no session** has nothing done with their grant. Their page's level is read in public, and when nothing
+  private is left to do the row goes. A change to fewer people or a publication that is owed waits for their next sign-in,
+  logged as `page.sync_waits`, and is not counted as stuck.
+- **A member being erased** gets no new row, and a row they have waits. Whether they still may be worked for
+  (`libs/postgres/eligibility.ts`) is asked again, with the lock, before each write to their PDS. Once shutdown begins, no
+  further write starts either.
 - **The page's lock is held throughout** (`domains/page/page-lease.ts`), with two connections of its own per API copy,
   so page jobs never take a request's. A process that lost the lock is refused by the
   [spaces' fence](../../../docs/decisions/0024-a-fence-orders-writes-to-a-members-spaces.md).
@@ -468,7 +475,9 @@ flowchart TD
 
 - **A visit is counted before it starts** and leaves the member due again in 12 minutes in case it never ends. One that
   fails is made again after 30 seconds, then twice as long each time up to an hour. Until then nobody's asking brings
-  the member back sooner. Nothing is given up.
+  the member back sooner, on purpose: a member whose space host is away would otherwise be visited at every notice. One
+  cut short because the process stops did not fail, and is due at once. Nothing is given up, and `graphOldestS` in
+  `/health` is how long the member owed a visit the longest has been.
 - **A visit ends only what it began with.** Each ask and each visit gives the row a new `version`, and the visit under way
   keeps its version in front of the place (`version|place`). An ask meanwhile leaves the member due; a visit that was
   overtaken changes nothing.
@@ -477,7 +486,9 @@ flowchart TD
   without the member.
 - **Everyone is looked at** at each start and once a day (04:00 UTC), or every ten minutes when space hosts cannot tell
   of changes (`SPACE_NOTIFY_KEY` is not set). This finds what no callback told of.
-- **The member's lock** is the requests' own, on two connections kept for the job.
+- **The member's lock** is the requests' own, on two connections kept for the job. Before each write and each notice the
+  visit asks whether it still holds it, whether the process is stopping, and whether either member is being erased. If one
+  says so it writes nothing more, and the next visit starts from the records as they are then.
 
 [`graph-job.integration.test.ts`](../src/wiring/graph-job.integration.test.ts) kills and doubles the process, empties the
 queue, takes the other member's host away and shifts the clock.

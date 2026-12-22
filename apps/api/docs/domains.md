@@ -464,7 +464,9 @@ stop using theirs within `IDENTITY_CACHE_TTL_S`, and drop them within the hour).
 Matrix user is deactivated, since the deactivation ends the sign-in that needs.
 
 Every erasure is recorded in `app.erasure_pending` before its first step, so one that stops anywhere finishes without
-the member: an hourly retry (`createErasureRetry`, 60 s per run) takes up to 20 due DIDs, longest waiting first, finds
+the member. From then on nobody else sees them, even while a later step fails and waits: their page, pictures and plugins
+answer others as if they were gone, and people search and the index leave them out. They keep what they need to finish
+the deletion, or to sign in and stay. Page and graph work begins no write for them. An hourly retry (`createErasureRetry`, 60 s per run) takes up to 20 due DIDs, longest waiting first, finds
 each one's Better Auth user older than the erasure, runs the whole erasure again and deletes the user, whose foreign keys
 take its sessions, accounts, passkeys, two-factor rows and agent tokens and consents. A DID becomes due 15 minutes after
 its erasure began; a failed try waits an hour, doubling to a day. Once the user is gone the row is deleted, so finished

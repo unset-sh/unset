@@ -629,12 +629,28 @@ decide, check that first:
    before going on.
 4. Take `AUTHZ_MODE` out of `staging.env` and deploy.
 
-To go back, wait until no page is queued, since OpenFGA may still be behind on one that is, then set `AUTHZ_MODE=openfga`
-and deploy:
+To go back, OpenFGA must hold exactly what Postgres does. Only the last of these steps says so; do not skip it:
 
-```sh
-dc exec postgres psql -U postgres -d unset -c "SELECT count(*) FROM appview.page_change"
-```
+1. Stop what changes permissions, and leave `api` running so that it finishes what is queued:
+   `dc stop web plugin-worker indexer`.
+2. Count the pages that are still to be tried, until the number no longer falls. What stays is pages whose PDS cannot be
+   read or whose member has to sign in:
+
+   ```sh
+   dc exec postgres psql -U postgres -d unset -c "SELECT count(*) FROM appview.page_change"
+   ```
+
+3. Stop the API too, and compare who owns each profile and account, each page's level and each plugin's grants:
+
+   ```sh
+   dc stop api
+   dc run --rm --no-deps api src/libs/openfga/compare-cli.ts
+   ```
+
+   It prints how many tuples OpenFGA lacks (`missing`) and has too many (`extra`), by relation, and changes nothing.
+
+4. Only if it exited 0, set `AUTHZ_MODE=openfga` and deploy. On any other exit start the services again as they were:
+   Postgres goes on deciding, and a difference in a level goes away once its page was tried again.
 
 ### Going back to an older image
 
@@ -753,11 +769,21 @@ such job is logged once as `jobs.exhausted` (error) with its name. A number abov
 `pagesStuck` is there too: pages still queued after eight tries. Their members' changes are not finished: a card may
 still be where it was, or an audience may lack a new one. Nothing is given up, so the number falls by itself once the
 cause is gone, most often a PDS that does not answer. Each further try logs `page.stuck` (error) with a `reason` and
-nobody's name. To find the pages, on the VM:
+nobody's name. A page that was read and only waits for its member to sign in is not counted, nor is one whose member is
+being deleted.
+
+**The numbers to act on are `pagesOldestS` and `graphOldestS`:** for how many seconds the page, and the member whose
+follows and friendships are due, that waited longest have been waiting. Both are 0 when nothing waits, and grow when each
+try fails and also when nobody tries, because the looks at the table fail or the queue is stuck. Act when either passes
+3600, an hour. `page.look_failed` and `graph.look_failed` in the log say that the looks fail. Otherwise the member's PDS,
+or that of someone they wrote to, does not answer: one that is gone for good keeps the number up until its account is
+deleted or moves. To find the pages, on the VM:
 
 ```sh
 dc exec postgres psql -U postgres -d unset -c \
-  "SELECT did, attempts, due_at, unread_since FROM appview.page_change WHERE attempts >= 8"
+  "SELECT did, attempts, due_at, owed_since, unread_since FROM appview.page_change ORDER BY owed_since LIMIT 20"
+dc exec postgres psql -U postgres -d unset -c \
+  "SELECT did, attempts, due_at, owed_since FROM app.graph_due WHERE due_at <= now() OR attempts > 0 ORDER BY owed_since LIMIT 20"
 ```
 
 OpenFGA serves Prometheus metrics on `openfga:2112/metrics` and Synapse on `synapse:9000/_synapse/metrics`. Neither
