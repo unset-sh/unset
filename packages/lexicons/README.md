@@ -21,19 +21,23 @@ type Profile = sh.unset.actor.profile.Main;
 - `lexicons/sh/unset/<name>.json`: the schemas, laid out by NSID, with `lexicons.json` in this package beside
   them (the `@atproto/lex` per-package layout). The package, its generated code and the `sh.unset`
   documents are MIT (`LICENSE`; `lexicons/LICENSE` covers the documents where they are copied on their own), except
-  the upstream `com.atproto` document below, which keeps its own licence.
-- `src/gen/`: git-ignored types and validators written by `lex build` (<https://www.npmjs.com/package/@atproto/lex>), with the export
-  lines of each namespace file sorted by `scripts/sort-exports.ts`. They import only `@atproto/lex-schema` at run time.
+  the upstream `com.atproto` documents below, which keep their own licence.
+- `src/gen/`: git-ignored types and validators written by `lex build` (<https://www.npmjs.com/package/@atproto/lex>), with the module
+  lines sorted by `scripts/sort-generated.ts`, since the builder writes them in the order the file system lists the schemas.
+  A clean checkout and a second run give the same bytes (`scripts/generate.test.ts`). They import only `@atproto/lex-schema` at run time.
 - `types/`: git-ignored declarations for `src/`, which other workspaces type-check against, written by `tsc -p tsconfig.types.json`. The generated
   sources assume `exactOptionalPropertyTypes` is off, which every workspace here turns on; declarations carry the same
   types without the failing call.
-- `src/index.ts`: the one entry point, plus `fromJson` for records that arrive as JSON.
+- `src/index.ts`: the entry point, plus `fromJson` for records that arrive as JSON and `toJson` for the way back.
 
 Only this package imports `@atproto/lex-*` (the root `.dependency-cruiser.cjs`).
 
-`lexicons/com/atproto/repo/strongRef.json` is the published document `lex install com.atproto.repo.strongRef`
-fetched (`@atproto/lex`, a dev dependency), identified by the CID in `lexicons.json`; it is not edited here and
-keeps its upstream licence. It sits in `lexicons/` so `lex build` can resolve references to it; `src/index.ts` does not export `com`. `lex install` deletes every file in
+`lexicons/com/atproto/` holds the published documents our schemas refer to and the methods the API calls with a generated
+type. Each is identified by the CID in `lexicons.json`; none is edited here, and each keeps its upstream licence. They sit
+in `lexicons/` so `lex build` can resolve references to them, and `src/atproto.ts` exports them as
+`@unset-sh/lexicons/atproto`, apart from the `sh.unset` entry point. To add one, run `lex install <nsid>` (`@atproto/lex`,
+a dev dependency) in a copy of this folder, bring the new files and `lexicons.json` back, and record the shapes with
+`bun scripts/lexicon-compat.ts --update`. In this folder itself `lex install` deletes every file in
 `lexicons/` that `lexicons.json` does not list, which includes all the `sh.unset` documents, so restore them from Git
 after running it (`lex install --ci` deletes them too).
 

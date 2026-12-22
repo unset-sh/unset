@@ -3,7 +3,7 @@
 // only place that imports @atproto/lex-*, so replacing the generator touches this folder alone.
 import { cidForLex } from "@atproto/lex-cbor";
 import { type BlobRef, isCidForBytes, parseCidSafe } from "@atproto/lex-data";
-import { jsonToLex } from "@atproto/lex-json";
+import { jsonToLex, lexToJson } from "@atproto/lex-json";
 
 import * as generated from "./gen/sh.ts";
 
@@ -44,6 +44,14 @@ export function recordSchema(nsid: string): RecordLexicon | undefined {
  */
 export function fromJson(value: unknown): unknown {
   return jsonToLex(value as Parameters<typeof jsonToLex>[0]);
+}
+
+/**
+ * `fromJson` the other way: a value in the data model as the JSON an XRPC message carries, so a blob reference or a link
+ * the official client parsed goes on as the PDS sent it.
+ */
+export function toJson(value: unknown): unknown {
+  return lexToJson(value as Parameters<typeof lexToJson>[0]);
 }
 
 /**
