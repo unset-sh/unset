@@ -443,8 +443,10 @@
     <time datetime={request.createdAt} title={timeText(request.createdAt)}>{agoText(request.createdAt, now)}</time>
   </p>
   {#if request.description}<p dir="auto" class="mt-3">{request.description}</p>{/if}
-  <a class="mt-3 inline-block text-sm" href={resolve("/(app)/@[actor=actor]", { actor: request.handle ?? request.did })}
-    >View page →</a
+  <a
+    data-role="text-link"
+    class="mt-3 inline-block text-sm"
+    href={resolve("/(app)/@[actor=actor]", { actor: request.handle ?? request.did })}>View page →</a
   >
   <!-- Always on the page, so a change of its text is read out; a region inserted already filled often is not. -->
   <div role="status">

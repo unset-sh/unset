@@ -6,14 +6,26 @@
 // each value as a parameter.
 import { describe, expect, test } from "bun:test";
 import { Glob } from "bun";
+import { join } from "node:path";
+
+const ROOT = join(import.meta.dir, "../../../../..");
+
+/** The files under `folder` that call it, tests aside. */
+async function callersIn(folder: string): Promise<string[]> {
+  const callers: string[] = [];
+  for await (const path of new Glob("{src,scripts}/**/*.ts").scan(join(ROOT, folder))) {
+    if (path.endsWith(".test.ts")) continue;
+    if (/\.unsafe\s*\(/.test(await Bun.file(join(ROOT, folder, path)).text())) callers.push(path);
+  }
+  return callers;
+}
 
 describe("sql.unsafe", () => {
   test("appears in no API source", async () => {
-    const offenders: string[] = [];
-    for await (const path of new Glob("{src,scripts}/**/*.ts").scan(".")) {
-      if (path.endsWith(".test.ts")) continue;
-      if (/\.unsafe\s*\(/.test(await Bun.file(path).text())) offenders.push(path);
-    }
-    expect(offenders).toEqual([]);
+    expect(await callersIn("apps/api")).toEqual([]);
+  });
+
+  test("is found where it is allowed, so the same scan would find it here", async () => {
+    expect((await callersIn("packages/db")).toSorted()).toEqual(["src/db.ts", "src/roles.ts", "src/test-database.ts"]);
   });
 });
