@@ -5,10 +5,8 @@ import { routeAuthz } from "./shared/http/route-guards.ts";
 import { internalApi } from "./app.ts";
 import { createServer } from "./serve.ts";
 import { testDeps, WEB_ORIGIN } from "./app-tests/test-deps/index.ts";
-import { PICTURE, requestBody, problemOf, post } from "./app-tests/test-deps/requests.ts";
-
-/** A browser nonce: 32 bytes, base64url. */
-const NONCE = `${"A".repeat(42)}Q`;
+import { NONCE, problemOf, post } from "./app-tests/test-deps/requests.ts";
+import { sampleOf } from "./app-tests/test-deps/route-samples.ts";
 
 describe("every refusal is an RFC 9457 problem document", () => {
   test("a path with no route, through the whole server", async () => {
@@ -193,119 +191,9 @@ describe("every refusal is an RFC 9457 problem document", () => {
 
 describe("route access", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
-  const bodyFor: Record<string, unknown> = {
-    "POST /auth/sign-in/atproto": { handle: "alice.example.com", nonce: NONCE },
-    "POST /auth/sign-up/atproto": { nonce: NONCE },
-    "POST /auth/sign-in/atproto/callback": {
-      query: "code=x&state=y",
-      nonce: NONCE,
-    },
-    "PATCH /me/profile": { displayName: "Alice", cid: "" },
-    "PATCH /me/page": { visibility: "public" },
-    "POST /xrpc/com.atproto.space.confirmRegistration": { space: "at:space/x", token: "t", challenge: "c" },
-    "POST /xrpc/com.atproto.space.notifySpaceUpdate": { space: "at:space/x", token: "t", update: {} },
-    "PUT /me/legal": { terms: "2026-12-01", privacy: "2026-12-01" },
-    "PATCH /me/preferences": { friendRequests: "anyone" },
-    "PATCH /me/notification-settings": { changes: [{ source: "people", show: false }] },
-    "PATCH /me/style": { accent: "blue", cid: "" },
-    "POST /me/inbox/answers": {
-      did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
-      kind: "friend",
-      answer: "approved",
-    },
-    "POST /reports": {
-      subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
-      reason: "spam",
-    },
-    "POST /me/link-previews": { uri: "https://news.example/a" },
-    "POST /me/bookmarks": {
-      subject: "at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.actor.page/self",
-    },
-    "POST /visitor-reports": { subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", reason: "spam" },
-    "POST /communities": { name: "riders", displayName: "Riders" },
-    "PUT /me/discoverability": { searchEngines: true, aiSearch: false },
-    "PUT /me/plugins/:name": { operations: [], author: "did:web:unset.sh" },
-    "PUT /me/plugins/:name/settings": { values: {} },
-    "POST /me/plugins/:name/invoke": { input: null },
-    "PATCH /me/page/documents": { documents: [] },
-    "PATCH /communities/:actor/tabs/:tab/documents": { documents: [] },
-    "PATCH /communities/:actor": { joinPolicy: "open" },
-    "PUT /communities/:actor/avatar": { draft: "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f", cid: "" },
-    "PUT /communities/:actor/join-form": { rules: [], questions: [] },
-    "PUT /me/page/cards/:rkey/visibility": {
-      cid: "bafyreicid",
-      visibility: null,
-    },
-    "POST /me/passkeys": { ceremony: "c", response: {} },
-    "PATCH /me/passkeys/:id": { name: "Key" },
-    "POST /me/passkey-assertions": { ceremony: "c", response: {} },
-    "PUT /me/authenticator": { code: "123456" },
-    "POST /me/security-email-registrations": { email: "a@example.com" },
-    "PUT /me/security-email": { code: "123456" },
-    "POST /me/confirmations": { method: "authenticator", code: "123456" },
-    "POST /me/notifications/seen": {
-      upTo: "00000000-0000-4000-8000-000000000001",
-    },
-    "POST /me/notifications/dismissals": {
-      ids: ["00000000-0000-4000-8000-000000000001"],
-    },
-    "POST /me/images": PICTURE,
-    "POST /me/images/from-library": {
-      rkey: "3jzfcijpj2z2a",
-      cid: "bafyreicidcidcid",
-    },
-    "POST /me/pictures": { draft: "00000000-0000-4000-8000-000000000001" },
-    "POST /me/chat/tickets": { state: "S".repeat(43) },
-    "POST /chat-door/contacts": { envelope: "a.b" },
-    "POST /chat-door/names": { envelope: "a.b" },
-    "POST /chat-door/devices/end": { envelope: "a.b" },
-    "POST /chat-door/passkeys": { envelope: "a.b" },
-    "POST /chat-door/passkeys/verify": {
-      envelope: "a.b",
-      assertion: {
-        id: "AA",
-        rawId: "AA",
-        type: "public-key",
-        response: {
-          clientDataJSON: "AA",
-          authenticatorData: "AA",
-          signature: "AA",
-        },
-        clientExtensionResults: {},
-      },
-    },
-    "POST /chat-door/setup": { envelope: "a.b" },
-    "POST /chat-door/blocks": { envelope: "a.b" },
-    "POST /chat-door/reports": { envelope: "a.b", reason: "spam", earlier: [] },
-    "POST /chat-door/space-copies/status": { envelope: "a.b" },
-    "POST /chat-door/space-copies": {
-      envelope: "a.b",
-      file: "AAAA",
-      keyCount: 1,
-    },
-    "POST /chat-door/space-copies/read": { envelope: "a.b" },
-    "POST /chat-door/media/delete": { envelope: "a.b" },
-    "POST /me/agent-consents": { oauth_query: "client_id=x", accept: true },
-  };
   const call = (app: ReturnType<typeof internalApi>, route: string) => {
-    const [method, path] = route.split(" ") as [string, string];
-    return app.handle(
-      new Request(
-        `http://backend${path
-          .replaceAll(":id", "01")
-          .replaceAll(":rkey", "3jzfcijpj2z2a")
-          .replaceAll(":actor", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
-          .replaceAll(":did", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
-          .replaceAll(":kind", "follow")
-          .replaceAll(":name", "hello")
-          .replaceAll(":key", "a".repeat(32))
-          .replace(":file", "bafyfile")}${route === "GET /me/agent-requests" ? "?oauth_query=client_id%3Dx" : ""}`,
-        {
-          method,
-          ...requestBody(bodyFor[route]),
-        },
-      ),
-    );
+    const { path, init } = sampleOf(route);
+    return app.handle(new Request(`http://backend${path}`, init));
   };
 
   // What each route declared through the authz macros (shared/http/route-guards.ts).
@@ -393,39 +281,11 @@ describe("route access", () => {
   test("every route refuses a cookie from another origin before it runs", async () => {
     const app = internalApi(testDeps());
     for (const route of Object.keys(ROUTE_AUTHZ)) {
-      const [method, path] = route.split(" ") as [string, string];
-      const body = bodyFor[route];
-      // Parameters that pass their route's schema, so the request reaches the origin check.
-      const sample = path
-        .replace(":actor", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
-        .replace(":did", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
-        .replace(":kind", "follow")
-        .replace(":rkey", "3jzfcijpj2z2i")
-        .replace(":file", "bafyfile")
-        .replace(":name", "hello")
-        .replace(":key", "a".repeat(32))
-        .replace(":tab", "public")
-        .replace(":cid", "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm")
-        .concat(route === "GET /search/web" ? "?q=x" : "")
-        .concat(
-          route === "GET /search/media"
-            ? "?" +
-                new URLSearchParams({
-                  path: "/image?url=https://example.com/a&h=" + "a".repeat(64),
-                }).toString()
-            : "",
-        )
-        .concat(route === "GET /discoverable-profiles" ? "?for=ai-search" : "")
-        .concat(route === "GET /me/agent-requests" ? "?oauth_query=client_id%3Dx" : "");
+      const { path, init } = sampleOf(route);
       const response = await app.handle(
-        new Request(`http://backend${sample}`, {
-          method,
-          ...requestBody(body),
-          headers: {
-            cookie: "x=1",
-            origin: "https://evil.example",
-            ...requestBody(body).headers,
-          },
+        new Request(`http://backend${path}`, {
+          ...init,
+          headers: { ...init.headers, cookie: "x=1", origin: "https://evil.example" },
         }),
       );
       expect({ route, status: response.status }).toEqual({
