@@ -950,7 +950,7 @@ describe("deleting a picture", () => {
   const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
   const FILE = "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy";
   const remove = (app: ReturnType<typeof internalApi>) =>
-    app.handle(new Request(`http://backend/me/pictures/${FILE}`, { method: "DELETE" }));
+    app.handle(new Request(`http://backend/me/pictures/${FILE}?records=3jzfcijpj2z2i`, { method: "DELETE" }));
 
   test("the avatar's picture takes the avatar back to the generated one first, and a failed reset deletes nothing", async () => {
     const steps: string[] = [];
@@ -980,6 +980,12 @@ describe("deleting a picture", () => {
           privateCards: {
             listRecords: async () => ({ ok: true, records: [] }),
           },
+          narrowings: {
+            of: async () => [],
+            clear: async () => {},
+            begin: async (_did, ask) => ({ ...ask, version: "v", state: "moving", rev: null }),
+            update: async (_did, held, to) => ({ ...held, ...to }) as typeof held,
+          },
         }),
       );
     expect((await remove(app(FILE, "ok"))).status).toBe(404);
@@ -988,7 +994,7 @@ describe("deleting a picture", () => {
     expect((await remove(app("bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku", "ok"))).status).toBe(404);
     expect(steps).toEqual(["delete"]);
     steps.length = 0;
-    expect((await remove(app(FILE, "pds_unreachable"))).status).toBe(503);
+    expect((await remove(app(FILE, "pds_unreachable"))).status).toBe(202);
     expect(steps).toEqual(['edit {"avatar":null}']);
   });
 });

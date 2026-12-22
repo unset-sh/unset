@@ -1,5 +1,5 @@
 // The caller's main page: who sees their profile. Each route asks the authorizer before it acts; choosing who sees the profile is changing it, so the routes ask about the profile.
-import { Elysia, t } from "elysia";
+import { Elysia, status as answer, t } from "elysia";
 import { authz } from "../../server/http/route-guards.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
@@ -14,10 +14,11 @@ import {
   rehomeCards,
   chooseCardVisibility,
 } from "../../domains/page/card-visibility.ts";
-import { heldFor, type Narrowings, type ShownLevel, stricter } from "../../domains/page/narrowing.ts";
+import { heldFor, type Narrowings, pictureRow, type ShownLevel, stricter } from "../../domains/page/narrowing.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "../image/contracts.ts";
 import type { ProfilesPort } from "../profile/contracts.ts";
-import { addPicture, deletePicture, listPictures } from "../../domains/profile/pictures.ts";
+import { addPicture, listPictures } from "../../domains/profile/pictures.ts";
+import { holdPicture, keepPicture, tryPicture } from "../../domains/profile/picture-deletion.ts";
 import {
   type DraftPictures,
   holdDeletes,
@@ -25,6 +26,7 @@ import {
   readOwnedDocuments,
   saveOwnedPages,
 } from "../../domains/page/own-documents.ts";
+import type { StoreFailure } from "../../domains/profile/store.ts";
 import { ALWAYS, problem } from "../../server/http/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/contracts.ts";
@@ -40,8 +42,9 @@ import {
   NewPictureAnswer,
   NewPictureBody,
   NewPictureRefused,
-  PictureConflict,
+  PictureHeldBody,
   PictureParams,
+  PictureQuery,
   PicturesBody,
   ReadFailed,
   WriteConflict,
@@ -87,6 +90,22 @@ export type PageDeps = {
 
 /** Refusals only the member can lift; until then nothing can finish their change. */
 const NEEDS_SIGN_IN: ReadonlySet<string> = new Set(["session_ended", "scope_missing"]);
+
+/** The answer when the caller's pictures could not be read. */
+function picturesUnread(failure: StoreFailure) {
+  switch (failure) {
+    case "session_ended":
+      return answer(401, problem(401, failure));
+    case "scope_missing":
+      return answer(403, problem(403, failure));
+    case "failed":
+      return answer(502, problem(502, failure));
+    case "pds_unreachable":
+      return answer(503, problem(503, failure));
+    default:
+      return unreachable(failure);
+  }
+}
 
 export function plugin({
   sessions,
@@ -557,30 +576,25 @@ export function plugin({
           tags: ["page"],
         },
       },
-      async ({ session, status }) => {
-        const result = await listPictures({ public: cards, private: privateCards }, session.did);
-        if (result.ok) {
-          return {
-            data: result.pictures.map((picture) => ({
+      async ({ session }) => {
+        const [result, recorded] = await Promise.all([
+          listPictures({ public: cards, private: privateCards }, session.did),
+          narrowings.of(session.did),
+        ]);
+        if (!result.ok) return picturesUnread(result.failure);
+        return {
+          data: result.pictures.map((picture) => {
+            const row = heldFor(recorded, pictureRow(picture.file));
+            return {
               ...picture,
               records: [...picture.records],
               uses: [...picture.uses],
-            })),
-          };
-        }
-        const { failure } = result;
-        switch (failure) {
-          case "session_ended":
-            return status(401, problem(401, failure));
-          case "scope_missing":
-            return status(403, problem(403, failure));
-          case "failed":
-            return status(502, problem(502, failure));
-          case "pds_unreachable":
-            return status(503, problem(503, failure));
-          default:
-            return unreachable(failure);
-        }
+              ...(row === undefined
+                ? {}
+                : { deleting: row.state === "conflict" ? ("asks" as const) : ("again" as const) }),
+            };
+          }),
+        };
       },
     )
     .post(
@@ -649,84 +663,98 @@ export function plugin({
       {
         authz: { resource: "profile", action: "update" },
         params: PictureParams,
+        query: PictureQuery,
         response: {
+          202: PictureHeldBody,
           204: t.Void(),
           401: PageRefused[401],
           403: PageRefused[403],
           404: CardMissing,
-          409: PictureConflict,
-          502: WriteFailed,
+          502: ReadFailed,
           503: PageRefused[503],
           ...ALWAYS,
+          400: BadBody,
         },
         detail: {
           summary: "Delete one of the caller's pictures, and take it out of every card",
           description:
             "Removes every use of picture `file` (its blob CID) from the caller's cards in both stores (a markdown " +
-            "card loses its `![…](at://…)` too), then deletes its records: one commit per store. " +
-            "`not_found`: no record of that file. `card_kept`: a card's text names the picture in a form not " +
-            "removed here; nothing was written. `conflict`: the repo or space changed during the delete; read " +
-            "again. A commit that failed after the other store's landed leaves the picture listed; deleting again " +
-            "finishes it. A picture that is the caller's avatar stops being it first: the profile goes back to the " +
-            "generated avatar, and a failure there deletes nothing.",
+            "card loses its `![…](at://…)` too), then deletes its records: one commit per store. A picture that is " +
+            "the caller's avatar stops being it first. Nobody else is shown the picture from the moment it is asked, " +
+            "whatever the PDS does: `records` names the records that hold it, for a PDS that does not answer; " +
+            "without it the PDS is read first, and nothing is recorded when that fails. 202: not deleted yet. With " +
+            "`again` the server keeps trying; without it, after a refusal, the caller deletes it again or keeps it " +
+            "(`POST /me/pictures/:file/keep`). `card_kept`: a card's text names the picture in a form not removed " +
+            "here, and nobody else is shown that card meanwhile. `not_found`: no record of that file.",
+          tags: ["page"],
+        },
+      },
+      async ({ session: { did }, params: { file }, query, status }) =>
+        audiences.run(did, async () => {
+          const stores = { public: cards, private: privateCards };
+          let keys = query.records?.split(",");
+          if (keys === undefined) {
+            const listed = await listPictures(stores, did);
+            if (!listed.ok) return picturesUnread(listed.failure);
+            keys = listed.pictures.find((each) => each.file === file)?.records.map((record) => record.rkey) ?? [];
+          }
+          const { row, before } = await holdPicture(narrowings, did, file, keys);
+          const dropAvatar = async (owner: Did, chosen: string) => {
+            const own = await profiles.get(owner);
+            if (!own.ok || own.profile.avatar !== chosen) return own;
+            const edited = await profiles.edit(owner, { avatar: null });
+            if (edited.ok) return edited;
+            const { reason } = edited;
+            return {
+              ok: false,
+              reason: reason === "field_refused" || reason === "avatar_refused" ? "failed" : reason,
+            } as const;
+          };
+          const tried = await tryPicture(
+            { stores, narrowings, withdraw: audiences.withdraw, dropAvatar },
+            did,
+            row,
+            "member",
+          );
+          if (typeof tried === "object" && tried.again) return status(202, tried);
+          // The picture's own outcome is certain by now; copies that could not be published come later.
+          if (!(await audiences.publish(did)) && !(await publishLater(narrowings, did)))
+            return status(503, problem(503, "pds_unreachable"));
+          if (typeof tried === "object") return status(202, tried);
+          // Deleted by an earlier try, though the caller's page still showed it.
+          return tried === "none" && before === undefined
+            ? status(404, problem(404, "not_found"))
+            : status(204, undefined);
+        }),
+    )
+    .post(
+      "/me/pictures/:file/keep",
+      {
+        authz: { resource: "profile", action: "update" },
+        params: PictureParams,
+        response: {
+          204: t.Void(),
+          401: PageRefused[401],
+          403: PageRefused[403],
+          404: CardMissing,
+          503: PageRefused[503],
+          ...ALWAYS,
+          400: BadBody,
+        },
+        detail: {
+          summary: "Keep a picture whose deletion is not done",
+          description:
+            "Ends the deletion of picture `file` that `DELETE /me/pictures/:file` answered 202 to: the cards that " +
+            "still hold it show it again, to whoever sees them. A store it was already deleted from stays without " +
+            "it. `not_found`: no deletion of it is waiting.",
           tags: ["page"],
         },
       },
       async ({ session, params, status }) =>
-        audiences.run(session.did, async () => {
-          if (!(await audiences.withdraw(session.did))) return status(503, problem(503, "pds_unreachable"));
-          const own = await profiles.get(session.did);
-          const reset =
-            own.ok && own.profile.avatar !== params.file
-              ? own
-              : own.ok
-                ? await profiles.edit(session.did, { avatar: null })
-                : own;
-          if (!reset.ok) {
-            const { reason } = reset;
-            switch (reason) {
-              case "session_ended":
-                return status(401, problem(401, reason));
-              case "scope_missing":
-                return status(403, problem(403, reason));
-              case "conflict":
-                return status(409, problem(409, reason));
-              case "pds_unreachable":
-                return status(503, problem(503, reason));
-              default:
-                return status(502, problem(502, "failed"));
-            }
-          }
-          const result = await deletePicture({ public: cards, private: privateCards }, session.did, params.file);
-          if (!(await audiences.publish(session.did))) return status(503, problem(503, "pds_unreachable"));
-          if (result.ok) return status(204, undefined);
-          if ("code" in result) {
-            const { code } = result;
-            switch (code) {
-              case "not_found":
-                return status(404, problem(404, code));
-              case "card_kept":
-              case "conflict":
-                return status(409, problem(409, code));
-              case "unconfirmed":
-                return status(502, problem(502, "failed"));
-              default:
-                return unreachable(code);
-            }
-          }
-          const { failure } = result;
-          switch (failure) {
-            case "session_ended":
-              return status(401, problem(401, failure));
-            case "scope_missing":
-              return status(403, problem(403, failure));
-            case "failed":
-              return status(502, problem(502, failure));
-            case "pds_unreachable":
-              return status(503, problem(503, failure));
-            default:
-              return unreachable(failure);
-          }
-        }),
+        audiences.run(session.did, async () =>
+          (await keepPicture(narrowings, session.did, params.file))
+            ? status(204, undefined)
+            : status(404, problem(404, "not_found")),
+        ),
     );
 }

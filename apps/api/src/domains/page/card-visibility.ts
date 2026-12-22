@@ -14,12 +14,14 @@ import {
   changeUnread,
   heldFor,
   heldPage,
+  heldPictureKeys,
   holds,
   holdTo,
   LATE_COPIES,
   letGo,
   type Narrowing,
   type Narrowings,
+  pictureRow,
   type ShownLevel,
   stricter,
 } from "./narrowing.ts";
@@ -302,9 +304,19 @@ async function relevel(did: Did, side: Side, copy: Copy, level: Visibility | nul
   return done.ok ? { ok: true as const, cid: copy.cid } : done;
 }
 
+/** Adds each picture record in `creates` whose file is being deleted to that deletion, before it is written. */
+async function noteCopies(narrowings: Narrowings, did: Did, creates: readonly DocumentWrite[]): Promise<void> {
+  for (const write of creates) {
+    const file = write.op === "create" ? fileOf({ rkey: write.rkey, cid: "", value: write.record })?.file : undefined;
+    const row = file === undefined ? undefined : heldFor(await narrowings.of(did), pictureRow(file));
+    if (row !== undefined)
+      await narrowings.update(did, row, { sourceCid: [...heldPictureKeys(row), write.rkey].join(" ") });
+  }
+}
+
 /** Writes `copy`, held in `from`, into `to` under the same key, over any copy there; answers its CID. */
 async function copyInto(
-  { stores, files }: CardMoves,
+  { stores, files, narrowings }: CardMoves,
   did: Did,
   rkey: string,
   { from, to, copy, level, now }: { from: Side; to: Side; copy: Copy; level: Visibility | null; now: string },
@@ -315,6 +327,7 @@ async function copyInto(
   if (record === null) return { ok: false as const, reason: "page_invalid" as const };
   const carried = await carryPictures(stores, files, from.name, did, copy.value as Entry);
   if (!carried.ok) return carried;
+  await noteCopies(narrowings, did, carried.creates);
   const written = await commit(to.repo, did, to.head, [
     ...carried.creates,
     { op: to.copy === undefined ? "create" : "update", collection: CARD_COLLECTION, rkey, record: carried.value },

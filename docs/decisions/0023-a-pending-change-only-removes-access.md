@@ -46,6 +46,11 @@ unfinished, the CID of the public version it started from. It never holds conten
   asks the member after a refusal, when the card has changed, or when its own try got no answer and the card is still
   there. The member then deletes it again or shows it again. Until one of these has happened the card stays hidden. Only
   a save refused because the card or page changed meanwhile puts the row back as it was.
+- **A picture deleted from the library is held the same way.** One row names the picture's file and its library records.
+  From then on nobody else is shown one of those records: a card is shown without the picture, and a card with nothing
+  else, or whose text names it in a form unset cannot remove, is not shown. The worker tries again as for a card, also
+  when a card changed meanwhile. After a refusal, or when such a text is in the way, the member deletes the picture
+  again or shows it again. If it is their avatar, others see the generated one.
 - **A card as open as its page goes with the page.** When the member opens the page while such a card's own change is
   unfinished, the card is opened with it, as the member asked for both. Any other card's own change holds.
 - **A write belongs to its change.** Every write asks the page's lock first. Every public write names the head read
@@ -62,6 +67,7 @@ is served only to its owner, or with a card that shows it and that the caller is
   lists still uses stays in the public repo, but unset serves it to nobody else.
 - **The member's own PDS.** It answers anyone directly until the public copy is deleted. Texts say "hidden on unset",
   never that something is gone everywhere.
+- **The avatar in people search.** Its list can name an avatar whose deletion waits; its file is not served.
 - **Accounts their host stopped serving.** They are hidden by their own rule (`appview.account`), not by a row here.
 - **An edited card shows its old words** until the index hears of the new ones, normally within seconds. A row can only
   hide a card, so recording each edit would take the card away from everybody for that time.

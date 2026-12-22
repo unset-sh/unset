@@ -21,6 +21,18 @@ export const REOPENED = "/";
 export const LATE_COPIES = "//";
 
 /**
+ * The `card` of the deletion of a picture is this and the picture's file (its blob CID). Its `sourceCid` holds the keys
+ * of the library records with that file, apart by spaces. While it holds, and after it, nobody else is shown a card with
+ * one of those records in it.
+ */
+const PICTURE = "/picture/";
+export const pictureRow = (file: string): string => `${PICTURE}${file}`;
+export const pictureFile = ({ card }: Narrowing): string | undefined =>
+  card.startsWith(PICTURE) ? card.slice(PICTURE.length) : undefined;
+export const heldPictureKeys = (row: Narrowing): readonly string[] =>
+  pictureFile(row) === undefined ? [] : (row.sourceCid ?? "").split(" ").filter((key) => key !== "");
+
+/**
  * `moving`: writes are left. `settling`: every write has landed, and the public repo is still to be seen without it. `conflict`:
  * only the member can end it, since both copies changed or they asked for more people and that did not finish.
  * `finished`: only the versions up to `rev` stay hidden.
@@ -28,7 +40,7 @@ export const LATE_COPIES = "//";
 export type NarrowingState = "moving" | "settling" | "conflict" | "finished";
 
 export type Narrowing = {
-  /** A card's record key, or WHOLE_PAGE. */
+  /** A card's record key, WHOLE_PAGE, or a picture's `pictureRow`. */
   readonly card: string;
   /** The most open level an outsider may read it at. */
   readonly level: Visibility;

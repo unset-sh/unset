@@ -64,6 +64,18 @@ export const WriteFailed = Problem(502, ["record_invalid", "failed"]);
 /** Where a library image lives: the member's repo, or their personal space (domains/profile/pictures.ts). */
 const Store = t.Union([t.Literal("public"), t.Literal("private")]);
 export const PictureParams = closed({ file: Cid });
+/** The keys of the picture's records, as `GET /me/pictures` gave them, apart by commas. */
+export const PictureQuery = closed({
+  records: t.Optional(t.String({ maxLength: 4096, pattern: "^[A-Za-z0-9._:~-]{1,512}(,[A-Za-z0-9._:~-]{1,512})*$" })),
+});
+/**
+ * The picture is gone for everyone else and not deleted yet. `again`: the server keeps trying; without it only the member
+ * goes on, by deleting it again or keeping it. `reason`: why this try did not do it.
+ */
+export const PictureHeldBody = closed({
+  again: t.Boolean(),
+  reason: t.UnionEnum(["pds_unreachable", "session_ended", "scope_missing", "failed", "card_kept"]),
+});
 /** The caller's pictures, newest first: one per file, its records in either store, and the cards that use them. */
 export const PicturesBody = closed({
   data: t.Array(
@@ -74,10 +86,11 @@ export const PicturesBody = closed({
       createdAt: t.String(),
       records: t.Array(closed({ store: Store, rkey: Rkey, cid: Cid }), { minItems: 1 }),
       uses: t.Array(closed({ store: Store, card: Rkey, kind: t.String({ maxLength: 64 }) })),
+      /** Deleted, and not gone yet: nobody else sees it. The server tries `again`, or `asks` the member. */
+      deleting: t.Optional(t.UnionEnum(["again", "asks"])),
     }),
   ),
 });
-export const PictureConflict = Problem(409, ["conflict", "card_kept"]);
 /** A picture draft (POST /me/images) to keep in the caller's personal space. */
 export const NewPictureBody = closed({ draft: t.String({ format: "uuid" }) });
 export const NewPictureAnswer = closed({ rkey: Rkey, cid: Cid });

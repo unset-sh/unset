@@ -2,7 +2,16 @@
 // member's PDS (com.atproto.repo.getRecord) when the index has not got it. The index goes first: a page's level or card
 // changed moments ago can show as it was until the indexer catches up, which is accepted over a PDS read on every
 // visit. An account erased here, or that its host does not serve, is not found, and nothing of it is read.
-import { heldLevels, type Narrowing, outsideRead, WHOLE_PAGE } from "../../domains/page/narrowing.ts";
+import {
+  heldLevels,
+  heldPictureKeys,
+  holds,
+  type Narrowing,
+  outsideRead,
+  pictureFile,
+  WHOLE_PAGE,
+} from "../../domains/page/narrowing.ts";
+import { imageUri, withoutPicturesIn } from "../../domains/profile/pictures.ts";
 import {
   CARD_COLLECTION,
   cardRefs,
@@ -213,10 +222,12 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       );
       const [record, ahead] =
         standing === "inactive" ? [records.fromPds, undefined] : [records.read, records.cardsAhead];
+      const gonePictures = new Set(narrowings.flatMap(heldPictureKeys).map((rkey) => imageUri(resolved.did, rkey)));
+      const outside = outsideRead(resolved.did, narrowings, record);
       const [member, style] = await Promise.all([
         own
           ? publicMember(resolved.did, record, undefined, ahead)
-          : publicMember(resolved.did, outsideRead(resolved.did, narrowings, record), forEveryone, ahead),
+          : publicMember(resolved.did, withoutPicturesIn(gonePictures, outside), forEveryone, ahead),
         publicStyle(record),
       ]);
       if (records.hidden() && !own) return { ok: false, reason: "not_found" };
@@ -227,7 +238,8 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       }
       const displayName = readField("displayName", member.profile);
       const description = readField("description", member.profile);
-      const avatar = chosenAvatar(member.profile);
+      const chosen = chosenAvatar(member.profile);
+      const avatar = narrowings.some((each) => holds(each) && pictureFile(each) === chosen) ? undefined : chosen;
       const held = heldLevels(narrowings);
       return {
         ok: true,
@@ -243,6 +255,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         ...(member.noPage ? { noPage: true } : {}),
         ...(member.noLevel ? { noLevel: true } : {}),
         ...(held.size === 0 ? {} : { held }),
+        ...(gonePictures.size === 0 ? {} : { gonePictures }),
         ...(narrowings.length === 0 ? {} : { changes: new Set(narrowings.map((each) => each.version)) }),
         style,
       };

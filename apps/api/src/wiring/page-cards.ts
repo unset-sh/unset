@@ -15,6 +15,8 @@ import { finishPage, type PageFinished } from "../domains/page/finish-narrowings
 import { AUDIENCE_SPACES, publishPage, withdrawAudience } from "../domains/profile/audience.ts";
 import { createProfileVisibility } from "../domains/profile/operations.ts";
 import { createPageLease } from "../domains/page/page-lease.ts";
+import { dropAvatarIn, type PictureDeletion } from "../domains/profile/picture-deletion.ts";
+import { createProfileStore } from "../libs/atproto/pds/profile-store.ts";
 import type { Images } from "./images.ts";
 import type { Stores } from "./stores.ts";
 
@@ -42,10 +44,13 @@ export function wirePageCards(
   );
   const guardedSpace = (type: SpaceType) =>
     pageLease.guard(createSpaceCardRepo(pdsCall, type, () => log.warn("pds.space_unfenced")));
-  const pageCards = { public: pageLease.guard(createCardRepo(pdsCall)), private: guardedSpace(PRIVATE_SPACE) };
   const files = pictureFiles({ public: libraryImages.read, private: privateImages.read });
   const recorded = createPageNarrowings(pool);
   const narrowings = { ...recorded, begin: pageLease.only(recorded.begin) };
+  const pageCards = { public: pageLease.guard(createCardRepo(pdsCall)), private: guardedSpace(PRIVATE_SPACE) };
+  const profiles = createProfileStore(pdsCall);
+  const dropAvatar: PictureDeletion["dropAvatar"] = async (did, file) =>
+    pageLease.held() ? dropAvatarIn(profiles)(did, file) : { ok: false, reason: "pds_unreachable" };
   const now = () => new Date().toISOString();
   const pages = createProfileVisibility({
     store: publicRepos === undefined ? pageCards.public : readWithoutGrant(pageCards.public, publicRepos),
@@ -83,7 +88,8 @@ export function wirePageCards(
     pageCards,
     pageChanges: createPageChanges(pool),
     /** Finishes the page's unfinished changes and moves each card whose place no longer matches. */
-    finishPage: (did: Did): Promise<PageFinished> => finishPage({ moves, pages, publish: publishAudiences }, did),
+    finishPage: (did: Did): Promise<PageFinished> =>
+      finishPage({ moves, pages, publish: publishAudiences, dropAvatar }, did),
   };
 }
 

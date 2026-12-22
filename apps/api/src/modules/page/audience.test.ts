@@ -73,7 +73,7 @@ describe("audience publication around page mutations", () => {
     // The deleted card is hidden from everyone else before anything can fail.
     ["/me/page/documents", "PATCH", { documents: [{ rkey: RKEY, cid: CID, delete: true }] }, ["hold"], 200],
     ["/me/page/documents", "PATCH", { documents: [{ rkey: RKEY, cid: CID, text: "Replacement" }] }, [], 503],
-    [`/me/pictures/${CID}`, "DELETE", undefined, [], 503],
+    [`/me/pictures/${CID}?records=${RKEY}`, "DELETE", undefined, ["hold"], 202],
   ])("%s %s also refuses destructive edits until withdrawal succeeds", async (path, method, body, first, status) => {
     const w = world();
     w.controls.withdrawal = false;
@@ -86,6 +86,7 @@ describe("audience publication around page mutations", () => {
         undeleted: [{ again: true }],
         stopped: "pds_unreachable",
       });
+    if (status === 202) expect(await answer.json()).toEqual({ again: true, reason: "pds_unreachable" });
     expect(w.events).toEqual(["lock", ...first, "withdraw", "unlock"]);
   });
 });

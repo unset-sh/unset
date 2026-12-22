@@ -267,7 +267,23 @@ private picture is copied into the repo when a public card uses it. A new pictur
 private until a card uses it. Deleting one removes it from every card first, then deletes its records. The lexicon
 already says a reader shows nothing for a reference to a deleted image, so this only keeps the cards tidy. A markdown
 card loses the picture's `![...](at://...)` from its text too; a text that still names the picture some other way is
-refused rather than left pointing at nothing.
+left as it is, and so is the picture (`card_kept`).
+
+The deletion is recorded in `app.page_narrowing` before the PDS is asked, as a card's is (`picture-deletion.ts`). The
+row's key is the picture's file; it holds the keys of the library records with that file, which the caller sends
+(`records`) because the PDS that knows them may be away. `withoutPicturesIn` takes those records out of each card before
+anyone else is shown it, from every store, and the picture's own route follows the cards. How it ends:
+
+| What happened                                                 | The row    | What happens next                                                    |
+| ------------------------------------------------------------- | ---------- | -------------------------------------------------------------------- |
+| Deleted                                                       | `finished` | Nothing; the records stay hidden                                     |
+| The PDS was away, the sign-in had ended, or a card changed    | `moving`   | The worker deletes it                                                |
+| The answer said nothing                                       | `moving`   | The worker deletes it if it is there, once; then the member is asked |
+| Refused, or a card's text names it in a form not removed here | `conflict` | The member deletes it again or shows it again                        |
+
+`DELETE /me/pictures/:file` answers 202 with `again` while the worker goes on, `GET /me/pictures` marks the picture
+`deleting`, and `POST /me/pictures/:file/keep` shows it again. A card moved meanwhile gets new records for its pictures;
+their keys join the row before they are written (`card-visibility.ts` `noteCopies`).
 
 ## Pictures and uploads
 

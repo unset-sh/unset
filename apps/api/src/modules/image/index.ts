@@ -6,6 +6,7 @@ import { authz } from "../../server/http/route-guards.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { showsImage } from "../../domains/page/public-page.ts";
+import { holds, type Narrowings, pictureFile } from "../../domains/page/narrowing.ts";
 import type { ImageUploads } from "../../domains/image/upload.ts";
 import { ALWAYS, problem } from "../../server/http/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
@@ -39,6 +40,7 @@ export type ImageDeps = {
   readonly authorizer: Authorizer;
   readonly publicProfiles: PublicProfilesPort;
   readonly visibleCards: VisibleCardsPort;
+  readonly narrowings: Pick<Narrowings, "of">;
   readonly members: Pick<MembersPort, "standing">;
   readonly trust: Pick<TrustPort, "allow" | "refund">;
 };
@@ -69,6 +71,7 @@ export function plugin({
   authorizer,
   publicProfiles,
   visibleCards,
+  narrowings,
   members,
   trust,
 }: ImageDeps) {
@@ -126,6 +129,18 @@ export function plugin({
     return narrowed === "yes" && again
       ? memberPicture(viewer, owner, rkey, cid, false)
       : { ok: false, reason: "unavailable" };
+  };
+  /** Whether the member deleted the picture that is their avatar, `cid` if the reader named one, and it is not gone yet. */
+  const deletingAvatar = async (owner: Did, cid: string | undefined): Promise<boolean | "unavailable"> => {
+    const rows = await narrowings.of(owner).catch(() => null);
+    if (rows === null) return "unavailable";
+    const files = rows.filter(holds).flatMap((row) => pictureFile(row) ?? []);
+    if (files.length === 0) return false;
+    if (cid !== undefined) return files.includes(cid);
+    // Read as anyone else is shown it: with no avatar while that picture is being deleted.
+    const page = await publicProfiles.read(owner);
+    if (!page.ok) return "unavailable";
+    return page.profile.avatar === undefined;
   };
   // One conversion per member at a time in this process, so one account cannot take several of the worker's slots.
   // It cannot bound memory: Elysia has read the body before the handler runs. The server bounds that before the body
@@ -215,7 +230,7 @@ export function plugin({
             "from the owner's PDS with no session, and answered only when it is at most 1,500,000 bytes and the very " +
             "file its CID names; a PNG or JPEG is re-encoded to WebP by the image worker." +
             " `actor` is the owner's DID. A DID unset.sh does not know as a member is asked of its group host as a community, whose about record (org.atgrp.about) names the avatar, served from its meta space (org.atgrp.internal.getSpaceBlob) up to 2,000,000 bytes. `not_found`: no such DID or profile, an account unset.sh does not know and no community either, no " +
-            "chosen picture, or another one than `cid`, or the picture check refused it. `failed`: the " +
+            "chosen picture, or another one than `cid`, or the member deleted it, or the picture check refused it. `failed`: the " +
             "PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not be read, or no " +
             "picture check is mounted or answered (domains/image/served.ts).",
           tags: ["images"],
@@ -231,7 +246,12 @@ export function plugin({
           const group = parseDid(params.actor);
           if (communityAvatars === undefined || group === null) return status(404, problem(404, "not_found"));
           result = await communityAvatars(group, query.cid);
-        } else result = await libraryImages.readAvatar(params.actor, query.cid);
+        } else {
+          const deleting = await deletingAvatar(params.actor as Did, query.cid);
+          if (deleting === "unavailable") return status(503, problem(503, "pds_unreachable"));
+          if (deleting) return status(404, problem(404, "not_found"));
+          result = await libraryImages.readAvatar(params.actor, query.cid);
+        }
         if (result.ok) {
           set.headers["content-type"] = "application/octet-stream";
           return result.bytes.slice().buffer;

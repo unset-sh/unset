@@ -287,6 +287,14 @@ export type Picture = {
   readonly records: readonly { readonly store: "public" | "private"; readonly rkey: string; readonly cid: string }[];
   /** `kind`: the card's kind, the last part of its content's $type (`pictures`, `article`, `projects`, `document`). */
   readonly uses: readonly { readonly store: "public" | "private"; readonly card: string; readonly kind: string }[];
+  /** Deleted and not gone yet: nobody else sees it. The API tries `again`, or `asks` the member. */
+  readonly deleting?: "again" | "asks";
+};
+
+/** Why a picture the member deleted is still theirs, and whether the API goes on by itself. */
+export type PictureHeld = {
+  readonly again: boolean;
+  readonly reason: "pds_unreachable" | "session_ended" | "scope_missing" | "failed" | "card_kept";
 };
 
 /** One of the member's signed-in browsers, as Settings › Security lists it. */
@@ -600,8 +608,18 @@ export type Accounts = {
   pictures(token: string, deadline: AbortSignal): Promise<{ ok: true; pictures: readonly Picture[] } | Refusal>;
   /** Keeps picture draft `draft` in the member's pictures, privately (their personal space). */
   addPicture(token: string, draft: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
-  /** Takes picture `file` out of every card that shows it, then deletes it. */
-  deletePicture(token: string, file: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /**
+   * Takes picture `file` out of every card that shows it, then deletes it. `records`: its records' keys. `held`: nobody
+   * else sees it from now on, and it is not deleted yet (the API's PictureHeldBody).
+   */
+  deletePicture(
+    token: string,
+    file: string,
+    records: readonly string[],
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; held?: PictureHeld } | Refusal>;
+  /** Ends a deletion that is not done: the cards that still hold the picture show it again. */
+  keepPicture(token: string, file: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** A draft of one of the member's own library images (record `rkey` at version `cid`), for a card. */
   libraryDraft(
     token: string,

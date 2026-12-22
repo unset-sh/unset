@@ -150,8 +150,8 @@ replayed or late event could otherwise lift a restriction (`apps/api/docs/libs.m
 
 **Changes to fewer people.** A card or page made less open is recorded in Postgres before any other write, and every
 read by someone else is held to that level until every write has landed. This does not wait for the member's PDS: while it
-is away, the choice is in effect here and written there later. A card the member deletes is held the same way: the
-deletion is tried again, and after a refusal the member decides, with the card hidden meanwhile. After that, versions the index has from before
+is away, the choice is in effect here and written there later. A card or picture the member deletes is held the same
+way: the deletion is tried again, and after a refusal the member decides, with it hidden meanwhile. After that, versions the index has from before
 stay hidden. A failure or a retry never opens anything, and only the member asking again lifts it
 ([decision 0023](decisions/0023-a-pending-change-only-removes-access.md)). This covers what unset shows: the member's
 PDS answers anyone directly until the public copy is deleted.

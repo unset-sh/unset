@@ -1,4 +1,4 @@
-// A member chooses fewer people, or deletes a card, while their PDS is stopped (docs/decisions/0023), checked on a real PDS: the routes, the
+// A member chooses fewer people, or deletes a card or a picture, while their PDS is stopped (docs/decisions/0023), checked on a real PDS: the routes, the
 // page's stores and the graph worker's pass as the processes wire them, with the index, the changes and the levels in
 // the Postgres PGHOST names. The PDS runs in the container PDS_CONTAINER names, which this stops and starts, so it must
 // be one nobody else uses. Only the sign-ins, OpenFGA and the follow records stand in.
@@ -10,8 +10,10 @@ import { createHash } from "node:crypto";
 import { createPublicPages } from "../../domains/authz/public-page.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { CARD_COLLECTION } from "../../domains/page/public-page.ts";
+import { IMAGE_COLLECTION } from "../../domains/page/page-commit.ts";
 import { PAGE_COLLECTION } from "../../domains/page/visibility.ts";
 import { DISCOVERABILITY_OFF } from "../../domains/profile/discoverability.ts";
+import { createProfiles } from "../../domains/profile/operations.ts";
 import { PROFILE_COLLECTION } from "../../domains/profile/profile.ts";
 import { STYLE_COLLECTION } from "../../domains/profile/style.ts";
 import { internalApi } from "../../server/http/internal-api.ts";
@@ -27,6 +29,7 @@ import { agentOf, identity, newAccount, PDS } from "./accounts.check.ts";
 import { createAudiencePages } from "./audience-pages.ts";
 import { createCardRepo } from "./pds/card-repo.ts";
 import { memberClient } from "./pds/repo-client.ts";
+import { createProfileStore } from "./pds/profile-store.ts";
 import type { PdsCall } from "./pds/repo-record.ts";
 import { createMemberLists, createPrivatePages } from "./pds/space-repo.ts";
 import { createPublicProfiles } from "./public-profile.ts";
@@ -37,6 +40,8 @@ type Json = Record<string, unknown>;
 const CONTAINER = process.env.PDS_CONTAINER ?? "";
 const KEY = "3jzfcijpj2z2a";
 const OTHER = "3jzfcijpj2z2b";
+const PICTURE = "3jzfcijpj2z2c";
+const WEBP = "UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA=";
 const NOW = "2026-12-22T12:00:00.000Z";
 const PROFILE = { $type: PROFILE_COLLECTION, displayName: "Away", createdAt: NOW };
 const STYLE = { $type: STYLE_COLLECTION, createdAt: NOW };
@@ -208,6 +213,7 @@ async function world() {
       narrowings: api.narrowings,
       shownLevel: (...asked) => publicProfiles.shownLevel(...asked),
       pages: api.pages,
+      profiles: createProfiles({ store: createProfileStore(pdsCall) } as never),
       cards: api.pageCards.public,
       privateCards: api.pageCards.private,
       audiences: { publish: api.publishAudiences, withdraw: api.withdrawAudiences, run: api.pageLease.run },
@@ -253,6 +259,34 @@ async function world() {
     remove: (cid: string | null) =>
       ask(owner, "/me/page/documents", "PATCH", { documents: [{ rkey: KEY, cid, delete: true }] }),
     own: async () => (await ask(owner, "/me/page")).body,
+    /** Puts a picture into the first card, beside its text; answers the picture's file. */
+    addPicture: async () => {
+      const agent = agentOf(owner);
+      const bytes = new Uint8Array(Buffer.from(WEBP, "base64"));
+      const { blob } = (await agent.com.atproto.repo.uploadBlob(bytes, { encoding: "image/webp" })).data;
+      const put = async (collection: string, rkey: string, record: Json) =>
+        (await agent.com.atproto.repo.putRecord({ repo: owner, collection, rkey, record, validate: false })).data;
+      const image = await put(IMAGE_COLLECTION, PICTURE, {
+        $type: IMAGE_COLLECTION,
+        image: blob,
+        aspectRatio: { width: 1, height: 1 },
+        createdAt: NOW,
+      });
+      const images = [{ image: { uri: image.uri, cid: image.cid }, alt: "" }];
+      await put(CARD_COLLECTION, KEY, {
+        $type: CARD_COLLECTION,
+        content: { $type: "sh.unset.md.defs#document", text: "secret", images },
+      });
+      await index();
+      return blob.ref.toString();
+    },
+    removePicture: (file: string) => ask(owner, `/me/pictures/${file}?records=${PICTURE}`, "DELETE"),
+    /** Whether a visitor's page names the picture. */
+    pictured: async () => JSON.stringify((await ask(null, `/users/${owner}/profile`)).body).includes(PICTURE),
+    pictureAtPds: async () => {
+      const kept = await agentOf(owner).com.atproto.repo.listRecords({ repo: owner, collection: IMAGE_COLLECTION });
+      return kept.data.records.length;
+    },
     everyone: async () => ({
       visitor: await seen(null),
       stranger: await seen(stranger),
@@ -336,4 +370,27 @@ test("a card deleted while the PDS is stopped is gone at once, and is deleted on
   expect(await w.work()).toEqual([[KEY, "only-me", "finished"]]);
   expect(await w.atPds()).toEqual({ level: "public", cards: [false, true] });
   expect(await w.everyone()).toEqual({ visitor: ["other"], stranger: ["other"], follower: ["other"] });
+}, 120_000);
+
+test("a picture deleted while the PDS is stopped leaves its card at once, and is deleted once it is back", async () => {
+  const w = await world();
+  const file = await w.addPicture();
+  expect(await w.pictured()).toBe(true);
+  await stopPds();
+  try {
+    expect(await w.removePicture(file)).toMatchObject({
+      status: 202,
+      body: { again: true, reason: "pds_unreachable" },
+    });
+    expect(await w.pictured()).toBe(false);
+    expect((await w.everyone()).visitor).toEqual(BOTH);
+  } finally {
+    await startPds();
+  }
+  expect(await w.pictureAtPds()).toBe(1);
+  expect(await w.pictured()).toBe(false);
+  expect(await w.work()).toEqual([[`/picture/${file}`, "only-me", "finished"]]);
+  expect(await w.pictureAtPds()).toBe(0);
+  expect(await w.pictured()).toBe(false);
+  expect(await w.everyone()).toEqual({ visitor: BOTH, stranger: BOTH, follower: BOTH });
 }, 120_000);

@@ -189,7 +189,7 @@ function member(credentials: Credentials = "gone") {
     },
     showToEveryone: () => setCardVisibility(moves, DID, RKEY, CID, null),
     /** One pass of the graph worker over the page. */
-    finish: () => finishPage({ moves, pages, publish: async () => true }, DID),
+    finish: () => finishPage({ moves, pages, publish: async () => true, dropAvatar: async () => ({ ok: true }) }, DID),
     /** How many cards a visitor is shown. */
     shown: async () => {
       const read = await profiles.read(DID, READER);

@@ -8,7 +8,7 @@ import type { Did } from "../identity/index.ts";
 import type { CardRepo, ListedRecord } from "../page/card-repo.ts";
 import type { DraftPictures } from "../page/own-documents.ts";
 import { type DocumentWrite, IMAGE_COLLECTION } from "../page/page-commit.ts";
-import { CARD_COLLECTION } from "../page/public-page.ts";
+import { CARD_COLLECTION, type PublicRecordRead } from "../page/public-page.ts";
 import type { StoreFailure } from "./store.ts";
 
 export type Store = "public" | "private";
@@ -122,6 +122,25 @@ export function withoutImages(value: unknown, uris: ReadonlySet<string>): unknow
   return kept;
 }
 
+/**
+ * `read` with every card as someone else may see it while the pictures `gone` (record URIs) are being deleted, and once
+ * they are. A card whose text names one in a form not removed here is left out as a whole.
+ */
+export function withoutPicturesIn(
+  gone: ReadonlySet<string> | undefined,
+  read: (collection: string, rkey: string) => Promise<PublicRecordRead>,
+): typeof read {
+  if (gone === undefined || gone.size === 0) return read;
+  return async (collection, rkey) => {
+    const found = await read(collection, rkey);
+    if (!found.ok || collection !== CARD_COLLECTION || !isObject(found.value)) return found;
+    const content = withoutImages(found.value.content, gone);
+    return content === undefined
+      ? { ok: false, reason: "not_found" }
+      : { ...found, value: { ...found.value, content } };
+  };
+}
+
 const kindOf = (card: unknown) => {
   const type = isObject(card) && isObject(card.content) ? card.content.$type : undefined;
   return typeof type === "string" ? (type.split(/[.#]/).at(type.endsWith("#document") ? -2 : -1) ?? "") : "";
@@ -203,12 +222,14 @@ export type DeleteRefusal = "not_found" | "card_kept" | "conflict" | "unconfirme
  * Removes picture `file` (blob CID) from every card that uses it, then deletes its records. One commit per store,
  * swapped on the head read first: a change in between is a `conflict` and that store
  * is not written. shortcut: if the second store's commit fails after the first landed, the picture stays listed in
- * the second; deleting again finishes it. Upgrade when a space commit can join a repo commit.
+ * the second; deleting again finishes it. Upgrade when a space commit can join a repo commit. `note` is told the keys of
+ * the picture's records before anything is written, and stops the deletion with false.
  */
 export async function deletePicture(
   stores: Stores,
   did: Did,
   file: string,
+  note: (keys: readonly string[]) => Promise<boolean> = () => Promise.resolve(true),
 ): Promise<
   { readonly ok: true } | Failed | { readonly ok: false; readonly code: DeleteRefusal; readonly card?: string }
 > {
@@ -220,6 +241,8 @@ export async function deletePicture(
     ),
   );
   if (named.size === 0) return { ok: false, code: "not_found" };
+  if (!(await note([...named].map((uri) => uri.slice(imageUri(did, "").length)))))
+    return { ok: false, code: "conflict" };
   const plans: { store: Store; head: string; writes: DocumentWrite[] }[] = [];
   for (const store of both.reads.keys()) {
     const repo = stores[store];
