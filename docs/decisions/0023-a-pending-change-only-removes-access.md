@@ -50,7 +50,8 @@ is served only to its owner, or with a card that shows it and that the caller is
 
 ## Consequences
 
-Each read by someone else costs one more indexed query. A picture is asked for again on every view, and each time costs
+Each read by someone else costs one more indexed query, and a second one when a signed-in member is shown cards kept
+for signed-in members. A picture is asked for again on every view, and each time costs
 a read of its owner's page.
 
 The finished row keeps a card's key and a revision after the content is gone. It keeps no CID and no content. The rows
@@ -59,8 +60,10 @@ stay until the card is opened to everyone again or the account is erased.
 A change that finds nothing public left still commits the page record unchanged, to move the head. Followers of the repo
 see that a commit happened, not what it was about.
 
-An older API image does not know the table: rolled back in the middle of a change, it shows the public copy as it did
-before this decision. The rows stay, and apply again once the newer image is back.
+An older API image does not know the table. A rollback therefore first finishes the unfinished changes
+([staging guide](../../deploy/environments/staging/README.md)). If that step is skipped, the older image shows everyone the
+public copy of each card or page whose change is not over, though its member was told it is hidden. The rows stay, and
+apply again once the newer image is back.
 
 One loss stays possible. A space accepts a delete whenever it arrives, so one sent by a process that then lost the lock
 can take the private card after the move has checked for it. Nobody is shown more than before, but the card is gone.
