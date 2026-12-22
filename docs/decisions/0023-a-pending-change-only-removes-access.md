@@ -5,7 +5,7 @@ Status: proposed. Date: 2026-12-22.
 ## Context
 
 Making a card or a page less open takes several writes: the audiences' spaces, the member's personal space, their public
-repo and OpenFGA. The index then has to catch up. No transaction spans them. A write can be refused, land with its
+repo, and the page level that Postgres and OpenFGA decide by. The index then has to catch up. No transaction spans them. A write can be refused, land with its
 answer lost, or be the last thing a process does.
 
 Before this decision a change that failed part way left the public copy in place, and nothing that read the repo or the
@@ -28,6 +28,8 @@ unfinished, the CID of the public version it started from. It never holds conten
   has moved, which the save tries first; when that fails the editor keeps the text and says so.
 - **New content follows the stricter level.** What the member writes for fewer people is not sent to the public repo,
   and nothing is saved when the level cannot be read.
+- **It works beside the recorded page level.** `app.profile_level` says what the page record held when it was last read,
+  and decides who may open the page. A row here says what the member asked for since. A reader needs both to agree.
 - **It fails closed.** When the table cannot be read, others get 503.
 - **It retries itself.** Each unfinished row has its own due time and attempt count, and a sweep finds it.
 - **A finished row keeps one repo revision.** The public repo's revision is read before the card is seen to be gone.
@@ -51,7 +53,6 @@ is served only to its owner, or with a card that shows it and that the caller is
 - **The member's own PDS.** It answers anyone directly until the public copy is deleted. Texts say "hidden on unset",
   never that something is gone everywhere.
 - **Accounts their host stopped serving.** They are hidden by their own rule (`appview.account`), not by a row here.
-
 - **An edited card shows its old words** until the index hears of the new ones, normally within seconds. A row can only
   hide a card, so recording each edit would take the card away from everybody for that time.
 
@@ -84,7 +85,7 @@ that is not complete yet. Nobody is shown more than before in either case.
   fail as well. Rejected.
 - **Keep the state in the page record.** The record is public, so it would announce what the member is hiding, and it is
   the write that fails. Rejected.
-- **Trust OpenFGA alone.** It knows a page's level and nothing about a card. Rejected.
+- **Trust the recorded page level alone.** It knows a page's level and nothing about a card. Rejected.
 - **Keep the CIDs of old versions.** A card can have had many, so the list has no bound, and it keeps a trace of each
   deleted version. One revision covers them all. Rejected.
 - **Always keep a private copy when publishing.** It would change where every card is stored, for a loss that

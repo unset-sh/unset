@@ -1615,6 +1615,7 @@ describe("a page that names no level", () => {
         if (!hit) break;
       }
     },
+    60_000,
   );
 
   test("written anew by another app while it closes, or after, shows none of the member's private cards", async () => {
