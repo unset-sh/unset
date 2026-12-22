@@ -42,6 +42,8 @@ export type DocumentDraft =
   | {
       readonly rkey: string;
       readonly cid: string;
+      /** The record key a new card is made with. */
+      readonly key?: string;
       readonly text: string;
       readonly layout?: CardLayout;
       readonly surface?: Surface;
@@ -50,6 +52,7 @@ export type DocumentDraft =
   | {
       readonly rkey: string;
       readonly cid: string;
+      readonly key?: string;
       readonly content: ItemContent;
       readonly layout?: CardLayout;
       readonly surface?: Surface;

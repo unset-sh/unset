@@ -329,12 +329,12 @@ the entry for each card:
 | `delete`  | A saved card was deleted.                                    | Nothing else.                                              |
 
 A new card has an empty `rkey` and `cid`, which tells the API to create it: an `edit` for a text card, a `content`
-entry with the card's layout and surface for any other kind. A new article goes only once its form has an address and
+entry with the card's layout and surface for any other kind. Its `key` is the record key it is made with, a TID the
+editor chose when the card was added (`record-key.ts`); the field is empty on every other entry. A new article goes only once its form has an address and
 a title.
 
 The API takes one entry per card. An answer lists `conflicts` and `refused` entries by index, which `problemsOf` in
-`refusals.ts` maps back to the card. Its `saved` entries give each new card its `rkey` and `cid` by the same index;
-`draftsAfterSave` in `drafts.ts` takes them only when the card at that `rkey` holds what was sent.
+`refusals.ts` maps back to the card. Its `saved` entries give each new card its `rkey` and `cid` by the same index.
 
 An image use is either a library image already on the card (`{image: {uri, cid}, alt, crop?}`) or a picture added
 since (`{draft, alt, crop?}`), in a pictures card's `images`, a project's `image` or an article's `cover`. The save
@@ -397,11 +397,10 @@ them, so it is not sent, and closing its form takes it away. A new pictures card
   sent. A card still on the opened CID was not written; one with other words was changed elsewhere, so the draft keeps
   its CID and its next save reports the conflict. Its layout is taken once the card sits where it was sent. The API
   stores the text it is sent unchanged (`apps/api/src/domains/profile/save-document.ts`).
-- A new card takes the `rkey` that `saved` gives its entry, and only when the card there is a new one of its kind
-  holding what was sent: two new empty cards of one kind hold the same, so only the answer tells them apart. When the
-  answer names none (a conflict, or a commit that may have landed), a card that came back is taken only if it is the one
-  new card holding what the draft sent and that draft was the only sender of it; else the draft stays new, so its next
-  save never makes a second card from one draft.
+- A new card is found by its `key`, whether the answer names it, says it is a conflict or never came; two cards that
+  hold the same are never confused. The draft takes the card's `cid` only when the card is still as it was sent. One
+  changed in another window, or made by another app at that key, is not written over: the draft stays new, and each save
+  of it is a conflict the member is told about.
 - A confirmed create keeps the answer's `rkey` and `cid` even if the reload is missing or differs. Its fields stay
   dirty, so a retry updates that identity or conflicts instead of creating another card.
 
@@ -409,7 +408,7 @@ them, so it is not sent, and closing its form takes it away. A new pictures card
   of the card it opened, but it differs from what the save writes: `putBack` finds it, it counts as unsaved from then
   on, and once the save lands it is an edit of the saved card. After a conflict it is kept over the other version, on
   the CID it opened, so saving it reports the conflict again and overwrites nothing. A new card deleted while the save
-  made it is deleted by the next save.
+  made it is deleted by the next save, unless it was changed elsewhere since: then it stays on the page.
 - When the answer names a version the reload does not show (the page could not be read again), what was sent is taken as
   opened under that version.
 - Undo of a change made since the submit stays on offer and undoes only that change. An Undo from before the submit goes
@@ -417,7 +416,11 @@ them, so it is not sent, and closing its form takes it away. A new pictures card
 
 A save that gets no answer, or the server's own failure with no list of what was written, may have landed.
 `save-flow.svelte.ts` keeps what it sent until the page is next read, sends again whatever was put back since, and on
-that read takes what did land as opened.
+that read takes what did land as opened. The next Save sends every card again, a new one under the same key. What the
+lost save wrote comes back as a conflict, and the page read with that answer shows it is the member's own: it is not
+reported, and Save goes on once by itself with what is left, now on the right `cid`. It does so only if nothing was
+changed since the press of Save. A new card deleted after a lost answer counts as unsaved until the page is read, and
+Save then deletes it if it was made.
 
 A reload that is not a save's (a theme change, the way back from the public view) lets unedited drafts follow their
 card and adds cards no draft holds. Edited drafts, new cards and drafts whose card is missing stay as they are, so a

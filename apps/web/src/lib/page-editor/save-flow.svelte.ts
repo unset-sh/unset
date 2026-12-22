@@ -38,6 +38,8 @@ export class SaveFlow {
   #dialogOpen: () => boolean;
   /** Called once the save out answers, for Sign out's save. */
   #afterSave: (() => void) | null = null;
+  /** The save about to start finishes the one before it, so it is the last the member's press makes. */
+  #finishing = false;
 
   /** The rkeys this editor's saves deleted: a read kept from before a delete still holds them. */
   #gone = new SvelteSet<string>();
@@ -50,12 +52,24 @@ export class SaveFlow {
   #cards = $derived.by(() => this.#view().data.cards.filter((card) => !this.#gone.has(card.rkey)));
   /** What Save sends now, in the order the page shows the cards. */
   changed = $derived.by(() => toSend(this.#board.documents, this.#cards, this.#out));
+  /** The keys of the new cards a save without an answer may have made. */
+  #made = $derived(new SvelteSet([...this.#out.values()].flatMap((entry) => ("key" in entry && entry.key) || [])));
+  /**
+   * A new card was deleted here after a save that got no answer: only the next read of the page tells whether there is a
+   * card to delete, so Save has something to do although it has nothing to send.
+   */
+  #unsettled = $derived.by(() => {
+    const ids = new SvelteSet(this.#board.documents.map((draft) => draft.id));
+    return this.#unanswered.some((sent) => [...sent.values()].some((entry) => "key" in entry && !ids.has(entry.id)));
+  });
   /** A draft holds an edit, or was put back while a save that changed it is not known to have failed. */
-  dirty = $derived.by(() =>
-    this.#board.documents.some((draft) => edited(draft) || putBack(draft, this.#out.get(draft.id))),
+  dirty = $derived.by(
+    () =>
+      this.#unsettled ||
+      this.#board.documents.some((draft) => edited(draft) || putBack(draft, this.#out.get(draft.id))),
   );
   /** Something the member did is waiting to be saved; a page read out of display order alone is not that. */
-  unsaved = $derived.by(() => this.dirty && this.changed.length > 0);
+  unsaved = $derived.by(() => this.dirty && (this.changed.length > 0 || this.#unsettled));
   // Why the last save was not saved, from the action's answer; Discard and an answer that never reached it write them
   // too.
   sessionEnded = $derived.by(() => this.#view().form?.save?.stopped === "session_ended");
@@ -93,7 +107,9 @@ export class SaveFlow {
             ? "Saved."
             : "",
   );
-  saveDisabled = $derived.by(() => (this.changed.length === 0 && !this.saveIncomplete) || this.saving !== null);
+  saveDisabled = $derived.by(
+    () => (this.changed.length === 0 && !this.saveIncomplete && !this.#unsettled) || this.saving !== null,
+  );
 
   constructor(
     view: () => EditorView,
@@ -155,9 +171,24 @@ export class SaveFlow {
     const held = new SvelteSet(cards.map((card) => card.rkey));
     for (const sent of this.#unanswered) {
       for (const entry of sent.values()) if ("delete" in entry && !held.has(entry.rkey)) this.#gone.add(entry.rkey);
-      this.#board.reconcile((drafts) => draftsAfterSave(this.#cards, drafts, sent, this.#gone));
+      this.#board.reconcile((drafts) => draftsAfterSave(this.#cards, drafts, sent, this.#gone, [], this.#made));
     }
     this.#unanswered = [];
+  }
+
+  /**
+   * The answer's problems, without the conflicts an earlier save of ours made: its answer was lost, so this one named
+   * the version before it, and the page now shows the draft standing on what it wrote.
+   */
+  #problemsOf(save: Parameters<typeof problemsOf>[0], sent: ReadonlyMap<string, Sent>) {
+    const entries = [...sent.values()];
+    const cids = new SvelteMap(this.#board.documents.map((draft) => [draft.id, draft.cid]));
+    const conflicts = save.conflicts.filter(({ index }) => {
+      const entry = entries[index];
+      if (entry === undefined || "delete" in entry || "place" in entry) return true;
+      return (cids.get(entry.id) ?? entry.cid) === entry.cid;
+    });
+    return problemsOf({ ...save, conflicts }, sent);
   }
 
   /** Clears why the last save failed, as Discard does. */
@@ -219,10 +250,14 @@ export class SaveFlow {
       cancel();
       return;
     }
+    const finishing = this.#finishing;
+    this.#finishing = false;
     // The drafts can change while the save is out.
     const sent = new SvelteMap(this.changed.map((entry) => [entry.id, entry]));
     this.saving = sent;
     const undoable = board.undoable;
+    const asSent = JSON.stringify(board.documents);
+    let finish = false;
     this.justSaved = false;
     board.problems = new SvelteMap();
     return async ({ result, update }) => {
@@ -246,15 +281,27 @@ export class SaveFlow {
           // its Undo in the "Not saved" bar.
           if (board.undoable === undoable) board.undoable = null;
           for (const entry of form?.save?.deleted ?? []) this.#gone.add(entry.rkey);
+          const untouched = JSON.stringify(board.documents) === asSent;
+          const recovering = this.#unanswered.length > 0;
           this.#takeUnanswered();
           board.reconcile((drafts) => draftsAfterSave(this.#cards, drafts, sent, this.#gone, form?.save?.saved ?? []));
-          board.problems = form?.save ? problemsOf(form.save, sent) : new SvelteMap();
+          board.problems = form?.save ? this.#problemsOf(form.save, sent) : new SvelteMap();
           this.retryPending = form?.save?.stopped === "pds_unreachable";
           this.justSaved = board.problems.size === 0 && form?.save?.stopped === undefined;
+          // The page now shows what an unanswered save wrote, so what this one could not send yet can go. Not what the
+          // member changed since pressing Save, and once: a card that keeps changing elsewhere waits for them.
+          finish = recovering && untouched && !finishing && this.justSaved;
         }
       } finally {
         this.saving = null;
-        this.#afterSave?.();
+        if (finish && this.unsaved) {
+          // The save form's fields follow the drafts.
+          await tick();
+          this.#finishing = true;
+          this.saveForm?.requestSubmit();
+          this.#finishing = false;
+        }
+        if (this.saving === null) this.#afterSave?.();
         // The Save button's focus goes with its notice, so the answering notice takes it; typing keeps the caret.
         await tick();
         const active = document.activeElement;

@@ -11,6 +11,7 @@
   <input type="hidden" name="op" value={opOf(entry)} />
   <input type="hidden" name="rkey" value={entry.rkey} />
   <input type="hidden" name="cid" value={entry.cid} />
+  <input type="hidden" name="key" value={"key" in entry ? entry.key : ""} />
   <input type="hidden" name="text" value={"text" in entry ? entry.text : ""} />
   <input type="hidden" name="layout" value={"layout" in entry && entry.layout ? layoutField(entry.layout) : ""} />
   <input type="hidden" name="surface" value={"surface" in entry ? (entry.surface ?? "") : ""} />

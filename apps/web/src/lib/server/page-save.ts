@@ -21,6 +21,7 @@ function sentBytes(documents: readonly DocumentDraft[]): number {
     body.append("op", opOf(document));
     body.append("rkey", document.rkey);
     body.append("cid", document.cid);
+    body.append("key", "key" in document ? (document.key ?? "") : "");
     body.append("text", "text" in document ? document.text : "");
     body.append("layout", "layout" in document && document.layout !== undefined ? layoutField(document.layout) : "");
     body.append("surface", "surface" in document && document.surface !== undefined ? document.surface : "");

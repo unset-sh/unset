@@ -14,6 +14,7 @@ import {
   sameLayout,
   sized,
 } from "#lib/card-board/layout.ts";
+import { newCardKey } from "./record-key.ts";
 
 /**
  * A card as the editor holds it: the record it opened from (`rkey`, `cid`, `card`, `opened…`) and how it stands now.
@@ -21,6 +22,9 @@ import {
  */
 export type Draft = {
   id: string;
+  /** The record key the card has, or will have: a new card's is chosen when it is made, so each save names one record. */
+  key: string;
+  /** The key of the saved card; "" until one is known to be saved. */
   rkey: string;
   cid: string;
   card: OwnedBody;
@@ -47,6 +51,8 @@ export type Sent =
       readonly id: string;
       readonly rkey: string;
       readonly cid: string;
+      /** The record key a new card is made with. */
+      readonly key?: string;
       readonly text: string;
       readonly layout?: CardLayout;
       readonly surface?: Surface;
@@ -55,6 +61,7 @@ export type Sent =
       readonly id: string;
       readonly rkey: string;
       readonly cid: string;
+      readonly key?: string;
       readonly content: ItemContent;
       readonly layout?: CardLayout;
       readonly surface?: Surface;
@@ -87,6 +94,7 @@ export function openedDraft({ rkey, cid, layout: stored, visibility, unfinished,
   const text = card.kind === "text" ? card.text : "";
   return {
     id: rkey,
+    key: rkey,
     rkey,
     cid,
     card,
@@ -132,7 +140,7 @@ function emptyBody(kind: CardKind): CardBody {
 
 /** A card of `kind` (text unless named) not saved yet. */
 export function newDraft(id: string, kind: CardKind = "text"): Draft {
-  return { ...openedDraft({ ...emptyBody(kind), rkey: "", cid: "" }), id };
+  return { ...openedDraft({ ...emptyBody(kind), rkey: "", cid: "" }), id, key: newCardKey() };
 }
 
 /**
@@ -270,12 +278,13 @@ export function toSend(
         : {};
     const restyled =
       draft.surface !== draft.openedSurface || (was !== undefined && "surface" in was && was.surface !== undefined);
+    const named = rkey === "" ? { key: draft.key } : {};
     const words = sentText(draft.text);
     const reworded = rkey === "" || words !== draft.opened || (was !== undefined && "text" in was);
     if (draft.card.kind === "text" && words.trim() !== "" && reworded) {
-      sent.push({ id, rkey, cid, text: words, ...layout, ...(restyled ? { surface: draft.surface } : {}) });
+      sent.push({ id, rkey, cid, ...named, text: words, ...layout, ...(restyled ? { surface: draft.surface } : {}) });
     } else if (rkey === "" && draft.content !== null && !unfinished(draft) && !emptyPictures(draft)) {
-      sent.push({ id, rkey, cid, content: draft.content, ...layout, surface: draft.surface });
+      sent.push({ id, rkey, cid, ...named, content: draft.content, ...layout, surface: draft.surface });
     } else if (
       rkey !== "" &&
       draft.content !== null &&
@@ -361,7 +370,7 @@ export function draftsAfterDelete(drafts: readonly Draft[], id: string): Draft[]
  */
 export function draftsAfterReload(cards: readonly OwnedCard[], drafts: readonly Draft[]): Draft[] {
   const byRkey = new Map(cards.map((card) => [card.rkey, card]));
-  const held = new Set(drafts.map((draft) => draft.rkey).filter((rkey) => rkey !== ""));
+  const held = new Set(drafts.map((draft) => draft.key));
   const onlyBlank = drafts.every((draft) => draft.rkey === "" && draft.card.kind === "text" && draft.text === "");
   const kept =
     onlyBlank && cards.length > 0
@@ -400,6 +409,18 @@ const withDraftsPublished = (draft: Draft, published: ReadonlyMap<string, { uri:
   draft.content === null || published.size === 0
     ? draft
     : { ...draft, content: withPublished(draft.content, published) };
+
+/**
+ * Whether `card`, found at the key of a new card that a save sent as `sent`, is as that save wrote it. The key says it
+ * is the same card; this says nobody changed it since.
+ */
+const asCreated = (card: OwnedCard, sent: Extract<Sent, { text: string } | { content: ItemContent }>): boolean => {
+  const read = openedDraft(card);
+  return (
+    read.openedSurface === (sent.surface ?? "filled") &&
+    ("text" in sent ? read.card.kind === "text" && read.opened === sent.text : holdsSent(read, sent.content).holds)
+  );
+};
 
 /** `card` as the save that sent `sent` wrote it under `cid`, for an answer that came without a reload to read it from. */
 function cardAsSent(card: OwnedCard, sent: Exclude<Sent, { readonly delete: true }>, cid: string): OwnedCard {
@@ -458,8 +479,8 @@ function adopted(
 /**
  * The drafts once a save has answered and the cards reloaded. `local` is the drafts when the answer came, `sent` what
  * the save sent per draft id in request order, `deleted` the rkeys this or an earlier save deleted, `saved` the cards it wrote by
- * index. Drafts keep their edits, those made since the submit too; a new card never becomes a second create. The matching rules are under "Drafts
- * and saves" in docs/site/profile-editor.md.
+ * index, `pending` the keys of new cards another save not answered yet may have made. Drafts keep their edits, those made since the submit too. A new card is found by its key, so it never becomes a
+ * second one. The rules are under "Drafts and saves" in docs/site/profile-editor.md.
  */
 export function draftsAfterSave(
   cards: readonly OwnedCard[],
@@ -467,30 +488,29 @@ export function draftsAfterSave(
   sent: ReadonlyMap<string, Sent>,
   deleted: ReadonlySet<string>,
   saved: readonly { readonly rkey: string; readonly cid?: string; readonly index: number }[] = [],
+  pending: ReadonlySet<string> = new Set(),
 ): Draft[] {
   const order = [...sent.keys()];
-  const confirmedKeys = new Set(saved.map(({ rkey }) => rkey));
   const byRkey = new Map(cards.map((card) => [card.rkey, card]));
-  const known = new Set(local.map((draft) => draft.rkey).filter((rkey) => rkey !== ""));
   const places = placesOf(local);
   const resultOf = (draft: Draft) => saved.find(({ index }) => order[index] === draft.id);
+  /** The card at the key of the new card `entry` made, once the page or the answer shows it was made as sent. */
+  const madeBy = (entry: Sent, answered: string | undefined): OwnedCard | undefined => {
+    const card = byRkey.get(answered ?? ("key" in entry ? (entry.key ?? "") : ""));
+    return card !== undefined &&
+      !deleted.has(card.rkey) &&
+      ("text" in entry || "content" in entry) &&
+      asCreated(card, entry)
+      ? card
+      : undefined;
+  };
   // A new card deleted while the save made it is on the page now: it stays, marked, for the next save to delete.
   const ids = new Set(local.map((draft) => draft.id));
   const unwanted = [...sent.values()].flatMap((entry): Draft[] => {
     if (entry.rkey !== "" || ids.has(entry.id) || !("text" in entry || "content" in entry)) return [];
     const draft = { ...newDraft(entry.id, "content" in entry ? entry.content.kind : "text"), deleted: true };
-    return resultOf(draft) === undefined ? [] : [draft];
+    return resultOf(draft) === undefined && madeBy(entry, undefined) === undefined ? [] : [draft];
   });
-  // A read from before a delete went through can still hold the card; a deleted rkey never comes back.
-  const created = cards.filter((card) => !known.has(card.rkey) && !deleted.has(card.rkey));
-  // A confirmed create keeps its committed identity if the reload failed or changed, so a retry updates it.
-  const acknowledged = (draft: Draft): Draft => {
-    const result = resultOf(draft);
-    if (result?.cid === undefined || result.cid === "" || result.rkey === "" || known.has(result.rkey)) return draft;
-    const at = created.findIndex((card) => card.rkey === result.rkey);
-    if (at >= 0) created.splice(at, 1);
-    return { ...draft, rkey: result.rkey, cid: result.cid };
-  };
   const drafts = [...local, ...unwanted].flatMap((draft): Draft[] => {
     const what = sent.get(draft.id);
     if (draft.rkey !== "") {
@@ -518,34 +538,27 @@ export function draftsAfterSave(
         now.layout === null && now.openedLayout !== null ? { ...now, layout: places.get(draft.id) ?? null } : now,
       ];
     }
-    if (what !== undefined && "content" in what) {
-      const holds = (card: OwnedCard) => holdsSent(openedDraft(card), what.content).holds;
-      const rkey = resultOf(draft)?.rkey;
-      let at = rkey === undefined ? -1 : created.findIndex((card) => card.rkey === rkey && holds(card));
-      if (rkey === undefined) {
-        const alike = created.filter((card) => !confirmedKeys.has(card.rkey) && holds(card));
-        const senders = [...sent.values()].filter(
-          (entry) => entry.rkey === "" && "content" in entry && sameContent(entry.content, what.content),
-        );
-        if (alike.length === 1 && senders.length === 1) at = created.indexOf(alike[0] as OwnedCard);
-      }
-      const [card] = at < 0 ? [] : created.splice(at, 1);
-      if (card === undefined) return [acknowledged(draft)];
-      const { published } = holdsSent(openedDraft(card), what.content);
-      return [withDraftsPublished(createdDraft(draft, card), published)];
+    if (what === undefined || !("text" in what || "content" in what)) return [draft];
+    const result = resultOf(draft);
+    const card = madeBy(what, result?.rkey);
+    if (card !== undefined) {
+      const created = createdDraft(draft, card);
+      return [
+        "content" in what
+          ? withDraftsPublished(created, holdsSent(openedDraft(card), what.content).published)
+          : created,
+      ];
     }
-    if (what === undefined || !("text" in what)) return [draft];
-    const rkey = resultOf(draft)?.rkey;
-    const at = created.findIndex(
-      (card) =>
-        card.kind === "text" &&
-        card.text === what.text &&
-        (rkey === undefined ? !confirmedKeys.has(card.rkey) : card.rkey === rkey),
-    );
-    const [card] = at < 0 ? [] : created.splice(at, 1);
-    return card === undefined ? [acknowledged(draft)] : [createdDraft(draft, card)];
+    // The answer's keys stand even if the reload failed or shows a later change, so a retry updates that card.
+    return result?.cid === undefined || result.cid === "" || result.rkey === ""
+      ? [draft]
+      : [{ ...draft, key: result.rkey, rkey: result.rkey, cid: result.cid }];
   });
-  return [...drafts.filter((draft) => !draft.deleted || draft.rkey !== ""), ...created.map(openedDraft)];
+  // What is left was made elsewhere. A read from before a delete went through can still hold the card; a deleted rkey
+  // never comes back. A card at a new draft's key that is not as this draft made it is left for its next save to meet.
+  const held = new Set(drafts.map((draft) => draft.key));
+  const others = cards.filter(({ rkey }) => !held.has(rkey) && !pending.has(rkey) && !deleted.has(rkey));
+  return [...drafts.filter((draft) => !draft.deleted || draft.rkey !== ""), ...others.map(openedDraft)];
 }
 
 /**
@@ -555,6 +568,7 @@ function createdDraft(draft: Draft, card: OwnedCard): Draft {
   const read = openedDraft(card);
   return {
     ...draft,
+    key: read.rkey,
     rkey: read.rkey,
     cid: read.cid,
     card: read.card,
