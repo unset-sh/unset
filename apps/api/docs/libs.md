@@ -8,7 +8,7 @@ params:
 
 `src/libs/` holds our adapters to outside systems: Postgres, OpenFGA, Valkey, mail, the PDS, the chat homeserver and
 the rest. Ports and adapters calls them adapters; Elysia's project layout calls the folder `libs`. Each folder keeps a
-short header saying what it is for. This page holds the longer explanations behind four of them, how shared clients are
+short header saying what it is for. This page holds the longer explanations behind some of them, how shared clients are
 registered, and the rule every queue between services follows.
 
 Only libs import outside libraries. Routes (`src/modules/`), product rules (`src/domains/`) and the HTTP shell
@@ -102,6 +102,41 @@ cannot be read, the erasure deletes none of them and reports that it did not fin
 A listing takes many answers, so `listing.ts` bounds their sum: 10,000 entries and about 16 MiB once parsed. A page too
 large for one answer is asked for again with 10 entries, then with 1. A listing that passes a bound is unavailable,
 never empty or cut short.
+
+## Identities (`libs/atproto/identity.ts`)
+
+Each process has one resolver for handles, DIDs and PDS addresses, built in `wiring/atproto-runtime.ts`. The official
+packages resolve, check and cache; `identity.ts` adds what they leave open.
+
+**A handle counts when both directions agree**: it resolves to the DID, and the DID's document names it first
+([handles](https://atproto.com/specs/handle), [DIDs](https://atproto.com/specs/did)). `resolve` answers only then, and
+`handleOf` says whether an account may be shown under its handle. No other file can ask for one direction alone.
+
+**"Not there" and "could not be asked" stay apart.** An `IdentityError` is `not_found`, `invalid_doc` or `unverified`
+when somebody answered, and `unavailable` when nobody did. A refusal is remembered for `IDENTITY_ABSENT_TTL_S`, an
+outage never. While one lasts, `handleOf` keeps the handle that last verified, for at most an hour; nothing that decides
+anything uses that memory. An answer that the handle or account is gone ends it at once.
+
+| What changed               | When it counts                                                                                            |
+| -------------------------- | --------------------------------------------------------------------------------------------------------- |
+| The account's handle       | The new one works at once for whoever types it; the old one ends within `IDENTITY_CACHE_TTL_S`            |
+| Who has the handle         | Within `IDENTITY_CACHE_TTL_S`; the former owner is not shown under it again                               |
+| The PDS                    | Reads follow within `IDENTITY_CACHE_TTL_S`. A renewal looks afresh, and ends a session its old PDS issued |
+| The account is tombstoned  | Within `IDENTITY_CACHE_TTL_S`                                                                             |
+| The account is deactivated | Not in its DID document: the AppView index and the PDS's `getRepoStatus` say so                           |
+
+**Sign-in.** The OAuth specification
+[recommends identity caches under ten minutes](https://atproto.com/specs/oauth#identity-authentication), so the start
+of a sign-in may use an answer up to five minutes old. Before a token's `sub` is trusted, and before each renewal, the
+library passes `noCache` and the DID's document is fetched again.
+
+**A PDS address in a document is somebody else's text.** It must be a bare `https` origin on port 443, with a public
+name or one from `INTERNAL_HOSTS`, in the first matching service; anything else is no address. The egress guard then
+vets what the name resolves to.
+
+**Load.** Callers asking for one identity at once share one lookup, an outage included. Each cache has one half for
+members and one for everyone else, of `IDENTITY_CACHE_MAX` entries and 32 MiB each, so looking up many strangers never
+costs a member their place.
 
 ## Valkey (`libs/valkey`)
 
