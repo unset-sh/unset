@@ -26,6 +26,7 @@ import { createPublicProfiles } from "../../libs/atproto/public-profile.ts";
 import { startTestMembers } from "../../libs/auth/test-members.ts";
 import { startTestOpenFga } from "../../libs/openfga/test-store.ts";
 import { createAppviewIndex } from "../../libs/postgres/appview-index.ts";
+import { createErasedMembers } from "../../libs/postgres/erased-members.ts";
 import { createDiscoverabilityStore } from "../../libs/postgres/discoverability-store.ts";
 import { createMembers } from "../../libs/postgres/members.ts";
 import { createNotificationStore } from "../../libs/postgres/notification-store.ts";
@@ -171,6 +172,8 @@ const OUTSIDER = did("outsider");
 const ERASED = did("erased");
 /** Erased as well, and then a level was recorded by work that began before the erasure. */
 const ERASED_LATE = did("erasedlate");
+/** Erased and back, by what their page's record still says; OpenFGA got that level again from work that was late. */
+const RETURNED = { public: did("backpublic"), "signed-in": did("backsigned") } as const;
 /** Inactive accounts, by the status the index holds. Their records are in the index, and their PDS still serves them. */
 const INACTIVE = { suspended: did("suspended"), deactivated: did("deactivated") } as const;
 /** Public pages for which the authorizer holds a stricter level, or none, as while a narrowing is under way. */
@@ -441,7 +444,7 @@ beforeAll(async () => {
   };
   const signedIn = [
     ...[...Object.values(VIEWERS), ...Object.values(OWNERS), REVOKED, ENDED],
-    ...[NO_PAGE, NO_LEVEL, ERASED, ERASED_LATE],
+    ...[NO_PAGE, NO_LEVEL, ERASED, ERASED_LATE, ...Object.values(RETURNED)],
     ...[...Object.values(STRICTER), MISPLACED, HALF_MOVED, ...Object.values(INACTIVE)],
   ];
   for (const member of signedIn) {
@@ -469,6 +472,16 @@ beforeAll(async () => {
     await facts.forgetMember(erased);
   }
   await recordLevel(ERASED_LATE, "public");
+  const erasures = createErasedMembers(pool, { pool, log }, (_did, work) => work(new AbortController().signal));
+  for (const level of ["public", "signed-in"] as const) {
+    const back = RETURNED[level];
+    await savePage(back, level);
+    await recordLevel(back, level);
+    await sql.run(`INSERT INTO app.erased_member (did) VALUES ('${back}')`);
+    await facts.forgetMember(back);
+    await erasures.returned(back, false);
+    await fga.access.facts.recordProfileVisibility(back, level);
+  }
   // Their PDS ended unset's grant with the account, so only their records can still show them.
   for (const owner of Object.values(INACTIVE)) await sql.run(`DELETE FROM app.oauth_session WHERE did = '${owner}'`);
   for (const [level, owner] of Object.entries(STRICTER)) {
@@ -540,6 +553,26 @@ describe("a page with something missing", () => {
       expect(await seen(ERASED_LATE, viewer)).toBe("404 not_found");
     }
   });
+
+  test.each([
+    ["public", "someone signed out", null, ["public"]],
+    ["public", "a member", VIEWERS.stranger, MEMBERS],
+    ["signed-in", "a member", VIEWERS.stranger, MEMBERS],
+  ] as const)(
+    "a member back from an erasure has their %s page kept from %s until it is read again",
+    async (level, _who, viewer, then) => {
+      const owner = RETURNED[level];
+      expect(await seen(owner, viewer)).toBe(NOTHING);
+      const levels = createProfileLevels(pool);
+      const readAt = await levels.readingNow();
+      try {
+        await levels.record(owner, level, readAt);
+        expect(await seen(owner, viewer)).toEqual(sorted(then));
+      } finally {
+        await sql.run(`UPDATE app.profile_level SET verified = false WHERE did = '${owner}'`);
+      }
+    },
+  );
 
   test("a caller whose session ended with their account, or ran out, sees what a visitor sees", async () => {
     const expired = did("expired");

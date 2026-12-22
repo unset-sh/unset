@@ -134,6 +134,8 @@ export const createStandings =
         SELECT o.did,
           CASE
             WHEN EXISTS (SELECT 1 FROM app.erased_member WHERE did = o.did) THEN 'closed'
+            WHEN EXISTS (SELECT 1 FROM app.profile_level
+              WHERE did = o.did AND NOT verified AND read_at > '-infinity') THEN 'closed'
             WHEN EXISTS (SELECT 1 FROM app.member WHERE did = o.did) THEN 'member'
             WHEN EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = o.did)
               OR EXISTS (SELECT 1 FROM app.profile_level WHERE did = o.did) THEN 'closed'

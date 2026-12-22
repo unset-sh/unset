@@ -49,7 +49,7 @@ export function createVisibleCards({ privatePages, authorizer, publicPages, audi
 
   /** A page whose record says public, as someone with no session reads it. */
   const publicCards = async (owner: Did, page: OwnerPage): Promise<SeenCards> =>
-    refusal(await publicPages.mayRead(principalOf(null), owner)) ?? { ok: true, cards: page.cards };
+    refusal(await publicPages.mayRead(principalOf(null), owner, "public")) ?? { ok: true, cards: page.cards };
 
   /** The cards `viewer` (null for a visitor) sees on `owner`'s main page. */
   async function seen(viewer: Did | null, owner: Did, page: OwnerPage): Promise<SeenCards> {
@@ -83,11 +83,7 @@ export function createVisibleCards({ privatePages, authorizer, publicPages, audi
     // the other while a level changes never opens it; an unavailable decision shows nothing.
     if (!isOwner) {
       if (visibility !== "public" && visibility !== "signed-in") return restricted;
-      const refused = refusal(
-        await (visibility === "public"
-          ? publicPages.mayRead(principal, owner)
-          : authorizer.may(principal, "read", ownProfile(owner))),
-      );
+      const refused = refusal(await publicPages.mayRead(principal, owner, visibility));
       if (refused !== null) return refused;
     }
     const members = isOwner || (await authorizer.may(principal, "read_signed_in", ownProfile(owner))) === "allow";

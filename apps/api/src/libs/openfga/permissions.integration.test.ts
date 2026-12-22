@@ -269,7 +269,7 @@ describe("reading a page whose own record says public", () => {
       for (const asker of ["visitor", "member"] as const) {
         const wrong: object[] = [];
         for (const [owner, held] of owners) {
-          const answer = await pages[mode].mayRead(principal(asker, owner), owner);
+          const answer = await pages[mode].mayRead(principal(asker, owner), owner, "public");
           if (answer !== expected(mode, held, asker)) wrong.push({ asker, answer, ...held });
         }
         expect(wrong).toEqual([]);
@@ -291,7 +291,7 @@ describe("reading a page whose own record says public", () => {
 
   test("without Postgres nobody is taken for a stranger to unset: unavailable, and left out of the listing", async () => {
     for (const decided of Object.values(without.Postgres)) {
-      expect(await decided.mayRead(visitor, find(nothing))).toBe("unavailable");
+      expect(await decided.mayRead(visitor, find(nothing), "public")).toBe("unavailable");
       expect(await decided.openToVisitors([find(nothing)])).toEqual(new Set());
     }
   });
@@ -303,8 +303,8 @@ describe("reading a page whose own record says public", () => {
       ["postgres", "allow"],
     ] as const) {
       const decided = without.OpenFGA[mode];
-      expect(await decided.mayRead(visitor, find(nothing))).toBe("unavailable");
-      expect(await decided.mayRead(visitor, member)).toBe(forMember);
+      expect(await decided.mayRead(visitor, find(nothing), "public")).toBe("unavailable");
+      expect(await decided.mayRead(visitor, member, "public")).toBe(forMember);
       expect(await decided.openToVisitors([find(nothing), member])).toEqual(
         new Set(forMember === "allow" ? [member] : []),
       );
