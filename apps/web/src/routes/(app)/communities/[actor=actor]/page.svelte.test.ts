@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { expect, test, vi } from "vitest";
 import { page as state } from "$app/state";
 import Page from "./+page.svelte";
@@ -233,6 +233,33 @@ test("an admin is offered editing, and editing opens the shared editor, saving t
   expect(editing.container.querySelector("[data-card-board]")).toBeInTheDocument();
   expect(screen.queryByText("New text card")).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Stop editing" })).toBeInTheDocument();
+});
+
+test("cards not saved on one tab are not in the editor of another tab, or of another community", async () => {
+  const standing = { status: "member", tabs: ["public", "members", "admins"], admits: true };
+  const card = (text: string) => ({ kind: "text", text, rkey: "3jzfcijpj2z2a", cid: `cid-${text}` });
+  const others = { ...GROUP, did: "did:plc:dddddddddddddddddddddddd", handle: "potters.c.unset.test" };
+  for (const elsewhere of [
+    { community: GROUP, tab: "public", editing: [card("Welcome.")] },
+    { community: others, tab: "admins", editing: [card("Glazes.")] },
+  ]) {
+    const view = page(GROUP, { tab: "admins", standing, editing: [card("Staff only.")] });
+    await fireEvent.keyDown(document.body, { key: "n" });
+    await fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: /^Skills/ }));
+    await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(2));
+    const data = { cards: [], tabProblem: null, self: null, editProblem: null, members: null, problem: null };
+    await view.rerender({ data: { ...data, standing, shell: { signedIn: true }, ...elsewhere }, form: null } as never);
+    expect(screen.getAllByRole("article")).toHaveLength(1);
+    expect(screen.queryByText("Unsaved changes.")).toBeNull();
+    view.unmount();
+  }
+});
+
+test("the Public tab's editor names its tab when it saves, as the others do", () => {
+  const { container } = page(GROUP, { standing: { status: "member", tabs: ["public"], admits: true }, editing: [] });
+  expect(
+    container.querySelector('form[action="/communities/riders.c.unset.test?tab=public&edit&/save"]'),
+  ).toBeInTheDocument();
 });
 
 test("the invite link is the page's own address, whatever the visit carried, and forms keep the tab", () => {

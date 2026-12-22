@@ -314,7 +314,9 @@ export class SaveFlow {
           this.#unanswered = [...this.#unanswered, sent];
           return;
         }
-        await update({ reset: false });
+        // In place: the form's address names what it saves, which need not be the page's own to the letter, and a visit
+        // there would ask about the very words being saved.
+        await update({ reset: false, navigate: false });
         // The server's own failure without a word on what was written: the store may still have taken the save.
         if (result.type === "failure" && result.status >= 500 && !this.#view().form?.save) {
           this.#unanswered = [...this.#unanswered, sent];

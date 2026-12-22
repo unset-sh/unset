@@ -11,7 +11,7 @@ import { refusalCode } from "#lib/server/route.ts";
 import { bookmarkAction, bookmarkOf } from "#lib/server/bookmarks.ts";
 import { pageSubject } from "#lib/bookmarks/subject.ts";
 import { outsideAction, viewerChoicesOf } from "#lib/server/outside-content.ts";
-import { tabOf as cardTabOf, type CommunityTab } from "#lib/community-tabs.ts";
+import { COMMUNITY_TABS, tabOf as cardTabOf, type CommunityTab } from "#lib/community-tabs.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ params, url, locals, setHeaders, cookies }) => {
@@ -124,11 +124,17 @@ const TAB_CODES: SaveCodes = {
   unreachable: "community.unreachable",
 };
 
-/** Saves the tab the editor shows (?tab), as the group; the API refuses anyone the host lets write nothing there. */
+/**
+ * Saves the tab the editor shows (?tab), as the group; the API refuses anyone the host lets write nothing there. A
+ * save that names no tab there is, as an editor opened before the Public tab was named, is not taken for any.
+ */
 async function saveTab({ params, locals, request, url }: Parameters<Actions[string]>[0]) {
   const member = locals.member;
   if (member === undefined) redirect(303, withErrorParam("/login", "login.session_ended"));
-  const tab = cardTabOf(url.searchParams.get("tab"));
+  const asked = url.searchParams.get("tab");
+  const tab = COMMUNITY_TABS.find((each) => each === asked);
+  if (tab === undefined)
+    return fail(ERROR_CODES["community.changed"].status, { error: messageOf("community.changed"), save: null });
   return savePage(request, TAB_CODES, (documents) =>
     services().accounts.saveCommunityTab(member.token, params.actor, tab, documents, locals.deadline),
   );

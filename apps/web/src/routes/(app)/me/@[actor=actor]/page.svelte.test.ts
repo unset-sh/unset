@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { expect, test, vi } from "vitest";
 import Page from "./+page.svelte";
 vi.mock("$app/state", () => ({
@@ -47,4 +47,21 @@ test("a page that failed to load says so with Try again", () => {
     props: { data: { ...data, profile: null, name: "" }, form: null } as unknown as Props,
   });
   expect(screen.getByText("Your page couldn't be loaded")).toBeInTheDocument();
+});
+
+test("cards not saved on one member's page are not in the editor of another's, signed in here since", async () => {
+  const page = (did: string, handle: string, text: string) => ({
+    data: {
+      ...data,
+      profile: { did, handle },
+      cards: [{ kind: "text", text, rkey: "3jzfcijpj2z2a", cid: `cid-${handle}` }],
+    },
+    form: null,
+  });
+  const view = render(Page, { props: page(profile.did, profile.handle, "Ada's.") as unknown as Props });
+  await fireEvent.keyDown(document.body, { key: "n" });
+  await fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: /^Skills/ }));
+  await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(2));
+  await view.rerender(page("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", "bea.unset.test", "Bea's.") as never);
+  expect(screen.getAllByRole("article")).toHaveLength(1);
 });

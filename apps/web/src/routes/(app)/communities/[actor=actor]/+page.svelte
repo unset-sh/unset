@@ -55,6 +55,8 @@
   /** Keeps the tab across a form post or edit, so a no-JS answer lands where it was asked. */
   const withQuery = (key: string) => `${here}${here.includes("?") ? "&" : "?"}${key}`;
   const editHref = $derived(withQuery("edit"));
+  /** Every save names its tab, the Public one too: the action takes no tab for another. */
+  const saveAction = $derived(`${page.url.pathname}?tab=${cardTab}&edit&/save`);
   /** The tab's cards as this editing visit last read them: a reload that fails while it goes on keeps the drafts. */
   let lastRead: { where: string; cards: NonNullable<typeof data.editing> } | null = null;
   const where = $derived(`${data.community.did} ${data.tab}`);
@@ -199,28 +201,31 @@
     {/if}
     {#if editing !== null}
       <noscript><p class="text-sm">Editing this page needs JavaScript. Turn it on to change these cards.</p></noscript>
-      <PageEditor
-        data={{ cards: editing, asPublic: false, profile: data.community, pageLevel: cardTab }}
-        form={form !== null && "save" in form ? form : null}
-        target={communityTarget(data.community.did, `${editHref}&/save`, data.community.handle, cardTab)}
-      >
-        {#snippet header()}
-          <p class="text-sm text-muted-foreground">
-            {data.tab === "public"
-              ? "Anyone can see these cards."
-              : data.tab === "admins"
-                ? "Only admins can see these cards."
-                : "Only members can see these cards."}
-          </p>
-        {/snippet}
-        {#snippet publicLink()}
-          <a
-            href="{resolve('/(app)/communities/[actor=actor]', {
-              actor: data.community.handle,
-            })}{data.tab === 'public' ? '' : `?tab=${data.tab}`}">{page.url.host}{here}</a
-          >
-        {/snippet}
-      </PageEditor>
+      <!-- One editor for one tab of one community: another's never opens with these cards' unsaved words. -->
+      {#key where}
+        <PageEditor
+          data={{ cards: editing, asPublic: false, profile: data.community, pageLevel: cardTab }}
+          form={form !== null && "save" in form ? form : null}
+          target={communityTarget(data.community.did, saveAction, data.community.handle, cardTab)}
+        >
+          {#snippet header()}
+            <p class="text-sm text-muted-foreground">
+              {data.tab === "public"
+                ? "Anyone can see these cards."
+                : data.tab === "admins"
+                  ? "Only admins can see these cards."
+                  : "Only members can see these cards."}
+            </p>
+          {/snippet}
+          {#snippet publicLink()}
+            <a
+              href="{resolve('/(app)/communities/[actor=actor]', {
+                actor: data.community.handle,
+              })}{data.tab === 'public' ? '' : `?tab=${data.tab}`}">{page.url.host}{here}</a
+            >
+          {/snippet}
+        </PageEditor>
+      {/key}
     {:else if data.signInAgain}
       <Alert.Root>
         <Alert.Title>Sign in again to see this page</Alert.Title>

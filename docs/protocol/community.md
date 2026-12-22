@@ -166,7 +166,10 @@ updated to the image collection on the first save that needs it.
 
 On the community's page, an admin sees "Edit page" (`?edit`), which opens the same card editor as a member's own page
 (`apps/web/src/lib/page-editor/`, target `communityTarget`): every kind of card, pictures included, with layout, sizes and
-styles, saved to the tab's `?/save` action. The tab is the audience, so cards have no audience of their own. The editor
+styles, saved to the tab's `?/save` action. The tab is the audience, so cards have no audience of their own. Each editor belongs
+to one community and one tab: going to another, once the warning about unsaved changes is accepted, opens a new editor
+without the words left behind. Every save names its tab, the Public one too. One that names none, or a tab there is not,
+is refused rather than taken for the Public tab, though a visit with such an address still shows that tab. The editor
 needs JavaScript and says so without it.
 
 The editor's picture chooser offers the admin's own pictures and the tab's (`GET

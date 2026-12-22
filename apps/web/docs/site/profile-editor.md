@@ -14,7 +14,8 @@ The editor is the page at `/me/@<actor>`, in
 `apps/web/src/routes/(app)/me/@[actor=actor]/+page.svelte`. A community's tabs use the same editor
 (`src/lib/page-editor/page-editor.svelte`); its target (`src/lib/page-editor/target.ts`) says where it saves,
 whose pictures it draws, which kinds it adds, and whether cards have their own audience or the page offers a
-preview. The member's page has everything on. A picture added on a community tab is the admin's own upload until the save
+preview. An editor belongs to one member's page, or to one tab of one community, and never takes its drafts to another.
+The member's page has everything on. A picture added on a community tab is the admin's own upload until the save
 sends it to the community as the group.
 
 ## Edit mode and previews
