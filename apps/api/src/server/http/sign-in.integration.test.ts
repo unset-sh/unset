@@ -682,7 +682,7 @@ describe("passkeys", () => {
     const rename = await call("PATCH", path, { headers: bearer(bob), body: { name: "Mine" } });
     expect(await code(rename)).toEqual([404, "not_found"]);
     expect(await code(await call("DELETE", path, { headers: bearer(bob) }))).toEqual([404, "not_found"]);
-    expect(await passkeysOf(alice)).toEqual([hers]);
+    expect(await passkeysOf(alice)).toEqual([{ ...hers }]);
     // The same confirmation does cover his own.
     const [his] = await passkeysOf(bob);
     expect((await call("DELETE", `/me/passkeys/${String(his?.id)}`, { headers: bearer(bob) })).status).toBe(204);
