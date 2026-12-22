@@ -15,11 +15,11 @@ import type { Images } from "./images.ts";
 import type { Stores } from "./stores.ts";
 
 export function wirePageCards(
-  { log, pool, lockPool, pdsCall, facts, publicRepos }: PageCardDeps,
+  { log, pool, pageLockPool, pdsCall, facts, publicRepos }: PageCardDeps,
   { libraryImages, privateImages }: Pick<Images, "libraryImages" | "privateImages">,
 ) {
   const pageLease = createPageLease((did, work, onLost) =>
-    withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pageAudience, did, work, { keepAlive: true, onLost }),
+    withAdvisoryLock({ pool: pageLockPool, log }, LockNamespace.pageAudience, did, work, { keepAlive: true, onLost }),
   );
   const pageCards = {
     public: pageLease.guard(createCardRepo(pdsCall)),
@@ -46,7 +46,7 @@ export function wirePageCards(
   };
 }
 
-type PageCardDeps = Pick<Stores, "log" | "pool" | "lockPool" | "pdsCall" | "facts"> & {
+type PageCardDeps = Pick<Stores, "log" | "pool" | "pageLockPool" | "pdsCall" | "facts"> & {
   /** For the graph worker, which has no member at hand to sign in again: pages are read without a grant too. */
   readonly publicRepos?: PublicRepos;
 };

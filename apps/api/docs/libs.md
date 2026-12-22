@@ -71,7 +71,7 @@ library asks (a second client from the same bounded pool could wait on itself). 
 scope to end and is dropped when a store follows it, so the old set is replaced in place. An `exclusive` scope deletes at
 once, and its lock stays held until its work ends rather than lapsing with the lock's usual idle timeout. An account's
 deletion holds an `exclusive` scope too, until its user is gone (`libs/auth/accounts.ts`), and stops before its next step
-when `lost` says the lock went. Each deletion can need a second lock connection, so a process runs one at a time.
+when `lost` says the lock went.
 
 ## Founding a community (`libs/atproto/group-host/provision.ts`)
 

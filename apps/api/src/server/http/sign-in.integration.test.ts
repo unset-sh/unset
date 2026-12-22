@@ -23,7 +23,7 @@ import { createMemberExport } from "../../libs/postgres/member-export.ts";
 import { createMemberRows } from "../../libs/postgres/member-rows.ts";
 import { createErasedMembers } from "../../libs/postgres/erased-members.ts";
 import { createErasureRetry, createSignUpSweep, createUserErasure } from "../../libs/auth/user-erasure.ts";
-import { createRequestLock, LockNamespace, withAdvisoryLock } from "../../libs/postgres/lock.ts";
+import { createRequestLock, LockError } from "../../libs/postgres/lock.ts";
 import { createOAuthSessionStore, oauthSessionExists } from "../../libs/postgres/oauth-stores.ts";
 import type { Pool } from "../../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
@@ -67,7 +67,6 @@ let app: ReturnType<typeof createServer>;
 let closeAuth: () => Promise<void>;
 let authDatabaseOf: () => ReturnType<typeof createAuthDatabase>;
 let signInLockOf: () => ReturnType<typeof createSignInLock>;
-let lockPoolOf: () => Pool;
 let erasedMembers: ReturnType<typeof createErasedMembers>;
 let eraseUser: ReturnType<typeof createUserErasure>;
 /** The hourly retry, run as if 16 minutes had passed, so a failure just now is past its 15-minute wait. */
@@ -82,6 +81,8 @@ const OTHER_NONCE = `${"B".repeat(42)}Q`;
 /** Every token a test was handed, for the log check. */
 const tokens: string[] = [];
 const ended: Did[] = [];
+/** No lock can be had in time, as when every lock connection is taken. */
+let lockDown = false;
 /** When set, the stand-in revoke and the token-set delete both fail, so ending a grant throws. */
 let grantDown = false;
 /** The profile and account owners sign-in recorded in the authorization engine, and whether it refuses the next. */
@@ -190,9 +191,12 @@ beforeAll(async () => {
   authDatabaseOf = () => authDatabase;
   const store = createOAuthSessionStore({ pool: backend, sealer: createSealer(keyring), log });
   const lockPool = await postgres.connectAs(database, "backend");
-  const signInLock = createSignInLock({ store, lock: createRequestLock({ pool: lockPool, log }) });
+  const requestLock = createRequestLock({ pool: lockPool, log });
+  const signInLock = createSignInLock({
+    store,
+    lock: (...asked) => (lockDown ? Promise.reject(new LockError("lock.timeout")) : requestLock(...asked)),
+  });
   signInLockOf = () => signInLock;
-  lockPoolOf = () => lockPool;
   const grant = standInGrant(store, signInLock);
   erasedMembers = createErasedMembers(backend, { pool: lockPool, log }, signInLock.exclusive);
   eraseUser = createUserErasure(authDatabase, (member, deadline) =>
@@ -1666,14 +1670,6 @@ describe("deleting the account", () => {
     expect([await userIdOf(DID_C), engineKnows.has(DID_C), await erasedRow()]).toEqual(["", false, "1"]);
   });
 
-  test("more accounts deleted at once than there are lock connections all go", async () => {
-    endingGroups = () => withAdvisoryLock({ pool: lockPoolOf(), log }, LockNamespace.pluginData, "x", async () => {});
-    const dids = [..."defghi"].map((letter) => `did:plc:${letter.repeat(24)}` as Did);
-    const signedIn: string[] = [];
-    for (const did of dids) signedIn.push(await signIn(did));
-    expect(await Promise.all(signedIn.map((token) => remove(token)))).toEqual(dids.map(() => [204]));
-  });
-
   test("deleting an account twice at once takes nothing of the account signed up for after it", async () => {
     const [phone, laptop] = [await signIn(DID_C), await signIn(DID_C)];
     const old = await userIdOf(DID_C);
@@ -2105,6 +2101,24 @@ describe("sign-in and session", () => {
     expect(ended).toEqual([DID_B]);
     expect(await oauthSessionExists(backend, DID_B)).toBe(false);
     expect(await whoami(token)).toBe(401);
+  });
+
+  test("a sign-out that cannot take the account's lock leaves the other browser signed in, and can be tried again", async () => {
+    await signOutEverywhere(DID_B);
+    const [phone, laptop] = [await signIn(DID_B), await signIn(DID_B)];
+    ended.length = 0;
+    lockDown = true;
+    try {
+      expect((await call("POST", "/auth/sign-out", { headers: bearer(phone) })).status).toBe(503);
+    } finally {
+      lockDown = false;
+    }
+    expect(await whoami(laptop)).toBe(DID_B);
+    expect(ended).toEqual([]);
+    expect(await oauthSessionExists(backend, DID_B)).toBe(true);
+    expect((await call("POST", "/auth/sign-out", { headers: bearer(phone) })).status).toBe(204);
+    expect(await whoami(phone)).toBe(401);
+    expect(await whoami(laptop)).toBe(DID_B);
   });
 
   test("the last two browsers signing out at once end the grant", async () => {

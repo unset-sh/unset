@@ -196,3 +196,15 @@ export async function grantsNotRefreshedSince(
   );
   return rows.map((row) => row.did);
 }
+
+/** The accounts whose token set was last stored more than `ageS` seconds ago. */
+export async function grantsOlderThan(pool: Pool, ageS: number): Promise<string[]> {
+  const rows = await compile<{ did: string }[]>(
+    pool,
+    createDb(pool)
+      .select({ did: oauthSession.did })
+      .from(oauthSession)
+      .where(sql`${oauthSession.updatedAt} < now() - make_interval(secs => ${ageS}::int)`),
+  );
+  return rows.map((row) => row.did);
+}

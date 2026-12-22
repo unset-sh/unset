@@ -8,6 +8,7 @@ import {
   createOAuthSessionStore,
   createOAuthStateStore,
   grantsNotRefreshedSince,
+  grantsOlderThan,
   oauthSessionExists,
 } from "../libs/postgres/oauth-stores.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
@@ -98,6 +99,7 @@ export async function createAtprotoRuntime(
     liveGrants: {
       notRefreshedSince: (dids: readonly string[], olderThanS: number, limit: number) =>
         grantsNotRefreshedSince(pool, dids, olderThanS, limit),
+      olderThan: (ageS: number) => grantsOlderThan(pool, ageS),
       check: checkGrant,
     },
   };

@@ -16,21 +16,13 @@ const DELETE_TOKEN_S = 60;
 
 /**
  * `alone` runs one deletion at a time for a DID, and no sign-in beside it, until the user is gone: a second deletion
- * then finds no session, and a sign-in makes a new account the first no longer touches. This process runs one deletion
- * at a time whoever's it is: each holds a connection of the lock pool and takes another for a plugin's stored values,
- * so as many at once as the pool has connections would wait on each other.
+ * then finds no session, and a sign-in makes a new account the first no longer touches.
  */
 export function createAccounts(
   auth: Auth,
   log: Logger,
   alone: <T>(did: Did, work: () => Promise<T>) => Promise<T>,
 ): AccountsPort {
-  let last: Promise<unknown> = Promise.resolve();
-  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
-    const mine = last.then(work, work);
-    last = mine;
-    return mine;
-  };
   return {
     async delete(headers) {
       const found = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
@@ -48,7 +40,7 @@ export function createAccounts(
         await auth.api.deleteUser({ headers, body: { token } });
       };
       try {
-        await inTurn(() => alone(did, remove));
+        await alone(did, remove);
         return "ok";
       } catch (error) {
         if (!started) {

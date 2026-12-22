@@ -36,7 +36,7 @@ export async function wirePlugins(
     log,
     guard,
     pool,
-    lockPool,
+    pluginDataLockPool,
     pluginInstallLockPool,
     queueValkey,
     authorizer,
@@ -93,7 +93,8 @@ export async function wirePlugins(
           mayOpen: (owner) => publicPages.mayOpen(owner),
           ...(pluginData === undefined ? {} : { data: pluginData }),
           // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
-          serialize: (key, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pluginData, key, work),
+          serialize: (key, work) =>
+            withAdvisoryLock({ pool: pluginDataLockPool, log }, LockNamespace.pluginData, key, work),
           serializeInstall: (key, work) =>
             withAdvisoryLock({ pool: pluginInstallLockPool, log }, LockNamespace.pluginInstall, key, work, {
               keepAlive: true,
