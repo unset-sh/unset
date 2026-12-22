@@ -120,4 +120,6 @@ export type SeenCards =
 /** Which of a member's cards one viewer sees (./visible-cards.ts). */
 export type VisibleCardsPort = {
   seen(viewer: Did | null, owner: Did, page: OwnerPage): Promise<SeenCards>;
+  /** Asked last, before anyone but the owner is answered with something of `page`. */
+  narrowedSince(owner: Did, page: OwnerPage): Promise<"no" | "yes" | "unavailable">;
 };

@@ -24,6 +24,7 @@ import { PAGE_COLLECTION } from "../../domains/page/visibility.ts";
 import { type Audience, publishPage, withdrawAudience } from "../../domains/profile/audience.ts";
 import { createProfileVisibility } from "../../domains/profile/operations.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { createPublicPages } from "../../domains/authz/public-page.ts";
 import { createAudiencePages } from "../../libs/atproto/audience-pages.ts";
 import { ATPROTO_RESPONSE_MAX_BYTES } from "../../libs/atproto/bounded-fetch.ts";
 import { createPublicProfiles } from "../../libs/atproto/public-profile.ts";
@@ -32,6 +33,8 @@ import { createSpaceCardRepo } from "../../libs/atproto/pds/space-repo.ts";
 import { createAppviewIndex } from "../../libs/postgres/appview-index.ts";
 import { createIndexWriter } from "../../libs/postgres/appview-ingest.ts";
 import { LockNamespace, withAdvisoryLock } from "../../libs/postgres/lock.ts";
+import { createStandings } from "../../libs/postgres/authorizer.ts";
+import { createMemberRows } from "../../libs/postgres/member-rows.ts";
 import { createPageNarrowings } from "../../libs/postgres/page-narrowings.ts";
 import type { Pool } from "../../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
@@ -142,6 +145,31 @@ function faults() {
   };
 }
 type Faults = ReturnType<typeof faults>;
+
+/** What a request has just got when something else happens, before it goes on. */
+type Moment = "the page" | "a decision" | "an audience's cards" | "the private cards" | "the picture's file";
+
+/** Runs a change inside the next request to come to a moment, once. */
+function interruptions() {
+  let next: { readonly after: Moment; readonly change: () => Promise<unknown> } | undefined;
+  return {
+    plan(after: Moment, change: () => Promise<unknown>) {
+      next = { after, change };
+    },
+    /** `port`, which goes on only once the change planned for `moment` is made; an answer of `ok: false` does not count. */
+    at:
+      <Asked extends unknown[], Answer>(moment: Moment, port: (...asked: Asked) => Promise<Answer>) =>
+      async (...asked: Asked): Promise<Answer> => {
+        const answer = await port(...asked);
+        const refused = typeof answer === "object" && answer !== null && "ok" in answer && answer.ok === false;
+        if (next?.after !== moment || refused) return answer;
+        const { change } = next;
+        next = undefined;
+        await change();
+        return answer;
+      },
+  };
+}
 
 const spaceOf = (member: string, type: string) => `at:space/${member}/${type}/3n3nuu23k2l2d`;
 type SpaceWrite = { $type: string; collection: string; rkey: string; value?: unknown };
@@ -566,6 +594,53 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
   const withdraw = (member: Did) => withdrawAudience(member, audiences);
   if (!(await publish(owner))) throw new Error("not published");
 
+  const meanwhile = interruptions();
+  const blocked = new Set<Did>();
+  const profiles = createPublicProfiles({
+    plcUrl: new URL("https://plc.test"),
+    dnsTimeoutMs: 100,
+    index: createAppviewIndex(pool),
+    narrowings: stored,
+    fetch: async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.host === "plc.test")
+        return Response.json({
+          "@context": ["https://www.w3.org/ns/did/v1"],
+          id: decodeURIComponent(url.pathname.slice(1)),
+          alsoKnownAs: [],
+          service: [
+            {
+              id: "#atproto_pds",
+              type: "AtprotoPersonalDataServer",
+              serviceEndpoint: "https://pds.test",
+            },
+          ],
+        });
+      const [collection, rkey] = [url.searchParams.get("collection") ?? "", url.searchParams.get("rkey") ?? ""];
+      if (open.outgrown(`${collection}/${rkey}`)) return new Response(new Uint8Array(ATPROTO_RESPONSE_MAX_BYTES + 1));
+      const found = await open.read(collection, rkey);
+      return found.ok
+        ? Response.json({
+            uri: `at://${owner}/${collection}/${rkey}`,
+            cid: await open.cid(`${collection}/${rkey}`),
+            value: found.value,
+          })
+        : Response.json({ error: "RecordNotFound" }, { status: 400 });
+    },
+  });
+  const spacePages = createAudiencePages({
+    read: async (viewer, space, _owner, collection, rkey) => {
+      const audience = space.split("/")[2]?.replace("sh.unset.space.", "") as Audience;
+      if (!ADMITTED[audience].includes(viewer)) return { ok: false, reason: "forbidden" };
+      // Someone else's record too large reads as none (libs/atproto/space-reader.test.ts).
+      if (spaces[audience].outgrown(`${collection}/${rkey}`)) return { ok: false, reason: "not_found" };
+      const found = await spaces[audience].read(collection, rkey);
+      return found.ok ? { ok: true, value: found.value, cid: null } : { ok: false, reason: "not_found" };
+    },
+  });
+  const authorizer = {
+    may: meanwhile.at("a decision", (...asked: Parameters<Authorizer["may"]>) => levels.authorizer.may(...asked)),
+  };
   const api = internalApi(
     testDeps({
       sessions: {
@@ -574,77 +649,50 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
           return token === undefined ? null : ({ did: token as Did, sessionId: "s" } as never);
         },
       },
-      authorizer: levels.authorizer,
-      publicProfiles: createPublicProfiles({
-        plcUrl: new URL("https://plc.test"),
-        dnsTimeoutMs: 100,
-        index: createAppviewIndex(pool),
-        narrowings: stored,
-        fetch: async (input) => {
-          const url = new URL(input instanceof Request ? input.url : String(input));
-          if (url.host === "plc.test")
-            return Response.json({
-              "@context": ["https://www.w3.org/ns/did/v1"],
-              id: decodeURIComponent(url.pathname.slice(1)),
-              alsoKnownAs: [],
-              service: [
-                {
-                  id: "#atproto_pds",
-                  type: "AtprotoPersonalDataServer",
-                  serviceEndpoint: "https://pds.test",
-                },
-              ],
-            });
-          const [collection, rkey] = [url.searchParams.get("collection") ?? "", url.searchParams.get("rkey") ?? ""];
-          if (open.outgrown(`${collection}/${rkey}`))
-            return new Response(new Uint8Array(ATPROTO_RESPONSE_MAX_BYTES + 1));
-          const found = await open.read(collection, rkey);
-          return found.ok
-            ? Response.json({
-                uri: `at://${owner}/${collection}/${rkey}`,
-                cid: await open.cid(`${collection}/${rkey}`),
-                value: found.value,
-              })
-            : Response.json({ error: "RecordNotFound" }, { status: 400 });
-        },
-      }),
+      authorizer,
+      publicPages: {
+        mayOpen: (member) =>
+          createPublicPages({
+            authorizer,
+            standings: createStandings(pool),
+            recorded: { may: async () => "unavailable" },
+          }).mayOpen(member),
+      },
+      publicProfiles: {
+        read: meanwhile.at("the page", (...asked: Parameters<typeof profiles.read>) => profiles.read(...asked)),
+      },
       narrowings,
       pages,
       cards: cardStores.public,
       privateCards: cardStores.private,
       audiences: { publish, withdraw, run: lease.run },
       pageChanges: { enqueue: async () => undefined },
-      libraryImages: { read: open.image },
-      privateImages: { read: closed.image },
+      libraryImages: { read: meanwhile.at("the picture's file", open.image) },
+      privateImages: { read: meanwhile.at("the picture's file", closed.image) },
       members: { has: async () => true, standing: async () => "known" },
       discoverability: {
-        get: async () => ({ searchEngines: false, aiSearch: false }) as never,
+        get: async () => ({ searchEngines: true, aiSearch: false, title: "Found by this", description: "" }),
       },
       privatePages: {
-        read: async (member, keep) => {
+        read: meanwhile.at("the private cards", async (member, keep) => {
           const read: typeof closed.read = async (collection, rkey) =>
             closed.outgrown(`${collection}/${rkey}`)
               ? { ok: false, reason: "unavailable" }
               : closed.read(collection, rkey);
           const page = await publicPage(member, read, keep);
           return page.ok ? page : { ok: false };
-        },
+        }),
       },
-      audiencePages: createAudiencePages({
-        read: async (viewer, space, _owner, collection, rkey) => {
-          const audience = space.split("/")[2]?.replace("sh.unset.space.", "") as Audience;
-          if (!ADMITTED[audience].includes(viewer)) return { ok: false, reason: "forbidden" };
-          // Someone else's record too large reads as none (libs/atproto/space-reader.test.ts).
-          if (spaces[audience].outgrown(`${collection}/${rkey}`)) return { ok: false, reason: "not_found" };
-          const found = await spaces[audience].read(collection, rkey);
-          return found.ok ? { ok: true, value: found.value, cid: null } : { ok: false, reason: "not_found" };
-        },
-      }),
+      audiencePages: {
+        read: meanwhile.at("an audience's cards", (...asked: Parameters<typeof spacePages.read>) =>
+          spacePages.read(...asked),
+        ),
+      },
       graph: {
         ...testDeps().graph,
-        safety: async () => ({
+        safety: async (_owner, viewer) => ({
           ok: true,
-          value: { blocked: false, muted: false },
+          value: { blocked: blocked.has(viewer), muted: false },
         }),
         side: async (viewer, _owner, kind) => ({
           ok: true,
@@ -683,7 +731,11 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     spaces,
     index,
     ask: (path: string, method?: string, body?: unknown) => ask(owner, path, method, body),
+    askAs: (viewer: Viewer, path: string) => ask(VIEWERS[viewer], path),
     seen,
+    /** Makes `change` in the middle of the next request that gets this far. */
+    during: (after: Moment, change: () => Promise<unknown>) => meanwhile.plan(after, change),
+    block: (viewer: "stranger" | "follower" | "friend") => blocked.add(VIEWERS[viewer]),
     /** Whether the page says it is kept from `viewer`. */
     restricted: async (viewer: Viewer) =>
       (await ask(VIEWERS[viewer], `/users/${owner}/profile`)).body.restricted === true,
@@ -1622,6 +1674,175 @@ describe("a reader whose request is already on its way", () => {
       }
     },
   );
+});
+
+describe("a reader whose answer is not sent yet when the member makes a change", () => {
+  const PLAIN: readonly Card[] = [
+    { rkey: SECRET, text: SECRET },
+    { rkey: OTHER, text: OTHER },
+  ];
+  const WITH_PRIVATE: readonly Card[] = [
+    { rkey: SECRET, text: SECRET },
+    { rkey: OTHER, text: OTHER, level: "signed-in" },
+  ];
+  const FOR_FOLLOWERS: readonly Card[] = [
+    { rkey: SECRET, text: SECRET, level: "followers" },
+    { rkey: OTHER, text: OTHER },
+  ];
+  const setOther = async (w: World) => {
+    const { cid } = (await w.own()).cards.find((card) => card.rkey === OTHER) ?? {};
+    return w.ask(`/me/page/cards/${OTHER}/visibility`, "PUT", { cid, visibility: "only-me" });
+  };
+  const profileOf = (w: World, viewer: Viewer) => w.askAs(viewer, `/users/${w.owner}/profile`);
+  /** `read`, with `change` made and answered in the middle of it. */
+  const readDuring = async <T>(
+    w: World,
+    after: Moment,
+    change: () => Promise<{ status: number }>,
+    read: () => Promise<T>,
+  ) => {
+    const made: number[] = [];
+    w.during(after, async () => made.push((await change()).status));
+    const answer = await read();
+    expect(made).toEqual([200]);
+    return answer;
+  };
+  const textsOf = (body: Record<string, unknown>) => (body.cards as Shown[]).map(textOf).toSorted();
+
+  test.each<{ who: string; viewer: Viewer; after: Moment; cards: readonly Card[]; before?: (w: World) => unknown }>([
+    { who: "a visitor", viewer: "visitor", after: "a decision", cards: PLAIN },
+    { who: "a member, with no private card to show", viewer: "stranger", after: "the private cards", cards: PLAIN },
+    { who: "a member", viewer: "stranger", after: "the private cards", cards: WITH_PRIVATE },
+    { who: "a follower", viewer: "follower", after: "an audience's cards", cards: FOR_FOLLOWERS },
+    {
+      who: "someone the member blocked",
+      viewer: "stranger",
+      after: "a decision",
+      cards: PLAIN,
+      before: (w) => w.block("stranger"),
+    },
+    {
+      who: "a visitor of a page that names no level",
+      viewer: "visitor",
+      after: "a decision",
+      cards: PLAIN,
+      before: async (w) => {
+        const { visibility: _none, ...page } = w.open.records.get(`${PAGE_COLLECTION}/self`) ?? {};
+        w.open.put(`${PAGE_COLLECTION}/self`, page);
+        await w.index();
+      },
+    },
+  ])("gives $who nothing of a page that was closed after $after", async ({ viewer, after, cards, before }) => {
+    const w = await world(cards);
+    await before?.(w);
+    const open = await profileOf(w, viewer);
+    expect(textsOf(open.body)).toContain(SECRET);
+    expect(open.body.search).toEqual({ indexable: true, title: "Found by this" });
+    const { status, body } = await readDuring(
+      w,
+      after,
+      () => setPage(w, "only-me"),
+      () => profileOf(w, viewer),
+    );
+    expect({ status, cards: body.cards, restricted: body.restricted, search: body.search }).toEqual({
+      status: 200,
+      cards: [],
+      restricted: true,
+      search: { indexable: false },
+    });
+    // The name and the look are for everyone, whoever sees the page.
+    expect(body).toEqual((await profileOf(w, viewer)).body);
+  });
+
+  test("gives a visitor the page without the card that was closed", async () => {
+    const w = await world(PLAIN);
+    const { body } = await readDuring(
+      w,
+      "the page",
+      () => setCard(w, "only-me"),
+      () => profileOf(w, "visitor"),
+    );
+    expect(textsOf(body)).toEqual([OTHER]);
+    expect(body.restricted).toBeUndefined();
+  });
+
+  test.each<{ what: string; change: (w: World) => ReturnType<World["ask"]>; follower: object }>([
+    {
+      what: "their card is for friends",
+      change: (w) => setCard(w, "friends"),
+      follower: { cards: [], restricted: undefined },
+    },
+    {
+      what: "the page is for friends",
+      change: (w) => setPage(w, "friends"),
+      follower: { cards: [], restricted: true },
+    },
+  ])("gives a follower of a page for followers nothing once $what", async ({ change, follower }) => {
+    const w = await world([{ rkey: SECRET, text: SECRET, level: "followers" }]);
+    expect((await setPage(w, "followers")).status).toBe(200);
+    await settle(w);
+    expect(await w.seen("follower")).toEqual([SECRET]);
+    const { body } = await readDuring(
+      w,
+      "an audience's cards",
+      () => change(w),
+      () => profileOf(w, "follower"),
+    );
+    expect({ cards: body.cards, restricted: body.restricted } as object).toEqual(follower);
+  });
+
+  test("gives nothing of a page whose member deleted their account", async () => {
+    const w = await world(PLAIN);
+    const forget = async () => {
+      await createMemberRows(pool).forget({ did: w.owner, userId: crypto.randomUUID(), sessionIds: [] });
+      return { status: 200 };
+    };
+    const { status, body } = await readDuring(w, "a decision", forget, () => profileOf(w, "visitor"));
+    expect([status, body.cards]).toEqual([404, undefined]);
+  });
+
+  test.each(["page_narrowing", "erased_member"])("gives nothing when app.%s cannot be asked again", async (table) => {
+    const w = await world(PLAIN);
+    try {
+      w.during("a decision", () => sql(`REVOKE SELECT ON app.${table} FROM backend`));
+      const { status, body } = await profileOf(w, "visitor");
+      expect([status, body.cards]).toEqual([503, undefined]);
+    } finally {
+      await sql(`GRANT SELECT ON app.${table} TO backend`);
+    }
+  });
+
+  test("asks the reader to try again when the page changes each time it is read", async () => {
+    const w = await world(PLAIN);
+    w.during("the page", async () => {
+      await setCard(w, "only-me");
+      w.during("the page", () => setOther(w));
+    });
+    const { status, body } = await profileOf(w, "visitor");
+    expect([status, body.cards]).toEqual([503, undefined]);
+    expect(await w.seen("visitor")).toEqual([]);
+  });
+
+  test.each<{ where: string; viewer: Viewer; level?: string }>([
+    { where: "the repo", viewer: "visitor" },
+    { where: "the member's space", viewer: "stranger", level: "signed-in" },
+  ])("gives no picture from $where once its card is closed, and still gives another", async ({ viewer, level }) => {
+    for (const [change, status] of [
+      [(w: World) => setCard(w, "only-me"), 404],
+      [(w: World) => setPage(w, "only-me"), 404],
+      [setOther, 200],
+    ] as const) {
+      const w = await world([
+        { rkey: SECRET, text: SECRET, picture: true, ...(level === undefined ? {} : { level }) },
+        { rkey: OTHER, text: OTHER },
+      ]);
+      const [address] = await (level === undefined ? w.open : w.closed).pictures();
+      const picture = () => w.askAs(viewer, `/users/${w.owner}/images/${address}`);
+      expect((await picture()).status).toBe(200);
+      const answer = await readDuring(w, "the picture's file", () => change(w), picture);
+      expect(answer.status).toBe(status);
+    }
+  });
 });
 
 test("the member's own page never mentions the space's fence, and closing a page keeps working with it there", async () => {
