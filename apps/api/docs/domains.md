@@ -119,10 +119,24 @@ The device strips a picture's metadata before sending it (`@unset-sh/picture-met
 memory, so neither the check nor the worker sees a file that still carries it, and only the converted WebP is kept. A
 file that cannot be stripped is refused with the code the device would have given.
 
+One API process takes two uploads at a time, since a picture of up to 30 MB is held whole while it is stripped, checked
+and converted (`server/http/upload-places.ts`). A place is taken before any of the body is read; an upload that finds
+none waits up to 5 seconds and then gets `busy`. The body then has 40 seconds to arrive, as long as web waits for the
+answer: past them the read is cancelled. The place is given back once the request is over, however it ended.
+
 Every picture passes a check (`PictureCheck`: our Ozone's labels, `libs/ozone`) before the worker sees it. The
 check fails closed: no check mounted means no uploads, and a check that throws or cannot answer refuses. Without Ozone
 configured, the only check is `skipCheckForTestAccounts`, mounted only on the closed list of web origins whose
 accounts are all test accounts; that list does not grow by configuration.
+
+A picture read back from a PDS passes the same check before anyone but its owner is given it, whether it is in the repo
+or in the personal space, since another client can put one in either (`domains/image/served.ts`). The owner always
+gets their own private pictures, to see, move or remove them. Ozone cannot label a record in a space, so for those the
+labels that count are the account's and those of a public copy under the same key.
+
+An avatar another app wrote as PNG or JPEG is converted once and the WebP kept in the API's memory, 32 MiB in all
+(`libs/image-worker/kept.ts`), so readers do not take the worker's places from uploads. Every read still asks for the
+profile, the file and the check, so a removed or blocked avatar is gone at once.
 
 ### The known-abuse screen
 
@@ -281,6 +295,11 @@ stays on their sign-in server. Its records, the private space on their PDS inclu
 asks for `DELETE /me/account?records=delete`: then every record unset.sh wrote on their PDS is deleted first, while the
 grant still allows it, and if that does not finish nothing on unset.sh is deleted.
 
+Each collection is emptied from its first page until nothing is listed, so no way of paging hides a record and those
+written meanwhile go too. A server that still lists what it deleted fails the try. One try takes at most 60 seconds and
+the next has less to do. The inboxes of the people on the member's lists count as cleared for an hour, in the API
+process's memory, so a long list of followers is not read again from its start.
+
 A member who has a way to confirm must use it to delete. One who can no longer use it asks instead
 (`POST /me/account/deletion-request`, from a session signed in within ten minutes). The request is one verification row,
 `account-delete-request:<userId>`, holding when it was made. It can be used by `DELETE /me/account` from a session
@@ -370,7 +389,7 @@ long we keep it" (`apps/web/src/lib/legal/privacy.md`). The backup column is set
 | `app.group_grant`                                                           | Communities                                                      | Revoked at each host, then deleted                                     | Until deletion                                                                                                    | Set by P05    |
 | `app.plugin_installation` and plugin data                                   | Plugins                                                          | Deleted (`forgetPlugins`)                                              | Until the plugin is removed                                                                                       | Set by P05    |
 | `app.profile_level`                                                         | Not exported (follows the page record)                           | Deleted with the rows; closed again at the next sign-in                | Until deletion                                                                                                    | Set by P05    |
-| `app.graph_due`, `appview.page_change`                                      | Not exported (work queues)                                       | Deleted; a `page_change` not due yet when it is due                    | Cleared when the work is done; a page nobody can read stays until it can                                          | Set by P05    |
+| `app.graph_due`, `appview.page_change`                                      | Not exported (work queues)                                       | Deleted; a `page_change` not due yet when it is due                    | Cleared with the work, an inbox `place` (names nobody) included; a page nobody can read stays until it can        | Set by P05    |
 | `app.erasure_pending`                                                       | Not exported                                                     | Written: the DID, until the retry confirms the erasure finished        | Deleted when the erasure is done or at the next sign-in                                                           | Set by P05    |
 | `app.erased_member`                                                         | Not exported                                                     | Written: the DID alone                                                 | Deleted at the next sign-in                                                                                       | Set by P05    |
 | `appview.record`, `appview.account`                                         | Not exported (the PDS holds the records)                         | Deleted; the indexer skips the DID                                     | Deleted with the account at its host                                                                              | Set by P05    |

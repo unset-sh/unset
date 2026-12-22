@@ -91,8 +91,8 @@ export function plugin({
     return seen.ok && showsImage(seen.cards, owner, rkey, cid);
   };
   // One conversion per member at a time in this process, so one account cannot take several of the worker's slots.
-  // It cannot bound memory: Elysia has read the body before the handler runs. Web's receive.ts claims the member
-  // before reading a byte, which is what keeps one account from holding several 30 MB bodies.
+  // It cannot bound memory: Elysia has read the body before the handler runs. The server bounds that before the body
+  // is read (server/http/upload-places.ts), and web's receive.ts holds one body per member.
   const uploading = new Set<string>();
   return new Elysia({ name: "images" })
     .use(authz({ sessions, authorizer }))
@@ -139,7 +139,7 @@ export function plugin({
           const viewer = await sessions.current(request.headers);
           const owner = parseDid(params.actor);
           if (viewer !== null && owner !== null && (await embedSeen(viewer.did, owner, params.rkey, params.cid)))
-            result = await privateImages.read(owner, params.rkey, params.cid);
+            result = await privateImages.read(owner, params.rkey, params.cid, viewer.did);
         }
         if (result.ok) {
           set.headers["content-type"] = "application/octet-stream";
@@ -243,7 +243,7 @@ export function plugin({
             "no uploads (no picture check or known-abuse screen is mounted). `refused`: a check refused it. `unsupported`, `animated`, " +
             "`too_large`, `unreadable`, `too_detailed`: the picture's refusal. `too_many`: the day's 50 drafts are " +
             "used; `new_member_limit`: a new member used today's uploads (GET /me/trust). `busy`: an upload is already " +
-            "running for the caller, or the worker is full; try again.",
+            "running for the caller, this process has as many as it takes at once, or the worker is full; try again.",
           tags: ["images"],
         },
       },
@@ -317,7 +317,8 @@ export function plugin({
           body.rkey,
           body.cid,
         );
-        if (!read.ok && read.reason === "not_found") read = await privateImages.read(session.did, body.rkey, body.cid);
+        if (!read.ok && read.reason === "not_found")
+          read = await privateImages.read(session.did, body.rkey, body.cid, session.did);
         if (!read.ok) {
           return read.reason === "not_found"
             ? status(404, problem(404, "not_found"))

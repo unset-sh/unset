@@ -46,6 +46,7 @@ export async function pageTags(html: string): Promise<PageTags> {
   const meta = new Map<string, string>();
   let title = "";
   let inTitle = true;
+  let named = false;
   await new HTMLRewriter()
     .on("meta", {
       element(element) {
@@ -61,8 +62,10 @@ export async function pageTags(html: string): Promise<PageTags> {
     })
     .on("title", {
       text(chunk) {
-        if (inTitle) title += chunk.text;
-        if (chunk.lastInTextNode && title.trim() !== "") inTitle = false;
+        if (!inTitle) return;
+        title += chunk.text;
+        named ||= chunk.text.trim() !== "";
+        if (chunk.lastInTextNode && named) inTitle = false;
       },
     })
     .transform(new Response(html))

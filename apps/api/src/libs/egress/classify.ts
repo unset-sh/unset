@@ -22,10 +22,10 @@ const LISTS: readonly (readonly [AddressClass, BlockList])[] = (["loopback", "pr
  * `pds.internal`, and a zone id (`fe80::1%eth0`) must not hide a link-local address.
  */
 export function normaliseHost(host: string): string {
-  const name = host
-    .toLowerCase()
-    .replace(/^\[|\]$/g, "")
-    .replace(/\.+$/, "");
+  const bare = host.toLowerCase().replace(/^\[|\]$/g, "");
+  let end = bare.length;
+  while (bare[end - 1] === ".") end -= 1;
+  const name = bare.slice(0, end);
   const zoneless = name.replace(/%.*$/, "");
   return isIP(zoneless) === 6 ? zoneless : name; // a zone id belongs to IPv6 literals only
 }

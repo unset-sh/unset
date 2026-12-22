@@ -45,4 +45,13 @@ describe("recordText", () => {
   test("an address without a web scheme is words", () => {
     expect(recordText({ uri: "mailto:a@example.com" })).toEqual({ words: ["mailto:a@example.com"], urls: [] });
   });
+
+  test("a web address of punctuation takes no longer than other words of its length", () => {
+    const began = performance.now();
+    const { urls } = recordText({
+      text: `See https://example.com/${",".repeat(80_000)}a and ${"example.org,".repeat(5)}`,
+    });
+    expect(performance.now() - began).toBeLessThan(500);
+    expect(urls.length).toBe(6);
+  });
 });

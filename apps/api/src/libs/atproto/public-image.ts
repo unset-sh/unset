@@ -93,7 +93,6 @@ export function createPublicImages(options: PublicImageOptions) {
       }
       if (options.convert === undefined || bytes.length > MAX_AVATAR_BYTES || !(await bytesMatchCid(cid, bytes)))
         return { ok: false, reason: "failed" };
-      // shortcut: re-encodes on every read, fine while few avatars come from other apps; cache by CID if that grows.
       const converted = await options.convert(bytes);
       if (converted.ok) return { ok: true, bytes: converted.image.webp };
       return {

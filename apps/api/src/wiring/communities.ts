@@ -28,7 +28,7 @@ import type { Stores } from "./stores.ts";
 
 export function wireCommunities(
   stores: Stores,
-  { pictureCheck, verdicts, imageConverter }: Images,
+  { pictureCheck, verdicts, avatarConverter }: Images,
   { notificationSettings }: GraphWiring,
 ) {
   const { config, log, client, pdsCall, guard, plcUrl, serviceIdentity, groupGrants, memberUser, notificationStore } =
@@ -130,7 +130,7 @@ export function wireCommunities(
           identity: serviceIdentity,
           fetch: libraryFetch(guard, plcUrl),
           fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_GROUP_AVATAR_BYTES }),
-          convert: imageConverter,
+          convert: avatarConverter,
         });
   /** Community notices whose failures, which the routes pass over, are logged. */
   const warnedNotices = (ports: Parameters<typeof createCommunityNotices>[0]): CommunityNotices => {

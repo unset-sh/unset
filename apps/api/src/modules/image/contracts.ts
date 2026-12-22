@@ -16,15 +16,19 @@ export type LibraryImagesPort = {
   readAvatar(did: string, cid: string | undefined): ReturnType<LibraryImagesPort["read"]>;
 };
 
-/** A private card's picture, in the owner's personal space, read with the owner's grant. */
+/**
+ * A private card's picture, in the owner's personal space, read with the owner's grant for `viewer`. Anyone but the
+ * owner gets it only once the picture check clears it, and `unavailable` when the check cannot answer.
+ */
 export type PrivateImagesPort = {
   readonly read: (
     did: Did,
     rkey: string,
     cid: string,
+    viewer: Did,
   ) => Promise<
     | { readonly ok: true; readonly bytes: Uint8Array; readonly pixels?: Pixels }
-    | { readonly ok: false; readonly reason: "not_found" }
+    | { readonly ok: false; readonly reason: "not_found" | "unavailable" }
   >;
 };
 
