@@ -30,6 +30,9 @@ rules:
         - /packages/db/src/test-database.ts
         # The disposable test OpenFGA's address and key, read by tests only.
         - /apps/api/src/libs/openfga/test-store.ts
+        # Processes that tests start and stop: their settings come from the test that starts them.
+        - /apps/api/src/libs/valkey/test-jobs-app.ts
+        - /apps/api/src/wiring/test-stopping-process.ts
         # A one-shot tool run by hand and in CI to write the OpenFGA model, outside any service.
         - /packages/authz/src/openfga/write-model.ts
         # A helper only tests import, for REQUIRE_IPV6 in CI.
