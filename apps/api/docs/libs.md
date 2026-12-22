@@ -135,8 +135,8 @@ replica waits for the lock. A restart of Postgres can release that lock, so each
 started from: a newer sign-in stays, and a set that a sign-out deleted does not come back. If Postgres is away for longer,
 the member signs in again.
 
-One case still ends the grant without the comparison: a sign-out that cannot take the lock or count the sessions, so that
-no grant outlives its last session.
+A sign-out that cannot take the lock, count the other sessions or end the grant fails and keeps its session, so the member
+can try again. The hourly session sweep ends a grant that no session names once it is an hour old.
 
 Tests: [`member-grants.integration.test.ts`](../src/wiring/member-grants.integration.test.ts) with two processes' wiring on
 one database, and [`outage.integration.test.ts`](../src/libs/postgres/outage.integration.test.ts) for the errors.
