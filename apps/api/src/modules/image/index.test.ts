@@ -48,6 +48,7 @@ describe("a picture upload", () => {
 
   test("a_new_member_past_today_s_uploads_is_refused_before_reading_and_a_busy_worker_gives_the_upload_back", async () => {
     const refunded: string[] = [];
+    let spentFor: Date | undefined;
     const app = (answer: "ok" | "limited" | "unavailable", code?: "busy" | "refused") =>
       internalApi(
         testDeps({
@@ -55,8 +56,8 @@ describe("a picture upload", () => {
           authorizer: allowed,
           trust: {
             ...testDeps().trust,
-            allow: async () => answer,
-            refund: async (_did, action) => void refunded.push(action),
+            allow: async (_did, _action, at) => ((spentFor = at), answer),
+            refund: async (_did, action, at) => void refunded.push(at === spentFor ? action : "another moment"),
           },
           images: {
             open: true,

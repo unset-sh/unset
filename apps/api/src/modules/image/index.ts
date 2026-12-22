@@ -250,7 +250,8 @@ export function plugin({
       async ({ session, body, request, status }) => {
         if (!images.open) return status(403, problem(403, "uploads_off"));
         if (uploading.has(session.did)) return status(503, problem(503, "busy"));
-        const allowed = await trust.allow(session.did, "upload");
+        const at = new Date();
+        const allowed = await trust.allow(session.did, "upload", at);
         if (allowed === "limited") return status(429, problem(429, "new_member_limit"));
         if (allowed === "unavailable") return status(503, problem(503, "trust_unavailable"));
         uploading.add(session.did);
@@ -258,7 +259,7 @@ export function plugin({
           const result = await images.upload(session.did, new Uint8Array(body), uploadContext(request.headers));
           if (result.ok) return status(201, { ...result.draft });
           const { code } = result;
-          if (code === "busy" || code === "unavailable") await trust.refund(session.did, "upload");
+          if (code === "busy" || code === "unavailable") await trust.refund(session.did, "upload", at);
           switch (code) {
             case "uploads_off":
               return status(403, problem(403, code));

@@ -68,11 +68,11 @@ export type TrustPorts = {
   };
   /** When the member first signed in to unset; null for an account that never did. */
   readonly joinedAt: (did: Did) => Promise<Date | null>;
-  /** Today's count of `action` for a limited member, kept apart from the trust state and forgotten after the day. */
+  /** The count of `action` for a limited member on the UTC day of `at`, apart from the trust state, forgotten after. */
   readonly counter: {
-    readonly spend: (did: Did, action: Counted, limit: number) => Promise<boolean>;
-    readonly refund: (did: Did, action: Counted) => Promise<void>;
-    readonly used: (did: Did, action: Counted) => Promise<number>;
+    readonly spend: (did: Did, action: Counted, limit: number, at: Date) => Promise<boolean>;
+    readonly refund: (did: Did, action: Counted, at: Date) => Promise<void>;
+    readonly used: (did: Did, action: Counted, at: Date) => Promise<number>;
   };
   readonly signals: {
     /** A passkey or a proven authenticator app on their unset account. */
@@ -205,22 +205,22 @@ export function createTrust(ports: TrustPorts) {
     },
 
     /** Whether the member may do `action` now, spending one of today's allowance when they are limited. */
-    async allow(did: Did, action: Action): Promise<Allowed> {
+    async allow(did: Did, action: Action, at: Date = now()): Promise<Allowed> {
       try {
         if (!(await current(did)).limited) return "ok";
         if (action === "found") return "limited";
-        return (await ports.counter.spend(did, action, DAILY_LIMITS[action])) ? "ok" : "limited";
+        return (await ports.counter.spend(did, action, DAILY_LIMITS[action], at)) ? "ok" : "limited";
       } catch {
         return "unavailable";
       }
     },
 
-    /** Gives back an allowance spent on an action that then failed. */
-    async refund(did: Did, action: Action): Promise<void> {
+    /** Gives back an allowance spent on an action that then failed; `at` is the moment `allow` spent it for. */
+    async refund(did: Did, action: Action, at: Date): Promise<void> {
       if (action === "found") return;
       // The port logs its own failure; an allowance not given back only renews the next day.
       // ast-grep-ignore: no-silent-catch
-      await ports.counter.refund(did, action).catch(() => undefined);
+      await ports.counter.refund(did, action, at).catch(() => undefined);
     },
 
     /** Whether the member may start a conversation with someone; `followedBy` answers whether that person follows them. */
@@ -236,7 +236,8 @@ export function createTrust(ports: TrustPorts) {
     /** Today's use of each allowance by a limited member. */
     async used(did: Did): Promise<Record<Counted, number>> {
       const actions = Object.keys(DAILY_LIMITS) as Counted[];
-      const counts = await Promise.all(actions.map((action) => ports.counter.used(did, action).catch(() => 0)));
+      const at = now();
+      const counts = await Promise.all(actions.map((action) => ports.counter.used(did, action, at).catch(() => 0)));
       return Object.fromEntries(actions.map((action, at) => [action, counts[at] ?? 0])) as Record<Counted, number>;
     },
 

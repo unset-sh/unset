@@ -3,34 +3,37 @@
 // nothing sweeps. The cache (deploy/services/valkey) keeps nothing on disk and evicts the least recently used keys when
 // full, so a restart or memory pressure can lose a draft, and the member uploads again.
 // A draft is two keys with the same expiry: the WebP, and its pixel size. Keys hold the member's DID, so a draft is
-// only ever found by its owner. A daily counter per member bounds what one account can store.
-import { clientOf, type ValkeyOptions } from "./client.ts";
+// only ever found by its owner. What one account can store is bounded by a count per member and UTC day, on the queue
+// Valkey: the cache may evict a count, and a restart would forget it.
+import type { ValkeyClient } from "./client.ts";
+import { countOne } from "./counter.ts";
+import { KEEP_DAY_MS, utcDay } from "./daily-counts.ts";
 import type { CheckVerdicts } from "../../domains/image/served.ts";
 import type { ConvertedImage, DraftStore } from "../../domains/image/upload.ts";
 
-/** How long a draft lasts, and the window the daily count covers. */
+/** How long a draft lasts. */
 const DAY_S = 24 * 60 * 60;
 /** Drafts one member may make a day: 50 at 1.5 MB is at most 75 MB of memory per member. */
 const DRAFTS_A_DAY = 50;
 
-export function createDraftStore(options: ValkeyOptions): DraftStore {
-  const client = clientOf(options);
+export function createDraftStore(
+  valkeys: { readonly cache: ValkeyClient; readonly queue: ValkeyClient },
+  now: () => Date = () => new Date(),
+): DraftStore {
+  const { cache, queue } = valkeys;
   const file = (did: string, id: string) => `image-draft:${did}:${id}`;
   const pixels = (did: string, id: string) => `image-draft-size:${did}:${id}`;
   return {
     async put(did, image: ConvertedImage) {
-      const count = `image-drafts-today:${did}`;
-      const made = await client.incr(count);
-      // Every time, not only on the first: a counter whose first EXPIRE was lost would otherwise never reset.
-      await client.send("EXPIRE", [count, String(DAY_S), "NX"]);
-      if (made > DRAFTS_A_DAY) return { ok: false };
+      const made = await countOne(queue, `image-drafts-day:${did}:${utcDay(now())}`, DRAFTS_A_DAY, KEEP_DAY_MS);
+      if (!made.ok) return { ok: false };
       const id = crypto.randomUUID();
-      await client.set(file(did, id), image.webp, "EX", DAY_S);
-      await client.set(pixels(did, id), `${image.width}x${image.height}`, "EX", DAY_S);
+      await cache.set(file(did, id), image.webp, "EX", DAY_S);
+      await cache.set(pixels(did, id), `${image.width}x${image.height}`, "EX", DAY_S);
       return { ok: true, id };
     },
     async take(did, id) {
-      const [webp, size] = await Promise.all([client.getBuffer(file(did, id)), client.get(pixels(did, id))]);
+      const [webp, size] = await Promise.all([cache.getBuffer(file(did, id)), cache.get(pixels(did, id))]);
       const match = size === null ? null : /^([1-9][0-9]{0,4})x([1-9][0-9]{0,4})$/.exec(size);
       if (webp === null || match === null) return undefined;
       return { webp, width: Number(match[1]), height: Number(match[2]) };
@@ -43,8 +46,7 @@ export function createDraftStore(options: ValkeyOptions): DraftStore {
 const VERDICT_S = 300;
 
 /** Picture check verdicts by record and file hash (domains/image/served.ts `CheckVerdicts`), kept five minutes. */
-export function createCheckVerdicts(options: ValkeyOptions): CheckVerdicts {
-  const client = clientOf(options);
+export function createCheckVerdicts(client: ValkeyClient): CheckVerdicts {
   const key = (hash: string) => `picture-check:${hash}`;
   return {
     async get(hash) {

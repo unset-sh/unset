@@ -1,4 +1,5 @@
-// One Valkey connection through Bun's built-in Redis client (Valkey speaks the same protocol), shared by this folder's stores.
+// One Valkey connection through Bun's built-in Redis client (Valkey speaks the same protocol), shared by the stores that
+// use the same server (create.ts).
 import { RedisClient } from "bun";
 
 export type ValkeyOptions = {
@@ -18,7 +19,6 @@ export type ValkeyClient = {
   get(key: string): Promise<string | null>;
   getBuffer(key: string): Promise<Uint8Array | null>;
   set(key: string, value: string | Uint8Array, expiry: "EX", seconds: number): Promise<unknown>;
-  incr(key: string): Promise<number>;
   ping(): Promise<unknown>;
   close(): void;
 };
@@ -90,7 +90,6 @@ export function clientOf(options: ValkeyOptions): ValkeyClient {
     get: (key) => run(() => client.get(key)),
     getBuffer: (key) => run(() => client.getBuffer(key)),
     set: (key, value, expiry, seconds) => run(() => client.set(key, value, expiry, seconds)),
-    incr: (key) => run(() => client.incr(key)),
     ping: () => run(() => client.ping()),
     close: () => client.close(),
   };

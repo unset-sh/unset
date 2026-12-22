@@ -1,5 +1,6 @@
 // The two Valkeys: the cache, which may evict, and the queue, which never does and logs in as the API's own ACL
-// user. Without a queue URL the queue is the cache; without a cache URL there is neither. Shared through ./plugin.ts.
+// user, each with one client that every store shares. Without a queue URL the queue is the cache; without a cache URL
+// there is neither.
 import type { BackendConfig } from "../../config.ts";
 import { answers, clientOf, type ValkeyOptions } from "./client.ts";
 
@@ -15,7 +16,7 @@ type ValkeyConfig = Pick<
 >;
 
 export function createValkeys(config: ValkeyConfig) {
-  const cache: ValkeyOptions | undefined =
+  const cacheOptions: ValkeyOptions | undefined =
     config.VALKEY_URL === undefined
       ? undefined
       : {
@@ -24,24 +25,27 @@ export function createValkeys(config: ValkeyConfig) {
           ...(config.VALKEY_PASSWORD ? { password: config.VALKEY_PASSWORD.reveal() } : {}),
           ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
         };
-  const queue: ValkeyOptions | undefined =
-    cache === undefined || config.VALKEY_QUEUE_URL === undefined
-      ? cache
+  const queueOptions: ValkeyOptions | undefined =
+    cacheOptions === undefined || config.VALKEY_QUEUE_URL === undefined
+      ? cacheOptions
       : {
           url: config.VALKEY_QUEUE_URL,
-          timeoutMs: cache.timeoutMs,
+          timeoutMs: cacheOptions.timeoutMs,
           username: config.VALKEY_QUEUE_USER,
           ...(config.VALKEY_QUEUE_PASSWORD ? { password: config.VALKEY_QUEUE_PASSWORD.reveal() } : {}),
-          ...(cache.ca === undefined ? {} : { ca: cache.ca }),
+          ...(cacheOptions.ca === undefined ? {} : { ca: cacheOptions.ca }),
         };
-  let queueClient: ReturnType<typeof clientOf> | undefined;
+  const cache = cacheOptions === undefined ? undefined : clientOf(cacheOptions);
+  const queue = queueOptions === undefined || queueOptions === cacheOptions ? cache : clientOf(queueOptions);
   /** Whether the queue answers, or true when none is configured. The cache stays out: the API serves without it. */
-  const ready = async () => {
-    if (queue === undefined) return true;
-    queueClient ??= clientOf(queue);
-    return answers(queueClient, queue.timeoutMs);
+  const ready = async () => queue === undefined || answers(queue, config.VALKEY_TIMEOUT_MS);
+  return {
+    cache,
+    queue,
+    /** For the background jobs, whose BullMQ brings its own client, and the plugin events. */
+    queueOptions,
+    ready,
   };
-  return { cache, queue, ready };
 }
 
 export type Valkeys = ReturnType<typeof createValkeys>;

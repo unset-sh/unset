@@ -1,60 +1,84 @@
-import { expect, test } from "bun:test";
+// Which Valkey each half of the API reaches, against a real one behind a relay that counts connections; fails, never
+// skips, without one (VALKEY_URL, VALKEY_PASSWORD).
+import { afterEach, expect, test } from "bun:test";
 import { Secret } from "@unset-sh/server-kit";
 import { createValkeys } from "./create.ts";
+import { Relay } from "./test-relay.ts";
+
+const url = process.env.VALKEY_URL;
+const password = process.env.VALKEY_PASSWORD;
+if (!url || !password) throw new Error("create.test.ts needs a Valkey: set VALKEY_URL and VALKEY_PASSWORD");
 
 const base = {
   VALKEY_URL: undefined,
-  VALKEY_TIMEOUT_MS: 250,
+  VALKEY_TIMEOUT_MS: 2_000,
   VALKEY_PASSWORD: undefined,
   VALKEY_TLS_CA: undefined,
   VALKEY_QUEUE_URL: undefined,
-  VALKEY_QUEUE_USER: "queue",
+  VALKEY_QUEUE_USER: "default",
   VALKEY_QUEUE_PASSWORD: undefined,
 };
+
+const relays: Relay[] = [];
+afterEach(async () => {
+  for (const relay of relays.splice(0)) await relay.down();
+});
+async function startRelay(): Promise<Relay> {
+  const relay = new Relay(url as string);
+  await relay.up();
+  relays.push(relay);
+  return relay;
+}
 
 test("without a URL there is no cache or queue and the API is ready", async () => {
   const valkeys = createValkeys(base);
   expect(valkeys.cache).toBeUndefined();
   expect(valkeys.queue).toBeUndefined();
+  expect(valkeys.queueOptions).toBeUndefined();
   expect(await valkeys.ready()).toBe(true);
 });
 
-test("a cache URL alone serves as the queue too", () => {
-  const { cache, queue } = createValkeys({
-    ...base,
-    VALKEY_URL: "redis://cache.test:6379",
-  });
-  expect(cache).toEqual({ url: "redis://cache.test:6379", timeoutMs: 250 });
-  expect(queue).toBe(cache);
+test("a cache URL alone serves as the queue too, over one connection", async () => {
+  const relay = await startRelay();
+  const valkeys = createValkeys({ ...base, VALKEY_URL: relay.url, VALKEY_PASSWORD: new Secret(password) });
+  expect(valkeys.queue).toBe(valkeys.cache);
+  await Promise.all([valkeys.cache?.ping(), valkeys.queue?.ping(), valkeys.ready()]);
+  expect(relay.connections).toBe(1);
+  valkeys.cache?.close();
 });
 
-test("the cache carries its password and CA only when given", () => {
-  const { cache } = createValkeys({
+test("the cache and the queue each get one connection, with their own passwords, however many use them", async () => {
+  const [cacheRelay, queueRelay] = [await startRelay(), await startRelay()];
+  const valkeys = createValkeys({
     ...base,
-    VALKEY_URL: "rediss://cache.test:6379",
-    VALKEY_PASSWORD: new Secret("cache-password"),
-    VALKEY_TLS_CA: new Secret("cache-ca"),
+    VALKEY_URL: cacheRelay.url,
+    VALKEY_PASSWORD: new Secret("not-the-password"),
+    VALKEY_QUEUE_URL: queueRelay.url,
+    VALKEY_QUEUE_PASSWORD: new Secret(password),
   });
-  expect(cache).toEqual({
-    url: "rediss://cache.test:6379",
-    timeoutMs: 250,
-    password: "cache-password",
-    ca: "cache-ca",
-  });
+  await Promise.all(Array.from({ length: 20 }, () => valkeys.queue?.ping()));
+  // Ready asks the queue only: the API serves without its cache.
+  expect(await valkeys.ready()).toBe(true);
+  expect([cacheRelay.connections, queueRelay.connections]).toEqual([0, 1]);
+  await expect(valkeys.cache?.ping()).rejects.toThrow();
+  await queueRelay.down();
+  expect(await valkeys.ready()).toBe(false);
+  valkeys.queue?.close();
 });
 
 test("a queue URL gets its own URL, user and password with the cache timeout and CA", () => {
-  const { queue } = createValkeys({
+  const { queueOptions } = createValkeys({
     ...base,
     VALKEY_URL: "rediss://cache.test:6379",
     VALKEY_PASSWORD: new Secret("cache-password"),
     VALKEY_TLS_CA: new Secret("cache-ca"),
     VALKEY_QUEUE_URL: "rediss://queue.test:6379",
+    VALKEY_QUEUE_USER: "queue",
     VALKEY_QUEUE_PASSWORD: new Secret("queue-password"),
   });
-  expect(queue).toEqual({
+  expect(queueOptions).toEqual({
     url: "rediss://queue.test:6379",
-    timeoutMs: 250,
+    timeoutMs: 2_000,
     username: "queue",
     password: "queue-password",
     ca: "cache-ca",
@@ -62,14 +86,10 @@ test("a queue URL gets its own URL, user and password with the cache timeout and
 });
 
 test("a queue without a password or CA omits them", () => {
-  const { queue } = createValkeys({
+  const { queueOptions } = createValkeys({
     ...base,
     VALKEY_URL: "redis://cache.test:6379",
     VALKEY_QUEUE_URL: "redis://queue.test:6379",
   });
-  expect(queue).toEqual({
-    url: "redis://queue.test:6379",
-    timeoutMs: 250,
-    username: "queue",
-  });
+  expect(queueOptions).toEqual({ url: "redis://queue.test:6379", timeoutMs: 2_000, username: "default" });
 });

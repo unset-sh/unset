@@ -33,6 +33,7 @@ describe("graph routes", () => {
   test("a new member past today's allowance is new_member_limit and nothing is asked; a failed ask gives it back", async () => {
     const asked: string[] = [];
     const refunded: string[] = [];
+    let spentFor: Date | undefined;
     const app = (answer: "ok" | "limited" | "unavailable", ask: "ok" | "failed") =>
       internalApi(
         testDeps({
@@ -40,8 +41,8 @@ describe("graph routes", () => {
           authorizer: allowed,
           trust: {
             ...testDeps().trust,
-            allow: async (_did, action) => (asked.push(action), answer),
-            refund: async (_did, action) => void refunded.push(action),
+            allow: async (_did, action, at) => (asked.push(action), (spentFor = at), answer),
+            refund: async (_did, action, at) => void refunded.push(at === spentFor ? action : "another moment"),
           },
           graph: {
             ask: async () =>

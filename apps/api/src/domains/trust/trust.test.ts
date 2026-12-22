@@ -220,7 +220,7 @@ describe("new accounts earn trust", () => {
     });
     for (let i = 0; i < DAILY_LIMITS.friend; i += 1) expect(await trust.allow(NEW, "friend")).toBe("ok");
     expect(await trust.allow(NEW, "friend")).toBe("limited");
-    await trust.refund(NEW, "friend");
+    await trust.refund(NEW, "friend", NOW);
     expect(await trust.allow(NEW, "friend")).toBe("ok");
     for (let i = 0; i < DAILY_LIMITS.friend + 5; i += 1) expect(await trust.allow(FRIEND, "friend")).toBe("ok");
   });
