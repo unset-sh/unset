@@ -118,7 +118,7 @@ describe("grant", () => {
     const grant = createGrant({ client: fake, ...deps });
     expect((await grant.start("alice.example.com", NONCE, AbortSignal.timeout(1000))).ok).toBe(true);
     expect(seen).toBe(sealed(NONCE));
-    expect(grant.start("alice.example.com", "web", AbortSignal.timeout(1000))).rejects.toThrow(RangeError);
+    await expect(grant.start("alice.example.com", "web", AbortSignal.timeout(1000))).rejects.toThrow(RangeError);
   });
 
   test("start_for_a_did_asks_for_that_account_without_resolving_a_handle", async () => {
@@ -154,7 +154,7 @@ describe("grant", () => {
     const open = createGrant({ client: fake, ...deps, signUpServer: "https://pds.example" });
     expect((await open.create(NONCE, AbortSignal.timeout(1000))).ok).toBe(true);
     expect(seen).toEqual(["https://pds.example", "create", JSON.stringify({ v: 1, nonce: NONCE, did: null })]);
-    expect(open.create("web", AbortSignal.timeout(1000))).rejects.toThrow(RangeError);
+    await expect(open.create("web", AbortSignal.timeout(1000))).rejects.toThrow(RangeError);
   });
 
   test("create_is_closed_without_a_sign_up_server_and_asks_nobody", async () => {

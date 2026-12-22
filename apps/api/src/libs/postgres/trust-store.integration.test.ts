@@ -50,7 +50,7 @@ describe("trust store", () => {
 
   test("the table refuses a state the domain does not have", async () => {
     const store = createTrustStore(backend);
-    expect(
+    await expect(
       store.put(DID, {
         state: "trusted" as never,
         liftsAt: LIFTS,

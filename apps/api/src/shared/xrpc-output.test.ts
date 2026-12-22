@@ -29,6 +29,6 @@ describe("an XRPC answer held to its output lexicon", () => {
       operation === LIST ? { ok: true as const, value: { bookmarks: 1 } } : { ok: false as const },
     );
     expect(await call("t", "sh.unset.plugin.notify", {})).toEqual({ ok: false });
-    expect(call("t", LIST, {})).rejects.toThrow(/output lexicon/u);
+    await expect(call("t", LIST, {})).rejects.toThrow(/output lexicon/u);
   });
 });
