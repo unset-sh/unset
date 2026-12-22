@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import sharp, { type Sharp } from "sharp";
 import { convert, MAX_UPLOAD_BYTES } from "./convert.ts";
-import { createWorker, type Outcome } from "./worker.ts";
+import { createPlaces } from "./places.ts";
+import { createRunJob, createWorker, type Outcome } from "./worker.ts";
 
 const base = () => sharp({ create: { width: 300, height: 200, channels: 3, background: "#3a7" } });
 /** A little-endian number of `size` bytes. */
@@ -62,6 +63,16 @@ async function animatedPng(): Promise<Uint8Array> {
 async function avifWithBrand(at: number): Promise<Uint8Array> {
   const file = Buffer.from(await bytes(base().avif()));
   file.write("avis", at, "latin1");
+  return new Uint8Array(file);
+}
+
+/** An AVIF whose header claims `width` by `height`; a picture refused from its header is never decoded. */
+async function avifClaiming(width: number, height: number): Promise<Uint8Array> {
+  const file = Buffer.from(await bytes(base().avif()));
+  for (let at = file.indexOf("ispe"); at !== -1; at = file.indexOf("ispe", at + 4)) {
+    file.writeUInt32BE(width, at + 8);
+    file.writeUInt32BE(height, at + 12);
+  }
   return new Uint8Array(file);
 }
 
@@ -181,12 +192,11 @@ describe("worker", () => {
   });
 
   test("a_picture_with_too_many_pixels_is_too_large", async () => {
-    for (const input of [hugePng()]) {
+    for (const input of [hugePng(), await avifClaiming(6000, 5001)]) {
       const response = await post(createWorker(), input);
       expect(await response.json()).toEqual({ status: 422, code: "too_large" });
     }
   });
-
 
   test("an_animated_png_and_an_avif_sequence_are_animated", async () => {
     // Offsets 8 and 16 are the major brand and the first compatible one.
@@ -196,6 +206,23 @@ describe("worker", () => {
     }
   });
 
+  test("two_pictures_that_must_each_run_alone_are_both_converted", async () => {
+    // Progressive and 56 megapixels: each is heavy enough to take both places.
+    const heavy = await bytes(
+      sharp({ create: { width: 7500, height: 7500, channels: 3, background: "#357" } }).jpeg({ progressive: true }),
+    );
+    const worker = createWorker();
+    const answers = await Promise.all([post(worker, heavy), post(worker, heavy)]);
+    expect(answers.map((response) => response.status)).toEqual([200, 200]);
+  }, 30_000);
+
+  test("a_picture_that_cannot_start_in_time_is_answered_busy", async () => {
+    const take = createPlaces(2);
+    await take(2);
+    const response = await post(createWorker(createRunJob({ take, jobMs: 2_000 })), await bytes(base().png()));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ status: 503, code: "busy" });
+  });
 
   test("past_two_jobs_at_once_answers_busy", async () => {
     let release = () => {};

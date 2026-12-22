@@ -9,6 +9,10 @@ export const MAX_UPLOAD_BYTES = 30_000_000;
 /** The most pixels a picture may have, and the longest side. */
 const MAX_PIXELS = 70_000_000;
 const MAX_SIDE = 12_000;
+/** AVIF needs far more memory per pixel than the other formats, so it has its own cap (docs/design.md). */
+const MAX_AVIF_PIXELS = 30_000_000;
+/** A picture whose decode may need more than this runs alone. */
+const HEAVY_BYTES = 400_000_000;
 /** The longest side of the stored file. */
 export const LONGEST_SIDE = 2560;
 /** sh.unset.embed.image `image.maxSize`. */
@@ -38,7 +42,17 @@ export type Converted =
 
 const refused = (code: ConvertCode): Converted => ({ ok: false, code });
 
-export async function convert(bytes: Uint8Array): Promise<Converted> {
+/** Roughly what decoding takes, from the header: upper bounds on what was measured (docs/design.md). */
+function decodeBytes({ format, width, height, isProgressive, channels, depth }: Metadata): number {
+  const sample = depth === "uchar" ? 1 : 2;
+  if (format === "heif") return width * height * (sample === 1 ? 19 : 26);
+  return width * height * (isProgressive ? 2.5 * channels * sample : 5);
+}
+
+/** Waits for leave to decode; `heavy` asks to run alone. */
+export type Admit = (heavy: boolean) => Promise<void>;
+
+export async function convert(bytes: Uint8Array, admit: Admit = () => Promise.resolve()): Promise<Converted> {
   allowOnly([...READERS, HEIF_READER]);
   if (bytes.byteLength > MAX_UPLOAD_BYTES) return refused("too_large");
   if (isAnimated(bytes)) return refused("animated");
@@ -55,7 +69,9 @@ export async function convert(bytes: Uint8Array): Promise<Converted> {
   if (metadata.format === "heif" && metadata.compression !== "av1") return refused("unsupported");
   if ((metadata.pages ?? 1) > 1) return refused("animated");
   const { width, height } = metadata;
-  if (width > MAX_SIDE || height > MAX_SIDE || width * height > MAX_PIXELS) return refused("too_large");
+  const maxPixels = metadata.format === "heif" ? MAX_AVIF_PIXELS : MAX_PIXELS;
+  if (width > MAX_SIDE || height > MAX_SIDE || width * height > maxPixels) return refused("too_large");
+  await admit(decodeBytes(metadata) > HEAVY_BYTES);
   // Decoded and resized once; each quality below only encodes these pixels.
   let pixels: { data: Buffer; info: OutputInfo };
   try {
