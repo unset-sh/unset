@@ -9,12 +9,12 @@ const repo = join(import.meta.dirname, "..");
 const config = loadCiWorkspaces(repo);
 const workspaces = loadWorkspaces(repo);
 const entries = Object.entries(config.workspaces);
+const names = new Map(workspaces.map((workspace) => [workspace.id, workspace.name]));
 
 const listed = (names: readonly string[] | undefined): string =>
   names === undefined || names.length === 0 ? "none" : names.map((name) => `\`${name}\``).join(", ");
 
-const docsLine = (id: string, job: WorkspaceJob): string =>
-  `- \`${id}\`: services ${listed(job.services)}; builds first ${listed(job.build)}`;
+const docsLine = (id: string, job: WorkspaceJob): string => `- \`${id}\`: services ${listed(job.services)}`;
 
 describe(".github/ci-workspaces.json", () => {
   test("has exactly one entry for every workspace", () => {
@@ -41,11 +41,9 @@ describe(".github/ci-workspaces.json", () => {
     }
   });
 
-  test("names only services it defines and packages in this workspace, with a time limit", () => {
-    const packages = new Set(workspaces.map((workspace) => workspace.name));
+  test("names only services it defines, with a time limit", () => {
     for (const [id, job] of entries) {
       for (const service of job.services ?? []) expect([id, service in config.services]).toEqual([id, true]);
-      for (const name of job.build ?? []) expect([id, packages.has(name)]).toEqual([id, true]);
       expect(job.timeoutMinutes).toBeGreaterThan(0);
     }
   });
@@ -65,15 +63,15 @@ describe(".github/ci-workspaces.json", () => {
     }
   });
 
-  test("builds the packages a workspace imports from their dist before its command", () => {
-    expect(config.workspaces.api?.build).toEqual(["@unset-sh/lexicons", "@unset-sh/brand", "@unset-sh/rendering"]);
-    expect(config.workspaces.web?.build).toEqual(["@unset-sh/lexicons", "@unset-sh/brand", "@unset-sh/ui"]);
-    expect(config.workspaces.chat?.build).toEqual(["@unset-sh/brand", "@unset-sh/ui"]);
+  test("generates what a workspace's dependencies produce before its command, in Bun's dependency order", () => {
     const api = config.workspaces.api;
     if (api === undefined) throw new Error("no api entry");
-    expect(jobCommand("api", api)).toBe(
-      "export REQUIRE_IPV6='1' && bun run --filter @unset-sh/lexicons build && bun run --filter @unset-sh/brand build && bun run --filter @unset-sh/rendering build && bun run --filter @unset-sh/api check && bun scripts/coverage-floor.ts api",
+    expect(jobCommand("api", "@unset-sh/api", api)).toBe(
+      "export REQUIRE_IPV6='1' && bun run --if-present --filter '@unset-sh/api^...' generate && bun run --filter @unset-sh/api check && bun scripts/coverage-floor.ts api",
     );
+    for (const row of matrixRows(config, ["hello"], names)) {
+      expect(row.command).toStartWith("bun run --if-present --filter '@unset-sh/plugin-hello^...' generate && ");
+    }
   });
 
   test("never skips the IPv6 loopback tests in CI", () => {
@@ -82,7 +80,7 @@ describe(".github/ci-workspaces.json", () => {
   });
 
   test("runs chat's Synapse tests in their own row beside chat's, with Postgres and 40 minutes", () => {
-    const [chat, synapse, ...rest] = matrixRows(config, ["chat"]);
+    const [chat, synapse, ...rest] = matrixRows(config, ["chat"], names);
     expect(rest).toEqual([]);
     expect(chat?.command).not.toContain("synapse");
     expect(chat?.["timeout-minutes"]).toBe(10);
@@ -94,19 +92,19 @@ describe(".github/ci-workspaces.json", () => {
   });
 
   test("exports a variable an entry sets before everything else, quoted for the shell", () => {
-    expect(jobCommand("x", { command: "bun test", timeoutMinutes: 5, noCoverage: "-", set: { A: "it's" } })).toBe(
-      "export A='it'\\''s' && bun test",
-    );
+    expect(
+      jobCommand("x", "@unset-sh/x", { command: "bun test", timeoutMinutes: 5, noCoverage: "-", set: { A: "it's" } }),
+    ).toBe("export A='it'\\''s' && bun run --if-present --filter '@unset-sh/x^...' generate && bun test");
   });
 
   test("leaves the image empty for a service an entry does not start", () => {
-    const [authz] = matrixRows(config, ["authz"]);
+    const [authz] = matrixRows(config, ["authz"], names);
     expect(authz?.["openfga-image"]).toBe(config.services.openfga.image);
     expect(authz?.["postgres-image"]).toBe("");
     expect(authz?.["valkey-image"]).toBe("");
   });
 
-  test("docs/testing.md lists every entry's services and builds", () => {
+  test("docs/testing.md lists every entry's services", () => {
     const docs = readFileSync(join(repo, "docs/testing.md"), "utf8");
     for (const [id, job] of entries) {
       expect(docs).toContain(docsLine(id, job));

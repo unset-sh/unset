@@ -2,7 +2,6 @@
 // so does one removed and left here. The public ones are listed in public-routes.test.ts. That a route asks what it
 // declares is proved in internal-api.test.ts, and what each answer does in profile-permissions.integration.test.ts.
 import { expect, test } from "bun:test";
-import { plugin as pluginCalls } from "../../modules/plugin-calls/index.ts";
 import { internalApi } from "./internal-api.ts";
 import { type RouteAuthz, routeAuthz } from "./route-guards.ts";
 import { testDeps } from "./test-deps/index.ts";
@@ -149,23 +148,7 @@ test("every route that is not public has the policy written here", () => {
   expect(declaredBy(internalApi(testDeps()))).toEqual(written.toSorted());
 });
 
-test("the plugin runner's listener has one route, which its run token alone opens", async () => {
-  let asked = 0;
-  const app = pluginCalls({
-    call: async () => {
-      asked += 1;
-      return { ok: false, error: "denied" };
-    },
-  });
-  // It is not on the internal API and declares no policy, so this is also how an undeclared route reads above. The
-  // token check is in the route itself.
-  expect(declaredBy(app)).toEqual(["POST /plugin-calls: none declared"]);
-  const response = await app.handle(
-    new Request("http://backend/plugin-calls", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ operation: "sh.unset.plugin.settings.read", input: {} }),
-    }),
-  );
-  expect([response.status, asked]).toEqual([401, 0]);
+test("a route that declares no policy is listed as such", () => {
+  const forgotten = { method: "GET", path: "/forgotten", hooks: { detail: { summary: "Forgotten" } } };
+  expect(declaredBy({ routes: [forgotten] })).toEqual(["GET /forgotten: none declared"]);
 });

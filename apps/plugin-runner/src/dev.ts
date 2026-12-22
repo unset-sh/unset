@@ -27,8 +27,7 @@ if ("refused" in manifest) {
 }
 const input: unknown = JSON.parse(inputArg);
 const fake = fakeCore({ manifest });
-// A short parent directory: workerd's unix socket paths are limited, and macOS's $TMPDIR is long.
-const runner = await createWorkerdRunner({ debug: true, report: (line) => say(`  ${line}`), tmp: "/tmp" });
+const runner = await createWorkerdRunner({ debug: true, report: (line) => say(`  ${line}`) });
 const outcome = await runner.run({
   plugin: manifest.name,
   backend: await Bun.file(join(folder, manifest.backend)).text(),
@@ -40,7 +39,6 @@ const outcome = await runner.run({
     return result;
   },
 });
-await Bun.sleep(100);
 await runner.close();
 
 say(`outcome ${JSON.stringify(outcome)}`);
