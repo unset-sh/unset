@@ -81,8 +81,8 @@ export type CardActions = {
   privacy?: {
     /** A level the menu does not offer (an earlier one, such as signed-in) checks no choice. */
     level: string | null;
-    /** The page's own level: a choice wider than it is shown but disabled. */
-    page: string;
+    /** The page's own level: a choice wider than it is shown but disabled. Null when it could not be read. */
+    page: string | null;
     disabled: boolean;
     onprivacy: (level: CardPrivacy | null) => void;
   };
@@ -258,12 +258,14 @@ const labelsGroup = ({ chosen, onlabels }: LabelsActions): ContextGroup => ({
 
 /** Who sees the card, folded into a submenu; disabled, with the reason, while the card has unsaved changes. */
 const privacyGroup = ({ level, page, disabled, onprivacy }: NonNullable<CardActions["privacy"]>): ContextGroup => ({
-  heading: disabled ? "Who sees this (save first)" : `Who sees this · Your page is ${levelName(page).toLowerCase()}`,
+  heading: disabled
+    ? "Who sees this (save first)"
+    : `Who sees this · Your page${page === null ? "'s audience could not be read" : ` is ${levelName(page).toLowerCase()}`}`,
   submenu: true,
   actions: PRIVACY_NAMES.map(([value, label]) => ({
     label,
     checked: value === level,
-    disabled: disabled || !allowedOn(page, value),
+    disabled: disabled || !allowedOn(page ?? "only-me", value),
     onSelect: () => {
       if (value !== level) onprivacy(value);
     },

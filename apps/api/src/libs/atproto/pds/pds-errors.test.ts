@@ -38,5 +38,10 @@ describe("restoreOutcome", () => {
     expect(restoreOutcome(new NetGuardError("egress.connect"))).toBe("unavailable");
     expect(restoreOutcome(new OAuthResponseError(new Response(null, { status: 503 }), {}))).toBe("unavailable");
     expect(restoreOutcome(new TypeError("something else"))).toBe("unexpected");
+    // As the OAuth library passes on what its fetch threw, a refusal and an outage alike.
+    const wrapped = (code: "egress.dns_failed" | "egress.private_address") =>
+      new Error("resolving failed", { cause: new Error("fetch failed", { cause: new NetGuardError(code) }) });
+    expect(restoreOutcome(wrapped("egress.dns_failed"))).toBe("unavailable");
+    expect(restoreOutcome(wrapped("egress.private_address"))).toBe("unexpected");
   });
 });

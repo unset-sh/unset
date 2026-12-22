@@ -11,7 +11,7 @@
       "description": "The tooling commit the image-staging callers pin and Deploy to Staging verifies as the signer",
       "managerFilePatterns": [
         "/^\\.github/workflows/image-staging-.+\\.yml$/",
-        "/^\\.github/workflows/deploy-staging\\.yml$/",
+        "/^\\.github/scripts/staging-verify-image\\.sh$/",
         "/^deploy/environments/staging/README\\.md$/"
       ],
       "matchStrings": [

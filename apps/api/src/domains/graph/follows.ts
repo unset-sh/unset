@@ -1,8 +1,7 @@
-// A member's follows: the follow itself, their side of it, ending it, answering a request and the notices to the other account.
+// A member's follows: the follow itself, their side of it, ending it and the notices to the other account.
 import type { Did } from "../identity/index.ts";
 import type { Context } from "./context.ts";
 import {
-  ANSWER,
   BLOCK,
   FOLLOW,
   FOLLOW_REQUEST,
@@ -10,14 +9,12 @@ import {
   NOTICE,
   OK,
   SIDE,
-  ANNOUNCED,
   fail,
   field,
   grantGone,
   spaceOf,
   stateOf,
   theirs,
-  type NoticeKind,
   type Outcome,
   type State,
   type Kind,
@@ -65,16 +62,13 @@ export function createFollows({ ports, own, foreign, members, now, tell }: Conte
     return { ok: true, value: "accepted" };
   }
 
-  const notify = async (from: Did, to: Did, kind: NoticeKind) => {
-    const left = await foreign.put(from, spaceOf(to, INBOX), NOTICE, ports.newKey(), {
+  const notify = (from: Did, to: Did, kind: "follow-ended" | "follower-removed") =>
+    foreign.put(from, spaceOf(to, INBOX), NOTICE, ports.newKey(), {
       $type: NOTICE,
       subject: to,
       kind,
       createdAt: now(),
     });
-    if (left.ok && (kind === "follow-accepted" || kind === "friend-accepted")) await tell(to, ANNOUNCED[kind], from);
-    return left;
-  };
 
   /** The member's side of a relationship with `other`. */
   async function side(me: Did, other: Did, kind: Kind): Promise<Outcome<State>> {
@@ -115,23 +109,6 @@ export function createFollows({ ports, own, foreign, members, now, tell }: Conte
     return removed.ok ? OK : fail(removed.failure);
   }
 
-  /** Answers a follow request the member received: approving admits the asker to the followers and tells them. */
-  async function answer(me: Did, other: Did, approved: boolean): Promise<Outcome> {
-    const answered = await own.put(me, ANSWER, `follow:${other}`, {
-      $type: ANSWER,
-      subject: other,
-      kind: "follow",
-      answer: approved ? "approved" : "denied",
-      createdAt: now(),
-    });
-    if (!answered.ok) return fail(answered.failure);
-    if (!approved) return OK;
-    const admitted = await members.add(me, "sh.unset.space.followers", [other]);
-    if (!admitted.ok) return fail(admitted.failure);
-    const told = await notify(me, other, "follow-accepted");
-    return told.ok ? OK : fail(told.failure);
-  }
-
   /** Stops `other` following the member, and tells them. */
   async function removeFollower(me: Did, other: Did): Promise<Outcome> {
     const dropped = await members.remove(me, "sh.unset.space.followers", [other]);
@@ -140,7 +117,7 @@ export function createFollows({ ports, own, foreign, members, now, tell }: Conte
     return told.ok ? OK : fail(told.failure);
   }
 
-  return { follow, side, notify, end, answer, removeFollower };
+  return { follow, side, notify, end, removeFollower };
 }
 
 export type Follows = ReturnType<typeof createFollows>;

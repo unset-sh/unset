@@ -9,7 +9,7 @@ import type { ValkeyClient } from "./client.ts";
 import { countOne } from "./counter.ts";
 import { KEEP_DAY_MS, utcDay } from "./daily-counts.ts";
 import type { CheckVerdicts } from "../../domains/image/served.ts";
-import type { ConvertedImage, DraftStore } from "../../domains/image/upload.ts";
+import type { ConvertedImage, DraftStore, StillSignedIn } from "../../domains/image/upload.ts";
 
 /** How long a draft lasts. */
 const DAY_S = 24 * 60 * 60;
@@ -24,10 +24,12 @@ export function createDraftStore(
   const file = (did: string, id: string) => `image-draft:${did}:${id}`;
   const pixels = (did: string, id: string) => `image-draft-size:${did}:${id}`;
   return {
-    async put(did, image: ConvertedImage) {
+    async put(did, image: ConvertedImage, stillSignedIn: StillSignedIn) {
       const made = await countOne(queue, `image-drafts-day:${did}:${utcDay(now())}`, DRAFTS_A_DAY, KEEP_DAY_MS);
-      if (!made.ok) return { ok: false };
+      if (!made.ok) return { ok: false, code: "too_many" };
       const id = crypto.randomUUID();
+      // Last before the file is stored, as each command above may have waited.
+      if (!(await stillSignedIn())) return { ok: false, code: "no_session" };
       await cache.set(file(did, id), image.webp, "EX", DAY_S);
       await cache.set(pixels(did, id), `${image.width}x${image.height}`, "EX", DAY_S);
       return { ok: true, id };

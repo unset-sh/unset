@@ -71,17 +71,31 @@ On Bun the connection is `fetch` to the vetted address, with the original name k
 certificate check. An undici `Agent` with a pinned lookup is not used: Bun replaces undici with a shim whose connect
 hooks do nothing, so a guard built on them would stop guarding without any error.
 
-Redirects are followed only when a GET asks for them, and each hop is vetted again as a new request. Time, raw bytes
-and decompressed bytes are all capped. Idempotent requests give each address but the last a short window to answer
-before trying the next; a POST keeps its whole deadline on one address, since a timeout does not prove the request was
-not applied.
+Redirects are followed only when a GET asks for them, and each hop is vetted again as a new request. A step from
+`https` to `http` is refused. So is another origin when the request carries `Authorization`, `Cookie`,
+`Proxy-Authorization` or `DPoP`; any other request goes there with `Accept` and `Accept-Language` only.
+
+One deadline covers the whole call: the upload, DNS, every hop and the answer's body. A body is capped twice, as it
+arrives and as it decodes, and one sent in several encodings at once is refused. Whatever ends a call early closes its
+connection.
+
+A GET, PUT or DELETE gives the first address five seconds to answer, and goes to the second only after that time or a
+connection that failed or was lost. It may do so once in the whole call, whichever hop of a redirect needs it. An answer
+that is no HTTP, a certificate that does not fit and a body cut short are final. A POST is sent once, with its whole
+deadline, since a timeout does not prove that it was not applied.
+
+Every network failure leaves as a `NetGuardError` with its own code, and `isUnreachable` tells an outage from a refusal,
+also inside the error a library wraps it in. This keeps members signed in: the AT Protocol OAuth library deletes a token
+set when a `TypeError` reaches it, which is what Bun throws for a lost connection. The guard also reads the whole body
+before it hands over the answer, because the library does not wrap an error from reading one.
+`wiring/renewal-outage.integration.test.ts` holds both with the real library.
 
 ## Answers from AT Protocol servers (`libs/atproto/bounded-fetch.ts`)
 
-Anyone can run a PDS, so every answer is bounded before it is parsed: 1 MiB, 10 seconds, and 100 levels of objects and
-lists, since code that walks a record calls itself for each level. The indexer checks the depth of its messages too,
-before it parses them (`shared/json-depth.ts`), and the text checks read as deep and refuse to save what is deeper.
-Only the erasure's listings that it reads for the record keys alone take any depth, so such a record is deleted like
+Anyone can run a PDS, so every answer is bounded before it is parsed: 1 MiB, 10 seconds (the guard's), and 100 levels of
+objects and lists, since code that walks a record calls itself for each level. The indexer checks the depth of its
+messages too, before it parses them (`shared/json-depth.ts`), and the text checks read as deep and refuse to save what
+is deeper. Only the erasure's listings that it reads for the record keys alone take any depth, so such a record is deleted like
 any other. The deliveries and member lists that name the people a member wrote to keep the bound: when one of those
 cannot be read, the erasure deletes none of them and reports that it did not finish.
 

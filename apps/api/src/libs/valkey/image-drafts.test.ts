@@ -20,12 +20,13 @@ function member(): Did {
   if (did === null) throw new Error("not a did");
   return did;
 }
+const signedIn = () => Promise.resolve(true);
 const image = { webp: new Uint8Array([82, 73, 70, 70, 0, 255, 1]), width: 640, height: 480 };
 
 describe("draft store", () => {
   test("keeps_a_draft_for_its_owner_only", async () => {
     const owner = member();
-    const put = await store.put(owner, image);
+    const put = await store.put(owner, image, signedIn);
     if (!put.ok) throw new Error("not kept");
     expect(await store.take(owner, put.id)).toEqual(image);
     expect(await store.take(member(), put.id)).toBeUndefined();
@@ -34,9 +35,9 @@ describe("draft store", () => {
 
   test("refuses_past_fifty_drafts_a_day", async () => {
     const owner = member();
-    for (let i = 0; i < 50; i += 1) expect((await store.put(owner, image)).ok).toBe(true);
-    expect((await store.put(owner, image)).ok).toBe(false);
-    expect((await store.put(member(), image)).ok).toBe(true);
+    for (let i = 0; i < 50; i += 1) expect((await store.put(owner, image, signedIn)).ok).toBe(true);
+    expect((await store.put(owner, image, signedIn)).ok).toBe(false);
+    expect((await store.put(member(), image, signedIn)).ok).toBe(true);
   });
 
   test("counts_by_the_utc_day_on_the_queue_and_keeps_the_picture_in_the_cache", async () => {
@@ -51,10 +52,10 @@ describe("draft store", () => {
     let clock = new Date("2026-12-10T23:59:00Z");
     const drafts = createDraftStore({ cache: noting(cached), queue: noting(counted) }, () => clock);
     const owner = member();
-    for (let i = 0; i < 50; i += 1) expect((await drafts.put(owner, image)).ok).toBe(true);
-    expect((await drafts.put(owner, image)).ok).toBe(false);
+    for (let i = 0; i < 50; i += 1) expect((await drafts.put(owner, image, signedIn)).ok).toBe(true);
+    expect((await drafts.put(owner, image, signedIn)).ok).toBe(false);
     clock = new Date("2026-12-11T00:01:00Z");
-    expect((await drafts.put(owner, image)).ok).toBe(true);
+    expect((await drafts.put(owner, image, signedIn)).ok).toBe(true);
     expect([...new Set(counted)]).toEqual([
       `image-drafts-day:${owner}:2026-12-10`,
       `image-drafts-day:${owner}:2026-12-11`,

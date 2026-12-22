@@ -98,7 +98,7 @@ describe("backend relationships characterization", () => {
     const inbox = {
       requests: [
         { ...PERSON, kind: "friend", createdAt: AT },
-        { did: OTHER_DID, kind: "follow", createdAt: AT },
+        { did: OTHER_DID, kind: "friend", createdAt: AT },
       ],
       notices: [{ ...PERSON, kind: "follow-ended", createdAt: AT }],
     };
@@ -159,7 +159,7 @@ describe("backend relationships characterization", () => {
       const body = { did: DID, kind: "friend", answer: approved ? "approved" : "denied" };
       const { accounts, seen } = over(200, body);
       const signal = deadline();
-      expect(await accounts.answer(TOKEN, DID, "friend", approved, signal)).toEqual({ ok: true });
+      expect(await accounts.answer(TOKEN, DID, approved, signal)).toEqual({ ok: true });
       expect(seen[0]).toMatchObject({ url: "http://backend.internal:3000/me/inbox/answers", method: "POST" });
       expect(seen[0]?.body).toEqual(body);
       expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
@@ -180,7 +180,7 @@ describe("backend relationships characterization", () => {
     expect(await accounts.identity("fixture.invalid", TOKEN, deadline())).toEqual(expected);
     expect(await accounts.chosen(TOKEN, deadline())).toEqual(expected);
     expect(await accounts.setChosen(TOKEN, DID, true, deadline())).toEqual(expected);
-    expect(await accounts.answer(TOKEN, DID, "friend", true, deadline())).toEqual(expected);
+    expect(await accounts.answer(TOKEN, DID, true, deadline())).toEqual(expected);
   });
 
   test("every relationship method throws when the backend cannot answer", async () => {
@@ -196,7 +196,7 @@ describe("backend relationships characterization", () => {
     await expect(accounts.identity("fixture.invalid", TOKEN, deadline())).rejects.toThrow("service.unavailable");
     await expect(accounts.chosen(TOKEN, deadline())).rejects.toThrow("service.unavailable");
     await expect(accounts.setChosen(TOKEN, DID, true, deadline())).rejects.toThrow("service.unavailable");
-    await expect(accounts.answer(TOKEN, DID, "friend", true, deadline())).rejects.toThrow("service.unavailable");
+    await expect(accounts.answer(TOKEN, DID, true, deadline())).rejects.toThrow("service.unavailable");
   });
 
   test("relationship refusals keep endpoint-specific meanings", async () => {

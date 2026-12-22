@@ -323,8 +323,9 @@ export type PreviewAudience = "public" | "followers" | "friends" | "chosen" | "m
 /** One side of a follow or friendship: none, asked and waiting for an answer, or accepted. */
 export type Relation = "none" | "pending" | "accepted";
 export type Inbox = {
+  /** Friend requests waiting for the member's answer; a follow needs none. */
   readonly requests: readonly (Person & {
-    readonly kind: "follow" | "friend";
+    readonly kind: "friend";
     readonly createdAt: string;
     readonly newMember?: true;
   })[];
@@ -796,7 +797,7 @@ export type Accounts = {
     },
     deadline: AbortSignal,
   ): Promise<{ ok: true } | Refusal>;
-  /** Asks `did` to accept a follow or a friendship (`ask: true`), or withdraws or ends it. */
+  /** Follows `did` or asks them to be friends (`ask: true`), or withdraws or ends it. */
   relate(
     token: string,
     did: string,
@@ -817,14 +818,8 @@ export type Accounts = {
   /** Requests and notices others left for the member, read now. */
   /** One part of the member's inbox: the first, or the one `cursor` asks for. */
   inbox(token: string, deadline: AbortSignal, cursor?: string): Promise<{ ok: true; inbox: Inbox } | Refusal>;
-  /** Approves or denies one request. */
-  answer(
-    token: string,
-    did: string,
-    kind: "follow" | "friend",
-    approved: boolean,
-    deadline: AbortSignal,
-  ): Promise<{ ok: true } | Refusal>;
+  /** Approves or denies one friend request. */
+  answer(token: string, did: string, approved: boolean, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** The member's Search and AI choices; both off until they turn one on. */
   searchChoices(token: string, deadline: AbortSignal): Promise<{ ok: true; choices: SearchChoices } | Refusal>;
   /** Replaces them; a refused text names its `field`. */
