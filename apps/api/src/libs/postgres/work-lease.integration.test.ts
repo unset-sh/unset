@@ -237,6 +237,19 @@ describe("one replica", () => {
     expect(order).toEqual(["a", "c", "d"]);
   });
 
+  test("lets another replica in between when its own line is long", async () => {
+    const lock = replica();
+    const key = newKey();
+    const order: string[] = [];
+    const run = (at: LockPool, name: string) =>
+      withLease(at, PAGE, key, async () => (order.push(name), Bun.sleep(400)), { waitMs: 10_000 });
+    const line = Array.from({ length: 5 }, () => run(lock, "here"));
+    while (order.length === 0) await Bun.sleep(5);
+    await Promise.all([...line, run(other, "elsewhere")]);
+    expect(order).toHaveLength(6);
+    expect(order.at(-1)).toBe("here");
+  }, 15_000);
+
   test("asks Postgres no more often for ten that wait than for one", async () => {
     const key = newKey();
     // Every ask draws a number, taken or not.

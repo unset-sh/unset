@@ -41,6 +41,7 @@ type Claim = {
 const MAX_ANSWER_MS = 2_000;
 const FIRST_PAUSE_MS = 20;
 const LAST_PAUSE_MS = 250;
+const LINE_MS = 1_000;
 
 /**
  * Runs `work` while no other `withLease` on (`namespace`, `key`) runs, here or in another replica. Waits at most `waitMs`
@@ -60,9 +61,10 @@ export async function withLease<T>(
   const answerMs = Math.min(MAX_ANSWER_MS, Math.floor(leaseMs / 3));
   const claim: Claim = { pool, namespace, key, holder: crypto.randomUUID(), leaseMs, answerMs };
 
-  const endTurn = await takeTurn(pool, `${namespace}:${key}`, until);
+  const { line, endTurn } = await takeTurn(pool, `${namespace}:${key}`, until);
   try {
     const generation = await take(claim, until);
+    line.since ??= performance.now();
     const ended = new AbortController();
     let done = false;
     const end = (why: "lost" | "over") => {
@@ -96,18 +98,25 @@ export async function withLease<T>(
   }
 }
 
-const lines = new WeakMap<Pool, Map<string, Promise<void>>>();
+/** A process's work on one thing, one after the other: when the last of it ends, and since when it kept others out. */
+type Line = { last: Promise<void>; since: number | undefined };
+const linesOf = new WeakMap<Pool, Map<string, Line>>();
 
-/** Waits behind this process's earlier work on `name`, so that only the first in line asks Postgres. */
-async function takeTurn(pool: Pool, name: string, until: number): Promise<() => void> {
-  const line = lines.get(pool) ?? new Map<string, Promise<void>>();
-  lines.set(pool, line);
-  const before = line.get(name) ?? Promise.resolve();
+/**
+ * Waits behind this process's earlier work on `name`, so that only the first in line asks Postgres. A line that has gone
+ * on for a second pauses once for as long as another replica may pause between two tries, or that one would never get in.
+ */
+async function takeTurn(pool: Pool, name: string, until: number): Promise<{ line: Line; endTurn: () => void }> {
+  const lines = linesOf.get(pool) ?? new Map<string, Line>();
+  linesOf.set(pool, lines);
+  const line = lines.get(name) ?? { last: Promise.resolve(), since: undefined };
+  lines.set(name, line);
+  const before = line.last;
   const turn = Promise.withResolvers<void>();
   const last = before.then(() => turn.promise);
-  line.set(name, last);
+  line.last = last;
   void last.then(() => {
-    if (line.get(name) === last) line.delete(name);
+    if (line.last === last) lines.delete(name);
   });
   try {
     await inTime(before, until - performance.now());
@@ -115,7 +124,11 @@ async function takeTurn(pool: Pool, name: string, until: number): Promise<() => 
     turn.resolve();
     throw new LeaseError("lease.busy");
   }
-  return turn.resolve;
+  if (line.since !== undefined && performance.now() - line.since > LINE_MS) {
+    line.since = undefined;
+    await Bun.sleep(LAST_PAUSE_MS);
+  }
+  return { line, endTurn: turn.resolve };
 }
 
 /** Asks for the lease until it is free, and returns its generation. */
