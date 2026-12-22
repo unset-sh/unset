@@ -18,12 +18,13 @@ function member(): Did {
   if (did === null) throw new Error("not a did");
   return did;
 }
+const signedIn = () => Promise.resolve(true);
 const image = { webp: new Uint8Array([82, 73, 70, 70, 0, 255, 1]), width: 640, height: 480 };
 
 describe("draft store", () => {
   test("keeps_a_draft_for_its_owner_only", async () => {
     const owner = member();
-    const put = await store.put(owner, image);
+    const put = await store.put(owner, image, signedIn);
     if (!put.ok) throw new Error("not kept");
     expect(await store.take(owner, put.id)).toEqual(image);
     expect(await store.take(member(), put.id)).toBeUndefined();
@@ -32,9 +33,9 @@ describe("draft store", () => {
 
   test("refuses_past_fifty_drafts_a_day", async () => {
     const owner = member();
-    for (let i = 0; i < 50; i += 1) expect((await store.put(owner, image)).ok).toBe(true);
-    expect((await store.put(owner, image)).ok).toBe(false);
-    expect((await store.put(member(), image)).ok).toBe(true);
+    for (let i = 0; i < 50; i += 1) expect((await store.put(owner, image, signedIn)).ok).toBe(true);
+    expect((await store.put(owner, image, signedIn)).ok).toBe(false);
+    expect((await store.put(member(), image, signedIn)).ok).toBe(true);
   });
 
   test("gives_a_count_left_without_an_expiry_one", async () => {
@@ -43,7 +44,7 @@ describe("draft store", () => {
     // A put that stopped between INCR and EXPIRE leaves the count with no expiry.
     await raw.incr(`image-drafts-today:${owner}`);
     expect(await raw.ttl(`image-drafts-today:${owner}`)).toBe(-1);
-    expect((await store.put(owner, image)).ok).toBe(true);
+    expect((await store.put(owner, image, signedIn)).ok).toBe(true);
     expect(await raw.ttl(`image-drafts-today:${owner}`)).toBeGreaterThan(0);
     raw.close();
   });

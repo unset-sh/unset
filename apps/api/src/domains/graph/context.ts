@@ -29,6 +29,8 @@ export type Context = {
   readonly now: () => string;
   readonly reader: GraphPorts["reader"];
   readonly tell: (to: Did, reason: TellReason, about: Did) => Promise<void>;
+  /** Takes `about`'s friend request out of `to`'s notification list; false when that failed. */
+  readonly untell: (to: Did, about: Did) => Promise<boolean>;
 };
 
 export function createContext(ports: GraphPorts): Context {
@@ -47,16 +49,27 @@ export function createContext(ports: GraphPorts): Context {
     },
   };
 
+  const untell = async (to: Did, about: Did): Promise<boolean> =>
+    // The port logs its own failure.
+    (await ports.untell?.(to, "friend_request", about).catch(() => false)) !== false;
+
+  /** Whether `to` blocked or muted `about`; true when that cannot be read. */
+  const shutOut = async (to: Did, about: Did): Promise<boolean> => {
+    const [blocked, muted] = await Promise.all([own.get(to, BLOCK, about), own.get(to, MUTE, about)]);
+    return !blocked.ok || !muted.ok || blocked.value !== null || muted.value !== null;
+  };
+
   /**
    * A pointer in `to`'s notification list, unless `to` blocked or muted `about`: what the inbox hides is never
    * announced. A block or mute that cannot be read sends nothing either, and never fails the step that sent it.
    */
   const tell = async (to: Did, reason: TellReason, about: Did) => {
-    const [blocked, muted] = await Promise.all([own.get(to, BLOCK, about), own.get(to, MUTE, about)]);
-    if (!blocked.ok || !muted.ok || blocked.value !== null || muted.value !== null) return;
+    if (await shutOut(to, about)) return;
     // The port logs its own failure.
     // ast-grep-ignore: no-silent-catch
     await ports.tell(to, reason, about).catch(() => undefined);
+    // A block made while a request was announced has already taken back what it found, so it is read again.
+    if (reason === "friend_request" && (await shutOut(to, about))) await untell(to, about);
   };
-  return { ports, own, foreign, members, now, reader, tell };
+  return { ports, own, foreign, members, now, reader, tell, untell };
 }

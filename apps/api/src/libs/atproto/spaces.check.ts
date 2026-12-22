@@ -1,16 +1,22 @@
 // What Unset relies on atproto spaces for (docs/protocol/spaces.md), checked through the API's own adapters against a
 // real PDS: the private space is the owner's alone, a member space admits its member list and drops whoever leaves it,
-// the inbox takes a record from anyone signed in and lists who wrote, and a delete is gone for every reader.
+// the inbox takes a record from anyone signed in and lists who wrote, a delete is gone for every reader, and a member
+// has one space of each type however many first writes run at once.
 // It runs as space-copy.check.ts does, in the API image on network `pds` once up.sh is done, or against any PDS with
 // spaces and its PLC directory:
 //   SPACES_PDS=http://localhost:2583 SPACES_PLC=http://localhost:2582 SPACES_HANDLE_DOMAIN=.test \
 //     SPACES_ADMIN_PASSWORD=... bun test ./apps/api/src/libs/atproto/spaces.check.ts
 // It fails, not skips, without the PDS.
 import { expect, test } from "bun:test";
-import { createForeignSpaceWrites, createMemberLists, createPrivateRecords } from "./pds/space-repo.ts";
+import {
+  createChatKeyCopies,
+  createForeignSpaceWrites,
+  createMemberLists,
+  createPrivateRecords,
+} from "./pds/space-repo.ts";
 import { newAccount as newTestAccount, pdsCall, PLC } from "./accounts.check.ts";
 import { createSpaceReader } from "./space-reader.ts";
-import { context, findSpace, xrpc } from "./pds/space-client.ts";
+import { context, findSpace, type Json, SPACE_POLICIES, type SpaceType, xrpc } from "./pds/space-client.ts";
 import type { Did } from "../../domains/identity/index.ts";
 
 const NOTE = "sh.unset.test.note";
@@ -106,4 +112,51 @@ test("the inbox takes a record from anyone, lists its writers to the owner only,
   expect(await reader().list(owner, space, writer, NOTE)).toEqual({ ok: true, records: [] });
   const gone = await reader().read(owner, space, writer, NOTE, "hello");
   expect(gone.ok ? "" : gone.reason).toBe("not_found");
+}, 60_000);
+
+const PRIVATE = "sh.unset.space.private";
+const create = (did: Did, type: SpaceType, key: Json) =>
+  pdsCall(
+    context(),
+    did,
+    (agent) =>
+      xrpc(agent, "com.atproto.space.createSpace", { body: { spaceType: type, ...key, policy: SPACE_POLICIES[type] } }),
+    { idempotent: false },
+  );
+const spacesOf = async (did: Did, spaceType: SpaceType) => {
+  const listed = await pdsCall(
+    context(),
+    did,
+    (agent) => xrpc(agent, "com.atproto.space.listSpaces", { query: { spaceType, spaceDid: did } }),
+    { idempotent: true },
+  );
+  return listed.kind === "ok" ? (listed.value.spaces as { space: string }[]).map(({ space }) => space) : listed;
+};
+
+test("first writes at once share one space, and a create that comes late makes no second one", async () => {
+  for (let round = 0; round < 10; round += 1) {
+    const owner = await newAccount();
+    const saved = await Promise.all(["a", "b", "c"].map((key) => own.put(owner, NOTE, key, note(key))));
+    expect(saved.map(({ ok }) => ok)).toEqual([true, true, true]);
+    expect(await spacesOf(owner, PRIVATE)).toEqual([`at:space/${owner}/${PRIVATE}/self`]);
+    for (const key of ["a", "b", "c"])
+      expect(await own.get(owner, NOTE, key)).toMatchObject({ ok: true, value: { value: { text: key } } });
+    expect(await create(owner, PRIVATE, { skey: "self" })).toMatchObject({ xrpcError: "SpaceAlreadyExists" });
+
+    const friends = await Promise.all([1, 2, 3].map(() => lists.ensure(owner, "sh.unset.space.friends")));
+    expect(friends.map(({ ok }) => ok)).toEqual([true, true, true]);
+  }
+}, 60_000);
+
+test("a private space with a key of its own stays the only one, for records and for the chat key copy", async () => {
+  const owner = await newAccount();
+  expect((await create(owner, PRIVATE, {})).kind).toBe("ok");
+  const before = await spacesOf(owner, PRIVATE);
+  expect(before).not.toEqual([`at:space/${owner}/${PRIVATE}/self`]);
+  const copies = createChatKeyCopies(pdsCall);
+  const file = new TextEncoder().encode('{"v":1,"roomKeys":"ciphertext"}');
+  expect(await copies.save(owner, file, 1, new Date())).toBe(true);
+  expect((await own.put(owner, NOTE, "a", note("mine"))).ok).toBe(true);
+  expect(await copies.read(owner)).toEqual(file);
+  expect(await spacesOf(owner, PRIVATE)).toEqual(before);
 }, 60_000);

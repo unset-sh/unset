@@ -5,9 +5,11 @@ import { createHash } from "node:crypto";
 import { Secret } from "@unset-sh/server-kit";
 import { makeSignature } from "better-auth/crypto";
 import type { Did } from "../../domains/identity/index.ts";
+import type { AccountsPort } from "../../modules/account/contracts.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
 import type { TestPostgres } from "../postgres/test-database.ts";
+import { createAccounts } from "./accounts.ts";
 import { createAuth, createAuthDatabase, createSessions, type Sessions } from "./index.ts";
 
 const SECRET = "s".repeat(48);
@@ -18,7 +20,9 @@ export async function startTestMembers(
   webOrigin: string,
 ): Promise<{
   readonly sessions: Sessions;
-  /** Makes `did` a member with one session and gives the bearer token web would hold for it. */
+  /** Deletes the caller's user and sessions; what an erasure clears before them is not this support's. */
+  readonly accounts: AccountsPort;
+  /** Signs `did` in on one more browser, a member from the first, and gives the bearer token web would hold for it. */
   signIn(did: Did): Promise<string>;
   close(): Promise<void>;
 }> {
@@ -46,16 +50,20 @@ export async function startTestMembers(
       disconnectAgents: () => Promise.resolve(),
       log,
     }),
+    accounts: createAccounts(auth, log, (_did, work) => work(new AbortController().signal)),
     async signIn(did) {
       const email = `${createHash("sha256").update(did).digest("hex")}@did.invalid`;
       const token = `token-${crypto.randomUUID()}`;
       await postgres.sql(
         database,
-        `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now());
+        `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now())
+           ON CONFLICT (did) DO NOTHING;
          WITH u AS (
-           INSERT INTO auth."user" (name, email, "emailVerified") VALUES ('', '${email}', false) RETURNING id
+           INSERT INTO auth."user" (name, email, "emailVerified") VALUES ('', '${email}', false)
+             ON CONFLICT (email) DO UPDATE SET email = excluded.email RETURNING id
          ), a AS (
            INSERT INTO auth.account ("accountId", "providerId", "userId", "updatedAt") SELECT '${did}', 'atproto', id, now() FROM u
+             ON CONFLICT ("providerId", "accountId") DO NOTHING
          )
          INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
            SELECT now() + interval '1 day', '${token}', now(), id, '${did}' FROM u`,
