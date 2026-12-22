@@ -2,16 +2,25 @@
 // session is a fake that adds a credential, as an OAuth session does (wiring/member-repo.integration.test.ts has the
 // real one).
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { IncomingMessage, ServerResponse } from "node:http";
 import { gzipSync } from "node:zlib";
 import type { Did } from "../../../domains/identity/index.ts";
 import { libraryFetch } from "../../egress/index.ts";
-import { type FakeServer, fakeResolver, httpsServer, loopbackDial, testCertificate } from "../../egress/remote.fake.ts";
+import {
+  type FakeServer,
+  fakeResolver,
+  type Handler,
+  httpsServer,
+  loopbackDial,
+  testCertificate,
+} from "../../egress/remote.fake.ts";
 import { createNetGuardWith } from "../../egress/request.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import { createWebpUpload } from "./blob-upload.ts";
 import { type CallOpts, createPdsCall } from "./pds-call.ts";
 import { loadRecord, saveRecord } from "./repo-record.ts";
+
+type Request = Parameters<Handler>[0];
+type Reply = Parameters<Handler>[1];
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const CID = "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm";
@@ -28,7 +37,7 @@ type Sent = {
   type: string | undefined;
   body: Buffer;
 };
-type Answer = (response: ServerResponse, request: IncomingMessage) => void;
+type Answer = (response: Reply, request: Request) => void;
 
 const tls = testCertificate();
 const sent: Sent[] = [];

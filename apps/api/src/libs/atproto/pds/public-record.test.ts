@@ -1,14 +1,23 @@
 // A public record or file read with no session, over the egress guard that ships and a PDS stand-in on this machine: what
 // each answer means, and that the official client never sees one the guard or bounded-fetch.ts refuses.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { IncomingMessage, ServerResponse } from "node:http";
 import { gzipSync } from "node:zlib";
 import { guardedFetch, atproto, libraryFetch } from "../../egress/index.ts";
-import { type FakeServer, fakeResolver, httpsServer, loopbackDial, testCertificate } from "../../egress/remote.fake.ts";
+import {
+  type FakeServer,
+  fakeResolver,
+  type Handler,
+  httpsServer,
+  loopbackDial,
+  testCertificate,
+} from "../../egress/remote.fake.ts";
 import { createNetGuardWith } from "../../egress/request.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import { readHostStatus } from "./host-status.ts";
 import { readPublicBlob, readPublicRecord } from "./public-record.ts";
+
+type Request = Parameters<Handler>[0];
+type Reply = Parameters<Handler>[1];
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const CID = "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm";
@@ -18,7 +27,7 @@ const PDS = new URL("https://pds.example");
 const FILE_CAP = 2_000;
 
 const tls = testCertificate();
-let answer: (request: IncomingMessage, response: ServerResponse) => void;
+let answer: Handler;
 let server: FakeServer;
 beforeAll(async () => {
   server = await httpsServer(tls, (request, response) => answer(request, response));
@@ -44,7 +53,7 @@ function network(timeoutMs = 5_000) {
 
 const json =
   (body: unknown, status = 200) =>
-  (_request: IncomingMessage, response: ServerResponse) => {
+  (_request: Request, response: Reply) => {
     response.writeHead(status, { "content-type": "application/json" });
     response.end(JSON.stringify(body));
   };
@@ -89,7 +98,7 @@ describe("a public record", () => {
     ["is no object", json({ uri: `at://${DID}/${COLLECTION}/self`, cid: CID, value: "text" })],
     ["has no address", json({ cid: CID, value: {} })],
     ["holds a fraction, which no record can", record({ $type: COLLECTION, ratio: 1.5 })],
-    ["is no JSON", (_: IncomingMessage, response: ServerResponse) => response.end("<html>")],
+    ["is no JSON", (_: Request, response: Reply) => response.end("<html>")],
   ])("whose answer %s has failed: it is neither missing nor unasked for", async (_what, answered) => {
     answer = answered;
     expect(await read()).toEqual({ ok: false, reason: "failed" });
@@ -98,7 +107,7 @@ describe("a public record", () => {
   test.each([
     ["answers 500", json({ error: "InternalServerError" }, 500)],
     ["has had too many requests", json({ error: "RateLimitExceeded" }, 429)],
-    ["hangs up", (request: IncomingMessage) => request.socket.destroy()],
+    ["hangs up", (request: Request) => request.socket.destroy()],
   ])("of a PDS that %s could not be asked for", async (_what, answered) => {
     answer = answered;
     expect(await read()).toEqual({ ok: false, reason: "unavailable" });
