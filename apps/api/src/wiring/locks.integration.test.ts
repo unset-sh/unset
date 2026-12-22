@@ -7,6 +7,7 @@ import { type Did, parseDid } from "../domains/identity/index.ts";
 import { keyOfSet, type SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
 import { createPdsCall } from "../libs/atproto/pds/pds-call.ts";
+import { sessionOver } from "../libs/atproto/pds/test-session.ts";
 import { createAuthDatabase } from "../libs/auth/index.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createNetGuard } from "../libs/egress/index.ts";
@@ -218,9 +219,8 @@ test("a page save that finds its lock gone while it looks at the space writes no
   let loses = false;
   const { pdsCall } = createPdsCall({
     client: {
-      restore: async () => ({
-        fetchHandler: async (path: string, init: RequestInit) => {
-          const { pathname } = new URL(path, "https://pds.example");
+      restore: async () =>
+        sessionOver(async ({ pathname }, init) => {
           if (init.method === "POST") {
             writes.push(pathname);
             return Response.json({ results: [] });
@@ -229,8 +229,7 @@ test("a page save that finds its lock gone while it looks at the space writes no
             return Response.json({ spaces: [{ space: `at:space/${did}/sh.unset.space.private/self` }] });
           if (loses) held = false;
           return Response.json({ error: "RepoNotFound", message: "no repo" }, { status: 400 });
-        },
-      }),
+        }),
     },
     attempt: (use) => use(),
     endSessions: async () => undefined,
