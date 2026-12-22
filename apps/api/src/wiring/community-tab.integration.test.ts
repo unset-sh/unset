@@ -45,9 +45,10 @@ afterAll(() => postgres?.stop());
 
 const pdsCall = (async (_ctx, _did, op) => ({
   kind: "ok",
-  value: await op({
-    com: { atproto: { server: { getServiceAuth: async () => ({ data: { token: "jwt" } }) } } },
-  } as never),
+  value: await op(
+    { com: { atproto: { server: { getServiceAuth: async () => ({ data: { token: "jwt" } }) } } } } as never,
+    undefined as never,
+  ),
 })) as PdsCall;
 
 /**

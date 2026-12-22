@@ -12,6 +12,7 @@ import type { Did } from "../../domains/identity/index.ts";
 import { agentOf, newAccount } from "./accounts.check.ts";
 import { createCardRepo } from "./pds/card-repo.ts";
 import type { PdsCall } from "./pds/repo-record.ts";
+import { memberClient } from "./pds/repo-client.ts";
 import { createSpaceCardRepo } from "./pds/space-repo.ts";
 
 const KEY = "3jzfcijpj2z2k";
@@ -30,7 +31,8 @@ const callsWith = (beforeWrite: () => Promise<void>) =>
       return real.fetchHandler(path, init);
     };
     try {
-      return { kind: "ok", value: await op(new Agent({ did, fetchHandler })) };
+      const agent = new Agent({ did, fetchHandler });
+      return { kind: "ok", value: await op(agent, memberClient(agent, did)) };
     } catch (error) {
       const { status = 0, error: xrpcError = "" } = error as { status?: number; error?: string };
       return status >= 400 && status < 500
