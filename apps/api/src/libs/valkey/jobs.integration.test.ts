@@ -292,6 +292,8 @@ test("a queue that loses everything twice, once during a run, loses no work", as
   await want("bob");
   await ask(app, "bob");
   expect(await wipe()).toBeGreaterThan(0);
+  // The held run no longer owns its job, so its signal ends it and the job is asked for again.
+  await until(async () => (await runsOf("alice")) === 2);
   await release("alice");
   await until(async () => (await isDone("alice")) && (await isDone("bob")));
   await want("alice");
