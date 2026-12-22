@@ -1,3 +1,4 @@
+import { heapStats } from "bun:jsc";
 import { expect, test } from "bun:test";
 import { createTurn } from "./turn.ts";
 
@@ -35,4 +36,15 @@ test("one_that_leaves_the_queue_holds_nobody_up", async () => {
   expect(Bun.peek.status(next)).toBe("pending");
   first?.();
   expect(await next).toBeFunction();
+});
+
+test("turns_that_ended_leave_nothing_behind", async () => {
+  const turn = createTurn();
+  const take = async (count: number) => {
+    for (let index = 0; index < count; index += 1) (await turn(never))?.();
+    Bun.gc(true);
+    return heapStats().objectCount;
+  };
+  const before = await take(1_000);
+  expect((await take(20_000)) - before).toBeLessThan(5_000);
 });

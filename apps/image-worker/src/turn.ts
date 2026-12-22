@@ -2,11 +2,12 @@
 
 /** `turn(gone)` resolves with the function that ends this turn, or with nothing when `gone` aborts before it came. */
 export function createTurn() {
-  let before: Promise<unknown> = Promise.resolve();
+  let before: Promise<void> = Promise.resolve();
   return (gone: AbortSignal): Promise<(() => void) | undefined> => {
     const { promise: ended, resolve: done } = Promise.withResolvers<void>();
     const ahead = before;
-    before = Promise.all([ahead, ended]);
+    // `ahead` settles to nothing, so an ended turn keeps no hold on the ones before it.
+    before = ahead.then(() => ended);
     return new Promise((start) => {
       const leave = () => {
         done();

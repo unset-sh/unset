@@ -1,4 +1,4 @@
-// One conversion in its own process, so a decoder that crashes, hangs or is exploited takes only that process.
+// One conversion in its own process, so a decoder that crashes or hangs takes only that process.
 // See docs/design.md.
 import { convert } from "./convert.ts";
 import { sealMemory } from "./seal.ts";

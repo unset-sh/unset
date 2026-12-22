@@ -52,7 +52,8 @@ export const runChild = <T>(
       killSignal: "SIGKILL",
       serialization: "advanced",
       ipc(answer, subprocess) {
-        answered ??= answer as T;
+        // One still on its way when time ran out, or the caller left, comes too late.
+        if (!signal?.aborted) answered ??= answer as T;
         subprocess.kill("SIGKILL");
       },
     });
@@ -95,6 +96,9 @@ export const createRunJob = ({ turn = createTurn(), jobMs = JOB_MS, path = JOB }
       });
       if (hashed === undefined || !hashed.ok) return { ok: false, code: "failed" };
       return { ...converted, pdq: { hash: hashed.hash, quality: hashed.quality } };
+    } catch {
+      // No process could be started; the answer's status is reported.
+      return { ok: false, code: "failed" };
     } finally {
       done();
     }

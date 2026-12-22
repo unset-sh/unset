@@ -261,6 +261,18 @@ describe("worker", () => {
     expect(await runChild(FIXTURE, () => undefined)).toBeUndefined();
   });
 
+  test("a_job_that_cannot_be_started_is_failed_and_the_next_picture_works", async () => {
+    const worker = createWorker(createRunJob());
+    const { execPath } = process;
+    process.execPath = "/nonexistent";
+    try {
+      expect((await post(worker, await bytes(base().png()))).status).toBe(500);
+    } finally {
+      process.execPath = execPath;
+    }
+    expect((await post(worker, await bytes(base().png()))).status).toBe(200);
+  });
+
   test("a_caller_that_goes_away_ends_its_job_and_leaves_the_queue", async () => {
     const dir = mkdtempSync(join(tmpdir(), "unset-image-worker-"));
     const server = Bun.serve({ port: 0, hostname: "127.0.0.1", ...createWorker(createRunJob({ path: FIXTURE })) });
