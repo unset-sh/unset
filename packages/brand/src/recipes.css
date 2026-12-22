@@ -369,14 +369,16 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-carousel-arrows] {display:flex;gap:.25rem}
 [data-recipes="true"] [data-carousel-count] {font:var(--font-weight-medium) .75rem var(--font-mono);font-variant-numeric:tabular-nums;background:var(--background);color:var(--foreground);padding:.25rem .5rem;border-radius:var(--radius-sm)}
 /* Links: data-link-list rows (icon, label, data-arrow) or data-link-icons icon-only tiles; in the editor items may be buttons. */
-[data-recipes="true"] [data-link-list] {list-style:none;margin:0;padding:0;display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto}
+[data-recipes="true"] [data-link-list] {container-type:inline-size;list-style:none;margin:0;padding:0;display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto}
 [data-recipes="true"] [data-link-list] :is(a,button) {display:flex;align-items:center;gap:.7rem;min-height:2.75rem;padding:.55rem .25rem;border-bottom:1px solid var(--line);color:var(--foreground);text-decoration:none;font-size:.95rem}
-/* A long label ends in an ellipsis, and the icon and arrow keep their size. */
-[data-recipes="true"] [data-link-list] :is(a,button) > span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* A long label wraps, and the icon and arrow keep their size. */
+[data-recipes="true"] [data-link-list] :is(a,button) > span {min-width:0;overflow-wrap:break-word}
 [data-recipes="true"] [data-link-list] :is(a,button) > svg {flex-shrink:0}
 [data-recipes="true"] [data-link-list] li:last-child :is(a,button) {border-bottom:0}
 [data-recipes="true"] [data-link-list] :is(a,button):hover span {text-decoration:underline;text-underline-offset:3px}
 [data-recipes="true"] [data-link-list] [data-arrow] {margin-left:auto;color:var(--muted-foreground)}
+/* In a card one column wide the label takes the arrow's room, so ordinary words fit whole. */
+@container (width < 11rem) {[data-recipes="true"] [data-link-list] [data-arrow] {display:none}}
 [data-recipes="true"] [data-link-icons] {list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;align-content:start}
 [data-recipes="true"] [data-link-icons] :is(a,button) {display:grid;place-items:center;height:2.75rem;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface-raised);color:var(--foreground)}
 [data-recipes="true"] [data-link-icons] :is(a,button):hover {border-color:var(--line-strong)}
