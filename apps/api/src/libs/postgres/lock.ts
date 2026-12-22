@@ -80,7 +80,7 @@ type Outcome<T> = { readonly ok: true; readonly value: T } | { readonly ok: fals
 
 /**
  * Runs `fn` while holding the lock on (`namespace`, `key`) in every replica. Waits at most `waitMs` for the lock and a
- * connection to hold it with (`lock.timeout`). `fn` past `holdMs` is logged, not aborted; the transaction's idle timeout (`holdMs` + 5 s) ends
+ * connection to hold it with (`lock.timeout`); `fn` never starts after that, even if both arrive. `fn` past `holdMs` is logged, not aborted; the transaction's idle timeout (`holdMs` + 5 s) ends
  * it, which releases the lock. `keepAlive` disables that idle timeout for bounded multi-call operations.
  * When the connection or the commit fails once `fn` has started, `fn`'s outcome still
  * stands and `lock.lost` is logged: the lock was released with the transaction either way.
@@ -101,11 +101,18 @@ export async function withAdvisoryLock<T>(
     lost = true;
     options.onLost?.();
   };
-  const asked = performance.now();
+  const until = performance.now() + waitMs;
+  /** What is left of the wait. Asked at each step, since a busy process runs its timers late. */
+  const left = () => {
+    const ms = Math.ceil(until - performance.now());
+    if (ms <= 0) throw new LockError("lock.timeout");
+    return ms;
+  };
   const leave = await takeSeat(lock.pool, waitMs);
-  const leftMs = Math.max(1, Math.round(waitMs - (performance.now() - asked)));
   try {
+    left();
     await lock.pool.begin(async (tx) => {
+      const leftMs = left();
       // The role's own statement_timeout (2 s on `backend`) would cancel a longer wait first with 57014, so the wait
       // gets what is left of `waitMs` + 1 s, and the role's value comes back once the lock is held. set_config takes bound values.
       await tx`SELECT set_config('lock_timeout', ${`${leftMs}ms`}, true),
@@ -121,6 +128,7 @@ export async function withAdvisoryLock<T>(
           : error;
       }
       await tx`SELECT set_config('statement_timeout', ${String(roleTimeout[0]?.value ?? "0")}, true)`;
+      left();
       // Page saves and erasure retries make many bounded calls, so they opt out of the idle timeout: the lock lives until
       // fn finishes or the connection is lost. The watchdog still reports long holds.
       running = runWatched(lock.log, namespace, fn, holdMs);

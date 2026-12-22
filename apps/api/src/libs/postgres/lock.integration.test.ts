@@ -129,6 +129,36 @@ describe("advisory lock", () => {
     expect(others.map(({ times }) => times.start)).toEqual([0, 0, 0]);
   });
 
+  test("a_wait_that_is_over_never_runs_its_work_however_busy_the_process_was", async () => {
+    const { lock } = await replica(1);
+    let ran = false;
+    const late = (key: string) =>
+      codeOf(withAdvisoryLock(lock, LockNamespace.oauth, key, async () => void (ran = true), { waitMs: 100 }));
+    // A free connection, and a process that is busy until the wait is over.
+    const free = late("free");
+    Bun.sleepSync(150);
+    expect(await free).toBe("lock.timeout");
+    // A connection given up after the wait was over, before the waiter's own timer could say so.
+    let next: Promise<string> | undefined;
+    await withAdvisoryLock(
+      lock,
+      LockNamespace.oauth,
+      DID,
+      async () => {
+        next = late("next");
+        await side`SELECT pg_terminate_backend(pid) FROM pg_locks
+                    WHERE locktype = 'advisory' AND classid = ${LockNamespace.oauth} AND objsubid = 2
+                      AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`;
+        await sleep(20);
+      },
+      { onLost: () => Bun.sleepSync(150) },
+    );
+    expect(await next).toBe("lock.timeout");
+    expect(ran).toBe(false);
+    // The connection is free again.
+    expect(await withAdvisoryLock(lock, LockNamespace.oauth, DID, async () => "free")).toBe("free");
+  });
+
   test("a_connection_passes_to_the_next_waiter_after_a_failure", async () => {
     const { lock } = await replica(1);
     const keys = ["b", "c", "d", "e"].map((name) => `did:plc:${name.repeat(24)}`);
