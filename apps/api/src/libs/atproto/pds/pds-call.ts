@@ -1,13 +1,15 @@
 // One wrapper for every call to a member's PDS. It restores the OAuth session, classifies the failure, and never turns a
 // nonce handshake or an outage into a logout. It runs a call once more after a nonce handshake, which refused it, and
 // after a 5xx or a timeout if the caller marked it `idempotent`: a read, or a write that says the same thing twice (a put
-// at a fixed key, a delete, an upload of the same bytes), never one that adds something at each run. The XRPC Agent
-// takes a FetchHandlerObject, which is what OAuthSession is.
+// at a fixed key, a delete, an upload of the same bytes), never one that adds something at each run. An operation gets
+// two clients over the one session (PdsOperation in repo-record.ts); both take what OAuthSession is, a fetchHandler.
 import { Agent } from "@atproto/api";
 import { untilAbort } from "@unset-sh/server-kit";
 import type { Did } from "../../../domains/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { className, opFailure, restoreOutcome, statusOf } from "./pds-errors.ts";
+import { memberClient } from "./repo-client.ts";
+import type { PdsOperation } from "./repo-record.ts";
 
 /** A route passes `timeoutMs` for an upload. */
 export const PDS_CALL_TIMEOUT_MS = 10_000;
@@ -166,7 +168,7 @@ export function createPdsCall(deps: PdsCallDeps) {
   async function pdsCall<T>(
     ctx: PdsContext | null,
     did: Did,
-    op: (xrpc: Agent) => Promise<T>,
+    op: PdsOperation<T>,
     opts: CallOpts,
   ): Promise<PdsResult<T>> {
     // A request past its deadline has already answered 503, so nothing may start for it (before restore, which can
@@ -190,7 +192,9 @@ export function createPdsCall(deps: PdsCallDeps) {
       const timer = AbortSignal.timeout(timeoutMs);
       const signal = ctx === null ? timer : AbortSignal.any([timer, ctx.deadline]);
       try {
-        return { kind: "ok", value: await untilAbort(op(stoppable(xrpc, signal)), signal) };
+        const agent = stoppable(xrpc, signal);
+        const client = memberClient(agent.sessionManager, did);
+        return { kind: "ok", value: await untilAbort(op(agent, client), signal) };
       } catch (error: unknown) {
         if (spent(ctx)) return unavailable;
         const failure = opFailure(error);

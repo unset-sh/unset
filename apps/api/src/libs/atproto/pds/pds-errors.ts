@@ -8,6 +8,7 @@ import {
   TokenRefreshError,
   TokenRevokedError,
 } from "@atproto/oauth-client";
+import { isXrpcErrorPayload, XrpcFetchError, XrpcResponseError } from "@atproto/lex-client";
 import { identityErrorIn } from "../../../domains/identity/index.ts";
 import { isUnreachable, NetGuardError } from "../../egress/index.ts";
 
@@ -79,9 +80,13 @@ export type OpFailure =
   | { readonly kind: "scope_missing"; readonly scope?: string }
   | { readonly kind: "rejected"; readonly xrpcError: string; readonly status: number }
   | { readonly kind: "retryable" }
+  /** The official client got no answer. Not sent again: a write may have landed, and nothing here tells which it was. */
+  | { readonly kind: "unanswered" }
   | { readonly kind: "unexpected" };
 
+/** The refusal a PDS named. Without one, a 4xx may come from a proxy on the way, which says nothing about the call. */
 function xrpcName(error: unknown): string | undefined {
+  if (error instanceof XrpcResponseError) return isXrpcErrorPayload(error.payload) ? error.error : undefined;
   if (!(error instanceof Error) || error.name === "" || error.name === "Error") return undefined;
   return error.name;
 }
@@ -126,5 +131,6 @@ export function opFailure(error: unknown): OpFailure {
   // Not a wrapped one, which the member's OAuth session throws: writes that lost their answer would be sent again.
   if (error instanceof NetGuardError && isUnreachable(error)) return { kind: "retryable" };
   if (status !== undefined && status >= 500) return { kind: "retryable" };
+  if (error instanceof XrpcFetchError) return { kind: "unanswered" };
   return { kind: "unexpected" };
 }

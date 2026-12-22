@@ -326,7 +326,10 @@ function memoryStore(gate: Faults, name: string) {
   };
   const space = createSpaceCardRepo(async (_context, _did, op) => {
     try {
-      return { kind: "ok", value: await op({ fetchHandler: serve } as unknown as Parameters<typeof op>[0]) };
+      return {
+        kind: "ok",
+        value: await op({ fetchHandler: serve } as unknown as Parameters<typeof op>[0], undefined as never),
+      };
     } catch (error) {
       if (error instanceof Gone) throw error;
       const { status, error: xrpcError } = error as { status?: number; error?: string };

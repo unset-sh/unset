@@ -1,9 +1,10 @@
 // The profile domain's upload port (domains/profile/generated-avatar.ts `AvatarPorts.upload`): the generated avatar's
 // four PNGs to the member's own PDS, each with com.atproto.repo.uploadBlob (the body is the bytes, `encoding` the
-// content type, and the answer's `blob` a BlobRef). The four share one session restore and one deadline, and stop at
+// content type). The four share one session restore and one deadline, and stop at
 // the first failure: a grant without `blob:image/png` (oauth/scopes.ts) answers scope_missing on the first. The egress
 // guard carries uploadBlob under its upload policy (libs/egress/library-fetch.ts).
-import type { BlobRef } from "@atproto/api";
+import type { Client } from "@atproto/lex-client";
+import { toJson } from "@unset-sh/lexicons";
 import type { AvatarPorts, StoredBlob } from "../../../domains/profile/generated-avatar.ts";
 import type { Did } from "../../../domains/identity/index.ts";
 import type { StoreFailure } from "../../../domains/profile/store.ts";
@@ -16,13 +17,11 @@ const AVATAR_UPLOAD_MS = RECORD_OPERATION_MS;
 type Uploaded =
   { readonly ok: true; readonly blob: StoredBlob } | { readonly ok: false; readonly failure: StoreFailure };
 
-/** The blob's JSON form; the domain validates it against the lexicon. */
-const stored = (blob: BlobRef): StoredBlob => ({
-  $type: "blob",
-  ref: { $link: blob.ref.toString() },
-  mimeType: blob.mimeType,
-  size: blob.size,
-});
+/** Stores `bytes` and gives the blob's JSON form; the domain validates it against the lexicon. */
+async function uploadBlob(client: Client, bytes: Uint8Array, encoding: "image/webp" | "image/png") {
+  const { body } = await client.uploadBlob(bytes, { encoding });
+  return toJson(body.blob) as StoredBlob;
+}
 
 /**
  * The card picture port (domains/page/card-repo.ts `uploadPicture`): one WebP a draft holds, to the member's own
@@ -38,10 +37,10 @@ export function createWebpUpload(pdsCall: PdsCall, operationMs = AVATAR_UPLOAD_M
     const result = await pdsCall(
       operationContext(operationMs),
       did,
-      async (agent) => (await agent.com.atproto.repo.uploadBlob(webp, { encoding: "image/webp" })).data.blob,
+      (_xrpc, client) => uploadBlob(client, webp, "image/webp"),
       { idempotent: true },
     );
-    return result.kind === "ok" ? { ok: true, file: stored(result.value) } : { ok: false, failure: failureOf(result) };
+    return result.kind === "ok" ? { ok: true, file: result.value } : { ok: false, failure: failureOf(result) };
   };
 }
 
@@ -50,15 +49,10 @@ export function createPictureUpload(pdsCall: PdsCall, operationMs = AVATAR_UPLOA
     const ctx = operationContext(operationMs);
     const upload = async (png: Uint8Array): Promise<Uploaded> => {
       // A blob is addressed by its content, so sending the same bytes again stores nothing new: a retry is safe.
-      const result = await pdsCall(
-        ctx,
-        did,
-        async (agent) => (await agent.com.atproto.repo.uploadBlob(png, { encoding: "image/png" })).data.blob,
-        { idempotent: true },
-      );
-      return result.kind === "ok"
-        ? { ok: true, blob: stored(result.value) }
-        : { ok: false, failure: failureOf(result) };
+      const result = await pdsCall(ctx, did, (_xrpc, client) => uploadBlob(client, png, "image/png"), {
+        idempotent: true,
+      });
+      return result.kind === "ok" ? { ok: true, blob: result.value } : { ok: false, failure: failureOf(result) };
     };
     const circleDark = await upload(pictures.circleDark);
     if (!circleDark.ok) return circleDark;

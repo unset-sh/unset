@@ -1,31 +1,38 @@
-// A public repo record, read with no OAuth session. @atproto/api Agent is the XRPC client; this file is the
-// unauthenticated caller, and pds-call.ts remains the only place a session is restored (pds-call.guard.test.ts).
-// The value comes back as the JSON the PDS sent: the Agent reads a blob as a BlobRef class and a link as a CID
-// and `lexToJson` turns them back, as repo-record.ts does.
-import { Agent, lexToJson } from "@atproto/api";
+// A public record or file, read with no OAuth session. pds-call.ts remains the only place a session is restored
+// (pds-call.guard.test.ts).
+import { XrpcFetchError, XrpcInvalidResponseError, XrpcResponseError } from "@atproto/lex-client";
+import { toJson } from "@unset-sh/lexicons";
+import { com } from "@unset-sh/lexicons/atproto";
+import { BodyTooLargeError } from "@unset-sh/server-kit";
+import { isUnreachable, NetGuardError } from "../../egress/index.ts";
 import type { Fetch } from "../../egress/library-fetch.ts";
+import { NestedTooDeepError } from "../bounded-fetch.ts";
+import { type DidString, publicClient } from "./repo-client.ts";
 import { isXrpcError } from "./repo-record.ts";
 
 export type PublicReadFailure = { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" };
 export type PublicRecord = { readonly ok: true; readonly value: unknown; readonly cid?: string } | PublicReadFailure;
+export type PublicBlob = { readonly ok: true; readonly bytes: Uint8Array } | PublicReadFailure;
 
-/** An unsigned Agent for `service`, on `fetch`. */
-export const publicAgent = (fetch: Fetch, service: URL) =>
-  new Agent({ service, fetch: Object.assign(fetch, { preconnect: () => undefined }) });
-
-/** A failed public XRPC call: the named error is not_found, a 5xx or a transport failure unavailable, any other failed. */
-export function publicReadFailure(error: unknown, notFound: string): PublicReadFailure {
-  if (isXrpcError(error, notFound)) return { ok: false, reason: "not_found" };
-  const status = typeof error === "object" && error !== null ? (error as { status?: unknown }).status : undefined;
-  if (typeof status === "number" && status >= 500) return { ok: false, reason: "unavailable" };
-  if (typeof status === "number") return { ok: false, reason: "failed" };
-  return { ok: false, reason: "unavailable" };
-}
+/** What the guard or bounded-fetch.ts refused, so asking again changes nothing. */
+const refused = (cause: unknown): boolean =>
+  cause instanceof BodyTooLargeError ||
+  cause instanceof NestedTooDeepError ||
+  (cause instanceof NetGuardError && !isUnreachable(cause) && cause.code !== "egress.dns_no_record");
 
 /**
- * `com.atproto.repo.getRecord` at `service` for `repo`, at version `cid` when given. RecordNotFound is not_found; a
- * transport failure is unavailable.
+ * A failed public read. Only the PDS's own word `notFound` is not_found. An answer that breaks the contract, or that
+ * was refused, is failed. A PDS that could not be asked, or will not answer now, is unavailable.
  */
+function publicReadFailure(error: unknown, notFound: string): PublicReadFailure {
+  if (isXrpcError(error, notFound)) return { ok: false, reason: "not_found" };
+  if (error instanceof XrpcResponseError)
+    return { ok: false, reason: error.status >= 500 || error.status === 429 ? "unavailable" : "failed" };
+  if (error instanceof XrpcInvalidResponseError) return { ok: false, reason: "failed" };
+  return { ok: false, reason: error instanceof XrpcFetchError && refused(error.cause) ? "failed" : "unavailable" };
+}
+
+/** `com.atproto.repo.getRecord` at `service` for `repo`, at version `cid` when given, as the JSON the PDS sent. */
 export async function readPublicRecord(
   fetch: Fetch,
   service: URL,
@@ -35,14 +42,22 @@ export async function readPublicRecord(
   cid?: string,
 ): Promise<PublicRecord> {
   try {
-    const { data } = await publicAgent(fetch, service).com.atproto.repo.getRecord({
-      repo,
-      collection,
-      rkey,
-      ...(cid === undefined ? {} : { cid }),
+    // Client.getRecord takes no `cid`.
+    const { body } = await publicClient(fetch, service).xrpc(com.atproto.repo.getRecord, {
+      params: { repo, collection, rkey, ...(cid === undefined ? {} : { cid }) } as com.atproto.repo.getRecord.$Params,
     });
-    return { ok: true, value: lexToJson(data.value), ...(data.cid === undefined ? {} : { cid: data.cid }) };
+    return { ok: true, value: toJson(body.value), ...(body.cid === undefined ? {} : { cid: body.cid }) };
   } catch (error: unknown) {
     return publicReadFailure(error, "RecordNotFound");
+  }
+}
+
+/** `com.atproto.sync.getBlob`: the file `cid` of `did`, unchecked, within the cap of `fetch`. */
+export async function readPublicBlob(fetch: Fetch, service: URL, did: string, cid: string): Promise<PublicBlob> {
+  try {
+    const { body } = await publicClient(fetch, service).getBlob(did as DidString, cid);
+    return { ok: true, bytes: body };
+  } catch (error: unknown) {
+    return publicReadFailure(error, "BlobNotFound");
   }
 }
