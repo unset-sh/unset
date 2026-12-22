@@ -250,7 +250,9 @@ describe("an upload still running when its session ends", () => {
   test("stores no draft when that happens between the day's count and the draft", async () => {
     const phone = await members.signIn(ME);
     expect(await during(() => asMember("DELETE", "/me/sessions", phone), upload, true)).toBe("401 no_session");
-    expect(await draftKeys()).toEqual([expect.stringMatching(`^image-drafts-day:${ME}:`)]);
+    const keys = await draftKeys();
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).toStartWith(`image-drafts-day:${ME}:`);
   });
 
   test("stores no draft of a library picture either", async () => {
