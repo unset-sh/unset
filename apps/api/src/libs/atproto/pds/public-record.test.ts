@@ -155,7 +155,9 @@ describe("a public file", () => {
     expect(await file()).toEqual({ ok: true, bytes: new Uint8Array([1, 2, 3]) });
     send(new TextEncoder().encode("{}"), "application/json");
     expect(await file()).toEqual({ ok: true, bytes: new TextEncoder().encode("{}") });
-    expect(asked()[0]).toBe(`/xrpc/com.atproto.sync.getBlob?${new URLSearchParams({ did: DID, cid: FILE })}`);
+    expect(asked()[0]).toBe(
+      `/xrpc/com.atproto.sync.getBlob?${new URLSearchParams({ did: DID, cid: FILE }).toString()}`,
+    );
   });
 
   test("over the cap of its fetch has failed", async () => {

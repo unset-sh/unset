@@ -185,7 +185,9 @@ describe("applyRecordWrites", () => {
   test("the head is the latest commit's CID", async () => {
     const { pdsCall, sent } = pds({ cid: HEAD, rev: REV });
     expect(await latestCommit(pdsCall, null, DID)).toEqual({ kind: "ok", value: { cid: HEAD, rev: REV } });
-    expect(sent[0]?.path).toBe(`/xrpc/com.atproto.sync.getLatestCommit?${new URLSearchParams({ did: DID })}`);
+    expect(sent[0]?.path).toBe(
+      `/xrpc/com.atproto.sync.getLatestCommit?${new URLSearchParams({ did: DID }).toString()}`,
+    );
   });
 });
 
