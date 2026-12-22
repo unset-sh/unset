@@ -6,7 +6,7 @@ import type { Did } from "../identity/index.ts";
 import { type CardBody, cardBody } from "./card-kinds.ts";
 import { readLeniently } from "../profile/lenient-record.ts";
 import { PROFILE_COLLECTION } from "../profile/profile.ts";
-import { MAIN_PAGE, PAGE_COLLECTION, readVisibility, type Visibility } from "./visibility.ts";
+import { cardVisibility, MAIN_PAGE, PAGE_COLLECTION, readVisibility, type Visibility } from "./visibility.ts";
 
 const card = sh.unset.card;
 const page = sh.unset.actor.page;
@@ -50,8 +50,9 @@ export function uniqueCards(cards: readonly PublicCard[]): PublicCard[] {
     return true;
   });
 }
+/** `rev`: the repo revision the index has the record at; absent when the PDS itself was read. */
 export type PublicRecordRead =
-  | { readonly ok: true; readonly value: unknown }
+  | { readonly ok: true; readonly value: unknown; readonly rev?: string }
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" };
 
 export type CardRef = {
@@ -245,6 +246,7 @@ export async function publicPage(
 export async function publicMember(
   did: string,
   read: (collection: string, rkey: string) => Promise<PublicRecordRead>,
+  keep?: (ref: CardRef) => boolean,
 ): Promise<
   | {
       readonly ok: true;
@@ -263,7 +265,7 @@ export async function publicMember(
     const stored = await read(PAGE_COLLECTION, MAIN_PAGE);
     if (!stored.ok) return stored;
   }
-  const page = await publicPage(did, read);
+  const page = await publicPage(did, read, keep);
   return page.ok
     ? {
         ok: true,
@@ -276,6 +278,9 @@ export async function publicMember(
 }
 
 const IMAGE_COLLECTION = "sh.unset.embed.image";
+
+/** Whether a public page's entry is for everyone: one marked for fewer people is not, though the public repo holds it. */
+export const forEveryone = (ref: CardRef): boolean => cardVisibility("public", ref.visibility) === "public";
 
 /** Whether any of `cards` shows `owner`'s library image `rkey` at version `cid`, in any field that names an image. */
 export function showsImage(cards: readonly PublicCard[], owner: Did, rkey: string, cid: string): boolean {

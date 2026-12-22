@@ -1,0 +1,87 @@
+// Changes to fewer people that have not finished (domains/page/narrowing.ts), in app.page_narrowing as `backend`. Every
+// change to a row names the version it read, so an answer that comes late never touches a newer ask. A row still to
+// finish has its own due time: `wake` queues its page for the graph worker, waiting longer after each try and never
+// giving up.
+import { levelOf, type Narrowing, type Narrowings, type NarrowingState } from "../../domains/page/narrowing.ts";
+import type { Pool } from "./pool.ts";
+
+type Row = {
+  card: string;
+  level: string;
+  own_level: string | null;
+  with_page: boolean;
+  version: string;
+  state: NarrowingState;
+  source_cid: string | null;
+  rev: string | null;
+};
+
+/** The first wait before the worker looks at a row, and each later one: doubled up to about an hour. */
+const FIRST_WAIT = "30 seconds";
+const DOUBLINGS = 7;
+
+const narrowingOf = (row: Row): Narrowing => ({
+  card: row.card,
+  level: levelOf(row.level),
+  ownLevel: row.own_level === null ? null : levelOf(row.own_level),
+  withPage: row.with_page,
+  version: row.version,
+  state: row.state,
+  sourceCid: row.source_cid,
+  rev: row.rev,
+});
+
+export function createPageNarrowings(pool: Pool): Narrowings & {
+  /** Queues the page of each unfinished change whose time has come. */
+  wake(limit?: number): Promise<void>;
+} {
+  return {
+    async of(did) {
+      const rows = (await pool`
+        SELECT card, level, own_level, with_page, version, state, source_cid, rev
+          FROM app.page_narrowing WHERE did = ${did}`) as Row[];
+      return rows.map(narrowingOf);
+    },
+    async begin(did, ask) {
+      const [row] = (await pool`
+        INSERT INTO app.page_narrowing (did, card, level, own_level, with_page, source_cid, due_at)
+        VALUES (${did}, ${ask.card}, ${ask.level}, ${ask.ownLevel}, ${ask.withPage}, ${ask.sourceCid},
+          now() + ${FIRST_WAIT}::interval)
+        ON CONFLICT (did, card) DO UPDATE
+          SET level = EXCLUDED.level, own_level = EXCLUDED.own_level, with_page = EXCLUDED.with_page,
+            source_cid = EXCLUDED.source_cid, version = pg_catalog.gen_random_uuid(), state = 'moving',
+            due_at = EXCLUDED.due_at, attempts = 0
+        RETURNING card, level, own_level, with_page, version, state, source_cid, rev`) as Row[];
+      if (row === undefined) throw new Error("page narrowing not recorded");
+      return narrowingOf(row);
+    },
+    async update(did, held, to) {
+      const next = { ...held, ...to };
+      const [row] = (await pool`
+        UPDATE app.page_narrowing
+        SET state = ${next.state}, source_cid = ${next.sourceCid}, rev = ${next.rev},
+          attempts = CASE WHEN state = ${next.state} THEN attempts ELSE 0 END,
+          due_at = CASE WHEN state = ${next.state} THEN due_at ELSE now() + ${FIRST_WAIT}::interval END
+        WHERE did = ${did} AND card = ${held.card} AND version = ${held.version}::uuid
+        RETURNING card, level, own_level, with_page, version, state, source_cid, rev`) as Row[];
+      return row === undefined ? null : narrowingOf(row);
+    },
+    async clear(did, held) {
+      await pool`
+        DELETE FROM app.page_narrowing WHERE did = ${did} AND card = ${held.card} AND version = ${held.version}::uuid`;
+    },
+    async wake(limit = 100) {
+      await pool`
+        WITH due AS (
+          UPDATE app.page_narrowing
+          SET attempts = attempts + 1, due_at = now() + ${FIRST_WAIT}::interval * power(2, least(attempts + 1, ${DOUBLINGS}))
+          WHERE (did, card) IN (
+            SELECT did, card FROM app.page_narrowing
+             WHERE state IN ('moving', 'settling') AND due_at <= now()
+             ORDER BY due_at LIMIT ${limit} FOR UPDATE SKIP LOCKED)
+          RETURNING did)
+        INSERT INTO appview.page_change (did) SELECT DISTINCT did FROM due
+        ON CONFLICT (did) DO UPDATE SET due_at = now(), attempts = 0`;
+    },
+  };
+}
