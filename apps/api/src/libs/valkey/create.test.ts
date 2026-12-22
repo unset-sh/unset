@@ -63,7 +63,7 @@ test("the cache and the queue each get one connection, with their own passwords,
   expect([cacheRelay.connections, queueRelay.connections]).toEqual([0, 1]);
   await expect(valkeys.cache?.ping()).rejects.toThrow();
   await queueRelay.down();
-  expect(await valkeys.ready()).toBe(false);
+  expect(await valkeys.ready()).toBe(true);
   valkeys.queue?.close();
 });
 
@@ -96,6 +96,9 @@ test("a queue too old to count is not ready although it answers, and one put in 
   expect(await valkeys.ready()).toBe(true);
   queueRelay.lacks = "INCREX";
   await replaced(queueRelay, valkeys.queue);
+  expect(await valkeys.ready()).toBe(false);
+  // Going silent does not make the old one good enough.
+  queueRelay.mode = "mute";
   expect(await valkeys.ready()).toBe(false);
   valkeys.queue?.close();
 });

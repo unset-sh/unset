@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { createSealer, parseKeyring } from "@unset-sh/seal";
 import { Secret } from "@unset-sh/server-kit";
 import { type Did, parseDid } from "../domains/identity/index.ts";
-import type { SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
+import { keyOfSet, type SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
 import { createPdsCall } from "../libs/atproto/pds/pds-call.ts";
 import { createAuthDatabase } from "../libs/auth/index.ts";
@@ -104,7 +104,7 @@ test("an erasure tried again deletes what plugins stored, with one connection fo
     const [member] = members as [Did];
     const lock = createRequestLock({ pool: pools.lockPool, log }, { keepAlive: true });
     const signIns = createSignInLock({
-      store: createOAuthSessionStore({ pool: pools.pool, sealer, log }),
+      store: { ...createOAuthSessionStore<SavedSession>({ pool: pools.pool, sealer, log }), keyOf: keyOfSet },
       lock,
     });
     const erased = createErasedMembers(pools.pool, { pool: pools.erasureLockPool, log }, signIns.exclusive);
@@ -172,7 +172,7 @@ test.each([
         config: { WEB_ORIGIN: webOrigin, BETTER_AUTH_SECRET: new Secret("s".repeat(48)), UNSET_ENV: "test" },
         client: { revoke: () => sessionStore.del(member) },
         sessionStore,
-        signInLock: createSignInLock({ store: sessionStore, lock }),
+        signInLock: createSignInLock({ store: { ...sessionStore, keyOf: keyOfSet }, lock }),
         groupGrants: { groupsOf: async () => [] },
         identity: { forget: () => undefined },
         facts: { forgetMember: async () => undefined },

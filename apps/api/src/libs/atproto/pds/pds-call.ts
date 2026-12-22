@@ -10,6 +10,7 @@ import { Agent } from "@atproto/api";
 import { untilAbort } from "@unset-sh/server-kit";
 import type { Did } from "../../../domains/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
+import { StoreError } from "../../../shared/store-error.ts";
 import { className, opFailure, restoreOutcome, statusOf, wroteNothing } from "./pds-errors.ts";
 import { memberClient } from "./repo-client.ts";
 import type { PdsCall, PdsOperation } from "./repo-record.ts";
@@ -49,15 +50,19 @@ export type PdsContext = {
 type SessionFetch = {
   fetchHandler(url: string, init: RequestInit): Promise<Response>;
 };
-type OauthClient = { restore(sub: string, refresh?: "auto"): Promise<SessionFetch> };
+type OauthClient<S> = { restore(sub: string, refresh?: "auto"): Promise<S> };
 
 export type GrantCheck = "live" | ReturnType<typeof restoreOutcome>;
 
-export type PdsCallDeps = {
+export type PdsCallDeps<S extends SessionFetch> = {
   /** The one OAuth client. `restore` is called only in this file (the guard scans for `client.restore(`). */
-  readonly client: OauthClient;
-  /** Runs one use of the DID's token set, so that a delete in it takes only the set it used (sign-in-lock.ts). */
-  readonly attempt: <T>(use: () => Promise<T>) => Promise<T>;
+  readonly client: OauthClient<S>;
+  /**
+   * Runs one use of the DID's token set, so that a delete in it takes only the set it used (sign-in-lock.ts). For a
+   * request on `session` it fails with `store.superseded`, before anything is sent, once the stored set is a newer
+   * sign-in's and not that session's.
+   */
+  readonly attempt: <T>(use: () => Promise<T>, session?: S) => Promise<T>;
   /**
    * Inside `attempt`: ends every session on the grant that failed, by deleting its token set, which cascades to them
    * (migration 0006). A set a newer sign-in stored stays.
@@ -143,7 +148,7 @@ function delay(ms: number, deadline: AbortSignal): Promise<void> {
   });
 }
 
-export function createPdsCall(deps: PdsCallDeps) {
+export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
   const timeoutDefault = deps.callTimeoutMs ?? PDS_CALL_TIMEOUT_MS;
 
   /**
@@ -151,15 +156,31 @@ export function createPdsCall(deps: PdsCallDeps) {
    * use of the token set: the library refreshes it, and deletes one the PDS still refuses. The session stays the
    * library's own object, since callers read its token's facts through `agent.sessionManager`. It sends nothing once
    * `stop` has aborted, and nothing that writes once `mayWrite` says no.
+   *
+   * A member who signs in on a second browser replaces the token set, and this session's key does not fit the new one.
+   * The request that finds out was not sent, so it goes out once on a session restored from the new set, and so do those
+   * after it. `mayWrite` is asked again for each.
    */
-  function xrpcFromSession(session: SessionFetch, stop?: AbortSignal, mayWrite?: () => Promise<void>): Agent {
-    const send = session.fetchHandler.bind(session);
-    session.fetchHandler = (url, init) =>
-      deps.attempt(async () => {
-        if (!isRead(init)) await mayWrite?.();
-        stop?.throwIfAborted();
+  function xrpcFromSession(did: Did, session: S, mayWrite: () => Promise<void>, stop?: AbortSignal): Agent {
+    const requestsOn = (own: S): SessionFetch["fetchHandler"] => {
+      const send = own.fetchHandler.bind(own);
+      return (url, init) =>
+        deps.attempt(async () => {
+          if (!isRead(init)) await mayWrite();
+          stop?.throwIfAborted();
+          return send(url, init);
+        }, own);
+    };
+    let send = requestsOn(session);
+    session.fetchHandler = async (url, init) => {
+      try {
+        return await send(url, init);
+      } catch (error: unknown) {
+        if (!(error instanceof StoreError) || error.code !== "store.superseded") throw error;
+        send = requestsOn(await deps.attempt(() => deps.client.restore(did)));
         return send(url, init);
-      });
+      }
+    };
     return new Agent(session);
   }
 
@@ -180,7 +201,7 @@ export function createPdsCall(deps: PdsCallDeps) {
   }
 
   /** The session, or how restoring it failed. */
-  function restore(ctx: PdsContext | null, did: Did): Promise<SessionFetch | PdsResult<never>> {
+  function restore(ctx: PdsContext | null, did: Did): Promise<S | PdsResult<never>> {
     return deps.attempt(async () => {
       try {
         return await deps.client.restore(did);
@@ -217,7 +238,7 @@ export function createPdsCall(deps: PdsCallDeps) {
     if (xrpc === undefined) {
       const session = await restore(ctx, did);
       if ("kind" in session) return session;
-      xrpc = xrpcFromSession(session, stop, mayWrite);
+      xrpc = xrpcFromSession(did, session, mayWrite, stop);
       if (shared) ctx?.memo.set(key, xrpc);
     }
     const timeoutMs = opts.timeoutMs ?? timeoutDefault;

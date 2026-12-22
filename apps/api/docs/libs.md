@@ -251,6 +251,9 @@ needs Valkey 9.2. It adds one, refuses past the limit without counting, and give
 An older queue Valkey would answer everything else and refuse every count, so the API is not ready with one: `/health`
 asks for the command once per connection, and answers 503 without it. The cache's version does not matter here.
 
+A queue Valkey that does not answer is another matter: the API stays ready, because pages need no queue. What does need
+it refuses by itself (the table above), and the health answer inside the container shows `queueAway: 1`.
+
 For example, a plugin may send a member 10 notices an hour. The first at 10:05 starts the hour, the eleventh is
 refused, and at 11:05 the count is gone.
 
@@ -366,6 +369,29 @@ sequenceDiagram
 ```
 
 When nobody signed in meanwhile, the same delete removes the set and every session on it, and the member signs in again.
+
+A version alone does not tell whose set it is. A restored session signs every request with the DPoP key it was restored
+with, while the library reads the stored token set anew for each one. Each sign-in makes a key of its own, and the PDS
+takes a token only with the key it was issued to. So each request on a session names the session's key, and reading a set
+of another key fails with `store.superseded` before anything is sent. The session neither spends nor deletes that set.
+`pds-call.ts` then does this for the older call:
+
+| When the second sign-in finished    | The older call                                                                            |
+| ----------------------------------- | ----------------------------------------------------------------------------------------- |
+| before its next request was sent    | restores the session once from the new set, and sends that request and later ones with it |
+| while its request was on its way    | see below                                                                                 |
+| again, right after that new restore | the caller hears "try again"                                                              |
+
+A request that was already on its way can end in two ways. The sign-in asks the PDS to revoke the older grant, and the PDS
+then refuses the request: the caller hears "try again". But the request may have been carried out before that, and the
+library goes on with the sign-in when the revocation fails (`oauth-client.js`, `callback`), so the PDS may also still take
+it. A second sign-in is therefore no promise that an earlier write did not land. Whoever hears "try again" after a write
+reads first what is stored, unless `wroteNothing` says that nothing was sent or accepted.
+
+Inside one sign-in, sign-out or deletion the library's calls take turns, although they share the lock. It would otherwise
+answer a read with the result of another that is under way, and so hand an older session the new set.
+
+A grant that is really dead still ends: its own session, or the restore from the new set, is refused, and the set goes.
 A failure of the database is never a reason to delete: the stores and the lock turn an error they do not know into
 `store.unavailable` or `lock.unavailable`, because the library reads a bare `TypeError` as credentials it cannot use. A
 stored key that does not load counts as such a failure too.
@@ -401,6 +427,7 @@ already exists by then, and is refused while the founder's account is being dele
 
 Tests: [`member-grants.integration.test.ts`](../src/wiring/member-grants.integration.test.ts) with two processes' wiring on
 one database, and [`outage.integration.test.ts`](../src/libs/postgres/outage.integration.test.ts) for the errors.
+[`second-sign-in.check.ts`](../src/wiring/second-sign-in.check.ts) runs second sign-ins against a real PDS, by hand.
 Specification: [OAuth for AT Protocol](https://atproto.com/specs/oauth).
 
 ## Founding a community (`libs/atproto/group-host/provision.ts`)

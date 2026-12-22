@@ -3,6 +3,7 @@
 // stops there.
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../../domains/identity/index.ts";
+import { StoreError } from "../../../shared/store-error.ts";
 import { createCardRepo } from "./card-repo.ts";
 import { createPdsCall, underLease } from "./pds-call.ts";
 import type { PdsCall } from "./repo-record.ts";
@@ -138,4 +139,35 @@ test("a lease nobody can vouch for counts as lost, and reads need none", async (
   expect(await createMemberLists(unknown, silent).add(DID, FRIENDS, [OTHER])).toEqual(UNREACHABLE);
   expect(writes).toEqual([]);
   expect((await createPrivateRecords(unknown).get(DID, CARD, KEY)).ok).toBe(true);
+});
+
+test.each([
+  ["goes out on the session of a newer sign-in while its lease is held", true],
+  ["is not sent on the session of a newer sign-in once its lease is lost", false],
+])("a write %s", async (_what, keeps) => {
+  let restored = 0;
+  let held = true;
+  const writes: string[] = [];
+  const { pdsCall } = createPdsCall({
+    client: {
+      restore: async () => {
+        const newer = ++restored > 1;
+        if (newer) held = keeps;
+        return {
+          fetchHandler: async (path: string) => {
+            if (!newer) throw new StoreError("store.superseded");
+            writes.push(path);
+            return Response.json({ uri: `at://${DID}/sh.unset.graph.follow/${OTHER}`, cid: HEAD });
+          },
+        };
+      },
+    },
+    attempt: (use) => use(),
+    endSessions: async () => undefined,
+    tokenSetRemains: async () => true,
+    log: silent,
+  });
+  const put = createPublicRecords(underLease(pdsCall, { stillHeld: async () => held })).put;
+  expect((await put(DID, "sh.unset.graph.follow", OTHER, {})).ok).toBe(keeps);
+  expect(writes).toEqual(keeps ? ["/xrpc/com.atproto.repo.putRecord"] : []);
 });
