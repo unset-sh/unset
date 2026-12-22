@@ -61,6 +61,8 @@ const freshState = () => ({
   visibility: "public" as string,
   preferences: { publicFollows: false, publicFriends: false } as Record<string, unknown>,
   style: { accent: "default", typography: "default" } as Record<string, string>,
+  /** Why the next style save is refused, as the API answers it; null to take it. */
+  styleRefusal: null as { status: number; code: string; reads: boolean } | null,
   passkeys: [] as { id: string; synced: boolean; createdAt: string }[],
   /** The legal versions the member agreed to; the current ones by default, so other tests pass the terms gate. */
   legal: CURRENT_LEGAL as { terms: string; privacy: string } | null,
@@ -390,8 +392,12 @@ function answer(
   if (method === "GET" && path === "/me/confirmation-methods") {
     return json(200, { passkeys: state.passkeys.length, authenticator: false, backupCodes: 0, email: null });
   }
-  if (method === "GET" && path === "/me/style") return json(200, state.style);
+  if (method === "GET" && path === "/me/style") {
+    if (state.styleRefusal?.reads === false) return json(state.styleRefusal.status, { code: state.styleRefusal.code });
+    return json(200, state.style);
+  }
   if (method === "PATCH" && path === "/me/style") {
+    if (state.styleRefusal !== null) return json(state.styleRefusal.status, { code: state.styleRefusal.code });
     state.style = { ...state.style, ...body };
     return json(200, state.style);
   }
@@ -1562,6 +1568,33 @@ describe("the app shell", () => {
     const refused = await browser.call("/settings/appearance", { form: { accent: "crimson", typography: "default" } });
     expect(refused.status).toBe(400);
     expect(state.style.accent).toBe("violet");
+  });
+
+  test("a_refused_page_look_comes_back_as_it_was_chosen_with_no_script", async () => {
+    const browser = await signedIn();
+    const chosen = { accent: "orange", typography: "default", "was-accent": "default", "was-typography": "default" };
+    const checked = (id: string) => new RegExp(`id="${id}"[^>]*\\schecked(?![\\w:-])`);
+    try {
+      // The store is away for the save and for the read after it: the form is still there, as it was filled in.
+      state.styleRefusal = { status: 503, code: "pds_unreachable", reads: false };
+      const away = await browser.call("/settings/appearance", { form: chosen });
+      expect(away.body).toContain("could not be read or saved right now");
+      expect(away.body).toMatch(checked("accent-orange"));
+      expect(away.body).toMatch(/name="was-accent" value="default"/);
+      // It changed elsewhere: the choice stays beside what the page has now, which only the next save replaces.
+      state.style = { accent: "green", typography: "classic" };
+      state.styleRefusal = { status: 409, code: "conflict", reads: true };
+      const conflict = await browser.call("/settings/appearance", { form: chosen });
+      expect(conflict.status).toBe(409);
+      expect(conflict.body).toMatch(checked("accent-orange"));
+      expect(conflict.body).toMatch(checked("type-classic"));
+      expect(conflict.body).toContain("Your page now has the colour Green and the typeface Classic.");
+      expect(conflict.body).toMatch(/name="was-accent" value="green"/);
+      expect(state.style).toEqual({ accent: "green", typography: "classic" });
+    } finally {
+      state.styleRefusal = null;
+      state.style = { accent: "default", typography: "default" };
+    }
   });
 
   test("accessibility_saves_its_choices_in_this_browser_and_every_signed_in_page_follows_them", async () => {

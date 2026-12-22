@@ -38,7 +38,7 @@
   } from "#lib/shell/commands.ts";
   import { messageForString } from "#lib/errors/index.ts";
   import { SHELL_TEXT as T } from "#lib/shell/nav.ts";
-  import { isTheme, type Theme } from "#lib/theme.ts";
+  import { isTheme, wearTheme } from "#lib/theme.ts";
   import { enhance } from "$app/forms";
   import { refreshAll } from "$app/navigation";
   import { resolve } from "$app/paths";
@@ -159,16 +159,10 @@
     const theme = formData.get("theme");
     return async ({ result, update }) => {
       if (result.type !== "success" || !isTheme(theme)) return update();
-      wear(theme);
+      wearTheme(theme);
       await refreshAll();
     };
   };
-  function wear(theme: Theme): void {
-    document.documentElement.dataset.theme = theme;
-    document
-      .querySelector('meta[name="color-scheme"]')
-      ?.setAttribute("content", theme === "system" ? "light dark" : theme);
-  }
 </script>
 
 <!-- Forms outlive the dialog, and the bar submits the dialog's. Sign out navigates; theme actions stay on the page. -->

@@ -68,7 +68,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "privacy.sign_in_again": "To save these choices, unset needs a fresh sign-in. Sign in again, then save.",
   "privacy.unavailable":
     "Your choice could not be read or saved right now. Try again. Until then, no more people see your page than before.",
-  "style.conflict": "Your page's look changed somewhere else since you opened this. Reload, then choose again.",
+  "style.conflict": "Your page's look changed somewhere else since you opened this, so nothing was saved.",
   "style.unavailable": "Your page's look could not be read or saved right now. Try again.",
   "style.sign_in_again": "To save your page's look, unset needs a fresh sign-in. Sign in again, then save.",
   // Nothing was saved (server PUT /me/discoverability records the page's level before it saves).
