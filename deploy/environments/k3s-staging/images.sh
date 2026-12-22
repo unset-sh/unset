@@ -31,7 +31,7 @@ if [[ -n $(k get pod builder --ignore-not-found -o jsonpath='{.metadata.deletion
   k wait --for=delete pod/builder --timeout=120s >/dev/null
 fi
 kubectl create -f builder/builder.yaml >/dev/null || {
-  echo "Another build runs, or one was cut off. If none runs: kubectl -n unset-build delete pod builder" >&2
+  echo "Another build runs, or one was cut off. If none runs: ./cluster.sh kubectl -n unset-build delete pod builder" >&2
   exit 1
 }
 trap 'k delete pod builder --wait=false >/dev/null' EXIT

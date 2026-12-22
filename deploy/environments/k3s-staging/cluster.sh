@@ -3,6 +3,7 @@
 # KUBECONFIG and the cluster it leads to are the ones recorded in local/cluster (not in Git).
 #   ./cluster.sh pin <context>   once: records that context and the cluster's identity, after you have checked it
 #   ./cluster.sh                 checks, and prints the kubeconfig's full path and the context
+#   ./cluster.sh kubectl <...>   checks, and runs one kubectl command there: for everything done by hand
 # A cluster is known by the UID of its kube-system namespace, which it keeps for life and no other cluster shares.
 set -euo pipefail
 
@@ -43,4 +44,10 @@ cluster_expected=$(sed -n 's/^UID=//p' "$cluster_file")
 cluster_seen=$(cluster_uid) || cluster_stop "the cluster did not answer"
 [[ $cluster_seen == "$cluster_expected" ]] || cluster_stop "KUBECONFIG leads to another cluster than the one in local/cluster"
 
-if [[ ${BASH_SOURCE[0]} == "$0" ]]; then printf '%s\n%s\n' "$KUBECONFIG" "$cluster_context"; fi
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  case ${1:-} in
+    "") printf '%s\n%s\n' "$KUBECONFIG" "$cluster_context" ;;
+    kubectl) "$@" ;;
+    *) cluster_stop "cluster.sh knows pin <context> and kubectl <...>" ;;
+  esac
+fi

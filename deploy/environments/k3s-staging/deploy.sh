@@ -12,11 +12,21 @@ cd "$(dirname "$0")"
 # shellcheck source=release.sh
 . ./release.sh
 k() { kubectl -n unset "$@"; }
-id() { k get configmap ids -o json 2>/dev/null | jq -r --arg key "$1" '.data[$key] // empty'; }
+# Reads what earlier runs kept. Empty only when the cluster says it has none: a failed read stops the run, because
+# without the names kept there this would deploy on the first database, or make a second OpenFGA store.
+ids=""
+worker_key=""
+read_kept() {
+  ids=$(k get configmap ids --ignore-not-found -o json) || { echo "Could not read ids; stopped" >&2; exit 1; }
+  worker_key=$(k get configmap public-keys --ignore-not-found -o jsonpath='{.data.plugin_worker_public_key}') ||
+    { echo "Could not read public-keys; stopped" >&2; exit 1; }
+}
+id() { jq -r --arg key "$1" '.data[$key] // empty' <<< "$ids"; }
 keep() {
   [[ -n $2 ]] || { echo "No $1 in the job's output" >&2; exit 1; }
   k create configmap ids --dry-run=client -o yaml | k create -f - >/dev/null 2>&1 || true
   k patch configmap ids --type=merge -p "$(jq -n --arg key "$1" --arg value "$2" '{data: {($key): $value}}')" >/dev/null
+  read_kept
 }
 
 root=$(git rev-parse --show-toplevel)
@@ -33,6 +43,7 @@ source=$tree/deploy/environments/k3s-staging
 # The rendered environment: the commit's app/ with this deployment's image digests and ids, and its edge/.
 # It stays in this run's own folder, so another run cannot change what this one applies.
 render() {
+  read_kept
   mkdir -p "$source/local/app"
   {
     echo "apiVersion: kustomize.config.k8s.io/v1beta1"
@@ -47,7 +58,7 @@ render() {
     echo "      - OPENFGA_STORE_ID=$(id OPENFGA_STORE_ID)"
     echo "      - OPENFGA_MODEL_ID=$(id OPENFGA_MODEL_ID)"
     echo "      - PLUGIN_PACKAGES=$(id PLUGIN_PACKAGES)"
-    echo "      - PLUGIN_WORKER_PUBLIC_KEY=$(k get configmap public-keys -o jsonpath='{.data.plugin_worker_public_key}')"
+    echo "      - PLUGIN_WORKER_PUBLIC_KEY=$worker_key"
     # A cluster whose first database no longer fits the migrations names its next one here (README, Start a new database).
     if [[ -n $(id PG_DATABASE) ]]; then
       echo "  - { name: postgres-client, behavior: merge, literals: [PG_DATABASE=$(id PG_DATABASE)] }"
@@ -91,7 +102,7 @@ rolled_out() {
 render
 kubectl apply --server-side --field-manager=deploy.sh -f "$source/app/namespace.yaml"
 k create configmap deploy-lock --from-literal=deploying="$commit" --from-literal=since="$(date -u +%FT%TZ)" >/dev/null || {
-  echo "Another deployment runs, or one was cut off: kubectl -n unset get configmap deploy-lock -o yaml. If none runs, delete it" >&2
+  echo "Another deployment runs, or one was cut off: ./cluster.sh kubectl -n unset get configmap deploy-lock -o yaml. If none runs: ./cluster.sh kubectl -n unset delete configmap deploy-lock" >&2
   exit 1
 }
 locked=yes
