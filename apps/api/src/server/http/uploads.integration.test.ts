@@ -1,8 +1,11 @@
 // A picture upload from the route to what is kept: real sessions, new-member limits and evidence packages in Postgres,
-// the known-abuse screen and the seal. The moderation check, the image worker, the drafts and the day's counter stand
-// in, each able to fail, so a refusal and the retry after an outage are both shown. Fails, never skips, without Postgres.
+// the known-abuse screen, the seal, and drafts in Valkey. The moderation check, the image worker and the day's counter
+// stand in, each able to fail, so a refusal and the retry after an outage are both shown. Fails, never skips, without
+// Postgres and Valkey.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
+import { connect, createServer, type AddressInfo } from "node:net";
+import { RedisClient } from "bun";
 import { openSealed, sealTo } from "@unset-sh/seal";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { createEvidenceKeeper } from "../../domains/image/evidence.ts";
@@ -16,6 +19,7 @@ import type { Pool } from "../../libs/postgres/pool.ts";
 import { sealedContext } from "../../libs/postgres/sealed-columns.ts";
 import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
 import { createTrustStore } from "../../libs/postgres/trust-store.ts";
+import { createDraftStore } from "../../libs/valkey/image-drafts.ts";
 import { internalApi } from "./internal-api.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
 
@@ -26,6 +30,32 @@ const UNLISTED = "0".repeat(64);
 const WEBP = new Uint8Array(Buffer.from("RIFF\x12\0\0\0WEBPVP8L\x06\0\0\0pixels", "latin1"));
 const CID = "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku";
 const { publicKey, privateKey } = generateKeyPairSync("x25519");
+
+const { VALKEY_URL: url, VALKEY_PASSWORD: password } = process.env;
+if (!url || !password)
+  throw new Error("uploads.integration.test.ts needs a Valkey: set VALKEY_URL and VALKEY_PASSWORD");
+const address = new URL(url);
+address.password = encodeURIComponent(password);
+const valkey = new RedisClient(address.href);
+
+/** What the draft store waits for after it counted the day's drafts and before it goes on. */
+let counting: () => Promise<void>;
+/** Passes everything on to Valkey, the count's expiry only after `counting`. */
+const between = createServer((client) => {
+  const server = connect(Number(address.port || 6379), address.hostname);
+  let last = Promise.resolve();
+  client.on("data", (bytes: Buffer) => {
+    const counted = bytes.includes("EXPIRE") && bytes.includes("image-drafts-today");
+    last = last.then(counted ? counting : undefined).then(() => void server.write(bytes));
+  });
+  server.pipe(client);
+  for (const [one, other] of [
+    [client, server],
+    [server, client],
+  ] as const)
+    one.on("error", () => other.destroy()).on("close", () => other.destroy());
+});
+let draftStore: ReturnType<typeof createDraftStore>;
 
 let postgres: TestPostgres;
 let database: string;
@@ -38,10 +68,11 @@ let hash: string;
 let check: Awaited<ReturnType<PictureCheck>>;
 let converting: () => Promise<void>;
 let evidenceDown: boolean;
-let drafts: number;
 let flagged: Did[];
 let used: number;
 
+const draftKeys = () => valkey.keys(`image-draft*:${ME}*`);
+const drafts = async () => (await draftKeys()).filter((key) => key.startsWith("image-draft:")).length;
 const count = async (table: string) => Number(await postgres.sql(database, `SELECT count(*) FROM ${table}`));
 
 function api() {
@@ -89,13 +120,7 @@ function api() {
             return "filed";
           },
         }),
-        drafts: {
-          put: async () => {
-            drafts += 1;
-            return { ok: true, id: "11111111-1111-4111-8111-111111111111" };
-          },
-          take: async () => undefined,
-        },
+        drafts: draftStore,
       }),
     }),
   );
@@ -123,8 +148,13 @@ beforeAll(async () => {
   database = await postgres.migratedDatabase();
   backend = await postgres.connectAs(database, "backend");
   members = await startTestMembers(postgres, database, WEB_ORIGIN);
+  await new Promise<void>((ready) => between.listen(0, "127.0.0.1", ready));
+  const { port } = between.address() as AddressInfo;
+  draftStore = createDraftStore({ url: `redis://127.0.0.1:${port}`, password, timeoutMs: 10_000 });
 }, 60_000);
 afterAll(async () => {
+  between.close();
+  valkey.close();
   await members?.close();
   await postgres?.stop();
 });
@@ -135,7 +165,9 @@ beforeEach(async () => {
   check = "clear";
   converting = async () => {};
   evidenceDown = false;
-  drafts = 0;
+  counting = async () => {};
+  const kept = await draftKeys();
+  if (kept.length > 0) await valkey.del(...kept);
   flagged = [];
   used = 0;
 });
@@ -144,7 +176,7 @@ describe("a picture on the known-abuse list", () => {
   test("is refused, flagged and sealed as evidence only the offline key opens", async () => {
     hash = LISTED;
     expect(await upload()).toBe("422 refused");
-    expect([drafts, flagged, await count("evidence.package")]).toEqual([0, [ME], 1]);
+    expect([await drafts(), flagged, await count("evidence.package")]).toEqual([0, [ME], 1]);
     const manifest = await postgres.sql(database, "SELECT manifest::text FROM evidence.package");
     expect(manifest).not.toContain(ME);
     const [id = "", sealed = ""] = (
@@ -159,14 +191,14 @@ describe("a picture on the known-abuse list", () => {
   test("answers what any refused picture answers, and leaves a picture the check refused without evidence", async () => {
     check = "refused";
     expect(await upload()).toBe("422 refused");
-    expect([drafts, flagged, await count("evidence.package")]).toEqual([0, [], 0]);
+    expect([await drafts(), flagged, await count("evidence.package")]).toEqual([0, [], 0]);
   });
 
   test("stays refused and flagged when its evidence cannot be kept", async () => {
     hash = LISTED;
     evidenceDown = true;
     expect(await upload()).toBe("422 refused");
-    expect([drafts, flagged, await count("evidence.package")]).toEqual([0, [ME], 0]);
+    expect([await drafts(), flagged, await count("evidence.package")]).toEqual([0, [ME], 0]);
   });
 
   test("keeps its evidence when the member's account is erased", async () => {
@@ -178,13 +210,15 @@ describe("a picture on the known-abuse list", () => {
 });
 
 describe("an upload still running when its session ends", () => {
-  /** What the upload answers when `change` is made while the worker has the picture. */
-  async function during(change: () => Promise<unknown>, starting = upload): Promise<string> {
+  /** What the upload answers when `change` is made while the worker has the picture, or once its draft is `counted`. */
+  async function during(change: () => Promise<unknown>, starting = upload, counted = false): Promise<string> {
     const [reached, release] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
-    converting = () => {
+    const held = () => {
       reached.resolve();
       return release.promise;
     };
+    if (counted) counting = held;
+    else converting = held;
     const running = starting();
     await reached.promise;
     await change().finally(release.resolve);
@@ -198,19 +232,25 @@ describe("an upload still running when its session ends", () => {
   test("stores no draft once the member signed out everywhere else, and the browser that did it goes on", async () => {
     const phone = await members.signIn(ME);
     expect(await during(() => asMember("DELETE", "/me/sessions", phone))).toBe("401 no_session");
-    expect(drafts).toBe(0);
+    expect(await drafts()).toBe(0);
     expect(await upload(phone)).toBe("201");
   });
 
   test("stores no draft once the account is deleted", async () => {
     expect(await during(() => asMember("DELETE", "/me/account", token))).toBe("401 no_session");
-    expect(drafts).toBe(0);
+    expect(await drafts()).toBe(0);
+  });
+
+  test("stores no draft when that happens between the day's count and the draft", async () => {
+    const phone = await members.signIn(ME);
+    expect(await during(() => asMember("DELETE", "/me/sessions", phone), upload, true)).toBe("401 no_session");
+    expect(await draftKeys()).toEqual([`image-drafts-today:${ME}`]);
   });
 
   test("stores no draft of a library picture either", async () => {
     expect(await during(async () => {}, reuse)).toBe("201");
     expect(await during(() => asMember("DELETE", "/me/account", token), reuse)).toBe("401 no_session");
-    expect(drafts).toBe(1);
+    expect(await drafts()).toBe(1);
   });
 
   test("is refused when the session can no longer be read, and the member may try again", async () => {
@@ -221,14 +261,14 @@ describe("an upload still running when its session ends", () => {
     } finally {
       await renamed("session_away", "session");
     }
-    expect([used, drafts]).toEqual([0, 0]);
+    expect([used, await drafts()]).toEqual([0, 0]);
     expect(await upload()).toBe("201");
   });
 
   test("is still flagged and kept as evidence when the picture is on the known-abuse list", async () => {
     hash = LISTED;
     expect(await during(() => asMember("DELETE", "/me/account", token))).toBe("422 refused");
-    expect([drafts, flagged, await count("evidence.package")]).toEqual([0, [ME], 1]);
+    expect([await drafts(), flagged, await count("evidence.package")]).toEqual([0, [ME], 1]);
   });
 });
 
@@ -237,16 +277,16 @@ describe("an upload that is turned away", () => {
     await postgres.sql(database, `DELETE FROM app.oauth_session WHERE did = '${ME}'`);
     expect(await upload()).toBe("401 no_session");
     expect(await upload("nobody")).toBe("401 no_session");
-    expect([used, drafts]).toEqual([0, 0]);
+    expect([used, await drafts()]).toEqual([0, 0]);
   });
 
   test("while the check cannot answer costs nothing, and the same picture is taken once it can", async () => {
     check = "unavailable";
     expect(await upload()).toBe("503 unavailable");
-    expect([used, drafts]).toEqual([0, 0]);
+    expect([used, await drafts()]).toEqual([0, 0]);
     check = "clear";
     expect(await upload()).toBe("201");
-    expect([used, drafts]).toEqual([1, 1]);
+    expect([used, await drafts()]).toEqual([1, 1]);
   });
 
   test("past a new member's day is refused, reported members too, until the limits lift", async () => {
@@ -254,7 +294,7 @@ describe("an upload that is turned away", () => {
     expect(await upload()).toBe("429 new_member_limit");
     await postgres.sql(database, `UPDATE app.member_trust SET state = 'held' WHERE did = '${ME}'`);
     expect(await upload()).toBe("429 new_member_limit");
-    expect(drafts).toBe(0);
+    expect(await drafts()).toBe(0);
     await postgres.sql(database, `UPDATE app.member_trust SET state = 'lifted' WHERE did = '${ME}'`);
     expect(await upload()).toBe("201");
   });

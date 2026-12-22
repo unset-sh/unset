@@ -79,7 +79,7 @@ describe("createImageUploads", () => {
 
   test("the_worker_refusal_the_daily_limit_and_a_store_outage_are_codes", async () => {
     const refuses: ImageConverter = () => Promise.resolve({ ok: false, code: "animated" });
-    const full: DraftStore = { ...keeps, put: () => Promise.resolve({ ok: false }) };
+    const full: DraftStore = { ...keeps, put: () => Promise.resolve({ ok: false, code: "too_many" }) };
     const down: DraftStore = { ...keeps, put: () => Promise.reject(new Error("down")) };
     const run = (convert: ImageConverter, drafts: DraftStore) =>
       createImageUploads({ check: clears, convert, screen: passes, drafts }).upload(did, image.webp, context, signedIn);
@@ -160,7 +160,10 @@ describe("createImageUploads", () => {
     const other = { webp: Uint8Array.of(9), width: 1, height: 1 };
     const hashes: ImageConverter = () => Promise.resolve({ ok: true, image: other, pdq });
     const put: unknown[] = [];
-    const drafts: DraftStore = { ...keeps, put: (_did, kept) => (put.push(kept), keeps.put(_did, kept)) };
+    const drafts: DraftStore = {
+      ...keeps,
+      put: (did, kept, stillSignedIn) => (put.push(kept), keeps.put(did, kept, stillSignedIn)),
+    };
     const screened: unknown[] = [];
     const screen: PictureScreen = (upload) => (screened.push(upload.pdq), Promise.resolve("clear"));
     const reuse = (check: PictureCheck) =>
@@ -180,7 +183,10 @@ describe("createImageUploads", () => {
     const check: PictureCheck = (...args) => (order.push("check"), clears(...args));
     const convert: ImageConverter = (bytes) => (order.push("convert"), converts(bytes));
     const put: unknown[] = [];
-    const drafts: DraftStore = { ...keeps, put: (_did, kept) => (put.push(kept), keeps.put(_did, kept)) };
+    const drafts: DraftStore = {
+      ...keeps,
+      put: (did, kept, stillSignedIn) => (put.push(kept), keeps.put(did, kept, stillSignedIn)),
+    };
     const run = (screen: PictureScreen) =>
       createImageUploads({ check, convert, screen, drafts }).upload(did, image.webp, context, signedIn);
     const refuses: PictureScreen = (upload) => (order.push("screen"), seen.push(upload), Promise.resolve("refused"));

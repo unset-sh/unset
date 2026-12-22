@@ -37,8 +37,17 @@ export type ImageConverter = (
 >;
 
 export type DraftStore = {
-  /** Keeps the file for a day under a new id; `too_many` past the member's daily count. Throws when unreachable. */
-  put(did: Did, image: ConvertedImage): Promise<{ readonly ok: true; readonly id: DraftId } | { readonly ok: false }>;
+  /**
+   * Keeps the file for a day under a new id; `too_many` past the member's daily count, `no_session` when
+   * `stillSignedIn`, asked right before the file is stored, says no. Throws when unreachable.
+   */
+  put(
+    did: Did,
+    image: ConvertedImage,
+    stillSignedIn: StillSignedIn,
+  ): Promise<
+    { readonly ok: true; readonly id: DraftId } | { readonly ok: false; readonly code: "too_many" | "no_session" }
+  >;
   /** The member's own draft, or undefined when it expired, never existed or is someone else's. */
   take(did: Did, id: DraftId): Promise<ConvertedImage | undefined>;
 };
@@ -86,8 +95,8 @@ export function createImageUploads(deps: {
   const open = check !== undefined && convert !== undefined && screen !== undefined && drafts !== undefined;
 
   /**
-   * The screen's verdict on `image`, whether the member is still there, then the draft: nothing is kept before the
-   * screen clears it, and a listed picture is reported whoever has left.
+   * The screen's verdict on `image`, then the draft, if the member is still there: nothing is kept before the screen
+   * clears it, and a listed picture is reported whoever has left.
    */
   async function keep(
     did: Did,
@@ -100,9 +109,8 @@ export function createImageUploads(deps: {
     const screened = await screen({ did, image, pdq, context }).catch(() => "unavailable" as const);
     if (screened !== "clear") return { ok: false, code: screened };
     try {
-      if (!(await stillSignedIn())) return { ok: false, code: "no_session" };
-      const kept = await drafts.put(did, image);
-      if (!kept.ok) return { ok: false, code: "too_many" };
+      const kept = await drafts.put(did, image, stillSignedIn);
+      if (!kept.ok) return kept;
       return { ok: true, draft: { id: kept.id, width: image.width, height: image.height } };
     } catch {
       return { ok: false, code: "unavailable" };
