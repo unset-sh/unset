@@ -81,9 +81,7 @@ export async function tryPicture(
   let last: Narrowing | null = row;
   const finished = async ({ rev, others }: PictureGone): Promise<void> => {
     if (last === null) return;
-    const keys = [...pictureKeys(last)].flatMap(([key, until]) =>
-      until !== undefined ? [[key, until] as const] : others.has(key) ? [] : [[key, rev] as const],
-    );
+    const keys = [...pictureKeys(last)].map(([key, end]) => [key, end ?? { rev, now: others.get(key) }] as const);
     await narrowings.update(did, last, { state: "finished", sourceCid: withPictureKeys(new Map(keys)) });
   };
   const left = async (failure: WriteFailure | "unconfirmed" | "card_kept") => {
