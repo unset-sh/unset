@@ -215,6 +215,28 @@ describe("the bounds under the official client", () => {
   });
 });
 
+describe("an operation nobody waits for any more", () => {
+  test("sends no further request, though it goes on", async () => {
+    const [answered, ended] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    answers = { [GET]: (response, request) => void answered.promise.then(() => stored({})(response, request)) };
+    const again = () => undefined;
+    const read = await member(100).pdsCall(
+      null,
+      DID,
+      async (_xrpc, client) => {
+        await client.getRecord(AT.collection, "self").catch(again);
+        await client.getRecord(AT.collection, "self").catch(again);
+        ended.resolve();
+      },
+      { idempotent: false },
+    );
+    expect(read).toEqual(unavailable);
+    answered.resolve();
+    await ended.promise;
+    expect(sentTo(GET)).toHaveLength(1);
+  });
+});
+
 describe("a file of the member's own", () => {
   const webp = new Uint8Array([1, 2, 3]);
 
@@ -230,6 +252,12 @@ describe("a file of the member's own", () => {
   test("the PDS finds too large has failed", async () => {
     answers = { [UPLOAD]: json({ error: "PayloadTooLarge" }, 413) };
     expect(await member().upload(DID, webp)).toEqual({ ok: false, failure: "failed" });
+  });
+
+  test("is not sent again when the connection breaks, since nothing tells whether it arrived", async () => {
+    answers = { [UPLOAD]: (_response, request) => request.socket.destroy() };
+    expect(await member().upload(DID, webp)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect(sentTo(UPLOAD)).toHaveLength(1);
   });
 
   test("is sent again after a 5xx, since the same bytes are the same file", async () => {
