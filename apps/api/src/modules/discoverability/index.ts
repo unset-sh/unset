@@ -1,5 +1,5 @@
-// The member's "Search and AI" choices, and the listing web builds robots.txt and the sitemap from. Public-page status
-// comes from the member's own repo, so the authorizer is not asked about the listing.
+// The member's "Search and AI" choices, and the listing web builds robots.txt and the sitemap from. A page is
+// listed when the member's own repo says it is public and a visitor may read it.
 import { Elysia } from "elysia";
 import { authz } from "../../server/http/route-guards.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
@@ -88,9 +88,9 @@ export function plugin({ sessions, discoverability, authorizer }: Discoverabilit
           summary: "The public pages members let search engines or AI search list",
           description:
             "`for=search-engines` for the sitemap, `for=ai-search` for robots.txt's per-page Allow lines. Only " +
-            "members whose main page is public in their own repo, read as a signed-out visitor reads it, and who " +
+            "members whose main page is public in their own repo and open to a signed-out visitor, and who " +
             "turned that listing on, in DID order, at most 50,000 and 10,000. `handle` is present only when it " +
-            "resolves back to the DID; a member whose repo or handle cannot be read now is left out until it can. " +
+            "resolves back to the DID; a member whose repo, handle or permission cannot be read now is left out until it can. " +
             "One capped answer with no cursor: the files built from it are capped the same.",
           tags: ["discoverability"],
         },

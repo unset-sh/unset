@@ -37,6 +37,8 @@ export function createSignInLock<V>(options: {
   requestLock: NamedLock;
   during: <T>(fn: () => Promise<T>) => Promise<T>;
   exclusive: <T>(did: string, fn: (lost: AbortSignal) => Promise<T>) => Promise<T>;
+  /** Aborts when the scope this runs in loses its lock; undefined outside one. */
+  lost: () => AbortSignal | undefined;
 } {
   const { store, lock } = options;
   const exclusiveLock = options.exclusiveLock ?? lock;
@@ -144,5 +146,5 @@ export function createSignInLock<V>(options: {
       exclusiveLock,
     );
 
-  return { tokenSets, requestLock, during, exclusive };
+  return { tokenSets, requestLock, during, exclusive, lost: () => live()?.lost.signal };
 }

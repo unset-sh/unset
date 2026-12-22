@@ -14,6 +14,20 @@ const RUNNING = "1 minute";
 /** A failed retry waits an hour, doubling to a day. */
 const backoff = (attempts: number) => Math.min(2 ** attempts, 24);
 
+/**
+ * Forgets the erasure, unless one is still on record, and closes the page of the member who is back until its level is
+ * read again: whatever was recorded for it, and any level read from it before now, is from before the erasure.
+ */
+const comeBack = (tx: Pool, did: Did) => tx`
+  WITH back AS (
+    DELETE FROM app.erased_member
+     WHERE did = ${did} AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})
+    RETURNING did)
+  INSERT INTO app.profile_level (did, visibility, verified, read_at)
+  SELECT did, 'owner-only', false, clock_timestamp() FROM back
+  ON CONFLICT (did) DO UPDATE
+    SET visibility = excluded.visibility, verified = excluded.verified, read_at = excluded.read_at`;
+
 /** Runs `work` holding the account's sign-in lock (the OAuth sign-in lock's `exclusive`). */
 export type SignInExclusive = <T>(did: Did, work: (lost: AbortSignal) => Promise<T>) => Promise<T>;
 
@@ -62,11 +76,12 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
               await pool.begin(async (tx) => {
                 await tx`DELETE FROM app.erasure_pending WHERE did = ${did}`;
                 await tx`INSERT INTO app.erased_member (did) VALUES (${did}) ON CONFLICT (did) DO NOTHING`;
+                await tx`DELETE FROM app.profile_level WHERE did = ${did}`;
               });
             else if (outcome === "returned")
               await pool.begin(async (tx) => {
                 await tx`DELETE FROM app.erasure_pending WHERE did = ${did}`;
-                await tx`DELETE FROM app.erased_member WHERE did = ${did}`;
+                await comeBack(tx, did);
               });
             else
               await pool`
@@ -86,9 +101,7 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
           await tx`
             DELETE FROM app.erasure_pending
              WHERE did = ${did} AND (${signedUp} OR NOT (kind = 'deletion' AND since > now() - ${RUNNING}::interval))`;
-          await tx`
-            DELETE FROM app.erased_member
-             WHERE did = ${did} AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})`;
+          await comeBack(tx, did);
         });
       });
     },

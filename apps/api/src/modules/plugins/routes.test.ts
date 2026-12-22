@@ -74,6 +74,7 @@ function app(
     runner: { timeoutMs: 1_000, run: async (_plugin, _module, input) => ({ ok: true, value: { echoed: input } }) },
     authorizer: { may: async () => "allow", ready: async () => true },
     blockedBy: async () => false,
+    mayOpen: async () => "allow",
     core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
     data: {
       read: async (_did, plugin) => stored.get(plugin) ?? {},

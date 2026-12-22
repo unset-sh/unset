@@ -130,12 +130,42 @@ describe("changing a card's level", () => {
     expect(w.closed.get("page/self")).toMatchObject({ cards: [{ uri: URI }] });
   });
 
+  test("a page that never named its level is written out as public with its first private card", async () => {
+    const w = world();
+    expect(await setCardVisibility(w.stores, DID, RKEY, "repo-cid", "friends", NOW, NO_FILES)).toMatchObject({
+      ok: true,
+      visibility: "friends",
+    });
+    expect(w.open.get("page/self")).toEqual({
+      $type: "sh.unset.actor.page",
+      visibility: "public",
+      cards: [],
+      createdAt: NOW,
+    });
+    expect(w.closed.get("page/self")).toMatchObject({ cards: [{ uri: URI, visibility: "friends" }] });
+  });
+
+  test("it is not while the space holds cards from before, which a level nobody chose would open", async () => {
+    const w = world();
+    const OLD = "3jzfcijpj2z2c";
+    w.closed.set("page/self", { $type: "sh.unset.actor.page", cards: [{ uri: `at://${DID}/sh.unset.card/${OLD}` }] });
+    w.closed.set(`card/${OLD}`, CARD);
+    expect(await setCardVisibility(w.stores, DID, RKEY, "repo-cid", "friends", NOW, NO_FILES)).toMatchObject({
+      ok: true,
+    });
+    expect(w.closed.has(`card/${RKEY}`)).toBe(true);
+    expect(w.open.get("page/self")).not.toHaveProperty("visibility");
+    expect(await rehomeCards(w.stores, DID, NOW, NO_FILES, readOwnedDocuments)).toBe(0);
+    expect([...w.open.keys()]).toEqual(["page/self"]);
+  });
+
   test("a card changed since the editor read it is a conflict, and nothing moves", async () => {
     const w = world();
     expect(await setCardVisibility(w.stores, DID, RKEY, "stale", "owner-only", NOW, NO_FILES)).toEqual({
       ok: false,
       reason: "conflict",
     });
+    expect(w.open.get("page/self")).not.toHaveProperty("visibility");
     expect(w.closed.size).toBe(0);
   });
 });
@@ -185,6 +215,19 @@ describe("after the page's own level changes", () => {
     expect(await rehomeCards(w.stores, DID, NOW, NO_FILES, readOwnedDocuments)).toBe(0);
     expect(w.open.get(`card/${RKEY}`)).toEqual(CARD);
     expect(w.closed.has(`card/${RKEY}`)).toBe(false);
+  });
+
+  test.each([
+    ["deleted", null],
+    ["made again with no level chosen", { $type: "sh.unset.actor.page", cards: [], createdAt: NOW }],
+  ])("a closed page whose record was %s elsewhere publishes none of its cards", async (_how, record) => {
+    const w = world("owner-only");
+    await rehomeCards(w.stores, DID, NOW, NO_FILES, readOwnedDocuments);
+    w.open.clear();
+    if (record !== null) w.open.set("page/self", record);
+    expect(await rehomeCards(w.stores, DID, NOW, NO_FILES, readOwnedDocuments)).toBe(0);
+    expect([...w.open.keys()].filter((key) => key.startsWith("card/"))).toEqual([]);
+    expect(w.closed.get(`card/${RKEY}`)).toEqual(CARD);
   });
 
   test("a card already where its level puts it stays", async () => {
