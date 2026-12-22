@@ -20,6 +20,9 @@ export type AppOptions = {
   readonly cron?: string;
   /** What the scheduled run is for: `PENDING` unless given. */
   readonly sweepId?: string;
+  /** Further scheduled runs. */
+  readonly others?: readonly { readonly id: string; readonly cron: string }[];
+  readonly concurrency?: number;
   readonly lockMs?: number;
   readonly restoreEveryMs?: number;
   readonly attempts?: number;
@@ -59,7 +62,8 @@ export function startApp(options: AppOptions, write: (line: string) => void) {
   const { enqueue } = jobs.start({
     name: "work",
     run,
-    sweep: { id: sweepId, cron },
+    sweeps: [{ id: sweepId, cron }, ...(options.others ?? [])],
+    ...(options.concurrency === undefined ? {} : { concurrency: options.concurrency }),
     timeoutMs: 60_000,
     ...(attempts === undefined ? {} : { attempts }),
   });

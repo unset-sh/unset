@@ -345,6 +345,31 @@ test("scheduled runs and requests never overlap across two copies", async () => 
   expect(await overlaps()).toBe(0);
 }, 60_000);
 
+test("a job with several schedules keeps each of them", async () => {
+  await setUp();
+  await want("alice");
+  await want("bob");
+  here("a", { cron: "* * * * * *", sweepId: "alice", others: [{ id: "bob", cron: "* * * * * *" }] });
+  await until(async () => (await runsOf("alice")) >= 3 && (await runsOf("bob")) >= 3);
+}, 60_000);
+
+test("a copy that may run two at once does another id's work during a long run, and still one run per id", async () => {
+  await setUp();
+  const app = here("a", { concurrency: 2 });
+  await want("alice", "open");
+  await ask(app, "alice");
+  await until(async () => (await runsOf("alice")) === 1);
+  await want("alice");
+  await app.enqueue("alice");
+  await want("bob");
+  await app.enqueue("bob");
+  await until(() => isDone("bob"));
+  expect(await runsOf("alice")).toBe(1);
+  await release("alice");
+  await until(() => isDone("alice"));
+  expect(await overlaps()).toBe(0);
+}, 60_000);
+
 test("a restarted process finds what was saved and never asked for", async () => {
   await setUp();
   const first = apart("first");
