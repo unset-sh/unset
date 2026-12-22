@@ -40,17 +40,30 @@ export function createFollows({
   /**
    * A follow, made at once on both sides. When `other` blocked the member only the member's side is made, so the
    * block is never revealed; `unblock` adds them to the followers then. An earlier removal by `other` that is not
-   * finished is over with it: anyone may follow again.
+   * finished is over with it: anyone may follow again. `sync` brings the member's side up to date with what `other` left.
    */
-  async function follow(me: Did, other: Did): Promise<Outcome<State>> {
+  async function follow(
+    me: Did,
+    other: Did,
+    sync: (me: Did, other: Did) => Promise<Outcome<unknown>>,
+  ): Promise<Outcome<State>> {
     if (!(await ports.isMember(other))) return fail("inbox_missing");
     const removalIn = (ended: readonly Ended[]) =>
       ended.find((each) => each.actor === other && each.action === "remove_follower");
     const before = await endings.between(me, other);
     const [lost, removed] = [lastLoss(before, me, other), removalIn(before)];
-    const [blocked, current] = await Promise.all([hasBlocked(other, me), side(me, other, "follow")]);
+    const [blocked, held] = await Promise.all([hasBlocked(other, me), side(me, other, "follow")]);
     if (!blocked.ok) return fail(theirs(blocked.failure));
-    if (!current.ok) return current;
+    if (!held.ok) return held;
+    let current = held;
+    if (held.value === "accepted") {
+      // `other` may have ended this one in a notice not read yet, which would then end the new one with it.
+      const synced = await sync(me, other);
+      if (!synced.ok) return synced;
+      const left = await side(me, other, "follow");
+      if (!left.ok) return left;
+      current = left;
+    }
     const made = current.value !== "accepted";
     if (made) {
       const at = now();

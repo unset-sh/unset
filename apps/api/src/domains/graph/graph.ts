@@ -67,7 +67,7 @@ export function createGraph(ports: GraphPorts) {
      */
     ask: async (me: Did, other: Did, kind: Kind): Promise<Outcome<State>> => {
       if (me === other) return fail("self");
-      return kind === "follow" ? follows.follow(me, other) : friendships.ask(me, other);
+      return kind === "follow" ? follows.follow(me, other, inbox.sync) : friendships.ask(me, other);
     },
 
     /** Answers a friend request the member received: approving makes them friends and tells the asker. */

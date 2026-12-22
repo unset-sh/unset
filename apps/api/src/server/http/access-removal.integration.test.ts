@@ -481,6 +481,19 @@ describe("follows", () => {
     }
   });
 
+  test("whoever was taken off and follows again before they read that keeps the new follow", async () => {
+    const api = copy();
+    await follow(api);
+    await api.send(OWNER, "DELETE", `/me/followers/${READER}`);
+    expect(await unfinished()).toBe(0);
+    expect((await follow(api)).body).toEqual({ state: "accepted" });
+    await visits(api);
+    expect({ kept: servers.world.own.has(record), shown: await api.shown() }).toEqual({
+      kept: true,
+      shown: ["followers"],
+    });
+  });
+
   test("whoever was taken off and follows again while that is being finished is a follower", async () => {
     const [one, two] = [copy(), copy(1)];
     await follow(one);
