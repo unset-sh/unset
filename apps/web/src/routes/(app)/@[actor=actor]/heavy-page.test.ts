@@ -93,7 +93,8 @@ test("a page with 300,000 characters of ordinary Markdown is drawn as Markdown t
   expect(body).not.toContain("**strong**");
 });
 
-test("showing quotes again and again keeps nothing of them in memory", () => {
+// Draws the page 320 times, which takes a busy machine longer than the default limit; only the memory counts here.
+test("showing quotes again and again keeps nothing of them in memory", { timeout: 60_000 }, () => {
   const quote = text(filled("> [!NOTE]\n> some words in a quote\n\n", 6000));
   setFlagsFromString("--expose-gc");
   const collectGarbage = runInNewContext("gc") as () => void;
