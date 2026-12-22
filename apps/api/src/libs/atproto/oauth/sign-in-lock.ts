@@ -5,7 +5,10 @@
 // delete inside a sign-in waits for the end and is dropped when a store follows it. A lock can go with its connection
 // while the work under it runs on, and every other use of a token set (`attempt`) holds none by the time it deletes one
 // that failed. So whatever a scope writes or deletes names the versions it knows, and leaves alone one stored since.
+// A restored session signs with the key of the set it came from, but the library reads the stored set anew for each of
+// its requests. A set of another key is a newer sign-in's: such a session is not handed it, so it can't spend or delete it.
 import { AsyncLocalStorage } from "node:async_hooks";
+import { StoreError } from "../../../shared/store-error.ts";
 
 /** `requestLock` as the OAuth library calls it: runs `fn` holding the named lock in every replica. */
 export type NamedLock = <T>(name: string, fn: () => T | PromiseLike<T>, onLost?: () => void) => Promise<T>;
@@ -27,6 +30,8 @@ type VersionedStore<V> = TokenSetStore<V> & {
   renew(did: string, known: readonly string[], value: V): Promise<void>;
   /** Deletes `did`'s token set if it is one of `known`. */
   delKnown(did: string, known: readonly string[]): Promise<void>;
+  /** Names the DPoP key `value` is bound to. A renewal keeps the key; each sign-in makes its own. */
+  keyOf(value: V): string;
 };
 
 /** The lock name the library passes to `requestLock` for an account. */
@@ -40,6 +45,8 @@ type Scope = {
   ends: boolean;
   /** The library runs under the account's lock now, so what it reads is what it will use. */
   locked: boolean;
+  /** Settles when the library's last call under the scope's lock has. */
+  turn: Promise<unknown>;
   held: Promise<Held> | null;
   deleteAtEnd: string | null;
   open: boolean;
@@ -58,7 +65,7 @@ export function createSignInLock<V>(options: {
   requestLock: NamedLock;
   during: <T>(fn: () => Promise<T>) => Promise<T>;
   exclusive: <T>(did: string, fn: (lost: AbortSignal) => Promise<T>) => Promise<T>;
-  attempt: <T>(fn: () => Promise<T>) => Promise<T>;
+  attempt: <T>(fn: () => Promise<T>, key?: string) => Promise<T>;
   ending: (did: string, fn: () => Promise<void>) => Promise<void>;
   /** Aborts when the scope this runs in loses its lock; undefined outside one. */
   lost: () => AbortSignal | undefined;
@@ -66,6 +73,8 @@ export function createSignInLock<V>(options: {
   const { store, lock } = options;
   const exclusiveLock = options.exclusiveLock ?? lock;
   const scopes = new AsyncLocalStorage<Scope>();
+  /** The key of the session whose request runs now; undefined while a session is restored or ended. */
+  const signing = new AsyncLocalStorage<string | undefined>();
   // Work the scope started can outlive it (a revoke the logout deadline gave up on). It may still delete what the scope
   // knew, and store a set it has renewed.
   const live = (): Scope | undefined => {
@@ -123,6 +132,9 @@ export function createSignInLock<V>(options: {
     async get(did, read) {
       const scope = scopes.getStore();
       const value = await store.get(did, read);
+      const key = signing.getStore();
+      if (key !== undefined && value !== undefined && store.keyOf(value) !== key)
+        throw new StoreError("store.superseded");
       // A sign-in or a renewal finished between the start of an ending and this read, which can also come after the
       // ending gave up: revoking its set would end it.
       if (scope?.ends === true && !versions(value).every((version) => scope.known?.includes(version)))
@@ -173,7 +185,13 @@ export function createSignInLock<V>(options: {
     };
     if (!scope.open) return lock(name, underLock);
     await stillHold(scope, name);
-    return underLock();
+    // The scope's calls still take turns: the library answers a read that finds another under way with what that one
+    // brings, which would hand a session a set of another key.
+    const mine = scope.turn.then(underLock);
+    // Its failure reaches its own caller; the next in line only waits.
+    // ast-grep-ignore: no-silent-catch
+    scope.turn = mine.catch(() => undefined);
+    return mine;
   }
 
   const scopeOf = (options: Pick<Scope, "open" | "deferDelete" | "lock">): Scope => ({
@@ -181,6 +199,7 @@ export function createSignInLock<V>(options: {
     known: undefined,
     ends: false,
     locked: false,
+    turn: Promise.resolve(),
     held: null,
     deleteAtEnd: null,
     lost: new AbortController(),
@@ -229,9 +248,14 @@ export function createSignInLock<V>(options: {
    * One use of an account's token set outside a sign-in or sign-out: a restore, or a call to its PDS. A delete in it,
    * the library's or ours, takes only the set this use read or stored, so what another replica's sign-in stored since
    * stays, and the sessions on it. Inside a live scope the scope's lock already keeps sign-ins out.
+   *
+   * `key` is that of the session a call is made on. Reading a set of another key throws `store.superseded`, which the
+   * library takes for a failed read: it sends nothing with that set, and deletes nothing.
    */
-  const attempt = <T>(fn: () => Promise<T>): Promise<T> =>
-    live() === undefined ? scopes.run(scopeOf({ open: false, deferDelete: false, lock }), fn) : fn();
+  const attempt = <T>(fn: () => Promise<T>, key?: string): Promise<T> =>
+    signing.run(key, () =>
+      live() === undefined ? scopes.run(scopeOf({ open: false, deferDelete: false, lock }), fn) : fn(),
+    );
 
   /**
    * Work that ends `did`'s grant, inside an `exclusive` scope or without the lock. It
