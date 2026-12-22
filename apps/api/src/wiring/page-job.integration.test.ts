@@ -43,6 +43,7 @@ let postgres: TestPostgres;
 let database: string;
 let connection: Connection;
 let pool: Pool;
+let indexerPool: Pool;
 let signedIn: Awaited<ReturnType<typeof startTestMembers>>;
 let pds: TestPds;
 let prefix: string;
@@ -55,6 +56,7 @@ beforeAll(async () => {
   database = await postgres.migratedDatabase();
   connection = await postgres.connectionAs(database, "backend");
   pool = await postgres.connectAs(database, "backend");
+  indexerPool = await postgres.connectAs(database, "indexer", 2);
   signedIn = await startTestMembers(postgres, database, "http://127.0.0.1:8080");
 }, 60_000);
 afterAll(async () => {
@@ -66,9 +68,8 @@ beforeEach(async () => {
   prefix = `page-test-${crypto.randomUUID()}`;
   members = [];
   pds = await startTestPds();
-  await sql(
-    "DELETE FROM appview.page_change; DELETE FROM app.page_unpublished; DELETE FROM app.oauth_session; DELETE FROM app.erasure_pending",
-  );
+  // Members too: one another test left with a level nobody confirmed is looked at by every start.
+  await postgres.empty(database);
 });
 afterEach(async () => {
   for (const end of ends.splice(0).toReversed()) await end();
@@ -396,7 +397,7 @@ test("an outage of Postgres is over once it is over: the job goes on, and nothin
 
 test("an account that was hidden and is reported active again is shown once its own PDS says so", async () => {
   const alice = await member();
-  const indexer = createIndexWriter(await postgres.connectAs(database, "indexer", 2));
+  const indexer = createIndexWriter(indexerPool);
   const says = (active: boolean, status: string) =>
     indexer.apply({ id: 1, type: "identity", did: alice.did, handle: "alice.test", active, status });
   const standing = () => createAppviewIndex(pool).standing(alice.did);
