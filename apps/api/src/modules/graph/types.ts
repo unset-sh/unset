@@ -53,6 +53,38 @@ export type Read =
 /** What a read may still take, in memory and in records (libs/atproto/listing.ts); reads that share one share the bound. */
 export type Allowance = { memory: number; records: number };
 
+/** Reading spaces as the member, through their hosts. */
+export type SpaceReading = {
+  discoverInbox(
+    did: Did,
+  ): Promise<
+    | { readonly ok: true; readonly space: string }
+    | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "unsupported" }
+  >;
+  /** `unavailable` for a record, or a listing, that does not fit in `left`; without one the reader's own bound holds. */
+  read(viewer: Did, space: string, repo: Did, collection: string, rkey: string, left?: Allowance): Promise<Read>;
+  list(
+    viewer: Did,
+    space: string,
+    repo: Did,
+    collection: string,
+    left?: Allowance,
+  ): Promise<
+    | { readonly ok: true; readonly records: readonly { rkey: string; value: unknown }[] }
+    | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
+  >;
+  /** One page of the accounts that wrote in `space`, at most `limit` names; `cursor` asks for the ones after it. */
+  writers(
+    viewer: Did,
+    space: string,
+    limit: number,
+    cursor?: string,
+  ): Promise<
+    | { readonly ok: true; readonly repos: readonly Did[]; readonly cursor?: string }
+    | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
+  >;
+};
+
 export type GraphPorts = {
   /** The member's own records in their private space. */
   readonly own: {
@@ -83,38 +115,12 @@ export type GraphPorts = {
     /** Who `bar` listed in the member's inbox. */
     barred(did: Did): Done<readonly string[]>;
   };
-  /** Reading a space as the member, through its host. */
   readonly serialize?: <T>(did: Did, work: () => Promise<T>) => Promise<T>;
-  readonly reader: {
-    discoverInbox(
-      did: Did,
-    ): Promise<
-      | { readonly ok: true; readonly space: string }
-      | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "unsupported" }
-    >;
-    /** `unavailable` for a record, or a listing, that does not fit in `left`; without one the reader's own bound holds. */
-    read(viewer: Did, space: string, repo: Did, collection: string, rkey: string, left?: Allowance): Promise<Read>;
-    list(
-      viewer: Did,
-      space: string,
-      repo: Did,
-      collection: string,
-      left?: Allowance,
-    ): Promise<
-      | { readonly ok: true; readonly records: readonly { rkey: string; value: unknown }[] }
-      | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
-    >;
-    /** One page of the accounts that wrote in `space`, at most `limit` names; `cursor` asks for the ones after it. */
-    writers(
-      viewer: Did,
-      space: string,
-      limit: number,
-      cursor?: string,
-    ): Promise<
-      | { readonly ok: true; readonly repos: readonly Did[]; readonly cursor?: string }
-      | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
-    >;
-  };
+  /**
+   * Reading a space as the member, through its host. Each call asks the host for access anew. `visit` gives a reader that
+   * asks once, for one run that reads many records; without it the run asks for each.
+   */
+  readonly reader: SpaceReading & { readonly visit?: () => SpaceReading };
   /**
    * The member's public repo, for the copies of their follows and friendships their preferences publish. Absent, none
    * are published.

@@ -17,7 +17,8 @@ import type { CommunityTab, MemberFailure, MemberResult } from "../../../modules
 import type { Fetch } from "../../egress/index.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import { newRecordKey, recordsOf, spaceWrite } from "../pds/space-repo.ts";
-import { xrpc } from "../pds/space-client.ts";
+import { applyWrites, createSpace, updateSpace } from "../pds/space-client.ts";
+import { memberClient } from "../pds/repo-client.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import type { ActAsGroup, GroupSession } from "./as-group.ts";
 import { uploadAsGroup } from "./group-upload.ts";
@@ -143,18 +144,15 @@ export function createTabStore(options: TabStoreOptions): TabStore {
           agent = await options.asGroup(member, group, space);
           return agent;
         };
-        /** One write to the host. A commit may take several, with waits between them in which the turn can go. */
-        const send = async (session: GroupSession, nsid: string, body: Readonly<Record<string, unknown>>) => {
+        /**
+         * The host's client for one write. A commit may take several, with waits between them in which the turn can go.
+         */
+        const writer = async (session: GroupSession) => {
           if (!(await options.stillHeld())) throw new TurnLost();
-          return xrpc(session, nsid, { body });
+          return memberClient(session, group);
         };
         const apply = async (session: GroupSession) => {
-          const data = await send(session, "com.atproto.space.applyWrites", {
-            space,
-            repo: group,
-            writes: writes.map(spaceWrite),
-          });
-          const saved = recordsOf(data.results, writes);
+          const saved = recordsOf(await applyWrites(await writer(session), space, writes.map(spaceWrite)), writes);
           unclear = saved === undefined;
           return saved === undefined
             ? ({ ok: false, failure: "unconfirmed" } as const)
@@ -162,7 +160,7 @@ export function createTabStore(options: TabStoreOptions): TabStore {
         };
         try {
           if (!exists) {
-            await send(agent.value, "com.atproto.space.createSpace", {
+            await createSpace(await writer(agent.value), {
               spaceType: TAB_SPACE_TYPE,
               skey: tab,
               policy: tabPolicy(group, tab),
@@ -179,7 +177,7 @@ export function createTabStore(options: TabStoreOptions): TabStore {
             const status = statusOf(error);
             if (status !== 401 && status !== 403) throw error;
             // A space made under an older policy lets no one write what the tab now holds (pictures).
-            await send(agent.value, "com.atproto.space.updateSpace", { space, policy: tabPolicy(group, tab) });
+            await updateSpace(await writer(agent.value), space, tabPolicy(group, tab));
             const next = await renew();
             if (!next.ok) return { ok: false, failure: storeFailure(next.failure) };
             return await apply(next.value);

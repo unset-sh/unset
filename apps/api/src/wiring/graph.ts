@@ -11,7 +11,7 @@ import {
 } from "../libs/atproto/pds/space-repo.ts";
 import { underLease } from "../libs/atproto/pds/pds-call.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
-import { createSpaceReader } from "../libs/atproto/space-reader.ts";
+import { createSpaceReader, onePerCall, type SpaceReaderOptions } from "../libs/atproto/space-reader.ts";
 import { libraryFetch } from "../libs/egress/index.ts";
 import { createGraphDue } from "../libs/postgres/graph-due.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
@@ -76,7 +76,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
       if (asked !== null) await graphDue.finished(asked);
     });
   });
-  const spaceReader = createSpaceReader({
+  const readerOptions: SpaceReaderOptions = {
     pdsCall,
     fetch: (input, init) => timedStep("space-fetch", () => spaceFetch(input, init)),
     identity,
@@ -89,7 +89,8 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
               void graphDue.within(did, UNNOTIFIED_SWEEP_MS).catch(warnOf(log, "graph.requeue_failed"));
           },
         }),
-  });
+  };
+  const spaceReader = onePerCall(readerOptions);
   // Which senders' notifications the member wants shown and counted, from their private space; delivery reads the
   // copy, which every copy of the API shares.
   const notificationSettings = memberNotificationSettings(pdsCall, valkey, { pool: graphLockPool, log }, spaceReader);
@@ -139,7 +140,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
       graphChanged: changed,
       settingsChanged: (did: Did) => notificationSettings.changedElsewhere(did),
       graph,
-      audiencePages: createAudiencePages(spaceReader),
+      audiencePages: createAudiencePages(() => createSpaceReader(readerOptions)),
       preferences: lockedPreferences(
         memberPreferences,
         (did, fn) => withAdvisoryLock({ pool: graphLockPool, log }, LockNamespace.graph, did, fn),

@@ -24,7 +24,9 @@ import type { Fetch } from "../../egress/index.ts";
 import type { PdsResult } from "../pds/pds-call.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
-import { xrpc } from "../pds/space-client.ts";
+import { refusalOf } from "../pds/pds-errors.ts";
+import { memberClient } from "../pds/repo-client.ts";
+import { applyWrites, putRecord } from "../pds/space-client.ts";
 import { uploadAsGroup } from "./group-upload.ts";
 
 const CALL_TIMEOUT_MS = 10_000;
@@ -56,7 +58,11 @@ export type GroupMembershipOptions = {
   readonly did: string;
   readonly pdsCall: PdsCall;
   /** as-group.ts's ActAsGroup, which itself signs with memberServiceAuth here. */
-  readonly asGroup: (member: Did, group: Did, space: string) => Promise<MemberResult<Parameters<typeof xrpc>[0]>>;
+  readonly asGroup: (
+    member: Did,
+    group: Did,
+    space: string,
+  ) => Promise<MemberResult<Parameters<typeof memberClient>[0]>>;
   /** The egress guard's libraryFetch. */
   readonly fetch: Fetch;
   /** Whether the caller's turn is held at this moment (shared/documents/page-lease.ts), asked before the about is written. */
@@ -188,7 +194,7 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
    * A group's about record, read as `member` and written with `session`, as versions (shared/documents/record-store.ts). A space
    * write takes no swap, so a save is one only inside the caller's turn (modules/communities), and it stops without it.
    */
-  const aboutAs = (member: Did, session?: Parameters<typeof xrpc>[0]) => {
+  const aboutAs = (member: Did, session?: Parameters<typeof memberClient>[0]) => {
     const load = async (group: Did) => {
       const space = metaSpace(group);
       const answer = await call(member, MEMBER_METHODS.records, {
@@ -213,15 +219,12 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
         if (!built.ok) return built;
         if (session === undefined || !(await options.stillHeld())) return { ok: false, failure: "host_unreachable" };
         try {
-          const body = { space: metaSpace(group), repo: group, collection: ABOUT, rkey: "self", record: built.record };
-          const written = await xrpc(session, "com.atproto.space.putRecord", { body });
-          return { ok: true, cid: text(written.cid) ?? "" };
+          const at = { collection: ABOUT, rkey: "self" };
+          const written = await putRecord(memberClient(session, group), metaSpace(group), at, built.record);
+          return { ok: true, cid: text(written) ?? "" };
         } catch (error) {
-          const { status, error: name } = error as { status?: unknown; error?: unknown };
-          return {
-            ok: false,
-            failure: refusal({ status: typeof status === "number" ? status : 502, body: { error: name } }),
-          };
+          const { status = 502, name } = refusalOf(error);
+          return { ok: false, failure: refusal({ status, body: { error: name } }) };
         }
       },
     });
@@ -309,26 +312,20 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
       const session = await options.asGroup(member, group, space);
       if (!session.ok) return session;
       try {
-        await xrpc(session.value, "com.atproto.space.applyWrites", {
-          body: {
-            space,
-            repo: group,
-            writes: [
-              {
-                $type: "com.atproto.space.applyWrites#create",
-                collection: "org.atgrp.membership",
-                // did_rkey: a did:web's encoded port written plain.
-                rkey: requester.replaceAll("%3A", ":"),
-                // The host gives everyone the member role whatever else they hold; it is the one new members get.
-                value: { $type: "org.atgrp.membership", roles: ["member"], createdAt: new Date().toISOString() },
-              },
-            ],
+        await applyWrites(memberClient(session.value, group), space, [
+          {
+            $type: "com.atproto.space.applyWrites#create",
+            collection: "org.atgrp.membership",
+            // did_rkey: a did:web's encoded port written plain.
+            rkey: requester.replaceAll("%3A", ":"),
+            // The host gives everyone the member role whatever else they hold; it is the one new members get.
+            value: { $type: "org.atgrp.membership", roles: ["member"], createdAt: new Date().toISOString() },
           },
-        });
+        ]);
         return { ok: true, value: null };
       } catch (error) {
-        const { status, error: name } = error as { status?: unknown; error?: unknown };
-        return failed(refusal({ status: typeof status === "number" ? status : 502, body: { error: name } }));
+        const { status = 502, name } = refusalOf(error);
+        return failed(refusal({ status, body: { error: name } }));
       }
     },
 
@@ -337,19 +334,12 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
       const session = await options.asGroup(member, group, space);
       if (!session.ok) return session;
       try {
-        await xrpc(session.value, "com.atproto.space.putRecord", {
-          body: {
-            space,
-            repo: group,
-            collection: "org.atgrp.config",
-            rkey: "self",
-            record: { $type: "org.atgrp.config", joinPolicy },
-          },
-        });
+        const at = { collection: "org.atgrp.config", rkey: "self" };
+        await putRecord(memberClient(session.value, group), space, at, { $type: at.collection, joinPolicy });
         return { ok: true, value: null };
       } catch (error) {
-        const { status, error: name } = error as { status?: unknown; error?: unknown };
-        return failed(refusal({ status: typeof status === "number" ? status : 502, body: { error: name } }));
+        const { status = 502, name } = refusalOf(error);
+        return failed(refusal({ status, body: { error: name } }));
       }
     },
 

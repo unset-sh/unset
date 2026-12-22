@@ -1,7 +1,6 @@
 // How much of a server's answers one read takes. The servers here are hostile or very full; the calls, the session and
 // the readers are the real ones over a fake network.
 import { describe, expect, test } from "bun:test";
-import { P256Keypair } from "@atproto/crypto";
 import { spacesOf } from "../../modules/account/export.ts";
 import { createGraph, type GraphPorts } from "../../modules/graph/graph.ts";
 import type { Did } from "../../shared/identity/index.ts";
@@ -9,6 +8,8 @@ import type { Logger } from "../../shared/log/index.ts";
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
 import { createCardRepo } from "./pds/card-repo.ts";
 import { createPdsCall } from "./pds/pds-call.ts";
+import { memberClient } from "./pds/repo-client.ts";
+import type { PdsOperation } from "./pds/repo-record.ts";
 import {
   createForeignSpaceWrites,
   createMemberRecordsCleanup,
@@ -19,7 +20,8 @@ import {
   createSpaceFinder,
 } from "./pds/space-repo.ts";
 import { online } from "./identity.fake.ts";
-import { createSpaceReader } from "./space-reader.ts";
+import { spaceHost } from "./space-host.fake.ts";
+import { onePerCall } from "./space-reader.ts";
 
 const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const STRANGER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
@@ -70,34 +72,33 @@ async function network(
   pages: (repo: Did) => Pages,
   writers: Pages = () => Response.json({ repos: [{ repo: STRANGER }, { repo: FRIEND }] }),
 ) {
-  const key = (await P256Keypair.create()).did().slice("did:key:".length);
+  const host = await spaceHost();
   const asked: string[] = [];
-  const reader = createSpaceReader(
+  const authorized: string[] = [];
+  const reader = onePerCall(
     online({
       pdsCall,
-      fetch: async (input) => {
+      fetch: async (input, init) => {
         const url = new URL(input instanceof Request ? input.url : String(input));
         if (url.host === "plc.test") {
           const did = decodeURIComponent(url.pathname.slice(1));
           return Response.json({
             "@context": ["https://www.w3.org/ns/did/v1"],
             id: did,
-            verificationMethod: [
-              { id: `${did}#atproto_kem`, type: "Multikey", controller: did, publicKeyMultibase: key },
-            ],
+            verificationMethod: [host.verificationMethod(did)],
             service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
           });
         }
         const method = url.pathname.slice("/xrpc/com.atproto.space.".length);
         const repo = url.searchParams.get("repo") as Did;
-        if (method === "authorizeSpaceSync") return Response.json({ credential: "credential" });
+        if (method === "authorizeSpaceSync") {
+          authorized.push(url.host);
+          return host.credential({ input, init });
+        }
         if (method === "listWriters") return writers(url.searchParams);
         if (method === "getRecord") {
           return repo === FRIEND && url.searchParams.get("collection") === "sh.unset.graph.friendRequest"
-            ? Response.json({
-                cid: CID,
-                value: { subject: ME, createdAt: "2026-12-05T12:00:00.000Z", requestId: "r1" },
-              })
+            ? host.record({ input, init }, { subject: ME, createdAt: "2026-12-05T12:00:00.000Z", requestId: "r1" })
             : Response.json({ error: "RecordNotFound" }, { status: 400 });
         }
         asked.push(repo);
@@ -106,7 +107,7 @@ async function network(
       },
     }),
   );
-  return { asked, reader };
+  return { asked, authorized, reader };
 }
 
 const next = (query: URLSearchParams) => Number(query.get("cursor") ?? 0) + 1;
@@ -265,7 +266,7 @@ describe("records others wrote in a space", () => {
 
   test("cost a member's inbox one page of a stranger who left too much, and nothing of anyone else", async () => {
     const { pdsCall } = memberPds(full(0));
-    const { asked, reader } = await network(pdsCall, (repo) => (repo === STRANGER ? heavy : full(0)));
+    const { asked, authorized, reader } = await network(pdsCall, (repo) => (repo === STRANGER ? heavy : full(0)));
     const graph = createGraph({
       own: createPrivateRecords(pdsCall),
       foreign: createForeignSpaceWrites(pdsCall),
@@ -281,6 +282,8 @@ describe("records others wrote in a space", () => {
       value: { requests: [{ did: FRIEND, kind: "friend", createdAt: "2026-12-05T12:00:00.000Z" }], notices: [] },
     });
     expect(asked.filter((repo) => repo === STRANGER)).toHaveLength(1);
+    // One run asks the inbox's host for access once, however many people wrote there.
+    expect(authorized).toHaveLength(1);
   });
 
   test("have writers named a page at a time, without those removed, and never a page longer than asked", async () => {
@@ -335,9 +338,9 @@ describe("a list of followers near its limit", () => {
       const members = page(from);
       return Response.json({ members, ...(from + 100 < count ? { cursor: String(from + 100) } : {}) });
     };
-    const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: unknown) => Promise<unknown>) => {
+    const pdsCall = (async (_ctx: unknown, _did: unknown, op: PdsOperation<unknown>) => {
       try {
-        return { kind: "ok", value: await op({ fetchHandler }) };
+        return { kind: "ok", value: await op({ fetchHandler } as never, memberClient({ fetchHandler }, ME)) };
       } catch {
         return { kind: "pds_unreachable" };
       }

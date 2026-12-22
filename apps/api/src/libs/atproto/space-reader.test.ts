@@ -1,8 +1,8 @@
 // The space reader's own rules: a member of a member space reads its record, a non-member is refused, the owner reads it.
 import { describe, expect, spyOn, test } from "bun:test";
-import { P256Keypair } from "@atproto/crypto";
 import type { Did } from "../../shared/identity/index.ts";
 import { online } from "./identity.fake.ts";
+import { spaceHost } from "./space-host.fake.ts";
 import { createSpaceReader, spaceAuthority } from "./space-reader.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
@@ -111,24 +111,24 @@ describe("an inbox writer's records", () => {
   const WRITER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
   const space = `at:space/${DID}/sh.unset.space.inbox/self`;
   async function reading(records: () => Response) {
-    const kem = (await P256Keypair.create()).did().slice("did:key:".length);
+    const host = await spaceHost();
     const didDoc = (did: string, pds: string) => ({
       "@context": ["https://www.w3.org/ns/did/v1"],
       id: did,
       alsoKnownAs: [],
-      verificationMethod: [{ id: `${did}#atproto_kem`, type: "Multikey", controller: did, publicKeyMultibase: kem }],
+      verificationMethod: [host.verificationMethod(did)],
       service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: pds }],
     });
     return createSpaceReader(
       online({
         pdsCall: (async () => ({ kind: "ok", value: "delegation" })) as never,
-        fetch: async (input) => {
+        fetch: async (input, init) => {
           const url = new URL(input instanceof Request ? input.url : String(input));
           if (url.host === "plc.test") {
             const did = decodeURIComponent(url.pathname.slice(1));
             return Response.json(didDoc(did, did === DID ? "https://owner.test" : "https://writer.test"));
           }
-          if (url.pathname === "/xrpc/com.atproto.space.authorizeSpaceSync") return Response.json({ credential: "c" });
+          if (url.pathname === "/xrpc/com.atproto.space.authorizeSpaceSync") return host.credential({ input, init });
           return records();
         },
       }),
@@ -166,7 +166,7 @@ describe("an inbox writer's records", () => {
 
 describe("a scan of many pages", () => {
   async function listing() {
-    const key = (await P256Keypair.create()).did().replace("did:key:", "");
+    const host = await spaceHost();
     const count = { pages: 0, delegations: 0 };
     const reader = createSpaceReader(
       online({
@@ -182,12 +182,10 @@ describe("a scan of many pages", () => {
             return Response.json({
               "@context": ["https://www.w3.org/ns/did/v1"],
               id: DID,
-              verificationMethod: [
-                { id: `${DID}#atproto_kem`, type: "Multikey", controller: DID, publicKeyMultibase: key },
-              ],
+              verificationMethod: [host.verificationMethod(DID)],
               service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
             });
-          if (url.pathname.endsWith("authorizeSpaceSync")) return Response.json({ credential: "credential" });
+          if (url.pathname.endsWith("authorizeSpaceSync")) return host.credential({ input, init });
           count.pages += 1;
           return Response.json({ records: [], cursor: count.pages < 3 ? `c${count.pages}` : undefined });
         },
@@ -219,8 +217,8 @@ describe("a scan of many pages", () => {
 });
 
 describe("registering for an inbox's updates", () => {
-  async function authorizing(answer: (notify: unknown) => Response) {
-    const key = (await P256Keypair.create()).did().replace("did:key:", "");
+  async function authorizing(refusal: (notify: unknown) => Response | undefined = () => undefined) {
+    const host = await spaceHost();
     const sent: unknown[] = [];
     const unconfirmed: Did[] = [];
     const reader = createSpaceReader(
@@ -232,15 +230,13 @@ describe("registering for an inbox's updates", () => {
             return Response.json({
               "@context": ["https://www.w3.org/ns/did/v1"],
               id: decodeURIComponent(url.pathname.slice(1)),
-              verificationMethod: [
-                { id: `${DID}#atproto_kem`, type: "Multikey", controller: DID, publicKeyMultibase: key },
-              ],
+              verificationMethod: [host.verificationMethod(DID)],
               service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
             });
           if (url.pathname.endsWith("authorizeSpaceSync")) {
             const { notify } = JSON.parse(init?.body as string) as { notify?: unknown };
             sent.push(notify);
-            return answer(notify);
+            return refusal(notify) ?? host.credential({ input, init });
           }
           return Response.json({ records: [] });
         },
@@ -253,14 +249,14 @@ describe("registering for an inbox's updates", () => {
   const inbox = `at:space/${DID}/sh.unset.space.inbox/self`;
 
   test("the owner's read registers; another viewer's does not", async () => {
-    const { sent, reader } = await authorizing(() => Response.json({ credential: "c" }));
+    const { sent, reader } = await authorizing();
     await reader.list(DID, inbox, DID, "sh.unset.graph.notice");
     await reader.list("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did, inbox, DID, "sh.unset.graph.notice");
     expect(sent).toEqual([{ endpoint: "https://unset.test", token: `t:${inbox}` }, undefined]);
   });
 
   test("watching the owner's private space registers it; watching someone else's asks nothing", async () => {
-    const { sent, reader } = await authorizing(() => Response.json({ credential: "c" }));
+    const { sent, reader } = await authorizing();
     const own = `at:space/${DID}/sh.unset.space.private/self`;
     expect(await reader.watch(DID, own)).toBe(true);
     expect(await reader.watch("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did, own)).toBe(false);
@@ -269,9 +265,7 @@ describe("registering for an inbox's updates", () => {
 
   test("an endpoint the host could not confirm still leaves the inbox readable, and says so", async () => {
     const { sent, unconfirmed, reader } = await authorizing((notify) =>
-      notify === undefined
-        ? Response.json({ credential: "c" })
-        : Response.json({ error: "RegistrationNotConfirmed" }, { status: 400 }),
+      notify === undefined ? undefined : Response.json({ error: "RegistrationNotConfirmed" }, { status: 400 }),
     );
     expect((await reader.list(DID, inbox, DID, "sh.unset.graph.notice")).ok).toBe(true);
     expect(sent).toHaveLength(2);

@@ -34,8 +34,9 @@ import { ATPROTO_RESPONSE_MAX_BYTES } from "../libs/atproto/bounded-fetch.ts";
 import { online } from "../libs/atproto/identity.fake.ts";
 import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
 import { startTestOpenFga } from "../libs/openfga/test-store.ts";
-import { createPrivatePages, createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
+import { memberClient } from "../libs/atproto/pds/repo-client.ts";
+import { createPrivatePages, createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
@@ -403,11 +404,14 @@ function memoryStore(gate: Faults, name: string) {
         return answer("MethodNotImplemented", 501);
     }
   };
-  const call: PdsCall = async (_context, _did, op) => {
+  const call: PdsCall = async (_context, by, op) => {
     try {
       return {
         kind: "ok",
-        value: await op({ fetchHandler: serve } as unknown as Parameters<typeof op>[0], undefined as never),
+        value: await op(
+          { fetchHandler: serve } as unknown as Parameters<typeof op>[0],
+          memberClient({ fetchHandler: serve }, by),
+        ),
       };
     } catch (error) {
       if (error instanceof Gone) throw error;
@@ -763,7 +767,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
       },
     }),
   );
-  const spacePages = createAudiencePages({
+  const spacePages = createAudiencePages(() => ({
     read: async (viewer, space, _owner, collection, rkey) => {
       const audience = space.split("/")[2]?.replace("sh.unset.space.", "") as Audience;
       if (!ADMITTED[audience].includes(viewer)) return { ok: false, reason: "forbidden" };
@@ -773,7 +777,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
       const found = await spaces[audience].read(collection, rkey);
       return found.ok ? { ok: true, value: found.value, cid: null } : { ok: false, reason: "not_found" };
     },
-  });
+  }));
   const authorizer = {
     may: meanwhile.at("a decision", (...asked: Parameters<Authorizer["may"]>) => levels.authorizer.may(...asked)),
   };

@@ -33,7 +33,7 @@ export type ActAsGroupOptions = {
   readonly fetch: Fetch;
 };
 
-/** Calls the host as `group`, in `space`, for the member, until its token ends (space-client.ts `xrpc` takes it). */
+/** Calls the host as `group`, in `space`, for the member, until its token ends; `memberClient` makes a client of it. */
 export type GroupSession = Pick<OAuthSession, "fetchHandler">;
 export type ActAsGroup = (member: Did, group: Did, space: string) => Promise<MemberResult<GroupSession>>;
 

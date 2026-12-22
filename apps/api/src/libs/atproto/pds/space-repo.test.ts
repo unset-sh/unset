@@ -17,9 +17,10 @@ import {
   UNSET_RECORD_COLLECTIONS,
 } from "./space-repo.ts";
 import type { CardRepo } from "../../../shared/documents/card-repo.ts";
-import { context, xrpc } from "./space-client.ts";
+import { applyWrites, context } from "./space-client.ts";
 import { createPdsCall, type PdsResult } from "./pds-call.ts";
-import type { PdsCall } from "./repo-record.ts";
+import { memberClient } from "./repo-client.ts";
+import type { PdsCall, PdsOperation } from "./repo-record.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const SPACE = `at:space/${DID}/sh.unset.space.private/3n3nuu23k2l2d`;
@@ -102,7 +103,7 @@ function pds() {
   const agent = { fetchHandler } as unknown as Agent;
   const pdsCall = (async (_ctx, _did, op) => {
     try {
-      return { kind: "ok", value: await op(agent, undefined as never) };
+      return { kind: "ok", value: await op(agent, memberClient(agent, DID)) };
     } catch (error) {
       const { status, error: xrpcError } = error as { status: number; error: string };
       return status === 400 ? { kind: "rejected", xrpcError, status } : { kind: "transient", code: "pds_unavailable" };
@@ -110,15 +111,9 @@ function pds() {
   }) as PdsCall;
   /** What an image from before the fence sends: its own writes and nothing else. */
   const older = (writes: Parameters<CardRepo["applyWrites"]>[1]) =>
-    pdsCall(
-      context(),
-      DID,
-      (agent) =>
-        xrpc(agent, "com.atproto.space.applyWrites", {
-          body: { space: SPACE, repo: DID, writes: writes.map(spaceWrite) },
-        }),
-      { idempotent: false },
-    );
+    pdsCall(context(), DID, (_agent, client) => applyWrites(client, SPACE, writes.map(spaceWrite)), {
+      idempotent: false,
+    });
   const unfenced = { batches: 0 };
   const repo = createSpaceCardRepo(pdsCall, undefined, () => {
     unfenced.batches += 1;
@@ -279,9 +274,9 @@ describe("a library image in a member's private space", () => {
       }
     };
     const agent = { fetchHandler } as unknown as Agent;
-    const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: Agent) => Promise<unknown>) => ({
+    const pdsCall = (async (_ctx: unknown, _did: unknown, op: PdsOperation<unknown>) => ({
       kind: "ok",
-      value: await op(agent),
+      value: await op(agent, memberClient(agent, DID)),
     })) as never;
 
     const result = await createPrivateImages(pdsCall).read(DID, "3jzfcijpj2z2i", "bafyreicid");
@@ -378,7 +373,7 @@ describe("a member's chat key copy in their private space", () => {
       state.retryable.push(opts.idempotent);
       if (failure !== undefined) return failure;
       try {
-        return { kind: "ok", value: await op(agent, undefined as never) };
+        return { kind: "ok", value: await op(agent, memberClient(agent, DID)) };
       } catch {
         return { kind: "rejected", xrpcError: "InvalidRequest", status: 400 };
       }
@@ -568,9 +563,9 @@ describe("erasing a member's records", () => {
       fetchHandler,
       com: { atproto: { repo: { describeRepo: async () => ({ data: { collections: [] } }) } } },
     } as unknown as Agent;
-    const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: Agent) => Promise<unknown>) => ({
+    const pdsCall = (async (_ctx: unknown, _did: unknown, op: PdsOperation<unknown>) => ({
       kind: "ok",
-      value: await op(agent),
+      value: await op(agent, memberClient(agent, DID)),
     })) as never;
     expect(await createMemberRecordsCleanup(pdsCall)(DID)).toBe("ok");
     expect([...written.values()].flat()).toEqual([]);
@@ -696,8 +691,13 @@ describe("friendship protocol provisioning", () => {
     const queries: string[] = [];
     const inbox = `at:space/${DID}/sh.unset.space.inbox/self`;
     const agent = {
-      fetchHandler: async (path: string) => {
+      fetchHandler: async (path: string, init: RequestInit) => {
         const url = new URL(path, "https://pds.test");
+        if (url.pathname.endsWith("repo.putRecord")) {
+          if (failure !== undefined) return Response.json({ error: failure, message: failure }, { status: 403 });
+          publications.push(JSON.parse(init.body as string));
+          return Response.json({ uri: `at://${DID}/sh.unset.graph.declaration/self`, cid: "bafyreicid" });
+        }
         if (url.pathname.endsWith("listSpaces"))
           return Response.json({ spaces: [{ space: `at:space/${DID}/${url.searchParams.get("spaceType")}/self` }] });
         const cursor = url.searchParams.get("cursor") ?? "";
@@ -707,20 +707,10 @@ describe("friendship protocol provisioning", () => {
           ...(cursor === "" || repeat ? { cursor: "next" } : {}),
         });
       },
-      com: {
-        atproto: {
-          repo: {
-            putRecord: async (record: unknown) => {
-              if (failure !== undefined) throw Object.assign(new Error(failure), { error: failure, status: 403 });
-              publications.push(record);
-            },
-          },
-        },
-      },
     } as unknown as Agent;
-    const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: Agent) => Promise<unknown>) => {
+    const pdsCall = (async (_ctx: unknown, _did: unknown, op: PdsOperation<unknown>) => {
       try {
-        return { kind: "ok", value: await op(agent) };
+        return { kind: "ok", value: await op(agent, memberClient(agent, DID)) };
       } catch {
         return { kind: "rejected" };
       }
@@ -789,9 +779,9 @@ test("the inbox's barred accounts are those listed with neither read nor write, 
     }
   };
   const agent = { fetchHandler } as unknown as Agent;
-  const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: Agent) => Promise<unknown>) => ({
+  const pdsCall = (async (_ctx: unknown, _did: unknown, op: PdsOperation<unknown>) => ({
     kind: "ok",
-    value: await op(agent),
+    value: await op(agent, memberClient(agent, DID)),
   })) as never;
   const members = createMemberLists(pdsCall, { warn: () => undefined });
   expect(await members.barred(DID)).toEqual({ ok: true, value: [BOB] });

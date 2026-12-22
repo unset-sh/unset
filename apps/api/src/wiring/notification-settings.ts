@@ -2,7 +2,7 @@
 // space, delivery's copy in the cache Valkey (or this process without one), and one change at a time per member.
 import { PRIVATE_SPACE } from "../libs/atproto/oauth/scopes.ts";
 import { createPrivateRecord } from "../libs/atproto/pds/space-repo.ts";
-import type { createSpaceReader } from "../libs/atproto/space-reader.ts";
+import type { SpaceReads } from "../libs/atproto/space-reader.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
 import { type LockPool, LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import type { ValkeyClient } from "../libs/valkey/client.ts";
@@ -27,7 +27,7 @@ export const memberNotificationSettings = (
   pdsCall: PdsCall,
   valkey: ValkeyClient | undefined,
   lock: LockPool,
-  spaces: Pick<ReturnType<typeof createSpaceReader>, "watch">,
+  spaces: Pick<SpaceReads, "watch">,
 ) =>
   createNotificationSettings({
     store: createPrivateRecord(pdsCall, SETTINGS_COLLECTION, SETTINGS_KEY),

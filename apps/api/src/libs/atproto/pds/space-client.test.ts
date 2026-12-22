@@ -3,6 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Agent } from "@atproto/api";
 import type { Did } from "../../../shared/identity/index.ts";
+import { memberClient } from "./repo-client.ts";
 import type { PdsCall } from "./repo-record.ts";
 import { createMemberLists, createPrivateRecords } from "./space-repo.ts";
 
@@ -52,7 +53,7 @@ function pds(spaces: string[] = [], listing?: (usual: () => Response) => Promise
   };
   const pdsCall = (async (_ctx, _did, op) => {
     try {
-      return { kind: "ok", value: await op({ fetchHandler } as unknown as Agent, undefined as never) };
+      return { kind: "ok", value: await op({ fetchHandler } as unknown as Agent, memberClient({ fetchHandler }, DID)) };
     } catch (error) {
       return { kind: "rejected", xrpcError: (error as { error?: string }).error ?? "rejected", status: 400 };
     }

@@ -1,7 +1,7 @@
 // The ports every graph step shares, with the inbox reader that drops records off their lexicon, and `tell`.
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../../shared/identity/index.ts";
-import { BLOCK, FRIEND_REQUEST, MUTE, NOTICE, type GraphPorts, type TellReason } from "./types.ts";
+import { BLOCK, FRIEND_REQUEST, MUTE, NOTICE, type GraphPorts, type SpaceReading, type TellReason } from "./types.ts";
 
 const lex = sh.unset.graph;
 
@@ -21,13 +21,30 @@ function lexical(collection: string, value: unknown): boolean {
   }
 }
 
+/** `reader`, with a record off its lexicon read as absent and left out of a listing. */
+const lexicalReader = (reader: SpaceReading): SpaceReading => ({
+  ...reader,
+  async read(viewer, space, repo, collection, rkey, left) {
+    const read = await reader.read(viewer, space, repo, collection, rkey, left);
+    return !read.ok || lexical(collection, read.value) ? read : { ok: false, reason: "not_found" };
+  },
+  async list(viewer, space, repo, collection, left) {
+    const listed = await reader.list(viewer, space, repo, collection, left);
+    return listed.ok
+      ? { ok: true, records: listed.records.filter((record) => lexical(collection, record.value)) }
+      : listed;
+  },
+});
+
 export type Context = {
   readonly ports: GraphPorts;
   readonly own: GraphPorts["own"];
   readonly foreign: GraphPorts["foreign"];
   readonly members: GraphPorts["members"];
   readonly now: () => string;
-  readonly reader: GraphPorts["reader"];
+  readonly reader: SpaceReading;
+  /** A reader for one run that reads many records in one space. */
+  readonly visit: () => SpaceReading;
   readonly tell: (to: Did, reason: TellReason, about: Did) => Promise<void>;
   /** Takes `about`'s friend request out of `to`'s notification list; false when that failed. */
   readonly untell: (to: Did, about: Did) => Promise<boolean>;
@@ -35,19 +52,8 @@ export type Context = {
 
 export function createContext(ports: GraphPorts): Context {
   const { own, foreign, members, now } = ports;
-  const reader: GraphPorts["reader"] = {
-    ...ports.reader,
-    async read(viewer, space, repo, collection, rkey, left) {
-      const read = await ports.reader.read(viewer, space, repo, collection, rkey, left);
-      return !read.ok || lexical(collection, read.value) ? read : { ok: false, reason: "not_found" };
-    },
-    async list(viewer, space, repo, collection, left) {
-      const listed = await ports.reader.list(viewer, space, repo, collection, left);
-      return listed.ok
-        ? { ok: true, records: listed.records.filter((record) => lexical(collection, record.value)) }
-        : listed;
-    },
-  };
+  const { visit } = ports.reader;
+  const reader = lexicalReader(ports.reader);
 
   const untell = async (to: Did, about: Did): Promise<boolean> =>
     // The port logs its own failure.
@@ -71,5 +77,15 @@ export function createContext(ports: GraphPorts): Context {
     // A block made while a request was announced has already taken back what it found, so it is read again.
     if (reason === "friend_request" && (await shutOut(to, about))) await untell(to, about);
   };
-  return { ports, own, foreign, members, now, reader, tell, untell };
+  return {
+    ports,
+    own,
+    foreign,
+    members,
+    now,
+    reader,
+    visit: () => (visit === undefined ? reader : lexicalReader(visit())),
+    tell,
+    untell,
+  };
 }

@@ -12,9 +12,13 @@ import {
   publicPage,
   type PublicRecordRead,
 } from "../../shared/documents/public-page.ts";
-import type { createSpaceReader } from "./space-reader.ts";
+import type { SpaceReads } from "./space-reader.ts";
 
-export function createAudiencePages(reader: Pick<ReturnType<typeof createSpaceReader>, "read">) {
+/**
+ * `newReader` for each page read: a reader keeps the credential a space host gave it (space-reader.ts), and the host
+ * checks its member list only when it gives one. So a page is read with one, and the next page asks the host again.
+ */
+export function createAudiencePages(newReader: () => Pick<SpaceReads, "read">) {
   return {
     async read(
       viewer: Did,
@@ -26,6 +30,7 @@ export function createAudiencePages(reader: Pick<ReturnType<typeof createSpaceRe
       | { readonly ok: true; readonly cards: readonly PublicCard[] }
       | { readonly ok: false; readonly reason: "forbidden" | "unavailable" }
     > {
+      const reader = newReader();
       const space = spaceOf(owner, AUDIENCE_SPACES[audience]);
       const read = async (collection: string, rkey: string): Promise<PublicRecordRead> => {
         const found = await reader.read(viewer, space, owner, collection, rkey);

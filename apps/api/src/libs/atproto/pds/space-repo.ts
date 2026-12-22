@@ -1,9 +1,9 @@
 // The member's private cards: the same CardRepo used for their public repo, over their personal space
-// (`sh.unset.space.private`, personal policy; created on the first write). The SDK has no space methods, so calls go
-// through the agent's own fetch handler (OAuth session and DPoP) and failures are thrown in the shape pds-errors.ts reads.
+// (`sh.unset.space.private`, personal policy; created on the first write). Every call goes over the member's own OAuth
+// session (space-client.ts).
 import type { Logger } from "../../../shared/log/index.ts";
 import { TID } from "@atproto/common-web";
-import type { Agent } from "@atproto/api";
+import type { Client } from "@atproto/lex-client";
 import { blobCid, recordCid, sh } from "@unset-sh/lexicons";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import { isRecordFile, parseImageRecord } from "../../../shared/records/image.ts";
@@ -33,26 +33,36 @@ import {
   spaceOf,
 } from "../../../modules/graph/graph.ts";
 import { type Did, parseDid } from "../../../shared/identity/index.ts";
-import { readingAnyDepth } from "../../../utils/json-depth.ts";
+import { cutBelow, readingAnyDepth } from "../../../utils/json-depth.ts";
+import { type Json, LISTED } from "../as-sent.ts";
 import type { Allowance } from "../listing.ts";
 import { createWebpUpload } from "./blob-upload.ts";
 import type { PdsResult } from "./pds-call.ts";
 import { opFailure } from "./pds-errors.ts";
+import { memberClient } from "./repo-client.ts";
 import type { PdsCall } from "./repo-record.ts";
 import { PRIVATE_SPACE } from "../oauth/scopes.ts";
 import { type Fence, type FenceWrite, passFence, readFence } from "./space-fence.ts";
 import {
+  applyWrites,
   context,
+  deleteRecord,
   ensureSpace,
   findSpace,
   getRecord,
   isNotFound,
-  type Json,
-  listed,
+  latestRev,
   publicRecords,
+  putMembers,
+  putRecord,
+  readFile,
+  readRecord,
+  removeMembers,
   SPACE_POLICIES,
+  spaceMembers,
+  spaceRecords,
   type SpaceType,
-  xrpc,
+  UNCHECKED,
 } from "./space-client.ts";
 
 export {
@@ -98,25 +108,16 @@ export function createSpaceCardRepo(
   type: SpaceType = PRIVATE_SPACE,
   unfenced: () => void = () => undefined,
 ): CardRepo {
-  const call = <T>(did: Did, op: (agent: Agent) => Promise<T>, idempotent: boolean) =>
-    pdsCall(context(), did, op, { idempotent });
-  const revOf = async (agent: Agent, did: Did, space: string): Promise<string> => {
-    try {
-      const data = await xrpc(agent, "com.atproto.space.getLatestCommit", { query: { space, repo: did } });
-      const rev = (data.commit as Json | undefined)?.rev;
-      return typeof rev === "string" ? rev : "none";
-    } catch (error) {
-      if (isNotFound(error)) return "none";
-      throw error;
-    }
-  };
+  const call = <T>(did: Did, op: (client: Client) => Promise<T>, idempotent: boolean) =>
+    pdsCall(context(), did, (_agent, client) => op(client), { idempotent });
+  const revOf = async (client: Client, space: string): Promise<string> => (await latestRev(client, space)) ?? "none";
   /** Whether the batch that made fence record `key` landed; false too when the space gives no answer. */
   const landed = async (did: Did, key: string): Promise<boolean> => {
     const read = await call(
       did,
-      async (agent) => {
-        const space = await findSpace(agent, did, type);
-        return space === undefined ? undefined : (await readFence(agent, did, space)).newest;
+      async (client) => {
+        const space = await findSpace(client, did, type);
+        return space === undefined ? undefined : (await readFence(client, space)).newest;
       },
       true,
     );
@@ -129,10 +130,10 @@ export function createSpaceCardRepo(
     async latestCommit(did) {
       const result = await call(
         did,
-        async (agent) => {
-          const space = await findSpace(agent, did, type);
+        async (client) => {
+          const space = await findSpace(client, did, type);
           if (space === undefined) return headOf("none", NO_FENCE);
-          const [fence, rev] = await Promise.all([readFence(agent, did, space), revOf(agent, did, space)]);
+          const [fence, rev] = await Promise.all([readFence(client, space), revOf(client, space)]);
           return headOf(rev, fence);
         },
         true,
@@ -140,12 +141,12 @@ export function createSpaceCardRepo(
       return result.kind === "ok" ? { ok: true, cid: result.value } : { ok: false, failure: failureOf(result) };
     },
     async loadPage(did) {
-      const result = await call(did, (agent) => getRecord(agent, did, PAGE_COLLECTION, MAIN_PAGE, type), true);
+      const result = await call(did, (client) => getRecord(client, did, PAGE_COLLECTION, MAIN_PAGE, type), true);
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
       return { ok: true, value: result.value === null ? null : result.value.value };
     },
     async loadCard(did, rkey): Promise<CardLoad> {
-      const result = await call(did, (agent) => getRecord(agent, did, CARD_COLLECTION, rkey, type), true);
+      const result = await call(did, (client) => getRecord(client, did, CARD_COLLECTION, rkey, type), true);
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
       if (result.value === null) return { ok: false, failure: "not_found" };
       return { ok: true, value: result.value.value, cid: result.value.cid };
@@ -153,11 +154,11 @@ export function createSpaceCardRepo(
     async listRecords(did, collection) {
       const result = await call(
         did,
-        async (agent) => {
-          const space = await findSpace(agent, did, type);
+        async (client) => {
+          const space = await findSpace(client, did, type);
           const records: ListedRecord[] = [];
           if (space === undefined) return records;
-          const pages = listed(agent, "com.atproto.space.listRecords", "records", { space, repo: did, collection });
+          const pages = spaceRecords(client, space, collection);
           for await (const page of pages) {
             for (const { rkey, cid, value } of page) {
               if (typeof rkey === "string" && typeof cid === "string") records.push({ rkey, cid, value });
@@ -176,26 +177,24 @@ export function createSpaceCardRepo(
     async applyWrites(did, writes, swapCommit) {
       const { rev, fence } = readHead(swapCommit);
       const pass = passFence(fence);
-      const send = async (agent: Agent, space: string, all: readonly (DocumentWrite | FenceWrite)[]) => {
-        const data = await xrpc(agent, "com.atproto.space.applyWrites", {
-          body: { space, repo: did, writes: all.map(spaceWrite) },
-        });
+      const send = async (client: Client, space: string, all: readonly (DocumentWrite | FenceWrite)[]) => {
+        const results = await applyWrites(client, space, all.map(spaceWrite));
         // The fence's writes come last, and their records are nobody's business.
-        return recordsOf(data.results, all)?.slice(0, writes.filter((write) => write.op !== "delete").length);
+        return recordsOf(results, all)?.slice(0, writes.filter((write) => write.op !== "delete").length);
       };
       const result = await call(
         did,
-        async (agent) => {
-          const space = await ensureSpace(agent, did, type);
-          if ((await revOf(agent, did, space)) !== rev) return { kind: "conflict" as const };
+        async (client) => {
+          const space = await ensureSpace(client, did, type);
+          if ((await revOf(client, space)) !== rev) return { kind: "conflict" as const };
           try {
-            return { kind: "saved" as const, records: await send(agent, space, [...writes, ...pass.writes]) };
+            return { kind: "saved" as const, records: await send(client, space, [...writes, ...pass.writes]) };
           } catch (error) {
             // A sign-in from before the fence may not write it, and the refusal wrote nothing. The member keeps their
             // page, with the protection it had before, until they sign in again. Decision 0024 says when this goes.
             if (opFailure(error).kind !== "scope_missing") throw error;
             unfenced();
-            return { kind: "saved" as const, records: await send(agent, space, writes) };
+            return { kind: "saved" as const, records: await send(client, space, writes) };
           }
         },
         false,
@@ -251,15 +250,12 @@ export function createPrivatePages(pdsCall: PdsCall) {
       const result = await pdsCall(
         context(),
         did,
-        async (agent) => {
-          const space = await findSpace(agent, did);
+        async (_agent, client) => {
+          const space = await findSpace(client, did);
           if (space === undefined) return [];
           const read = async (collection: string, rkey: string): Promise<PublicRecordRead> => {
             try {
-              const data = await xrpc(agent, "com.atproto.space.getRecord", {
-                query: { space, repo: did, collection, rkey },
-              });
-              return { ok: true, value: data.value };
+              return { ok: true, value: (await readRecord(client, space, { collection, rkey })).value };
             } catch (error) {
               if (isNotFound(error)) return { ok: false, reason: "not_found" };
               throw error;
@@ -295,18 +291,15 @@ export function createPrivateImages(pdsCall: PdsCall) {
       const result = await pdsCall(
         context(),
         did,
-        async (agent) => {
-          const space = await findSpace(agent, did);
+        async (_agent, client) => {
+          const space = await findSpace(client, did);
           if (space === undefined) return null;
-          const record = await getRecord(agent, did, IMAGE_COLLECTION, rkey);
+          const record = await getRecord(client, did, IMAGE_COLLECTION, rkey);
           if (record === null || record.cid !== cid) return null;
           const parsed = parseImageRecord(record.value);
           if (!parsed.ok) return null;
-          const path: `/${string}` = `/xrpc/com.atproto.space.getBlob?${new URLSearchParams({ space, repo: did, cid: blobCid(parsed.record.image) }).toString()}`;
-          const response = await agent.fetchHandler(path, { method: "GET" });
-          if (!response.ok) return null;
-          const bytes = new Uint8Array(await response.arrayBuffer());
-          if (!(await isRecordFile(parsed.record, bytes))) return null;
+          const bytes = await readFile(client, space, blobCid(parsed.record.image));
+          if (bytes === null || !(await isRecordFile(parsed.record, bytes))) return null;
           const stripped = stripMetadata(bytes);
           return stripped.ok ? { bytes: stripped.bytes, pixels: parsed.record.aspectRatio } : null;
         },
@@ -328,7 +321,7 @@ export function createPrivateRecord(pdsCall: PdsCall, collection: string, rkey: 
     async load(
       did: Did,
     ): Promise<{ ok: true; value: unknown; cid: string | null } | { ok: false; failure: StoreFailure }> {
-      const result = await pdsCall(context(), did, (agent) => getRecord(agent, did, collection, rkey), {
+      const result = await pdsCall(context(), did, (_agent, client) => getRecord(client, did, collection, rkey), {
         idempotent: true,
       });
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
@@ -347,11 +340,11 @@ export function createPrivateRecord(pdsCall: PdsCall, collection: string, rkey: 
       const result = await pdsCall(
         context(),
         did,
-        async (agent) => {
-          const current = await getRecord(agent, did, collection, rkey);
+        async (_agent, client) => {
+          const current = await getRecord(client, did, collection, rkey);
           if ((current?.cid ?? null) !== cid) return "conflict" as const;
-          const space = await ensureSpace(agent, did);
-          await xrpc(agent, "com.atproto.space.putRecord", { body: { space, repo: did, collection, rkey, record } });
+          const space = await ensureSpace(client, did);
+          await putRecord(client, space, { collection, rkey }, record);
           return "saved" as const;
         },
         { idempotent: false },
@@ -366,9 +359,9 @@ export function createPrivateRecord(pdsCall: PdsCall, collection: string, rkey: 
       const result = await pdsCall(
         context(),
         did,
-        async (agent) => {
-          const space = await ensureSpace(agent, did);
-          await xrpc(agent, "com.atproto.space.putRecord", { body: { space, repo: did, collection, rkey, record } });
+        async (_agent, client) => {
+          const space = await ensureSpace(client, did);
+          await putRecord(client, space, { collection, rkey }, record);
         },
         { idempotent: true },
       );
@@ -385,15 +378,15 @@ export function createPrivateRecord(pdsCall: PdsCall, collection: string, rkey: 
 type Member = { did?: unknown; read?: unknown; write?: unknown };
 
 async function listMembers(
-  agent: Agent,
+  client: Client,
   did: Did,
   type: Exclude<SpaceType, typeof PRIVATE_SPACE>,
   keep: (member: Member) => boolean,
 ): Promise<string[]> {
-  const space = await findSpace(agent, did, type);
+  const space = await findSpace(client, did, type);
   if (space === undefined) return [];
   const found: string[] = [];
-  for await (const page of listed(agent, "com.atproto.memberspace.listMembers", "members", { space })) {
+  for await (const page of spaceMembers(client, space)) {
     for (const member of page as Member[]) if (typeof member.did === "string" && keep(member)) found.push(member.did);
   }
   return found;
@@ -403,8 +396,8 @@ async function listMembers(
 const LONG_LIST_THOUSANDS = 5;
 
 export function createMemberLists(pdsCall: PdsCall, log: Pick<Logger, "warn">) {
-  const call = <T>(did: Did, op: (agent: Agent) => Promise<T>, idempotent: boolean) =>
-    pdsCall(context(), did, op, { idempotent }).then((result) =>
+  const call = <T>(did: Did, op: (client: Client) => Promise<T>, idempotent: boolean) =>
+    pdsCall(context(), did, (_agent, client) => op(client), { idempotent }).then((result) =>
       result.kind === "ok"
         ? { ok: true as const, value: result.value }
         : { ok: false as const, failure: failureOf(result) },
@@ -414,18 +407,13 @@ export function createMemberLists(pdsCall: PdsCall, log: Pick<Logger, "warn">) {
     ensure: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE>) =>
       call(
         did,
-        async (agent) => {
-          const space = await ensureSpace(agent, did, type);
+        async (client) => {
+          const space = await ensureSpace(client, did, type);
           if (type === INBOX) {
             const inbox = `at:space/${did}/${INBOX}/self` as const;
             if (space !== inbox) throw new Error("Unsupported inbox address");
             try {
-              await agent.com.atproto.repo.putRecord({
-                repo: did,
-                collection: sh.unset.graph.declaration.$type,
-                rkey: "self",
-                record: sh.unset.graph.declaration.$build({ version: 1, inbox }),
-              });
+              await client.putRecord(sh.unset.graph.declaration.$build({ version: 1, inbox }), "self", UNCHECKED);
             } catch (error) {
               // Existing grants can still synchronize their inbox before consenting to public discovery.
               if (opFailure(error).kind !== "scope_missing") throw error;
@@ -438,12 +426,14 @@ export function createMemberLists(pdsCall: PdsCall, log: Pick<Logger, "warn">) {
     add: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE>, members: readonly string[]) =>
       call(
         did,
-        async (agent) => {
-          const space = await ensureSpace(agent, did, type);
+        async (client) => {
+          const space = await ensureSpace(client, did, type);
           if (members.length === 0) return;
-          await xrpc(agent, "com.atproto.memberspace.putMembers", {
-            body: { space, members: members.map((member) => ({ did: member, read: true, write: false })) },
-          });
+          await putMembers(
+            client,
+            space,
+            members.map((member) => ({ did: member, read: true, write: false })),
+          );
         },
         true,
       ),
@@ -451,28 +441,30 @@ export function createMemberLists(pdsCall: PdsCall, log: Pick<Logger, "warn">) {
     bar: (did: Did, members: readonly string[]) =>
       call(
         did,
-        async (agent) => {
-          const space = await ensureSpace(agent, did, INBOX);
+        async (client) => {
+          const space = await ensureSpace(client, did, INBOX);
           if (members.length === 0) return;
-          await xrpc(agent, "com.atproto.memberspace.putMembers", {
-            body: { space, members: members.map((member) => ({ did: member, read: false, write: false })) },
-          });
+          await putMembers(
+            client,
+            space,
+            members.map((member) => ({ did: member, read: false, write: false })),
+          );
         },
         true,
       ),
     remove: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE>, members: readonly string[]) =>
       call(
         did,
-        async (agent) => {
-          const space = await findSpace(agent, did, type);
+        async (client) => {
+          const space = await findSpace(client, did, type);
           if (space === undefined || members.length === 0) return;
-          await xrpc(agent, "com.atproto.memberspace.removeMembers", { body: { space, dids: members } });
+          await removeMembers(client, space, members);
         },
         true,
       ),
     /** Those `add` listed; unavailable past 10,000 (../listing.ts), and logged from half of that on. */
     list: async (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE | typeof INBOX>) => {
-      const list = await call(did, (agent) => listMembers(agent, did, type, (member) => member.read === true), true);
+      const list = await call(did, (client) => listMembers(client, did, type, (member) => member.read === true), true);
       const thousands = list.ok ? Math.floor(list.value.length / 1_000) : 0;
       if (thousands >= LONG_LIST_THOUSANDS) log.warn("graph.list_long", { count: thousands * 1_000 });
       return list;
@@ -481,7 +473,7 @@ export function createMemberLists(pdsCall: PdsCall, log: Pick<Logger, "warn">) {
     barred: (did: Did) =>
       call(
         did,
-        (agent) => listMembers(agent, did, INBOX, (member) => member.read === false && member.write === false),
+        (client) => listMembers(client, did, INBOX, (member) => member.read === false && member.write === false),
         true,
       ),
   };
@@ -495,12 +487,9 @@ export function createMemberLists(pdsCall: PdsCall, log: Pick<Logger, "warn">) {
 export function createForeignSpaceWrites(pdsCall: PdsCall) {
   return {
     put: (did: Did, space: string, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) =>
-      pdsCall(
-        context(),
-        did,
-        (agent) => xrpc(agent, "com.atproto.space.putRecord", { body: { space, repo: did, collection, rkey, record } }),
-        { idempotent: true },
-      ).then((result) =>
+      pdsCall(context(), did, (_agent, client) => putRecord(client, space, { collection, rkey }, record), {
+        idempotent: true,
+      }).then((result) =>
         result.kind === "ok"
           ? { ok: true as const, value: undefined }
           : { ok: false as const, failure: failureOf(result) },
@@ -509,12 +498,8 @@ export function createForeignSpaceWrites(pdsCall: PdsCall) {
       pdsCall(
         context(),
         did,
-        async (agent) => {
-          try {
-            await xrpc(agent, "com.atproto.space.deleteRecord", { body: { space, repo: did, collection, rkey } });
-          } catch (error) {
-            if (!isNotFound(error)) throw error;
-          }
+        async (_agent, client) => {
+          await deleteRecord(client, space, { collection, rkey });
         },
         { idempotent: true },
       ).then((result) =>
@@ -526,34 +511,38 @@ export function createForeignSpaceWrites(pdsCall: PdsCall) {
 }
 
 /** Any record of the member's own in their private space (their follows, friendships, answers), with their own grant. */
+type PublicRecord = Parameters<Client["putRecord"]>[0];
+
 /** Records in the member's public repo, for the graph's public copies (modules/graph `published`). */
 export function createPublicRecords(pdsCall: PdsCall) {
-  const call = <T>(did: Did, op: (agent: Agent) => Promise<T>) =>
-    pdsCall(context(), did, op, { idempotent: true }).then((result) =>
+  const call = <T>(did: Did, op: (client: Client) => Promise<T>) =>
+    pdsCall(context(), did, (_agent, client) => op(client), { idempotent: true }).then((result) =>
       result.kind === "ok"
         ? { ok: true as const, value: result.value }
         : { ok: false as const, failure: failureOf(result) },
     );
   return {
     list: (did: Did, collection: string) =>
-      call(did, async (agent) => {
+      call(did, async (client) => {
         const found: { rkey: string }[] = [];
-        for await (const page of publicRecords(agent, did, collection)) {
+        for await (const page of publicRecords(client, collection)) {
           for (const { rkey } of page) found.push({ rkey });
         }
         return found;
       }),
     put: (did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) =>
-      call(did, (agent) => agent.com.atproto.repo.putRecord({ repo: did, collection, rkey, record: { ...record } })),
+      call(did, (client) => client.putRecord({ ...record, $type: collection } as PublicRecord, rkey, UNCHECKED)),
     remove: (did: Did, collection: string, rkey: string) =>
-      call(did, (agent) => agent.com.atproto.repo.deleteRecord({ repo: did, collection, rkey })),
+      call(did, (client) => client.deleteRecord(collection as PublicRecord["$type"], rkey, UNCHECKED)),
   };
 }
 
 /** The member's space of `type` as their PDS names it, undefined when they have none, or null when it cannot answer. */
 export function createSpaceFinder(pdsCall: PdsCall) {
   return async (did: Did, type: SpaceType): Promise<string | undefined | null> => {
-    const result = await pdsCall(context(), did, (agent) => findSpace(agent, did, type), { idempotent: true });
+    const result = await pdsCall(context(), did, (_agent, client) => findSpace(client, did, type), {
+      idempotent: true,
+    });
     return result.kind === "ok" ? result.value : null;
   };
 }
@@ -565,18 +554,18 @@ export function createPrivateRecords(pdsCall: PdsCall) {
       : { ok: false as const, failure: failureOf(result) };
   return {
     get: (did: Did, collection: string, rkey: string) =>
-      pdsCall(context(), did, (agent) => getRecord(agent, did, collection, rkey), { idempotent: true }).then((result) =>
-        done(result),
+      pdsCall(context(), did, (_agent, client) => getRecord(client, did, collection, rkey), { idempotent: true }).then(
+        (result) => done(result),
       ),
     list: (did: Did, collection: string) =>
       pdsCall(
         context(),
         did,
-        async (agent) => {
-          const space = await findSpace(agent, did);
+        async (_agent, client) => {
+          const space = await findSpace(client, did);
           if (space === undefined) return [];
           const found: { rkey: string; value: unknown }[] = [];
-          const pages = listed(agent, "com.atproto.space.listRecords", "records", { space, repo: did, collection });
+          const pages = spaceRecords(client, space, collection);
           for await (const page of pages) {
             for (const { rkey, value } of page) if (typeof rkey === "string") found.push({ rkey, value });
           }
@@ -588,9 +577,9 @@ export function createPrivateRecords(pdsCall: PdsCall) {
       pdsCall(
         context(),
         did,
-        async (agent) => {
-          const space = await ensureSpace(agent, did);
-          await xrpc(agent, "com.atproto.space.putRecord", { body: { space, repo: did, collection, rkey, record } });
+        async (_agent, client) => {
+          const space = await ensureSpace(client, did);
+          await putRecord(client, space, { collection, rkey }, record);
         },
         { idempotent: true },
       ).then((result) => done(result)),
@@ -598,14 +587,10 @@ export function createPrivateRecords(pdsCall: PdsCall) {
       pdsCall(
         context(),
         did,
-        async (agent) => {
-          const space = await findSpace(agent, did);
+        async (_agent, client) => {
+          const space = await findSpace(client, did);
           if (space === undefined) return;
-          try {
-            await xrpc(agent, "com.atproto.space.deleteRecord", { body: { space, repo: did, collection, rkey } });
-          } catch (error) {
-            if (!isNotFound(error)) throw error;
-          }
+          await deleteRecord(client, space, { collection, rkey });
         },
         { idempotent: true },
       ).then((result) => done(result)),
@@ -656,20 +641,27 @@ const chunks = <T>(items: readonly T[]): T[][] =>
 /** What one listing that an erasure reads and keeps may take; no page of it is held. */
 const erasureAllowance = (): Allowance => ({ memory: Number.POSITIVE_INFINITY, records: 100_000 });
 
-type Server = Pick<Agent, "fetchHandler">;
-
 /**
- * The member's PDS for listings read for their keys alone, so a record nested too deep is deleted like any other. A
- * listing whose values name correspondents never goes through here: one that cannot be read fails the try instead, and
- * nothing it might have named is deleted unseen.
+ * `client` for listings read for their keys alone: their records are cut out unread, so one nested too deep to parse is
+ * deleted like any other. A listing whose values name correspondents never goes through here: one that cannot be read
+ * fails the try instead, and nothing it might have named is deleted unseen.
  */
-const forKeys = (agent: Agent): Server => ({
-  fetchHandler: (path, init) => readingAnyDepth(() => agent.fetchHandler(path, init)),
-});
+const forKeys = (client: Client, did: Did): Client =>
+  memberClient(
+    {
+      fetchHandler: async (path, init) => {
+        const response = await readingAnyDepth(() => client.agent.fetchHandler(path, init));
+        if (!response.ok) return response;
+        const { status, statusText, headers } = response;
+        return new Response(cutBelow(await response.text(), LISTED), { status, statusText, headers });
+      },
+    },
+    did,
+  );
 
 /** Each page of the records the member wrote to `collection` in `space`. */
-const spacePages = (agent: Server, did: Did, space: string, collection: string) =>
-  listed(agent, "com.atproto.space.listRecords", "records", { space, repo: did, collection }, erasureAllowance());
+const spacePages = (client: Client, space: string, collection: string) =>
+  spaceRecords(client, space, collection, erasureAllowance());
 
 /** How many pages one collection is emptied by, at most. */
 const MOST_PAGES = 2_000;
@@ -708,10 +700,10 @@ async function firstOf(pages: AsyncIterable<readonly Json[]>): Promise<readonly 
 
 const keysOf = (page: readonly Json[]) => page.flatMap(({ rkey }) => (typeof rkey === "string" ? [rkey] : []));
 
-async function deleteFromSpace(agent: Agent, did: Did, space: string, collection: string, page: readonly Json[]) {
+async function deleteFromSpace(client: Client, space: string, collection: string, page: readonly Json[]) {
   for (const keys of chunks(keysOf(page))) {
     const writes = keys.map((rkey) => ({ $type: "com.atproto.space.applyWrites#delete", collection, rkey }));
-    await xrpc(agent, "com.atproto.space.applyWrites", { body: { space, repo: did, writes } });
+    await applyWrites(client, space, writes);
   }
 }
 
@@ -742,7 +734,7 @@ const INBOXES_AT_ONCE = 8;
  * inbox's barred accounts). Those lists stay as they are, so `before` keeps whose inbox an earlier try cleared: a long
  * list is named again from its start, and only the inboxes left are read.
  */
-async function clearInboxes(agent: Agent, did: Did, before: Set<string>): Promise<void> {
+async function clearInboxes(client: Client, did: Did, before: Set<string>): Promise<void> {
   const cleared = new Set<string>([did]);
   const clear = async (others: readonly string[], done: ReadonlySet<string> = cleared) => {
     // A key that names no account has no inbox, and must not stop the erasure for good.
@@ -751,18 +743,18 @@ async function clearInboxes(agent: Agent, did: Did, before: Set<string>): Promis
     );
     for (let at = 0; at < left.length; at += INBOXES_AT_ONCE) {
       const group = left.slice(at, at + INBOXES_AT_ONCE);
-      await Promise.all(group.map((other) => clearInboxWrites(agent, did, other)));
+      await Promise.all(group.map((other) => clearInboxWrites(client, did, other)));
       for (const other of group) {
         cleared.add(other);
         before.add(other);
       }
     }
   };
-  const own = await findSpace(agent, did);
+  const own = await findSpace(client, did);
   if (own !== undefined) {
     for (const collection of GRAPH_SIDES) {
-      const server = collection === DELIVERY ? agent : forKeys(agent);
-      const pages = () => spacePages(server, did, own, collection);
+      const from = collection === DELIVERY ? client : forKeys(client, did);
+      const pages = () => spacePages(from, own, collection);
       const named = (page: readonly Json[]) => page.flatMap((record) => otherIn(collection, record));
       if (KEPT_TO_THE_END.has(collection)) {
         for await (const page of pages()) await clear(named(page), before);
@@ -770,15 +762,15 @@ async function clearInboxes(agent: Agent, did: Did, before: Set<string>): Promis
       }
       await emptied(pages, async (page) => {
         await clear(named(page));
-        await deleteFromSpace(agent, did, own, collection, page);
+        await deleteFromSpace(client, own, collection, page);
       });
     }
   }
   for (const type of Object.keys(SPACE_POLICIES) as SpaceType[]) {
     if (type === PRIVATE_SPACE) continue;
-    const space = await findSpace(agent, did, type);
+    const space = await findSpace(client, did, type);
     if (space === undefined) continue;
-    const pages = listed(agent, "com.atproto.memberspace.listMembers", "members", { space }, erasureAllowance());
+    const pages = spaceMembers(client, space, erasureAllowance());
     for await (const page of pages) {
       await clear(
         page.flatMap((member) => (typeof member.did === "string" ? [member.did] : [])),
@@ -789,28 +781,20 @@ async function clearInboxes(agent: Agent, did: Did, before: Set<string>): Promis
 }
 
 /** Deletes the member's requests and notices from `other`'s inbox; an inbox that is gone holds nothing of theirs. */
-async function clearInboxWrites(agent: Agent, did: Did, other: string) {
+async function clearInboxWrites(client: Client, did: Did, other: string) {
   const space = spaceOf(other, INBOX);
   for (const collection of INBOX_WRITES) {
     try {
       await emptied(
-        () => spacePages(forKeys(agent), did, space, collection),
+        () => spacePages(forKeys(client, did), space, collection),
         async (page) => {
-          for (const rkey of keysOf(page)) await deleteInboxWrite(agent, did, space, collection, rkey);
+          for (const rkey of keysOf(page)) await deleteRecord(client, space, { collection, rkey });
         },
       );
     } catch (error) {
       if (isNotFound(error)) return;
       throw error;
     }
-  }
-}
-
-async function deleteInboxWrite(agent: Agent, did: Did, space: string, collection: string, rkey: string) {
-  try {
-    await xrpc(agent, "com.atproto.space.deleteRecord", { body: { space, repo: did, collection, rkey } });
-  } catch (error) {
-    if (!isNotFound(error)) throw error;
   }
 }
 
@@ -835,12 +819,12 @@ export function createMemberRecordsCleanup(pdsCall: PdsCall, timeoutMs = CLEANUP
     const result = await pdsCall(
       { ...ctx, deadline },
       did,
-      async (agent) => {
-        await clearInboxes(agent, did, cleared);
+      async (agent, client) => {
+        await clearInboxes(client, did, cleared);
         const { data } = await agent.com.atproto.repo.describeRepo({ repo: did });
         for (const collection of data.collections.filter((name) => name.startsWith("sh.unset."))) {
           await emptied(
-            () => publicRecords(forKeys(agent), did, collection),
+            () => publicRecords(forKeys(client, did), collection),
             async (page) => {
               for (const rkeys of chunks(keysOf(page))) {
                 const writes = rkeys.map((rkey) => ({
@@ -854,12 +838,12 @@ export function createMemberRecordsCleanup(pdsCall: PdsCall, timeoutMs = CLEANUP
           );
         }
         for (const type of Object.keys(SPACE_POLICIES) as SpaceType[]) {
-          const space = await findSpace(agent, did, type);
+          const space = await findSpace(client, did, type);
           if (space === undefined) continue;
           for (const collection of UNSET_RECORD_COLLECTIONS) {
             await emptied(
-              () => spacePages(forKeys(agent), did, space, collection),
-              (page) => deleteFromSpace(agent, did, space, collection, page),
+              () => spacePages(forKeys(client, did), space, collection),
+              (page) => deleteFromSpace(client, space, collection, page),
             );
           }
         }
