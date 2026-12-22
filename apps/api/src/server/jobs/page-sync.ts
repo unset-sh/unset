@@ -9,6 +9,8 @@ export type PageSyncPorts = {
   readonly done: (change: Change) => Promise<void>;
   readonly later: (change: Change, delayMs: number) => Promise<void>;
   readonly sweep: () => Promise<void>;
+  /** Work done before each pass; it reports its own failures. */
+  readonly before?: () => Promise<void>;
   readonly sync: (did: Did) => Promise<boolean>;
   readonly report: (counts: PageSyncCounts) => void;
   /** Called at the start of each pass and after each change, so a stuck loop stops beating. */
@@ -91,6 +93,7 @@ export async function runPageSync(
         await ports.sweep();
         nextSweep = now() + sweepMs;
       }
+      await ports.before?.();
       const count = await syncPageChanges(ports);
       failures = 0;
       if (count > 0) delay = 0;

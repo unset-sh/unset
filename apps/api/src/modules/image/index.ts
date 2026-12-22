@@ -39,7 +39,7 @@ export type ImageDeps = {
   readonly authorizer: Authorizer;
   readonly publicProfiles: PublicProfilesPort;
   readonly visibleCards: VisibleCardsPort;
-  readonly members: Pick<MembersPort, "known">;
+  readonly members: Pick<MembersPort, "standing">;
   readonly trust: Pick<TrustPort, "allow" | "refund">;
 };
 
@@ -72,12 +72,14 @@ export function plugin({
   members,
   trust,
 }: ImageDeps) {
-  /** not_found for a DID unset.sh does not know, unavailable when the database cannot tell. */
-  const knownOwner = async (actor: string): Promise<"known" | "not_found" | "unavailable"> => {
+  /** `known` also for the member of a hidden account; unavailable when the database cannot tell. */
+  const ownerFor = async (actor: string, headers: Headers): Promise<"known" | "hidden" | "unknown" | "unavailable"> => {
     const did = parseDid(actor);
-    if (did === null) return "not_found";
+    if (did === null) return "unknown";
     try {
-      return (await members.known(did)) ? "known" : "not_found";
+      const standing = await members.standing(did);
+      if (standing !== "hidden") return standing;
+      return (await sessions.current(headers))?.did === did ? "known" : "hidden";
     } catch {
       return "unavailable";
     }
@@ -122,10 +124,11 @@ export function plugin({
         },
       },
       async ({ params, request, set, status }) => {
-        const owner = await knownOwner(params.actor);
+        const owner = await ownerFor(params.actor, request.headers);
         if (owner === "unavailable") return status(503, problem(503, "pds_unreachable"));
+        if (owner === "hidden") return status(404, problem(404, "not_found"));
         let result: Awaited<ReturnType<LibraryImagesPort["read"]>>;
-        if (owner === "not_found") {
+        if (owner === "unknown") {
           // Not a member: a community unset's group host keeps, whose host decides who reads each tab.
           const group = parseDid(params.actor);
           if (communityImages === undefined || group === null) return status(404, problem(404, "not_found"));
@@ -186,11 +189,12 @@ export function plugin({
           tags: ["images"],
         },
       },
-      async ({ params, query, set, status }) => {
-        const owner = await knownOwner(params.actor);
+      async ({ params, query, request, set, status }) => {
+        const owner = await ownerFor(params.actor, request.headers);
         if (owner === "unavailable") return status(503, problem(503, "pds_unreachable"));
+        if (owner === "hidden") return status(404, problem(404, "not_found"));
         let result: Awaited<ReturnType<LibraryImagesPort["readAvatar"]>>;
-        if (owner === "not_found") {
+        if (owner === "unknown") {
           // Not a member: a community unset's group host keeps, whose about record names its avatar.
           const group = parseDid(params.actor);
           if (communityAvatars === undefined || group === null) return status(404, problem(404, "not_found"));

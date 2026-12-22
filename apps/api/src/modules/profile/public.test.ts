@@ -19,7 +19,7 @@ const get = (actor: string, read: PublicProfilesPort["read"], member = false) =>
       publicProfiles: { read },
       discoverability: noChoices,
       sessions: { current: async () => null },
-      members: { has: async () => member, known: async () => true },
+      members: { has: async () => member, standing: async () => "known" },
     }),
   ).handle(new Request(`http://backend/users/${actor}/profile`));
 
@@ -50,7 +50,7 @@ describe("GET /users/:actor/profile", () => {
           publicProfiles: { read },
           discoverability: noChoices,
           sessions: { current: async () => null },
-          members: { has: async () => true, known: async () => true },
+          members: { has: async () => true, standing: async () => "known" },
           trust: { ...testDeps().trust, newcomer: async (did) => did === DID },
         }),
       ).handle(new Request(`http://backend/users/${DID}/profile`));

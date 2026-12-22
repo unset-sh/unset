@@ -208,7 +208,8 @@ export function plugin({
         },
       },
       async ({ params, query, request, status }) => {
-        const result = await publicProfiles.read(params.actor);
+        const viewer = await sessions.current(request.headers);
+        const result = await publicProfiles.read(params.actor, viewer?.did);
         if (result.ok) {
           const { profile, visibility } = result;
           const owner = profile.did as Did;
@@ -229,7 +230,6 @@ export function plugin({
             style: result.style,
             ...((await newcomer) ? { newMember: true as const } : {}),
           };
-          const viewer = await sessions.current(request.headers);
           const isOwner = viewer?.did === owner;
           // The owner's "Preview as": what that audience reads, worked out here by the same rule the publishing and
           // the space hosts follow, so the preview cannot show more than they would.
@@ -266,7 +266,6 @@ export function plugin({
         // A member who has not saved a profile or a page yet still has one: their handle, private for now, unlisted.
         if (result.reason === "no_records") {
           if (await members.has(result.did)) {
-            const viewer = await sessions.current(request.headers);
             return {
               did: result.did,
               handle: result.handle,

@@ -13,6 +13,9 @@ const EVENTS = [
   // Background graph reconciliation: aggregate counts only, never account IDs or private record contents.
   "graph.sync_done",
   "graph.sync_failed",
+  // The graph worker asking the PDS of accounts reported active again (server/jobs/account-checks.ts). Counts only.
+  "account.checked",
+  "account.check_failed",
   "page.sync_done",
   "page.sync_failed",
   "page.sync_dropped",
@@ -177,6 +180,7 @@ const EVENTS = [
   // graph pointer or requeue, a cache copy or watch, an allowance refund, a chat block sync, a lookup a step can do
   // without.
   "sign_in.inbox_failed",
+  "sign_in.account_check_failed",
   "sign_in.page_sync_failed",
   "sign_in.plugin_sync_failed",
   "graph.untell_failed",

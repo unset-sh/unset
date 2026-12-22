@@ -279,6 +279,8 @@ function api(outage: Outage = {}, ports: Parameters<typeof testDeps>[0] = {}) {
         // The directory knows every DID; the PDS holds only what `served` says.
         fetch: async (input) => {
           const url = new URL(input instanceof Request ? input.url : String(input));
+          if (url.pathname === "/xrpc/com.atproto.sync.getRepoStatus")
+            return Response.json({ did: url.searchParams.get("did"), active: true });
           if (url.host !== "plc.test") {
             const [repo, path] = [
               url.searchParams.get("repo"),
@@ -488,7 +490,7 @@ type Defect = {
 /**
  * Each breaks a rule already written down: a page is held to the stricter of its record and the authorizer, and an
  * unavailable decision grants nothing (packages/authz/AGENTS.md); a card is held to its own level as well as the
- * page's (packages/authz/src/visibility.ts); an inactive account is hidden (the refactor plan's ingestion gate).
+ * page's (packages/authz/src/visibility.ts).
  */
 const DEFECTS: readonly Defect[] = [
   {
@@ -540,14 +542,6 @@ const DEFECTS: readonly Defect[] = [
     must: [],
     fixedIn: "N37",
   },
-  ...Object.entries(INACTIVE).map(([status, owner]) => ({
-    what: `a ${status} member's page is open while their PDS still serves it`,
-    owner,
-    viewers: ["visitor", "stranger", "blocked"] as const,
-    today: ["public"],
-    must: "404 not_found",
-    fixedIn: "N34",
-  })),
 ];
 
 describe("known defects", () => {
@@ -584,17 +578,9 @@ describe("known defects", () => {
     personal.set(HALF_MOVED, own);
     await indexRepo(HALF_MOVED, open.records);
 
-    for (const owner of [MISPLACED, HALF_MOVED, ...Object.values(INACTIVE)]) {
+    for (const owner of [MISPLACED, HALF_MOVED]) {
       await facts.recordProfileOwner(owner);
       await facts.recordProfileVisibility(owner, "public");
-    }
-    for (const [status, owner] of Object.entries(INACTIVE)) {
-      const repo = memoryRepo(owner);
-      repo.fill("public", ["public"]);
-      await indexRepo(owner, repo.records);
-      served.set(owner, new Map([["sh.unset.actor.profile/self", PROFILE], ...repo.records]));
-      await sql.run(`INSERT INTO appview.account (did, handle, active, status, updated_at)
-        VALUES ('${owner}', '${status}.test', false, '${status}', now())`);
     }
   });
 
@@ -616,14 +602,44 @@ describe("known defects", () => {
     expect(must).not.toEqual(today);
     expect(await seen(owner, viewer === "visitor" ? null : VIEWERS[viewer], outage)).toEqual(today.toSorted());
   });
+});
 
-  test("an inactive member is hidden from people search, and from everyone once their PDS serves nothing", async () => {
+describe("an account its host does not serve", () => {
+  beforeAll(async () => {
+    const { facts } = fga.access;
+    for (const [status, owner] of Object.entries(INACTIVE)) {
+      tokens.set(owner, await members.signIn(owner));
+      await facts.recordProfileOwner(owner);
+      await facts.recordProfileVisibility(owner, "public");
+      const repo = memoryRepo(owner);
+      repo.fill("public", ["public"]);
+      await indexRepo(owner, repo.records);
+      served.set(owner, new Map([["sh.unset.actor.profile/self", PROFILE], ...repo.records]));
+      await sql.run(`INSERT INTO appview.account (did, handle, active, status, updated_at)
+        VALUES ('${owner}', '${status}.test', false, '${status}', now())`);
+    }
+  });
+
+  test.each(
+    Object.entries(INACTIVE).flatMap(([status, owner]) =>
+      (["visitor", "stranger", "blocked"] as const).map((viewer) => [status, viewer, owner] as const),
+    ),
+  )("a %s member has no page for a %s while their PDS still serves it", async (_status, viewer, owner) => {
+    expect(await seen(owner, viewer === "visitor" ? null : VIEWERS[viewer])).toBe("404 not_found");
+  });
+
+  test("the member still sees their own page", async () => {
+    for (const owner of Object.values(INACTIVE)) expect(await seen(owner, owner)).toEqual(["public"]);
+  });
+
+  test("they are in no people search, and have no bare page once their records are gone", async () => {
     const { body } = await ask("/search/people", null);
     const listed = (body.data as { did: Did }[]).map((person) => person.did);
     for (const owner of Object.values(INACTIVE)) {
       expect(listed).not.toContain(owner);
       const records = served.get(owner);
       served.delete(owner);
+      await sql.run(`DELETE FROM appview.record WHERE did = '${owner}'`);
       expect(await seen(owner, null)).toBe("404 not_found");
       if (records !== undefined) served.set(owner, records);
     }

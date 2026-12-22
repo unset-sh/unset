@@ -152,6 +152,12 @@ signatures and structure, backfills a repo when it is added and resends each eve
   public and its `visibility` must apply.
 - Writes are idempotent and an older revision never replaces a newer one: Tap delivers at least once, and several
   indexers may share the channel.
+- An account its host reports inactive is hidden at once: page, bare page, pictures, avatar, search, plugins and agents
+  answer as for an unknown account, except to its own member. An event that says it is active again does not show it;
+  the graph worker first asks its PDS (`com.atproto.sync.getRepoStatus`, `libs/postgres/account-checks.ts`), and the
+  answer counts only while the stored status is the one it asked about. A sign-in asks again too. An account Tap never
+  reported keeps the read from its PDS, once the PDS says it is active.
+- A read the index cannot answer is `unavailable`, never a read from the PDS instead.
 - A main page (`sh.unset.actor.page`, `self`) whose `visibility` changed is queued in `appview.page_change`, in the
   same transaction as its write, for the graph worker. Only `sh.unset.*` collections are indexed; space records never
   come through Tap.

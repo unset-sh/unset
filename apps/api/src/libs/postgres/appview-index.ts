@@ -1,36 +1,64 @@
 // The AppView's index (schema appview, written by the indexer process from Tap), as `backend`, which may only read it. A copy
-// of members' public records, never authoritative: a record it lacks may simply not be indexed yet, so a miss is not
-// a "not found" and the caller asks the member's PDS.
+// of members' public records, never authoritative: a record it lacks may simply not be indexed yet, so `missing` is not
+// a "not found" and the caller asks the member's PDS. `hidden` and `unavailable` are answers: neither is read elsewhere.
 import { SHARED_VISIBILITIES } from "@unset-sh/authz/visibility";
 import type { PersonCandidate } from "../../domains/profile/people.ts";
-import type { PublicRecordRead } from "../../domains/page/public-page.ts";
 import type { Pool } from "./pool.ts";
 
 /** A Lexicon `datetime` (RFC 3339 with a zone); Postgres still checks the date exists before it is read as one. */
 const DATETIME = String.raw`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$`;
 
+export type IndexRead =
+  | { readonly state: "found"; readonly value: unknown }
+  /** Not indexed, for an account nothing hides. */
+  | { readonly state: "missing" }
+  /** The account was erased from unset.sh, or its host does not serve it. */
+  | { readonly state: "hidden" }
+  | { readonly state: "unavailable" };
+
+/**
+ * `erased`: it deleted its unset.sh account and has not signed in since (app.erased_member). `inactive`: its host does
+ * not serve it. `unrecorded`: Tap never reported it.
+ */
+export type Standing = "erased" | "inactive" | "active" | "unrecorded" | "unavailable";
+
 export function createAppviewIndex(pool: Pool) {
   return {
-    /** The indexed record, or undefined when the index has none, cannot answer, or the account was erased from unset.sh. */
-    async read(did: string, collection: string, rkey: string): Promise<PublicRecordRead | undefined> {
+    async read(did: string, collection: string, rkey: string): Promise<IndexRead> {
       try {
-        const rows = (await pool`
-          SELECT r.value FROM appview.record r
-          LEFT JOIN appview.account a ON a.did = r.did
-          WHERE r.did = ${did} AND r.collection = ${collection} AND r.rkey = ${rkey} AND a.active IS NOT FALSE
-            AND NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = r.did)`) as {
+        const [row] = (await pool`
+          SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
+              OR EXISTS (SELECT 1 FROM appview.account WHERE did = ${did} AND NOT active) AS hidden,
+            r.did IS NOT NULL AS found, r.value
+          FROM (VALUES (1)) one LEFT JOIN appview.record r
+            ON r.did = ${did} AND r.collection = ${collection} AND r.rkey = ${rkey}`) as {
+          hidden: boolean;
+          found: boolean;
           value: unknown;
         }[];
-        return rows[0] === undefined ? undefined : { ok: true, value: rows[0].value };
+        if (row === undefined) return { state: "unavailable" };
+        if (row.hidden) return { state: "hidden" };
+        return row.found ? { state: "found", value: row.value } : { state: "missing" };
       } catch {
-        return undefined;
+        return { state: "unavailable" };
       }
     },
 
-    /** Whether the account deleted its unset.sh account and has not signed in since (app.erased_member). Throws when the database cannot answer. */
-    async erased(did: string): Promise<boolean> {
-      const rows = (await pool`SELECT 1 FROM app.erased_member WHERE did = ${did}`) as unknown[];
-      return rows.length > 0;
+    async standing(did: string): Promise<Standing> {
+      try {
+        const [row] = (await pool`
+          SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did}) AS erased,
+            (SELECT active FROM appview.account WHERE did = ${did}) AS active`) as {
+          erased: boolean;
+          active: boolean | null;
+        }[];
+        if (row === undefined) return "unavailable";
+        if (row.erased) return "erased";
+        if (row.active === null) return "unrecorded";
+        return row.active ? "active" : "inactive";
+      } catch {
+        return "unavailable";
+      }
     },
 
     /**

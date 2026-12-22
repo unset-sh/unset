@@ -1,20 +1,21 @@
 // A public profile: the installed AT Protocol resolvers, then each record from the AppView's index, or from the
 // member's PDS (com.atproto.repo.getRecord) when the index has not got it. The index goes first: a page's level or card
 // changed moments ago can show as it was until the indexer catches up, which is accepted over a PDS read on every
-// visit. Their fetch and DNS options are this app's egress guard; the libraries' own handle and TXT results stand.
+// visit. An account erased here, or that its host does not serve, is not found, and nothing of it is read. Their fetch and DNS options are this app's egress guard; the libraries' own handle and TXT results stand.
 import { createDidResolver } from "@atproto-labs/did-resolver";
 import { AtprotoHandleResolver, CachedHandleResolver } from "@atproto-labs/handle-resolver";
 import { AtprotoIdentityResolver, IdentityResolverError } from "@atproto-labs/identity-resolver";
 import { asDid, DidError, extractPdsUrl } from "@atproto/did";
-import { type PublicCard, publicMember, publicPage } from "../../domains/page/public-page.ts";
+import { type PublicCard, publicMember, publicPage, type PublicRecordRead } from "../../domains/page/public-page.ts";
 import { chosenAvatar, readField } from "../../domains/profile/profile.ts";
 import { type MemberStyle, publicStyle } from "../../domains/profile/style.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import type { Visibility } from "../../domains/page/visibility.ts";
 import { NetGuardError, resolveTxt } from "../egress/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
-import type { AppviewIndex } from "../postgres/appview-index.ts";
+import type { AppviewIndex, Standing } from "../postgres/appview-index.ts";
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
+import { readHostStatus } from "./pds/host-status.ts";
 import { readPublicRecord } from "./pds/public-record.ts";
 
 export type PublicProfile = {
@@ -80,29 +81,63 @@ export function createPublicProfiles(options: PublicProfileOptions) {
   );
   const identity = new AtprotoIdentityResolver(dids, handles);
 
+  /**
+   * One visit's reader of `did`'s records at `standing`: the index, then the PDS `service` finds for a record the index
+   * has not got. An account with no recorded status is read there only once the PDS says it is active. `hidden` is true
+   * once any answer said the account is hidden, whatever the reads before it gave.
+   */
+  function recordReader(did: string, standing: Standing, service: () => Promise<URL>) {
+    let hidden = standing === "erased" || standing === "inactive";
+    let status: ReturnType<typeof readHostStatus> | undefined;
+    const fromPds = async (collection: string, rkey: string): Promise<PublicRecordRead> => {
+      let host: URL;
+      try {
+        host = await service();
+      } catch {
+        return { ok: false, reason: "unavailable" };
+      }
+      if (standing === "unrecorded") {
+        const said = await (status ??= readHostStatus(fetch, host, did));
+        if (said === undefined) return { ok: false, reason: "unavailable" };
+        if (!said.active) {
+          hidden = true;
+          return { ok: false, reason: "not_found" };
+        }
+      }
+      return readPublicRecord(fetch, host, did, collection, rkey);
+    };
+    const read = async (collection: string, rkey: string): Promise<PublicRecordRead> => {
+      if (options.index === undefined) return fromPds(collection, rkey);
+      const indexed = await options.index.read(did, collection, rkey);
+      switch (indexed.state) {
+        case "found":
+          return { ok: true, value: indexed.value };
+        case "missing":
+          return fromPds(collection, rkey);
+        case "hidden":
+          hidden = true;
+          return { ok: false, reason: "not_found" };
+        case "unavailable":
+          return { ok: false, reason: "unavailable" };
+        default:
+          return indexed satisfies never;
+      }
+    };
+    return { read, fromPds, hidden: () => hidden };
+  }
+  const standingOf = async (did: string): Promise<Standing> => (await options.index?.standing(did)) ?? "active";
+
   return {
     /**
      * The level the DID's main page holds in its public repo, read as a signed-out visitor reads it (the AppView's
      * index of that repo, else the member's PDS), with none of its cards; undefined when it could not be read.
      */
     async pageVisibility(did: Did): Promise<Visibility | undefined> {
-      if (await options.index?.erased(did).catch(() => true)) return undefined;
-      let service: URL | undefined;
-      const page = await publicPage(
-        did,
-        async (collection, rkey) => {
-          const indexed = await options.index?.read(did, collection, rkey);
-          if (indexed !== undefined) return indexed;
-          try {
-            service ??= extractPdsUrl(await dids.resolve(asDid(did)));
-          } catch {
-            return { ok: false, reason: "unavailable" };
-          }
-          return readPublicRecord(fetch, service, did, collection, rkey);
-        },
-        () => false,
-      );
-      return page.ok ? page.visibility : undefined;
+      const standing = await standingOf(did);
+      if (standing === "erased" || standing === "inactive" || standing === "unavailable") return undefined;
+      const records = recordReader(did, standing, async () => extractPdsUrl(await dids.resolve(asDid(did))));
+      const page = await publicPage(did, records.read, () => false);
+      return page.ok && !records.hidden() ? page.visibility : undefined;
     },
 
     /** The CID of a record's current version in the DID's public repo, from its PDS; undefined when there is none or it could not be read. */
@@ -116,7 +151,11 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       }
     },
 
-    async read(actor: string): Promise<PublicProfileResult> {
+    /**
+     * `actor`'s public profile and page as `viewer` finds them. An account its host does not serve is `not_found`,
+     * except to its own member, who reads it from their PDS.
+     */
+    async read(actor: string, viewer?: Did): Promise<PublicProfileResult> {
       let resolved: Awaited<ReturnType<AtprotoIdentityResolver["resolve"]>>;
       try {
         resolved = await identity.resolve(actor);
@@ -125,22 +164,23 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         const gone = error instanceof DidError && (error.status === 404 || error.status === 410);
         return { ok: false, reason: gone || error instanceof IdentityResolverError ? "not_found" : "unavailable" };
       }
-      // A member who deleted their unset.sh account has no page here, although their records may stay on their PDS.
-      try {
-        if (await options.index?.erased(resolved.did)) return { ok: false, reason: "not_found" };
-      } catch {
-        return { ok: false, reason: "unavailable" };
-      }
+      // Neither an erased member nor an inactive account has a page here, although its PDS may still answer for it.
+      const standing = await standingOf(resolved.did);
+      if (standing === "unavailable") return { ok: false, reason: "unavailable" };
+      const own = standing !== "erased" && viewer === resolved.did;
+      if (standing === "erased" || (standing === "inactive" && !own)) return { ok: false, reason: "not_found" };
       let service: URL;
       try {
         service = extractPdsUrl(resolved.didDoc);
       } catch {
         return { ok: false, reason: "not_found" };
       }
-      const record = async (collection: string, rkey: string) =>
-        (await options.index?.read(resolved.did, collection, rkey)) ??
-        readPublicRecord(fetch, service, resolved.did, collection, rkey);
+      const records = recordReader(resolved.did, own && standing === "unrecorded" ? "active" : standing, () =>
+        Promise.resolve(service),
+      );
+      const record = standing === "inactive" ? records.fromPds : records.read;
       const [member, style] = await Promise.all([publicMember(resolved.did, record), publicStyle(record)]);
+      if (records.hidden() && !own) return { ok: false, reason: "not_found" };
       if (!member.ok) {
         return member.reason === "not_found"
           ? { ok: false, reason: "no_records", did: resolved.did as Did, handle: resolved.handle, style }

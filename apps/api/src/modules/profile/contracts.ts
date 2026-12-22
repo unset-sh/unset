@@ -36,7 +36,11 @@ export type ProfilesPort = {
 /** A profile anyone can read. `handle` is the resolver's string, including `handle.invalid`. */
 export type PublicProfileView = ProfileView & { readonly handle: string };
 export type PublicProfilesPort = {
-  read(actor: string): Promise<
+  /** `viewer`: who is reading; an account its host does not serve is not_found to everyone but its own member. */
+  read(
+    actor: string,
+    viewer?: Did,
+  ): Promise<
     | {
         ok: true;
         profile: PublicProfileView;
@@ -68,10 +72,14 @@ export type AudiencePagesPort = {
 
 /**
  * `has`: whether an account is an unset member (it signed in, or holds a chat account), for one with no records yet.
- * `known`: whether unset.sh knows the account, as a member or through its records in the AppView index, and it has not
- * deleted its unset.sh account; the image routes fetch nothing for any other DID. Both throw when the database cannot answer.
+ * `standing`: `known` when unset.sh knows the account, as a member or through its records in the AppView index, and it
+ * has not deleted its unset.sh account; `hidden` while its host does not serve it, which only the member may look
+ * past; else `unknown`. Both throw when the database cannot answer.
  */
-export type MembersPort = { has(did: Did): Promise<boolean>; known(did: Did): Promise<boolean> };
+export type MembersPort = {
+  has(did: Did): Promise<boolean>;
+  standing(did: Did): Promise<"known" | "hidden" | "unknown">;
+};
 
 /** The member's private cards `keep` lets through, read with their own grant; ok: false when it cannot be read. */
 export type PrivatePagesPort = {

@@ -575,16 +575,29 @@ export const appviewRecord = appview.table(
   ],
 );
 
-/** An account Tap reported: its handle and whether its host still serves it (deactivated, taken down, deleted). */
-export const appviewAccount = appview.table("account", {
-  did: did().primaryKey(),
-  handle: text(),
-  active: boolean().notNull(),
-  status: text().notNull(),
-  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
-    .notNull()
-    .default(sql`now()`),
-});
+/**
+ * An account Tap reported: its handle and whether its host still serves it (deactivated, taken down, deleted).
+ * `check_due_at` is set while an inactive account's PDS is still to be asked whether it is active again.
+ */
+export const appviewAccount = appview.table(
+  "account",
+  {
+    did: did().primaryKey(),
+    handle: text(),
+    active: boolean().notNull(),
+    status: text().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+    checkDueAt: timestamp("check_due_at", { withTimezone: true, mode: "date" }),
+    checkAttempts: integer("check_attempts").notNull().default(0),
+  },
+  (table) => [
+    index("account_check_due")
+      .on(table.checkDueAt)
+      .where(sql`${table.checkDueAt} IS NOT NULL`),
+  ],
+);
 
 export const appviewPageChange = appview.table("page_change", {
   did: did().primaryKey(),

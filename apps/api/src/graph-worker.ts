@@ -12,8 +12,12 @@ import { oauthSessionExists } from "./libs/postgres/oauth-stores.ts";
 import { createAuthDatabase } from "./libs/auth/database.ts";
 import { createMemberUser } from "./libs/auth/member-user.ts";
 import { createNotificationStore } from "./libs/postgres/notification-store.ts";
+import { createAccountChecks } from "./libs/postgres/account-checks.ts";
+import { readHostStatus } from "./libs/atproto/pds/host-status.ts";
+import { libraryFetch } from "./libs/egress/index.ts";
 import { createOpenFgaAuthz } from "./libs/openfga/index.ts";
 import { createHandleVerifier } from "./domains/identity/index.ts";
+import { checkAccounts } from "./server/jobs/account-checks.ts";
 import { reportPageSync, runPageSync, syncPage } from "./server/jobs/page-sync.ts";
 import { wireGraph } from "./wiring/graph.ts";
 import { wireImages } from "./wiring/images.ts";
@@ -106,6 +110,23 @@ const syncPageChange = syncPage({
     }),
   failed: () => log.warn("page.rehome_failed"),
 });
+const accountChecks = createAccountChecks(pool);
+const publicFetch = libraryFetch(guard, plcUrl);
+const checkInactive = async (): Promise<void> => {
+  try {
+    const { count, failed } = await checkAccounts({
+      ...accountChecks,
+      ask: async (did) => {
+        const { pds } = await resolveDid(did, { consistency: "fresh" });
+        return pds === null ? undefined : readHostStatus(publicFetch, pds, did);
+      },
+    });
+    if (count > 0) log.info("account.checked", { count });
+    if (failed > 0) log.warn("account.check_failed", { count: failed });
+  } catch {
+    log.warn("account.check_failed");
+  }
+};
 // Above the graph loop's longest backoff (300 s) and page sync's (160 s), so only a loop that stopped turning reads as down.
 const graphPulse = heartbeat(6 * 60_000);
 const pagePulse = heartbeat(3 * 60_000);
@@ -140,6 +161,7 @@ const running = (async () => {
           done: pageChanges.done,
           later: pageChanges.later,
           sweep: pageChanges.sweep,
+          before: checkInactive,
           sync: syncPageChange,
           report: reportPageSync(log),
           beat: pagePulse.beat,
