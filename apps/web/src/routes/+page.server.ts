@@ -1,5 +1,5 @@
-// The welcome page. Its Appearance buttons post here and keep the choice in the same `__Host-theme` cookie as
-// Settings › Appearance, so the app wears the theme picked on this page.
+// The page at /: the visitor's, or a signed-in member's. The member page's Appearance buttons post here and keep the
+// choice in the same `__Host-theme` cookie as Settings › Appearance.
 import { fail } from "@sveltejs/kit";
 import type { Actions, PageServerLoad } from "./$types";
 import { messageOf } from "#lib/errors/index.ts";

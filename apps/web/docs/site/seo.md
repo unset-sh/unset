@@ -17,6 +17,8 @@ receive `noindex` by default.
    missing content and preserve authorization, publication and removal rules.
 2. Pass a `PublicPage` to `publicPageSeo` in `src/lib/server/seo.ts`, with the validated server configuration.
    Supply a canonical local `path`, visible `title` and `description`, and explicit `searchVisible` consent.
+   Add `sharingDescription` only when a shared link should say something else than the search description, as the
+   homepage does; its words are in `src/lib/homepage-text.ts` ([the homepage](running.md#the-app-shell)).
    The launch setting and this consent must both permit indexing. Queries and fragments are not canonical paths.
 3. Return `{ seo }` from the load and set `locals.searchVisible = seo.indexable`. Add `search: true` to the route's
    row in `src/lib/server/http/routes.ts` only when the route is intended for public search. The hook also requires a successful HTML response;

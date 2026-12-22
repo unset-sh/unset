@@ -8,8 +8,8 @@ import type { EndpointRouteId, PageRouteId } from "$app/types";
 import type { RoutePolicy } from "./policy.ts";
 
 export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>> = Object.freeze({
-  // The welcome page is public, and reads the session only to offer a signed-in member their home instead of Sign in
-  // and Preview the early app. The app shell starts at /home.
+  // The welcome page is public, and reads the session only to give a signed-in member their own welcome page instead of
+  // the visitor's. The app shell starts at /home. Its one form is the member page's Appearance buttons.
   "/": {
     group: "app",
     limit: "default",

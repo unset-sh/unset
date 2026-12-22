@@ -43,7 +43,7 @@ With root dependencies installed, run from `apps/web` (each script first generat
 
 ```sh
 bun run check   # Svelte/types, boundaries and production build
-bun run test    # Vitest under Bun
+bun run test    # build, then Vitest on Node
 bun run start   # Bun runs server.ts over the adapter-node build (bun run dev for Vite)
 ```
 

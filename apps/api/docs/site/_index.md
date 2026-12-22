@@ -12,8 +12,8 @@ params:
 ---
 
 `apps/api` in [unset-sh/unset](https://github.com/unset-sh/unset) is the product's server, shared by the web app
-and future clients. It holds the domain rules, the internal API, AT Protocol sign-in, database migrations and the
-server image.
+and future clients. It holds the domain rules, the internal API, AT Protocol sign-in and the server image. The
+database schema and its migrations live in `packages/db`.
 
 The running API serves health, sign-in, the caller's session and the caller's profile. Web is the only caller.
 Paths, status codes and the way each route wraps Better Auth are in
