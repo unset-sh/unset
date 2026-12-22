@@ -4,6 +4,7 @@
 import { cardVisibility, narrows, type Visibility } from "@unset-sh/authz/visibility";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { beforeEach, expect, test, vi } from "vitest";
+import { messageOf } from "#lib/errors/index.ts";
 import { pendingSave } from "#lib/shell/unsaved.ts";
 import Page from "./+page.svelte";
 
@@ -644,6 +645,34 @@ test("a warning behind another alert is not accepted by the next press", async (
   server.submit = answer;
   await pressSave();
   await warned();
+  expect(cards()).toEqual(["Clay"]);
+});
+
+test("after an incomplete save, a refusal for another account says so in place of Retry, until a save goes through", async () => {
+  await addSkills("Clay");
+  const answer = server.submit;
+  const answers = (type: string, form: object) => {
+    server.submit = async (sending) => {
+      sent.push(entriesOf(sending));
+      return { result: { type }, update: () => view.rerender({ data: dataNow(), form } as never) };
+    };
+  };
+  const nothing = { saved: [], deleted: [], conflicts: [], refused: [], unsaved: [] };
+  answers("success", { error: null, save: { ...nothing, stopped: "pds_unreachable" } });
+  await pressSave();
+  await screen.findByText("Save incomplete");
+
+  // As the request gate answers a form post (refusal-page.ts `refusalAction`).
+  answers("failure", { error: messageOf("account.changed") });
+  await pressSave();
+  expect(await screen.findByText(messageOf("account.changed"), { ignore: ".sr-only" })).toBeInTheDocument();
+  expect(screen.getByText("Not saved")).toBeInTheDocument();
+  expect(screen.queryByText(/Save incomplete|Retry/)).toBeNull();
+
+  // Its own member is signed in again: the same words go.
+  server.submit = answer;
+  await pressSave();
+  await screen.findByText("Saved");
   expect(cards()).toEqual(["Clay"]);
 });
 

@@ -124,7 +124,7 @@
         tooLarge: flow.tooLarge,
         sessionEnded: flow.sessionEnded,
         signInAgain: flow.signInAgain,
-        saveIncomplete: flow.saveIncomplete,
+        saveIncomplete: flow.offersRetry,
         canUndo: board.canUndo,
         unsaved: flow.unsaved,
         dirty: flow.dirty,

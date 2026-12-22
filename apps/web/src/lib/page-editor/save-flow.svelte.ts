@@ -5,6 +5,7 @@ import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { browser } from "$app/env";
 import { beforeNavigate } from "$app/navigation";
 import { page } from "$app/state";
+import { messageOf } from "#lib/errors/index.ts";
 import { offerSave, signOut } from "#lib/shell/unsaved.ts";
 import type { SubmitFunction } from "$app/forms";
 import type { Address } from "./target.ts";
@@ -87,6 +88,11 @@ export class SaveFlow {
   // requests.
   retryPending = $state(false);
   saveIncomplete = $derived.by(() => this.retryPending || this.#view().form?.save?.stopped === "pds_unreachable");
+  /**
+   * The bar offers Retry. Not while this browser is signed in to another account: a retry is refused then, so the bar
+   * says that instead, and what is incomplete waits for the member's own next save.
+   */
+  offersRetry = $derived.by(() => this.saveIncomplete && this.failure !== messageOf("account.changed"));
   saved = $derived.by(() => this.justSaved && !this.dirty && !this.saveIncomplete);
   /** The save bar says why the whole save failed, in place of what it says of each card. */
   alerting = $derived.by(
