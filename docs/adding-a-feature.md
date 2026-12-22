@@ -29,8 +29,8 @@ how it is done today; [what changes, and when](current-status.md#rules-that-are-
 
 5. **Wire it** (until N17). The area's file in `apps/api/src/wiring/` builds the domain and passes it to the module. Add the fake to
    the matching area file in `apps/api/src/server/http/test-deps/` so the contract tests still build.
-6. **The Eden type follows** (generated this way until N12). `apps/api/internal/app.d.ts`, which web imports, is generated from the routes by
-   `bun run app-types` in `apps/api`. The API and web type checks and web's tests run it first; nothing is committed.
+6. **The Eden type follows.** `bun run generate` in `apps/api` compiles the routes' type with `tsc` into `dist/`, and web
+   imports it as `@unset-sh/api/app`. The API and web type checks and web's tests run it first; nothing is committed.
 7. **Error codes.** A new failure the page may show needs an entry in `apps/web/src/lib/errors/catalog.ts` and its
    words in `messages.ts`; otherwise the page shows a generic error.
 8. **OAuth scope.** A record written to the member's own PDS repo needs a `repo:` scope in

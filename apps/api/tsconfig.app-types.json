@@ -4,8 +4,9 @@
     "noEmit": false,
     "declaration": true,
     "emitDeclarationOnly": true,
+    "noEmitOnError": true,
     "rootDir": ".",
-    "outDir": "out"
+    "outDir": "dist"
   },
   "include": [],
   "files": ["scripts/app-type.ts"]
