@@ -109,11 +109,20 @@ describe("guardedRequest review", () => {
       expect(response.status).toBe(status);
       expect(response.body).toHaveLength(0);
     }
-    handler = (_req, res) => {
-      res.writeHead(200, { "content-encoding": "gzip", "content-length": "0" });
-      res.end();
-    };
-    expect((await guard.request(plc, { url: URL_PLC })).body).toHaveLength(0);
+  });
+
+  test("a_length_of_zero_alone_does_not_make_a_body_empty_or_well_encoded", async () => {
+    const { guard } = guardFor({ "plc.directory": [PUBLIC] });
+    for (const [encoding, outcome] of [
+      ["identity", "resolved"],
+      ["gzip", "egress.encoding"],
+    ] as const) {
+      handler = (_req, res) => {
+        res.writeHead(200, { "content-encoding": encoding, "content-length": "0" });
+        res.end();
+      };
+      expect(await codeOf(guard.request(plc, { url: URL_PLC })), encoding).toBe(outcome);
+    }
   });
 
   test("deflate_and_br_decoded_and_accept_encoding_sent", async () => {

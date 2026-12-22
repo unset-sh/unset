@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { OAuthClient } from "@atproto/oauth-client";
 import { Secret } from "@unset-sh/server-kit";
 import { type Did, parseDid } from "../../../domains/identity/index.ts";
+import { NetGuardError } from "../../egress/index.ts";
 import type { PdsResult } from "../pds/pds-call.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import { loadServiceIdentity } from "../service-identity.ts";
@@ -116,6 +117,30 @@ describe("founding a community on the group host", () => {
       failure: "failed",
     });
     expect(logged).toEqual([["community.found_failed", { phase: "provision", kind: "SyntaxError" }]]);
+  });
+
+  test("a host that cannot be reached while provisioning is an outage, a request the guard refuses is not", async () => {
+    for (const [code, failure] of [
+      ["egress.timeout", "host_unreachable"],
+      ["egress.connect", "host_unreachable"],
+      ["egress.private_address", "failed"],
+    ] as const) {
+      const down = {
+        ...client,
+        oauthResolver: {
+          getAuthorizationServerMetadata: async () => {
+            throw new Error("Failed to resolve", { cause: new NetGuardError(code) });
+          },
+        },
+      } as unknown as OAuthClient;
+      const { found } = founding(
+        { kind: "ok", value: "service-auth" },
+        (path) => describeServer(path) ?? Response.json({}),
+        down,
+      );
+      const asked = await found(MEMBER, { name: "riders", displayName: "Riders", joinPolicy: "open" });
+      expect(asked, code).toEqual({ ok: false, failure });
+    }
   });
 
   test("the founder status the admission gave ends whatever provisioning did, by unset's own service auth", async () => {

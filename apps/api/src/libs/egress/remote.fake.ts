@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LookupAnswer } from "./resolve.ts";
 
-const TEST_HOSTS = ["unset.ac", "bsky.social", "plc.directory", "pds.example", "files.example"];
+const TEST_HOSTS = ["unset.ac", "bsky.social", "plc.directory", "pds.example", "files.example", "pds-test.dev"];
 
 /** A key and self-signed certificate for TEST_HOSTS, made with the openssl CLI. */
 export function testCertificate(): { key: string; cert: string } {

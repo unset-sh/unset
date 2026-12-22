@@ -193,7 +193,7 @@ describe("library fetch and the in-stack PLC directory", () => {
     const guard = {
       request: async (policy: Policy) => {
         policies.push(policy);
-        return { status: 200, headers: {}, body: new Uint8Array() };
+        return { status: 200, headers: new Headers(), body: new Uint8Array() };
       },
     };
     return { fetch: libraryFetch(guard, new URL(plcUrl)), policies };

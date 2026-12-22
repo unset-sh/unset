@@ -13,7 +13,10 @@ if (keyring === undefined) throw new Error("test keyring did not parse");
 export const sealer = createSealer(keyring);
 
 /** One API process's grants, with the wiring that ships, on these pools and this server. */
-export const memberGrants = (pools: { pool: Pool; lockPool: Pool }, server: ReturnType<typeof standInServer>) =>
+export const memberGrants = (
+  pools: { pool: Pool; lockPool: Pool },
+  server: Pick<ReturnType<typeof standInServer>, "answer">,
+) =>
   createMemberGrants({
     ...pools,
     groupLockPool: pools.lockPool,

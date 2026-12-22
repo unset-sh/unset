@@ -8,7 +8,7 @@ import { createIdentityNetwork } from "./identity-network.ts";
 type Seen = { policy: string; url: string; headers: unknown; timeoutMs: unknown; maxBytes: unknown };
 
 /** A stub guard (the remote hosts are unmanaged dependencies, TE-1) recording each request. */
-function guardAnswering(answer: () => Promise<{ status: number; body: Uint8Array }>) {
+function guardAnswering(answer: () => Promise<{ status: number; body: Uint8Array<ArrayBuffer> }>) {
   const seen: Seen[] = [];
   const guard = {
     request: async (policy: Policy, req: { url: string; headers?: unknown; timeoutMs?: number; maxBytes?: number }) => {
@@ -20,7 +20,7 @@ function guardAnswering(answer: () => Promise<{ status: number; body: Uint8Array
         maxBytes: req.maxBytes,
       });
       const { status, body } = await answer();
-      return { status, headers: {}, body };
+      return { status, headers: new Headers(), body };
     },
   };
   return { guard, seen };
@@ -181,7 +181,7 @@ describe("identity network on net-guard", () => {
     const guard = {
       request: async (policy: Policy) => {
         policies.push(policy);
-        return { status: 200, headers: {}, body: new Uint8Array() };
+        return { status: 200, headers: new Headers(), body: new Uint8Array() };
       },
     };
     const plcUrl = new URL("http://plc:2582");
