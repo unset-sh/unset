@@ -38,7 +38,8 @@ test("the hourly pass clears what is left of members erased lately, and of nobod
   await postgres.sql(
     database,
     `INSERT INTO app.erased_member (did, erased_at) VALUES
-       ('${STUCK}', now()), ('${BACK}', now() - interval '1 minute'), ('${GONE}', now() - interval '1 day'),
+       ('${STUCK}', now() - interval '47 hours'), ('${BACK}', now() - interval '30 hours'),
+       ('${GONE}', now() - interval '1 day'),
        ('${LONG_GONE}', now() - interval '3 days')`,
   );
   const left = new Set<Did>([GONE, LONG_GONE, MEMBER, BACK, STUCK]);
@@ -62,6 +63,33 @@ test("the hourly pass clears what is left of members erased lately, and of nobod
     wirePluginLeftovers({ log, erased, plugins }, jobs);
     await until(() => !left.has(GONE), 20_000);
     expect([...left]).toEqual([LONG_GONE, MEMBER, BACK, STUCK]);
+  } finally {
+    await jobs.stop();
+    await wipeQueue(valkey, prefix);
+  }
+}, 60_000);
+
+test("the pass reaches every member erased lately, however many went at one moment", async () => {
+  const letters = "abcdefghijklmnopqrstuvwxyz";
+  const many = Array.from({ length: 1_100 }, (_, n) => {
+    const own = [n / 676, n / 26, n].map((at) => letters[Math.floor(at) % 26]).join("");
+    return `did:plc:${own.padEnd(24, "2")}` as Did;
+  });
+  await postgres.empty(database);
+  await postgres.sql(
+    database,
+    `INSERT INTO app.erased_member (did, erased_at)
+       SELECT did, now() - interval '1 day' FROM unnest(ARRAY['${many.join("','")}']) AS did`,
+  );
+  const log = createLogger({ service: "backend", commit: "a".repeat(40), env: "test", write: () => undefined });
+  const erased = createErasedMembers(pool, { pool, log }, (_did, work) => work(new AbortController().signal));
+  const cleared: Did[] = [];
+  const prefix = `plugin-leftovers-test-${crypto.randomUUID()}`;
+  const jobs = createJobs({ valkey: VALKEY, log, prefix });
+  try {
+    wirePluginLeftovers({ log, erased, plugins: { forget: async (did) => void cleared.push(did) } }, jobs);
+    await until(() => cleared.length >= many.length, 30_000);
+    expect(cleared.toSorted()).toEqual(many.toSorted());
   } finally {
     await jobs.stop();
     await wipeQueue(valkey, prefix);

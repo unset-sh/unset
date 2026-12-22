@@ -7,8 +7,6 @@ import type { JobsWiring } from "./jobs.ts";
 
 /** Longer than the store takes a signed write (a minute) and than a queue outage usually lasts. */
 const LATELY_MS = 2 * 24 * 60 * 60 * 1000;
-/** Members one run deletes again; more than this in an hour leaves the earliest of them out. */
-const LIMIT = 1_000;
 
 export function wirePluginLeftovers(
   deps: {
@@ -24,7 +22,7 @@ export function wirePluginLeftovers(
     timeoutMs: 5 * 60_000,
     run: async (_id, signal) => {
       const since = new Date(Date.now() - LATELY_MS);
-      const count = await deps.erased.again(since, LIMIT, (did) => deps.plugins.forget(did), signal);
+      const count = await deps.erased.again(since, (did) => deps.plugins.forget(did), signal);
       deps.log.info("plugin.leftovers_done", { count });
     },
   });
