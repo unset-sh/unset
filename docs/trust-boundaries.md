@@ -25,6 +25,61 @@ boundary holds until its row lands.
 | Valkey (cache) and Valkey (queue) | Forgetful cache; persistent queue and tokens                                             | ACL users per process on the queue                           |
 | RustFS                            | S3-compatible object storage                                                             | Chat attachments, plugin packages                            |
 
+## Who decides who may read a page
+
+A member chooses who sees their page in the page record on their own PDS. unset.sh keeps that choice in two stores of
+its own, so it can decide without asking the PDS each time. The diagram shows where each fact lives and what reads it
+today. Arrows are reads and writes.
+
+```mermaid
+flowchart TB
+  record["Page record on the member's PDS<br/>the choice itself"]
+  subgraph pg [Postgres]
+    level["app.profile_level<br/>the level, and when it was read"]
+    standing["app.member and app.erased_member<br/>who has an account, whose is erased"]
+    queue["appview.page_change<br/>pages the graph worker must look at"]
+  end
+  fga["OpenFGA tuples<br/>owner, public, signed-in"]
+  writer["API and graph worker<br/>wiring/authz.ts"]
+  reader["Reading a page<br/>modules/profile/visible-cards.ts"]
+
+  record -->|"1. read under the page's lock"| writer
+  writer -->|"2. queue the page"| queue
+  writer -->|"3. later read wins"| level
+  level -->|"4. level held now"| writer
+  writer -->|"5. copy that level"| fga
+  record -->|"must allow"| reader
+  standing -->|"must not be closed"| reader
+  fga -->|"decides today"| reader
+  level -.->|"decides only when AUTHZ_MODE=postgres"| reader
+```
+
+_A page shows only when its record, the account's standing and the deciding store all allow it. The dotted path is off
+by default; `AUTHZ_MODE=compare` asks it too and reports differences, and OpenFGA's answer still counts._
+
+**Writing a level.** Postgres keeps the time each level was read from the page record and refuses one read earlier, so
+the order in which two writers finish does not matter there. OpenFGA has no such order, so a writer sends it whatever
+Postgres holds, reads Postgres again, and repeats when that changed meanwhile. The page is queued before the first of
+these writes and taken off the queue after the last check.
+
+**Example: a member makes a public page theirs alone.** The API queues the page, records `owner-only` in
+`app.profile_level`, removes the public and signed-in tuples from OpenFGA, and checks Postgres again. It then writes the
+page record. Once the tuples are gone, a visitor is told that the page is restricted, whatever the page record or a copy
+of it still says.
+
+**When something fails.** The member is told to try again, and the queued page stays. The graph worker takes it a minute
+later, copies the level Postgres holds to OpenFGA, and then reads the page record once more. It keeps trying for as long
+as OpenFGA does not answer, and logs `page.level_unsettled` once it has tried eight times. While a decision cannot be
+had, a reader gets an error, never the page.
+
+**Two standings are decided before either store is asked** (`apps/api/src/domains/authz/public-page.ts`). A member who
+was erased, or who came back and whose page has not been read since, has no page for anyone else. Someone who never
+signed in to unset.sh has nothing to decide from: once a read shows that nothing is held about them, their public page's
+own record decides.
+
+The cases both stores must answer alike are in `apps/api/src/domains/authz/test-permission-cases.ts`; what each failure
+leaves behind is in `apps/api/src/wiring/authz.integration.test.ts`.
+
 ## Boundaries and their checks
 
 **Browser to web.** Sessions ride `__Host-` cookies; forms pass SvelteKit's origin check; the page's CSP limits
@@ -37,9 +92,8 @@ bearer credential. Every product route names its resource and action, and `may()
 refusing when OpenFGA cannot answer. Postgres can give the same decision from the `backend` role's own reads
 (`AUTHZ_MODE` in [the API's settings](env/api.md)); it is off, or only compared, until N13 ends. A page shows to
 someone other than its owner only when its record and the decision both allow it, a public page included, so while the
-decision cannot be had a visitor gets an error instead of the page. Someone who never signed in to unset.sh has nothing
-to decide from: once a read shows that nothing is held about them, their public page's own record decides
-(`apps/api/src/domains/authz/public-page.ts`).
+decision cannot be had a visitor gets an error instead of the page. [Who decides who may read a
+page](#who-decides-who-may-read-a-page) follows one page through that.
 
 **Chat door to API.** Mutual TLS, then a signed envelope per request: the door's key (kid `door`, audience `api`),
 at most 60 seconds old, accepted once, with an exact field set (`apps/api/src/modules/chat/index.ts`, the

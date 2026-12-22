@@ -26,12 +26,15 @@ Load the matching guidance before the relevant work.
   record and these tuples (apps/api `modules/profile/visible-cards.ts`) and retries a failed write. The tuples follow
   the record at each sign-in and whenever the indexer sees the page's visibility change on the network, whichever app
   changed it: the indexer queues the member in `appview.page_change` and the graph worker runs `sync`
-  (`domains/profile/operations.ts`), retrying with backoff. A daily sweep queues every signed-in member again.
+  (`domains/profile/operations.ts`) under the page's lock, retrying with backoff. A daily sweep queues every signed-in member again.
 - Until OpenFGA goes, the API writes each page level to `app.profile_level` as well, for the Postgres decision (apps/api
   `libs/postgres/authorizer.ts`, `wiring/authz.ts`). Both answer the same cases; a rule changed here changes there.
-  A level counts there only once it was read from the page record (`verified`), and one read before a member's erasure is
-  refused after they return (`not_before`). Ask `readingNow` before reading the page, and record under the page's lock.
-- Who may read a page whose record says public is decided in apps/api `domains/authz/public-page.ts` alone, also for
+  A level counts there only once it was read from the page record (`verified`), and never replaces one read later
+  (`read_at`). Ask `readingNow` before reading the page, and record under the page's lock.
+- OpenFGA gets the level Postgres holds, never one straight from a caller, and Postgres is read again after each write
+  ([how a level is written](../../docs/trust-boundaries.md#who-decides-who-may-read-a-page)). Queue the page before such
+  a write: a check afterwards does not help when the process dies first.
+- Who may read a page whose record says public or signed-in is decided in apps/api `domains/authz/public-page.ts` alone, also for
   someone with no account here and for the listings search engines get.
 - The application database remains authoritative. Relationship projections need explicit permitted writers, reconciliation and partial-failure handling; cross-system writes are not atomic.
 - Model and tuple writes target an explicitly authorized environment with scoped store/model identifiers. Use disposable data for experiments.

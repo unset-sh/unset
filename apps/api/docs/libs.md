@@ -119,11 +119,16 @@ or event bus. Each follows the same rule, and a new queue follows it too:
   the lease and deletes only while that lease still holds, so a crash leaves the row to come back, and a change queued
   again during the run is not lost. The plugin stream's pending entries play the same part: an unfinished delivery is
   claimed again once idle.
-- A `page_change` run syncs the page's level with the authorizer, then moves each card its level puts in the other
-  store under the page's own lease (`domains/page/page-lease.ts`), reading public pictures through the same Ozone check as
+- A `page_change` run first copies the level Postgres holds to OpenFGA, which needs nothing from the member's PDS. Then,
+  under the page's own lease (`domains/page/page-lease.ts`), it syncs the level with the page record and moves each card
+  that level puts in the other store, reading public pictures through the same Ozone check as
   the API (`wiring/picture-check.ts`) (`server/jobs/page-sync.ts` `syncPage`); a card that stays where it was keeps the change
   queued and backing off. `PATCH /me/page` and sign-in queue the page themselves when a card stayed, so a move the PDS
   refused is tried again even when the indexer saw no change.
+- Each write of a page level also queues the page beforehand, due a minute later, and takes that back once both stores
+  have the level (`wiring/authz.ts`, `page-changes.ts` `ahead` and `finished`). It is not taken back when anything else
+  queued the page. A run out of tries is dropped only when OpenFGA has the level Postgres holds; otherwise it stays, and
+  `page.level_unsettled` counts it.
 - Every drop is logged with an event code and counts, never a member id: `page.sync_dropped`, `plugin.event_dropped`,
   `plugin.event_unreadable` and `plugin.event_gone`. A raise that fails is logged as `plugin.event_raise_failed`; the
   member's own action has already succeeded.
