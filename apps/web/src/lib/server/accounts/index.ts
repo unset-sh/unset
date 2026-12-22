@@ -535,19 +535,33 @@ export type Accounts = {
    * Every card on the member's page, in page order, including ones a public page would hide: empty cards, and cards
    * of a kind web does not know as `unknown`.
    */
-  ownCards(token: string, deadline: AbortSignal): Promise<{ ok: true; cards: readonly OwnedCard[] } | Refusal>;
+  /** `versions`: the public copy of each card whose private one in `cards` differs from it. */
+  ownCards(
+    token: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; cards: readonly OwnedCard[]; versions?: readonly OwnedCard[] } | Refusal>;
   /**
    * Writes changed cards, new cards (an empty rkey) and deletes, and the page's order and layouts, in one commit. The
    * answer's rkey and CID replace the draft's.
    */
-  /** Who sees one card: its own level, or null to follow the page; the card may move between repo and space. */
+  /**
+   * Who sees one card: its own level, or null to follow the page; the card may move between repo and space. `keep`: of
+   * two versions of the card, `cid` is the one to keep.
+   */
   setCardVisibility(
     token: string,
     rkey: string,
     cid: string,
     visibility: CardLevel | null,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; card: { readonly cid: string; readonly visibility?: CardLevel } } | Refusal>;
+    keep?: boolean,
+  ): Promise<
+    | {
+        ok: true;
+        card: { readonly cid: string; readonly visibility?: CardLevel; readonly unfinished?: "moving" };
+      }
+    | Refusal
+  >;
   saveDocuments(
     token: string,
     documents: readonly DocumentDraft[],
@@ -576,17 +590,17 @@ export type Accounts = {
     origin: UploadOrigin,
     deadline: AbortSignal,
   ): Promise<{ ok: true; draft: ImageDraft } | Refusal>;
-  /** Who sees the member's profile, as their main page chooses it. */
+  /** Who sees the member's profile, as their main page chooses it. `unfinished`: as a card's (OwnedCard). */
   visibility(
     token: string,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; visibility: Visibility; chosen?: boolean } | Refusal>;
+  ): Promise<{ ok: true; visibility: Visibility; chosen?: boolean; unfinished?: OwnedCard["unfinished"] } | Refusal>;
   /** `unmoved`: cards that could not be moved to match the new level yet; choosing again retries. */
   setVisibility(
     token: string,
     visibility: Visibility,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; visibility: Visibility; unmoved?: number } | Refusal>;
+  ): Promise<{ ok: true; visibility: Visibility; unmoved?: number; unfinished?: OwnedCard["unfinished"] } | Refusal>;
   preferences(token: string, deadline: AbortSignal): Promise<{ ok: true; preferences: Preferences } | Refusal>;
   /** Sets the preferences given and keeps the rest; answers them all as stored. */
   setPreferences(

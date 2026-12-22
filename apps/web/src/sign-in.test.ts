@@ -20,6 +20,9 @@ const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
 /** The blob CID the fake backend names for any chosen avatar. */
 const CHOSEN = "bafkreictnq2rvyk6l5pd3q33zro6vcvwihtq7qcddieiuhlijlxs5pz6lm";
+/** A library picture of the member's, as the API and as web address it. */
+const PICTURE = `/users/${DID}/images/3lbxyz2kl5c2a/${CHOSEN}`;
+const PICTURE_ADDRESS = `/images/${DID}/3lbxyz2kl5c2a/${CHOSEN}`;
 const CHAT = "https://chat.unset.test";
 const STATE = "s".repeat(43);
 const TICKET = "eyJ0aWNrZXQiOnRydWV9.c2lnbmF0dXJl";
@@ -68,8 +71,15 @@ const freshState = () => ({
       cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi",
       text: "A day on the coast.",
     },
-  ],
+  ] as { rkey: string; cid: string; text: string; visibility?: string; unfinished?: string }[],
+  /** The other version of a card, as `/me/page/documents` lists it. */
+  versions: [] as { rkey: string; cid: string; text: string }[],
   documentWrites: [] as unknown[],
+  /** A change to fewer people that is not over: as `/me/page` says on a read, and once a level is saved. */
+  pageUnfinished: undefined as "moving" | "conflict" | undefined,
+  saveUnfinished: undefined as "moving" | undefined,
+  /** Who the API gives PICTURE and any avatar to. */
+  pictureFor: "everyone" as "everyone" | "members" | "nobody",
   calls: [] as {
     path: string;
     method: string | undefined;
@@ -219,6 +229,11 @@ function answer(method: string, path: string, token: string | undefined, body: R
   }
   if (method === "GET" && path === "/official-accounts") return json(200, { data: [OTHER] });
   const live = token !== undefined && state.tokens.has(token);
+  if (method === "GET" && [PICTURE, `/users/${DID}/avatar`].includes(decodeURIComponent(path))) {
+    return state.pictureFor === "everyone" || (state.pictureFor === "members" && live)
+      ? { status: 200, body: "picture", type: "application/octet-stream" }
+      : problem(404, "not_found");
+  }
   if (method === "POST" && path === "/auth/sign-out") {
     if (!live) return problem(401, "no_session");
     state.tokens.delete(token);
@@ -298,7 +313,11 @@ function answer(method: string, path: string, token: string | undefined, body: R
   if (method === "GET" && /^\/users\/did(?::|%3A)[^/]+\/relationship$/.test(path)) {
     return json(200, { follow: "none", friend: "none", blocked: false, muted: false });
   }
-  if (method === "GET" && path === "/me/page") return json(200, { visibility: state.visibility });
+  if (method === "GET" && path === "/me/page")
+    return json(200, {
+      visibility: state.visibility,
+      ...(state.pageUnfinished === undefined ? {} : { unfinished: state.pageUnfinished }),
+    });
   const preferences = () => ({
     friendRequests: "anyone",
     followerCount: "only-me",
@@ -321,7 +340,8 @@ function answer(method: string, path: string, token: string | undefined, body: R
   }
   if (method === "GET" && path === "/me/page/documents") {
     const cards = state.documents.map((document) => ({ kind: "text", ...document }));
-    return json(200, { cards });
+    const versions = state.versions.map((document) => ({ kind: "text", ...document }));
+    return json(200, { cards, ...(versions.length > 0 ? { versions } : {}) });
   }
   if (method === "PATCH" && path === "/me/page/documents") {
     const documents = (body as { documents?: unknown }).documents;
@@ -352,7 +372,10 @@ function answer(method: string, path: string, token: string | undefined, body: R
   }
   if (method === "PATCH" && path === "/me/page") {
     state.visibility = body.visibility ?? "";
-    return json(200, { visibility: state.visibility });
+    return json(200, {
+      visibility: state.visibility,
+      ...(state.saveUnfinished === undefined ? {} : { unfinished: state.saveUnfinished, unmoved: 2 }),
+    });
   }
   return problem(404, "not_found");
 }
@@ -944,6 +967,65 @@ describe("who sees the profile", () => {
       state.calls.filter((call) => call.path === "/me/page" && Object.keys(call.body as object).length > 0),
     ).toEqual([]);
     expect(state.visibility).toBe("public");
+  });
+});
+
+describe("a picture whose card closes", () => {
+  test.each([
+    ["a card's picture", PICTURE_ADDRESS],
+    ["an avatar", `/avatars/${DID}`],
+  ])("%s is kept by no browser or cache, so the next request is refused it", async (_what, address) => {
+    const visitor = new Browser();
+    const open = await visitor.call(address);
+    expect(open.body).toContain("picture");
+    expect(open.headers["cache-control"]).toBe("no-store");
+    state.pictureFor = "nobody";
+    const again = await visitor.call(address, {
+      headers: { "if-none-match": String(open.headers.etag ?? "*"), "if-modified-since": new Date().toUTCString() },
+    });
+    expect(again.status).not.toBe(304);
+    expect(again.body).not.toContain("picture");
+  });
+
+  test("a member is given a private card's picture, a visitor is not, and neither copy is kept", async () => {
+    state.pictureFor = "members";
+    const shown = await (await signedIn()).call(PICTURE_ADDRESS);
+    expect(shown.body).toContain("picture");
+    expect(shown.headers["cache-control"]).toContain("no-store");
+    expect((await new Browser().call(PICTURE_ADDRESS)).status).toBe(404);
+  });
+});
+
+describe("a change to fewer people that is not over", () => {
+  beforeEach(() => {
+    state.sessionDid = "did:plc:dddddddddddddddddddddddd";
+  });
+
+  test("saving says it is in effect, and does not ask for another save", async () => {
+    state.saveUnfinished = "moving";
+    const saved = await (await signedIn()).call("/settings/privacy?/visibility", { form: { visibility: "only-me" } });
+    expect(saved.body).toContain("It is in effect now.");
+    expect(saved.body).not.toContain("Save again");
+  });
+
+  test("a page opened again outside unset asks who sees it, until they save", async () => {
+    state.visibility = "only-me";
+    state.pageUnfinished = "conflict";
+    const browser = await signedIn();
+    expect((await browser.call("/settings/privacy")).body).toContain("Save who can see your page again");
+    const saved = await browser.call("/settings/privacy?/visibility", { form: { visibility: "public" } });
+    expect(saved.body).not.toContain("Save who can see your page again");
+  });
+
+  test("the editor shows both versions of a card that has two", async () => {
+    const [card] = state.documents;
+    if (card === undefined) throw new Error("no card");
+    state.documents = [{ ...card, visibility: "only-me", unfinished: "conflict" }];
+    state.versions = [{ ...card, cid: CHOSEN, text: "A night in the hills." }];
+    const editor = await (await signedIn()).call("/me/@alice.example.com");
+    expect(editor.body).toContain("Text card: two versions");
+    expect(editor.body).toContain("A day on the coast.");
+    expect(editor.body).toContain("A night in the hills.");
   });
 });
 

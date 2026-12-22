@@ -1,5 +1,5 @@
 // GET /avatars/<did>[?v=<cid>]: the WebP the member chose as their avatar, read through backend. With `v`, only that
-// version while it is still the avatar. Kept five minutes. A member with no chosen picture gets a transparent pixel, so
+// version while it is still the avatar. Never kept, as /images is not. A member with no chosen picture gets a transparent pixel, so
 // the generated avatar beneath shows.
 import { error } from "@sveltejs/kit";
 import { CID, DID } from "#lib/image-library/library-image.ts";
@@ -28,7 +28,7 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
   return new Response(read.ok ? read.bytes : NONE, {
     headers: {
       "content-type": read.ok ? "image/webp" : "image/png",
-      "cache-control": "public, max-age=300",
+      "cache-control": "no-store",
       "content-disposition": "inline",
     },
   });
