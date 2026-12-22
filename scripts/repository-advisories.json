@@ -1,0 +1,221 @@
+{
+  "note": "What scripts/repository-advisories.ts asks GitHub about, most exposed first: without a token GitHub answers 60 requests an hour. Package versions come from bun.lock, and an image's from its tag. An image without a version in its tag is listed with its digest and the version that digest holds, so a new digest needs a new line here.",
+  "packages": [
+    {
+      "repository": "better-auth/better-auth",
+      "names": [
+        "better-auth",
+        "@better-auth/cimd",
+        "@better-auth/drizzle-adapter",
+        "@better-auth/mcp",
+        "@better-auth/oauth-provider",
+        "@better-auth/passkey"
+      ]
+    },
+    {
+      "repository": "MasterKale/SimpleWebAuthn",
+      "names": ["@simplewebauthn/server"]
+    },
+    {
+      "repository": "sveltejs/kit",
+      "names": ["@sveltejs/kit", "@sveltejs/adapter-node"]
+    },
+    {
+      "repository": "sveltejs/svelte",
+      "names": ["svelte"]
+    },
+    {
+      "repository": "elysiajs/elysia",
+      "names": ["elysia"]
+    },
+    {
+      "repository": "elysiajs/elysia-openapi",
+      "names": ["@elysia/openapi"]
+    },
+    {
+      "repository": "bluesky-social/atproto",
+      "names": [
+        "@atproto/api",
+        "@atproto/oauth-client",
+        "@atproto/oauth-types",
+        "@atproto/oauth-scopes",
+        "@atproto/jwk-jose",
+        "@atproto/crypto",
+        "@atproto/common-web",
+        "@atproto/syntax",
+        "@atproto/xrpc",
+        "@atproto-labs/did-resolver",
+        "@atproto-labs/handle-resolver",
+        "@atproto-labs/identity-resolver"
+      ]
+    },
+    {
+      "repository": "nodemailer/nodemailer",
+      "names": ["nodemailer"]
+    },
+    {
+      "repository": "openfga/js-sdk",
+      "names": ["@openfga/sdk"]
+    },
+    {
+      "repository": "drizzle-team/drizzle-orm",
+      "names": ["drizzle-orm"]
+    },
+    {
+      "repository": "modelcontextprotocol/typescript-sdk",
+      "names": ["@modelcontextprotocol/server"]
+    },
+    {
+      "repository": "panva/jose",
+      "names": ["jose"]
+    },
+    {
+      "repository": "paulmillr/noble-hashes",
+      "names": ["@noble/hashes"]
+    },
+    {
+      "repository": "colinhacks/zod",
+      "names": ["zod"]
+    },
+    {
+      "repository": "lovell/sharp",
+      "names": ["sharp"]
+    },
+    {
+      "repository": "kane50613/takumi",
+      "names": ["@takumi-rs/core"]
+    },
+    {
+      "repository": "cloudflare/workerd",
+      "names": ["workerd"]
+    },
+    {
+      "repository": "matrix-org/matrix-js-sdk",
+      "names": ["matrix-js-sdk"]
+    },
+    {
+      "repository": "matrix-org/matrix-sdk-crypto-wasm",
+      "names": ["@matrix-org/matrix-sdk-crypto-wasm"]
+    },
+    {
+      "repository": "cure53/DOMPurify",
+      "names": ["dompurify"]
+    },
+    {
+      "repository": "sveltejs/devalue",
+      "names": ["devalue"]
+    },
+    {
+      "repository": "KaTeX/KaTeX",
+      "names": ["katex"]
+    },
+    {
+      "repository": "Milkdown/milkdown",
+      "names": ["@milkdown/crepe", "@milkdown/kit"]
+    },
+    {
+      "repository": "beynar/svelte-streamdown",
+      "names": ["svelte-streamdown"]
+    },
+    {
+      "repository": "shikijs/shiki",
+      "names": ["shiki"]
+    },
+    {
+      "repository": "huntabyte/bits-ui",
+      "names": ["bits-ui"]
+    },
+    {
+      "repository": "vitejs/vite",
+      "names": ["vite"]
+    }
+  ],
+  "images": [
+    {
+      "repository": "traefik/traefik",
+      "image": "traefik",
+      "digest": "sha256:b6dce0b5902ca369f049d44a97f4932856472682764e2572f760694a9e61c968",
+      "version": "3.7.23"
+    },
+    {
+      "repository": "oven-sh/bun",
+      "image": "oven/bun"
+    },
+    {
+      "repository": "bluesky-social/pds",
+      "image": "ghcr.io/bluesky-social/pds",
+      "digest": "sha256:56a265473c54e76aa69902f73a6ec6eb44d90b49a40526a725bcf69ec3e22f93",
+      "version": "0.4.6000"
+    },
+    {
+      "repository": "bluesky-social/atproto",
+      "image": "ghcr.io/bluesky-social/pds",
+      "digest": "sha256:56a265473c54e76aa69902f73a6ec6eb44d90b49a40526a725bcf69ec3e22f93",
+      "package": "@atproto/pds",
+      "version": "0.6.0"
+    },
+    {
+      "repository": "element-hq/synapse",
+      "image": "unset-local-synapse"
+    },
+    {
+      "repository": "openfga/openfga",
+      "image": "openfga/openfga"
+    },
+    {
+      "repository": "valkey-io/valkey",
+      "image": "valkey/valkey"
+    },
+    {
+      "repository": "rustfs/rustfs",
+      "image": "rustfs/rustfs"
+    },
+    {
+      "repository": "bluesky-social/group-host",
+      "image": "ghcr.io/bluesky-social/group-host",
+      "digest": "sha256:9d16c0e1245e305000f61be137b8e4901bf24ce0079f7ecf930491494f2b5e5b",
+      "version": "0.13.0"
+    },
+    {
+      "repository": "bluesky-social/ozone",
+      "image": "ghcr.io/bluesky-social/ozone",
+      "digest": "sha256:4d88c2f12c0e48125411d1647c30a19a4211f89ee0e44f102cabb990829b3fc4"
+    },
+    {
+      "repository": "bluesky-social/indigo",
+      "image": "ghcr.io/bluesky-social/indigo/tap",
+      "digest": "sha256:5e20bfe416d29fcd215ed8bf99f10b2ab825a6de4e5599846dd33967ade2abeb",
+      "version": "0.1.10"
+    },
+    {
+      "repository": "stripe/smokescreen",
+      "image": "ghcr.io/stripe/smokescreen"
+    },
+    {
+      "repository": "searxng/searxng",
+      "image": "searxng/searxng"
+    },
+    {
+      "repository": "axllent/mailpit",
+      "image": "axllent/mailpit"
+    }
+  ],
+  "elsewhere": [
+    {
+      "image": "postgres",
+      "where": "https://www.postgresql.org/support/security/"
+    },
+    {
+      "image": "node",
+      "where": "https://nodejs.org/en/blog/vulnerability"
+    },
+    {
+      "image": "python",
+      "where": "https://www.python.org/dev/security/"
+    },
+    {
+      "image": "gcr.io/distroless/python3-debian13",
+      "where": "https://www.debian.org/security/"
+    }
+  ]
+}

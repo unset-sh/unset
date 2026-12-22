@@ -244,6 +244,12 @@ entry fails the scan again.
   workspace's), the OSV advisories filed against each package name, and whether npm has a newer stable release, as a
   table in the job summary. It fails on an advisory not triaged in `scripts/scan/osv-scanner.toml`, since advisory
   ranges often miss a prerelease.
+- `bun scripts/repository-advisories.ts` reads the advisories that our main packages and images publish in their own
+  GitHub repositories, as many of them reach neither `bun audit` nor the image scan. `scripts/repository-advisories.json`
+  names each repository and what we use of it; a deployed image missing there fails its test. It fails on an advisory
+  that covers our version and is not triaged in `scripts/scan/osv-scanner.toml`. It uses no token: a repository it could
+  not read, often because GitHub's limit for the runner's address is used up, is listed as "not checked", and a run
+  that could check nothing fails.
 - `sh scripts/scan/scan.sh` on the week's code, so a new advisory against an unchanged lockfile still shows.
 - `bun run mutation`: Stryker (`scripts/scan/stryker.config.json`) on `packages/authz`, the permission code, with
   OpenFGA running. It reruns `bun test packages/authz` once per mutant in a sandbox copy, so it is slow and kept to
