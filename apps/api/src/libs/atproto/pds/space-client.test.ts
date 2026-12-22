@@ -101,9 +101,16 @@ describe("a member's first write to a space", () => {
     expect(await own.get(DID, NOTE, "a")).toMatchObject({ ok: true, value: { value: { text: "a" } } });
   });
 
-  test("a listing that names no spaces at all makes none", async () => {
-    const { spaces, own } = pds([spaceAt(PRIVATE, "3n3nuu23k2l2d")], () => Response.json({}));
+  test.each([
+    ["no list", {}],
+    ["an entry without an address", { spaces: [{}] }],
+    ["an entry that is nothing", { spaces: [null] }],
+    ["an address of another type", { spaces: [{ space: spaceAt(FRIENDS, "self") }] }],
+    ["an address without a key", { spaces: [{ space: spaceAt(PRIVATE, "") }] }],
+    ["a usable address beside one that is not", { spaces: [{ space: spaceAt(PRIVATE, "3n3nuu23k2l2d") }, {}] }],
+  ])("a listing with %s makes no space and stores nothing", async (_name, answer) => {
+    const { spaces, own } = pds([], () => Response.json(answer));
     expect((await own.put(DID, NOTE, "a", note("a"))).ok).toBe(false);
-    expect(spaces).toHaveLength(1);
+    expect(spaces).toEqual([]);
   });
 });

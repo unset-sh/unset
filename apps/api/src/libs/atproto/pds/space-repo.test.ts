@@ -556,7 +556,8 @@ describe("friendship protocol provisioning", () => {
     const agent = {
       fetchHandler: async (path: string) => {
         const url = new URL(path, "https://pds.test");
-        if (url.pathname.endsWith("listSpaces")) return Response.json({ spaces: [{ space: inbox }] });
+        if (url.pathname.endsWith("listSpaces"))
+          return Response.json({ spaces: [{ space: `at:space/${DID}/${url.searchParams.get("spaceType")}/self` }] });
         const cursor = url.searchParams.get("cursor") ?? "";
         queries.push(cursor);
         return Response.json({

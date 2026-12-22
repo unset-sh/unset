@@ -91,12 +91,14 @@ export async function findSpace(agent: Agent, did: Did, type: SpaceType = PRIVAT
   const listed = await xrpc(agent, "com.atproto.space.listSpaces", {
     query: { spaceType: type, spaceDid: did },
   });
-  // Taken for "none", an answer without the list would have a second space made.
+  const at = `at:space/${did}/${type}/`;
+  const usable = (space: unknown): space is string =>
+    typeof space === "string" && space.startsWith(at) && space.length > at.length;
+  // Taken for "none", an answer that names no usable space would have a second one made.
   if (!Array.isArray(listed.spaces)) throw new Error("listSpaces answered no list");
-  const found = (listed.spaces as { space?: unknown }[])
-    .map((entry) => entry.space)
-    .find((space) => typeof space === "string");
-  return typeof found === "string" ? found : undefined;
+  const spaces = (listed.spaces as ({ space?: unknown } | null)[]).map((entry) => entry?.space);
+  if (!spaces.every(usable)) throw new Error("listSpaces answered a space without a usable address");
+  return spaces[0];
 }
 
 /**
