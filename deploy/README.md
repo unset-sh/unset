@@ -6,11 +6,11 @@ each stays until its row lands ([what changes, and when](../docs/current-status.
 How the Unset stack is put up (agent-kit org-0023). This folder started clean on 2026-11-25. Nothing in it comes
 from `unset-sh/deployment`.
 
-| Folder                | What it holds                                                                                                                                            |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `services/<group>/`   | One group of containers and its settings: a folder for each piece of outside software, and `unset/` for our own images. One `compose.yaml` each.         |
-| `environments/<env>/` | Where the stack runs (`chatbrowser` and `staging`, later `production`): which groups, that environment's values and secret file paths. No secret values. |
-| `test/`               | The health checks that read the environments' compose files (`test/health`).                                                                             |
+| Folder                | What it holds                                                                                                                                                                                            |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `services/<group>/`   | One group of containers and its settings: a folder for each piece of outside software, and `unset/` for our own images. One `compose.yaml` each, and a `kubernetes.yaml` for those that also run on K3s. |
+| `environments/<env>/` | Where the stack runs (`chatbrowser`, `staging` and `k3s-staging`, later `production`): which groups, that environment's values and secret file paths. No secret values.                                  |
+| `test/`               | The health checks that read the environments' compose files (`test/health`).                                                                                                                             |
 
 A group is named after its software, never after a runtime: there is no `docker/` and `podman/` copy. A runtime-specific
 file (a Podman systemd unit, if we adopt them) sits beside the group's compose file. The agent services (DeepWiki,

@@ -1,0 +1,84 @@
+// The K3s environment's manifests (deploy/environments/k3s-staging) keep Compose's hardening and networks. They are
+// read as files, because CI has no kubectl to render them; the app namespace's `restricted` policy and network-test.sh
+// check the running pods.
+import { expect, test } from "bun:test";
+import { Glob, YAML } from "bun";
+
+const root = new URL("..", import.meta.url).pathname;
+type Rule = { ports?: { port: number }[]; to?: object[]; from?: object[] };
+type Pod = {
+  securityContext?: { runAsUser?: number };
+  containers: { image: string; resources?: { limits?: object } }[];
+};
+type Manifest = {
+  kind: string;
+  metadata: { name: string };
+  spec: { ingress?: Rule[]; egress?: Rule[]; template?: { spec: Pod } };
+};
+const read = async (path: string) =>
+  [YAML.parse(await Bun.file(root + path).text()) as Manifest | Manifest[]].flat().filter((each) => each !== null);
+function named(manifests: Manifest[], name: string): Manifest["spec"] {
+  const found = manifests.find(({ metadata }) => metadata.name === name);
+  if (found === undefined) throw new Error(`no manifest named ${name}`);
+  return found.spec;
+}
+
+const files = [
+  ...new Glob("deploy/services/*/kubernetes.yaml").scanSync(root),
+  "deploy/environments/k3s-staging/app/setup.yaml",
+];
+const workloads = (await Promise.all(files.map(read)))
+  .flat()
+  .filter(({ kind }) => ["Deployment", "StatefulSet", "DaemonSet", "Job"].includes(kind));
+const policies = await read("deploy/environments/k3s-staging/app/network.yaml");
+
+test("every workload names its user and limits, and outside images are pinned by digest", () => {
+  expect(workloads.length).toBeGreaterThan(15);
+  for (const { metadata, spec } of workloads) {
+    const { securityContext, containers = [] } = spec.template?.spec ?? {};
+    // hardening.yaml patches the first container only.
+    expect(containers, metadata.name).toHaveLength(1);
+    expect(securityContext?.runAsUser, metadata.name).toBeGreaterThan(0);
+    expect(containers[0]?.resources?.limits, metadata.name).toBeDefined();
+    expect(containers[0]?.image, metadata.name).toMatch(/^unset\/[a-z-]+$|@sha256:[0-9a-f]{64}$/);
+  }
+});
+
+test("hardening.yaml reaches every kind of workload", async () => {
+  type Kustomization = { patches: { path?: string; target: { kind: string } }[] };
+  const patched: string[] = [];
+  for (const folder of ["app", "edge"]) {
+    const path = `${root}deploy/environments/k3s-staging/${folder}/kustomization.yaml`;
+    const { patches } = YAML.parse(await Bun.file(path).text()) as Kustomization;
+    patched.push(...patches.filter((patch) => patch.path === "../hardening.yaml").map(({ target }) => target.kind));
+  }
+  expect(patched.sort()).toEqual(["DaemonSet", "Deployment", "Job", "StatefulSet"]);
+});
+
+test("the network is closed unless a rule opens it, and no rule opens it to every address", () => {
+  expect(named(policies, "default-deny") as object).toEqual({ podSelector: {}, policyTypes: ["Ingress", "Egress"] });
+  for (const { metadata, spec } of policies) {
+    // The databases' instance managers call the Kubernetes API, whose address is each node's own.
+    const open = (spec.egress ?? []).filter(({ to }) => to === undefined).flatMap(({ ports }) => ports ?? []);
+    const allowed = ["postgres", "plc-db"].includes(metadata.name) ? [{ port: 6443 }] : [];
+    expect(open, metadata.name).toEqual(allowed);
+    expect(
+      (spec.ingress ?? []).every(({ from }) => from !== undefined),
+      metadata.name,
+    ).toBe(true);
+  }
+});
+
+test("the plugin runner opens the API's plugin calls alone, and the image worker nothing", () => {
+  expect(named(policies, "plugin-runner").egress).toEqual([
+    { ports: [{ port: 8082 }], to: [{ podSelector: { matchLabels: { app: "api" } } }] },
+  ]);
+  expect(named(policies, "image-worker").egress).toBeUndefined();
+});
+
+test("one indexer reads Tap", () => {
+  expect(named(workloads, "indexer")).toMatchObject({ replicas: 1, strategy: { type: "Recreate" } });
+  expect(named(policies, "tap").ingress).toEqual([
+    { ports: [{ port: 2480 }], from: [{ podSelector: { matchLabels: { app: "indexer" } } }] },
+  ]);
+});

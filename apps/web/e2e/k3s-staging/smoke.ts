@@ -1,0 +1,176 @@
+// The K3s staging cluster, proved from outside it (deploy/environments/k3s-staging/README.md): a new member signs up on
+// the cluster's own PDS, confirms their email, makes a profile, is shown to a signed-out visitor, signs in again from
+// another browser, and a record written straight to the PDS reaches the page through Tap and the indexer.
+// NODE_IP names the node to use, BROWSER an installed Chromium when Playwright's own is not there.
+import { execFileSync, spawn } from "node:child_process";
+import { createHash, X509Certificate } from "node:crypto";
+import { connect } from "node:tls";
+import { chromium, expect, type Browser, type Page } from "@playwright/test";
+import { jpegWithMetadata } from "../no-js/picture.ts";
+
+const WEB = "https://k3s.unset.sh";
+const PDS = "https://k3s.unset.ac";
+const MAIL_PORT = 18025;
+const NODE = process.env["NODE_IP"] ?? "";
+if (NODE === "") throw new Error("NODE_IP is not set");
+const kubectl = (...args: string[]) => execFileSync("kubectl", ["-n", "unset", ...args], { encoding: "utf8" }).trim();
+
+/** The served certificate's key, once its chain and name have checked out against the cluster's own CA. */
+function trustedKey(host: string, ca: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const socket = connect({ host, port: 443, servername: new URL(WEB).host, ca }, () => {
+      const { publicKey } = new X509Certificate(socket.getPeerCertificate().raw);
+      socket.end();
+      resolve(
+        createHash("sha256")
+          .update(publicKey.export({ type: "spki", format: "der" }))
+          .digest("base64"),
+      );
+    });
+    socket.on("error", reject);
+  });
+}
+
+async function openBrowser(): Promise<Browser> {
+  const key = await trustedKey(
+    NODE,
+    kubectl("get", "configmap", "public-keys", "-o", "jsonpath={.data.edge-ca\\.crt}"),
+  );
+  const names = ["k3s.unset.sh", "k3s.unset.ac", "*.k3s.unset.name"].map((name) => `MAP ${name} ${NODE}`);
+  return chromium.launch({
+    ...(process.env["BROWSER"] === undefined ? {} : { executablePath: process.env["BROWSER"] }),
+    args: [`--host-resolver-rules=${names.join(", ")}`, `--ignore-certificate-errors-spki-list=${key}`],
+  });
+}
+
+const INVITE = `const password = require("fs").readFileSync("/run/secrets/pds_admin_password", "utf8").trim();
+fetch("http://127.0.0.1:2583/xrpc/com.atproto.server.createInviteCode", {
+  method: "POST",
+  headers: { authorization: "Basic " + btoa("admin:" + password), "content-type": "application/json" },
+  body: JSON.stringify({ useCount: 1 }),
+}).then((r) => r.json()).then(({ code }) => console.log(code));`;
+
+/** One call to the PDS by its public name, from a page on its origin. */
+const xrpc = (page: Page, method: string, body: unknown, token?: string): Promise<Record<string, string>> =>
+  page.evaluate(
+    async ({ method, body, token }) => {
+      const headers: Record<string, string> = {};
+      if (body !== null) headers["content-type"] = "application/json";
+      if (token !== undefined) headers["authorization"] = `Bearer ${token}`;
+      const response = await fetch(`/xrpc/${method}`, {
+        method: "POST",
+        headers,
+        ...(body === null ? {} : { body: JSON.stringify(body) }),
+      });
+      if (!response.ok) throw new Error(`${method} answered ${response.status}`);
+      const text = await response.text();
+      return text === "" ? {} : (JSON.parse(text) as Record<string, string>);
+    },
+    { method, body, token },
+  );
+
+async function mailedCode(): Promise<string> {
+  const forward = spawn("kubectl", ["-n", "unset", "port-forward", "deploy/mailpit", `${MAIL_PORT}:8025`]);
+  try {
+    let code = "";
+    await expect(async () => {
+      const { messages } = (await (await fetch(`http://127.0.0.1:${MAIL_PORT}/api/v1/messages`)).json()) as {
+        messages: { ID: string }[];
+      };
+      const mail = await fetch(`http://127.0.0.1:${MAIL_PORT}/api/v1/message/${messages[0]?.ID}`);
+      code = /\b[A-Z2-7]{5}-[A-Z2-7]{5}\b/.exec(((await mail.json()) as { Text: string }).Text)?.[0] ?? "";
+      expect(code).not.toBe("");
+    }).toPass({ timeout: 20_000 });
+    return code;
+  } finally {
+    forward.kill();
+  }
+}
+
+const done = (step: string) => process.stdout.write(`ok  ${step}\n`);
+const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name });
+const name = `probe-${crypto.randomUUID().slice(0, 8)}`;
+const handle = `${name}.k3s.unset.name`;
+const password = crypto.randomUUID();
+const browser = await openBrowser();
+try {
+  const page = await (await browser.newContext()).newPage();
+  await page.goto(`${WEB}/login`);
+  await button(page, "Create an account").click();
+  await page.waitForURL((url) => url.origin === PDS);
+  await page.locator("input[type=text]").first().fill(name);
+  await button(page, "Next").click();
+  await page.locator("input[name=inviteCode]").fill(kubectl("exec", "pds-0", "--", "node", "-e", INVITE));
+  await page.locator("input[type=email]").fill(`${name}@example.invalid`);
+  await page.locator("input[type=password]").fill(password);
+  await button(page, "Sign up").click();
+  await button(page, "Authorize").click();
+  await page.waitForURL(`${WEB}/setup/terms`);
+  done("signed up on the cluster's PDS and came back signed in");
+
+  await button(page, "Agree and continue").click();
+  await page.waitForURL(`${WEB}/setup/email`);
+  const pds = await (await browser.newContext()).newPage();
+  await pds.goto(`${PDS}/xrpc/_health`);
+  const session = await xrpc(pds, "com.atproto.server.createSession", { identifier: handle, password });
+  await xrpc(pds, "com.atproto.server.requestEmailConfirmation", null, session["accessJwt"]);
+  const confirm = { email: session["email"], token: await mailedCode() };
+  await xrpc(pds, "com.atproto.server.confirmEmail", confirm, session["accessJwt"]);
+  await button(page, "Check again").click();
+  await page.getByRole("link", { name: "Continue setup" }).click();
+  done("confirmed the email with the code the PDS sent");
+
+  await page.waitForURL(`${WEB}/setup/profile`);
+  await page
+    .locator("input[type=file]")
+    .setInputFiles({ name: "me.jpg", mimeType: "image/jpeg", buffer: jpegWithMetadata() });
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Your new picture is your avatar.")).toBeVisible({ timeout: 20_000 });
+  await page.getByLabel("Display name").fill(`Probe ${name}`);
+  await page.getByLabel("Short bio").fill("Written in the app.");
+  await button(page, "Save and continue").click();
+  await page.waitForURL(`${WEB}/setup/privacy`);
+  await button(page, "Save and continue").click();
+  await page.getByRole("link", { name: "Skip for now" }).or(button(page, "Skip for now")).click();
+  await page.waitForURL(`${WEB}/home`);
+  done("made a profile with a picture");
+
+  const visitor = await (await browser.newContext()).newPage();
+  await visitor.goto(`${WEB}/@${handle}`);
+  await expect(visitor.getByText(`Probe ${name}`).first()).toBeVisible();
+  await expect(visitor.getByText("Written in the app.").first()).toBeVisible();
+  done("a signed-out visitor sees the profile");
+
+  const again = await (await browser.newContext()).newPage();
+  await again.goto(`${WEB}/login`);
+  await again.getByRole("textbox", { name: "Handle" }).fill(handle);
+  await button(again, "Sign in").click();
+  await again.waitForURL((url) => url.origin === PDS);
+  await again.locator("input[type=password]").fill(password);
+  await button(again, /sign in/i).click();
+  const authorize = button(again, "Authorize");
+  await expect(async () => {
+    if (await authorize.isVisible()) await authorize.click();
+    expect(again.url()).toBe(`${WEB}/home`);
+  }).toPass({ timeout: 30_000 });
+  await expect(again.getByText(`Hi, Probe ${name}`)).toBeVisible();
+  done("signed in again from another browser");
+
+  // Past the app: only Tap and the indexer can bring this to the page.
+  const profile = `com.atproto.repo.getRecord?repo=${session["did"]}&collection=sh.unset.actor.profile&rkey=self`;
+  const { value } = await pds.evaluate(
+    async (url) => (await fetch(url)).json() as Promise<{ value: object }>,
+    `/xrpc/${profile}`,
+  );
+  const record = { ...value, description: "Written straight to the PDS." };
+  const put = { repo: session["did"], collection: "sh.unset.actor.profile", rkey: "self", validate: false, record };
+  await xrpc(pds, "com.atproto.repo.putRecord", put, session["accessJwt"]);
+  const written = Date.now();
+  await expect(async () => {
+    await visitor.reload();
+    await expect(visitor.getByText("Written straight to the PDS.").first()).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 60_000 });
+  done(`a record written to the PDS reached the page in ${Date.now() - written} ms`);
+} finally {
+  await browser.close();
+}
